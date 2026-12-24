@@ -138,6 +138,47 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
   });
 });
 
+describe("DrizzleMigrationAdapter.listPassedOver", () => {
+  it("lists what is older than the newest migration of a database, with how Drizzle would have noted it", async () => {
+    const [root, other] = [await mkdtemp(join(tmpdir(), "pg-wt-")), await mkdtemp(join(tmpdir(), "pg-wt-"))];
+    await writeJournal(root, "db/drizzle", [
+      { idx: 0, tag: "0000_init", when: 10 },
+      { idx: 1, tag: "0001_sale", when: 20 },
+      { idx: 2, tag: "0002_gone", when: 25 },
+      { idx: 3, tag: "0003_cart", when: 40 },
+    ]);
+    await writeSql(root, "db/drizzle", "0001_sale", "CREATE TABLE sale ();");
+    await writeSql(root, "db/drizzle", "0003_cart", "CREATE TABLE cart ();");
+    // Another checkout can have a migration that the first one lacks.
+    await writeJournal(other, "db/drizzle", [
+      { idx: 0, tag: "0001_sale", when: 21 },
+      { idx: 1, tag: "0001_tax", when: 22 },
+    ]);
+    await writeSql(other, "db/drizzle", "0001_sale", "CREATE TABLE other_sale ();");
+    await writeSql(other, "db/drizzle", "0001_tax", "CREATE TABLE tax ();");
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.dbs.add("empty");
+    fake.drizzleApplied.set("db", [
+      { created_at: "10", hash: "a" },
+      { created_at: "30", hash: "b" },
+    ]);
+    const adapter = new DrizzleMigrationAdapter("db/drizzle");
+    const names = ["0001_sale", "0001_tax", "0002_gone", "0003_cart"];
+    const record = (sql: string, when: number): string =>
+      `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('${sha256(sql)}', ${when})`;
+    expect(await adapter.listPassedOver(fake, "db", names, [root, "/no/such/worktree", other])).toEqual([
+      { file: "db/drizzle/0001_sale.sql", name: "0001_sale", record: record("CREATE TABLE sale ();", 20) },
+      { file: "db/drizzle/0001_tax.sql", name: "0001_tax", record: record("CREATE TABLE tax ();", 22) },
+    ]);
+    expect(await adapter.listPassedOver(fake, "empty", names, [root])).toEqual([]);
+    const missing = fakeConnector(() => {
+      throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
+    });
+    expect(await adapter.listPassedOver(missing, "db", names, [root])).toEqual([]);
+  });
+});
+
 describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
   it("treats a missing __drizzle_migrations table (42P01) as no migrations applied", async () => {
     const adapter = new DrizzleMigrationAdapter();

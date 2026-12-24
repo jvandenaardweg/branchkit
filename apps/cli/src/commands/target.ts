@@ -4,6 +4,7 @@
  */
 import { relative } from "node:path";
 
+import { type DbMeta, readDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
@@ -73,6 +74,23 @@ export async function askAbout(target: Target, globals: Globals, io: Io, names: 
     }
     return agreed;
   };
+}
+
+/** That rows of `dbName`, which has `meta`, are nowhere else; null when the last merge into the base left none behind. */
+export function leftBehindText(dbName: string, { leftBehind }: Pick<DbMeta, "leftBehind">, base: string): string | null {
+  if (leftBehind === undefined) {
+    return null;
+  }
+  const isOne = leftBehind === "1";
+  return `${leftBehind} ${isOne ? "row is" : "rows are"} only in ${dbName}: the last merge into ${base} left ${isOne ? "it" : "them"} behind`;
+}
+
+/** Warns about those before `dbName` is dropped or replaced, also when nobody is asked. */
+export async function warnLeftBehind({ ctx, naming }: Target, io: Io, dbName: string): Promise<void> {
+  const text = leftBehindText(dbName, await readDbMeta(ctx.connector, dbName), naming.baseDbName);
+  if (text !== null) {
+    io.err(escaped(`warning: ${text}`));
+  }
 }
 
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */

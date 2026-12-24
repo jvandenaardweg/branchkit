@@ -105,10 +105,13 @@ branchkit merge add-sale
 This writes the rows that `add-sale` changed to your dev database and leaves the rest alone. It
 shows what it will do and asks first. If both sides changed the same value, you choose which one
 wins. `branchkit merge --undo` takes the last merge back. Your Postgres role has to be a superuser
-for this, which the default one of a Homebrew or Docker Postgres is.
+for this, which the default one of a Homebrew or Docker Postgres is. With another role, Branchkit
+says what to give it.
 
 It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
-got in the meantime.
+got in the meantime. Do that before you add rows on a branch. An id never changes, so a new row can't
+come over when your dev database gave the same id to another one. After `branchkit merge main`, new
+rows on the branch get ids that your dev database has not used yet.
 
 To keep everything in the branch's database instead, run this on the branch:
 

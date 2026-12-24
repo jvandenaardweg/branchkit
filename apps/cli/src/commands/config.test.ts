@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { setOwnTools } from "../own-tools";
 import { runCli } from "../program";
-import { injectionFor, writeSettings } from "../settings";
+import { injectionFor, readSettings, writeSettings } from "../settings";
 import { fakeTools } from "../testing/fake-tools";
 import { type Config, configLines } from "./config";
 
@@ -20,6 +20,7 @@ const config: Config = {
   envKey: { source: "saved", value: "DATABASE_URL" },
   file: "/Users/me/code/shop/.git/branchkit.json",
   ignoredEnv: null,
+  merge: { refs: {}, skip: [] },
   migrations: { path: "prisma/migrations", source: "detected", value: "Prisma" },
   pgTools: { source: "found", value: [16, 18] },
   problem: null,
@@ -42,6 +43,18 @@ describe("configLines", () => {
       "  pg tools          16, 18             found on this machine",
       "  Remote hosts      refused            default",
       "  Branch databases  shop_dev_<branch>  from the base's name",
+      "",
+      "Change any of these with: branchkit init",
+    ]);
+  });
+
+  it("lists what merge remembers as it was typed, and how to end that", () => {
+    const merge = { refs: { "activity.order_id": "orders" }, skip: ["audit", "it's"] };
+    expect(configLines({ ...config, merge }, false, "/Users/me").slice(-6)).toEqual([
+      "Every merge has these flags, until branchkit config --forget <table or column>:",
+      "  --skip audit",
+      String.raw`  --skip 'it'\''s'`,
+      "  --ref activity.order_id=orders",
       "",
       "Change any of these with: branchkit init",
     ]);
@@ -146,6 +159,30 @@ describe("config", () => {
     expect(out).toMatch(/Server +db\.example\.com:5432 +not contacted/);
     expect(out).toContain("✗ the connection string points at a remote host");
     expect(out).not.toContain("s3cret");
+  });
+
+  it("takes back what merge remembers, by the name of its table or column", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const refs = { "activity.order_id": "orders", "note.item_id": "item" };
+    const url = "postgres://localhost:1/shop_development";
+    const refusal = (text: string) => ({ code: 2, out: `error: ${text}. Nothing was changed` });
+    expect(await run("config", "--forget", "audit")).toEqual(refusal("merge remembers nothing of audit"));
+    try {
+      writeSettings(file, { injection: injectionFor(null, "DB_URL"), merge: { refs, skip: ["audit", "sessions"] }, url });
+      expect(await run("config", "--forget", "audit,orders", "--forget", "users")).toEqual(
+        refusal("merge remembers nothing of orders, users, only of audit, sessions, activity.order_id, note.item_id")
+      );
+      const { code, out } = await run("config", "--json", "--forget", "audit,activity.order_id");
+      expect({ code, merge: (JSON.parse(out) as Config).merge }).toEqual({
+        code: 0,
+        merge: { refs: { "note.item_id": "item" }, skip: ["sessions"] },
+      });
+      expect((await run("config", "--forget", "note.item_id", "--forget", "sessions")).out).not.toContain("Every merge");
+      // The rest of the setup stays.
+      expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, merge: undefined, url });
+    } finally {
+      rmSync(file);
+    }
   });
 
   it("says of each value whether it is saved, asked for now, or found", async () => {

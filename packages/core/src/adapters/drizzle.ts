@@ -12,6 +12,7 @@ import {
   type ListDirEntries,
   type MaybePromise,
   type MigrationAdapter,
+  type PassedOver,
   readDirEntries,
   type RefTreeReader,
 } from "./adapter";
@@ -201,6 +202,20 @@ export async function detectDrizzleMigrations(connector: PgConnector, dbName: st
   }
 }
 
+type AppliedRow = Record<"created_at" | "hash", string>;
+
+/** What Drizzle recorded in a database, oldest migration first; empty when it never ran there. */
+async function readApplied(connector: PgConnector, dbName: string): Promise<AppliedRow[]> {
+  try {
+    return await connector.withClient(dbName, async (client) => (await client.query<AppliedRow>(DRIZZLE_APPLIED_QUERY)).rows);
+  } catch (error) {
+    if (isMissingRelationError(error)) {
+      return [];
+    }
+    throw error;
+  }
+}
+
 export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
@@ -264,16 +279,8 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    * refuses promote rather than silently treating an unknown applied migration as safe.
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
-    let rows: Array<{ created_at: string; hash: string }>;
-    try {
-      rows = await connector.withClient(dbName, async (client) => {
-        const result = await client.query<{ created_at: string; hash: string }>(DRIZZLE_APPLIED_QUERY);
-        return result.rows;
-      });
-    } catch (error) {
-      if (isMissingRelationError(error)) {
-        return [];
-      }
+    const rows = await readApplied(connector, dbName).catch(() => null);
+    if (rows === null) {
       return null;
     }
 
@@ -320,5 +327,28 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       }
     }
     return rows.map((row, i) => named[i] ?? hashMap.get(row.hash) ?? row.hash);
+  }
+
+  /**
+   * Drizzle only looks at the newest migration that a database has, and runs those that were generated after it. An older one,
+   * of a branch that was merged later, is never run: `drizzle-kit migrate` says that all is well, and leaves it out.
+   */
+  async listPassedOver(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]> {
+    const newest = Number((await readApplied(connector, dbName)).at(-1)?.created_at ?? -1);
+    const passed = new Map<string, PassedOver>();
+    for (const dir of journalDirs) {
+      for (const { tag, when } of (await readJournal(join(this.migrationsDir(dir), "meta", "_journal.json"))) ?? []) {
+        const hash =
+          names.includes(tag) && !passed.has(tag) && when <= newest ? await sqlFileHash(join(this.migrationsDir(dir), `${tag}.sql`)) : null;
+        if (hash !== null) {
+          passed.set(tag, {
+            file: `${this.migrationsRelativePath}/${tag}.sql`,
+            name: tag,
+            record: `INSERT INTO drizzle.${DRIZZLE_MIGRATIONS_TABLE} (hash, created_at) VALUES ('${hash}', ${when})`,
+          });
+        }
+      }
+    }
+    return [...passed.values()];
   }
 }

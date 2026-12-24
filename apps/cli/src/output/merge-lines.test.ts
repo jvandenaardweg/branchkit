@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type MergeConflict, mergeLines, type MergeResult } from "./merge-lines";
+import { aboutStayed, cameOver, type MergeConflict, mergeLines, type MergeResult } from "./merge-lines";
 
 const conflict = (fields: Partial<MergeConflict>): MergeConflict => ({
   choices: ["base", "branch"],
@@ -40,6 +40,7 @@ describe("mergeLines", () => {
       "merged with what the base has, it breaks the rule low_first"
     );
     expect(says({ because, kind: "missing-parent" })).toBe("the base does not have the row that its email, team points at");
+    expect(says({ kind: "replaced-added" }, false)).toBe("the branch deleted it, and the base was replaced and has it");
     expect(says({ kind: "replaced-changed" }, false)).toBe("the base was replaced, and has other values");
     expect(says({ kind: "replaced-deleted" }, false)).toBe("the base was replaced, and does not have it");
     expect(says({ because, kind: "still-used" })).toBe(
@@ -104,7 +105,12 @@ describe("mergeLines", () => {
   });
 
   it("lists the first ones, and counts the rest", () => {
-    const stayed = Array.from({ length: 1200 }, (_, id) => ({ key: [String(id)], reason: "its number is taken", table: "orders" }));
+    const stayed = Array.from({ length: 1200 }, (_, id) => ({
+      isNew: true,
+      key: [String(id)],
+      reason: "its number is taken",
+      table: "orders",
+    }));
     const shown = text({
       conflicts: [
         ...Array.from({ length: 25 }, (_, id) => conflict({ key: [String(id)] })),
@@ -120,12 +126,46 @@ describe("mergeLines", () => {
     expect(shown).toContain("1,200 new rows stay in shop_dev_a");
     expect(shown).toContain("  … and 1,190 more (--json lists them all)");
     expect(shown).toContain("shop_dev_a: an id never changes, and shop gave out the number already");
-    expect(text({ stayed: [{ key: ["1"], reason: "it points at phone_numbers", table: "calls" }] })).toContain(
+    expect(text({ stayed: [{ isNew: true, key: ["1"], reason: "it points at phone_numbers", table: "calls" }] })).toContain(
       "1 new row stays in shop_dev_a\n"
     );
     expect(shown).toContain("1 row in shop still points where it did: the new row stays behind\n  refunds 7  order_id");
     const held = [7, 8].map((id) => ({ columns: ["order_id"], key: [String(id)], table: "refunds" }));
     expect(text({ heldBack: held })).toContain("2 rows in shop still point where they did");
     expect(shown.split("\n").at(-1)).toBe("warning: shop has large objects. Those are not merged");
+  });
+
+  it("tells a new row that stays behind from one whose change does", () => {
+    const changed = { isNew: false, key: ["1"], reason: "its email is taken", table: "users" };
+    expect(text({ stayed: [{ ...changed, isNew: true, key: ["9"] }, changed] })).toBe(`title
+
+1 new row stays in shop_dev_a
+  users 9  its email is taken
+
+1 changed row stays in shop_dev_a only
+  users 1  its email is taken`);
+  });
+});
+
+describe("rows that stay behind", () => {
+  const row = { isNew: true, key: ["9"], reason: "its number is taken", table: "orders" };
+  const tables = [{ deleted: 5, inserted: 1000, table: "orders", updated: 2 }];
+
+  it("are counted next to the new ones that came over", () => {
+    expect(cameOver({ stayed: [], tables })).toBe("");
+    expect(cameOver({ stayed: [{ ...row, isNew: false }], tables })).toBe("");
+    expect(cameOver({ stayed: [row], tables })).toBe(": 1,000 of 1,001 new rows came over");
+    expect(cameOver({ stayed: [row], tables: [] })).toBe(": 0 of 1 new row came over");
+  });
+
+  it("come with what to do about them", () => {
+    const about = (reason: string): string | null =>
+      aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, "branchkit merge main");
+    const only = "what stays behind is only in shop_dev_a, and goes when that is dropped or reset";
+    expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, "")).toBeNull();
+    expect(about("its email is taken")).toBe(only);
+    expect(about("its number is taken")).toBe(
+      `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that shop did not give out yet`
+    );
   });
 });

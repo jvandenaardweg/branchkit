@@ -4,6 +4,7 @@ import type { TablePlan } from "@branchkit/node/merge/plan";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { type HeldReference, type StayedRow, TAKEN } from "@branchkit/node/merge/stays";
 
+import type { MergeSettings } from "../settings";
 import { columnsBlock, flat, STYLE } from "./diff-lines";
 import { escaped, plural, quoted } from "./text";
 import { cut, type Paint, painter, table } from "./text-width";
@@ -31,11 +32,17 @@ export interface MergeResult {
   heldBack: HeldReference[];
   into: string;
   merged: boolean;
-  /** New rows of `from` that did not come over. */
+  /** Rows of `from` that did not come over: new ones, and changed ones whose change stays behind. */
   stayed: StayedRow[];
   tables: TablePlan[];
   warnings: string[];
 }
+
+/** What `merge` remembers, as it is typed. */
+export const mergeFlags = ({ refs, skip }: MergeSettings): string[] => [
+  ...skip.map((name) => `--skip ${quoted(name)}`),
+  ...Object.entries(refs).map(([column, name]) => `--ref ${quoted(`${column}=${name}`)}`),
+];
 
 /** How many conflicts, and how many rows of anything else, are listed. A program gets them all. */
 const MAX_CONFLICTS = 20;
@@ -44,7 +51,7 @@ const MAX_ROWS = 10;
 const VALUE_WIDTH = 40;
 
 const count = (rows: number): string => rows.toLocaleString("en-US");
-const newRows = (rows: number): string => `${count(rows)} new ${rows === 1 ? "row stays" : "rows stay"}`;
+const rowsStay = (rows: number, kind: "changed" | "new"): string => `${count(rows)} ${kind} ${rows === 1 ? "row stays" : "rows stay"}`;
 const rowName = ({ key, table: name }: { key: string[]; table: string }): string => escaped(`${name} ${key.join("/")}`);
 
 const more = (left: number): string[] => (left > 0 ? [`  … and ${count(left)} more (--json lists them all)`] : []);
@@ -79,6 +86,8 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
       return `${into} has another row with the same ${columns}`;
     case "missing-parent":
       return `${into} does not have the row that its ${columns} points at`;
+    case "replaced-added":
+      return "the branch deleted it, and the base was replaced and has it";
     case "replaced-changed":
       return "the base was replaced, and has other values";
     case "replaced-deleted":
@@ -124,12 +133,33 @@ export const changedTables = (tables: TablePlan[], paint: Paint): string[] =>
         )
       );
 
+const newOnes = ({ stayed }: Pick<MergeResult, "stayed">): StayedRow[] => stayed.filter(({ isNew }) => isNew);
+
+/** How many of the new rows come over, for after the title; empty when all of them do. */
+export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "tables">): string {
+  const left = newOnes({ stayed }).length;
+  const came = tables.reduce((sum, { inserted }) => sum + inserted, 0);
+  return left === 0 ? "" : `: ${count(came)} of ${count(came + left)} new ${came + left === 1 ? "row" : "rows"} came over`;
+}
+
+/** What it means that rows of a branch stayed behind, and what to do; null when none did. `getBase`: brings the base's changes into it. */
+export function aboutStayed({ from, into, stayed }: Pick<MergeResult, "from" | "into" | "stayed">, getBase: string): string | null {
+  if (stayed.length === 0) {
+    return null;
+  }
+  const only = `what stays behind is only in ${from}, and goes when that is dropped or reset`;
+  return stayed.some(({ reason }) => reason === TAKEN)
+    ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`${getBase}\` on the branch before adding rows there: they then get ids that ${into} did not give out yet`
+    : only;
+}
+
 /** `title`, then everything in `result`. `fromBranch`: the changes are the branch's, not the base's. */
 export function mergeLines(title: string, result: MergeResult, fromBranch: boolean, color: boolean): string[] {
   const paint = painter(color);
   const { conflicts, from, heldBack, into, stayed, tables, warnings } = result;
   const open = conflicts.filter(({ taken }) => taken === null);
   const settled = conflicts.filter(({ taken }) => taken !== null);
+  const [added, changed] = [newOnes(result), stayed.filter(({ isNew }) => !isNew)];
   const parts = [
     changedTables(tables, paint),
     listed(settled, `${plural(settled.length, "conflict")} settled:`, ({ taken }) => `the ${taken as string} wins`),
@@ -145,10 +175,11 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
           `  ${paint("dim", `For a whole table: --take ${quoted(`${open[0].table}=base`)}. For everything: --take base, or --take branch`)}`,
         ],
     listed(
-      stayed,
-      `${newRows(stayed.length)} in ${from}${stayed.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave out the number already` : ""}`,
+      added,
+      `${rowsStay(added.length, "new")} in ${from}${added.some(({ reason }) => reason === TAKEN) ? `: an id never changes, and ${into} gave out the number already` : ""}`,
       ({ reason }) => escaped(reason)
     ),
+    listed(changed, `${rowsStay(changed.length, "changed")} in ${from} only`, ({ reason }) => escaped(reason)),
     listed(
       heldBack,
       `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points where it" : "point where they"} did: the new row stays behind`,

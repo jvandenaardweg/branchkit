@@ -15,6 +15,15 @@ export interface RefTreeReader {
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
+/** A migration that a tool's own command never runs any more on some database. */
+export interface PassedOver {
+  /** Its SQL, relative to a worktree root. */
+  file: string;
+  name: string;
+  /** The statement that notes it as applied, as the tool does. With nothing in it that a shell reads between double quotes. */
+  record: string;
+}
+
 export interface MigrationAdapter {
   /**
    * Whether this adapter enforces the promote guard + snapshot drift checks.
@@ -54,6 +63,11 @@ export interface MigrationAdapter {
    * to refuse the latter instead of failing open.
    */
   hasMigrationsSource(worktreeDir: string): Promise<boolean>;
+  /**
+   * Of the migrations `names`, which `dbName` lacks, those that {@link migrateCommand} passes over there. Not there for a tool
+   * that runs whatever a database lacks. `journalDirs`: as in {@link listAppliedMigrations}.
+   */
+  listPassedOver?(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**

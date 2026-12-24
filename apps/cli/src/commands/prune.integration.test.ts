@@ -79,6 +79,7 @@ suite("prune against a real Postgres", () => {
     const before = await branchDbs();
     expect(before).toEqual(["ckpt_shop_dev_fork_mine", "ckpt_shop_dev_old_before", "shop_dev_fork", "shop_dev_old"]);
 
+    await editMeta("shop_dev_old", { leftBehind: "80" });
     const listed = await prune("--dry-run");
     expect(listed).toMatchObject({ code: 0, dropped: [], failed: [], skipped: [] });
     expect(listed.orphans).toEqual([
@@ -87,6 +88,7 @@ suite("prune against a real Postgres", () => {
         branchExists: true,
         checkpoints: ["before"],
         clonedAt: expect.any(String),
+        leftBehind: 80,
         name: "shop_dev_old",
         renamedFrom: null,
         sizeBytes: expect.any(Number),
@@ -97,7 +99,7 @@ suite("prune against a real Postgres", () => {
     const refused = await cli(["prune", "--worktree", repo]);
     expect(refused).toMatchObject({ code: 2, out: "" });
     expect(refused.err).toMatch(
-      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nnote: `branchkit prune shop_dev_old --yes` drops only these\. Without names, `--yes` also drops what is left over by then\nThis DROPS 1 database and 1 checkpoint\./
+      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n {4}warning: 80 rows are only in shop_dev_old: the last merge into shop_development left them behind\n\nnote: `branchkit prune shop_dev_old --yes` drops only these\. Without names, `--yes` also drops what is left over by then\nThis DROPS 1 database and 1 checkpoint\./
     );
     for (const [argv, more] of [
       [["prune", "shop_dev_old"], {}],

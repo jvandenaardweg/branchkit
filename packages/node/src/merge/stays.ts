@@ -21,8 +21,10 @@ const WHY = "branchkit_why";
 /** Why a row stays, when it is not for another one that does. */
 export const TAKEN = "its number is taken";
 
-/** A new row of the source that does not come over. */
+/** A row of the source that does not come over. */
 export interface StayedRow {
+  /** Only the source has it. Else both do, and it is what the source changed in it that stays. */
+  isNew: boolean;
   key: string[];
   reason: string;
   table: string;
@@ -320,7 +322,7 @@ export async function leaveBehind(
     if (skipped.has(name)) {
       continue;
     }
-    stayed.push(rows.map(({ key, reason }) => ({ key, reason, table: table.label })));
+    stayed.push(rows.map(({ key, reason }) => ({ isNew: true, key, reason, table: table.label })));
     await target.query(`DELETE FROM ${after} WHERE ${WHY} IS NOT NULL`);
     if (!(await dropUnchanged(target, change))) {
       changes.delete(name);
