@@ -27,7 +27,7 @@ import { type CliContext, mainBranch } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
-import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
+import { readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { assertEnvWritable, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
@@ -124,7 +124,7 @@ async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): P
  * the base has. Returns that branch.
  */
 async function claimBranch(context: CliContext): Promise<string> {
-  const { ctx, mainWorktreeRoot, naming } = context;
+  const { ctx, mainWorktreeRoot, naming, settingsFile } = context;
   const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
   const main = await mainBranch(context);
   if (branch === null || branch === main) {
@@ -136,12 +136,11 @@ async function claimBranch(context: CliContext): Promise<string> {
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
-  const settings = await settingsPath(mainWorktreeRoot);
-  if (readSettings(settings) === null) {
+  if (readSettings(settingsFile) === null) {
     // The env file that changes now can be the only one that names the base.
     const url = context.connectionStringForDb(naming.baseDbName);
-    writeSettings(settings, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
-    const shown = tilde(shownSettingsPath(settings, mainWorktreeRoot, true), homedir());
+    writeSettings(settingsFile, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
+    const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, true), homedir());
     ctx.onEvent({ data: `note: saved the setup in ${shown}: the env file here goes with the branch from now on`, type: "log" });
   }
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);

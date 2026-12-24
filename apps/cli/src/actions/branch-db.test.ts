@@ -58,6 +58,7 @@ beforeEach(() => {
     inPrimary: true,
     mainWorktreeRoot: repo,
     naming,
+    settingsFile: join(repo, ".git", "branchkit.json"),
     toolsIssue: () => null,
     worktreePath: repo,
   };

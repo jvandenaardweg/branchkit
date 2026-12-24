@@ -45,6 +45,8 @@ export interface CliContext {
   inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
+  /** The setup saved by `init`, whether or not it exists. */
+  settingsFile: string;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
@@ -393,6 +395,7 @@ export async function buildContext(
     inPrimary,
     mainWorktreeRoot,
     naming,
+    settingsFile,
     worktreePath,
   };
 }

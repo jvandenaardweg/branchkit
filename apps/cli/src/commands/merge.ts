@@ -22,7 +22,7 @@ import { confirmed, type Globals, type Io, print } from "../io";
 import { changedTables, mergeLines, type MergeResult } from "../output/merge-lines";
 import { formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { type MergeSettings, readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
+import { type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -211,35 +211,33 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
   }
 }
 
-const shownSettings = (path: string, { inPrimary, mainWorktreeRoot }: CliContext): string =>
-  tilde(shownSettingsPath(path, mainWorktreeRoot, inPrimary), homedir());
+const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
+  tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
 /** Remembers `refs` and `skip` in the saved setup, and says so. */
-async function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): Promise<void> {
+function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): void {
   if (Object.keys(refs).length + skip.length === 0) {
     return;
   }
-  const path = await settingsPath(context.mainWorktreeRoot);
-  const saved = readSettings(path);
+  const saved = readSettings(context.settingsFile);
   if (saved === null) {
     io.err("note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it");
     return;
   }
   const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
-  writeSettings(path, { ...saved, merge });
-  io.err(`note: --skip and --ref are remembered in ${shownSettings(path, context)}`);
+  writeSettings(context.settingsFile, { ...saved, merge });
+  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}`);
 }
 
 /** What earlier merges remembered. It is said every time: nobody typed it now. */
-async function recall(context: CliContext, io: Io): Promise<MergeSettings | undefined> {
-  const path = await settingsPath(context.mainWorktreeRoot);
-  const merge = readSettings(path)?.merge;
+function recall(context: CliContext, io: Io): MergeSettings | undefined {
+  const merge = readSettings(context.settingsFile)?.merge;
   const flags = [
     ...(merge?.skip ?? []).map((table) => `--skip ${quoted(table)}`),
     ...Object.entries(merge?.refs ?? {}).map(([column, table]) => `--ref ${quoted(`${column}=${table}`)}`),
   ];
   if (flags.length > 0) {
-    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(path, context)}`);
+    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(context)}`);
   }
   return merge;
 }
@@ -276,7 +274,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         base,
         branch,
       });
-      const remembered = await recall(context, io);
+      const remembered = recall(context, io);
       const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
       ctx.onEvent({ ...finding, type: "step:start" });
       return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
@@ -316,7 +314,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
-        await remember(context, { refs, skip }, io);
+        remember(context, { refs, skip }, io);
         show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}`, result);
         return 0;
       });
