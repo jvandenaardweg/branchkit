@@ -4,6 +4,7 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
+import type { PgConnector } from "@branchkit/core/pg-ports";
 import { slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import {
   backupBase,
@@ -30,6 +31,25 @@ import type { ActionId } from "./actions";
 /** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
 const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
   dbName === null ? identity.branch === tree.branchWithoutDb : dbName === tree.currentDb;
+
+/** The id Postgres gave each database on the server: another one with the same name has another id. */
+export type DbIds = ReadonlyMap<string, string>;
+
+export async function readDbIds(connector: PgConnector): Promise<DbIds> {
+  const { rows } = await connector.withClient("postgres", (client) =>
+    client.query<{ id: string; name: string }>("SELECT datname AS name, oid::text AS id FROM pg_database")
+  );
+  return new Map(rows.map(({ id, name }) => [name, id]));
+}
+
+/** Refuses when one of `names` is not the database any more that it was in `shown`: what was on screen, and agreed to, was about that one. */
+export async function assertSameDbs({ ctx }: CliContext, names: string[], shown: DbIds): Promise<void> {
+  const now = await readDbIds(ctx.connector);
+  const changed = names.find((name) => shown.has(name) && now.get(name) !== shown.get(name));
+  if (changed !== undefined) {
+    throw new RefusalError(`${changed} was dropped or replaced meanwhile — nothing done`);
+  }
+}
 
 /** What a key does here; for the others the view has pages of its own. */
 export type Executed = Exclude<ActionId, "diff" | "install-tools">;

@@ -198,6 +198,62 @@ suite("the interactive view against a real Postgres", () => {
     expect(await dbNames()).toEqual(["shop", "shop_dev_feature", "shop_snapshot"]);
   }, 60_000);
 
+  it("does not drop a database that took the name of the one it asked about", async () => {
+    await ok("new", "--worktree", project.hotfix);
+    const replace = async (name: string, from: string): Promise<void> => {
+      await sql("postgres", `DROP DATABASE "${name}"`);
+      await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE "${from}"`);
+    };
+    const { frames, last } = await view(project.feature, [
+      at("shop_dev_hotfix"),
+      ...key("d"),
+      () => replace("shop_dev_hotfix", "shop"),
+      ...key("y"),
+    ]);
+    expect(frames.some((frame) => frame.includes("Drop shop_dev_hotfix? Its data is lost."))).toBe(true);
+    expect(last).toContain("error: shop_dev_hotfix was dropped or replaced meanwhile — nothing done");
+    expect(await dbNames()).toContain("shop_dev_hotfix");
+    // It has looked again: the same keys now are about the one that is there.
+    const again = await view(project.feature, [
+      at("shop_dev_hotfix"),
+      () => replace("shop_dev_hotfix", "shop"),
+      ...key("d", "y", "d", "y"),
+    ]);
+    expect(again.frames.join("")).toContain("nothing done");
+    expect(again.last).toContain("dropped shop_dev_hotfix");
+  }, 60_000);
+
+  it("does nothing else to such a database either, nor with one of its checkpoints", async () => {
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    const checkpoint = "ckpt_shop_dev_feature_before";
+    /** Another one with the same name, that still belongs to the worktree. */
+    const replace = async (name: string): Promise<void> => {
+      const meta = JSON.stringify(await project.editMeta(name));
+      await sql("postgres", `DROP DATABASE "${name}"`);
+      await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE shop`);
+      await sql("postgres", `COMMENT ON DATABASE "${name}" IS '${meta}'`);
+      await sql(name, "INSERT INTO item VALUES (7)");
+    };
+    const refused = async (row: string, replaced: string, ...keys: string[]): Promise<void> => {
+      const { last } = await view(project.feature, [
+        at(row),
+        ...key(...keys.slice(0, -1)),
+        () => replace(replaced),
+        ...key(...keys.slice(-1)),
+      ]);
+      expect(last, keys.join(" ")).toContain(`error: ${replaced} was dropped or replaced meanwhile — nothing done`);
+      expect(await items(replaced), keys.join(" ")).toBe(3);
+    };
+    await refused("shop_dev_feature", "shop_dev_feature", "r", "y");
+    await refused("shop_dev_feature", "shop_dev_feature", "b", "y");
+    await refused("shop_dev_feature", "shop_dev_feature", "p");
+    await refused("shop_dev_feature", checkpoint, "d", "y");
+    await refused("before", "shop_dev_feature", "r", "y");
+    await refused("before", checkpoint, "r", "y");
+    expect(await items("shop")).toBe(2);
+    expect(await isPinned("shop_dev_feature")).toBe(false);
+  }, 60_000);
+
   it("leaves the screen alone until there is something to show, so ctrl+c still ends it", async () => {
     clearGitCaches();
     const context = await buildContext({ worktree: project.feature }, () => undefined);

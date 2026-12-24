@@ -32,7 +32,7 @@ import { VERSION } from "../version";
 import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
-import { execute, type Executed } from "./execute";
+import { assertSameDbs, type DbIds, execute, type Executed, readDbIds } from "./execute";
 import {
   emptyHint,
   foldActions,
@@ -82,7 +82,9 @@ const UPDATES: Updates = {
  * user quits, with the actions still running. Exported for tests.
  */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
-  let tree = await loadTree(context);
+  // The ids first: they and the tree take turns on one connection, so a database replaced in between has an id that is no longer right.
+  const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context)]);
+  let [ids, tree] = await load();
   let rows: TreeDb[] = [];
   let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
@@ -122,11 +124,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   /** Read the tree again. Two reads can overlap: an older one that ends last is dropped. */
   const reload = async (): Promise<void> => {
     loads += 1;
-    const load = loads;
-    const loaded = await loadTree(context);
-    if (load > landed) {
-      landed = load;
-      tree = loaded;
+    const own = loads;
+    const loaded = await load();
+    if (own > landed) {
+      landed = own;
+      [ids, tree] = loaded;
     }
   };
 
@@ -301,14 +303,21 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     job.done = moving(finish());
   };
 
-  const start = (id: Executed, label: string, db: TreeDb, input: string): void =>
+  /** `shown`: the ids of the databases when the key was pressed. */
+  const start = (id: Executed, label: string, db: TreeDb, input: string, shown: DbIds): void => {
+    const touched = touchedBy(id, db, tree.databases, tree, context.naming);
+    // The base and the snapshot are meant by their role: which database has it now makes no difference.
+    const { baseDbName, snapshotDbName } = context.naming;
+    const meant = touched.filter((name) => name !== baseDbName && name !== snapshotDbName);
     background(
       `${label}: ${rowLabel(db)}`,
-      {
-        touched: touchedBy(id, db, tree.databases, tree, context.naming),
-        usesTools: needsPgTools(id) && id !== "promote",
+      { touched, usesTools: needsPgTools(id) && id !== "promote" },
+      async (own) => {
+        if (meant.length > 0) {
+          await assertSameDbs(own, meant, shown);
+        }
+        return execute(id, db, own, tree, terminal, input);
       },
-      (own) => execute(id, db, own, tree, terminal, input),
       async () => {
         if (id !== "copy" && id !== "env") {
           await reload();
@@ -325,6 +334,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         }
       }
     );
+  };
 
   /** i: install the server's client tools with Homebrew, after a confirm. */
   const install = async (): Promise<void> => {
@@ -553,6 +563,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       await browseDiff(db);
       return;
     }
+    const shown = ids;
     const question = confirmationFor(id, db, tree.databases, context.naming.baseDbName);
     const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
@@ -575,7 +586,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     prompt = null;
-    start(id, action.label, db, input);
+    start(id, action.label, db, input, shown);
   };
 
   const move = (to: number): void => {
