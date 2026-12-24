@@ -5,6 +5,8 @@ config, no bundled binaries. This is the main way to use Branchkit, by hand and 
 agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
 so both derive the same database names.
 
+Your dev database, the one your main branch uses, is called **the base** here. Every copy starts from it.
+
 [Setup](#setup) • [Interactive view](#interactive-view) • [Env files and `run`](#fitting-your-setup) •
 [Without worktrees](#branches-without-worktrees) • [Install, update, uninstall](#install) • [Agent skill](#agent-skill) • [How it works](#how-it-works) •
 [Migrations](#migrations) • [Compared with other tools](#compared-with-other-tools) •
@@ -160,7 +162,7 @@ Until you choose, `run` asks on a terminal: its own database, the shared base fr
 "Not now", where the cursor starts: the base this once, and the same question next time.
 Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
 which is what an agent sees. An agent that works while you are away is told to run `branchkit new`, not to
-pick the shared database for you, and to say so in its report. `branchkit use-base` is the
+pick the shared base for you, and to say so in its report. `branchkit use-base` is the
 other answer: the worktree stays on the shared base, its settings lead there, and nothing
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.
@@ -204,8 +206,8 @@ only when this worktree's apps are on this worktree's database; `--wait 30` give
 time to start.
 
 ```text
-✗ this worktree uses shop_development, not shop_dev_feature — run `branchkit new` and restart the app, …
-  node (pid 49807)  1 connection  shop_development
+✗ this worktree uses shop_dev, not shop_dev_feature — run `branchkit new` and restart the app, …
+  node (pid 49807)  1 connection  shop_dev
 ```
 
 **After `git switch` inside a worktree**, its env files still lead to the database of the branch that was
@@ -316,7 +318,7 @@ databases with the data the branch began with, so it knows which side changed a 
 
 ```text
 $ branchkit merge feature/coupons
-shop_dev_feature_coupons into shop_development: nothing is merged yet
+shop_dev_feature_coupons into shop_dev: nothing is merged yet
 
   TABLE     ROWS
   coupons   3 new
@@ -331,7 +333,7 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
 
   For a whole table: --take products=base. For everything: --take base, or --take branch
 
-1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave out the number already
+1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_dev gave out the number already
   products 1047  its number is taken
 ```
 
@@ -374,14 +376,14 @@ shows the tables that differ first, what is lost, and asks:
 
 ```text
 Data: 5 tables differ · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
-This REPLACES shop_development with a copy of shop_dev_feature_coupons and disconnects its clients. …
+This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 
 - **Merge the code first.** It refuses, also with `--yes`, while this database's migrations are not
   the main checkout's: one that is not merged yet, one of main's that is missing here, one that is
   not applied, or one that is on origin but not pulled. Without Prisma or Drizzle there is nothing
   to check, and it says so.
-- **The old base is kept**, as `shop_development_bak_<timestamp>`. To go back to it, select it in
+- **The old base is kept**, as `shop_dev_bak_<timestamp>`. To go back to it, select it in
   `branchkit` and press `r`; `d` drops it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
   to the backup and the copy to the base, in one transaction: its clients are disconnected for a
@@ -440,13 +442,13 @@ command is about, and a command that got nowhere prints `{error, refused}`: why,
 ```text
 shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
 
-● shop_development                        412 MB  base · main · ~/code/shop
-├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago
-└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago
-   ├─ ● shop_dev_add_sale                 428 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
-   │  ├─ ◆ before_migration               428 MB  checkpoint · 14m ago
-   │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix      ▲ 1 not on main  ← here
-   └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago    orphan
+● shop_dev                        412 MB  base · main · ~/code/shop
+├─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
+└─ ◌ shop_snapshot                412 MB  snapshot · refreshed 2h ago
+   ├─ ● shop_dev_add_sale         428 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
+   │  ├─ ◆ before_migration       428 MB  checkpoint · 14m ago
+   │  └─ ● shop_dev_hotfix        428 MB  hotfix · ~/code/shop-hotfix      ▲ 1 not on main  ← here
+   └─ ○ shop_dev_old_search       398 MB  no worktree · created 21d ago    orphan
 ```
 
 `tree` uses the same migration verdicts as the desktop app. A fork whose source was
@@ -705,10 +707,10 @@ All databases live on one local Postgres server, and their names derive from you
 
 | Role | Name pattern | Purpose |
 |---|---|---|
-| **base** | `shop_development` | Your live dev database. Only a promote, or restoring a backup, replaces it; a merge writes rows to it. |
+| **base** | `shop_dev` | Your live dev database. Only a promote, or restoring a backup, replaces it; a merge writes rows to it. |
 | **snapshot** | `shop_snapshot` | Idle copy of base; exists only to be cloned. |
 | **branch database** | `shop_dev_<branch-slug>` | A worktree's own live database. |
-| **backup** | `shop_development_bak_<timestamp>` | Safety copy of base, also made before every promote. |
+| **backup** | `shop_dev_bak_<timestamp>` | Safety copy of base, also made before every promote. |
 | **checkpoint** | `ckpt_<database>_<name>` | A save point of a branch database. |
 
 Branch names are slugified and truncated to Postgres's 63-character limit; slug collisions are
@@ -786,7 +788,7 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
   `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
   names a branch database is passed over.
   The database in that URL is the base.
-- **Names** — `defaultNamingForBase` in core (`shop_development` → `shop_snapshot`, `shop_dev_<branch>`).
+- **Names** — `defaultNamingForBase` in core (`shop_dev` → `shop_snapshot`, `shop_dev_<branch>`).
 - **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init`, those inside the program, and every install it finds (`PATH`,
   Homebrew `postgresql@N` and `libpq`, Postgres.app, Debian/RHEL layouts), using the one
   of the server's major, or else the next newer one. Snapshot builds, refreshes, backups and promotes need them.

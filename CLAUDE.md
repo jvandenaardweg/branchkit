@@ -31,7 +31,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 |---|---|---|
 | `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`hook`/`skill`/`update`/`changelog`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/CLAUDE.md`, `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
-| `apps/www` | Website (TanStack Start on Cloudflare Workers) | `apps/www/README.md` |
+| `apps/www` | Website (TanStack Start on Cloudflare Workers), and the shop example it uses | `apps/www/README.md`, `apps/www/CLAUDE.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
 | `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by both CLIs and the app's main process | `packages/node/CLAUDE.md` |
 | `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
@@ -92,6 +92,20 @@ tests, and to build the CLI's pg tools for Linux (`apps/cli/scripts/pg-tools.sh`
 
 Worktree DBs clone from the **snapshot**, not base, because `CREATE … TEMPLATE` requires the
 template to have zero active connections and the dev server is always connected to base.
+
+## Words in docs and on the website
+
+The database that every copy starts from has one name per place. Don't mix them:
+
+- **"your dev database"** in sentences, on the website and in the root README. Say once that it is the
+  one the main branch uses.
+- **`main`** as its label in a picture, because the other databases there have the name of their branch.
+- **"the base"** in the CLI, its README and its skill, which say once what that is.
+- **"the shared one"** only in the question an agent asks: "a branched database, or the shared one?"
+
+Never just "dev", which looks like a branch, or "main database", which sounds like production. The
+example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
+of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
 
 ## Conventions and invariants
 
