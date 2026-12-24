@@ -1,6 +1,6 @@
 ---
 name: branchkit
-description: Ask the user "a branched database, or the shared one?" before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to compare, merge, checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
+description: Ask the user "a branched database, or the shared one?", or take a branched one when nobody can answer, before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a query that writes, also halfway through a conversation; and to compare, merge, checkpoint, roll back, fork, reset, list or drop branch databases with the `branchkit` CLI.
 ---
 
 # branchkit
@@ -27,8 +27,12 @@ schema, model or migration file, and before the first command that writes to the
    - **Branched database**: a copy for this worktree only; the shared one stays as it is.
    - **Shared `<base>`**: the change reaches every checkout that uses it.
 
-   When nobody can answer (a subagent, a headless run), stop before the change and report
-   the question. A user who already said which one in this conversation has answered.
+   A user who already said which one in this conversation has answered. When **nobody can
+   answer** (a subagent, a headless or scheduled run, a user who is away), take the branched
+   database: it can be dropped again, while a change to the shared one reaches every checkout.
+   Say so in your report: the name of the database you made, that the shared one is
+   unchanged, and that `branchkit rm` and then `branchkit use-base` puts this worktree on
+   the shared one instead.
 3. **Record the answer** — branched: `branchkit new --json`. Shared: `branchkit use-base
    --json`. Done when it exits 0; later sessions in this worktree then find the choice made.
 
@@ -42,17 +46,24 @@ it gets its own database. Ask there in the same way, with these options:
   `branchkit hook install`, and run it only on a yes: it adds a git hook to their clone.
 - **Shared `<base>`**: there is nothing to record.
 
+When nobody can answer, take the new worktree: this folder is the user's own, and stays on the branch and database they
+left it on. Only when the task builds on changes that are not committed here, which a new worktree lacks, stop before the
+change and report the question.
+
 A user can also ask for either at any time: `branchkit new` gives a worktree on the base
 its own database later on.
 
 ## Working in a worktree
 
-1. **Know what `new` did** — it creates the database only when missing and always rewrites
-   `DATABASE_URL` in the worktree's `.env.local`, or another local env file it already has (or the
-   variable and file the repo's saved setup names; `envFile` in the JSON is the file written).
+1. **Know what `new` did** — it creates the database only when missing, and points this checkout's env files to it.
+   Every setting that led to the base is changed in place, also in a plain `.env` that git ignores. Only a file that git
+   tracks, or a link out of the worktree, stays as it is: `.env.local` beside it then overrides the setting. A worktree also
+   gets `DATABASE_URL` in `.env.local`, or in another local env file it already has (or the variable and file the repo's
+   saved setup names). Tell the user which files from the JSON: `envFile` has the connection, `changed` what was changed
+   per file, `left` what stayed.
 2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
-   migrate dev`, or on Prisma 8 `run -- npx prisma db migrate`). It works whichever env
-   file the app reads; without it, an app that reads only `.env` can still be on the base.
+   migrate dev`, or on Prisma 8 `run -- npx prisma db migrate`; `run -- psql -c '<sql>'`
+   for a query of your own). It works whichever env file the app reads; without it, an app that reads only a file in `left` is still on the base.
    Once the app runs, `branchkit check --json` proves it: done when `state` is `ok`. On
    `wrong`, stop the app before it writes to the base.
 3. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
@@ -135,6 +146,23 @@ in the new worktree. `branchkit status --json` says how this checkout's database
 exists: `branchkit ls --json`, or `branchkit tree --json` for sizes, worktree paths and each branch's
 migration state.
 
+## Updating Branchkit
+
+Every project and agent on this machine shares one Branchkit, so updating it is the user's choice. stderr can say:
+
+- **"Branchkit … is available"**: finish your task first, then tell the user once, with what it brings.
+- **"Branchkit was updated from …, with … breaking changes"**: somebody did that while you worked, and what you read here can
+  be out of date. Read this skill again with `branchkit skill`, and the changes with the command in that line.
+
+When the user wants the update:
+
+1. **Look**: `branchkit update --check --json` installs nothing. `changes` has every version since the installed one,
+   newest first, and `breaking` in it is what no longer works as it did.
+2. **Ask**: tell the user what they get, what breaks first, and ask whether to install it.
+3. **Update**: on a yes, `branchkit update --yes --json`. Then read this skill again with `branchkit skill`.
+4. **Fix what broke**: look for what `breaking` names in the scripts, CI and agent instructions of this repo, and show the
+   user what to change.
+
 ## Feedback about Branchkit
 
 When Branchkit itself has a bug or lacks something, offer to report it. Ask the user before you run
@@ -174,6 +202,10 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
     `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
     gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+  - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
+    that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
+    `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
+    before the last update, or null when that is not known: `changes` then has the installed version only.
   - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
     `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a

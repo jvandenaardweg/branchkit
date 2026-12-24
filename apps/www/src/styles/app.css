@@ -1,20 +1,21 @@
 /* The text font is part of this stylesheet, so the first paint already has it. As a separate file it
-   arrived after the text was drawn in a system font, and lines moved or wrapped differently. */
+   arrived after the text was drawn in a system font, and lines moved or wrapped differently.
+   Both fonts have only the characters the website uses: scripts/fonts.mjs makes them. */
 @font-face {
   font-family: "Host Grotesk Variable";
   font-style: normal;
   font-weight: 300 800;
   font-display: block;
-  src: url("@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?inline") format("woff2");
+  src: url("../assets/fonts/HostGrotesk.woff2?inline") format("woff2");
 }
 
-/* Geist Mono (Vercel, SIL OFL 1.1, see assets/fonts/LICENSE.txt), self-hosted like the text font. */
+/* Geist Mono (Vercel, SIL OFL 1.1, see assets/fonts/LICENSE-GeistMono.txt), self-hosted like the text font. Only the regular weight. */
 @font-face {
   font-family: "Geist Mono";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 400;
   font-display: swap;
-  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  src: url("../assets/fonts/GeistMono.woff2") format("woff2");
 }
 
 /* Shown until Geist Mono is there. Scaled to its character width, so the swap doesn't move any text. */

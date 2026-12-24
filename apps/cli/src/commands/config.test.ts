@@ -174,6 +174,8 @@ describe("config", () => {
     expect(JSON.parse(json.out)).toMatchObject({
       base: { source: "dotenv", value: "shop_development" },
       branchDatabases: "shop_dev_<branch>",
+      // Where the primary checkout has it, which is where `new` changes it.
+      envFile: { source: "detected", value: ".env" },
       envKey: { source: "default", value: "DATABASE_URL" },
       file: join(repo, ".git", "branchkit.json"),
       saved: false,

@@ -200,11 +200,12 @@ describe("redirecting a worktree's env files", () => {
 
 describe("the variables for a command", () => {
   const url = BASE.replace(/shop$/, BRANCH);
-  const envIn = (root: string, cwd = root, environment: Record<string, string> = {}) =>
-    envFor({ cwd, database: BRANCH, environment, family, key: "DATABASE_URL", mainWorktreeRoot: root, url, worktreePath: root });
+  const libpq = { PGDATABASE: BRANCH, PGHOST: "localhost", PGPASSWORD: "pw", PGPORT: "5432", PGUSER: "me" };
+  const envIn = (root: string, cwd = root, environment: Record<string, string> = {}, to: { command?: string; url?: string } = {}) =>
+    envFor({ cwd, database: BRANCH, environment, family, key: "DATABASE_URL", mainWorktreeRoot: root, url, worktreePath: root, ...to });
 
   it("always sets the configured one, and what the files set", () => {
-    expect(envIn(checkout({ ".env": `DIRECT_URL=${BASE}\nOTHER=1\n` })).env).toEqual({ DATABASE_URL: url, DIRECT_URL: url });
+    expect(envIn(checkout({ ".env": `DIRECT_URL=${BASE}\nOTHER=1\n` })).env).toEqual({ DATABASE_URL: url, DIRECT_URL: url, ...libpq });
   });
 
   it("a package's own setting decides for a command there", () => {
@@ -280,6 +281,101 @@ describe("the variables for a command", () => {
   it("says which test database it overrides", () => {
     const root = checkout({ ".env.test": "DATABASE_URL=postgres://localhost:5432/shop_test\n" });
     expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
+  });
+
+  describe("the variables libpq goes by", () => {
+    const variables = (files: Record<string, string>, environment = {}, to = {}) =>
+      Object.fromEntries(Object.entries(envIn(checkout(files), undefined, environment, to).env).filter(([key]) => key.startsWith("PG")));
+
+    it("are only what the URL says, unescaped", () => {
+      expect(variables({})).toEqual(libpq);
+      expect(variables({}, {}, { url: `postgres:///${BRANCH}` })).toEqual({ PGDATABASE: BRANCH });
+      expect(variables({}, {}, { url: `postgres://a%40b:p%2Fw%25@[::1]:5433/${BRANCH}?sslmode=disable` })).toEqual({
+        PGDATABASE: BRANCH,
+        PGHOST: "::1",
+        PGPASSWORD: "p/w%",
+        PGPORT: "5433",
+        PGSSLMODE: "disable",
+        PGSSLROOTCERT: "",
+        PGUSER: "a@b",
+      });
+    });
+
+    it("are set beside settings that say the same, or that say in full where else they lead", () => {
+      const env = "PGHOST=127.0.0.1\nPGPORT=5432\nPGDATABASE=shop\nPGPASSWORD=\nOTHER_URL=postgres://you:pw@example.com/other\n";
+      expect(variables({ ".env": env }, { PGDATABASE: "shop_dev_other", PGUSER: "me" })).toEqual(libpq);
+    });
+
+    it.each([
+      ["the database of a test run", { ".env.test": "PGDATABASE=shop_test\n" }],
+      ["another role", { ".env": "PGUSER=reader\n" }],
+      ["another server, in one package", { "apps/api/.env": "PGHOST=example.com\n" }],
+      ["a URL without a role", { ".env": "OTHER_URL=postgres://localhost:5432/other\n" }],
+      ["a URL that a variable completes", { ".env": `OTHER_URL=postgresql://\${HOST}:\${PORT}/other\n` }],
+    ])("are left out when they would replace %s", (_what, files) => {
+      expect(variables(files)).toEqual({});
+    });
+
+    it("are left out when a URL counts on the default port, which this one is not", () => {
+      const files = { ".env": "OTHER_URL=postgres://me:pw@localhost/other\n" };
+      expect(variables(files)).toEqual(libpq);
+      expect(variables(files, {}, { url: `postgres://me:pw@localhost:5433/${BRANCH}` })).toEqual({});
+    });
+
+    it("are left out in a shell that has them for something else", () => {
+      for (const environment of [{ PGHOST: "example.com" }, { PGDATABASE: "other" }, { PGSERVICE: "other" }, { PGHOSTADDR: "10.0.0.1" }]) {
+        expect(variables({}, environment)).toEqual({});
+      }
+    });
+
+    it("are always set for a tool that reads nothing else", () => {
+      const files = { ".env.test": "PGDATABASE=shop_test\n" };
+      for (const command of ["psql", "/opt/pg/bin/pg_dump", "pgcli"]) {
+        expect(variables(files, { PGHOST: "example.com" }, { command })).toEqual(libpq);
+      }
+      expect(variables(files, {}, { command: "npm" })).toEqual({});
+    });
+
+    describe("when the URL says how to encrypt", () => {
+      const strict = { url: `${url}?sslmode=verify-full&sslrootcert=/ca.crt&sslcert=/me.crt&sslkey=/me.key` };
+      const tls = { PGSSLCERT: "/me.crt", PGSSLKEY: "/me.key", PGSSLMODE: "verify-full", PGSSLROOTCERT: "/ca.crt" };
+      const said = "sslmode=verify-ca&sslrootcert=/other.crt&sslcert=/other.crt&sslkey=/other.key";
+
+      it("say that too, beside URLs that say it themselves", () => {
+        expect(variables({}, {}, strict)).toEqual({ ...libpq, ...tls });
+        const env = `DATABASE_URL=${BASE}?${said}\nOTHER_URL=postgres://you:pw@example.com/other?${said}\n`;
+        expect(variables({ ".env": env }, {}, strict)).toEqual({ ...libpq, ...tls });
+      });
+
+      it.each([
+        ["another project's URL", "OTHER_URL=postgres://you:pw@example.com:5432/other?"],
+        ["one of this project", `DIRECT_URL=${BASE}?`],
+      ])("are left out when %s does not say all of it", (_what, setting) => {
+        for (const params of ["", "sslmode=require", said.replace(/&sslkey=.*/, "")]) {
+          expect(variables({ ".env": `${setting}${params}\n` }, {}, strict)).toEqual({});
+        }
+      });
+
+      it("are left out for an app that is told only the name, unless it is about not encrypting", () => {
+        const files = { ".env": "DB_NAME=shop\nDB_HOST=localhost\nDB_PORT=5432\n" };
+        expect(variables(files, {}, strict)).toEqual({});
+        expect(variables(files, {}, { url: `${url}?sslmode=disable` })).toEqual({ ...libpq, PGSSLMODE: "disable", PGSSLROOTCERT: "" });
+      });
+
+      it.each(["allow", "prefer"])("leave out %s, which some drivers take for a must, but not for a tool", (mode) => {
+        const to = { url: `${url}?sslmode=${mode}` };
+        expect(variables({}, {}, to)).toEqual(libpq);
+        expect(variables({}, {}, { ...to, command: "psql" })).toEqual({ ...libpq, PGSSLMODE: mode, PGSSLROOTCERT: "" });
+      });
+
+      it("replace what the shell says for a tool that reads nothing else, and are left out for others", () => {
+        const shell = { PGSSLMODE: "disable", PGSSLROOTCERT: "/shell.crt" };
+        expect(variables({}, shell, { ...strict, command: "psql" })).toEqual({ ...libpq, ...tls });
+        expect(variables({}, shell, strict)).toEqual({});
+        // The shell decides for a URL that does not say it, as it does for Branchkit itself.
+        expect(variables({}, shell)).toEqual(libpq);
+      });
+    });
   });
 });
 

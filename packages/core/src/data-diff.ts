@@ -54,7 +54,7 @@ export type TableDiffMode = "rows" | "counts-only" | "too-large";
 export interface TableRowCounts {
   /** Rows only in the worktree (gained by promote). */
   added: number;
-  /** Rows present in both whose content differs. */
+  /** Rows present in both whose content differs: in a column both have, or by a value in one only the worktree has. */
   changed: number;
   /** Rows only in base (LOST by promote). */
   removed: number;
@@ -105,6 +105,8 @@ export interface DataDiffProgress {
 export interface TableDiffDetail {
   added: string[][];
   changed: string[][];
+  /** The columns only the worktree has, by name: SQL for whether a row has a value of its own in it (see {@link listNewColumns}). */
+  newColumns: ReadonlyMap<string, string>;
   pkColumns: string[];
   ref: DataDiffTableRef;
   removed: string[][];
@@ -153,6 +155,8 @@ export interface DataDiffRowPage {
 
 export interface RowPageRequest {
   bucket: RowDiffBucket;
+  /** Columns only the worktree has. */
+  newColumns: string[];
   pkColumns: string[];
   /** The page's PK tuples (a slice of a {@link TableDiffDetail} bucket). */
   pks: string[][];
@@ -221,12 +225,19 @@ export function keysetPageSql(ref: DataDiffTableRef, pkColumns: string[], values
   return `SELECT ${select}, md5(${row}::text) AS h FROM (${page}) AS page ORDER BY ${pkList}`;
 }
 
+const valueText = (column: string): string => `${quoteIdent(column)}::text`;
+
 /**
  * Fetch the actual rows for a page of PK tuples — fully parameterized, no value interpolation.
- * `hashed`: a hash per value in place of the value, to compare them by.
+ * `valueSql`: what to read of a value column, by default the value.
  */
-export function rowPageSql(ref: DataDiffTableRef, pkColumns: string[], valueColumns: string[], tupleCount: number, hashed = false): string {
-  const valueSql = (column: string): string => (hashed ? `md5(${quoteIdent(column)}::text)` : `${quoteIdent(column)}::text`);
+export function rowPageSql(
+  ref: DataDiffTableRef,
+  pkColumns: string[],
+  valueColumns: string[],
+  tupleCount: number,
+  valueSql: (column: string) => string = valueText
+): string {
   const select = [
     ...pkColumns.map((column, i) => `${quoteIdent(column)}::text AS k${i}`),
     ...valueColumns.map((column, i) => `${valueSql(column)} AS v${i}`),
@@ -381,6 +392,43 @@ async function listAllNames(client: SqlClient, sql: string): Promise<Map<string,
   return byTable;
 }
 
+// Adding a column with a default leaves the rows that are there as they are: `attmissingval` is what they show in it.
+// A generated column has no values of its own.
+const LIST_NEW_COLUMNS_SQL = [
+  "SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name,",
+  "  CASE WHEN a.atthasmissing THEN",
+  "    quote_literal((a.attmissingval::text::text[])[1]) || '::' || format_type(a.atttypid, a.atttypmod) || '::text'",
+  "  END AS given",
+  "FROM pg_attribute a",
+  "JOIN pg_class c ON c.oid = a.attrelid",
+  "JOIN pg_namespace n ON n.oid = c.relnamespace",
+  `WHERE ${USER_TABLE}`,
+  "  AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''",
+  "ORDER BY n.nspname, c.relname, a.attnum",
+].join("\n");
+
+/**
+ * The columns in `newByTable`, each with SQL for whether a row has a value of its own in it: not null, and not what
+ * the column's default gave every row when it was added. Without the second, a new `NOT NULL DEFAULT 0` makes every row
+ * differ. Postgres forgets that value when it rewrites the table, and then they do.
+ */
+async function listNewColumns(client: SqlClient, newByTable: Map<string, string[]>): Promise<Map<string, Map<string, string>>> {
+  const listed = new Map<string, Map<string, string>>();
+  if (newByTable.size === 0) {
+    return listed;
+  }
+  const { rows } = await client.query<{ given: string | null; name: string; schema: string; tbl: string }>(LIST_NEW_COLUMNS_SQL);
+  for (const { given, name, schema, tbl } of rows) {
+    const key = tableKey({ schema, table: tbl });
+    if (newByTable.get(key)?.includes(name)) {
+      // As text: json has no equality, and char(n) is given with its padding.
+      const test = `${valueText(name)} IS DISTINCT FROM ${given ?? "NULL"}`;
+      listed.set(key, (listed.get(key) ?? new Map<string, string>()).set(name, test));
+    }
+  }
+  return listed;
+}
+
 /** Whether rows can be matched by these primary keys of the two sides. */
 export const sameKey = (basePk: string[], worktreePk: string[]): boolean =>
   basePk.length > 0 && basePk.length === worktreePk.length && basePk.every((column, i) => column === worktreePk[i]);
@@ -475,6 +523,15 @@ export async function computeDataDiff(
       const tablesTotal = commonTables.length + newTables.length + droppedTables.length;
       let tablesDone = 0;
 
+      const onlyIn = (columns: string[], other: string[]): string[] => columns.filter((column) => !other.includes(column));
+      const newByTable = new Map(
+        commonTables
+          .map((ref) => tableKey(ref))
+          .map((key): [string, string[]] => [key, onlyIn(worktreeColumnsByTable.get(key) ?? [], baseColumnsByTable.get(key) ?? [])])
+          .filter(([, columns]) => columns.length > 0)
+      );
+      const newColumnsByTable = await listNewColumns(worktree, newByTable);
+
       const tables: TableDataDiff[] = [];
       const detail: DataDiffDetail = {};
 
@@ -512,19 +569,26 @@ export async function computeDataDiff(
         const basePk = basePkByTable.get(key) ?? [];
         const worktreePk = worktreePkByTable.get(key) ?? [];
         const shared = sharedColumns(baseColumns, worktreeColumns);
-        const worktreeSet = new Set(worktreeColumns);
-        const baseSet = new Set(baseColumns);
-        const columnsOnlyInBase = baseColumns.filter((column) => !worktreeSet.has(column));
-        const columnsOnlyInWorktree = worktreeColumns.filter((column) => !baseSet.has(column));
+        const columnsOnlyInBase = onlyIn(baseColumns, worktreeColumns);
+        const columnsOnlyInWorktree = newByTable.get(key) ?? [];
+        const newColumns = newColumnsByTable.get(key) ?? new Map<string, string>();
 
         // JSON on one side is enough: both have to be hashed the same way.
         const json = [baseJsonByTable, worktreeJsonByTable].flatMap((byTable) => byTable.get(key) ?? []);
         const values = hashedValues(shared, json);
-        const fingerprints = (of: string[]) => Promise.all([fingerprint(base, ref, of), fingerprint(worktree, ref, of)]);
+        // A row that has a value in a new column hashes to something else than base's; any other row hashes to the same.
+        const hasNewValue = `CASE WHEN ${[...newColumns.values()].join(" OR ")} THEN true END`;
+        const [baseValues, worktreeValues] =
+          newColumns.size === 0
+            ? [values, values]
+            : [
+                [...values, "NULL"],
+                [...values, hasNewValue],
+              ];
         // Hashing a table can take a minute, and another number of rows already says that it differs.
-        let [baseFp, worktreeFp] = await fingerprints([]);
+        let [baseFp, worktreeFp] = await Promise.all([fingerprint(base, ref, []), fingerprint(worktree, ref, [])]);
         if (shared.length > 0 && baseFp.count === worktreeFp.count) {
-          [baseFp, worktreeFp] = await fingerprints(values);
+          [baseFp, worktreeFp] = await Promise.all([fingerprint(base, ref, baseValues), fingerprint(worktree, ref, worktreeValues)]);
         }
         const rowCount = { base: baseFp.count, worktree: worktreeFp.count };
         // With zero shared columns the fingerprint degrades to a bare count, so
@@ -551,8 +615,8 @@ export async function computeDataDiff(
             opts.onProgress?.({ phase: "rows", table: ref.table, tablesDone, tablesTotal });
             // Two independent sessions, so both sides scan concurrently.
             const [baseHashes, worktreeHashes] = await Promise.all([
-              scanRowHashes(base, ref, basePk, values, batchSize, opts.signal),
-              scanRowHashes(worktree, ref, basePk, values, batchSize, opts.signal),
+              scanRowHashes(base, ref, basePk, baseValues, batchSize, opts.signal),
+              scanRowHashes(worktree, ref, basePk, worktreeValues, batchSize, opts.signal),
             ]);
             const buckets = bucketRowHashes(baseHashes, worktreeHashes);
             common.mode = "rows";
@@ -561,6 +625,7 @@ export async function computeDataDiff(
             detail[tableKey(ref)] = {
               added: cap(buckets.added, pkListCap),
               changed: cap(buckets.changed, pkListCap),
+              newColumns,
               pkColumns: basePk,
               ref,
               removed: cap(buckets.removed, pkListCap),
@@ -583,16 +648,16 @@ export async function computeDataDiff(
 
 type RowsByKey = Map<string, Record<string, string | null>>;
 
-/** The values of `valueColumns`, as text or `hashed`, in the rows with one of `pks`, by {@link JSON.stringify} of the key. The session has to be pinned. */
+/** The `valueColumns` of the rows with one of `pks`, by {@link JSON.stringify} of the key. `valueSql`: as in {@link rowPageSql}. The session has to be pinned. */
 export async function rowsByKey(
   client: SqlClient,
   ref: DataDiffTableRef,
   pkColumns: string[],
   valueColumns: string[],
   pks: string[][],
-  hashed = false
+  valueSql?: (column: string) => string
 ): Promise<RowsByKey> {
-  const sql = rowPageSql(ref, pkColumns, valueColumns, pks.length, hashed);
+  const sql = rowPageSql(ref, pkColumns, valueColumns, pks.length, valueSql);
   const { rows } = await client.query<Record<string, string | null>>(sql, pks.flat());
   const byPk: RowsByKey = new Map();
   for (const row of rows) {
@@ -636,15 +701,15 @@ export async function fetchRowDiffPage(
   }
   const valueColumns = request.sharedColumns.filter((column) => !pkColumns.includes(column));
 
-  const fetchSide = (database: string): Promise<RowsByKey> =>
+  const fetchSide = (database: string, columns: string[]): Promise<RowsByKey> =>
     connector.withClient(database, async (client) => {
       await pinSession(client);
-      return rowsByKey(client, ref, pkColumns, valueColumns, pks);
+      return rowsByKey(client, ref, pkColumns, columns, pks);
     });
 
   const [baseRows, worktreeRows] = await Promise.all([
-    bucket === "added" ? null : fetchSide(baseDb),
-    bucket === "removed" ? null : fetchSide(worktreeDb),
+    bucket === "added" ? null : fetchSide(baseDb, valueColumns),
+    bucket === "removed" ? null : fetchSide(worktreeDb, [...valueColumns, ...request.newColumns]),
   ]);
 
   return { pksInPage: pks.length, rows: pairRows(pkColumns, pks, baseRows, worktreeRows) };

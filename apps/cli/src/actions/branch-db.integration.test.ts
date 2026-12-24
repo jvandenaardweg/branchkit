@@ -25,8 +25,11 @@ suite("a branch's database, when something changes meanwhile", () => {
   const items = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS count FROM item"))[0].count);
   /** The database that the checkout at `path` works on, for its commands and in its env files. */
   async function usedAt(path: string): Promise<unknown> {
-    const { database, env } = JSON.parse((await ok("env", "--json", "--worktree", path)).out) as { database: string; env: object };
-    expect(Object.values(env)).toEqual([project.uriFor(database)]);
+    const { database, env } = JSON.parse((await ok("env", "--json", "--worktree", path)).out) as {
+      database: string;
+      env: Record<string, string>;
+    };
+    expect([env.DATABASE_URL, env.PGDATABASE]).toEqual([project.uriFor(database), database]);
     return database;
   }
 

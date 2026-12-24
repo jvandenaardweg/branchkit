@@ -159,6 +159,16 @@ describe("the local-only guard", () => {
     expect(refusal("postgres://me:50%25off@localhost/app")).toBeNull();
   });
 
+  it("does not depend on the encryption settings, and has nothing to warn about", () => {
+    const warn = vi.spyOn(process, "emitWarning").mockReturnValue();
+    for (const params of ["sslmode=require", "sslmode=verify-ca", "sslmode=require&sslrootcert=/no/such/file"]) {
+      expect(refusal(`postgres://localhost/app?${params}`)).toBeNull();
+      expect(refusal(`postgres://localhost/app?${params}&host=db.example.com`)).toMatch(AMBIGUOUS);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("still reports every reachable host when the caller allows remote ones", () => {
     expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
   });

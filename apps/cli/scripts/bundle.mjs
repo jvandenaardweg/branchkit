@@ -4,7 +4,7 @@
  * downloads, so an install or update can be tried from it:
  *
  *   latest/download/install.sh           the installer, with the version and sha256 of its release
- *   latest/download/latest.json          version + sha256 of the current release, and its notes
+ *   latest/download/latest.json          version + sha256 of the current release, and the changelog
  *   download/v<version>/branchkit.cjs    the CLI
  *
  * install.sh and latest.json name the version whose file their checksum belongs to, so an
@@ -12,12 +12,12 @@
  *
  * The bundle needs only `node` on PATH: pg is bundled in, and the agent skill
  * (skill/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
- * matches the binary.
+ * matches the binary. So is CHANGELOG.md, for `branchkit changelog`.
  *
  * It starts with Branchkit's own license and source address, and ends with the licenses of
  * the npm packages in it: the one file is all that people get.
  *
- * BRANCHKIT_NOTES_FILE: Markdown release notes for latest.json. Optional.
+ * BRANCHKIT_NOTES_FILE: Markdown release notes for latest.json, which Branchkit 0.2.0 and older show. Optional.
  *
  * CJS like the desktop CLI bundle: pg is CommonJS, and `pg-native` stays external
  * (pg requires it inside a try/catch, so absence is fine).
@@ -86,6 +86,7 @@ function bundledLicenses(inputs) {
     .replaceAll("*/", "* /");
 }
 
+const changelog = readFileSync(join(root, "..", "..", "CHANGELOG.md"), "utf8");
 const { metafile } = await build({
   entryPoints: [join(root, "src", "index.ts")],
   outfile,
@@ -98,6 +99,7 @@ const { metafile } = await build({
   banner: { js: banner },
   metafile: true,
   define: {
+    __BRANCHKIT_CHANGELOG__: JSON.stringify(changelog),
     __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
     __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
     __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
@@ -107,7 +109,7 @@ const { metafile } = await build({
   keepNames: true,
   sourcemap: false,
   logLevel: "info",
-  // skill.ts reads SKILL.md via import.meta only when __BRANCHKIT_SKILL__ is undefined — never here.
+  // skill.ts and changelog.ts read their file via import.meta only when it is not baked in — never here.
   logOverride: { "empty-import-meta": "silent" },
 });
 appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs)}\n*/\n`);
@@ -115,7 +117,7 @@ chmodSync(outfile, 0o755);
 const sha256 = createHash("sha256").update(readFileSync(outfile)).digest("hex");
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
 mkdirSync(latest, { recursive: true });
-writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, notes }, null, 2)}\n`);
+writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, notes, changelog }, null, 2)}\n`);
 const stamped = installer.replace('VERSION="__VERSION__"', `VERSION="${pkg.version}"`).replace('SHA256="__SHA256__"', `SHA256="${sha256}"`);
 if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`SHA256="${sha256}"`))) {
   throw new Error("install.sh has no place for the version and the checksum");
@@ -123,22 +125,28 @@ if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`SHA256="
 writeFileSync(join(latest, "install.sh"), stamped);
 
 // Smoke, from a copy in an empty directory so nothing resolves from this workspace's
-// node_modules: the version and the embedded skill, then a command that forces the
+// node_modules: the version, the embedded skill and changelog, then a command that forces the
 // lazily-imported command graph (commands -> context -> pg) and must end in a guard
 // refusal (exit 2), not a module-load error. No database is contacted.
 const scratch = mkdtempSync(join(tmpdir(), "branchkit-smoke-"));
 try {
   const copy = join(scratch, "branchkit.cjs");
   copyFileSync(outfile, copy);
-  const run = (...args) => execFileSync(process.execPath, [copy, ...args], { encoding: "utf8" });
+  // Or the Branchkit you use would take this one for its own update.
+  const env = { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" };
+  const run = (...args) => execFileSync(process.execPath, [copy, ...args], { encoding: "utf8", env });
   if (run("--version").trim() !== pkg.version) {
     throw new Error("smoke: --version did not print the package version");
   }
   if (!run("skill").startsWith("---\nname: branchkit\n")) {
     throw new Error("smoke: the skill is not embedded");
   }
+  if (JSON.parse(run("changelog", "--json")).changes[0]?.version !== pkg.version) {
+    throw new Error("smoke: CHANGELOG.md does not start with this version");
+  }
   const refused = spawnSync(process.execPath, [copy, "ls", "--worktree", root, "--url", "postgres://db.invalid:5432/app"], {
     encoding: "utf8",
+    env,
   });
   if (refused.status !== 2 || !refused.stderr.includes("remote host")) {
     throw new Error(`smoke: expected a guard refusal (exit 2), got ${refused.status}: ${refused.stderr}`);

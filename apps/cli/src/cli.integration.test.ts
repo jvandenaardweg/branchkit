@@ -33,6 +33,9 @@ import { clear, guided, key, type } from "./testing/guided";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
+// From source it is "dev", which no release is newer than.
+vi.mock("./version", () => ({ VERSION: "0.2.0" }));
+
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
@@ -317,6 +320,27 @@ suite("standalone CLI against a real Postgres", () => {
       const missing = spawnCli(feature, ["run", "--", "no-such-command"]);
       expect([missing.code, missing.err]).toEqual([1, expect.stringContaining("command not found: no-such-command")]);
       expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 2, err: expect.stringContaining("put -- before") });
+    }, 60_000);
+
+    it("run and env: lead there too what is given no URL, as psql and a driver without settings are", () => {
+      const app = `const { Client } = require("pg"); const c = new Client(); c.connect().then(() => c.query("SELECT current_database()")).then(({ rows }) => { console.log(rows[0].current_database); return c.end(); });`;
+      const modules = { NODE_PATH: join(import.meta.dirname, "..", "node_modules") };
+      const run = spawnCli(feature, ["run", "--", process.execPath, "-e", app], modules);
+      expect([run.code, run.out.trim()], run.err).toEqual([0, FEATURE_DB]);
+      expect(run.err).toContain(`runs on ${FEATURE_DB} (DATABASE_URL, DIRECT_URL, PGDATABASE)\n`);
+
+      const shell = spawnSync("sh", ["-c", `${spawnCli(feature, ["env"]).out}\n"$NODE" -e "$APP"`], {
+        encoding: "utf8",
+        env: { ...process.env, ...modules, APP: app, NODE: process.execPath },
+      });
+      expect(shell.stdout.trim(), shell.stderr).toBe(FEATURE_DB);
+
+      // One that is psql gets there whatever the shell has: libpq goes by a service or an address before anything else.
+      const psql = join(tmp, "psql");
+      writeFileSync(psql, `#!/bin/sh\necho "$PGHOST/$PGDATABASE/$PGSERVICE$PGHOSTADDR"\n`, { mode: 0o755 });
+      const elsewhere = { PGDATABASE: "other", PGHOST: "example.com", PGHOSTADDR: "10.0.0.1", PGSERVICE: "other" };
+      expect(spawnCli(feature, ["run", "--", psql], elsewhere).out).toBe(`localhost/${FEATURE_DB}/\n`);
+      expect(spawnCli(feature, ["run", "--", "sh", psql], elsewhere).out).toBe("example.com/other/other10.0.0.1\n");
     }, 60_000);
 
     it("run and env leave the primary checkout on the base", () => {
@@ -866,7 +890,9 @@ suite("standalone CLI against a real Postgres", () => {
       rows: () => 40,
       write: (text) => frames.push(text),
     };
-    const release = { notes: "### Features\n\n* one new thing", sha256: "", version: "9.0.0" };
+    // Longer than the screen.
+    const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
+    const release = { changelog, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
@@ -881,7 +907,9 @@ suite("standalone CLI against a real Postgres", () => {
     }
 
     expect(keys).toEqual([]);
-    expect(frames.some((frame) => frame.includes("- one new thing") && frame.includes("Install it now? [y/N]"))).toBe(true);
+    const offer = frames.find((frame) => frame.includes("Install it now? [y/N]"));
+    expect(offer).toContain("- one thing is gone");
+    expect(offer).toContain("- one new thing");
     expect(frames.some((frame) => frame.includes("not updated"))).toBe(true);
     // A failed update is offered again.
     expect(frames.some((frame) => frame.includes("error: no connection") && frame.includes("update to 9.0.0"))).toBe(true);
@@ -1329,21 +1357,24 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("diff <table>: says what differs in its columns and in which rows, without their values", async () => {
       await sql(branchDb, "INSERT INTO coupon SELECT generate_series(1, 12)");
-      await sql(branchDb, "ALTER TABLE item ADD note text; UPDATE item SET note = 'mine' WHERE id < 3");
+      await sql(branchDb, "ALTER TABLE item ADD note text, ADD done bool DEFAULT false; UPDATE item SET note = 'mine' WHERE id < 3");
       try {
         expect((await diffText("ITEM")).split("\n")).toEqual([
           "item compared with base",
           "",
           "  COLUMN  BASE  THIS BRANCH",
           "  note    –     text",
+          "  done    –     boolean, default false",
           "",
           "  ROW                COLUMNS THAT DIFFER",
-          "  2    changed       name",
+          "  1    changed       note",
+          "  2    changed       name, note",
           "  3    new",
           "  9    only in base",
           "",
-          "One row: branchkit diff item 2",
+          "One row: branchkit diff item 1",
         ]);
+        expect(await diffText()).toContain("  item    2 new      1 new · 2 changed · 1 only in base");
         expect((await diffText("coupon")).split("\n").slice(0, 7)).toEqual([
           "coupon is new",
           "",
@@ -1357,17 +1388,18 @@ suite("standalone CLI against a real Postgres", () => {
 
         const { json } = await diff("item");
         expect(json).toMatchObject({
-          data: { tables: [{ counts: { added: 1, changed: 1, removed: 1 } }] },
-          schema: { tables: [{ change: "changed", columns: [{ name: "note" }] }] },
+          data: { tables: [{ counts: { added: 1, changed: 2, removed: 1 } }] },
+          schema: { tables: [{ change: "changed", columns: [{ name: "note" }, { name: "done" }] }] },
         });
         expect(json.rows).toEqual([
-          { change: "changed", columns: ["name"], pk: { id: "2" } },
+          { change: "changed", columns: ["note"], pk: { id: "1" } },
+          { change: "changed", columns: ["name", "note"], pk: { id: "2" } },
           { change: "added", columns: [], pk: { id: "3" } },
           { change: "removed", columns: [], pk: { id: "9" } },
         ]);
         expect((await diff("coupon")).json.rows).toHaveLength(12);
       } finally {
-        await sql(branchDb, "ALTER TABLE item DROP note; TRUNCATE coupon");
+        await sql(branchDb, "ALTER TABLE item DROP note, DROP done; TRUNCATE coupon");
       }
     }, 60_000);
 
@@ -2461,7 +2493,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
   }, 60_000);
 
   it("has run every command that the skill gives the JSON of", () => {
-    // `prune` has a test file of its own.
-    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune"]);
+    // These have a test file of their own.
+    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune", "update", "changelog"]);
   });
 });

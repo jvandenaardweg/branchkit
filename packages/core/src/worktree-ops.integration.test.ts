@@ -22,9 +22,11 @@ import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./work
 import {
   backupBase,
   createWorktreeDb,
+  dropCheckpointsOf,
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  forkWorktreeDb,
   listManagedDbs,
   listStartCopies,
   listWorktreeDbs,
@@ -34,6 +36,8 @@ import {
   refreshSnapshot,
   repairCollation,
   restoreBackupDb,
+  restoreCheckpoint,
+  saveCheckpoint,
   setWorktreeDbProtected,
   type WorktreeOpsContext,
 } from "./worktree-ops";
@@ -421,4 +425,122 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     },
     TIMEOUT
   );
+
+  describe("the settings of a database (ALTER DATABASE … SET)", () => {
+    const OWN = String.raw`it's \x "q" = 1`;
+
+    /** As Postgres keeps them, after the role they are for: `-` for every role. */
+    async function settingsOf(db: string): Promise<string[]> {
+      const rows = await run(
+        "postgres",
+        `SELECT setrole::regrole || ':' || item AS setting FROM pg_db_role_setting, unnest(setconfig) AS item
+          WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = $1)`,
+        [db]
+      );
+      return rows.map(({ setting }) => String(setting)).toSorted();
+    }
+
+    beforeAll(() => run("postgres", "CREATE ROLE itest_reader; CREATE ROLE itest_owner LOGIN PASSWORD 'pw' CREATEDB"));
+
+    beforeEach(async () => {
+      await run(
+        "postgres",
+        `ALTER DATABASE itest_base SET search_path TO '$user', 'app space', public;
+         ALTER DATABASE itest_base SET "TimeZone" TO 'Asia/Tokyo';
+         ALTER DATABASE itest_base SET app.own TO '${OWN.replaceAll("'", "''")}';
+         ALTER ROLE itest_reader IN DATABASE itest_base SET search_path TO '';
+         ALTER ROLE itest_reader IN DATABASE itest_base SET statement_timeout TO '30s'`
+      );
+    }, TIMEOUT);
+
+    it(
+      "are the base's in a new branch, as they are now, and in a fork, a checkpoint and a backup",
+      async () => {
+        const { ctx, events } = makeCtx();
+        await refreshSnapshot(ctx);
+        await run("postgres", "ALTER DATABASE itest_base SET work_mem TO '8MB'");
+        const base = await settingsOf("itest_base");
+        expect(base).toHaveLength(6);
+
+        await createWorktreeDb(ctx, "itest_dev_a");
+        expect(await settingsOf("itest_dev_a")).toEqual(base);
+        const [shown] = await run(
+          "itest_dev_a",
+          "SELECT current_setting('search_path') AS path, current_setting('TimeZone') AS zone, current_setting('app.own') AS own, current_setting('work_mem') AS mem"
+        );
+        expect(shown).toEqual({ mem: "8MB", own: OWN, path: '"$user", "app space", public', zone: "Asia/Tokyo" });
+
+        await run("postgres", "ALTER DATABASE itest_dev_a RESET work_mem; ALTER DATABASE itest_dev_a SET app.own TO 'branch'");
+        const branch = await settingsOf("itest_dev_a");
+        await forkWorktreeDb(ctx, "itest_dev_a", "itest_dev_b");
+        expect(await settingsOf("itest_dev_b")).toEqual(branch);
+
+        await saveCheckpoint(ctx, "itest_dev_a", "before");
+        await run("postgres", "ALTER DATABASE itest_dev_a SET app.own TO 'later'");
+        await restoreCheckpoint(ctx, "itest_dev_a", "before");
+        expect(await settingsOf("itest_dev_a")).toEqual(branch);
+        await dropCheckpointsOf(ctx, "itest_dev_a");
+
+        expect(await settingsOf(await backupBase(ctx))).toEqual(base);
+        expect(events.filter(({ data }) => data.startsWith("warning:"))).toEqual([]);
+      },
+      TIMEOUT
+    );
+
+    it(
+      "stay on the base when a branch is promoted, with the branch's own over them, and come back with a restore",
+      async () => {
+        const { ctx } = makeCtx();
+        await refreshSnapshot(ctx);
+        await createWorktreeDb(ctx, "itest_dev_a");
+        const before = await settingsOf("itest_base");
+        // The branch has one that differs, one of its own, and lacks one: it can be from before branches had them.
+        await run(
+          "postgres",
+          `ALTER DATABASE itest_dev_a RESET ALL; ALTER DATABASE itest_dev_a SET app.own TO 'branch'; ALTER DATABASE itest_dev_a SET app.added TO '1'`
+        );
+        const backup = await promoteWorktreeDb(ctx, { mainWorktreePath: "/main", source: "itest_dev_a", worktreePath: "/a" });
+        expect(await settingsOf("itest_base")).toEqual(
+          ["-:app.added=1", ...before.map((setting) => (setting.startsWith("-:app.own=") ? "-:app.own=branch" : setting))].toSorted()
+        );
+        expect(await settingsOf(backup as string)).toEqual(before);
+
+        await restoreBackupDb(ctx, backup as string, "/main");
+        expect(await settingsOf("itest_base")).toEqual(expect.arrayContaining(before));
+      },
+      TIMEOUT
+    );
+
+    it(
+      "that a role may not set are named in a warning, without their value, and the branch is made",
+      async () => {
+        const { ctx, events } = makeCtx();
+        await run("postgres", "ALTER DATABASE itest_base OWNER TO itest_owner");
+        await run("itest_base", "ALTER TABLE widget OWNER TO itest_owner");
+        const asOwner = async <T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> =>
+          connector.withClient(database, async (client) => {
+            await client.query("SET SESSION AUTHORIZATION itest_owner");
+            return fn(client);
+          });
+        await refreshSnapshot(ctx);
+        await run("postgres", "ALTER DATABASE itest_snap OWNER TO itest_owner");
+        await createWorktreeDb({ ...ctx, connector: { withClient: asOwner } }, "itest_dev_a");
+
+        const warnings = events.map(({ data }) => data).filter((data) => data.startsWith("warning:"));
+        const lacks = (setting: string, because: string): string =>
+          `warning: itest_dev_a does not have the setting ${setting} that itest_base has: permission denied to ${because}`;
+        expect(warnings.toSorted()).toEqual([
+          lacks("app.own", 'set parameter "app.own"'),
+          lacks("search_path of role itest_reader", "alter role"),
+          lacks("statement_timeout of role itest_reader", "alter role"),
+        ]);
+        expect(warnings.join(",")).not.toContain("it's");
+        expect(await settingsOf("itest_dev_a")).toEqual(
+          (await settingsOf("itest_base")).filter((setting) => /^-:(?:search_path|TimeZone)/.test(setting))
+        );
+        expect(await widgetCount("itest_dev_a")).toBe(3);
+      },
+      TIMEOUT
+    );
+  });
 });

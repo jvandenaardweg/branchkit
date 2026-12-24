@@ -12,7 +12,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
 import { folderOf, type Globals, type Io, print } from "./io";
-import { movingLine, whileLoading } from "./output/loading";
+import { movingLine } from "./output/loading";
 import { VERSION } from "./version";
 
 /** Ends a command that did its work, and printed what came of it, with a code of its own. */
@@ -68,7 +68,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
 
 function unknownVerbText(program: Command, typed: string): string {
   const instead = OTHER_WORDS.find(([words]) => words.includes(typed))?.[1];
-  const verbs = program.commands.map((command) => command.name()).filter((name) => name !== "check-for-update");
+  const verbs = program.commands.map((command) => command.name());
   const meant = instead === undefined ? nearestVerb(typed, verbs) : null;
   const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
   const error = `error: unknown command '${typed}'${guess} (\`branchkit help\` lists the commands)`;
@@ -388,25 +388,25 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("update")
-    .description("install the newest Branchkit, and show what changed")
+    .description("install the newest Branchkit, and show what changed; asks first when something no longer works as it did")
+    .option("--check", "only look for a newer version and show what changed, without installing it")
     .helpGroup("Setup:")
-    .action(async (_opts: unknown, command: Command) => {
-      const { fetchLatest, installRelease, isNewer, plainNotes } = await import("./update");
-      const release = await fetchLatest();
-      const updated = isNewer(release.version, VERSION);
-      const notes = updated ? await whileLoading(io, `→ download branchkit ${release.version}`, () => installRelease(release)) : [];
-      if (command.optsWithGlobals<Globals>().json) {
-        io.out(JSON.stringify({ from: VERSION, notes, to: updated ? release.version : VERSION, updated }));
-        return;
+    .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
+
+  program
+    .command("changelog")
+    .description("show what the last update of Branchkit brought, or what changed in every version after the one you name")
+    .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
+      const [, version] = /^v?(\d+\.\d+\.\d+)$/.exec(value) ?? [];
+      if (version === undefined) {
+        throw new InvalidArgumentError("give a version, e.g. 0.1.1");
       }
-      io.out(
-        updated
-          ? [`updated branchkit ${VERSION} to ${release.version}`, ...plainNotes(release.notes).map((line) => `  ${line}`), ...notes].join(
-              "\n"
-            )
-          : `branchkit ${VERSION} is the newest version`
-      );
-    });
+      return version;
+    })
+    .helpGroup("Setup:")
+    .action(
+      run<[string | undefined]>(async (globals, version) => (await import("./commands/changelog")).runChangelog(globals, io, version))
+    );
 
   program
     .command("feedback")
@@ -419,10 +419,6 @@ export function buildProgram(io: Io): Command {
         await (await import("./commands/feedback")).runFeedback(globals, io, message);
       })
     );
-
-  program.command("check-for-update", { hidden: true }).action(async () => {
-    await (await import("./update")).check();
-  });
 
   const unknownVerb = (typed: string): never =>
     program.error(unknownVerbText(program, typed), { code: "commander.unknownCommand", exitCode: 2 });
@@ -478,22 +474,37 @@ function runsWithoutDashes(argv: string[]): boolean {
   return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
 }
 
-/** Verbs that end without the update line: the view shows it itself, what `run` started had the last word, and `feedback` sends nothing. */
-const WITHOUT_NOTICE = new Set([undefined, "check-for-update", "feedback", "run", "update"]);
+/**
+ * Verbs that neither look for an update nor end with a line about one: the view and `update` do that themselves, what `run`
+ * started had the last word, `hook` speaks in the middle of a git command, and `feedback` sends nothing.
+ */
+const WITHOUT_NOTICE = new Set([undefined, "changelog", "feedback", "hook", "run", "update"]);
 
-/** After a command on a terminal: that a newer version exists. Scripts and agents never see it. */
-async function noticeUpdate(program: Command, io: Io): Promise<void> {
-  if (!io.interactive || WITHOUT_NOTICE.has(program.args[0])) {
-    return;
-  }
-  try {
-    const notice = (await import("./update")).updateNotice();
-    if (notice !== null) {
-      io.err(`\n${notice}`);
+/** Has `program` look for an update while a command runs. Returns what is to be called at the end of it. */
+function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<void> {
+  const interactive = io.interactive === true;
+  // `color` is about stdout, and the notice goes to stderr: something moves there only when both are a terminal.
+  const color = io.color && io.loading !== undefined;
+  let looking = Promise.resolve();
+  program.hook("preAction", async () => {
+    const { startOfCommand } = await import("./update-notice");
+    const [verb] = program.args;
+    // `help` ends before there is an answer. Nothing about an update may change how the command itself ends, here and below.
+    looking = startOfCommand({ interactive, quiet: verb === "help" || WITHOUT_NOTICE.has(verb) }).catch(() => undefined);
+  });
+  return async (failed) => {
+    if (WITHOUT_NOTICE.has(program.args[0])) {
+      return;
     }
-  } catch {
-    // The command has succeeded: nothing about an update may turn that into a failure.
-  }
+    try {
+      const notice = await (await import("./update-notice")).endOfCommand({ color, failed, interactive, looking });
+      if (notice !== null) {
+        io.err(`\n${notice}`);
+      }
+    } catch {
+      // See above.
+    }
+  };
 }
 
 const refuseToAsk = (): Promise<never> =>
@@ -527,17 +538,8 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     }
     return refused ? 2 : 1;
   };
-  const program = buildProgram(io);
-  try {
-    if (runsWithoutDashes(argv)) {
-      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
-    }
-    await program.parseAsync(argv, { from: "user" });
-    await noticeUpdate(program, io);
-    return 0;
-  } catch (error) {
-    // The step that failed never says that it is done.
-    io.loading?.(null);
+  /** Prints what went wrong, and gives the code to exit with. */
+  const explain = async (error: unknown): Promise<number> => {
     if (error instanceof CommanderError) {
       // Help and --version exit through here too (exitCode 0); usage errors are 2, and commander has printed them.
       if (error.exitCode === 0) {
@@ -559,5 +561,23 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     const message = messageOf(error).split("\n").map(escaped).join("\n");
     io.err(`error: ${message}`);
     return fail(message, isRefusalError(error));
+  };
+  const program = buildProgram(io);
+  const noticeAtTheEnd = noticeUpdates(program, io);
+  try {
+    if (runsWithoutDashes(argv)) {
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
+    }
+    await program.parseAsync(argv, { from: "user" });
+    await noticeAtTheEnd(false);
+    return 0;
+  } catch (error) {
+    // The step that failed never says that it is done.
+    io.loading?.(null);
+    const code = await explain(error);
+    if (code !== 0) {
+      await noticeAtTheEnd(true);
+    }
+    return code;
   }
 }

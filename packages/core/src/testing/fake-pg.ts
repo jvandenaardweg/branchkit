@@ -333,6 +333,11 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: this.dbs.has(name) ? [this.collations.get(name) ?? { actual: null, recorded: null }] : [] };
     }
 
+    // copyDbSettings: these databases have none.
+    if (text.startsWith("SELECT r.rolname AS role")) {
+      return { rows: [] };
+    }
+
     if (text.startsWith("SELECT pg_drop_replication_slot")) {
       const name = String(values?.[0]);
       const dropped = this.slots.get(name) ?? [];

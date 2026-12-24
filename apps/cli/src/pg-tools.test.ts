@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -117,6 +117,36 @@ describe("the tools on PATH", () => {
 
     expect(readdirSync(bin).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(realpathSync(join(bin, "pg_dump"))).toBe(realpathSync(join(upgraded, "pg_dump")));
+  });
+
+  // Root can write anywhere.
+  it.skipIf(process.getuid?.() === 0)("links them in a temporary directory when the cache can't be written, as in a sandbox", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const cache = join(root, "cache");
+    mkdirSync(cache, { mode: 0o500 });
+    const made = tools(join(root, "installed"), 3);
+    const linked = pgToolsRoot(made, { XDG_CACHE_HOME: cache });
+
+    expect(linked.startsWith(join(tmpdir(), "branchkit-pg-tools-"))).toBe(true);
+    expect(statSync(linked).mode & 0o777).toBe(0o700);
+    expect(realpathSync(join(linked, "3", "bin", "pg_dump"))).toBe(realpathSync(join(made, "pg_dump")));
+    // Once per process, and any other problem is reported.
+    expect(pgToolsRoot(made, { XDG_CACHE_HOME: cache })).toBe(linked);
+    writeFileSync(join(root, "file"), "");
+    expect(() => pgToolsRoot(made, { XDG_CACHE_HOME: join(root, "file") })).toThrow("ENOTDIR");
+    // Gone with the process.
+    process.listeners("exit").at(-1)?.call(process, 0);
+    expect(existsSync(linked)).toBe(false);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("finds the tools without writing anything", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const cache = join(root, "cache");
+    mkdirSync(cache, { mode: 0o500 });
+    vi.stubEnv("XDG_CACHE_HOME", cache);
+    vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+    expect(localToolsIssue(3, tools(root, 3))).toBeNull();
+    expect(readdirSync(cache)).toEqual([]);
   });
 
   it("takes the folder in $BRANCHKIT_PG_DIR as it is, before any other", () => {

@@ -1,11 +1,9 @@
 /**
- * Updates: a look at latest.json at most once a day, the line that says a newer version
- * exists, and `branchkit update`, which replaces the one file install.sh put down.
- * The request carries nothing about the user or the project.
+ * Releases: which one is the newest, and replacing the one file install.sh put down with it.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -13,36 +11,29 @@ import { stripVTControlCharacters } from "node:util";
 import { RefusalError } from "@branchkit/core/errors";
 
 import { skillInstalled, skillPath } from "./skill";
-import { VERSION } from "./version";
 
 // Injected by scripts/bundle.mjs in the shipped bundle.
 declare const __BRANCHKIT_RELEASES_URL__: string | undefined;
 
-type Env = Record<string, string | undefined>;
-
 export interface Release {
-  /** What changed, as Markdown. */
-  notes: string;
+  /** The whole changelog, as Markdown: this version can be several behind. */
+  changelog: string;
   sha256: string;
   version: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 5000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
-/** The hidden verb {@link checkInBackground} starts. */
-export const CHECK_VERB = "check-for-update";
-
 /** Where releases are served; null for a build from source, which has nothing to update to. */
-export function releasesUrl(env: Env = process.env): string | null {
-  const url = env.BRANCHKIT_INSTALL_URL || (typeof __BRANCHKIT_RELEASES_URL__ === "string" ? __BRANCHKIT_RELEASES_URL__ : "");
+export function releasesUrl(): string | null {
+  const url = process.env.BRANCHKIT_INSTALL_URL || (typeof __BRANCHKIT_RELEASES_URL__ === "string" ? __BRANCHKIT_RELEASES_URL__ : "");
   return /^https?:\/\//.test(url) ? url : null;
 }
 
 /** Whether this process may look for updates without being asked to. */
-export function mayCheck(env: Env = process.env): boolean {
-  return releasesUrl(env) !== null && !env.BRANCHKIT_NO_UPDATE_CHECK && !env.CI;
+export function mayCheck(): boolean {
+  return releasesUrl() !== null && !process.env.BRANCHKIT_NO_UPDATE_CHECK && !process.env.CI;
 }
 
 export function isNewer(candidate: string, current: string): boolean {
@@ -59,13 +50,13 @@ export function parseRelease(json: string): Release {
   } catch {
     // Not JSON at all, such as the sign-in page of a public Wi-Fi: refused below.
   }
-  const { notes, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
+  const { changelog, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) {
     throw new Error("the release file is not one Branchkit can read");
   }
   // Whole escape sequences first, then any control character left: a split one could join up once Markdown is taken out.
-  const text = typeof notes === "string" ? stripVTControlCharacters(notes).replace(/(?!\n)\p{Cc}/gu, "") : "";
-  return { notes: text, sha256, version };
+  const text = typeof changelog === "string" ? stripVTControlCharacters(changelog).replace(/(?!\n)\p{Cc}/gu, "") : "";
+  return { changelog: text, sha256, version };
 }
 
 async function download(url: string, timeoutMs: number): Promise<Buffer> {
@@ -82,110 +73,25 @@ async function download(url: string, timeoutMs: number): Promise<Buffer> {
 }
 
 /** The current release, asked for now. */
-export async function fetchLatest(env: Env = process.env): Promise<Release> {
-  const url = releasesUrl(env);
+export async function fetchLatest(): Promise<Release> {
+  const url = releasesUrl();
   if (url === null) {
     throw new RefusalError("this branchkit was built from source, so there is no release to update it to");
   }
   return parseRelease((await download(`${url}/latest/download/latest.json`, CHECK_TIMEOUT_MS)).toString("utf8"));
 }
 
-const cacheFile = (env: Env, home: string): string => join(env.XDG_CACHE_HOME || join(home, ".cache"), "branchkit", "update.json");
-
-interface Seen {
-  checkedAt: number;
-  release: Release | null;
-}
-
-function readSeen(env: Env, home: string): Seen {
-  try {
-    const { checkedAt, release } = JSON.parse(readFileSync(cacheFile(env, home), "utf8")) as Seen;
-    return { checkedAt: Number(checkedAt) || 0, release: release ? parseRelease(JSON.stringify(release)) : null };
-  } catch {
-    return { checkedAt: 0, release: null };
-  }
-}
-
-/** Look for a new release and remember the answer. Never fails: without a connection, tomorrow is soon enough. */
-export async function check(env: Env = process.env, home: string = homedir(), now: number = Date.now()): Promise<void> {
-  const release = await fetchLatest(env).catch(() => readSeen(env, home).release);
-  try {
-    mkdirSync(dirname(cacheFile(env, home)), { recursive: true });
-    writeFileSync(cacheFile(env, home), JSON.stringify({ checkedAt: now, release } satisfies Seen));
-  } catch {
-    // An unwritable cache directory: nothing is remembered, and nothing depends on it.
-  }
-}
-
-const isDue = ({ checkedAt }: Seen, now: number): boolean => Math.abs(now - checkedAt) > DAY_MS;
-
-function newerSeen(env: Env, home: string, current: string): Release | null {
-  const { release } = readSeen(env, home);
-  return release && isNewer(release.version, current) ? release : null;
-}
-
-/** The release to offer in the interactive view, which stays open long enough to wait for a due check. */
-export async function availableUpdate(
-  env: Env = process.env,
-  home: string = homedir(),
-  current: string = VERSION
-): Promise<Release | null> {
-  if (!mayCheck(env)) {
-    return null;
-  }
-  if (isDue(readSeen(env, home), Date.now())) {
-    await check(env, home);
-  }
-  return newerSeen(env, home, current);
-}
-
-/** A due check in a process of its own, so the command that starts it ends as soon as it is done. */
-function checkInBackground(): void {
-  const child = spawn(process.execPath, [...process.execArgv, process.argv[1], CHECK_VERB], { detached: true, stdio: "ignore" });
-  child.on("error", () => undefined);
-  child.unref();
-}
-
-/** The line a finished command ends with, from what an earlier check found; null when there is nothing newer. */
-export function updateNotice(
-  env: Env = process.env,
-  home: string = homedir(),
-  current: string = VERSION,
-  startCheck: () => void = checkInBackground
-): string | null {
-  if (!mayCheck(env)) {
-    return null;
-  }
-  if (isDue(readSeen(env, home), Date.now())) {
-    startCheck();
-  }
-  const release = newerSeen(env, home, current);
-  return release && `Branchkit ${release.version} is available (you have ${current}). Run \`branchkit update\`.`;
-}
-
-/** Release notes as plain lines: release-please's Markdown without its title, links and commit hashes. */
-export function plainNotes(notes: string): string[] {
-  return notes
-    .replace(/^#{1,2} .*$/gm, "")
-    .replace(/ ?\(\[[^\]]*\]\([^)]*\)\)/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*/g, "")
-    .replace(/^#+ /gm, "")
-    .replace(/^\* /gm, "- ")
-    .trim()
-    .split(/\n{2,}|\n/)
-    .filter((line) => line.trim() !== "");
-}
-
 /** The file install.sh installs. */
-export const managedFile = (env: Env = process.env, home: string = homedir()): string =>
-  join(env.XDG_DATA_HOME || join(home, ".local", "share"), "branchkit", "branchkit.cjs");
+export const managedFile = (): string =>
+  join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "branchkit", "branchkit.cjs");
 
-/** Refuse unless the running file is the one install.sh put down: any other belongs to a package manager or a person. */
-function assertManaged(file: string, running: string): void {
-  if (!existsSync(file) || realpathSync(running) !== realpathSync(file)) {
+/** Whether the running file is the one install.sh put down: any other belongs to a package manager or a person. */
+export const isManaged = (): boolean => existsSync(managedFile()) && realpathSync(process.argv[1]) === realpathSync(managedFile());
+
+export function assertManaged(): void {
+  if (!isManaged()) {
     throw new RefusalError(
-      `this branchkit (${running}) was not installed by install.sh — update it the way you installed it, e.g. \`brew upgrade branchkit\``
+      `this branchkit (${process.argv[1]}) was not installed by install.sh — update it the way you installed it, e.g. \`brew upgrade branchkit\``
     );
   }
 }
@@ -195,20 +101,20 @@ function assertManaged(file: string, running: string): void {
  * before it takes over in a single rename; the old one stays beside it as
  * branchkit.previous.cjs. Returns what else there is to say.
  */
-export async function installRelease(
-  release: Release,
-  { env = process.env, home = homedir(), running = process.argv[1] }: { env?: Env; home?: string; running?: string } = {}
-): Promise<string[]> {
-  const file = managedFile(env, home);
-  assertManaged(file, running);
-  const bytes = await download(`${releasesUrl(env)}/download/v${release.version}/branchkit.cjs`, DOWNLOAD_TIMEOUT_MS);
+export async function installRelease(release: Release): Promise<string[]> {
+  assertManaged();
+  const file = managedFile();
+  const bytes = await download(`${releasesUrl()}/download/v${release.version}/branchkit.cjs`, DOWNLOAD_TIMEOUT_MS);
   if (createHash("sha256").update(bytes).digest("hex") !== release.sha256) {
     throw new Error(`branchkit ${release.version} did not match its checksum — nothing was changed`);
   }
   const staged = join(dirname(file), `branchkit.${process.pid}.new.cjs`);
-  const start = (path: string, ...args: string[]) => spawnSync(process.execPath, [path, ...args], { encoding: "utf8", timeout: 20_000 });
+  // What the new version says about updates would be lost here.
+  const quiet = { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" };
+  const start = (path: string, ...args: string[]) =>
+    spawnSync(process.execPath, [path, ...args], { encoding: "utf8", env: quiet, timeout: 20_000 });
   // Asked before the swap: afterwards the installed skill is an older version's either way.
-  const refreshSkill = skillInstalled(home);
+  const refreshSkill = skillInstalled();
   try {
     writeFileSync(staged, bytes, { mode: 0o755 });
     const started = start(staged, "--version");
@@ -228,7 +134,7 @@ export async function installRelease(
       ? ["updated the agent skill too"]
       : ["the agent skill could not be updated — run `branchkit skill install`"];
   }
-  return existsSync(skillPath(home))
+  return existsSync(skillPath(homedir()))
     ? ["the agent skill differs from the one Branchkit installed, so it was left alone — `branchkit skill install` replaces it"]
     : [];
 }

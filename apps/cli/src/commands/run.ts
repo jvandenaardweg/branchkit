@@ -10,16 +10,17 @@ import { familyAt, strays } from "../actions/env-files";
 import { checkoutOf, runTag } from "../connections";
 import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
-import { envFor, type Family, familyOf } from "../env-refs";
+import { envFor, type Family, familyOf, isLibpqTool } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { runCommand, runInPrimary } from "../run-command";
 import { decidedDb, envWarnings, pointBack, reportRedirect, withTarget } from "./target";
 
-/** The variables that lead a command started here to `dbName`. `family`: when known. */
-async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Family): Promise<Record<string, string>> {
+/** The variables that lead a command started here to `dbName`. `command`: its program, and `family`, when known. */
+async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: string, family?: Family): Promise<Record<string, string>> {
   const { worktreePath } = target;
   const cwd = process.cwd();
   const { env, kept, overridden } = envFor({
+    command,
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
     database: dbName,
     environment: process.env,
@@ -38,6 +39,12 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Fa
   return env;
 }
 
+/** The variables that say which database, without what goes with PGDATABASE. */
+const databaseKeys = (env: Record<string, string>): string =>
+  Object.keys(env)
+    .filter((key) => !/^PG(?:HOST|PASSWORD|PORT|USER|SSL\w+)$/.test(key))
+    .join(", ");
+
 /**
  * What still leads to a branch's database while the primary checkout works on the base: its env files after a
  * `git switch` without the git hook, or a variable of the shell. Null when nothing does, and what is started there can be
@@ -45,7 +52,8 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Fa
  */
 async function leftBehind(
   globals: Globals & { place: RepoPlace },
-  io: Io
+  io: Io,
+  command?: string
 ): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
   const saved = savedEnvContext(globals.place);
   if (saved === null) {
@@ -64,7 +72,7 @@ async function leftBehind(
   const leads = `leads to ${left.database}, not to ${baseDbName}`;
   return {
     base: baseDbName,
-    env: await branchEnv(saved, baseDbName, io, family),
+    env: await branchEnv(saved, baseDbName, io, command, family),
     warning:
       left.file === undefined
         ? `${left.key} in this shell ${leads}`
@@ -72,22 +80,24 @@ async function leftBehind(
   };
 }
 
-/** What a command gets that is led to `dbName` by `env`. */
-function commandEnv(env: Record<string, string>, dbName: string): NodeJS.ProcessEnv {
+/** What `command` gets that is led to `dbName` by `env`. */
+function commandEnv(env: Record<string, string>, dbName: string, command: string): NodeJS.ProcessEnv {
   // Unless the user named it: lets `check` recognize its connections on a server in a container.
   const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
-  return { ...process.env, ...env, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
+  // libpq goes by these first, and would take the credentials in `env` to another server.
+  const first = "PGDATABASE" in env && isLibpqTool(command) ? { PGHOSTADDR: undefined, PGSERVICE: undefined } : {};
+  return { ...process.env, ...env, ...first, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
 }
 
 /** The environment for a command in the primary checkout while it works on the base: as it is, unless something leads elsewhere. */
 async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
-  const left = await leftBehind(globals, io);
+  const left = await leftBehind(globals, io, command[0]);
   if (left === null) {
     return process.env;
   }
   io.err(`warning: ${left.warning}`);
-  io.err(`${command[0]} runs with ${Object.keys(left.env).join(", ")} set to the base`);
-  return commandEnv(left.env, left.base);
+  io.err(`${command[0]} runs with ${databaseKeys(left.env)} set to the base`);
+  return commandEnv(left.env, left.base, command[0]);
 }
 
 /**
@@ -153,10 +163,10 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
         io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, baseDbName)}`);
       }
     }
-    const own = await branchEnv(target, dbName, io);
-    const keys = Object.keys(own);
-    io.err(keys.length === 0 ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys.join(", ")})`);
-    return commandEnv(own, dbName);
+    const own = await branchEnv(target, dbName, io, command[0]);
+    const keys = databaseKeys(own);
+    io.err(keys === "" ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys})`);
+    return commandEnv(own, dbName, command[0]);
   });
 }
 

@@ -11,7 +11,19 @@ import { dirname, join, relative } from "node:path";
  * The commands that change nothing or only add: an agent may run them without asking.
  * `run` is left out (it starts any command), and so is everything that drops or replaces data.
  */
-export const SAFE_COMMANDS = ["new", "use-base", "env", "status", "check", "diff", "ls", "tree", "checkpoint ls"];
+export const SAFE_COMMANDS = [
+  "new",
+  "use-base",
+  "env",
+  "status",
+  "check",
+  "diff",
+  "ls",
+  "tree",
+  "checkpoint ls",
+  "changelog",
+  "update --check",
+];
 
 /**
  * Claude Code permission rules: each command exactly, bare and with `--json`. No wildcard: any
@@ -68,8 +80,9 @@ export const AGENT_NOTE = `${BEGIN}
 
 Every checkout of this repo shares one local Postgres database. Before the first
 migration, schema change, seed or data write, ask the user whether to use a branched
-database for this worktree or the shared one. \`branchkit env --json\` shows whether
-that is already decided, and the branchkit skill has the commands.
+database for this worktree or the shared one. When nobody can answer, take a branched
+one. \`branchkit env --json\` shows whether that is already decided, and the branchkit
+skill has the commands.
 ${END}`;
 
 /**

@@ -17,6 +17,8 @@ describe("agent setup", () => {
 
   it("allows only commands that keep data, and never `run`", () => {
     expect(ALLOWED_RULES).toContain("Bash(branchkit new --json)");
+    expect(ALLOWED_RULES).toContain("Bash(branchkit update --check --json)");
+    expect(ALLOWED_RULES).not.toContain("Bash(branchkit update)");
     expect(ALLOWED_RULES.some((rule) => /branchkit (run|rm|reset|promote|init|checkpoint (restore|rm))|\*/.test(rule))).toBe(false);
   });
 

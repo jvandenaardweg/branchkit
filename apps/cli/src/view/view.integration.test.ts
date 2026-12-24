@@ -450,7 +450,7 @@ suite("the interactive view against a real Postgres", () => {
   });
 
   it("looks up an update without holding anything up, and says why it can't be had", async () => {
-    const release = { notes: "", sha256: "", version: "9.0.0" };
+    const release = { changelog: "", sha256: "", version: "9.0.0" };
     const offline = () => Promise.reject(new Error("could not reach github.com"));
     const failed = await view(
       project.feature,

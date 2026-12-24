@@ -13,7 +13,7 @@ so both derive the same database names.
 ```bash
 branchkit init                   # optional: guided setup, once per repo
 cd ~/code/shop-checkout          # any git worktree of your repo
-branchkit new                    # when it needs one: its own database + DATABASE_URL in .env.local
+branchkit new                    # when it needs one: its own database, and its env files point to it
 branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
@@ -32,7 +32,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; write its URL into the worktree's env file (`.env.local`, unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
@@ -52,7 +52,8 @@ branchkit rm                     # drop the database and its checkpoints
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `hook install`, `hook remove` | Add a git hook that points the env file of the primary checkout to the right database when you switch branches, or take it out again. | no |
-| `update` | Install the newest Branchkit and show what changed. | no |
+| `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
+| `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
@@ -158,7 +159,8 @@ branch needs one, so nothing creates it in advance, and `branchkit new` works at
 Until you choose, `run` asks on a terminal: its own database, the shared base from now on, or
 "Not now", where the cursor starts: the base this once, and the same question next time.
 Off a terminal, `run`, `env` and `check` exit 2 and say which question to put to the user,
-which is what an agent sees. `branchkit use-base` is the
+which is what an agent sees. An agent that works while you are away is told to run `branchkit new`, not to
+pick the shared database for you, and to say so in its report. `branchkit use-base` is the
 other answer: the worktree stays on the shared base, its settings lead there, and nothing
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.
@@ -187,6 +189,12 @@ infisical run -- branchkit run -- npm run dev   # secret managers: branchkit goe
 eval "$(branchkit env)"                   # or export them, e.g. from an .envrc
 ```
 
+`run` and `env` also set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them, so
+a plain `psql` opens the worktree's database too. When the URL asks for encryption or turns it off, they set `PGSSLMODE` and the variables
+for the certificates as well. They leave all of these out when a setting of yours counts on something else in
+them: another `PGDATABASE` in `.env.test`, or a second URL without a role or without `sslmode`. A command that is `psql` or
+`pg_dump` itself always gets them.
+
 `run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
 command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
 
@@ -213,6 +221,9 @@ and `branchkit use-base` to the shared one.
 
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
+
+A branch also has the settings of base (`ALTER DATABASE … SET`, such as a `search_path`), but not what `GRANT` gave on
+the database itself. Postgres copies neither, and one that your role may not set is named in a warning.
 
 The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
 branch database has base's rows as they are at that moment. Only the rows that changed are
@@ -263,7 +274,7 @@ orders compared with base
   legacy_ref  text         –
 
   ROW                 COLUMNS THAT DIFFER
-  1042  changed       status, total
+  1042  changed       status, total, coupon_id
   1043  changed       total
   1045  changed       status
   1047  new
@@ -292,6 +303,8 @@ orders 1042 compared with base
   both databases added under the same id counts as one changed row, and the rows of a table can't be
   listed without a primary key, with another one in each database, or when there are over 500,000.
 - `only in base` can be a row the branch deleted, or one the base got after the branch was made.
+- A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
+  default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
 - Views, functions and triggers are not compared.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
@@ -452,6 +465,11 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
   (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
   servers is always refused.
 
+Connections are encrypted when the connection string asks for it, by the same rules as `psql`: `sslmode=require`
+encrypts, `verify-ca` and `verify-full` also check the server's certificate, and `sslrootcert`, `sslcert` and `sslkey`
+name the files. Branchkit stops when the server can't do what is asked. `allow` and `prefer` are fine without
+encryption, so with those it connects without. A string that says nothing leaves it to `$PGSSLMODE`.
+
 A worktree finds its database by a **link**, not by its branch name alone: `new` writes
 a random token into the worktree's own git admin directory (`.git/worktrees/<id>/branchkit-id`)
 and the same token into the database's provenance, with the clone it is of (an id in
@@ -574,17 +592,27 @@ snapshot. Without the tools they still work, with a warning that the data can be
 
 ### Updating
 
-`branchkit update` installs the newest version and says what changed. In the interactive
-view, `v` does the same when there is a newer one: it shows the changes and asks first.
+`branchkit update` installs the newest version and says what changed since yours, also in the versions
+that you skip. `branchkit update --check` only shows that. When something no longer works as it did, `update` shows
+what and asks first; off a terminal, or with `--json`, it then refuses without `--yes`. In the interactive
+view, `v` does the same when there is a newer one: it shows the changes and always asks.
+`branchkit changelog` shows again what the last update brought, and `branchkit changelog 0.1.1` everything since 0.1.1.
+
 The download has to match its checksum and start once before it replaces the installed
 file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
 is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
 left to whatever did.
 
-To know about a new version, Branchkit asks for one small file (`latest.json`) at most once a
-day, in the background, and sends nothing about you or your project. It then ends a command
-with one line on stderr. That happens on a terminal only: scripts, agents, `--json`, CI,
-`branchkit run` and `branchkit feedback` never see it. `BRANCHKIT_NO_UPDATE_CHECK=1` turns the check off.
+To know about a new version, Branchkit asks for one small file (`latest.json`) once a
+day (or an hour later when there was no answer), while a command of yours runs, and sends nothing about you or your project. There is no background
+process: a command that is done sooner waits for the answer, for 1 second at most. When there is a newer version, one command
+a day ends with a few lines on stderr that say how much changed.
+
+Coding agents get one line of their own, also with `--json`: the skill has them tell you about it when they are done, and update
+only on your yes. In the day after an update that breaks something, every session of Claude Code, Codex, GitHub Copilot and
+OpenCode hears that once too, since it can still work from the old skill. Of other agents, which don't say which session
+runs a command, only the first one does. Scripts, CI, `branchkit run`, `branchkit feedback` and the git hook never look and never say
+anything. `BRANCHKIT_NO_UPDATE_CHECK=1` turns all of this off.
 
 ### Uninstall
 
@@ -607,7 +635,7 @@ the installer put in your shell's startup file.
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
 attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum and its notes). The bundle script writes the version and checksum into
+(the version, its checksum, its notes and the changelog). The bundle script writes the version and checksum into
 `install.sh`. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
@@ -615,12 +643,12 @@ the desktop app, its UI package or the website release nothing.
 ## Agent skill
 
 `branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
-"a branched database, or the shared one?" once the work turns out to touch the database,
-checkpoint before a risky change, restore when it goes wrong, and what each refusal
+"a branched database, or the shared one?" once the work turns out to touch the database, take
+a branched one when nobody can answer, checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
-run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without
-asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
+run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and
+`update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. It then offers a
 short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
@@ -633,6 +661,15 @@ are installed. The skill is baked into the bundle, so it always matches the inst
 `npx skills add jvandenaardweg/branchkit` installs the newest one from GitHub instead, which can
 name commands that your version does not have yet. Update that one with `npx skills update branchkit`:
 `branchkit update` may leave it as it is.
+
+**In a sandbox.** Some agents run commands where they can't reach the network, and then not your local Postgres
+either. Branchkit says so when that is why it can't connect. Let the agent run it outside its sandbox, or let the
+sandbox connect. In Codex that is a setting in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
 
 Or hand the whole setup to your agent:
 

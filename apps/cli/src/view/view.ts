@@ -11,12 +11,14 @@ import { messageOf } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { planPromote } from "../actions/promote";
+import { changesIn } from "../changelog";
 import { buildContext, type CliContext } from "../context";
 import { compareWithBase } from "../diff";
 import { envState } from "../env-state";
 import { editField, type Field } from "../field";
 import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
+import { changeLines } from "../output/changelog-lines";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
@@ -24,7 +26,8 @@ import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../terminal";
-import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "../update";
+import { fetchLatest, installRelease, type Release } from "../update";
+import { availableUpdate } from "../update-notice";
 import { VERSION } from "../version";
 import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
 import { detailLines } from "./details";
@@ -380,7 +383,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       prompt = { kind: "status", text: failureText(error), tone: "error" };
       return;
     }
-    const changes = plainNotes(release.notes);
+    const changes = changeLines(changesIn(release));
     const key = await showPage(() =>
       updateLines({ notes: changes, version: release.version }, VERSION, terminal.color, terminal.columns(), terminal.rows())
     );
