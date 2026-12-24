@@ -1,6 +1,6 @@
 // Makes the two fonts in src/assets/fonts from the full ones, with only the characters the website uses.
 // Run `pnpm fonts` after changing CHARACTERS or a weight, and commit the new fonts. With --check, the build
-// fails when a page or its script has a character that isn't in the list: that one would show in another font.
+// fails when a page has a character that isn't in the list: that one would show in another font.
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -21,11 +21,11 @@ const FONTS = [
 
 if (process.argv.includes("--check")) {
   const built = join(import.meta.dirname, "../.cloudflare/output/v1/workers/default/assets");
-  for (const file of globSync("**/*.{html,js}", { cwd: built })) {
-    const missing = new Set([...readFileSync(join(built, file), "utf-8")].filter((c) => c > "~" && !CHARACTERS.includes(c)));
+  for (const page of globSync("**/*.html", { cwd: built })) {
+    const missing = new Set([...readFileSync(join(built, page), "utf-8")].filter((c) => c > "~" && !CHARACTERS.includes(c)));
     if (missing.size > 0) {
       throw new Error(
-        `${file} has characters that the fonts don't: ${[...missing].join(" ")}. Add them to scripts/fonts.mjs and run \`pnpm fonts\`.`
+        `${page} has characters that the fonts don't: ${[...missing].join(" ")}. Add them to scripts/fonts.mjs and run \`pnpm fonts\`.`
       );
     }
   }

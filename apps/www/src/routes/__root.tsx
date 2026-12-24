@@ -2,8 +2,8 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 
 import geistMono from "../assets/fonts/GeistMono.woff2?url";
 
-import homeCss from "../home/home.css?inline";
-import appCss from "../styles/app.css?inline";
+import "../styles/app.css";
+import "../home/home.css";
 
 /** Even from inside the stylesheet, the text font can be a frame late. Asked for here, Chrome holds the first paint for it. */
 const LOAD_FONT = `document.fonts.load('1em "Host Grotesk Variable"')`;
@@ -23,8 +23,6 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
       { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: geistMono },
     ],
-    // Inside the page, so the browser can draw it without waiting for another file.
-    styles: [{ children: appCss + homeCss }],
     scripts: [{ children: LOAD_FONT }],
   }),
   component: RootDocument,

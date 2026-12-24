@@ -13,11 +13,6 @@ plays the pictures and handles the buttons once the page has loaded. The picture
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
 who asked for less motion, they are simply finished.
 
-React only makes the HTML, at build time. It isn't sent to visitors: `src/client.tsx` is all the
-JavaScript they get, and it runs `startHome` on the homepage. So in a page, `useState`, `useEffect`
-and `onClick` do nothing. Give the markup what it needs, and handle clicks in a script like `start.ts`.
-A new page that needs a script gets its own line in `client.tsx`. Only `/library` does run React.
-
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
@@ -57,7 +52,7 @@ pnpm www            # start the dev server (vite dev)
 Or from this directory:
 
 ```bash
-pnpm dev            # dev server, reloads the page after a change
+pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
 pnpm fonts          # remake the fonts, after adding a character or a weight
