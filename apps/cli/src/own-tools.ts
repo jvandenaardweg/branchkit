@@ -30,9 +30,9 @@ export const hasOwnTools = (): boolean => own !== null;
  * it is about a connection that has to be encrypted, by its URL or by $PGSSLMODE.
  */
 export function dropOwnToolsForTls(connectionString: string): void {
-  const mode = new URL(connectionString).searchParams.get("sslmode") ?? process.env.PGSSLMODE ?? "";
-  // These two are fine with plain text.
-  const isOptional = ["allow", "prefer"].includes(mode);
+  const params = new URL(connectionString).searchParams;
+  // These two modes are fine with plain text. What the URL says goes before $PGSSLMODE.
+  const isOptional = !params.has("ssl") && ["allow", "prefer"].includes(params.getAll("sslmode").at(-1) ?? process.env.PGSSLMODE ?? "");
   if (own !== null && !isOptional && new Client({ connectionString }).ssl) {
     own = null;
     lacksTls = true;

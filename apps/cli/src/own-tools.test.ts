@@ -122,6 +122,9 @@ describe("the tools a command gets", () => {
     ["postgres://me@db/shop?sslmode=verify-full", undefined],
     ["postgres://me@db/shop?sslmode=no-verify", undefined],
     ["postgres://me@db/shop?ssl=true", undefined],
+    ["postgres://me@db/shop?ssl=true", "prefer"],
+    ["postgres://me@db/shop?sslmode=require", "allow"],
+    ["postgres://me@db/shop?sslmode=prefer&sslmode=require", undefined],
     ["postgres://me@db/shop", "require"],
   ])("are the machine's when the connection is encrypted, which ours can't do: %s, $PGSSLMODE %s", (url, mode) => {
     const machine = tools("machine", 98);

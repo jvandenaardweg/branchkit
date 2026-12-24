@@ -30,6 +30,7 @@ import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
+import { PROGRAM } from "./testing/one-file";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
@@ -41,7 +42,9 @@ const suite = major === null ? describe.skip : describe;
 /** Before 15, Postgres does not record the version of a collation. */
 const itSince15 = it.skipIf((major ?? 0) < 15);
 
-const TSX = import.meta.resolve("tsx");
+/** What starts the CLI as a process of its own: the built program, or this source. */
+const CLI =
+  PROGRAM === null ? [process.execPath, "--import", import.meta.resolve("tsx"), join(import.meta.dirname, "index.ts")] : [PROGRAM];
 const OTHER_CLIENTS =
   "SELECT datname FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND datname LIKE 'e2e%'";
 const NAMING = defaultNamingForBase("e2e_app");
@@ -226,7 +229,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   /** The CLI as a process of its own, for what only shows there: a command's environment, output and exit code. */
   function spawnCli(cwd: string, args: string[], env: Record<string, string> = {}): { code: number; err: string; out: string } {
-    const result = spawnSync(process.execPath, ["--import", TSX, join(import.meta.dirname, "index.ts"), ...args], {
+    const result = spawnSync(CLI[0], [...CLI.slice(1), ...args], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, ...env },
@@ -243,11 +246,10 @@ suite("standalone CLI against a real Postgres", () => {
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch, paths[index]]);
     }
     const run = async (path: string): Promise<{ code: number; err: string }> => {
-      const child = spawn(
-        process.execPath,
-        ["--import", TSX, join(import.meta.dirname, "index.ts"), "new", "--json", "--url", uriFor("e2e_race")],
-        { cwd: path, stdio: ["ignore", "ignore", "pipe"] }
-      );
+      const child = spawn(CLI[0], [...CLI.slice(1), "new", "--json", "--url", uriFor("e2e_race")], {
+        cwd: path,
+        stdio: ["ignore", "ignore", "pipe"],
+      });
       let err = "";
       child.stderr.on("data", (chunk) => (err += String(chunk)));
       const [code] = (await once(child, "close")) as [number];
