@@ -13,7 +13,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
 import { type Globals, type Io, print } from "./io";
-import { movingLine, whileLoading } from "./output/loading";
+import { movingLine } from "./output/loading";
 import { VERSION } from "./version";
 
 /** Ends a command that did its work, and printed what came of it, with a code of its own. */
@@ -389,25 +389,25 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("update")
-    .description("install the newest Branchkit, and show what changed")
+    .description("install the newest Branchkit, and show what changed; asks first when something no longer works as it did")
+    .option("--check", "only look for a newer version and show what changed, without installing it")
     .helpGroup("Setup:")
-    .action(async (_opts: unknown, command: Command) => {
-      const { fetchLatest, installRelease, isNewer, plainNotes } = await import("./update");
-      const release = await fetchLatest();
-      const updated = isNewer(release.version, VERSION);
-      const notes = updated ? await whileLoading(io, `→ download branchkit ${release.version}`, () => installRelease(release)) : [];
-      if (command.optsWithGlobals<Globals>().json) {
-        io.out(JSON.stringify({ from: VERSION, notes, to: updated ? release.version : VERSION, updated }));
-        return;
+    .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
+
+  program
+    .command("changelog")
+    .description("show what changed in this version of Branchkit, or in every version after the one you name")
+    .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
+      const [, version] = /^v?(\d+\.\d+\.\d+)$/.exec(value) ?? [];
+      if (version === undefined) {
+        throw new InvalidArgumentError("give a version, e.g. 0.1.1");
       }
-      io.out(
-        updated
-          ? [`updated branchkit ${VERSION} to ${release.version}`, ...plainNotes(release.notes).map((line) => `  ${line}`), ...notes].join(
-              "\n"
-            )
-          : `branchkit ${VERSION} is the newest version`
-      );
-    });
+      return version;
+    })
+    .helpGroup("Setup:")
+    .action(
+      run<[string | undefined]>(async (globals, version) => (await import("./commands/changelog")).runChangelog(globals, io, version))
+    );
 
   program
     .command("feedback")

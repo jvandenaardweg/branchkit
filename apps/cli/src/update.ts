@@ -21,8 +21,8 @@ declare const __BRANCHKIT_RELEASES_URL__: string | undefined;
 type Env = Record<string, string | undefined>;
 
 export interface Release {
-  /** What changed, as Markdown. */
-  notes: string;
+  /** The whole changelog, as Markdown: this version can be several behind. */
+  changelog: string;
   sha256: string;
   version: string;
 }
@@ -59,13 +59,13 @@ export function parseRelease(json: string): Release {
   } catch {
     // Not JSON at all, such as the sign-in page of a public Wi-Fi: refused below.
   }
-  const { notes, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
+  const { changelog, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) {
     throw new Error("the release file is not one Branchkit can read");
   }
   // Whole escape sequences first, then any control character left: a split one could join up once Markdown is taken out.
-  const text = typeof notes === "string" ? stripVTControlCharacters(notes).replace(/(?!\n)\p{Cc}/gu, "") : "";
-  return { notes: text, sha256, version };
+  const text = typeof changelog === "string" ? stripVTControlCharacters(changelog).replace(/(?!\n)\p{Cc}/gu, "") : "";
+  return { changelog: text, sha256, version };
 }
 
 async function download(url: string, timeoutMs: number): Promise<Buffer> {
@@ -163,26 +163,12 @@ export function updateNotice(
   return release && `Branchkit ${release.version} is available (you have ${current}). Run \`branchkit update\`.`;
 }
 
-/** Release notes as plain lines: release-please's Markdown without its title, links and commit hashes. */
-export function plainNotes(notes: string): string[] {
-  return notes
-    .replace(/^#{1,2} .*$/gm, "")
-    .replace(/ ?\(\[[^\]]*\]\([^)]*\)\)/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\*\*/g, "")
-    .replace(/^#+ /gm, "")
-    .replace(/^\* /gm, "- ")
-    .trim()
-    .split(/\n{2,}|\n/)
-    .filter((line) => line.trim() !== "");
-}
-
 /** The file install.sh installs. */
 export const managedFile = (env: Env = process.env, home: string = homedir()): string =>
   join(env.XDG_DATA_HOME || join(home, ".local", "share"), "branchkit", "branchkit.cjs");
 
 /** Refuse unless the running file is the one install.sh put down: any other belongs to a package manager or a person. */
-function assertManaged(file: string, running: string): void {
+export function assertManaged(file: string = managedFile(), running: string = process.argv[1]): void {
   if (!existsSync(file) || realpathSync(running) !== realpathSync(file)) {
     throw new RefusalError(
       `this branchkit (${running}) was not installed by install.sh — update it the way you installed it, e.g. \`brew upgrade branchkit\``

@@ -5,7 +5,7 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 ## Where things are
 
 - `program.ts`: the verbs and their options, and the one place that ends the program with an exit code. It imports a command only when it runs, so `--help` stays fast.
-- `commands/<verb>.ts`: mostly a file per verb (`env` is in `run.ts`; `program.ts` has `skill`, `hook` and `update` itself). It
+- `commands/<verb>.ts`: mostly a file per verb (`env` is in `run.ts`; `program.ts` has `skill` and `hook` itself). It
   reads its options, asks, calls an action and prints. `commands/target.ts` has what most of them start with: the database this
   checkout uses. `commands/init/` is the guided setup, one file per part.
 - `actions/`: what changes something (create, reset, drop, promote, stay on the base, write the env file). The commands and the view

@@ -52,7 +52,8 @@ branchkit rm                     # drop the database and its checkpoints
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
 | `hook install`, `hook remove` | Add a git hook that points the env file of the primary checkout to the right database when you switch branches, or take it out again. | no |
-| `update` | Install the newest Branchkit and show what changed. | no |
+| `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
+| `changelog [version]` | What changed in the installed Branchkit, or in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. | no |
 
@@ -574,8 +575,12 @@ snapshot. Without the tools they still work, with a warning that the data can be
 
 ### Updating
 
-`branchkit update` installs the newest version and says what changed. In the interactive
-view, `v` does the same when there is a newer one: it shows the changes and asks first.
+`branchkit update` installs the newest version and says what changed since yours, also in the versions
+that you skip. `branchkit update --check` only shows that. When something no longer works as it did, `update` shows
+what and asks first; off a terminal, or with `--json`, it then refuses without `--yes`. In the interactive
+view, `v` does the same when there is a newer one: it shows the changes and always asks.
+`branchkit changelog` shows what changed in the version you have, and `branchkit changelog 0.1.1` everything since 0.1.1.
+
 The download has to match its checksum and start once before it replaces the installed
 file, in one step; the old one stays beside it as `branchkit.previous.cjs`. The agent skill
 is updated along, unless you changed it. A `branchkit` that `install.sh` did not install is
@@ -607,7 +612,7 @@ the installer put in your shell's startup file.
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
 attaches three files to that GitHub Release: `branchkit.cjs`, `install.sh` and `latest.json`
-(the version, its checksum and its notes). The bundle script writes the version and checksum into
+(the version, its checksum, its notes and the changelog). The bundle script writes the version and checksum into
 `install.sh`. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.
@@ -619,8 +624,8 @@ the desktop app, its UI package or the website release nothing.
 checkpoint before a risky change, restore when it goes wrong, and what each refusal
 means. An agent decides by itself when to load a skill, so it can miss the question; `run`
 refusing is the second chance. `init` offers to install it, and with it to let Claude Code
-run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree` and `checkpoint ls` without
-asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
+run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and
+`update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. It then offers a
 short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,

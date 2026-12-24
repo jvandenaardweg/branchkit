@@ -7,19 +7,10 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { parseChangelog } from "./changelog";
+import { changeLines } from "./output/changelog-lines";
 import { installSkill, skillInstalled, skillPath } from "./skill";
-import {
-  availableUpdate,
-  check,
-  fetchLatest,
-  installRelease,
-  isNewer,
-  managedFile,
-  mayCheck,
-  parseRelease,
-  plainNotes,
-  updateNotice,
-} from "./update";
+import { availableUpdate, check, fetchLatest, installRelease, isNewer, managedFile, mayCheck, parseRelease, updateNotice } from "./update";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -35,7 +26,7 @@ let env: Record<string, string | undefined>;
 
 /** Serve `version` as the current release. */
 function publish(version: string, body = cliFile(version)): void {
-  files["/latest/download/latest.json"] = JSON.stringify({ version, sha256: sha256(body), notes: "### Features\n\n* one" });
+  files["/latest/download/latest.json"] = JSON.stringify({ version, sha256: sha256(body) });
   files[`/download/v${version}/branchkit.cjs`] = body;
 }
 
@@ -80,10 +71,12 @@ describe("parseRelease", () => {
     ["one split by another", "\u001B\u001B[0m[2Jhi"],
     ["a one-byte introducer", "\u009B**2Jhi"],
     ["a carriage return", "old\rhi"],
-  ])("leaves no control character in the notes: %s", (_case, notes) => {
-    const release = parseRelease(JSON.stringify({ version: "1.2.3", sha256: "a".repeat(64), notes: `one\n${notes}` }));
-    expect(release.notes).toMatch(/^one\n.*hi$/);
-    expect(plainNotes(release.notes).join("")).not.toMatch(/\p{Cc}/u);
+  ])("leaves no control character in the changelog: %s", (_case, change) => {
+    const release = parseRelease(JSON.stringify({ version: "1.2.3", sha256: "a".repeat(64), changelog: `## 1.2.3\n* ${change}` }));
+    const [version, , item] = changeLines(parseChangelog(release.changelog));
+    expect(version).toBe("1.2.3");
+    expect(item).toMatch(/hi$/);
+    expect(item).not.toMatch(/\p{Cc}/u);
   });
 
   it.each([
@@ -93,21 +86,6 @@ describe("parseRelease", () => {
     ["nothing", "null"],
   ])("refuses %s", (_case, json) => {
     expect(() => parseRelease(json)).toThrow("not one Branchkit can read");
-  });
-});
-
-describe("plainNotes", () => {
-  it("reads release-please's changelog as text", () => {
-    const notes = `## [0.2.0](https://x.test/compare) (2026-12-22)
-
-
-### Features
-
-* **core:** link databases ([#63](https://x.test/63)) ([0619f85](https://x.test/0619f85))
-* see [the docs](https://x.test/docs)`;
-
-    expect(plainNotes(notes)).toEqual(["Features", "- core: link databases", "- see the docs"]);
-    expect(plainNotes("")).toEqual([]);
   });
 });
 
