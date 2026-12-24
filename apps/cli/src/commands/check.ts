@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
+import { othersOf } from "../actions/env-files";
 import { judge, listBackends, listClientSockets, type Verdict } from "../connections";
 import { type CliContext, type ConnectionTargets, connectionTargets, isLocalTargets } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
@@ -24,11 +25,14 @@ export async function lookAtApps(context: CliContext, expected: string, checkout
     listClientSockets(pgConnectionParams(baseUrl).port, isLocalTargets(targets)),
     listBackends(ctx.connector),
   ]);
+  const isBranchName = (database: string): boolean =>
+    database !== expected && database !== naming.baseDbName && isProjectDb(naming, database);
+  const others = await othersOf(context, [...new Set(backends.map(({ database }) => database).filter(isBranchName))]);
   return judge({
     backends,
     checkouts: [worktreePath, ...checkouts],
     expected,
-    isProject: (database) => isProjectDb(naming, database),
+    isProject: (database) => isProjectDb(naming, database) && !others.has(database),
     sockets,
     worktree: worktreePath,
   });

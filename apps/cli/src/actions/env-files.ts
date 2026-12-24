@@ -28,24 +28,37 @@ export const strays = (root: string, family: Family): Array<{ database: string; 
   [...findVariables(process.env, family), ...findEnvRefs(root, family)].filter(({ database }) => database !== family.naming.baseDbName);
 
 /**
- * The project's databases, for the settings of the checkout at `worktreePath`. Those of the primary checkout are the
- * user's own, and no copy as in a worktree: a database that only has the name of a branch database is left out there. With
- * the server at hand that is one that was not cloned by Branchkit, else one that no branch has.
+ * Those of `names` that only have the name of a branch database: the user's own, such as a test database. With the server
+ * at hand that is one that was not cloned by Branchkit, else one that no branch has.
  */
-export async function familyAt(context: EnvContext, worktreePath = context.worktreePath): Promise<Family> {
-  const { ctx, mainWorktreeRoot, naming } = context;
-  const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
-  const named = worktreePath === mainWorktreeRoot ? strays(mainWorktreeRoot, family).map(({ database }) => database) : [];
-  if (named.length === 0) {
-    return family;
+export async function othersOf({ ctx, mainWorktreeRoot }: EnvContext, names: string[]): Promise<ReadonlySet<string>> {
+  if (names.length === 0) {
+    return new Set();
   }
-  const [metas, recorded] = await Promise.all([ctx && readDbMetas(ctx.connector, named), recordedBranchDbs(mainWorktreeRoot)]);
+  const [metas, recorded] = await Promise.all([ctx && readDbMetas(ctx.connector, names), recordedBranchDbs(mainWorktreeRoot)]);
   const known = new Set(recorded.values());
   const isOther = (name: string): boolean => {
     const meta = metas?.get(name);
     return !known.has(name) && (metas === undefined || (meta !== undefined && !isDerivedDb(meta)));
   };
-  return { ...family, others: new Set(named.filter(isOther)) };
+  return new Set(names.filter(isOther));
+}
+
+/**
+ * The project's databases, for the settings of the checkout at `worktreePath`, without what {@link othersOf} finds in this
+ * shell, there and in the primary checkout. `uses`: the database it is on, which is the project's whatever it says of itself.
+ */
+export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath): Promise<Family> {
+  const { mainWorktreeRoot, naming } = context;
+  const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
+  const named = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family).map(({ database }) => database));
+  return {
+    ...family,
+    others: await othersOf(
+      context,
+      [...new Set(named)].filter((name) => name !== uses)
+    ),
+  };
 }
 
 /** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. `family`: when known. */
@@ -57,7 +70,7 @@ export async function redirectWorktree(
 ): Promise<RedirectResult> {
   return redirectEnvFiles({
     database: dbName,
-    family: family ?? (await familyAt(context, worktreePath)),
+    family: family ?? (await familyAt(context, dbName, worktreePath)),
     injection: context.injection,
     mainWorktreeRoot: context.mainWorktreeRoot,
     worktreePath,
@@ -104,7 +117,7 @@ export async function pointWorktreeAt(
  */
 export async function pointPrimaryAt(context: EnvContext, dbName: string): Promise<RedirectResult & { envFile: string }> {
   const { injection, mainWorktreeRoot } = context;
-  const family = await familyAt(context, mainWorktreeRoot);
+  const family = await familyAt(context, dbName, mainWorktreeRoot);
   const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
   const spot = envSpot(mainWorktreeRoot, injection);
   const { file, key } = spot;

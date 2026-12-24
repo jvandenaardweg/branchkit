@@ -24,7 +24,7 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: s
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
     database: dbName,
     environment: process.env,
-    family: family ?? (await familyAt(target)),
+    family: family ?? (await familyAt(target, dbName)),
     key: target.injection.key,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
@@ -64,7 +64,7 @@ async function leftBehind(
     return null;
   }
   // What starts Postgres has to start without it.
-  const family = await withContext(globals, progress(io), familyAt).catch(() => familyAt(saved));
+  const family = await withContext(globals, progress(io), (context) => familyAt(context)).catch(() => familyAt(saved));
   const left = strays(saved.worktreePath, family).at(0);
   if (left === undefined) {
     return null;

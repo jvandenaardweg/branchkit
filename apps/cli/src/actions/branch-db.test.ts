@@ -11,6 +11,7 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CliContext } from "../context";
+import { otherSettings } from "../env-owner";
 import { DEFAULT_ENV, readSettings } from "../settings";
 import { chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./branch-db";
 import { envFileFor } from "./env-files";
@@ -165,6 +166,30 @@ describe("what is done to one that is there", () => {
     await chooseBase(context, await here(path));
     await expect(resetBranchDb(context, "shop_dev_feat", path)).rejects.toThrow("does not use shop_dev_feat any more");
     expect(pg.dbs.has("shop_dev_feat")).toBe(false);
+  });
+
+  it.each([
+    ["the worktree's own env file", true],
+    ["the primary checkout's env file", false],
+  ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied) => {
+    const path = worktree("feat");
+    const mine = `DATABASE_URL=${urlOf("shop_dev_old")}\nDIRECT_URL=${urlOf("shop_development")}\nTEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`;
+    pg.dbs.add("shop_dev_test");
+    writeFileSync(join(copied ? path : repo, ".env"), mine);
+    const pointed = (): string => env(path, copied ? ".env" : ".env.local");
+
+    // The setting for a branch whose database was dropped is still one of the project.
+    await createBranchDb(context, await here(path));
+    expect(pointed()).toContain(`DIRECT_URL=${urlOf("shop_dev_feat")}\n`);
+    expect(env(path, ".env.local")).toContain(`DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
+    expect(await otherSettings({ ...context, worktreePath: path }, "shop_dev_feat")).toEqual({ here: null, onBase: [], settings: [] });
+
+    await dropBranchDb(context, "shop_dev_feat");
+    const { changed, left } = await chooseBase(context, await here(path));
+    expect([...changed.flatMap(({ keys }) => keys), ...left.map(({ key }) => key)]).not.toContain("TEST_DATABASE_URL");
+    expect(pointed()).toContain(`DIRECT_URL=${urlOf("shop_development")}\n`);
+    expect(env(path, ".env.local")).not.toContain("TEST_DATABASE_URL");
+    expect(env(copied ? path : repo)).toContain(`TEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`);
   });
 
   it("a reset does not touch the snapshot when the env file can't be written", async () => {

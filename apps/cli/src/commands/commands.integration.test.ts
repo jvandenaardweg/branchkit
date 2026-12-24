@@ -222,6 +222,22 @@ suite("the commands when something is off", () => {
     }, 60_000);
   });
 
+  it("env and check know a database of the user that is named like a branch's", async () => {
+    await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+    appendFileSync(join(project.feature, ".env.local"), `TEST_DATABASE_URL=${uriFor("shop_dev_test")}\n`);
+    const { env } = JSON.parse((await inFeature(["env", "--json"])).out) as { env: Record<string, string> };
+    expect(env.DATABASE_URL).toBe(uriFor(own));
+    expect(env).not.toHaveProperty("TEST_DATABASE_URL");
+
+    // The name that `run` gives its connections, which counts while the server hides the ports.
+    vi.stubEnv("PGAPPNAME", runTag(own));
+    await app(project.feature, own);
+    await app(project.feature, "shop_dev_test");
+    const { code, out } = await inFeature(["check", "--json"]);
+    expect(JSON.parse(out)).toMatchObject({ settings: [], state: "ok", wrong: [] });
+    expect(code).toBe(0);
+  }, 60_000);
+
   describe("run", () => {
     /** The variables that a command in `cwd` gets. */
     async function envOf(cwd: string, ...argv: string[]): Promise<{ env: Record<string, string>; err: string }> {
