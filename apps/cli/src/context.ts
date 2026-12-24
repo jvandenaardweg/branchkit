@@ -5,14 +5,13 @@
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { RefusalError } from "@branchkit/core/errors";
-import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -26,8 +25,9 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
+import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
+import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSettings, settingsIn } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -39,7 +39,7 @@ export interface CliContext {
   /** Installed pg_dump/pg_restore that can't serve this server (re-checked on each call), or null. */
   toolsIssue(): ToolsIssue | null;
   /** How a worktree database's URL reaches its worktree: saved by `init`, else the zero-config default. */
-  injection: InjectionSettings;
+  injection: EnvSettings;
   /** True in the repo's primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
@@ -143,13 +143,14 @@ export async function placeOf(identity: WorktreeIdentityInfo): Promise<RepoPlace
 
 /** Where in a repo `dir` is. */
 export async function locateRepo(dir: string): Promise<RepoPlace> {
-  const identity = await readWorktreeIdentity(dir).catch(async (error: unknown) => {
-    // It refuses, in words, a path that is in no repo.
-    await settingsPath(dir);
-    throw error;
+  const identity = await readWorktreeIdentity(dir).catch(() => {
+    throw notInRepoError(dir);
   });
   return placeOf(identity);
 }
+
+/** The base that a saved connection string names. One without a database is never saved, nor read back. */
+export const savedBaseName = (url: string): string => dbNameFromConnectionString(url) as string;
 
 /** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
 export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
@@ -159,13 +160,16 @@ export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }
       connectionStringForDb: (dbName) => connectionStringForDb(saved.url, dbName),
       injection: saved.injection,
       mainWorktreeRoot,
-      naming: defaultNamingForBase(dbNameFromConnectionString(saved.url) ?? ""),
+      naming: defaultNamingForBase(savedBaseName(saved.url)),
       worktreePath,
     }
   );
 }
 
-export async function detectMigration(repoDir: string): Promise<MigrationSettings> {
+/** The migration tool of a repo, with the folder that gave it away. */
+export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
+
+export async function detectMigration(repoDir: string): Promise<FoundMigrations> {
   const memo = memoizeListDirEntries(readDirEntries);
   const [prisma8, prisma, drizzle] = await Promise.all([
     findPrisma8MigrationsPath(repoDir, memo),
@@ -232,7 +236,10 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
   }
   const targets = connectionTargets(connectionString);
-  if (!targets?.sameServer) {
+  if (targets === null) {
+    throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25");
+  }
+  if (!targets.sameServer) {
     throw new RefusalError(
       "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database"
     );
@@ -299,7 +306,7 @@ export async function buildContext(
   opts: { allowRemote?: boolean; place?: RepoPlace; url?: string; worktree?: string },
   onEvent: OnEvent
 ): Promise<CliContext> {
-  const place = opts.place ?? (await locateRepo(resolve(opts.worktree ?? process.cwd())));
+  const place = opts.place ?? (await locateRepo(folderOf(opts)));
   const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);
@@ -355,7 +362,7 @@ export async function buildContext(
     ctx,
     toolsIssue: () => localToolsIssue(tools),
     dispose: () => connector.end(),
-    injection: saved?.injection ?? DEFAULT_INJECTION,
+    injection: saved?.injection ?? DEFAULT_ENV,
     inPrimary,
     mainWorktreeRoot,
     naming,

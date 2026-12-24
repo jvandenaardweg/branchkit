@@ -281,6 +281,7 @@ describe("starting copies", () => {
     for (const [name, meta] of [
       ["start_other_1", { clonedFrom: "other", startId: "1" }],
       ["start_app_dev_mine", { clonedFrom: "app_dev" }],
+      ["start_app_dev_3", { clonedFrom: "app", startId: "3" }],
       ["start_app_dev_2", {}],
     ] as const) {
       pg.dbs.add(name);
@@ -315,6 +316,23 @@ describe("starting copies", () => {
 });
 
 describe("the start a merge writes to", () => {
+  it("is the branch's own, also with the starts of others there", async () => {
+    const { changeBase, ctx, pg, startData } = project();
+    await createWorktreeDb(ctx, A);
+    changeBase("v2");
+    await createWorktreeDb(ctx, B);
+    changeBase("v3");
+    await createWorktreeDb(ctx, OTHER);
+    for (const [branch, version] of [
+      [A, "v1"],
+      [B, "v2"],
+    ]) {
+      const { dbName } = await privateStart(ctx, branch);
+      expect(pg.applied.get(dbName)).toEqual([version]);
+      expect(startData(branch)).toEqual([version]);
+    }
+  });
+
   it("is a copy of the branch's own while anything else began with the same data", async () => {
     const { changeBase, copies, ctx, pg, startData, startsOf } = project();
     await createWorktreeDb(ctx, A);
@@ -452,6 +470,25 @@ describe("the locks", () => {
     ctx.withLock = lock([]);
     await expect(withBranchLock(ctx, "app_snap", () => Promise.resolve())).rejects.toThrow(/it is the snapshot database/);
     await expect(createWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
+  });
+});
+
+describe("the check of what base has changed", () => {
+  it("is only done to keep a start that a branch needs", async () => {
+    const { ctx } = project();
+    let checks = 0;
+    const sync = ctx.snapshotSync as SnapshotSync;
+    const { check } = sync;
+    sync.check = (...args) => {
+      checks += 1;
+      return check(...args);
+    };
+    await createWorktreeDb(ctx, A);
+    await dropWorktreeDb(ctx, A);
+    await createWorktreeDb(ctx, A);
+    expect(checks).toBe(0);
+    await createWorktreeDb(ctx, B);
+    expect(checks).toBe(1);
   });
 });
 

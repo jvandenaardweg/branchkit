@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { NoneAdapter } from "@branchkit/core/adapters/none";
-import { DEFAULT_INJECTION } from "@branchkit/core/env-injection";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { type Checkout, readCheckout } from "@branchkit/node/checkout";
@@ -12,6 +11,7 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CliContext } from "../context";
+import { DEFAULT_ENV } from "../settings";
 import { chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./branch-db";
 import { envFileFor } from "./env-files";
 import { promoteBranchDb } from "./promote";
@@ -53,7 +53,7 @@ beforeEach(() => {
     connectionStringForDb: urlOf,
     ctx: { connector: pg, migrations: new NoneAdapter(), naming, onEvent: ({ data }) => events.push(data), tools: pg },
     dispose: () => Promise.resolve(),
-    injection: DEFAULT_INJECTION,
+    injection: DEFAULT_ENV,
     inPrimary: true,
     mainWorktreeRoot: repo,
     naming,

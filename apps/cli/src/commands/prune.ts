@@ -90,7 +90,7 @@ async function look(context: CliContext): Promise<Found> {
     skipped: skipped.map(({ db, detail, reason }) => ({
       message:
         reason === "in-use"
-          ? inUseMessage(clients.get(db.name) ?? [])
+          ? inUseMessage(clients.get(db.name) as string[])
           : skipMessage(reason, detail === null ? null : tilde(detail, homedir())),
       name: db.name,
       reason,
@@ -194,7 +194,8 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         clonedAt: meta.clonedAt ?? null,
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
-        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath ?? null),
+        // One without a path is never taken for an orphan.
+        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath as string),
       }))
     );
     const listing = [

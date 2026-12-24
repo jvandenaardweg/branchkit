@@ -39,6 +39,43 @@ describe("agent setup", () => {
     expect(commandsAllowed(dir)).toBe(true);
   });
 
+  it("makes the settings where there are none, and is not content with a part of the rules", () => {
+    expect(commandsAllowed(dir)).toBe(false);
+    expect(allowCommands(dir)).toBe(join(dir, ".claude", "settings.json"));
+    expect(JSON.parse(read(".claude/settings.json"))).toEqual({ permissions: { allow: ALLOWED_RULES } });
+    writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ALLOWED_RULES.slice(1) } }));
+    expect(commandsAllowed(dir)).toBe(false);
+  });
+
+  it("adds them to settings without permissions, or with something else in their place", () => {
+    mkdirSync(join(dir, ".claude"));
+    const cases: Array<[permissions: unknown, kept: string[]]> = [
+      [undefined, []],
+      [null, []],
+      ["none", []],
+      [{ allow: "all" }, []],
+      [{ allow: [1, "Bash(ls)"] }, ["Bash(ls)"]],
+    ];
+    for (const [permissions, kept] of cases) {
+      writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({ permissions }));
+      expect(commandsAllowed(dir)).toBe(false);
+      allowCommands(dir);
+      expect(commandsAllowed(dir)).toBe(true);
+      expect(JSON.parse(read(".claude/settings.json"))).toEqual({ permissions: { allow: [...kept, ...ALLOWED_RULES] } });
+    }
+  });
+
+  it("leaves settings that it can't read as they are", () => {
+    mkdirSync(join(dir, ".claude"));
+    const allow = (): string => allowCommands(dir);
+    for (const text of ["[]", "null", '"text"', "{ // mine\n}"]) {
+      writeFileSync(join(dir, ".claude", "settings.json"), text);
+      expect(commandsAllowed(dir)).toBe(false);
+      expect(allow).toThrow(text.startsWith("{") ? SyntaxError : `${dir}/.claude/settings.json is not a JSON object`);
+      expect(read(".claude/settings.json")).toBe(text);
+    }
+  });
+
   it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
     expect(writeNote(dir)).toEqual(["AGENTS.md", "CLAUDE.md"]);
     expect(read("AGENTS.md")).toBe(`${AGENT_NOTE}\n`);
@@ -56,6 +93,14 @@ describe("agent setup", () => {
     rmSync(join(dir, "AGENTS.md"));
     expect(writeNote(dir)).toEqual(["CLAUDE.md"]);
     expect(writeNote(dir)).toEqual([]);
+  });
+
+  it("appends to both files when neither has the other in it, also to an empty one", () => {
+    writeFileSync(join(dir, "AGENTS.md"), "");
+    writeFileSync(join(dir, "CLAUDE.md"), "Mail me@AGENTS.md\nor see\n@AGENTS.md.bak\n");
+    expect(writeNote(dir)).toEqual(["AGENTS.md", "CLAUDE.md"]);
+    expect(read("AGENTS.md")).toBe(`\n${AGENT_NOTE}\n`);
+    expect(read("CLAUDE.md")).toBe(`Mail me@AGENTS.md\nor see\n@AGENTS.md.bak\n\n${AGENT_NOTE}\n`);
   });
 
   it("writes a linked file once, and never through a link out of the checkout", () => {

@@ -4,19 +4,25 @@ import {
   detectClaude,
   detectCodex,
   detectCursor,
+  detectIntegration,
   mergeClaude,
   mergeCodex,
   mergeCursor,
+  mergeIntegration,
   removeClaude,
   removeCodex,
   removeCursor,
+  removeIntegration,
 } from "./integration-config";
 import {
   CLAUDE_CREATE_COMMAND,
   CLAUDE_REMOVE_COMMAND,
   CODEX_SETUP_COMMAND,
   CURSOR_SETUP_COMMAND,
+  INTEGRATION_TOOLS,
+  isOurCommand,
   PORTABLE_SHIM,
+  templateFor,
 } from "./integration-templates";
 
 /** A config written by an older build that baked the user's absolute shim path. */
@@ -39,6 +45,50 @@ describe("templates", () => {
       expect(command).toContain(PORTABLE_SHIM);
       expect(command).toContain("$HOME");
       expect(command).not.toContain("/Users/");
+    }
+  });
+});
+
+describe.each(INTEGRATION_TOOLS)("the integration of %s", (tool) => {
+  it("is found once it was added, and is gone when it was removed, with what else is there left as it was", () => {
+    const others = JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: "say done", type: "command" }] }] }, version: 1 });
+    for (const content of [null, "", others]) {
+      expect(detectIntegration(tool, content)).toBe("not-configured");
+      const merged = mergeIntegration(tool, content);
+      expect(detectIntegration(tool, merged)).toBe("configured");
+      expect(JSON.parse(removeIntegration(tool, merged))).toEqual(JSON.parse(content || "{}"));
+    }
+  });
+
+  it("leaves a file alone that is no JSON object, or holds something it doesn't know", () => {
+    for (const content of ["[]", "null", "1", "{ nope"]) {
+      expect(detectIntegration(tool, content)).toBe("manual");
+      expect(() => mergeIntegration(tool, content)).toThrow(`${templateFor(tool).relativePath} is not valid JSON`);
+      expect(() => removeIntegration(tool, content)).toThrow(`${templateFor(tool).relativePath} is not valid JSON`);
+    }
+    const events = ["WorktreeCreate", "SessionStart"];
+    const odd = [null, {}, { hooks: "nope" }, { hooks: [null, { command: 1 }, { type: "prompt" }] }];
+    const strange = { hooks: Object.fromEntries(events.map((event) => [event, odd])), "setup-worktree": [null, 1] };
+    const merged = mergeIntegration(tool, JSON.stringify(strange));
+    expect(detectIntegration(tool, merged)).toBe("configured");
+    expect(JSON.parse(removeIntegration(tool, merged))).toEqual(strange);
+  });
+});
+
+describe("isOurCommand", () => {
+  it("knows the commands the app wrote, under both names, and no other", () => {
+    for (const command of [
+      CLAUDE_CREATE_COMMAND,
+      CLAUDE_REMOVE_COMMAND,
+      CODEX_SETUP_COMMAND,
+      CURSOR_SETUP_COMMAND,
+      "branchkit ensure",
+      "'/opt/branchkit-desktop'  removed --yes",
+    ]) {
+      expect(isOurCommand(command)).toBe(true);
+    }
+    for (const command of ["branchkit new", "branchkit ensured", "branchkit-desktop-ensure", "ensure branchkit", "npm run ensure"]) {
+      expect(isOurCommand(command)).toBe(false);
     }
   });
 });

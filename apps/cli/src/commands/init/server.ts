@@ -19,7 +19,7 @@ interface ServerDb {
 }
 
 /** A server that was reached, and what is on it. */
-interface Server {
+export interface Server {
   databases: ServerDb[];
   major: number | null;
 }
@@ -66,7 +66,7 @@ export async function listBases({ server, url }: FoundServer): Promise<CountedDb
   const choices = baseChoices(server.databases);
   const candidates = server.databases.filter((db) => db.name === "postgres" || choices.includes(db));
   const counted = await Promise.all(candidates.map(async (db) => ({ ...db, tables: await countTables(url, db.name) })));
-  return counted.filter((db) => db.name !== "postgres" || (db.tables ?? 0) > 0);
+  return counted.filter((db) => db.name !== "postgres" || Boolean(db.tables));
 }
 
 /** A postgres:// URL that names no database, pointed at the server's own so its databases can be listed; null for any other string. */
@@ -151,14 +151,10 @@ export async function findLocalServer(): Promise<{ server: Server; url: string }
   return null;
 }
 
-/** The server of a connection string, however this machine is called in it. */
+/** The server of a usable connection string, however this machine is called in it. */
 export function serverKey(url: string): string {
-  try {
-    const { host, port } = pgConnectionParams(url);
-    return `${normalHost(decodeURIComponent(host))}:${port}`;
-  } catch {
-    return url;
-  }
+  const { host, port } = pgConnectionParams(url);
+  return `${normalHost(decodeURIComponent(host))}:${port}`;
 }
 
 /** Server and database of a connection string: two that share it name the same family of databases. */

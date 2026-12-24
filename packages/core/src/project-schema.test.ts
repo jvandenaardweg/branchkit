@@ -180,6 +180,23 @@ describe("projectInputSchema", () => {
       expect(firstError({ ...VALID, injection: { mode: "file", targetFile: "/etc/evil", key: "K" } })).toMatch(/relative path/);
     });
 
+    it("says which field is wrong, and does not take blanks for a value", () => {
+      const problem = (injection: ProjectInput["injection"]) =>
+        injectionSchema.safeParse(injection).error?.issues.map((issue) => issue.path);
+      expect(problem({ command: " ", mode: "command" })).toEqual([["command"]]);
+      expect(problem({ mode: "command" })).toEqual([["command"]]);
+      expect(problem({ key: " ", mode: "file", targetFile: ".env" })).toEqual([["key"]]);
+      expect(problem({ mode: "file", targetFile: ".env" })).toEqual([["key"]]);
+      expect(problem({ key: "DATABASE_URL", mode: "file", targetFile: "  " })).toEqual([["targetFile"]]);
+      for (const targetFile of ["\\server\\share", "\\x", " /etc/x", "D:/x", "a\\..\\..\\x", "a/.."]) {
+        expect(problem({ key: "DATABASE_URL", mode: "file", targetFile }), targetFile).toEqual([["targetFile"]]);
+      }
+      // Not a drive, and not a way up.
+      for (const targetFile of ["ab:/x", "a..b/.env", "x\\"]) {
+        expect(problem({ key: "DATABASE_URL", mode: "file", targetFile }), targetFile).toBeUndefined();
+      }
+    });
+
     it("rejects an absolute Windows target", () => {
       expect(firstError({ ...VALID, injection: { mode: "file", targetFile: "C:\\evil", key: "K" } })).toMatch(/relative path/);
     });

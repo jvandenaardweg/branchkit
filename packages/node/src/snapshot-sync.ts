@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 
+import { messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
 import { Client, escapeLiteral, type QueryResultRow } from "pg";
 import { from as copyFrom, to as copyTo } from "pg-copy-streams";
@@ -60,11 +61,6 @@ const ATTEMPTS = 3;
 /** From here on, copying more than a third of base row by row takes longer than a full copy. */
 const LARGE_BYTES = 100_000_000;
 const XIDS = 2n ** 32n;
-
-/** Base is busy in a way that passes: another try may work. */
-class BusyError extends Error {
-  override name = "BusyError";
-}
 
 export const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
@@ -306,10 +302,8 @@ async function viewBase(base: Client, since: Point, readSchema: () => Promise<st
     throw new Error("base was replaced");
   }
   const { rows: tables } = await base.query<Table>(tablesSql((xmin) => freshSql(xmin, since.xid, next)));
-  if (tables.map((table) => table.name).join(",") !== before.map((table) => table.name).join(",")) {
-    throw new BusyError("tables were created or dropped in base just now");
-  }
-  // Base's schema then and now, not base's and the snapshot's: a restored dump is worded differently.
+  // Base's schema then and now, not base's and the snapshot's: a restored dump is worded differently. This also
+  // refuses a table that was made just now, which is not locked.
   const schema = await readSchema();
   if (schema !== since.schema) {
     throw new Error("base's schema changed");
@@ -360,10 +354,8 @@ async function checkOnce(base: Client, snapshot: Client, since: Point, readSchem
   return now;
 }
 
-/** Postgres gave up waiting for a lock, for us or for pg_dump. */
-function isBusy(error: unknown): boolean {
-  return error instanceof BusyError || (error instanceof Error && /due to (lock|statement) timeout/.test(error.message));
-}
+/** Postgres gave up waiting for a lock, for us or for pg_dump. Another try may work. */
+const isBusy = (error: unknown): boolean => /due to (lock|statement) timeout/.test(messageOf(error));
 
 export function createSnapshotSync(connectionString: string, dumpSchema: (db: string) => Promise<string>): SnapshotSync {
   async function withDatabase<T>(db: string, fn: (client: Client) => Promise<T>): Promise<T> {
@@ -375,7 +367,7 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
       await client.query(SETTINGS_SQL);
       return await fn(client);
     } finally {
-      await client.end().catch(() => {});
+      await client.end();
     }
   }
   const readSchema = async (db: string): Promise<string> => schemaHash(await dumpSchema(db));

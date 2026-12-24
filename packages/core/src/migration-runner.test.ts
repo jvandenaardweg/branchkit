@@ -1,10 +1,18 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { runMigrateCommand } from "./migration-runner";
 import type { WorktreeOpEvent } from "./pg-ports";
+
+vi.mock("node:child_process", async (original) => {
+  const child = await original<typeof import("node:child_process")>();
+  return { ...child, spawn: vi.fn(child.spawn) };
+});
 
 const execFileAsync = promisify(execFile);
 
@@ -49,6 +57,17 @@ describe("runMigrateCommand", () => {
     expect(events).toContainEqual({ type: "log", data: "oops" });
   });
 
+  it("goes by how the command ends when its output breaks off", async () => {
+    const { events, onEvent } = recorder();
+    const running = runMigrateCommand({ command: "sleep 0.2; exit 3", connectionString: CONN, cwd: process.cwd(), onEvent });
+    const child = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcess;
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.destroy(new Error("read EPIPE"));
+    }
+    await expect(running).rejects.toThrow(/exited with code 3/);
+    expect(events).toEqual([]);
+  });
+
   it("exposes the connection string as DATABASE_URL to the command", async () => {
     const { events, onEvent } = recorder();
     await runMigrateCommand({ command: 'printf "%s" "$DATABASE_URL"', connectionString: CONN, cwd: process.cwd(), onEvent });
@@ -61,6 +80,26 @@ describe("runMigrateCommand", () => {
     await expect(
       runMigrateCommand({ command: "echo should-not-run", connectionString: CONN, cwd: process.cwd(), onEvent, signal })
     ).rejects.toThrow(/cancelled/);
+    const dir = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await expect(runMigrateCommand({ command: "touch ran", connectionString: CONN, cwd: dir, onEvent, signal })).rejects.toThrow(
+      /cancelled/
+    );
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("gives the command no input to wait for, and keeps no hold on what called it", async () => {
+    const { events, onEvent } = recorder();
+    const controller = new AbortController();
+    const timers = vi.spyOn(globalThis, "clearTimeout");
+    await runMigrateCommand({ command: "cat; echo read", connectionString: CONN, cwd: process.cwd(), onEvent, signal: controller.signal });
+    expect(events).toEqual([{ type: "log", data: "read" }]);
+    // A timer that is left would keep the process alive for five minutes, and a listener would kill whatever got its pid.
+    expect(timers).toHaveBeenCalled();
+    timers.mockRestore();
+    const kill = vi.spyOn(process, "kill");
+    controller.abort();
+    expect(kill).not.toHaveBeenCalled();
+    kill.mockRestore();
   });
 
   it("kills the process and rejects with 'cancelled' when aborted mid-flight", async () => {

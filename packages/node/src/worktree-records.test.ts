@@ -9,6 +9,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,6 +119,17 @@ describe("listWorktreeRecords", () => {
     expect((await listWorktreeRecords(repo)).worktrees[1]).toEqual({ branch: "feature", folder: "there", isMain: false, path, token });
   });
 
+  it("has a worktree both under the path git lists and the one in its record, when a link makes them differ", async () => {
+    const { path, token } = await addWorktree(repo, "feature");
+    symlinkSync(path, join(dir, "link"));
+    writeFileSync(join(repo, ".git", "worktrees", "feature", "gitdir"), "../../../../link/.git\n");
+
+    expect((await listWorktreeRecords(repo)).worktrees.slice(1)).toEqual([
+      { branch: "feature", folder: "there", isMain: false, path, token: null },
+      { branch: null, folder: "gone", isMain: false, path: join(dir, "link"), token },
+    ]);
+  });
+
   it("works for a bare repository", async () => {
     const bare = join(dir, "bare.git");
     execFileSync("git", ["clone", "-q", "--bare", repo, bare]);
@@ -132,7 +144,7 @@ describe("listWorktreeRecords", () => {
   });
 
   it("throws instead of leaving a worktree out", async () => {
-    await expect(listWorktreeRecords(dir)).rejects.toThrow();
+    await expect(listWorktreeRecords(dir)).rejects.toThrow("not a git repository");
     await addWorktree(repo, "feature");
     const tokenFile = join(repo, ".git", "worktrees", "feature", "branchkit-id");
     expect(existsSync(tokenFile)).toBe(true);

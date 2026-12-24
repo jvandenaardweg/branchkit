@@ -8,6 +8,7 @@ describe("NoneAdapter", () => {
     const adapter = new NoneAdapter();
     expect(adapter.guardsPromote).toBe(false);
     expect(await adapter.listOnDiskMigrations("/anything")).toEqual([]);
+    expect(await adapter.hasMigrationsSource("/anything")).toBe(false);
     expect(await adapter.listAppliedMigrations({} as PgConnector, "db")).toBeNull();
   });
 

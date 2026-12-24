@@ -43,10 +43,9 @@ async function describeBroken(target: Client, found: Found[]): Promise<void> {
     );
     for (const { conflict, number } of ours) {
       // The columns of `because` are this row's own, unless other rows point at it.
-      const columns = conflict.kind === "still-used" ? [] : (conflict.because?.columns ?? []);
       conflict.values = (versions.get(number) ?? [])
         .map((value) => ({ ...value, column: plain(value.column) }))
-        .filter(({ column }) => columns.includes(column));
+        .filter(({ column }) => conflict.kind !== "still-used" && conflict.because?.columns.includes(column));
     }
   }
 }

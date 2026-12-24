@@ -11,6 +11,7 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { type CliContext, withContext } from "../context";
+import { silent } from "../io";
 import { interrupted, useProject } from "../testing/project";
 import { systemPgMajor } from "../testing/system-pg";
 import { createBranchDb, resetBranchDb } from "./branch-db";
@@ -34,11 +35,7 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   /** Work with the checkout at `path`, on a server that waits for `before` with each statement. */
   const inside = <T>(path: string, before: (text: string) => unknown, fn: (context: CliContext) => Promise<T>): Promise<T> =>
-    withContext(
-      { worktree: path },
-      () => {},
-      (context) => fn(interrupted(context, before))
-    );
+    withContext({ worktree: path }, silent, (context) => fn(interrupted(context, before)));
   /** Make the change, once, right before the first statement with `text` in it. */
   const at = (text: string, change: () => unknown): ((statement: string) => Promise<void>) => {
     let done = false;

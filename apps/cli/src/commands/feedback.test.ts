@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { Globals } from "../io";
-import { runCli } from "../program";
+import { defaultIo, runCli } from "../program";
+import { fakeTty } from "../testing/fake-tty";
 import { browserOpener, buildIssue, holdsSecret, openBrowser, runFeedback } from "./feedback";
 
 const globals: Globals = { json: false, yes: false };
@@ -67,6 +68,16 @@ describe("buildIssue", () => {
 
     expect(title).toBe("diff is slow");
     expect(body).toMatch(/^diff is slow\non a big table\n\n---\n- Branchkit dev\n- Node \d+\.\d+\.\d+\S*\n- \w+ \S+\n- Postgres 16$/);
+  });
+
+  it("says Bun in a one-file build, which runs on it and calls itself a Node too", () => {
+    const own = Object.getOwnPropertyDescriptor(process, "versions") as PropertyDescriptor;
+    Object.defineProperty(process, "versions", { ...own, value: { ...process.versions, bun: "1.3.0" } });
+    try {
+      expect(buildIssue("x", null).body).toMatch(/- Branchkit dev\n- Bun 1\.3\.0\n- \w+ \S+$/);
+    } finally {
+      Object.defineProperty(process, "versions", own);
+    }
   });
 
   it("leaves Postgres out when its version is unknown", () => {
@@ -153,6 +164,24 @@ describe("runFeedback on a terminal", () => {
   });
 });
 
+it("takes a paste of several lines as one text, none of which answers the next question", async () => {
+  const tty = fakeTty();
+  try {
+    const [open, out] = [vi.fn(async () => true), vi.fn()];
+    const io = { ...defaultIo(), out };
+    const done = runFeedback({ json: false, yes: false }, io, undefined, { open, postgres: async () => 16 });
+    await vi.waitFor(() => expect(tty.written()).toContain("Your feedback (or press Enter to write it on GitHub): "));
+    tty.type("diff is slow\ryes\ron big tables");
+    await vi.waitFor(() => expect(tty.written()).toContain("Open it in your browser? [y/N] "));
+    expect(open).not.toHaveBeenCalled();
+    tty.type("y\r");
+    await done;
+    expect(open).toHaveBeenCalledExactlyOnceWith(buildIssue("diff is slow\nyes\non big tables", 16).url);
+  } finally {
+    tty.restore();
+  }
+});
+
 describe("runFeedback without a terminal", () => {
   it("prints the text and the link, and neither asks nor opens anything", async () => {
     for (const message of ["x", undefined]) {
@@ -217,6 +246,7 @@ describe("opening the browser", () => {
   it("picks the system's own opener, and none without a display", () => {
     expect(browserOpener("darwin", {})).toEqual(["open"]);
     expect(browserOpener("win32", { SystemRoot: "D:\\Win" })).toEqual(["D:\\Win\\System32\\rundll32.exe", "url.dll,FileProtocolHandler"]);
+    expect(browserOpener("win32", {})?.[0]).toBe("C:\\Windows\\System32\\rundll32.exe");
     expect(browserOpener("linux", { DISPLAY: ":0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", { WAYLAND_DISPLAY: "wayland-0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", {})).toBeNull();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertSafeIdentifier,
@@ -32,6 +32,10 @@ const CUSTOM: NamingConfig = {
 describe("slugifyBranch", () => {
   it("lowercases and replaces non-alphanumerics", () => {
     expect(slugifyBranch("feature/foo-bar")).toBe("feature_foo_bar");
+  });
+
+  it("makes one underscore of whatever is between the words, and none at the ends", () => {
+    expect(slugifyBranch("--feat//my -- branch__")).toBe("feat_my_branch");
   });
 
   it("trims leading and trailing underscores", () => {
@@ -108,6 +112,12 @@ describe("parseBackupTimestamp", () => {
     expect(parseBackupTimestamp(name, DEFAULT_NAMING)).toBe("2026-06-30T14:30:22.000Z");
   });
 
+  it("returns null for a name that has the infix and a stamp at the same place, of another base", () => {
+    const name = backupDbName("20260102030405", DEFAULT_NAMING);
+    expect(parseBackupTimestamp(name, DEFAULT_NAMING)).toBe("2026-01-02T03:04:05.000Z");
+    expect(parseBackupTimestamp(`x${name.slice(1)}`, DEFAULT_NAMING)).toBeNull();
+  });
+
   it("returns null for unrelated database names", () => {
     expect(parseBackupTimestamp("app_dev_feature", DEFAULT_NAMING)).toBeNull();
   });
@@ -138,6 +148,11 @@ describe("isBackupDbName", () => {
 });
 
 describe("isWorktreeCloneDbName", () => {
+  it("never takes the base or the snapshot for one, not even when they are called like one", () => {
+    const cfg = { ...CUSTOM, baseDbName: "myapp_wt_main", snapshotDbName: "myapp_wt_snapshot" };
+    expect(["myapp_wt_main", "myapp_wt_snapshot", "myapp_wt_x"].filter((name) => isWorktreeCloneDbName(name, cfg))).toEqual(["myapp_wt_x"]);
+  });
+
   it("accepts dev-prefixed clones and shadows, never base, snapshot or a backup sharing the prefix", () => {
     const naming = defaultNamingForBase("myapp_dev"); // backups (myapp_dev_bak_*) share the dev prefix
     expect(isWorktreeCloneDbName("myapp_dev_feature", naming)).toBe(true);
@@ -207,12 +222,14 @@ describe("assertSafeIdentifier", () => {
 
   it("rejects names with unsafe characters", () => {
     expect(() => assertSafeIdentifier("db", 'x"; DROP DATABASE y; --')).toThrow(/only letters, digits/);
-    expect(() => assertSafeIdentifier("db", "has-dash")).toThrow();
-    expect(() => assertSafeIdentifier("db", "")).toThrow();
+    for (const name of ["has-dash", "", "naïve", "line\n", "a b", "a.b"]) {
+      expect(() => assertSafeIdentifier("db", name), name).toThrow(/^invalid db: [^]*only letters, digits/);
+    }
   });
 
   it("rejects names longer than the postgres identifier limit", () => {
-    expect(() => assertSafeIdentifier("db", "a".repeat(MAX_IDENTIFIER_LENGTH + 1))).toThrow();
+    expect(() => assertSafeIdentifier("db", "a".repeat(MAX_IDENTIFIER_LENGTH))).not.toThrow();
+    expect(() => assertSafeIdentifier("db", "a".repeat(MAX_IDENTIFIER_LENGTH + 1))).toThrow(/^invalid db: /);
   });
 });
 
@@ -309,10 +326,23 @@ describe("defaultNamingForBase", () => {
     }
   });
 
+  it("does so wherever a `_dev_` is in the name, and however long it is", () => {
+    for (const infix of ["_dev_", "_dev", "_dev_dev_", "__dev_", "_"]) {
+      for (let at = 0; at + infix.length <= MAX_IDENTIFIER_LENGTH; at += 1) {
+        for (const length of [at + infix.length, 40, 45, 54, 55, MAX_IDENTIFIER_LENGTH]) {
+          const base = `${"a".repeat(at)}${infix}`.padEnd(length, "b");
+          if (base.length <= MAX_IDENTIFIER_LENGTH) {
+            expect(() => assertNamingSafe(defaultNamingForBase(base)), base).not.toThrow();
+          }
+        }
+      }
+    }
+  });
+
   it("throws for unsafe base names", () => {
-    expect(() => defaultNamingForBase("my-db")).toThrow(/only letters, digits/);
-    expect(() => defaultNamingForBase("")).toThrow();
-    expect(() => defaultNamingForBase("a".repeat(MAX_IDENTIFIER_LENGTH + 1))).toThrow();
+    for (const base of ["my-db", "", "a".repeat(MAX_IDENTIFIER_LENGTH + 1)]) {
+      expect(() => defaultNamingForBase(base), base).toThrow(/^invalid baseDbName: .*only letters, digits/);
+    }
   });
 
   it("strips suffixes case-sensitively", () => {
@@ -339,5 +369,25 @@ describe("dbNameFromConnectionString", () => {
     expect(dbNameFromConnectionString("mysql://u@h/db")).toBeNull();
     expect(dbNameFromConnectionString("not a url")).toBeNull();
     expect(dbNameFromConnectionString("")).toBeNull();
+  });
+});
+
+describe("the name of the base when nobody says one", () => {
+  const load = async () => {
+    vi.resetModules();
+    return (await import("./worktree-naming")).BASE_DB;
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("is what the environment says, also where there is no environment, as in the app's window", async () => {
+    vi.stubEnv("BASE_DB", "shop_development");
+    expect(await load()).toBe("shop_development");
+    vi.stubEnv("BASE_DB", undefined);
+    expect(await load()).toBe("app_development");
+    vi.stubGlobal("process", undefined);
+    expect(await load()).toBe("app_development");
   });
 });

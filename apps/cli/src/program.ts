@@ -4,7 +4,6 @@
  * 2 usage error or guard refusal.
  */
 import { homedir } from "node:os";
-import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
@@ -12,7 +11,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
-import { type Globals, type Io, print } from "./io";
+import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { VERSION } from "./version";
 
@@ -140,7 +139,7 @@ async function savedNote(globals: Globals): Promise<string> {
     import("./settings"),
     import("./context"),
   ]);
-  const { inPrimary, mainWorktreeRoot, settingsFile } = await locateRepo(resolve(globals.worktree ?? process.cwd()));
+  const { inPrimary, mainWorktreeRoot, settingsFile } = await locateRepo(folderOf(globals));
   return `✓ setup saved in ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}`;
 }
 
@@ -353,7 +352,7 @@ export function buildProgram(io: Io): Command {
     .helpGroup("Setup:");
   const changeHook = (change: "installHook" | "removeHook") =>
     run(async (globals) => {
-      const said = await (await import("./git-hook"))[change](resolve(globals.worktree ?? process.cwd()));
+      const said = await (await import("./git-hook"))[change](folderOf(globals));
       print(globals, io, { message: said }, said);
     });
   hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
@@ -362,7 +361,7 @@ export function buildProgram(io: Io): Command {
     .command("post-checkout <previous> <next> <is-branch-switch>", { hidden: true })
     .description("what the git hook runs")
     .action(async (_previous: string, _next: string, isBranchSwitch: string, _opts: unknown, command: Command) => {
-      const dir = resolve(command.optsWithGlobals<Globals>().worktree ?? process.cwd());
+      const dir = folderOf(command.optsWithGlobals<Globals>());
       // The switch itself is done: that the env file can't follow is no reason for git to fail.
       await (await import("./commands/follow")).followSwitch(io, dir, isBranchSwitch === "1").catch((error: unknown) => {
         io.err(`branchkit: could not point the env file to this branch's database: ${messageOf(error)}`);

@@ -18,6 +18,7 @@ const OLDER: Array<[DbKind | undefined, string]> = [
   ["base", `{"promotedFrom":"shop_dev_x","promotedAt":"${at}"}`],
   ["base", `{"restoredFrom":"shop_development_bak_1","restoredAt":"${at}"}`],
   ["base", `{"mergedFrom":"shop_dev_x","mergedAt":"${at}"}`],
+  ["branch", `{"clonedFrom":"shop_dev_y"}`],
   [undefined, `{"protectedAt":"${at}"}`],
   [undefined, "a note of somebody else"],
 ];
@@ -37,6 +38,19 @@ describe("the kind of a database", () => {
     expect(kindOf(meta)).toBe("checkpoint");
     // A kind this version does not know is no reason to read nothing.
     expect(parseDbMeta(`{"version":9,"kind":"vault","clonedFrom":"shop_snapshot"}`)).toEqual({ clonedFrom: "shop_snapshot" });
+  });
+});
+
+describe("parseDbMeta", () => {
+  it("reads nothing out of what is no provenance, and only text out of what is", () => {
+    for (const comment of [null, "", "null", "12", '"text"', "[1]", "true", "{"]) {
+      expect(parseDbMeta(comment), String(comment)).toEqual({});
+    }
+    expect(parseDbMeta('{"clonedFrom":{"name":"x"},"start":1,"worktreePath":null,"clonedAt":"now","other":"x"}')).toEqual({
+      clonedAt: "now",
+    });
+    expect(parseDbMeta('{"kind":"toString","clonedAt":"now"}')).toEqual({ clonedAt: "now" });
+    expect(parseDbMeta('{"kind":["base"],"clonedAt":"now"}')).toEqual({ clonedAt: "now" });
   });
 });
 

@@ -40,7 +40,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       queue.push(key);
     }
   };
-  const onKeypress = (sequence: string | undefined, key: Key | undefined): void => push({ ...key, sequence: key?.sequence ?? sequence });
+  const onKeypress = (_: string | undefined, key: Key): void => push(key);
   const onResize = (): void => push({ name: "resize" });
   // A crash must not leave the shell in raw mode on the alternate screen.
   const restore = (): void => {

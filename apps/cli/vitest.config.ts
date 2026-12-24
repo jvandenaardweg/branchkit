@@ -6,5 +6,13 @@ export default defineConfig({
     globals: true,
     // Against a one-file build (src/testing/one-file.ts) every command is a process of its own.
     testTimeout: process.env.BRANCHKIT_BIN ? 60_000 : 5000,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/testing/**"],
+      reporter: process.env.CI ? ["text"] : ["text", "html"],
+      // Every line and branch: code that no test can reach is better written without it.
+      thresholds: { 100: true },
+    },
   },
 });

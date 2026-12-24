@@ -128,18 +128,14 @@ export function defaultNamingForBase(baseDbName: string): NamingConfig {
       : baseDbName;
   const stem = stripped || baseDbName;
   const snapshotDbName = `${stem.slice(0, MAX_IDENTIFIER_LENGTH - "_snapshot".length)}_snapshot`;
+  const room = MAX_DEV_DB_PREFIX_LENGTH - "_dev_".length;
+  let devDbPrefix = `${stem.slice(0, room)}_dev_`;
   // Truncating the stem can land exactly before an interior `_dev_`, making the
   // candidate a prefix of base/snapshot — which assertNamingSafe rejects because a
-  // branch slug could then derive their exact name. Shrink until clear (≤1 step),
-  // with a fallback so the function is total.
-  let prefixStem = stem.slice(0, MAX_DEV_DB_PREFIX_LENGTH - "_dev_".length);
-  let devDbPrefix = `${prefixStem}_dev_`;
-  while (prefixStem.length > 0 && (baseDbName.startsWith(devDbPrefix) || snapshotDbName.startsWith(devDbPrefix))) {
-    prefixStem = prefixStem.slice(0, -1);
-    devDbPrefix = `${prefixStem}_dev_`;
-  }
-  if (baseDbName.startsWith(devDbPrefix) || snapshotDbName.startsWith(devDbPrefix)) {
-    devDbPrefix = "wt_dev_";
+  // branch slug could then derive their exact name. One character less is always clear,
+  // and the snapshot's name starts with the prefix only when base's does.
+  if (baseDbName.startsWith(devDbPrefix)) {
+    devDbPrefix = `${stem.slice(0, room - 1)}_dev_`;
   }
   return { backupInfix: BACKUP_INFIX, baseDbName, devDbPrefix, snapshotDbName };
 }

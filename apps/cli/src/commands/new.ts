@@ -59,18 +59,18 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const { existing, needsHook, snapshot, ...made } = await createBranchDb(target, checkout, { fresh: opts.fresh, from });
     reportRedirect(made, made.database, io);
-    const key = injection.key ?? "DATABASE_URL";
+    const { key } = injection;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
-    const file = made.envFile && tilde(made.envFile, homedir());
+    const file = tilde(made.envFile, homedir());
     const human = existing
       ? [
           `${made.database} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,
-          ...(file ? [`  ${key} in ${file} points to it`] : []),
+          `  ${key} in ${file} points to it`,
         ]
       : [
           `created ${made.database}`,
           `  a copy of ${from ?? `${naming.baseDbName}${taken}`}`,
-          ...(file ? [`  ${key} written to ${file}`] : []),
+          `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run -- <command>",
         ];
     print(globals, io, { ...made, created: !existing, from: from ?? null, snapshot }, human.join("\n"));

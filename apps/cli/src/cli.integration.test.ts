@@ -22,7 +22,6 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
-import { runInit } from "./commands/init/init";
 import { buildContext, type CliContext } from "./context";
 import type { Io } from "./io";
 import type { TreeDb } from "./project-tree";
@@ -30,6 +29,7 @@ import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
+import { clear, guided, key, type } from "./testing/guided";
 import { PROGRAM } from "./testing/one-file";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
@@ -99,8 +99,6 @@ suite("standalone CLI against a real Postgres", () => {
     const code = await runCli([...argv, "--json"], io);
     return { code, err, json: out.length === 1 ? (JSON.parse(out[0]) as Record<string, unknown>) : {}, out };
   }
-
-  const key = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
 
   beforeAll(async () => {
     container = await startPostgres(major as number);
@@ -1959,7 +1957,9 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       await sql(branchDb, "UPDATE item SET stock = 7 WHERE id = 3");
       const refused = await mergeIn(main, "prices", "--yes");
       expect(refused.code).toBe(2);
-      expect(refused.err.join("\n")).toContain(`${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run`);
+      expect(refused.err.join("\n")).toContain(
+        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`npx prisma migrate`
+      );
 
       await migrate(name, statement, [main]);
       const merged = await mergeIn(main, "prices", "--take", "base", "--yes");
@@ -2122,37 +2122,6 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     expect(await cli("checkpoint", "ls", "--worktree", primary)).toMatchObject({ code: 0, json: { checkpoints: [] } });
   }, 60_000);
 
-  /** Answer the guided setup with `keys`; the frames it drew and what it printed come back. */
-  async function guided(
-    keys: Key[],
-    globals: { worktree: string; url?: string },
-    opts: { envPath?: string } = {}
-  ): Promise<{ frames: string[]; out: string[]; saved: boolean }> {
-    const frames: string[] = [];
-    const out: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 140,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: () => Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" }),
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
-    clearGitCaches();
-    const io: Io = {
-      color: false,
-      confirm: () => Promise.resolve(false),
-      err: () => undefined,
-      interactive: true,
-      out: (line) => out.push(line),
-    };
-    const outcome = await runInit({ json: false, yes: false, ...globals }, io, opts, terminal);
-    return { frames, out, saved: outcome === "saved" };
-  }
-  const type = (text: string): Key[] => [...text].map((sequence) => ({ name: sequence, sequence }));
-  const clear: Key = { ctrl: true, name: "u" };
   const settingsFile = (): string => join(tmp, "repo", ".git", "branchkit.json");
 
   it("init: cancelling saves nothing", async () => {

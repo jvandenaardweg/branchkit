@@ -269,6 +269,67 @@ suite("prune against a real Postgres", () => {
     expect(await branchDbs()).toEqual(["shop_dev_reused", "shop_dev_shared"]);
   }, 90_000);
 
+  it("shows what it does know of a database that does not say everything", async () => {
+    const path = await worktree("bare");
+    git(repo, "switch", "-q", "-c", "here");
+    await ok("new", "--worktree", repo);
+    git(repo, "switch", "-q", "main");
+    git(repo, "branch", "-D", "here");
+    removeWorktree(path);
+    await editMeta("shop_dev_bare", { clonedAt: undefined, worktreeBranch: undefined, worktreeBranchId: undefined });
+    // Its size is for those who may connect to it.
+    await sql('REVOKE CONNECT ON DATABASE "shop_dev_bare" FROM PUBLIC');
+    await sql("CREATE ROLE looker LOGIN PASSWORD 'looker'");
+    const url = new URL(uriFor("shop_development"));
+    url.username = "looker";
+    url.password = "looker";
+
+    const { code, err, out } = await cli(["prune", "--dry-run", "--worktree", repo, "--url", url.toString()]);
+
+    expect(code, err).toBe(0);
+    expect(out.split("\n")).toEqual([
+      "2 databases whose worktree or branch is gone:",
+      "",
+      "  shop_dev_bare",
+      "    ",
+      `    worktree was ${path}`,
+      "  shop_dev_here",
+      expect.stringMatching(/^ {4}[\d.]+ MB · created .* · branch here is gone$/),
+    ]);
+  }, 60_000);
+
+  it("says which one it is at, and why it leaves one that was named", async () => {
+    for (const branch of ["one", "two", "busy"]) {
+      removeWorktree(await worktree(branch));
+    }
+    const client = new Client({ connectionString: uriFor("shop_dev_busy") });
+    await client.connect();
+    const shown = new Set<string>();
+    let line: (() => string) | null = null as (() => string) | null;
+    const timer = setInterval(() => line && shown.add(line()), 1);
+    const [err, out]: [string[], string[]] = [[], []];
+    const io: Io = {
+      color: false,
+      confirm: () => Promise.resolve(true),
+      err: (text) => {
+        err.push(text);
+      },
+      loading: (what) => {
+        line = what;
+      },
+      out: (text) => out.push(text),
+    };
+    clearGitCaches();
+    const code = await runCli(["prune", "shop_dev_one", "shop_dev_two", "shop_dev_busy", "--worktree", repo], io);
+    clearInterval(timer);
+    expect(code, err.join("\n")).toBe(0);
+    expect([...shown]).toEqual(["1 of 2: shop_dev_one", "2 of 2: shop_dev_two"]);
+    expect(line).toBeNull();
+    expect(err.join("\n")).toContain("Left alone:\n  shop_dev_busy  1 open connection (unnamed)\n");
+    expect(out).toEqual(["dropped 2 databases\n  shop_dev_one\n  shop_dev_two"]);
+    await client.end();
+  }, 60_000);
+
   it("drops only the databases that are named", async () => {
     for (const branch of ["a", "b"]) {
       removeWorktree(await worktree(branch));

@@ -113,6 +113,24 @@ describe("overviewLines", () => {
     );
   });
 
+  it("names only the kind of rule that differs, and one enum value as one", () => {
+    const check = { change: "added" as const, columns: ["at"], definition: "CHECK ((at > 0))" };
+    const index = { change: "added" as const, definition: "btree (at)", unique: false };
+    const lines = overviewLines(
+      diffOf([], {
+        enums: [{ change: "changed", name: "status", schema: "public", valuesOnlyInBase: ["void"], valuesOnlyInBranch: [] }],
+        tables: [shape("a", { constraints: [check] }), shape("b", { indexes: [index, { ...index, definition: "btree (b)" }] })],
+      }),
+      false
+    );
+    expect(lines.slice(3)).toEqual([
+      "  a      1 constraint  same",
+      "  b      2 indexes     same",
+      "",
+      "  Enum       status: void is only in base",
+    ]);
+  });
+
   it("cuts a long name rather than the counts beside it", () => {
     const name = "a_table_with_a_very_long_name_that_goes_on";
     const lines = overviewLines(diffOf([entry(name, { counts: { added: 1, changed: 0, removed: 0 } })]), false, 40);
@@ -123,6 +141,10 @@ describe("overviewLines", () => {
   it("says so when nothing differs", () => {
     expect(overviewLines({ ...diffOf([]), branch: null }, false)).toEqual(["shop_dev_coupons compared with base", "", "  No differences."]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
+    // Red is for data that is lost.
+    expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");
+    const loses = diffOf([entry("orders", { counts: { added: 0, changed: 0, removed: 1 } })]);
+    expect(lostDataLine(loses, true)).toBe(`\u001B[31m${lostDataLine(loses, false)}\u001B[39m`);
   });
 });
 
@@ -201,6 +223,46 @@ describe("tableLines", () => {
     ]);
   });
 
+  it("lists every constraint, also of a column that was there, and pairs only what is about the same", () => {
+    const added = (columns: string[], definition: string) => ({ change: "added" as const, columns, definition });
+    const removed = (columns: string[], definition: string) => ({ change: "removed" as const, columns, definition });
+    const schema = shape("orders", {
+      columns: [column("code", null, "text"), column("note", "text", "character varying(9)")],
+      constraints: [
+        added(["code"], "FOREIGN KEY (code) REFERENCES codes(code)"),
+        added(["email"], "UNIQUE (email)"),
+        added(["note"], "UNIQUE (note)"),
+        removed(["total"], "CHECK ((total > 0))"),
+        removed(["total"], "CHECK ((total < 9))"),
+        added(["total"], "CHECK ((total > 1))"),
+        added(["total"], "UNIQUE (total)"),
+        added(["price"], "CHECK ((price > 1))"),
+      ],
+    });
+    expect(tableLines(item("orders", { schema }), [], false, 100).slice(3, -2)).toEqual([
+      "  code    –          text, references codes(code)",
+      "  note    text       varchar(9)",
+      "  unique  –          (email)",
+      "  unique  –          (note)",
+      "  check   total > 0  total > 1",
+      "  check   total < 9  –",
+      "  unique  –          (total)",
+      "  check   –          price > 1",
+    ]);
+  });
+
+  it("says nothing of more rows or of columns where there are none", () => {
+    const data = entry("orders", { counts: { added: 1, changed: 0, removed: 0 } });
+    expect(tableLines(item("orders", { data }), [{ change: "added", columns: [], pk: { id: "7" } }], false, 80)).toEqual([
+      "orders compared with base",
+      "",
+      "  ROW",
+      "  7    new",
+      "",
+      "One row: branchkit diff orders 7",
+    ]);
+  });
+
   it("shows a definition as Postgres has it when only that tells the two sides apart", () => {
     const schema = shape("t", {
       columns: [
@@ -274,6 +336,10 @@ describe("tableLines", () => {
     const lines = tableLines(item("orders", { data }), [row], false, 80);
 
     expect(lines[3]).toBe("  4f1c7a52-0000-4000-8000-000000000001 it's  changed  first_name and 2 more");
+    const names = (...columns: string[]): string => tableLines(item("orders", { data }), [{ ...row, columns }], false, 80)[3];
+    expect(names("id", "city", "a_name_that_is_too_long_for_it")).toContain("  id, city and 1 more");
+    expect(names("id", "a", "b", "c", "a_name_that_is_too_long_for_it")).toContain("  id, a, b, c and 1 more");
+    expect(names("id", "a_name_that_is_too_long_for_it", "b", "c")).toMatch(/ {2}id and 3 more$/);
     expect(lines.at(-1)).toBe(String.raw`One row: branchkit diff orders 4f1c7a52-0000-4000-8000-000000000001 'it'\''s'`);
   });
 });
@@ -355,16 +421,54 @@ describe("rowLines", () => {
     ]);
   });
 
+  it("cuts a value that fits by its length, but not in the lines its words need", () => {
+    const words = (first: string): string => [first, ...Array.from({ length: 5 }, (_, index) => `${index}${"x".repeat(9)}`)].join(" ");
+    expect(lines({ v: words("before-it.") }, { v: words("after-it..") }, 50).slice(3)).toEqual([
+      "  v       before-it.           after-it..",
+      "          0xxxxxxxxx           0xxxxxxxxx",
+      "          1xxxxxxxxx           1xxxxxxxxx",
+      "          2xxxxxxxxx           2xxxxxxxxx",
+      "          …                    …",
+      "",
+      "  Long values are cut. In full: branchkit diff --json orders 7",
+    ]);
+  });
+
   it("colours only the words that differ", () => {
     const line = rowLines("orders", row({ v: "a 49.00 b" }, { v: "a 44.10 b" }), true, 80)[3];
 
     expect(line).toBe("  v       a \u001B[31m49.00\u001B[39m b  a \u001B[32m44.10\u001B[39m b");
   });
 
+  it("colours what was added or left out between words, and not the words around it", () => {
+    expect(rowLines("orders", row({ v: "a, b" }, { v: "a; b" }), true, 80)[3]).toBe(
+      "  v       a\u001B[31m,\u001B[39m b  a\u001B[32m;\u001B[39m b"
+    );
+    expect(rowLines("orders", row({ v: "a b" }, { v: "a bc" }), true, 80)[3]).toBe(
+      "  v       a \u001B[31mb\u001B[39m   a \u001B[32mbc\u001B[39m"
+    );
+  });
+
+  it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {
+    const same = "word ".repeat(200);
+    const [first] = lines({ v: `x${same}` }, { v: `y${same}` }, 60).slice(3);
+    expect(first).toMatch(/^ {2}v {7}xword word.* yword word/);
+    const last = lines({ v: `${same}x` }, { v: `${same}y` }, 60).slice(3);
+    expect(last[0]).toMatch(/^ {2}v {7}…word.* …word/);
+    expect(last.join("\n")).toMatch(/x +word word.*y$|x {2,}.*y$/m);
+    expect(last.at(-1)).toBe("  Long values are cut. In full: branchkit diff --json orders 7");
+  });
+
+  it("shows a character at a time where not even one fits", () => {
+    expect(lines({ v: "😀😀" }, { v: "" }, 10).slice(3, 5).join("")).toContain("😀");
+  });
+
   it("never splits a character, and measures the wide ones", () => {
     const drawn = lines({ v: `${"😀".repeat(400)}a` }, { v: `${"😀".repeat(400)}b` }, 61);
 
     expect(drawn.join("")).not.toMatch(/\p{Cs}/u);
+    // Nor one that begins at an odd place.
+    expect(lines({ v: `x${"😀".repeat(400)}` }, { v: `y${"😀".repeat(400)}` }, 61).join("")).not.toMatch(/\p{Cs}/u);
     expect(Math.max(...drawn.slice(0, -1).map((line) => textWidth(line)))).toBeLessThanOrEqual(61);
   });
 });

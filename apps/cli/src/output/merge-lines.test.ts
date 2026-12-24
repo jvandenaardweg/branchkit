@@ -47,6 +47,43 @@ describe("mergeLines", () => {
     );
   });
 
+  it("shows a conflict with the value on each side, and how to take one of them", () => {
+    const values = [
+      { base: "12", branch: "15", column: "amount", start: "10" },
+      { base: "", branch: null, column: "note", start: "new" },
+    ];
+    const conflicts = [conflict({ values }), conflict({ key: ["2"], kind: "both-added", take: "orders:2" })];
+    expect(text({ conflicts })).toBe(`title
+
+2 conflicts. Merge again and say which side wins:
+
+  orders 1: both changed it
+    COLUMN  BEFORE  BASE  BRANCH
+    amount  10      12    15
+    note    new           –
+    --take orders:1=base  or  --take orders:1=branch
+
+  orders 2: both added it, with different values
+    --take orders:2=base  or  --take orders:2=branch
+
+  For a whole table: --take orders=base. For everything: --take base, or --take branch`);
+  });
+
+  it("counts what changes in each table, and names the side that won a settled conflict", () => {
+    const tables = [
+      { deleted: 1, inserted: 1200, table: "orders", updated: 2 },
+      { deleted: 0, inserted: 0, table: "users", updated: 3 },
+    ];
+    expect(text({ conflicts: [conflict({ taken: "branch" })], tables })).toBe(`title
+
+  TABLE   ROWS
+  orders  1,200 new · 2 changed · 1 deleted
+  users   3 changed
+
+1 conflict settled:
+  orders 1  the branch wins`);
+  });
+
   it("offers only the side that can be taken, quoted for a shell, and shows a line break as text", () => {
     const shown = text({
       conflicts: [
@@ -87,6 +124,8 @@ describe("mergeLines", () => {
       "1 new row stays in shop_dev_a\n"
     );
     expect(shown).toContain("1 row in shop still points where it did: the new row stays behind\n  refunds 7  order_id");
+    const held = [7, 8].map((id) => ({ columns: ["order_id"], key: [String(id)], table: "refunds" }));
+    expect(text({ heldBack: held })).toContain("2 rows in shop still point where they did");
     expect(shown.split("\n").at(-1)).toBe("warning: shop has large objects. Those are not merged");
   });
 });

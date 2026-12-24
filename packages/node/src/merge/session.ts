@@ -20,7 +20,7 @@ export async function withClients<T>(connectionString: string, databases: string
     return await fn(...clients);
   } finally {
     // This also undoes what was not committed.
-    await Promise.all(clients.map((client) => client.end().catch(() => {})));
+    await Promise.all(clients.map((client) => client.end()));
   }
 }
 

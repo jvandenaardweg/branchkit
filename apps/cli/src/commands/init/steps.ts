@@ -7,7 +7,6 @@ import { join, resolve } from "node:path";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
-import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl } from "../../context";
@@ -26,7 +25,7 @@ import { checkEnvFile, type Setup } from "./setup";
 async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boolean> {
   const left = await setup.leftBy(next);
   if (left !== null) {
-    const old = dbNameFromConnectionString(setup.savedUrl ?? "");
+    const old = setup.savedBase;
     const go = await screen.choose(
       `This leaves the databases of ${old} behind`,
       [left, "They stay on the server, but Branchkit no longer lists them.", `To come back to them, choose ${old} as the base again.`],
@@ -155,28 +154,25 @@ async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
       { label: "Detect it in each worktree", note: `${detected} here`, value: "" },
       ...files.map((file, index) => ({
         label: file,
-        note: file === ".envrc" ? `for direnv, ${notes[index]}` : (notes[index] ?? undefined),
+        note: file === ".envrc" ? `for direnv, ${notes[index]}` : notes[index],
         value: file,
       })),
       { label: "Another file", value: undefined },
     ],
     initial
   );
-  if (picked === null) {
-    return false;
-  }
-  const file =
-    picked ??
-    (await screen.input(
-      "Env file, relative to the worktree",
-      setup.draft.envFile ?? "",
-      async (value) => injectionProblem(value, setup.draft.envKey) ?? (await checkEnvFile(setup.worktreePath, value)).problem
-    ));
-  if (file !== null) {
-    setup.draft.envFile = file === "" ? null : file;
-  }
+  const file = picked === undefined ? await typeEnvFile(setup, screen) : picked;
+  // Backed out: as it was. Nothing typed: find it in each worktree.
+  setup.draft.envFile = file === null ? setup.draft.envFile : file || null;
   return file !== null;
 }
+
+const typeEnvFile = (setup: Setup, screen: Screen): Promise<string | null> =>
+  screen.input(
+    "Env file, relative to the worktree",
+    setup.draft.envFile ?? "",
+    async (value) => injectionProblem(value, setup.draft.envKey) ?? (await checkEnvFile(setup.worktreePath, value)).problem
+  );
 
 async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   const key = await screen.input("Variable name", setup.draft.envKey, (value) => injectionProblem(null, value));
@@ -209,11 +205,10 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
   const dir =
     picked &&
     (await screen.input("Folder with pg_dump and pg_restore", setup.draft.pgBinDir ?? "", (value) => toolsFolderProblem(value, setup)));
-  if (!dir) {
-    return false;
+  if (dir) {
+    setup.draft.pgBinDir = toolsFolder(dir);
   }
-  setup.draft.pgBinDir = toolsFolder(dir);
-  return true;
+  return Boolean(dir);
 }
 
 /** Whether the base may be on another machine. False when the user backed out. */

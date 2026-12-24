@@ -85,6 +85,14 @@ export async function brokenReferences(check: Check): Promise<Found[]> {
   return broken.flat();
 }
 
+/** A last look once the changes are written: with foreign keys kept quiet, nothing else would notice. */
+export async function assertReferences(check: Omit<Check, "written">): Promise<void> {
+  const broken = await brokenReferences({ ...check, written: true });
+  if (broken.length > 0) {
+    throw new Error(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`);
+  }
+}
+
 /** The merged rows that break a CHECK, which each side's own version did not. */
 export async function brokenChecks(target: Client, changes: Iterable<Change>): Promise<Found[]> {
   const broken: Found[][] = [];

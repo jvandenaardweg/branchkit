@@ -15,7 +15,7 @@ import type { Client } from "pg";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, findTable, isSameCatalog, type Link, plain, qualified, readCatalog } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
-import { brokenReferences } from "./checks";
+import { assertReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
 import { findLooseIds, type LooseId } from "./loose-ids";
 import { findDoubled } from "./migrated-rows";
@@ -129,8 +129,8 @@ function linkOf(catalog: Catalog, typed: string, parentName: string): Link {
   };
 }
 
-/** What `fn` makes of each of `items`, without those it refuses. */
-function known<T, R>(items: T[], fn: (item: T) => R): R[] {
+/** What `fn` makes of each of `items`, without those it refuses. Exported for tests. */
+export function known<T, R>(items: T[], fn: (item: T) => R): R[] {
   return items.flatMap((item) => {
     try {
       return [fn(item)];
@@ -154,7 +154,7 @@ function explain(error: unknown, target: string): unknown {
   if (code !== undefined && BROKEN_RULE.has(code)) {
     const rule = constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`);
     // For the other two it is the whole row, with everything in it.
-    const which = code === "23505" || code === "23P01" ? `${detail ?? ""} ` : "";
+    const which = code === "23505" || code === "23P01" ? `${detail} ` : "";
     return new RefusalError(
       `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${which}Change one of the two rows, and merge again`,
       { cause: error }
@@ -310,10 +310,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           for (const change of changes.values()) {
             await writeRows(target, change);
           }
-          const broken = await brokenReferences({ catalog, changes, target, written: true });
-          if (broken.length > 0) {
-            throw new Error(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`);
-          }
+          await assertReferences({ catalog, changes, target });
           const mergedAt = new Date().toISOString();
           // Settling a conflict says what the next merges do, so that can be undone as well.
           if (plan.tables.length + plan.conflicts.length > 0) {

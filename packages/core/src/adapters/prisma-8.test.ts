@@ -1,12 +1,13 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import type { PgConnector, SqlClient } from "../pg-ports";
+import { interceptQueries } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
-import type { RefTreeReader } from "./adapter";
+import type { DirEntry, RefTreeReader } from "./adapter";
 import { findPrisma8MigrationsPath, Prisma8MigrationAdapter } from "./prisma-8";
 
 const INIT = "20260101T0900_init";
@@ -80,6 +81,25 @@ describe("findPrisma8MigrationsPath", () => {
     await mkdir(join(root, "migrations/app/refs"), { recursive: true });
     expect(await findPrisma8MigrationsPath(root)).toBeNull();
   });
+
+  it("wants a directory `app` with a directory of a migration in it, whatever else is there", async () => {
+    const at = (inMigrations: DirEntry[], inApp: DirEntry[]) =>
+      findPrisma8MigrationsPath("/root", (path) => {
+        const dirs: Record<string, DirEntry[]> = {
+          "/root": [{ isDirectory: true, name: "migrations" }],
+          "/root/migrations": inMigrations,
+          "/root/migrations/app": inApp,
+        };
+        return dirs[path] ?? [];
+      });
+    const [app, init] = ["app", INIT].map((name) => ({ isDirectory: true, name }));
+    const readme = { isDirectory: false, name: "README.md" };
+    expect(await at([readme, app], [readme, init])).toBe("migrations/app");
+    expect(await at([{ ...app, isDirectory: false }], [init])).toBeNull();
+    expect(await at([{ ...app, name: "other" }], [init])).toBeNull();
+    expect(await at([app], [{ ...init, isDirectory: false }])).toBeNull();
+    expect(await at([app], [{ ...init, name: `old_${INIT}` }])).toBeNull();
+  });
 });
 
 describe("listOnDiskMigrations", () => {
@@ -93,6 +113,40 @@ describe("listOnDiskMigrations", () => {
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON]);
     expect(await adapter.hasMigrationsSource(root)).toBe(true);
     expect(await adapter.hasMigrationsSource(await repo([]))).toBe(false);
+  });
+
+  it("leaves out what it can't read as a migration", async () => {
+    const root = await repo([[INIT, null, "h1"]]);
+    const files: Record<string, unknown> = {
+      "20260105T0900_no_target": { from: "h1" },
+      "20260106T0900_number": { from: "h1", to: 2 },
+      "20260107T0900_no_origin": { to: "h2" },
+      "20260108T0900_null": null,
+    };
+    for (const [name, content] of Object.entries(files)) {
+      await mkdir(join(root, "migrations/app", name));
+      await writeFile(join(root, "migrations/app", name, "migration.json"), JSON.stringify(content));
+    }
+    await writeFile(join(root, "migrations/app/20260109T0900_file"), "");
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT]);
+  });
+
+  it("tells the newest side of a fork by when it was planned, not by its name", async () => {
+    const root = await repo([
+      [INIT, null, "h1"],
+      [COUPON, "h1", "coupon"],
+      [INVOICE, "h1", "invoice"],
+      [INVOICE_AGAIN, "coupon", "both"],
+    ]);
+    // Named by hand: it is the oldest one, although its name says that it is the newest.
+    const renamed = "20270101T0900_invoice";
+    await rename(join(root, "migrations/app", INVOICE), join(root, "migrations/app", renamed));
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON, INVOICE_AGAIN]);
+
+    // One without a date goes before the others.
+    const dir = join(root, "migrations/app", renamed, "migration.json");
+    await writeFile(dir, JSON.stringify({ createdAt: 20_270_101, from: "h1", to: "invoice" }));
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON, INVOICE_AGAIN]);
   });
 
   it("keeps both sides of a fork until one is planned again, then leaves out the obsolete one", async () => {
@@ -130,6 +184,18 @@ describe("listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(broken, "db", [root])).toBeNull();
   });
 
+  it("takes a database without a row in its signatures for one that is not signed", async () => {
+    const root = await repo([[INIT, null, "h1"]]);
+    const client = { query: async () => ({ rows: [] }) } as unknown as SqlClient;
+    expect(await adapter.listAppliedMigrations({ withClient: (_db, fn) => fn(client) }, "db", [root])).toEqual([]);
+  });
+
+  it("knows a contract that a migration starts from, though none on disk leads to it", async () => {
+    // Its baseline was squashed away.
+    const root = await repo([[COUPON, "h1", "h2"]]);
+    expect(await adapter.listAppliedMigrations(connect({ ledger: [[INIT, null, "h1"]], signature: "h1" }), "db", [root])).toEqual([]);
+  });
+
   it("does not call a database that `db update` moved in sync", async () => {
     const root = await repo([[INIT, null, "h1"]]);
     const migrated = connect({
@@ -156,6 +222,11 @@ describe("listAppliedMigrations", () => {
     });
     expect(await adapter.listAppliedMigrations(db, "db", [root])).toEqual([INIT, COUPON, "h2"]);
     expect(await adapter.listAppliedMigrations(db, "db")).toEqual([INIT, COUPON, "h2"]);
+    // Nothing in the ledger either: only the contract is known.
+    expect(await adapter.listAppliedMigrations(connect({ signature: "h9" }), "db", [root])).toEqual(["h9"]);
+    // An adopted one starts its ledger at a contract that is nowhere.
+    const adopted = connect({ ledger: [[COUPON, null, "h2"]], signature: "h2" });
+    expect(await adapter.listAppliedMigrations(adopted, "db", [root])).toEqual([COUPON, "h2"]);
   });
 
   it("asks a database that ran an obsolete migration to migrate, not to merge", async () => {
@@ -205,6 +276,19 @@ describe("a project upgraded from Prisma 7", () => {
   it("counts Prisma 8's as not applied in a database that was not signed yet", async () => {
     const main = await repo(edges, [OLD]);
     expect(await upgraded.listAppliedMigrations(connect({ prisma7: [OLD] }), "db", [main])).toEqual([OLD]);
+    // Neither of them ever ran.
+    expect(await upgraded.listAppliedMigrations(connect({}), "db", [main])).toEqual([]);
+  });
+
+  it("does not know what is applied when only the Prisma 7 history can't be read", async () => {
+    const main = await repo(edges, [OLD]);
+    const denied = (when: (sql: string) => boolean, db: Db) =>
+      interceptQueries(connect(db), (run, text, values) =>
+        when(text) ? Promise.reject(Object.assign(new Error("permission denied"), { code: "42501" })) : run(text, values)
+      );
+    const isPrisma7 = (sql: string) => sql.includes("_prisma_migrations");
+    expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD], signature: "h2" }), "db", [main])).toBeNull();
+    expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD] }), "db", [main])).toBeNull();
   });
 });
 
@@ -226,6 +310,10 @@ describe("listMigrationsOnRef", () => {
     expect(await adapter.listMigrationsOnRef(reader, local, "origin/main")).toEqual([INIT, COUPON]);
     expect(read).toEqual([`migrations/app/${COUPON}/migration.json`]);
   });
+});
+
+it("has Prisma 8's own command run, and guards a promote", () => {
+  expect(adapter).toMatchObject({ guardsPromote: true, migrateCommand: "npx prisma db migrate", migrationsRelativePath: "migrations/app" });
 });
 
 it("offers no SQL to inspect, because Prisma 8 migrations are not .sql files", async () => {

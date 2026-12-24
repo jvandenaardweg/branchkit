@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type DirEntry, memoizeListDirEntries, readDirEntries } from "./adapter";
+import { type DirEntry, findRepoDir, isMissingRelationError, memoizeListDirEntries, readDirEntries } from "./adapter";
 
 describe("readDirEntries", () => {
   it("lists a real directory with isDirectory flags", async () => {
@@ -40,5 +40,54 @@ describe("memoizeListDirEntries", () => {
   it("wraps a synchronous lister", async () => {
     const memo = memoizeListDirEntries(() => [{ isDirectory: false, name: "f" }]);
     expect(await memo("/repo")).toEqual([{ isDirectory: false, name: "f" }]);
+  });
+});
+
+describe("findRepoDir", () => {
+  /** A repo of directories only; `isMatch` looks for one with the name `target`. */
+  const find = (paths: string[]) => {
+    const listed: string[] = [];
+    const list = (path: string): DirEntry[] => {
+      listed.push(path);
+      const names = paths.flatMap((dir) =>
+        `/repo/${dir}/`.startsWith(`${path}/`) ? [`/repo/${dir}/`.slice(path.length + 1).split("/")[0]] : []
+      );
+      return [...new Set(names)].filter(Boolean).map((name) => ({ isDirectory: !name.endsWith(".txt"), name }));
+    };
+    return findRepoDir("/repo", list, (name) => name === "target").then((found) => ({ found, listed }));
+  };
+
+  it("finds the shallowest match, and does not take the repo itself for one", async () => {
+    expect((await find(["a/b/target", "z/target"])).found).toBe("z/target");
+    expect((await find(["a/b"])).found).toBeNull();
+    const list = (path: string): DirEntry[] => (path === "/target" ? [] : []);
+    expect(await findRepoDir("/target", list, () => true)).toBeNull();
+  });
+
+  it("does not look in node_modules, in hidden directories or in files", async () => {
+    const { found, listed } = await find(["node_modules/target", ".git/target", "notes.txt"]);
+    expect(found).toBeNull();
+    expect(listed).toEqual(["/repo"]);
+  });
+
+  it("gives up six levels down, and after two thousand directories", async () => {
+    expect((await find(["1/2/3/4/5/target"])).found).toBe("1/2/3/4/5/target");
+    expect((await find(["1/2/3/4/5/6/target"])).found).toBeNull();
+    const many = (count: number) => [...Array.from({ length: count }, (_, i) => `d${String(i).padStart(4, "0")}`), "target"];
+    // The repo itself is the first one.
+    expect((await find(many(1998))).found).toBe("target");
+    const { found, listed } = await find(many(1999));
+    expect(found).toBeNull();
+    expect(listed).toHaveLength(2000);
+  });
+});
+
+describe("isMissingRelationError", () => {
+  it("is only what Postgres says of a missing table or schema", () => {
+    expect(isMissingRelationError({ code: "42P01" })).toBe(true);
+    expect(isMissingRelationError({ code: "3F000" })).toBe(true);
+    for (const error of [{ code: "42501" }, new Error("42P01"), "42P01", null, undefined, 42]) {
+      expect(isMissingRelationError(error)).toBe(false);
+    }
   });
 });

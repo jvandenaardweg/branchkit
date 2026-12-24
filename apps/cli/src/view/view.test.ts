@@ -113,6 +113,10 @@ describe("confirmationFor", () => {
     expect(confirmationFor("drop", byName("shop_dev_theirs"), dbs, naming.baseDbName)).toBe(
       "Drop shop_dev_theirs? It may still be in use: made for a worktree of another clone: ~/x. Its data is lost."
     );
+    const another: TreeDb = { ...byName("ckpt_shop_dev_feature_before"), name: "ckpt_shop_dev_feature_after" };
+    expect(confirmationFor("drop", byName("shop_dev_feature"), [...dbs, another], naming.baseDbName)).toBe(
+      "Drop shop_dev_feature and its 2 checkpoints? Its data is lost."
+    );
     expect(confirmationFor("reset", byName("shop_dev_feature"), dbs, naming.baseDbName)).toContain("fresh clone");
     expect(confirmationFor("restore", byName("shop_development_bak_20261213120000"), dbs, naming.baseDbName)).toContain(
       "over shop_development"
@@ -437,6 +441,10 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
+    const unused: TreeDb = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
+    expect(text(unused)).toEqual(expect.arrayContaining(["Worktree|none: feature is not checked out", "Origin|unknown", "Size|not found"]));
+    expect(text({ ...unused, branch: null, path: "/code/detached" })).toContain("Worktree|~/detached");
+    expect(text({ ...unused, branch: null })).toContain("Worktree|—");
   });
 });
 
@@ -461,6 +469,7 @@ describe("touchedBy", () => {
     expect(touchedBy("new", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new", "shop_snapshot"]);
     expect(touchedBy("use-base", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new"]);
     expect(touchedBy("new", byName("shop_dev_feature"), dbs, fresh, naming)).toEqual(["shop_dev_new", "shop_snapshot"]);
+    expect(touchedBy("new", byName("shop_dev_feature"), dbs, { ...fresh, currentDb: null }, naming)).toEqual(["shop_snapshot"]);
   });
 
   it("holds this worktree's own row while a clone fills it, so it can't be put on the base meanwhile", () => {

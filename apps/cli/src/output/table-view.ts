@@ -20,7 +20,7 @@ export interface TableView {
 /** `14m ago` → `14m`: the AGE column's compact form. */
 const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
 
-export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
+export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number }): TableView {
   const paint = painter(options.color);
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
@@ -37,7 +37,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions): TableView {
       worktree: db.path === null ? "–" : tilde(db.path, options.home),
     };
   });
-  const width = options.columns ?? Number.POSITIVE_INFINITY;
+  const width = options.columns;
   const sizeWidth = Math.max(4, ...cells.map((c) => c.size.length));
   const ageWidth = Math.max(3, ...cells.map((c) => c.age.length));
   const statusWidth = Math.max(6, ...cells.map((c) => c.status.length));

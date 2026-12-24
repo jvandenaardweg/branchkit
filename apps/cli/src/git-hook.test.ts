@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hasConfigHooks, hasHook, installHook, removeHook } from "./git-hook";
+import { programsIn } from "./testing/on-path";
 
 let repo: string;
 const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
@@ -19,21 +20,39 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(repo, { force: true, recursive: true });
 });
 
+/** The git of this machine, which says that it is `version`: what is asked of it is all that Branchkit goes by. */
+function gitThatIs(version: string): void {
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const script = `case "$*" in *" version") echo "git version ${version}";; *) exec "${real}" "$@";; esac`;
+  vi.stubEnv("PATH", `${programsIn(join(repo, "older"), { git: script })}:${process.env.PATH}`);
+}
+
 describe("the git hook", () => {
   it("knows which git has hooks in its config", () => {
-    const versions = ["git version 2.43.0", "git version 2.53.9", "git version 2.54.0 (Apple Git-161)", "git version 3.0.1", ""];
-    expect(versions.map(hasConfigHooks)).toEqual([false, false, true, true, false]);
+    const versions = ["1.60.0", "2.43.0", "2.53.9", "2.54.0 (Apple Git-161)", "3.0.1"].map((version) => `git version ${version}`);
+    expect([...versions, "", null].map(hasConfigHooks)).toEqual([false, false, false, true, true, false, false]);
   });
 
-  it("is added once, runs after a switch, and is taken out again", async () => {
+  it("is there when git's config has it, also for a git that does not run it from there", async () => {
+    git("config", "hook.branchkit.command", "of another Node");
+    expect(await hasHook(repo)).toBe(true);
+  });
+
+  // Every git runs hook files, so what an older one gets is also tried with this one.
+  it.each([undefined, "2.47.3"])("is added once, runs after a switch, and is taken out again (git %s)", async (version) => {
+    if (version !== undefined) {
+      gitThatIs(version);
+    }
     expect(await hasHook(repo)).toBe(false);
     expect(await installHook(repo)).toContain("added a git hook");
     expect(await hasHook(repo)).toBe(true);
     expect(await installHook(repo)).toBe("the git hook is there already");
-    if (!isNew) {
+    expect(existsSync(file())).toBe(!isNew || version !== undefined);
+    if (existsSync(file())) {
       expect(statSync(file()).mode % 0o1000).toBe(0o755);
     }
 
@@ -72,16 +91,30 @@ describe("the git hook", () => {
     expect(existsSync(out)).toBe(true);
   });
 
-  it.runIf(isNew)("is renewed when it was installed with another Node", async () => {
+  it("says so when git's config can't be written", async () => {
+    gitThatIs("2.54.0");
+    // As another git that is busy with it has.
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    await expect(installHook(repo)).rejects.toThrow(`could not write to the git config of ${repo}`);
+    rmSync(join(repo, ".git", "config.lock"));
+    git("config", "hook.branchkit.command", "of another Node");
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    await expect(installHook(repo)).rejects.toThrow(`could not write to the git config of ${repo}`);
+  });
+
+  it("is renewed when it was installed with another Node", async () => {
+    gitThatIs("2.54.0");
     await installHook(repo);
     const command = git("config", "hook.branchkit.command");
     expect(command).toContain(dirname(process.execPath));
     git("config", "hook.branchkit.command", command.replace(dirname(process.execPath), "/gone"));
     expect(await installHook(repo)).toBe("renewed the git hook");
+    expect(await installHook(repo)).toBe("the git hook is there already");
     expect(git("config", "--get-all", "hook.branchkit.command")).toBe(command);
   });
 
-  it.skipIf(isNew)("never changes somebody else's hook with a git that has only files: it says what to add", async () => {
+  it("never changes somebody else's hook with a git that has only files: it says what to add", async () => {
+    gitThatIs("2.53.9");
     writeFileSync(file(), "#!/bin/sh\necho mine\n");
     await expect(installHook(repo)).rejects.toThrow(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/);
     expect(readFileSync(file(), "utf8")).toBe("#!/bin/sh\necho mine\n");
@@ -99,6 +132,17 @@ describe("the git hook", () => {
 
     expect(await hasHook(repo)).toBe(true);
     await expect(removeHook(repo)).rejects.toThrow("take it out there");
+  });
+
+  it("does not remove its own file once somebody added to it", async () => {
+    gitThatIs("2.47.3");
+    await installHook(repo);
+    const own = readFileSync(file(), "utf8");
+    for (const text of [`${own}echo mine\n`, `#!/bin/sh\necho mine\n${own}`]) {
+      writeFileSync(file(), text);
+      await expect(removeHook(repo)).rejects.toThrow("take it out there");
+      expect(readFileSync(file(), "utf8")).toBe(text);
+    }
   });
 
   it("refuses a folder that is in no repository", async () => {

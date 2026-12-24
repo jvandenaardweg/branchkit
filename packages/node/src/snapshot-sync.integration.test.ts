@@ -3,24 +3,14 @@
  * pg_restore made: every test changes base and expects the snapshot to equal it again, or
  * the sync to say why it can't. Skipped without Docker.
  */
-import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
+import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSnapshotSync } from "./snapshot-sync";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const BASE = "sync_base";
 const SNAPSHOT = "sync_snapshot";
@@ -116,7 +106,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   }
 
   beforeAll(async () => {
-    container = await startPostgres(16);
+    container = await startPostgres(Number(process.env.TEST_POSTGRES ?? 16));
     await run("postgres", "CREATE ROLE plain LOGIN PASSWORD 'plain' CREATEDB");
   }, 120_000);
 
@@ -167,6 +157,24 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     expect(await run(SNAPSHOT, "SELECT array_agg(relfilenode ORDER BY oid) AS files FROM pg_class WHERE relkind IN ('r', 'm')")).toEqual([
       before,
     ]);
+    await expectSame();
+  }, 60_000);
+
+  it("fails, and changes nothing, when the server ends its connections while they are idle", async () => {
+    await run(BASE, "UPDATE users SET status = 'b' WHERE id = 3");
+    const before = await contents(SNAPSHOT);
+    const ended = createSnapshotSync(uriFor(BASE), async (db) => {
+      const pids = `SELECT pid FROM pg_stat_activity WHERE datname IN ('${BASE}', '${SNAPSHOT}') AND backend_type = 'client backend'`;
+      await run("postgres", `SELECT pg_terminate_backend(pid) FROM (${pids}) l`);
+      // Without anybody to hear it, that ends the process here.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      return shell(`pg_dump ${user()} -s --no-owner --no-privileges ${db}`);
+    });
+    await expect(ended.update(BASE, SNAPSHOT, point)).rejects.toThrow(/connection|not queryable/i);
+    expect(await contents(SNAPSHOT)).toEqual(before);
+    await update();
     await expectSame();
   }, 60_000);
 
@@ -257,6 +265,22 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await migration.end();
     await updating;
     await expectSame();
+  }, 60_000);
+
+  it("refuses when a table was made while it waited", async () => {
+    const app = await connect(BASE);
+    await app.query("BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE; CREATE TABLE extra AS SELECT 1 AS n");
+    const refused = expect(sync().update(BASE, SNAPSHOT, point)).rejects.toThrow("base's schema changed");
+    await vi.waitFor(
+      async () => {
+        const waits = `SELECT FROM pg_stat_activity WHERE datname = '${BASE}' AND wait_event_type = 'Lock'`;
+        expect(await run("postgres", waits)).toHaveLength(1);
+      },
+      { interval: 50, timeout: 10_000 }
+    );
+    await app.query("COMMIT");
+    await refused;
+    await app.end();
   }, 60_000);
 
   it.each([

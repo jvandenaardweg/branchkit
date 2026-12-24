@@ -17,6 +17,38 @@ describe("activity", () => {
     ]);
   });
 
+  it("marks the last step of that name as done, also one that has no name of its own", () => {
+    const activity = startActivity("roll back", T0);
+    const doneSteps = (): string[] => activity.steps.filter((step) => step.done).map((step) => step.label);
+    for (const event of [
+      { data: "stop the apps", type: "step:start" },
+      { data: "copy, first try", step: "copy", type: "step:start" },
+      { data: "copy, second try", step: "copy", type: "step:start" },
+    ] as const) {
+      expect(applyEvent(activity, event)).toBe(true);
+    }
+    expect(doneSteps()).toEqual([]);
+    applyEvent(activity, { bytes: 1, data: "1 MB", type: "progress" });
+    expect(applyEvent(activity, { data: "copied", step: "copy", type: "step:done" })).toBe(true);
+    expect([doneSteps(), activity.progress]).toEqual([["copy, second try"], null]);
+    applyEvent(activity, { data: "copied", step: "copy", type: "step:done" });
+    expect(doneSteps()).toEqual(["copy, first try", "copy, second try"]);
+    // One that never began changes nothing.
+    applyEvent(activity, { data: "other", type: "step:done" });
+    applyEvent(activity, { data: "stop the apps", type: "step:done" });
+    expect(doneSteps()).toEqual(["stop the apps", "copy, first try", "copy, second try"]);
+  });
+
+  it("takes a warning and an error of the tools only from the start of a line", () => {
+    const activity = startActivity("copy", T0);
+    applyEvent(activity, { data: "TABLE note: warning: pg_dump: error: here", type: "log" });
+    expect([activity.warning, activity.toolError]).toEqual([null, null]);
+    expect(applyEvent(activity, { data: "note: skipped", type: "log" })).toBe(true);
+    applyEvent(activity, { data: "pg_dump: error: gone", type: "log" });
+    applyEvent(activity, { data: "pg_dump: done", type: "log" });
+    expect([activity.warning, activity.toolError]).toEqual(["note: skipped", "pg_dump: error: gone"]);
+  });
+
   it("shows a copy of unknown size without a bar, and keeps warnings", () => {
     const activity = startActivity("back up: shop_development", T0);
     applyEvent(activity, { data: "back up", step: "backup-base", type: "step:start" });
@@ -49,6 +81,7 @@ describe("busyLines", () => {
 
   it("caps the lines, counting the rest on the last", () => {
     const jobs = Array.from({ length: 6 }, (_, index) => startActivity(`pin: db${index}`, 0));
+    expect(busyLines(jobs.slice(0, 4), 1000)).toEqual([0, 1, 2, 3].map((index) => `⠋ pin: db${index}  ·  1s`));
 
     expect(busyLines(jobs, 1000)).toEqual(["⠋ pin: db0  ·  1s", "⠋ pin: db1  ·  1s", "⠋ pin: db2  ·  1s", "  (+3 more running)"]);
   });

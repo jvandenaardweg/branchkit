@@ -131,6 +131,20 @@ describe("computeSchemaDiff", () => {
     ]);
   });
 
+  it("sees a table of which only one thing differs, or one of each kind", async () => {
+    const plain = { "a.id": "integer = 1" };
+    const constraint: FakeSchema["constraints"] = [["a", "PRIMARY KEY (id)", ["id"]]];
+    const index: FakeSchema["indexes"] = [["a", "CREATE INDEX i", false]];
+    const differs = async (branch: FakeSchema) => (await compare({ columns: plain }, branch)).diff.tables.length;
+    expect(await differs({ columns: plain })).toBe(0);
+    expect(await differs({ columns: { "a.id": "bigint = 1" } })).toBe(1);
+    expect(await differs({ columns: { "a.id": "integer = 2" } })).toBe(1);
+    expect(await differs({ columns: { "a.id": "integer not null = 1" } })).toBe(1);
+    expect(await differs({ columns: plain, constraints: constraint })).toBe(1);
+    expect(await differs({ columns: plain, constraints: constraint, indexes: index })).toBe(1);
+    expect(await differs({ columns: { "a.id": "bigint = 1" }, constraints: constraint })).toBe(1);
+  });
+
   it("compares the values of enums, whatever their order", async () => {
     const { diff } = await compare(
       { enums: { color: ["red", "blue"], old: ["x"], status: ["open", "void"] } },

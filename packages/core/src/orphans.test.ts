@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { NO_RECORD } from "./branch-id";
 import type { DbMeta } from "./db-meta";
-import { judgeOrphans, type OrphanInput, type WorktreeRecord } from "./orphans";
+import { judgeOrphans, type OrphanInput, skipMessage, type WorktreeRecord } from "./orphans";
 import { type DbWithMeta, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase } from "./worktree-naming";
 
@@ -111,6 +111,7 @@ describe("judgeOrphans", () => {
   it("skips what nothing shows was made for a worktree, like a database made by hand", () => {
     expect(judge([{ meta: {}, name: "shop_dev_test" }])).toEqual({ orphans: [], skipped: ["shop_dev_test unlinked"] });
     expect(judge([db("old", "a", { worktreeToken: undefined })]).skipped).toEqual(["shop_dev_old unlinked"]);
+    expect(judge([db("old", "a", { worktreePath: undefined })]).skipped).toEqual(["shop_dev_old unlinked"]);
     // A name no base can have does not get in the way.
     expect(judge([{ meta: {}, name: "shop_dev_my-app" }, db("fork", "b", { clonedFrom: "shop_dev_old" })]).orphans).toEqual([
       "shop_dev_fork",
@@ -130,9 +131,32 @@ describe("judgeOrphans", () => {
       orphans: [],
       skipped: ["shop_dev_tools_snapshot unlinked", "shop_dev_tools_dev_x project shop_dev_tools"],
     });
+    // Its snapshot does not say what its base is, and a snapshot is no base itself.
+    const { snapshotAt } = snapshot.meta;
+    expect(judge([{ ...snapshot, meta: { snapshotAt }, name: "shop_dev_tools" }, tools]).orphans).toEqual(["shop_dev_tools_dev_x"]);
     // A branch of this project that is called tools/dev/x.
     const ours = { ...tools, meta: { ...tools.meta, clonedFrom: "shop_snapshot" } };
     expect(judge([{ meta: {}, name: "shop_dev_tools" }, ours]).orphans).toEqual(["shop_dev_tools_dev_x"]);
+  });
+
+  it("takes neither this project's own base nor a branch of it for another project", () => {
+    const own = [
+      { meta: {}, name: naming.baseDbName },
+      { meta: { clonedFrom: naming.baseDbName, snapshotAt: "2026-12-01T00:00:00.000Z" }, name: naming.snapshotDbName },
+    ];
+    // Forks: they come from a branch and not from the snapshot, so their names have to tell.
+    expect(judge([...own, db("fork", "b", { clonedFrom: "shop_dev_old" })]).orphans).toEqual(["shop_dev_fork"]);
+    const branch = db("tools", "a");
+    const fork = { ...db("x", "b", { clonedFrom: "shop_dev_old" }), name: "shop_dev_tools_dev_x" };
+    expect(judge([...own, branch, fork]).orphans).toEqual(["shop_dev_tools", "shop_dev_tools_dev_x"]);
+  });
+
+  it("names the worktree that git has on record for it: the linked one first, else the one on its branch", () => {
+    const old = db("old", "a");
+    const moved = worktree("else", { folder: "gone", path: "/code/moved", token: token("a") });
+    expect(judge([old], { worktrees: [{ ...main, branch: "old" }, moved] }).skipped).toEqual(["shop_dev_old unpruned /code/moved"]);
+    const onStick = worktree("old", { folder: "absent", path: "/Volumes/stick/old" });
+    expect(judge([old], { worktrees: [main, onStick] }).skipped).toEqual(["shop_dev_old absent /Volumes/stick/old"]);
   });
 
   it("skips one whose branch the primary checkout is on now", () => {
@@ -178,5 +202,18 @@ describe("judgeOrphans", () => {
       orphans: [],
       skipped: ["shop_dev_a pinned", "shop_dev_b in-use"],
     });
+  });
+});
+
+describe("skipMessage", () => {
+  it("says why, and where", () => {
+    for (const reason of ["absent", "clone", "primary", "project", "unpruned", "unreadable"] as const) {
+      expect(skipMessage(reason, "/code/old"), reason).toMatch(/\/code\/old\b/);
+    }
+    expect(skipMessage("clone", null)).toBe("another clone of the repo may use it too");
+    expect(skipMessage("unpruned", "/code/old")).toContain("run `git worktree prune` first");
+    for (const reason of ["older", "pinned", "unlinked"] as const) {
+      expect(skipMessage(reason, null), reason).not.toContain("null");
+    }
   });
 });

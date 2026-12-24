@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,17 @@ import { invoke } from "./testing/documented-cli";
 import { type Releases, startReleases } from "./testing/releases";
 import { availableUpdate } from "./update-notice";
 
-const disk = vi.hoisted(() => ({ readOnly: false }));
+const disk = vi.hoisted(() => ({ hasHome: true, readOnly: false }));
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  const homedir: typeof os.homedir = () => {
+    if (!disk.hasHome) {
+      throw new Error("ENOENT: no such file or directory, uv_os_homedir");
+    }
+    return os.homedir();
+  };
+  return { ...os, homedir };
+});
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const write: typeof fs.writeFileSync = (...args) => {
@@ -102,7 +112,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  disk.readOnly = false;
+  Object.assign(disk, { hasHome: true, readOnly: false });
   vi.useRealTimers();
   await releases.close();
 });
@@ -132,16 +142,22 @@ const writeCache = (text: string): void => {
   writeFileSync(cache(), text);
 };
 
+/** What was asked for, once a request that was still on its way must have arrived too. */
+const requests = async (): Promise<string[]> => {
+  await fetch(`${process.env.BRANCHKIT_INSTALL_URL}/last`);
+  return releases.requests.filter((url) => url !== "/last");
+};
+
 describe("a newer version", () => {
   it("is told to a person after a command, and once a day", async () => {
     expect(await person("skill")).toMatchObject({ code: 0, err: FOR_A_PERSON });
     later(23);
     expect(await person("skill")).toMatchObject({ code: 0, err: "" });
-    expect(releases.requests).toEqual([LATEST]);
+    expect(await requests()).toEqual([LATEST]);
 
     later(2);
     expect((await person("skill")).err).toBe(FOR_A_PERSON);
-    expect(releases.requests).toEqual([LATEST, LATEST]);
+    expect(await requests()).toEqual([LATEST, LATEST]);
   });
 
   it("is told to an agent as a fact, and leaves the JSON alone", async () => {
@@ -165,9 +181,6 @@ describe("a newer version", () => {
   );
 
   it("is not looked for and not told to a script, in CI, or when that is turned off", async () => {
-    expect((await invoke(["skill"])).err).toBe("");
-    // With --json, a program reads it, also in a terminal.
-    expect((await person("skill", "--json")).err).toBe("");
     for (const off of ["CI", "BRANCHKIT_NO_UPDATE_CHECK"]) {
       vi.stubEnv(off, "1");
       expect((await person("skill")).err).toBe("");
@@ -175,7 +188,13 @@ describe("a newer version", () => {
       expect(await availableUpdate()).toBeNull();
       vi.stubEnv(off, undefined);
     }
-    expect(releases.requests).toEqual([]);
+    // Before a request, the time of the next one is kept.
+    expect(existsSync(cache())).toBe(false);
+    expect((await invoke(["skill"])).err).toBe("");
+    // With --json, a program reads it, also in a terminal.
+    expect((await person("skill", "--json")).err).toBe("");
+    expect(JSON.parse(readFileSync(cache(), "utf8"))).toMatchObject({ lookAt: 0 });
+    expect(await requests()).toEqual([]);
   });
 
   it.each([
@@ -186,7 +205,7 @@ describe("a newer version", () => {
     [["--worktree", "/nowhere", "run", "--", "true"]],
   ])("is not looked for and not told by %j", async (argv) => {
     expect((await agent("a", ...argv)).err).not.toContain("available");
-    expect(releases.requests).toEqual([]);
+    expect(await requests()).toEqual([]);
   });
 
   it("starts green on a terminal, and has no colour in a file or for an agent", async () => {
@@ -226,7 +245,7 @@ describe("a newer version", () => {
     running.version = "0.4.0";
     expect((await person("skill")).err).toBe("");
     expect(await availableUpdate()).toBeNull();
-    expect(releases.requests).toEqual([LATEST]);
+    expect(await requests()).toEqual([LATEST]);
   });
 
   it("is also there as a program for who has it as the file for Node, which is all that 0.2.0 could install", async () => {
@@ -234,7 +253,8 @@ describe("a newer version", () => {
     running.version = "0.4.0";
     const text =
       "Branchkit 0.4.0 is also a program that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
-    expect((await person("skill")).err).toBe(`\n${text}`);
+    const terminal = { color: true, interactive: true, loading: () => undefined };
+    expect((await invoke(["skill"], terminal)).err).toBe(`\n\u001B[32m${text}\u001B[39m`);
     expect((await person("skill")).err).toBe("");
     expect((await agent("a", "skill")).err).toBe(`\n${text}`);
     expect((await agent("b", "skill")).err).toBe("");
@@ -247,7 +267,7 @@ describe("a newer version", () => {
   it("is offered by the interactive view, which looks once a day too", async () => {
     expect((await availableUpdate())?.version).toBe("0.4.0");
     expect((await availableUpdate())?.version).toBe("0.4.0");
-    expect(releases.requests).toEqual([LATEST]);
+    expect(await requests()).toEqual([LATEST]);
   });
 });
 
@@ -295,7 +315,7 @@ describe("when the look goes wrong", () => {
     await person("skill");
     later(-48);
     await person("skill");
-    expect(releases.requests).toEqual([LATEST, LATEST]);
+    expect(await requests()).toEqual([LATEST, LATEST]);
   });
 
   it("never leaves half a cache for a command that reads it at the same time", async () => {
@@ -316,7 +336,7 @@ describe("when the look goes wrong", () => {
     };
     disk.readOnly = true;
     await silent();
-    expect(releases.requests).toEqual([]);
+    expect(await requests()).toEqual([]);
 
     // Neither when it knows of a newer version already.
     disk.readOnly = false;
@@ -324,7 +344,7 @@ describe("when the look goes wrong", () => {
     later(25);
     disk.readOnly = true;
     await silent();
-    expect(releases.requests).toEqual([LATEST]);
+    expect(await requests()).toEqual([LATEST]);
   });
 
   it.each(["{", "null", "[]", '{"ran": 5}', '{"told": null}'])("starts over from a cache with %s in it", async (text) => {
@@ -339,6 +359,12 @@ describe("when the look goes wrong", () => {
     process.argv[1] = "/nowhere/branchkit.cjs";
     writeFileSync(releases.installed, "");
     expect(await person("skill")).toMatchObject({ code: 0, err: "" });
+  });
+
+  it("never fails a command for a user without a home folder, as in a container", async () => {
+    disk.hasHome = false;
+    expect(await person("skill")).toMatchObject({ code: 0, err: "" });
+    expect(await requests()).toEqual([]);
   });
 
   it("looks again after 0.2.0, which kept no changelog", async () => {

@@ -129,6 +129,18 @@ describe("PrismaMigrationAdapter.migrationsDir + readMigrationSql", () => {
     expect(await adapter.readMigrationSql(root, "20260101000000_init")).toBeNull();
   });
 
+  it("does not read a file that is there under a name that is no migration's", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    const adapter = new PrismaMigrationAdapter("prisma/migrations");
+    await mkdir(join(root, "prisma/migrations/20260101000000_x"), { recursive: true });
+    for (const name of ["draft", "x20260101000000_init", "2026_init", "../20260101000000_secret"]) {
+      await mkdir(join(root, "prisma/migrations", name), { recursive: true });
+      await writeFile(join(root, "prisma/migrations", name, "migration.sql"), "secret");
+      expect(await adapter.readMigrationSql(root, name), name).toBeNull();
+    }
+    expect(await adapter.readMigrationSql(root, "20260101000000_x/../../20260101000000_secret")).toBeNull();
+  });
+
   it("rejects unsafe or non-Prisma names without reading", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     for (const bad of ["../../etc/passwd", "not_a_migration", "20260101000000/../../x", ""]) {
@@ -138,6 +150,22 @@ describe("PrismaMigrationAdapter.migrationsDir + readMigrationSql", () => {
 });
 
 describe("findPrismaMigrationsPath", () => {
+  it("goes by the lock file, or by dated directories in one that is called migrations", async () => {
+    const at = (name: string, entries: Array<[name: string, isDirectory: boolean]>) =>
+      findPrismaMigrationsPath("/root", (path) => {
+        const inside = entries.map(([entry, isDirectory]) => ({ isDirectory, name: entry }));
+        return path === "/root" ? [{ isDirectory: true, name }] : path === `/root/${name}` ? inside : [];
+      });
+    const lock = "migration_lock.toml";
+    expect(await at("history", [[lock, false]])).toBe("history");
+    expect(await at("history", [[lock, true]])).toBeNull();
+    expect(await at("history", [["notes.toml", false]])).toBeNull();
+    expect(await at("migrations", [["20260101000000_init", true]])).toBe("migrations");
+    expect(await at("migrations", [["20260101000000_init", false]])).toBeNull();
+    expect(await at("migrations", [["x20260101000000_init", true]])).toBeNull();
+    expect(await at("history", [["20260101000000_init", true]])).toBeNull();
+  });
+
   it("finds a nested migrations dir by its migration_lock.toml", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const migrationsDir = join(root, "packages/database/prisma/schema/migrations");

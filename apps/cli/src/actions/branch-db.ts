@@ -34,7 +34,7 @@ import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
 import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
-import { assertEnvWritable, pointPrimaryAt, pointWorktreeAt, redirectWorktree } from "./env-files";
+import { assertEnvWritable, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
 export const worksOnBaseError = ({ mainWorktreeRoot, naming }: CliContext, branch: string | null, instead: string): RefusalError =>
@@ -64,7 +64,7 @@ export async function assertStillOn({ ctx }: CliContext, path: string, expected:
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
   database: string;
-  envFile: string | null;
+  envFile: string;
   url: string;
 }
 
@@ -235,7 +235,7 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
   await releaseBranchDb(mainWorktreeRoot, dbName);
   if (branchDb === dbName) {
-    await pointPrimaryAt(context, naming.baseDbName);
+    await redirectWorktree(context, naming.baseDbName, mainWorktreeRoot);
   }
   return checkpoints;
 }
@@ -249,9 +249,11 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   }
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.
   if (isPrimary) {
-    await forgetBranchDb(path, branch ?? "");
-    return pointPrimaryAt(context, baseDbName);
+    if (branch !== null) {
+      await forgetBranchDb(path, branch);
+    }
+  } else {
+    await recordBaseChoice(path);
   }
-  await recordBaseChoice(path);
   return redirectWorktree(context, baseDbName, path);
 }

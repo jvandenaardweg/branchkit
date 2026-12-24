@@ -2,13 +2,13 @@
  * The setup as `init` has it so far: what was found, what was changed, and what is saved in the end.
  */
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { dbNameFromConnectionString, defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
+import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 
@@ -23,23 +23,24 @@ import {
   migrationToolName,
   namingFor,
   type RepoPlace,
+  savedBaseName,
   withContext,
 } from "../../context";
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
-import type { Globals } from "../../io";
+import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, shownSettingsPath, writeSettings } from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
-import { type Base, checkBase, familyKey, findBase, serverKey, serverLabel } from "./server";
+import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
 export async function checkEnvFile(
   worktreePath: string,
   file: string
-): Promise<{ ignored: boolean; note: string | null; problem: string | null }> {
+): Promise<{ ignored: boolean; note: string; problem: null } | { ignored: false; note: null; problem: string }> {
   const problem = envSpotProblem(worktreePath, file);
   if (problem !== null) {
     return { ignored: false, note: null, problem: `${problem}. Choose another file that git ignores.` };
@@ -66,7 +67,7 @@ interface OldLine extends MovedLine {
 
 /** The env file a saved setup names; null when each worktree's own is detected. */
 const savedEnvFile = (saved: CliSettings | null): string | null =>
-  saved && !saved.injection.autoDetect ? (saved.injection.targetFile ?? null) : null;
+  saved && !saved.injection.autoDetect ? (saved.injection.targetFile as string) : null;
 
 export class Setup {
   readonly draft: Draft;
@@ -112,8 +113,23 @@ export class Setup {
     return this.saved?.url ?? null;
   }
 
+  /** The name of the base as saved before this run; null when nothing was. */
+  get savedBase(): string | null {
+    return this.saved && savedBaseName(this.saved.url);
+  }
+
+  /** The name of the base that is chosen: what is done with it is done once there is one. */
+  get baseName(): string {
+    return (this.draft.base as Base).name;
+  }
+
+  /** The server of that base, reached while it was checked. */
+  private get server(): Server {
+    return (this.draft.base as Base).server as Server;
+  }
+
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
-    const dir = resolve(globals.worktree ?? process.cwd());
+    const dir = folderOf(globals);
     const place = await locateRepo(dir);
     let saved: CliSettings | null = null;
     try {
@@ -162,14 +178,14 @@ export class Setup {
         listStartCopies(connector, naming),
       ]);
       const names = [...managed.map((db) => db.name), ...checkpoints.map((checkpoint) => checkpoint.dbName)];
-      const sizes = await Promise.all(names.map((name) => databaseSizeBytes(connector, name).catch(() => null)));
+      const sizes = await Promise.all(names.map((name) => databaseSizeBytes(connector, name)));
       const backups = managed.filter((db) => isBackupDbName(db.name, naming)).length;
       const snapshot = managed.some((db) => db.name === naming.snapshotDbName);
       return leftBehindText({
         backups,
         // Everything else under the prefix: the snapshot's staging copy is counted with the branches it would serve.
         branches: managed.length - backups - startCopies.length - (snapshot ? 1 : 0),
-        bytes: sizes.reduce<number>((sum, size) => sum + (size ?? 0), 0),
+        bytes: sizes.reduce<number>((sum, size) => sum + Number(size), 0),
         checkpoints: checkpoints.length,
         snapshot: snapshot ? naming.snapshotDbName : null,
         startCopies: startCopies.length,
@@ -202,7 +218,7 @@ export class Setup {
       !this.changed &&
       base?.source === "saved" &&
       envFile === savedEnvFile(saved) &&
-      envKey === (saved.injection.key ?? "DATABASE_URL") &&
+      envKey === saved.injection.key &&
       pgBinDir === saved.pgBinDir;
     return same ? this.shownPath() : undefined;
   }
@@ -231,20 +247,19 @@ export class Setup {
   }
 
   snapshotName(): string {
-    return defaultNamingForBase(this.draft.base?.name ?? "").snapshotDbName;
+    return defaultNamingForBase(this.baseName).snapshotDbName;
   }
 
   /** Whether the snapshot is there, and of this base: another one can derive the same name (`shop`, `shop_development`). */
   hasSnapshot(): boolean {
-    const { base } = this.draft;
-    const snapshot = base?.server?.databases.find((db) => db.name === this.snapshotName());
-    if (!(base && snapshot)) {
+    const snapshot = this.server.databases.find((db) => db.name === this.snapshotName());
+    if (snapshot === undefined) {
       return false;
     }
     // One from before snapshots recorded their base was taken of the base saved then.
-    const saved = this.savedUrl === null ? null : dbNameFromConnectionString(this.savedUrl);
+    const saved = this.savedBase;
     const savedShares = saved !== null && namingFor(saved)?.snapshotDbName === snapshot.name;
-    return (snapshot.meta.clonedFrom ?? (savedShares ? saved : base.name)) === base.name;
+    return (snapshot.meta.clonedFrom ?? (savedShares ? saved : this.baseName)) === this.baseName;
   }
 
   /** The primary checkout's other settings that lead to the base, which `new` redirects as well. */
@@ -283,7 +298,7 @@ export class Setup {
       envFileProblem: checked.problem,
       envKey,
       firstTime: !this.hasSaved,
-      migrations: migration.type === "none" ? null : { path: migration.migrationsPath ?? "", tool: migrationToolName(migration) },
+      migrations: migration.type === "none" ? null : { path: migration.migrationsPath, tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
     };
@@ -357,7 +372,7 @@ export class Setup {
   }
 
   /** Through the saved settings, like every later command — so this also proves they work. */
-  private withSaved<T>(fn: (context: CliContext) => Promise<T>, onEvent: OnEvent = () => undefined): Promise<T> {
+  private withSaved<T>(fn: (context: CliContext) => Promise<T>, onEvent: OnEvent = silent): Promise<T> {
     return withContext({ worktree: this.globals.worktree }, onEvent, fn);
   }
 }

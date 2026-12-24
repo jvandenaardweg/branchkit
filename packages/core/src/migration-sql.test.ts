@@ -50,6 +50,30 @@ describe("splitSqlStatements", () => {
     expect(splitSqlStatements("SELECT 'abc")).toEqual(["SELECT 'abc"]);
   });
 
+  it.each<[string, string, string[]]>([
+    [
+      "a minus and a slash that start no comment",
+      "SELECT 3 - 1, 6 / 2, a->b, c*d; SELECT 2",
+      ["SELECT 3 - 1, 6 / 2, a->b, c*d", "SELECT 2"],
+    ],
+    ["a line comment at the very end", "SELECT 1; -- done", ["SELECT 1"]],
+    ["a line comment with a quote or a semicolon in it", "SELECT 1 -- it's; here\n, 2; SELECT 3", ["SELECT 1 \n, 2", "SELECT 3"]],
+    ["a block comment that is not closed", "SELECT 1; /* a; b", ["SELECT 1"]],
+    ["a block comment with a lone star or slash in it", "/* a * b / c **/SELECT 1; /*/ x */SELECT 2", ["SELECT 1", "SELECT 2"]],
+    ["a comment sign inside a string", "SELECT '--', '/*'; SELECT 2", ["SELECT '--', '/*'", "SELECT 2"]],
+    ["a doubled quote in an identifier", 'DROP TABLE "a""; b"; SELECT 2', ['DROP TABLE "a""; b"', "SELECT 2"]],
+    ["a string that ends in a doubled quote", "SELECT 'a'''; SELECT 2", ["SELECT 'a'''", "SELECT 2"]],
+    ["an empty string", "SELECT ''; SELECT 2", ["SELECT ''", "SELECT 2"]],
+    ["a parameter, which is no dollar quote", "SELECT $1; SELECT $2", ["SELECT $1", "SELECT $2"]],
+    ["a dollar at the very end", "SELECT 1; $a", ["SELECT 1", "$a"]],
+    ["a dollar quote that is not closed", "DO $x$ a; b", ["DO $x$ a; b"]],
+    ["a dollar quote with another one in it", "DO $x$ $$;$$ $y$;$y$ $x$; SELECT 2", ["DO $x$ $$;$$ $y$;$y$ $x$", "SELECT 2"]],
+    ["nothing between semicolons, whatever the white space", "SELECT 1;; \t\r\n\f\v ;SELECT 2;", ["SELECT 1", "SELECT 2"]],
+    ["a statement that is only a string", "'a;b';", ["'a;b'"]],
+  ])("reads %s", (_name, sql, statements) => {
+    expect(splitSqlStatements(sql)).toEqual(statements);
+  });
+
   it("returns [] for comment-only or empty input", () => {
     expect(splitSqlStatements("-- nothing here\n/* or here */\n\n")).toEqual([]);
     expect(splitSqlStatements("")).toEqual([]);
@@ -98,6 +122,59 @@ describe("scanMigrationSql classification", () => {
     expect(statements[0].kind).toBe(expected);
   });
 
+  it.each(cases)("sees $name also when it is written over several lines", ({ expected, severity, sql }) => {
+    const { statements } = scanMigrationSql(sql.replaceAll(" ", " \n\t "));
+    expect(statements).toMatchObject([{ kind: expected, severity }]);
+  });
+
+  it("does not see a word in a longer one, or in the name of something", () => {
+    for (const sql of [
+      'ALTER TABLE t ADD COLUMN "drop column" int;',
+      'CREATE TABLE "a"" drop table b" (id int);',
+      "CREATE TABLE backdrop (table_name text);",
+      "SELECT undrop table_x;",
+      "ALTER TABLE t RENAME COLUMN a TO b;",
+      "ALTER TABLE t ALTER COLUMN a DROP NOT NULL;",
+      "ALTER TABLE t ADD COLUMN a int;",
+    ]) {
+      expect(scanMigrationSql(sql).statements, sql).toMatchObject([{ kind: "other", severity: "info" }]);
+    }
+  });
+
+  it("sees what comes after a string, an identifier or a dollar quote, and nothing that is in one", () => {
+    const kind = (sql: string) => scanMigrationSql(sql).statements.map((statement) => statement.kind);
+    expect(kind(`ALTER TABLE "a""b" ALTER COLUMN c SET DEFAULT 'it''s', DROP COLUMN d`)).toEqual(["drop_column"]);
+    expect(kind("ALTER TABLE a ALTER COLUMN c SET DEFAULT $x$ , DROP COLUMN $x$, DROP CONSTRAINT d")).toEqual(["drop_constraint"]);
+    expect(kind("ALTER TABLE a ALTER COLUMN c SET DEFAULT $1, DROP COLUMN d")).toEqual(["drop_column"]);
+    expect(kind("DO $x$ DROP TABLE a")).toEqual(["other"]);
+    expect(kind("SELECT 'DROP TABLE a")).toEqual(["other"]);
+  });
+
+  it("does not split a clause on a comma between parentheses", () => {
+    const kind = (sql: string) => scanMigrationSql(sql).statements[0].kind;
+    // The default belongs to the column that follows on `(10, 2)`.
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) NOT NULL DEFAULT 0")).toBe("other");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(f(1, 2), 2) NOT NULL DEFAULT 0")).toBe("other");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) DEFAULT 0, ADD COLUMN b int NOT NULL")).toBe("add_column_not_null");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) NOT NULL")).toBe("add_column_not_null");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(f(1, 2), 2) NOT NULL")).toBe("add_column_not_null");
+    // One parenthesis too many does not hide what follows.
+    expect(kind("ALTER TABLE t ADD COLUMN a int) DEFAULT 0, ADD COLUMN b int NOT NULL")).toBe("add_column_not_null");
+  });
+
+  it("sees a change of a column whose name has no quotes", () => {
+    const kind = (sql: string) => scanMigrationSql(sql).statements[0].kind;
+    expect(kind("ALTER TABLE t ALTER COLUMN email SET NOT NULL")).toBe("set_not_null");
+    expect(kind("ALTER TABLE t ALTER COLUMN email TYPE text")).toBe("alter_column_type");
+    expect(kind("ALTER TABLE t ALTER COLUMN email SET DATA TYPE text")).toBe("alter_column_type");
+  });
+
+  it("names the first of several clauses that are as bad", () => {
+    expect(scanMigrationSql("ALTER TABLE t DROP COLUMN a, ALTER COLUMN b SET NOT NULL").statements[0].kind).toBe("drop_column");
+    expect(scanMigrationSql("ALTER TABLE t DROP CONSTRAINT a, ALTER COLUMN b TYPE text").statements[0].kind).toBe("drop_constraint");
+    expect(scanMigrationSql("ALTER TABLE t DROP COLUMN a, DROP CONSTRAINT b").statements[0].kind).toBe("drop_column");
+  });
+
   it("is case-insensitive", () => {
     expect(scanMigrationSql('drop table "users";').statements[0].severity).toBe("destructive");
   });
@@ -127,8 +204,8 @@ describe("scanMigrationSql classification", () => {
   });
 
   it("rolls up counts across statements", () => {
-    const { counts } = scanMigrationSql('DROP TABLE "a"; DROP INDEX "i"; CREATE INDEX "j" ON "a" ("x");');
-    expect(counts).toEqual({ destructive: 1, total: 3, warn: 1 });
+    const { counts } = scanMigrationSql('DROP TABLE "a"; DROP INDEX "i"; CREATE INDEX "j" ON "a" ("x"); SELECT 1; SELECT 2;');
+    expect(counts).toEqual({ destructive: 1, total: 5, warn: 1 });
   });
 });
 
@@ -207,6 +284,23 @@ describe("buildMigrationDiff", () => {
     expect(diff.migrations).toHaveLength(1);
     expect(diff.migrations[0].unreadable).toBe(true);
     expect(diff.counts).toEqual({ destructive: 0, total: 0, warn: 0 });
+  });
+
+  it("lists what only origin has as unreadable, after the rest", async () => {
+    const diff = await buildMigrationDiff({
+      assessment: { ...assessment, behindOrigin: ["m_origin"] },
+      mainDir: "/main",
+      worktreeDir: "/wt",
+      readMigrationSql: (dir, name) => Promise.resolve(sqlByDirName[`${dir}\0${name}`] ?? "DROP TABLE never_read;"),
+    });
+    expect(diff.migrations.at(-1)).toEqual({
+      counts: { destructive: 0, total: 0, warn: 0 },
+      migration: "m_origin",
+      relation: "behind_origin",
+      statements: [],
+      unreadable: true,
+    });
+    expect(diff.migrations).toHaveLength(4);
   });
 
   it("does not invoke the reader for behind entries when mainDir is null", async () => {

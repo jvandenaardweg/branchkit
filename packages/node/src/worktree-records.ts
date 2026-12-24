@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import type { WorktreeRecord } from "@branchkit/core/orphans";
 import { isWorktreeToken, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
 
-import { gitCommonDir, readPorcelainWorktrees } from "./git";
+import { readPorcelainWorktrees } from "./git";
 import { readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
 
 /** `value`, or null when what it reads does not exist. Any other failure is one. */
@@ -18,7 +18,7 @@ async function unlessAbsent<T>(value: Promise<T>): Promise<T | null> {
   try {
     return await value;
   } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+    if (["ENOENT", "ENOTDIR"].includes(String((error as NodeJS.ErrnoException).code))) {
       return null;
     }
     throw error;
@@ -44,14 +44,11 @@ async function readAdminDir(adminDir: string): Promise<{ branch: string | null; 
  * when a record can't be read. An id that can't be is null: then no database is this clone's.
  */
 export async function listWorktreeRecords(repoDir: string): Promise<{ repo: string | null; worktrees: WorktreeRecord[] }> {
-  const [listed, commonDir] = await Promise.all([readPorcelainWorktrees(repoDir), gitCommonDir(repoDir)]);
-  if (listed.length === 0 || commonDir === null) {
-    throw new Error(`git lists no worktrees for ${repoDir}, not even the primary checkout`);
-  }
-  const adminRoot = join(commonDir, "worktrees");
+  const listed = await readPorcelainWorktrees(repoDir);
+  const main = await readWorktreeIdentity(listed[0].path);
+  const adminRoot = join(main.commonDir, "worktrees");
   const entries = (await unlessAbsent(readdir(adminRoot))) ?? [];
   const admins = await Promise.all(entries.map((entry) => readAdminDir(join(adminRoot, entry))));
-  const main = await readWorktreeIdentity(listed[0].path);
   const records = listed.map(({ branch, path, prunable }, index): WorktreeRecord => {
     const isMain = index === 0;
     const admin = isMain ? main : (admins.find((candidate) => candidate.path === path) ?? { branch: null, token: null });
@@ -67,7 +64,7 @@ export async function listWorktreeRecords(repoDir: string): Promise<{ repo: stri
   // One git does not list under that path still holds its database.
   const unlisted = admins.filter((admin) => !listed.some((record) => record.path === admin.path));
   const worktrees = [...records, ...unlisted.map((admin): WorktreeRecord => ({ ...admin, folder: "gone", isMain: false }))];
-  return { repo: await readRepoId(commonDir), worktrees };
+  return { repo: await readRepoId(main.commonDir), worktrees };
 }
 
 /**
