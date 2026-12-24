@@ -60,7 +60,7 @@ function OverviewWide() {
       <Dot x={526} y={235} ink="w" />
       <Dot x={714} y={235} ink="w" />
       <Label x={620} y={363} ink="w">
-        dev database
+        main
       </Label>
     </Picture>
   );
@@ -90,11 +90,8 @@ function OverviewNarrow() {
       ))}
       <DatabaseTile x={179} y={92} size={124} ink="w" />
       <Dot x={179} y={154} ink="w" />
-      <Label x={253} y={88} ink="w" anchor="start">
-        dev
-      </Label>
-      <Label x={253} y={107} ink="w" anchor="start">
-        database
+      <Label x={253} y={98} ink="w" anchor="start">
+        main
       </Label>
     </Picture>
   );
@@ -234,7 +231,7 @@ export function InitPicture() {
       <Dot x={258} y={92} ink="w" at={0.6} />
       <Dot x={342} y={92} ink="g" at={0.85} />
       <Label x={104} y={158}>
-        dev database
+        main
       </Label>
       <Label x={300} y={158} at={0.7}>
         copy
@@ -292,7 +289,7 @@ export function CheckPicture() {
       </Label>
       <BranchName x={330} y={118} at={0.9} />
       <Label x={330} y={234}>
-        dev database
+        main branch
       </Label>
     </Picture>
   );
@@ -415,8 +412,8 @@ export function MergePicture() {
       <Label x={66} y={206}>
         branch
       </Label>
-      <Label x={282} y={224} ink="w">
-        dev database
+      <Label x={282} y={224}>
+        <tspan className="w">main</tspan> branch
       </Label>
     </Picture>
   );

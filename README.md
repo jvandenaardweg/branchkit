@@ -13,7 +13,7 @@
 
 Git worktrees keep your files apart, but they all use the same local Postgres. When one branch
 or AI agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit, any
-worktree or branch can have its own copy of your development database, data included.
+worktree or branch can have its own copy of your dev database, data included.
 
 It runs on the Postgres you already have. There is no account, and your migrations stay with
 Prisma, Drizzle or whatever you use.
@@ -33,7 +33,7 @@ It stays in your home folder, never uses sudo, and you can [undo it](apps/cli/RE
 ## Get started
 
 ```bash
-branchkit init                  # once per repo: find your dev database, make a copy to clone from
+branchkit init                  # once per repo: find the dev database your main branch uses, make a copy to clone from
 branchkit new                   # in a git worktree, or on a branch: give it its own database
 branchkit run -- npm run dev    # start your app on it
 ```
@@ -44,7 +44,7 @@ Run `branchkit` to see every database, where it came from, and whether its Prism
 migrations match your main branch:
 
 ```text
-● shop_development          412 MB  base · main
+● shop_dev                  412 MB  base · main
 └─ ◌ shop_snapshot          412 MB  snapshot · refreshed 2h ago
    └─ ● shop_dev_add_sale   428 MB  add-sale  ✓ in sync         ← here
       ├─ ◆ before_seed      428 MB  checkpoint · 14m ago
@@ -60,9 +60,9 @@ A few more commands you will use:
 | `branchkit new --from <branch>` | Start from another branch's database. |
 | `branchkit status` | See which database this worktree uses, what it was copied from, its migrations and its checkpoints. |
 | `branchkit check` | Ask Postgres which database your running app uses. |
-| `branchkit diff` | See how the branch's database differs from your base: which tables, then one table, then one row. |
-| `branchkit merge <branch>` | In your main checkout: bring what the branch changed into your base, and keep the rest. `branchkit merge main` in a worktree goes the other way. |
-| `branchkit promote` | Make the branch's database your new base. The old one is kept as a backup. |
+| `branchkit diff` | See how the branch's database differs from your dev database: which tables, then one table, then one row. |
+| `branchkit merge <branch>` | In your main checkout: bring what the branch changed into your dev database, and keep the rest. `branchkit merge main` in a worktree goes the other way. |
+| `branchkit promote` | Make the branch's database your new dev database. The old one is kept as a backup. |
 | `branchkit rm` | Drop the branch's database when you are done. |
 | `branchkit hook install` | Without worktrees: have the env file follow when you switch branches. |
 
