@@ -58,10 +58,10 @@ function worktree(name: string, ...args: string[]): string {
   return path;
 }
 
-/** A database on the server, with this provenance. */
-function database(name: string, meta: DbMeta = {}): void {
+/** A database on the server that Branchkit made, with this provenance; without any it is something else's. */
+function database(name: string, meta?: DbMeta): void {
   pg.dbs.add(name);
-  pg.comments.set(name, meta as Record<string, string>);
+  pg.comments.set(name, meta === undefined ? {} : { clonedFrom: "app_snapshot", ...meta });
 }
 
 /** What `new` leaves behind in the checkout at `path`. */
@@ -560,7 +560,7 @@ describe("the desktop app's lookups", () => {
     const server = new FakePg();
     for (const { meta, name } of dbs) {
       server.dbs.add(name);
-      server.comments.set(name, meta as Record<string, string>);
+      server.comments.set(name, { clonedFrom: "app_snapshot", ...meta });
     }
     return server;
   }

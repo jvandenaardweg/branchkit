@@ -362,7 +362,7 @@ describe("createWorktreeDb link", () => {
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
-    pg.comments.set("app_dev_wt_x", { worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
     const { ctx } = makeCtx(pg, new NoneAdapter());
 
     await createWorktreeDb(ctx, "app_dev_wt_x");
@@ -376,7 +376,7 @@ describe("linkWorktreeDb", () => {
   it("skips the write when the link is current", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
-    pg.comments.set("app_dev_wt_x", { ...LINK });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", LINK);
@@ -387,13 +387,14 @@ describe("linkWorktreeDb", () => {
   it("drops a stale branch when re-linked detached", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev_wt_x");
-    pg.comments.set("app_dev_wt_x", { ...LINK, protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK, protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new NoneAdapter());
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", { worktreePath: "/w/feat", worktreeToken: LINK.worktreeToken });
 
     expect(pg.comments.get("app_dev_wt_x")).toEqual({
       ...STAMP,
+      clonedFrom: "app_snap",
       protectedAt: "2026-01-01T00:00:00.000Z",
       worktreePath: "/w/feat",
       worktreeRepo: LINK.worktreeRepo,
@@ -405,12 +406,12 @@ describe("linkWorktreeDb", () => {
     const pg = new FakePg();
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
-    pg.comments.set("app_dev_wt_x", { ...LINK });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
     const other = { ...LINK, worktreePath: "/other/feat", worktreeRepo: "repo_bbbbbbbbbbbb", worktreeToken: "wt_bbbbbbbbbbbb" };
 
     await linkWorktreeDb(ctx, "app_dev_wt_x", other);
-    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, ...other, worktreeRepo: "several" });
+    expect(pg.comments.get("app_dev_wt_x")).toEqual({ ...STAMP, clonedFrom: "app_snap", ...other, worktreeRepo: "several" });
     await createWorktreeDb(ctx, "app_dev_wt_x", other);
     expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ ...other, worktreeRepo: "several" });
   });

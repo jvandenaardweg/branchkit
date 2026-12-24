@@ -206,6 +206,8 @@ describe("what is done to one that is there", () => {
     ["the worktree's own env file", true, null],
     ["the primary checkout's env file", false, null],
     ["the worktree's own env file, also when 0.3.0 pinned it", true, { kind: "branch", protectedAt: "2026-12-01T00:00:00.000Z" }],
+    ["the worktree's own env file, also when 0.3.0 linked it", true, { kind: "branch", worktreeBranch: "test", worktreePath: "/w/test" }],
+    ["the worktree's own env file, also when 0.3.0 linked it", true, { kind: "branch", worktreeBranch: "test", worktreePath: "/w/test" }],
   ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied, comment) => {
     const path = worktree("feat");
     const mine = `DATABASE_URL=${urlOf("shop_dev_old")}\nDIRECT_URL=${urlOf("shop_development")}\nTEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`;

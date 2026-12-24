@@ -131,8 +131,13 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       row("app_dev", null),
       row("app_snap", null),
-      row("app_dev_wt_jordy_abc", { worktreeBranch: "jordy/abc", worktreePath: "/repo/wt-a", worktreeToken: "wt_aaaaaaaaaaaa" }),
-      row("app_dev_wt_gone", { worktreeToken: "wt_deaddeaddead" }),
+      row("app_dev_wt_jordy_abc", {
+        clonedFrom: "app_snap",
+        worktreeBranch: "jordy/abc",
+        worktreePath: "/repo/wt-a",
+        worktreeToken: "wt_aaaaaaaaaaaa",
+      }),
+      row("app_dev_wt_gone", { clonedFrom: "app_snap", worktreeToken: "wt_deaddeaddead" }),
     ];
     const worktrees = [
       { branch: "main", head: "aaa", isMain: true, path: "/repo", token: null },
@@ -157,7 +162,7 @@ describe("buildTopology", () => {
     const databases = [
       row("app_dev", null),
       row("app_snap", null),
-      row("app_dev_wt_feat_x", { worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
+      row("app_dev_wt_feat_x", { clonedFrom: "app_snap", worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
     ];
     const worktrees = [
       { branch: "feat/x", head: "a", isMain: false, path: "/repo/a", token: "wt_aaaaaaaaaaaa" },

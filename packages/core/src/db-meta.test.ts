@@ -8,7 +8,6 @@ const at = "2026-12-01T10:00:00.000Z";
 /** Comments as Branchkit wrote them before it wrote the kind and the version, word for word. */
 const OLDER: Array<[DbKind | undefined, string]> = [
   ["branch", `{"clonedFrom":"shop_snapshot","clonedAt":"${at}","worktreeBranch":"feat/x","worktreePath":"/code/x","worktreeToken":"wt_1"}`],
-  ["branch", `{"worktreeBranch":"feat/x","worktreePath":"/code/x","worktreeToken":"wt_1"}`],
   // All it had, when it was made again from a checkpoint after it was dropped.
   ["branch", `{"restoredAt":"${at}","restoredFrom":"ckpt_shop_dev_x_before"}`],
   ["branch", `{"mergedFrom":"shop_dev_y","mergedAt":"${at}","start":"a1"}`],
@@ -42,6 +41,16 @@ describe("the kind of a database", () => {
 });
 
 describe("parseDbMeta", () => {
+  it("reads only the pin of a database that Branchkit linked or pinned without having made it", () => {
+    const link = `"worktreeBranch":"test","worktreePath":"/code/test","worktreeToken":"wt_1"`;
+    expect(parseDbMeta(`{"version":1,"kind":"branch","lastPromotedAt":"${at}",${link}}`)).toEqual({});
+    expect(parseDbMeta(`{${link},"protectedAt":"${at}"}`)).toEqual({ protectedAt: at });
+    expect(parseDbMeta(`{"version":1,"kind":"branch","clonedAt":"${at}",${link}}`)).toMatchObject({
+      kind: "branch",
+      worktreeToken: "wt_1",
+    });
+  });
+
   it("reads nothing out of what is no provenance, and only text out of what is", () => {
     for (const comment of [null, "", "null", "12", '"text"', "[1]", "true", "{"]) {
       expect(parseDbMeta(comment), String(comment)).toEqual({});

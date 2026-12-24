@@ -146,6 +146,21 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
  */
 export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key) => key !== "kind" && key !== "protectedAt");
 
+/** What a branch's database has when Branchkit made it: every version wrote one of these with the copy itself. */
+const ORIGIN = ["clonedAt", "clonedFrom", "restoredFrom", "start"] as const;
+
+/**
+ * `meta` without a branch's record that has no origin. Branchkit up to 0.3.0 pinned a database that it did not make, and
+ * linked one to the worktree whose branch had its name: only the pin is the user's word, and the database stays theirs.
+ */
+function withoutForeignLink(meta: DbMeta): DbMeta {
+  const kind = kindOf(meta);
+  if ((kind !== undefined && kind !== "branch") || ORIGIN.some((key) => meta[key] !== undefined)) {
+    return meta;
+  }
+  return meta.protectedAt === undefined ? {} : { protectedAt: meta.protectedAt };
+}
+
 /** Copy only the fields a database of this kind has, and those only when they are strings. Provenance is read back as
  * authoritative, so a hand-edited or foreign comment must not slip non-string fields
  * (e.g. an object where a name is expected) past the type into the readers. */
@@ -173,7 +188,7 @@ export function parseDbMeta(comment: string | null): DbMeta {
   }
   try {
     const parsed = JSON.parse(comment);
-    return typeof parsed === "object" && parsed !== null ? sanitizeDbMeta(parsed as Record<string, unknown>) : {};
+    return typeof parsed === "object" && parsed !== null ? withoutForeignLink(sanitizeDbMeta(parsed as Record<string, unknown>)) : {};
   } catch {
     return {};
   }
