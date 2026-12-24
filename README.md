@@ -24,7 +24,7 @@ Prisma, Drizzle or whatever you use.
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS 13 or newer, or Linux, with git and a local PostgreSQL 13 or newer. Everything else is
+You need macOS or Linux, git and a local Postgres. Everything else is
 [inside the program](apps/cli/README.md#install).
 
 Want to read it first? [The script](apps/cli/install.sh) starts with a short list of what it does.

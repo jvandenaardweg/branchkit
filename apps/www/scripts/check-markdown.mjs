@@ -7,10 +7,10 @@ const root = new URL("../", import.meta.url);
 const page = readFileSync(new URL(".cloudflare/output/v1/workers/default/assets/index.html", root), "utf-8")
   .replaceAll(/<[^>]+>/g, "")
   .replaceAll(/\s/g, " ");
-const markdown = readFileSync(new URL("public/index.md", root), "utf-8").replaceAll("PostgreSQL", "Postgres").replaceAll("`", "");
+const markdown = readFileSync(new URL("public/index.md", root), "utf-8").replaceAll("`", "");
 
-const facts = [/Postgres \d+ or newer/, /Apache-[\d.]+/].map((fact) => {
-  const [found] = page.replaceAll("PostgreSQL", "Postgres").match(fact) ?? [];
+const facts = [/Apache-[\d.]+/].map((fact) => {
+  const [found] = page.match(fact) ?? [];
   if (!found) {
     throw new Error(`The homepage no longer has ${fact}. Update scripts/check-markdown.mjs.`);
   }
