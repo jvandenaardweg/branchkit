@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -63,6 +63,21 @@ describe("ownToolsDir", () => {
     expect(readdirSync(old).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(readFileSync(join(old, "pg_dump"), "utf8")).toContain("19.0");
     expect(readFileSync(join(next, "pg_dump"), "utf8")).toContain("20.0");
+  });
+
+  it.each([
+    ["is empty", (file: string) => writeFileSync(file, "")],
+    ["has other bytes", (file: string) => writeFileSync(file, readFileSync(file).fill(0))],
+    ["can't be started", (file: string) => chmodSync(file, 0o644)],
+  ])("writes one again that %s", (_case, damage) => {
+    bring("a", 98);
+    const file = join(ownToolsDir(URL) as string, "pg_restore");
+    const whole = readFileSync(file, "utf8");
+    damage(file);
+    ownToolsDir(URL);
+
+    expect(readFileSync(file, "utf8")).toBe(whole);
+    expect(statSync(file).mode & 0o777).toBe(0o755);
   });
 
   it("is in ~/.cache without XDG_CACHE_HOME", () => {
