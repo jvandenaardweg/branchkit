@@ -134,11 +134,27 @@ export function Database({
   return <path className={names(ink, dashed && "dash", lit(at))} d={`${lid}${wall}${rim(1)}${rim(2)}`} style={time(at)} />;
 }
 
-/** A rounded box around a drawing. */
-export function Tile({ x, y, size, ink, at, dashed }: { x: number; y: number; size: number; ink: Ink; at?: number; dashed?: boolean }) {
+/** A rounded box around a drawing. A `deep` one is darker inside once it has its color. */
+export function Tile({
+  x,
+  y,
+  size,
+  ink,
+  at,
+  dashed,
+  deep,
+}: {
+  x: number;
+  y: number;
+  size: number;
+  ink: Ink;
+  at?: number;
+  dashed?: boolean;
+  deep?: boolean;
+}) {
   return (
     <rect
-      className={names(ink, "tile", dashed && "dash", lit(at))}
+      className={names(ink, "tile", deep && "deep", dashed && "dash", lit(at))}
       x={x - size / 2}
       y={y - size / 2}
       width={size}
@@ -152,7 +168,7 @@ export function Tile({ x, y, size, ink, at, dashed }: { x: number; y: number; si
 export function DatabaseTile({ at, ...place }: { x: number; y: number; size: number; ink: Ink; at?: number }) {
   return (
     <>
-      <Tile {...place} at={at} />
+      <Tile {...place} at={at} deep={place.ink !== "q"} />
       <Database x={place.x} y={place.y} width={place.size / 2} ink={place.ink} at={at === undefined ? undefined : at + 0.1} />
     </>
   );
@@ -206,7 +222,7 @@ export function IconTile({
 }) {
   return (
     <>
-      <Tile {...place} at={at} dashed={dashed} />
+      <Tile {...place} at={at} dashed={dashed} deep={icon === "database" && place.ink !== "q"} />
       <Icon {...place} name={icon} size={place.size / 2} at={at === undefined ? undefined : at + 0.1} />
     </>
   );

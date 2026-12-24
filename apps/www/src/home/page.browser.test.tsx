@@ -399,6 +399,32 @@ describe("the pictures", () => {
     expect(row[2].getAnimations({ subtree: true }).some(({ playState }) => playState === "running")).toBe(true);
   });
 
+  it("darken the inside of a database square when it lights up, and lighten it again before a replay", async () => {
+    await open();
+    const picture = $("#start .card:nth-child(2) .pic");
+    const square = $(".deep", picture);
+    const inside = (): string => getComputedStyle(square).fill;
+    const finish = (): void => {
+      for (const motion of picture.getAnimations({ subtree: true })) {
+        motion.finish();
+      }
+    };
+    const light = getComputedStyle($(".dot", picture)).fill;
+    expect(inside()).toBe(light);
+    scrollTo("#start .pic");
+    await expect.poll(() => picture.classList.contains("in")).toBe(true);
+    finish();
+    const dark = inside();
+    expect(dark).not.toBe(light);
+    picture.dispatchEvent(new MouseEvent("click"));
+    // It fades from the color it had.
+    expect(inside()).toBe(dark);
+    finish();
+    expect(inside()).toBe(light);
+    // The database that stays gray doesn't get it.
+    expect($$(".deep.q")).toHaveLength(0);
+  });
+
   it("play again one by one when they are below each other", async () => {
     await page.viewport(390, 800);
     await open();
