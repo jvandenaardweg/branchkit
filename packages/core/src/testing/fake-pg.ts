@@ -17,6 +17,18 @@ interface Session {
   fileCopyMethod: string;
 }
 
+/** Connector whose single database returns a fixed query result (or throws). */
+export function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
+  return {
+    withClient<T>(_database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+      const client: SqlClient = {
+        query: <R extends Record<string, unknown>>(text: string) => handler(text) as unknown as Promise<{ rows: R[] }>,
+      };
+      return fn(client);
+    },
+  };
+}
+
 /** `connector` with `query` in place of every client's own, which it gets as `run`. */
 export function interceptQueries(
   connector: PgConnector,

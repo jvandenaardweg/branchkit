@@ -9,19 +9,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
 import { isRefusalError } from "./errors";
+import { isRunning } from "./testing/is-running";
 
 const execFileAsync = promisify(execFile);
-
-/** Whether `pid` is still a live (non-zombie) process; false once it's gone or reaped. */
-async function isRunning(pid: number): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
-    const procStat = stdout.trim();
-    return procStat !== "" && !procStat.startsWith("Z");
-  } catch {
-    return false;
-  }
-}
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), "branchkit-inject-"));

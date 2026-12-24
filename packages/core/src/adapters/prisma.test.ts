@@ -4,23 +4,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { PgConnector, SqlClient } from "../pg-ports";
-import { FakePg } from "../testing/fake-pg";
+import { FakePg, fakeConnector } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { MigrationAdapter, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
-
-/** Connector whose single database returns a fixed query result (or throws). */
-function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
-  return {
-    withClient<T>(_database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-      const client: SqlClient = {
-        query: <R extends Record<string, unknown>>(text: string) => handler(text) as unknown as Promise<{ rows: R[] }>,
-      };
-      return fn(client);
-    },
-  };
-}
 
 describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
   it("returns applied migration names", async () => {
