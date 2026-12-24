@@ -127,12 +127,16 @@ export function defaultNamingForBase(baseDbName: string): NamingConfig {
   return { backupInfix: BACKUP_INFIX, baseDbName, devDbPrefix, snapshotDbName };
 }
 
-export function slugifyBranch(branch: string, devDbPrefix: string): string {
-  const slug = branch
+/** `name` in lower case, with one underscore for whatever is between its letters and digits ("" when it has none). */
+function slugify(name: string): string {
+  return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return slug.slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
+}
+
+export function slugifyBranch(branch: string, devDbPrefix: string): string {
+  return slugify(branch).slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
 export function devDbNameForBranch(branch: string, cfg: NamingConfig): string {
@@ -173,12 +177,7 @@ export const CHECKPOINT_DB_PREFIX = "ckpt_";
 export const MAX_CHECKPOINT_NAME_LENGTH = 24;
 
 /** Normalize a user-typed checkpoint label to an identifier-safe slug ("" when nothing usable is left). */
-export function slugifyCheckpointName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
+export const slugifyCheckpointName = slugify;
 
 /**
  * Database name of checkpoint `slug` (from {@link slugifyCheckpointName}) of the
