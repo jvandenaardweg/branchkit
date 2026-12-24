@@ -176,14 +176,26 @@ function problemWith(file: string, version: string): string | null {
   return stdout?.trim() === version ? null : error?.message || stderr?.trim().split("\n").at(-1) || "it does not say its version";
 }
 
-/** Put `name` from `staging` in its place in one step, and keep the old one beside it as `branchkit.previous` (.cjs for Node). */
-function swap(staging: string, name: "branchkit" | "branchkit.cjs"): void {
-  const file = installedFile(name);
-  // A link leads to the program: another update was first, and kept the old file.
-  if (existsSync(file) && !lstatSync(file).isSymbolicLink()) {
-    copyFileSync(file, installedFile(name.replace("branchkit", "branchkit.previous")));
+type Installed = "branchkit" | "branchkit.cjs";
+const previousName = (name: Installed): string => name.replace("branchkit", "branchkit.previous");
+
+/** Copy what is installed to `staging`, before anything takes long: another update can replace it in the meantime. */
+function keepInstalled(staging: string): void {
+  for (const name of ["branchkit", "branchkit.cjs"] as const) {
+    // A link leads to the program.
+    if (lstatSync(installedFile(name), { throwIfNoEntry: false })?.isFile()) {
+      copyFileSync(installedFile(name), join(staging, previousName(name)));
+    }
   }
-  renameSync(join(staging, name), file);
+}
+
+/** Put `name` from `staging` in its place in one step, and the old one beside it as `branchkit.previous` (.cjs for Node). */
+function swap(staging: string, name: Installed): void {
+  const previous = join(staging, previousName(name));
+  if (existsSync(previous)) {
+    renameSync(previous, installedFile(previousName(name)));
+  }
+  renameSync(join(staging, name), installedFile(name));
 }
 
 /** Download the program, and put it in place where it starts. Otherwise nothing is changed, and it returns the reason. */
@@ -215,6 +227,7 @@ async function installForNode(release: Release, staging: string): Promise<void> 
 
 /** Install `release` with `staging` as the folder to work in. The file for Node makes place for the program where that starts. */
 async function replaceWith(release: Release, staging: string): Promise<{ notes: string[]; updated: boolean }> {
+  keepInstalled(staging);
   const program = programIn(release);
   if (program === null) {
     if (isProgram()) {

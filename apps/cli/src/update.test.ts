@@ -237,6 +237,16 @@ describe("installRelease, with a program for this system", () => {
     expect(readFileSync(releases.installed, "utf8")).toBe(programFile("0.4.0"));
   });
 
+  it("keeps the old program when two updates run at the same time", async () => {
+    becomeProgram();
+    const release = await fetchLatest();
+    await Promise.all([installRelease(release), installRelease(release)]);
+
+    expect(files()).toEqual(["LICENSES.txt", "branchkit", "branchkit.previous"]);
+    expect(readFileSync(inFolder("branchkit"), "utf8")).toBe(programFile("0.4.0"));
+    expect(readFileSync(inFolder("branchkit.previous"), "utf8")).toBe(programFile("0.3.1"));
+  });
+
   it("leaves no download behind when it is stopped", async () => {
     const release = await fetchLatest();
     const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
