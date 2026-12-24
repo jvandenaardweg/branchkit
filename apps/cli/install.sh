@@ -97,7 +97,8 @@ install_command() {
 
 # The same Branchkit without a program around it, for the systems that have none.
 install_for_node() {
-  node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
+  # A string and not a number: Node can print a number in color.
+  node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null) || node_major=0
   [ "$node_major" -ge 22 ] ||
     fail "$why. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
   download branchkit.cjs

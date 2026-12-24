@@ -312,6 +312,10 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     expect({ code, home: inHome(), out }).toEqual({ code: 0, home: [], out: "" });
   });
 
+  it("finds the Node there is, also with colors forced", () => {
+    expect(install({ env: { FORCE_COLOR: "1" } })).toMatchObject({ code: 0, err: "" });
+  });
+
   it("says that Postgres' tools are missing", () => {
     const needs = "On this system Branchkit also needs pg_dump and pg_restore";
     // Not what this machine has: only what the script needs.
