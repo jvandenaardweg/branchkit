@@ -5,17 +5,26 @@ name: Build CLI
 # the programs on their systems against a real Postgres. release-cli.yml calls it for a tag.
 
 on:
+  # GitHub often has no Mac free, so a pull request that only changes the lockfile or these docs does not wait for one:
+  # `main` builds it after the merge. The other Markdown files go into the program.
   pull_request:
-    paths: &paths
+    paths:
+      - .github/workflows/build-cli.yml
+      - .github/workflows/release-cli.yml
+      - apps/cli/**
+      - packages/core/**
+      - packages/node/**
+      - "!**/README.md"
+      - "!**/CLAUDE.md"
+  push:
+    branches: [main]
+    paths:
       - .github/workflows/build-cli.yml
       - .github/workflows/release-cli.yml
       - apps/cli/**
       - packages/core/**
       - packages/node/**
       - pnpm-lock.yaml
-  push:
-    branches: [main]
-    paths: *paths
   workflow_call:
     inputs:
       tag:
