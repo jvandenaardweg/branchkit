@@ -119,7 +119,7 @@ async function askBaseUrl(
         assertBaseUrl(probe, setup.allowsRemote("picked"));
         listed = { server: await readServer(probe), url: probe };
       } catch (error) {
-        return error instanceof Error && error.message ? error.message : String(error);
+        return messageOf(error);
       }
     }
     if ((await listBases(listed)).length === 0) {
@@ -153,7 +153,7 @@ async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
       { label: "Detect it in each worktree", note: `${detected} here`, value: "" },
       ...files.map((file, index) => ({
         label: file,
-        note: file === ".envrc" ? `for direnv, ${notes[index]}` : (notes[index] ?? undefined),
+        note: file === ".envrc" ? `for direnv, ${notes[index]}` : notes[index],
         value: file,
       })),
       { label: "Another file", value: undefined },

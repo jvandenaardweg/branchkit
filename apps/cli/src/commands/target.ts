@@ -57,12 +57,12 @@ export const pointBack = (expected: string, baseDbName: string): string =>
 
 /** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which has to put it to its user. */
 export async function decidedDb(target: Target, io: Io): Promise<string> {
-  const used = usedDb(target.checkout, target.naming);
-  if (used !== null) {
-    return used;
+  const { checkout, naming } = target;
+  if (checkout.state !== "undecided") {
+    return usedDb(checkout, naming) as string;
   }
-  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
-  throw new RefusalError([...(await envWarnings(target, target.checkout.dbName ?? "")), question].join("\n"));
+  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${naming.baseDbName}`;
+  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
 }
 
 /** Say which settings were changed and which could not be. */

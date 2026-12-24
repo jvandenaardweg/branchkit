@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../program";
+import { injectionFor, writeSettings } from "../settings";
 import { type Config, configLines } from "./config";
 
 const config: Config = {
@@ -68,6 +69,9 @@ describe("configLines", () => {
     expect(lines).toContain("  pg tools          none found         found on this machine");
     expect(lines).toContain("  Remote hosts      allowed            from --allow-remote");
     expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
+    // The source that wins is named as the table names it.
+    const byFlag = configLines({ ...config, base: { source: "flag", value: "shop" }, ignoredEnv: "shop_test" }, false, "/Users/me");
+    expect(byFlag).toContain("! $DATABASE_URL names shop_test: ignored, --url wins");
     expect(detected[0]).toBe("shop  no setup saved: this is what the commands detect");
     expect(detected).toContain("  Base database     not found     run `branchkit init`");
     expect(detected.at(-1)).toBe("Save and change these with: branchkit init");
@@ -110,6 +114,53 @@ describe("config", () => {
     expect(out).toMatch(/Server +db\.example\.com:5432 +not contacted/);
     expect(out).toContain("✗ the connection string points at a remote host");
     expect(out).not.toContain("s3cret");
+  });
+
+  it("says of each value whether it is saved, asked for now, or found", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const url = "postgres://db.example.com:1/shop_development";
+    const json = async (...argv: string[]): Promise<Config> => JSON.parse((await run("config", "--json", ...argv)).out) as Config;
+    const sources = ({ allowRemote, base, envFile, envKey, pgTools }: Config): unknown[] =>
+      [allowRemote, base, envFile, envKey, pgTools].map((value) => value?.source);
+    vi.stubEnv("BRANCHKIT_PG_DIR", "/opt/pg");
+    try {
+      writeSettings(file, { allowRemote: true, injection: injectionFor(".env.mine", "DB_URL"), pgBinDir: "/opt/tools", url });
+      const asSaved = await json();
+      expect(sources(asSaved)).toEqual(["saved", "saved", "saved", "saved", "env"]);
+      expect(asSaved).toMatchObject({ allowRemote: { value: true }, envFile: { value: ".env.mine" }, envKey: { value: "DB_URL" } });
+      vi.stubEnv("BRANCHKIT_PG_DIR", "");
+      expect(sources(await json("--allow-remote", "--url", url))).toEqual(["flag", "flag", "saved", "saved", "saved"]);
+      // That the saved server may be on another machine says nothing of the one that is asked for now.
+      const other = await json("--url", url);
+      expect([other.allowRemote, other.refused]).toEqual([{ source: "default", value: false }, expect.stringContaining("remote host")]);
+      expect((await run("config")).out).toMatch(/Remote hosts +allowed +saved/);
+    } finally {
+      rmSync(file);
+      vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+    }
+  });
+
+  it("says why a saved setup can't be read, and what is used without it", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    writeFileSync(file, "{");
+    try {
+      const { code, out } = await run("config");
+      expect(code).toBe(0);
+      expect(out).toContain("the saved setup can't be read");
+      expect(out).toContain(`✗ the saved setup in ${file} is not valid (not JSON)`);
+      expect(out).toMatch(/Base database +shop_development +from your env file/);
+    } finally {
+      rmSync(file);
+    }
+  });
+
+  it("looks no further when $DATABASE_URL, which is asked whose it is, can't be reached", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://localhost:1/other");
+    try {
+      expect(JSON.parse((await run("config", "--json")).out)).toMatchObject({ base: { source: "env", value: "other" }, ignoredEnv: null });
+    } finally {
+      vi.stubEnv("DATABASE_URL", "");
+    }
   });
 
   it("answers with the server down and nothing saved, and never prints the password", async () => {

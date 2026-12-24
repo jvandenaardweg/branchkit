@@ -255,6 +255,28 @@ suite("a merge on a real Postgres", () => {
     ]);
   });
 
+  it.each([
+    ["Order", "/orders/1"],
+    ["Order", "/order/1"],
+    ["Category", "/categories/1"],
+    ["Survey", "/surveys/1"],
+    ["Box", "/boxes/1"],
+    ["OrderLine", "/order-lines/1"],
+    ["OrderLine", "/orderLines/1"],
+    ["OrderLine", '{"orderLineId": 1}'],
+    ["order_notes", '{"order_note_id": 1}'],
+    ["order_notes", "/order-notes/1"],
+    ["order_notes", "/order_notes/1"],
+  ])("knows the rows of a table called %s in %s", async (table, body) => {
+    const db = await shop(`CREATE TABLE "${table}" (id serial PRIMARY KEY, n int); CREATE TABLE texts (id uuid PRIMARY KEY, body text);`);
+    await db.run(
+      "branch",
+      `INSERT INTO "${table}" (n) VALUES (1); INSERT INTO texts VALUES (gen_random_uuid(), '${body}'), (gen_random_uuid(), '${body.replace("1", "12")}')`
+    );
+    await db.run("base", `INSERT INTO "${table}" (n) VALUES (2)`);
+    expect((await db.plan("branch")).loose).toEqual([{ column: "body", direct: false, example: body, of: table, rows: 1, table: "texts" }]);
+  });
+
   it("passes over what was said of tables and columns before, once those are gone", async () => {
     const db = await shop("CREATE TABLE activity (id serial PRIMARY KEY, order_id int);");
     await db.run(

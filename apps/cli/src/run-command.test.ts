@@ -209,6 +209,19 @@ describe("runCommand", () => {
     }
   });
 
+  it.each(["darwin", "linux"] as const)("stops the command, whichever way the processes are listed (%s)", async (platform) => {
+    const restore = pretendPlatform(platform);
+    try {
+      const stop = new AbortController();
+      const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 30`], env, stop.signal);
+      await started(1);
+      stop.abort();
+      expect(await running).toBe(143);
+    } finally {
+      restore();
+    }
+  });
+
   it("stops at least the command itself where the other processes can't be listed", async () => {
     const restore = pretendPlatform("darwin");
     vi.stubEnv("PATH", programsIn(at("bin"), {}));

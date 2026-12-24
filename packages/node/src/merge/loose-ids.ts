@@ -23,36 +23,40 @@ export interface LooseId {
 
 const flat = (name: string): string => name.replaceAll("_", "").toLowerCase();
 
-/** `orders` and `order`, for a table of orders. */
-function namesOf(table: Table): string[] {
-  const many = flat(plain(table.name.slice(table.name.lastIndexOf('."') + 1)));
-  return [
-    many,
-    many
-      .replace(/ies$/, "y")
-      .replace(/(ss|x|ch|sh)es$/, "$1")
-      .replace(/s$/, ""),
-  ];
+/**
+ * `orders` and `order`, for a table with either name: Prisma calls one after a single row, and a link to it still says
+ * `/orders/1`. With an underscore between words.
+ */
+function namesOf(table: Table): [many: string, one: string] {
+  const name = plain(table.name.slice(table.name.lastIndexOf('."') + 1))
+    .replaceAll(/(?<=[a-z\d])(?=[A-Z])/g, "_")
+    .toLowerCase();
+  const one = name
+    .replace(/ies$/, "y")
+    .replace(/(ss|x|ch|sh)es$/, "$1")
+    .replace(/s$/, "");
+  const many = `${one.replace(/(?<![aeiou])y$/, "ie").replace(/(s|x|ch|sh)$/, "$1e")}s`;
+  return [name === one ? many : name, one];
 }
+
+/** `name` in a text, however its words are put together there. */
+const inText = (name: string): string => name.split("_").map(escapeRegExp).join("[_-]?");
 
 /** The numbers in `value`, of the column `column` of `row`, that are written like the id of a row of `names`. */
 function idsIn(
   value: string,
   column: string,
   row: Record<string, string | null>,
-  [many, one]: string[]
+  [many, one]: [many: string, one: string]
 ): { direct: boolean; ids: string[] } {
   if (/^-?\d+$/.test(value)) {
     // `order_id`, or `subject_id` next to a `subject_type` that says Order.
-    const direct = flat(column).endsWith(`${one}id`);
+    const direct = flat(column).endsWith(`${flat(one)}id`);
     const typeColumn = Object.keys(row).find((name) => flat(name) === flat(column).replace(/id$/, "type"));
     const type = flat((/id$/i.test(column) && typeColumn !== undefined && row[typeColumn]) || "");
-    return { direct, ids: direct || type === one || type === many ? [value] : [] };
+    return { direct, ids: direct || type === flat(one) || type === flat(many) ? [value] : [] };
   }
-  const written = new RegExp(
-    `(?:${escapeRegExp(one)}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${escapeRegExp(many)}|${escapeRegExp(one)})/)(\\d+)`,
-    "gi"
-  );
+  const written = new RegExp(`(?:${inText(one)}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/(?:${inText(many)}|${inText(one)})/)(\\d+)`, "gi");
   return { direct: false, ids: [...value.matchAll(written)].map((match) => match[1]) };
 }
 

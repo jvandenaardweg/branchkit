@@ -90,7 +90,7 @@ async function look(context: CliContext): Promise<Found> {
     skipped: skipped.map(({ db, detail, reason }) => ({
       message:
         reason === "in-use"
-          ? inUseMessage(clients.get(db.name) ?? [])
+          ? inUseMessage(clients.get(db.name) as string[])
           : skipMessage(reason, detail === null ? null : tilde(detail, homedir())),
       name: db.name,
       reason,

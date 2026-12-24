@@ -292,6 +292,10 @@ describe("tableLines", () => {
     const lines = tableLines(item("orders", { data }), [row], false, 80);
 
     expect(lines[3]).toBe("  4f1c7a52-0000-4000-8000-000000000001 it's  changed  first_name and 2 more");
+    const names = (...columns: string[]): string => tableLines(item("orders", { data }), [{ ...row, columns }], false, 80)[3];
+    expect(names("id", "city", "a_name_that_is_too_long_for_it")).toContain("  id, city and 1 more");
+    expect(names("id", "a", "b", "c", "a_name_that_is_too_long_for_it")).toContain("  id, a, b, c and 1 more");
+    expect(names("id", "a_name_that_is_too_long_for_it", "b", "c")).toMatch(/ {2}id and 3 more$/);
     expect(lines.at(-1)).toBe(String.raw`One row: branchkit diff orders 4f1c7a52-0000-4000-8000-000000000001 'it'\''s'`);
   });
 });
@@ -373,6 +377,19 @@ describe("rowLines", () => {
     ]);
   });
 
+  it("cuts a value that fits by its length, but not in the lines its words need", () => {
+    const words = (first: string): string => [first, ...Array.from({ length: 5 }, (_, index) => `${index}${"x".repeat(9)}`)].join(" ");
+    expect(lines({ v: words("before-it.") }, { v: words("after-it..") }, 50).slice(3)).toEqual([
+      "  v       before-it.           after-it..",
+      "          0xxxxxxxxx           0xxxxxxxxx",
+      "          1xxxxxxxxx           1xxxxxxxxx",
+      "          2xxxxxxxxx           2xxxxxxxxx",
+      "          …                    …",
+      "",
+      "  Long values are cut. In full: branchkit diff --json orders 7",
+    ]);
+  });
+
   it("colours only the words that differ", () => {
     const line = rowLines("orders", row({ v: "a 49.00 b" }, { v: "a 44.10 b" }), true, 80)[3];
 
@@ -406,6 +423,8 @@ describe("rowLines", () => {
     const drawn = lines({ v: `${"😀".repeat(400)}a` }, { v: `${"😀".repeat(400)}b` }, 61);
 
     expect(drawn.join("")).not.toMatch(/\p{Cs}/u);
+    // Nor one that begins at an odd place.
+    expect(lines({ v: `x${"😀".repeat(400)}` }, { v: `y${"😀".repeat(400)}` }, 61).join("")).not.toMatch(/\p{Cs}/u);
     expect(Math.max(...drawn.slice(0, -1).map((line) => textWidth(line)))).toBeLessThanOrEqual(61);
   });
 });

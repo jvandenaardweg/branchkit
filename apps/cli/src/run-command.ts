@@ -93,7 +93,7 @@ export function runCommand(command: string[], env: NodeJS.ProcessEnv, stop?: Abo
     child.on("close", (code, name) => {
       const end = (): void => {
         settle();
-        done(code ?? 128 + (name === null ? 1 : constants.signals[name]));
+        done(code ?? 128 + constants.signals[name as NodeJS.Signals]);
       };
       // What it started can live longer than the command itself, and still hold the port.
       void (stopped ?? Promise.resolve()).then(end);

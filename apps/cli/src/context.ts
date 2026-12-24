@@ -233,7 +233,10 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
   }
   const targets = connectionTargets(connectionString);
-  if (!targets?.sameServer) {
+  if (targets === null) {
+    throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25");
+  }
+  if (!targets.sameServer) {
     throw new RefusalError(
       "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database"
     );

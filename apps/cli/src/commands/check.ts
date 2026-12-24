@@ -7,7 +7,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
 import { judge, listBackends, listClientSockets, type Verdict } from "../connections";
-import { type CliContext, connectionTargets, isLocalTargets } from "../context";
+import { type CliContext, type ConnectionTargets, connectionTargets, isLocalTargets } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
@@ -19,9 +19,9 @@ import { decidedDb, pointBack, withTarget } from "./target";
 export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
   const { ctx, naming, worktreePath } = context;
   const baseUrl = context.connectionStringForDb(naming.baseDbName);
-  const targets = connectionTargets(baseUrl);
+  const targets = connectionTargets(baseUrl) as ConnectionTargets;
   const [sockets, backends] = await Promise.all([
-    listClientSockets(pgConnectionParams(baseUrl).port, targets !== null && isLocalTargets(targets)),
+    listClientSockets(pgConnectionParams(baseUrl).port, isLocalTargets(targets)),
     listBackends(ctx.connector),
   ]);
   return judge({

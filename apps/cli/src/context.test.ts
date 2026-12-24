@@ -81,6 +81,18 @@ describe("detectMigration", () => {
   const PRISMA_7 = "prisma/migrations/20260101000000_init";
   const PRISMA_8 = "migrations/app/20260102T0900_init";
 
+  it("finds Drizzle by its journal, and nothing in a repo without either", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      mkdirSync(join(root, "db", "drizzle", "meta"), { recursive: true });
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+      writeFileSync(join(root, "db", "drizzle", "meta", "_journal.json"), "{}");
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "db/drizzle", type: "drizzle" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
@@ -140,6 +152,11 @@ describe("the local-only guard", () => {
     vi.stubEnv("PGPORT", "6000");
     expect(refusal("postgres://localhost/app")).toMatch(AMBIGUOUS);
     expect(refusal("postgres://localhost:6000/app")).toBeNull();
+  });
+
+  it("says what is wrong with a % that is not written as %25", () => {
+    expect(refusal("postgres://me:50%off@localhost/app")).toMatch(/can't be read .*%25$/);
+    expect(refusal("postgres://me:50%25off@localhost/app")).toBeNull();
   });
 
   it("still reports every reachable host when the caller allows remote ones", () => {

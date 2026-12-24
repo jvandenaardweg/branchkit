@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { fieldText } from "../../field";
 import { clip, wrap } from "../../output/text";
 import type { Paint } from "../../output/text-width";
-import { choiceLines, inputLines, leftBehindText, type Summary, summaryLines } from "./init-view";
+import { choiceLines, inputLines, leftBehindText, type MovedLine, movedText, type Summary, summaryLines } from "./init-view";
 
 const base: NonNullable<Summary["base"]> = {
   name: "shop_development",
@@ -149,6 +149,14 @@ describe("leftBehindText", () => {
 
   it("is null when nothing is left", () => {
     expect(leftBehindText(nothing)).toBeNull();
+  });
+});
+
+describe("movedText", () => {
+  it("names the file while the worktrees share it", () => {
+    const line = (from: string): MovedLine => ({ from: { file: from, key: "DATABASE_URL" }, to: { file: ".env.mine", key: "DB_URL" } });
+    expect(movedText([line(".env"), line(".env")])).toEqual({ from: "DATABASE_URL in .env", to: "DB_URL in .env.mine" });
+    expect(movedText([line(".env"), line(".env.local")]).from).toBe("DATABASE_URL in their env file");
   });
 });
 

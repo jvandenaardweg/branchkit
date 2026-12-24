@@ -169,9 +169,27 @@ describe("redirecting a worktree's env files", () => {
     expect(read(main, ".env")).toBe(`URL=${BASE}\n`);
   });
 
+  it("overrides in a file it could not make, once the user has put the database there", () => {
+    const main = checkout({ "apps/api/.env": `DIRECT_URL=${BASE}\n` });
+    const root = checkout({ "apps/api/.env.local": `DIRECT_URL=${BASE.replace(/shop$/, BRANCH)}\n` }, "apps/api/.env.local");
+    const { changed, left } = redirectEnvFiles({
+      database: BRANCH,
+      family,
+      injection: DEFAULT_ENV,
+      mainWorktreeRoot: main,
+      worktreePath: root,
+    });
+    expect({ changed, left }).toEqual({ changed: [], left: [] });
+  });
+
   it("does not create a file with a password in a package where git would pick it up", () => {
     const root = checkout({ ".gitignore": "/.env*\n", "apps/web/.env": `URL=${BASE}\n` }, "apps/web/.env");
     expect(redirect(root)).toEqual({ changed: [], left: [expect.objectContaining({ key: "URL", overriddenIn: null })] });
+    // Nor for a setting that only the primary checkout has a file for.
+    const main = checkout({ "apps/web/.env": `URL=${BASE}\n` });
+    expect(redirect(checkout({ ".gitignore": "/.env*\n", "apps/web/index.js": "" }), main).left).toEqual([
+      { file: "apps/web/.env", key: "URL", overriddenIn: null, reason: "apps/web/.env.local is not ignored by git" },
+    ]);
   });
 
   it("leaves a test run's settings to the test run", () => {
@@ -304,7 +322,7 @@ describe("the line a switch of env file or variable leaves", () => {
   });
 
   it("goes only once the new place leads there, and takes nothing else along", () => {
-    const text = `# mine\r\nA=1\r\nexport DATABASE_URL="${URL}"\r\nB=2\r\n`;
+    const text = `# mine\r\nDIRECT_URL=${URL}\r\nexport DATABASE_URL="${URL}"\r\nB=2\r\n`;
     const root = checkout({ ".env.local": text });
 
     expect(removeLeftover(root, old, otherFile, family)).toBe(false);
@@ -312,7 +330,7 @@ describe("the line a switch of env file or variable leaves", () => {
 
     writeFileSync(join(root, ".env.development.local"), `DATABASE_URL=${URL}\n`);
     expect(removeLeftover(root, old, otherFile, family)).toBe(true);
-    expect(read(root, ".env.local")).toBe("# mine\r\nA=1\r\nB=2\r\n");
+    expect(read(root, ".env.local")).toBe(`# mine\r\nDIRECT_URL=${URL}\r\nB=2\r\n`);
     expect(read(root, ".env.development.local")).toBe(`DATABASE_URL=${URL}\n`);
     expect(removeLeftover(root, old, otherFile, family)).toBe(false);
   });
