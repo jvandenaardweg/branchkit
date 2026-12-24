@@ -129,7 +129,7 @@ add_to_path() {
     *) startup_file="$HOME/.profile" ;;
   esac
 
-  if ! grep -qsF "$line" "$startup_file"; then
+  if ! grep -qsxF "$line" "$startup_file"; then
     if ! { mkdir -p "$(dirname "$startup_file")" && printf '\n# branchkit\n%s\n' "$line" >>"$startup_file"; } 2>/dev/null; then
       printf '%s\n  %s\n' "$startup_file can't be changed, so $BIN_DIR is not on your PATH yet. Add this line to your shell's startup file:" "$line" >&2
       return

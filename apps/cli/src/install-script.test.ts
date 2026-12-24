@@ -396,6 +396,12 @@ describe("the startup file that install.sh adds its folder to", () => {
     expect(read("zsh/.zshrc")).toContain(line());
   });
 
+  it("gets the line when it only has it as a comment", () => {
+    writeFileSync(join(home, ".zshrc"), `# ${line()}\n`);
+    install();
+    expect(read(".zshrc")).toBe(`# ${line()}\n\n# branchkit\n${line()}\n`);
+  });
+
   it("is left alone when the folder is on PATH", () => {
     const bin = join(home, ".local", "bin");
     const { out } = install({ env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin` } });
