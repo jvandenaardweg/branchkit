@@ -772,7 +772,7 @@ match main, and checks which database your running app really uses.
 |---|---|---|---|
 | Shows whether a branch's migrations match main | ⚠️ often a schema diff instead | ⚠️ rarely | ✓ for Prisma and Drizzle |
 | Checks which database a running app uses | ⚠️ rarely | ⚠️ some check the env file, not the app | ✓ `branchkit check`, within its [limits](#known-limits) |
-| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
+| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of now |
 | A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
 | Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
 | Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ on Postgres 18 and later with APFS, XFS or Btrfs; elsewhere a full copy per branch, so time and disk use grow with it |
