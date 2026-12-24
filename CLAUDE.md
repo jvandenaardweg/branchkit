@@ -48,10 +48,10 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; core, node, cli and desktop)
+pnpm test                 # turbo run test (vitest; core, node, cli, desktop and www)
 ```
 
-Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli` and `apps/desktop`):
+Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):
 
 ```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts

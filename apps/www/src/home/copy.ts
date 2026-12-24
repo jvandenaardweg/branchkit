@@ -71,9 +71,10 @@ function play(
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) {
+    done?.();
     return;
   }
-  const dpr = Math.min(3, devicePixelRatio || 1);
+  const dpr = Math.min(3, devicePixelRatio);
   canvas.width = w * dpr;
   canvas.height = h * dpr;
   ctx.scale(dpr, dpr);
@@ -194,12 +195,8 @@ export function startCopy({ reduced, signal }: Stage) {
     }, 12_000);
   };
 
-  const copy = async (button: HTMLElement) => {
+  const copy = async (button: HTMLElement, host: HTMLElement) => {
     const kind = button.dataset.copy as CopyKind;
-    const host = button.closest<HTMLElement>(".duo, .install, .row, .top");
-    if (!host) {
-      return;
-    }
     const { text, title: done, next: then } = COPIES[kind];
     const ok = await copyText(text);
     if (signal.aborted) {
@@ -272,18 +269,17 @@ export function startCopy({ reduced, signal }: Stage) {
   document.addEventListener(
     "click",
     ({ target }) => {
-      if (!(target instanceof Element)) {
-        return;
-      }
-      if (target.closest(".said-x")) {
+      const at = target as Element;
+      if (at.closest(".said-x")) {
         opener?.focus({ preventScroll: true });
         close();
         return;
       }
-      const button = target.closest<HTMLElement>("[data-copy]");
-      if (button) {
+      const button = at.closest<HTMLElement>("[data-copy]");
+      const host = button?.closest<HTMLElement>(".duo, .install, .row, .top");
+      if (button && host) {
         count(button.dataset);
-        copy(button);
+        copy(button, host);
       }
     },
     { signal }

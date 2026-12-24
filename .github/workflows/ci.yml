@@ -76,6 +76,7 @@ jobs:
           - { package: node, task: "test:coverage" }
           - { package: desktop, task: "test:coverage" }
           - { package: cli, task: "test:coverage" }
+          - { package: www, task: "test:coverage" }
           - { package: node, task: "test", postgres: 13 }
           - { package: cli, task: "test", postgres: 13 }
     steps:
