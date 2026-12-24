@@ -20,7 +20,7 @@ import { fakeTools } from "../../testing/fake-tools";
 import { type FakeTty, fakeTty } from "../../testing/fake-tty";
 import { clear, guided, key, type } from "../../testing/guided";
 import { programsIn } from "../../testing/on-path";
-import { systemPgMajor } from "../../testing/system-pg";
+import { systemPgMajor, toolsCanBeMissing } from "../../testing/system-pg";
 import { needsInit } from "./init";
 import { Setup } from "./setup";
 
@@ -263,7 +263,7 @@ suite("the setup against a real Postgres", () => {
     expect(settings()).toMatchObject({ url: uriFor("other") });
   });
 
-  describe("when the tools that copy a database are missing", () => {
+  describe.runIf(toolsCanBeMissing)("when the tools that copy a database are missing", () => {
     // An app that is running: without one, Postgres can make the first copy itself.
     let app: Client;
     beforeEach(async () => {
@@ -500,7 +500,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       expect(lastWith(kept, "What do you want to change?")).toMatch(/❯ Variable +DATABASE_URL/);
     });
 
-    it("sets the tools and other machines without a base too", async () => {
+    it.runIf(toolsCanBeMissing)("sets the tools and other machines without a base too", async () => {
       onlyToolsIn(join(tmp, "none"));
       const keys = key("e", "down", "down", "down", "return", "down", "return");
       const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "down", "return", "escape", "q")], {
@@ -556,6 +556,39 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     writeFileSync(settingsFile(), JSON.stringify({ injection: { autoDetect: true, key: "DB_URL", mode: "file" }, url: uriFor("shop") }));
     const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
     expect(setup.draft).toMatchObject({ base: { name: "shop", source: "saved" }, envFile: null, envKey: "DB_URL" });
+  });
+
+  describe("the base it starts with", () => {
+    const opened = async (url?: string): Promise<Setup["draft"]["base"]> =>
+      (await Setup.open({ json: false, url, worktree: feature, yes: false }, {})).draft.base;
+
+    it("is not the branch database a shell still has, also when that is not there", async () => {
+      writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+      vi.stubEnv("DATABASE_URL", uriFor("shop_dev_feature"));
+      expect(await opened()).toMatchObject({ name: "shop", problem: null, source: "dotenv" });
+      expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+      expect((await cli("new", "--yes", "--url", uriFor("shop"))).code).toBe(0);
+      rmSync(settingsFile());
+      expect(await opened()).toMatchObject({ name: "shop", problem: null, source: "dotenv" });
+      // Another one that is not there is a mistake to show, and so is one that is asked for.
+      vi.stubEnv("DATABASE_URL", uriFor("nope"));
+      expect(await opened()).toMatchObject({ name: "nope", problem: expect.stringContaining("no database"), source: "env" });
+      expect(await opened(uriFor("shop_dev_gone"))).toMatchObject({ name: "shop_dev_gone", source: "flag" });
+    }, 60_000);
+
+    it("may be on another machine when that was saved, and only that one", async () => {
+      const url = "postgres://db.invalid/shop";
+      const save = (fields: object): void =>
+        writeFileSync(
+          settingsFile(),
+          JSON.stringify({ injection: { autoDetect: true, key: "DATABASE_URL", mode: "file" }, url, ...fields })
+        );
+      save({});
+      expect((await opened())?.problem).toContain("remote host");
+      save({ allowRemote: true });
+      expect((await opened())?.problem).not.toContain("remote host");
+      expect((await opened(url))?.problem).toContain("remote host");
+    });
   });
 
   describe("a setup that replaces another one", () => {

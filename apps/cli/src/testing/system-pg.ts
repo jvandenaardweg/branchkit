@@ -5,6 +5,9 @@ import { hasDocker } from "@branchkit/core/testing/postgres-container";
 import { parsePgMajor } from "../pg-tools";
 import { PROGRAM, SERVER_MAJOR, bringToolsOfProgram } from "./one-file";
 
+/** Not while a program is tested: that brings its own. */
+export const toolsCanBeMissing = PROGRAM === null;
+
 /** The version of the server for the integration tests: that of this machine's Postgres tools, or null without them or without Docker. */
 export function systemPgMajor(): number | null {
   if (PROGRAM !== null) {

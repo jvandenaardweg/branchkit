@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertBaseUrl,
+  buildContext,
   connectionCandidates,
   connectionTargets,
   detectMigration,
@@ -14,6 +16,7 @@ import {
   migrationToolName,
   serverAddress,
 } from "./context";
+import { DEFAULT_ENV, writeSettings } from "./settings";
 
 /** Why a base URL is refused, without and with --allow-remote; null when it is not. */
 const refusal = (url: string, allowRemote = false): string | null => {
@@ -167,6 +170,26 @@ describe("the local-only guard", () => {
     }
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it("goes by the saved yes for the saved connection string alone", async () => {
+    // No such name can exist, so nothing is contacted.
+    const url = "postgres://db.invalid/app";
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
+      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, injection: DEFAULT_ENV });
+      const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
+      expect(error).toBeInstanceOf(Error);
+      return REMOTE.test((error as Error).message);
+    };
+    try {
+      execFileSync("git", ["init", "-q", root]);
+      expect(await refused({ url })).toBe(true);
+      expect(await refused({ allowRemote: true, url })).toBe(false);
+      expect(await refused({ allowRemote: true, url: "postgres://localhost:1/app" }, url)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
   });
 
   it("still reports every reachable host when the caller allows remote ones", () => {

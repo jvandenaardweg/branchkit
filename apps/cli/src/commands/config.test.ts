@@ -132,7 +132,12 @@ describe("config", () => {
       writeSettings(file, { allowRemote: true, injection: injectionFor(".env.mine", "DB_URL"), pgBinDir: "/opt/tools", url });
       const asSaved = await json();
       expect(sources(asSaved)).toEqual(["saved", "saved", "saved", "saved", "env"]);
-      expect(asSaved).toMatchObject({ allowRemote: { value: true }, envFile: { value: ".env.mine" }, envKey: { value: "DB_URL" } });
+      expect(asSaved).toMatchObject({
+        allowRemote: { value: true },
+        envFile: { value: ".env.mine" },
+        envKey: { value: "DB_URL" },
+        refused: null,
+      });
       vi.stubEnv("BRANCHKIT_PG_DIR", "");
       expect(sources(await json("--allow-remote", "--url", url))).toEqual(["flag", "flag", "saved", "saved", "saved"]);
       // That the saved server may be on another machine says nothing of the one that is asked for now.

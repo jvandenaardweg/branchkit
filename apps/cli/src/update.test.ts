@@ -247,8 +247,9 @@ describe("installRelease, with a program for this system", () => {
     exit.mockRestore();
   });
 
-  it.runIf(process.platform === "darwin")("is the one for ARM on a Mac that has it, also from a Node for Intel", () => {
+  it("is the one for ARM on a Mac that has it, also from a Node for Intel", () => {
     const { arch } = process;
+    const restore = pretendPlatform("darwin");
     try {
       Object.defineProperty(process, "arch", { value: "x64" });
       // What a Mac calls its processor in Rosetta.
@@ -257,6 +258,7 @@ describe("installRelease, with a program for this system", () => {
       cpuModel.name = "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz";
       expect(systemName()).toBe("darwin-x64");
     } finally {
+      restore();
       Object.defineProperty(process, "arch", { value: arch });
       cpuModel.name = "";
     }

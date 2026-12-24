@@ -16,7 +16,7 @@ import { clear, key, type } from "../testing/guided";
 import { programsIn } from "../testing/on-path";
 import { interrupted, useProject } from "../testing/project";
 import { cliFile, startReleases } from "../testing/releases";
-import { systemPgMajor } from "../testing/system-pg";
+import { systemPgMajor, toolsCanBeMissing } from "../testing/system-pg";
 import { early, press, type Pressed } from "../testing/view-keys";
 
 const machine = vi.hoisted(() => ({ hasTools: true }));
@@ -433,23 +433,27 @@ suite("the interactive view against a real Postgres", () => {
       expect(readFileSync(ran, "utf8")).toBe("x\n");
     }, 60_000);
 
-    it("says it when they go missing while the view is open", async () => {
-      const app = new Client({ connectionString: uriFor("shop") });
-      await app.connect();
-      try {
-        const goMissing = (): void => {
-          machine.hasTools = false;
-          const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
-          vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
-        };
-        const { frames, last } = await view(project.feature, [goMissing, at("shop "), ...key("b")]);
-        expect(frames[0]).not.toContain("client tools missing");
-        expect(last).toContain(`Postgres ${major} client tools missing (only 12 found)`);
-        expect((await dbNames()).filter((name) => name.startsWith("shop_bak_"))).toEqual([]);
-      } finally {
-        await app.end();
-      }
-    }, 60_000);
+    it.runIf(toolsCanBeMissing)(
+      "says it when they go missing while the view is open",
+      async () => {
+        const app = new Client({ connectionString: uriFor("shop") });
+        await app.connect();
+        try {
+          const goMissing = (): void => {
+            machine.hasTools = false;
+            const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
+            vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
+          };
+          const { frames, last } = await view(project.feature, [goMissing, at("shop "), ...key("b")]);
+          expect(frames[0]).not.toContain("client tools missing");
+          expect(last).toContain(`Postgres ${major} client tools missing (only 12 found)`);
+          expect((await dbNames()).filter((name) => name.startsWith("shop_bak_"))).toEqual([]);
+        } finally {
+          await app.end();
+        }
+      },
+      60_000
+    );
   });
 
   it("finds an update where branchkit update does, and installs it", async () => {

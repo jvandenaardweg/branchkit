@@ -35,6 +35,20 @@ describe("saved settings", () => {
     expect(readFileSync(path, "utf8")).toContain("POSTGRES_URL");
   });
 
+  it("leave out what is no table's name in the choices for a merge", () => {
+    const path = join(tmp(), "branchkit.json");
+    const saved = { injection: injectionFor(null, "DATABASE_URL"), url: URL };
+    const mergeIn = (merge: unknown): unknown => {
+      writeFileSync(path, JSON.stringify({ ...saved, merge }));
+      return readSettings(path)?.merge;
+    };
+    expect(mergeIn({ refs: { "post.author": "user", "post.other": 1 }, skip: ["log", null] })).toEqual({
+      refs: { "post.author": "user" },
+      skip: ["log"],
+    });
+    expect(mergeIn({ refs: { "post.other": 1 }, skip: "log" })).toBeUndefined();
+  });
+
   it.each([
     ["broken JSON", "{", /not JSON/],
     ["null", "null", /no connection string/],

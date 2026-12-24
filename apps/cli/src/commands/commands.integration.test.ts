@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runTag } from "../connections";
 import { programsIn } from "../testing/on-path";
 import { useProject } from "../testing/project";
-import { systemPgMajor } from "../testing/system-pg";
+import { systemPgMajor, toolsCanBeMissing } from "../testing/system-pg";
 
 const machine = vi.hoisted(() => ({ hasTools: true, hidesClients: false, refusesClients: false }));
 vi.mock("node:fs", async (original) => {
@@ -423,17 +423,21 @@ suite("the commands when something is off", () => {
   });
 
   describe("promote", () => {
-    it("refuses without the tools of the server's version, before it asks anything", async () => {
-      machine.hasTools = false;
-      const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
-      vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
-      const { code, err } = await inFeature(["promote"], true);
-      expect({ code, err }).toEqual({
-        code: 2,
-        err: expect.stringMatching(/client tools \(pg_dump\/pg_restore\) missing — only 12 found/),
-      });
-      expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
-    }, 60_000);
+    it.runIf(toolsCanBeMissing)(
+      "refuses without the tools of the server's version, before it asks anything",
+      async () => {
+        machine.hasTools = false;
+        const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
+        vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
+        const { code, err } = await inFeature(["promote"], true);
+        expect({ code, err }).toEqual({
+          code: 2,
+          err: expect.stringMatching(/client tools \(pg_dump\/pg_restore\) missing — only 12 found/),
+        });
+        expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
+      },
+      60_000
+    );
 
     it("makes a base again when that is gone, and has nothing to compare or keep", async () => {
       await sql(own, "INSERT INTO item VALUES (3)");
