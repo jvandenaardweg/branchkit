@@ -80,8 +80,9 @@ export const AGENT_NOTE = `${BEGIN}
 
 Every checkout of this repo shares one local Postgres database. Before the first
 migration, schema change, seed or data write, ask the user whether to use a branched
-database for this worktree or the shared one. \`branchkit env --json\` shows whether
-that is already decided, and the branchkit skill has the commands.
+database for this worktree or the shared one. When nobody can answer, take a branched
+one. \`branchkit env --json\` shows whether that is already decided, and the branchkit
+skill has the commands.
 ${END}`;
 
 /**
