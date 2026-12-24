@@ -2,9 +2,9 @@
  * Which database the env files of a checkout lead to, and pointing them to another one. Nothing here asks or prints: what
  * was changed and what could not be is in the result.
  */
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
-import { injectConnection } from "@branchkit/core/env-injection";
+import { envFileProblem, injectConnection } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { readDbMetas } from "@branchkit/core/worktree-ops";
 import { recordedBranchDbs } from "@branchkit/node/worktree-link";
@@ -15,6 +15,7 @@ import {
   envSpotProblem,
   type Family,
   familyOf,
+  findBeside,
   findEnvRefs,
   findVariables,
   readEnvValue,
@@ -63,6 +64,17 @@ export async function redirectWorktree(
   });
 }
 
+/** The env file that `new` puts the connection string in, relative to `worktreePath`. In the primary checkout that is the one that has it. */
+export async function envFileFor(context: EnvContext): Promise<string> {
+  const { injection, mainWorktreeRoot, worktreePath } = context;
+  const spot = envSpot(worktreePath, injection);
+  if (worktreePath !== mainWorktreeRoot) {
+    return spot.file;
+  }
+  const canChange = ({ file }: { file: string }): boolean => envFileProblem(worktreePath, file) === null;
+  return findBeside(worktreePath, spot, await familyAt(context), canChange)?.file ?? spot.file;
+}
+
 /** Refuse a worktree whose env file can't take the URL. Before anything is cloned: another branch can track the file the setup names, or lack its folder. */
 export function assertEnvWritable(context: EnvContext, worktreePath: string): void {
   const problem = envSpotProblem(worktreePath, envSpot(worktreePath, context.injection).file);
@@ -97,11 +109,9 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   if (dbName === naming.baseDbName) {
     return { envFile: null, ...redirect };
   }
-  const { file, key } = envSpot(mainWorktreeRoot, injection);
-  const beside = findEnvRefs(mainWorktreeRoot, family).filter(
-    (ref) => ref.key === key && ref.database === dbName && dirname(ref.file) === dirname(file)
-  );
-  const there = beside.find((ref) => ref.file === file) ?? beside.at(0);
+  const spot = envSpot(mainWorktreeRoot, injection);
+  const { file, key } = spot;
+  const there = findBeside(mainWorktreeRoot, spot, family, ({ database }) => database === dbName);
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {

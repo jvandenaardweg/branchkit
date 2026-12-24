@@ -25,6 +25,7 @@ const DETAIL: DataDiffDetail = {
   '["public","users"]': {
     added: [["1"], ["2"], ["3"]],
     changed: [],
+    newColumns: new Map([["avatar_id", '"avatar_id"::text IS DISTINCT FROM NULL']]),
     pkColumns: ["id"],
     ref: { schema: "public", table: "users" },
     removed: [],
@@ -279,6 +280,7 @@ describe("worktreeDataDiffRows", () => {
     await worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 1, limit: 2 });
     expect(d.fetchRows).toHaveBeenCalledWith(CONNECTOR, "app_dev", "app_dev_wt_feature", {
       bucket: "added",
+      newColumns: ["avatar_id"],
       pkColumns: ["id"],
       pks: [["2"], ["3"]],
       ref: REF,

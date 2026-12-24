@@ -10,6 +10,7 @@ import {
   namedKey,
   pairRows,
   pinSession,
+  quoteIdent,
   type RowDiff,
   type RowDiffBucket,
   rowsByKey,
@@ -77,15 +78,22 @@ export function listDifferingRows(
       const pks = await firstKeys(status === "new" ? worktree : base, ref, limit);
       return pks.map((pk) => ({ change: status === "new" ? "added" : "removed", columns: [], pk }));
     }
-    const { pkColumns } = keys;
+    const { newColumns, pkColumns } = keys;
     const values = keys.sharedColumns.filter((column) => !pkColumns.includes(column));
+    const columns = [...values, ...newColumns.keys()];
+    // Enough to compare: a hash of a value, and of one in a new column only whether it is the row's own.
+    const comparable = (column: string): string =>
+      newColumns.has(column) ? `CASE WHEN ${newColumns.get(column)} THEN 'own' END` : `md5(${quoteIdent(column)}::text)`;
     const rows: DifferingRow[] = [];
     const changed = keys.changed.slice(0, limit);
     for (let from = 0; from < changed.length; from += PAGE_SIZE) {
       const page = changed.slice(from, from + PAGE_SIZE);
-      const [before, after] = await Promise.all([base, worktree].map((client) => rowsByKey(client, ref, pkColumns, values, page, true)));
+      const [before, after] = await Promise.all([
+        rowsByKey(base, ref, pkColumns, values, page, comparable),
+        rowsByKey(worktree, ref, pkColumns, columns, page, comparable),
+      ]);
       for (const { base: old, pk, worktree: now } of pairRows(pkColumns, page, before, after)) {
-        rows.push({ change: "changed", columns: values.filter((column) => old?.[column] !== now?.[column]), pk });
+        rows.push({ change: "changed", columns: columns.filter((column) => (old?.[column] ?? null) !== (now?.[column] ?? null)), pk });
       }
     }
     const oneSided = (change: "added" | "removed"): DifferingRow[] =>

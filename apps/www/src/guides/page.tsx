@@ -32,7 +32,9 @@ function GuidesLayout({ children }: { children: ReactNode }) {
         <External className="gh" href={REPO}>
           GitHub
         </External>
-        <CopyButton kind="prompt">Copy install prompt</CopyButton>
+        <CopyButton kind="prompt" place="guides">
+          Copy install prompt
+        </CopyButton>
       </header>
       <main id="main">
         <div className="body">{children}</div>
@@ -210,12 +212,12 @@ export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNo
             <p className="small">Something wrong?</p>
             <p>
               Every command here was run before this page went up. If one doesn’t work for you,{" "}
-              <External href={`${REPO}/issues/new`}>open an issue</External> and the guide gets fixed.
+              <External href={`${REPO}/issues/new/choose`}>open an issue</External> and the guide gets fixed.
             </p>
           </div>
         </div>
       </article>
-      <Install />
+      <Install place="guides" />
     </GuidesLayout>
   );
 }

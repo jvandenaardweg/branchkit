@@ -10,8 +10,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { messageOf } from "@branchkit/core/errors";
 import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
-import { createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
+import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 
+import { envFileFor } from "../actions/env-files";
 import {
   assertBaseUrl,
   type ConnectionCandidate,
@@ -89,7 +90,19 @@ export async function readConfig(globals: Globals): Promise<Config> {
   // Null when it is not a postgres:// URL: the commands refuse it, and say why.
   const address = serverAddress(candidate?.url ?? "");
   const injection = saved?.injection ?? DEFAULT_INJECTION;
+  const naming = base === null ? null : namingFor(base);
   const spot = envSpot(worktreePath, injection);
+  // A file that the setup names is shown as saved: it is where every worktree has it.
+  const envFile =
+    candidate && address && naming && injection.autoDetect
+      ? await envFileFor({
+          connectionStringForDb: (dbName) => connectionStringForDb(candidate.url, dbName),
+          injection,
+          mainWorktreeRoot,
+          naming,
+          worktreePath,
+        })
+      : spot.file;
   const migration = await detectMigration(mainWorktreeRoot);
   const envUrl = candidates.find((other) => other.source === "env" && other !== candidate);
   const envDb = envUrl ? dbNameFromConnectionString(envUrl.url) : null;
@@ -103,7 +116,6 @@ export async function readConfig(globals: Globals): Promise<Config> {
   } catch (error) {
     refused = messageOf(error);
   }
-  const naming = base === null ? null : namingFor(base);
   return {
     allowRemote: {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
@@ -112,7 +124,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
     base: candidate && base ? { source: candidate.source, value: base } : null,
     branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
-    envFile: { source: injection.autoDetect ? "detected" : "saved", value: spot.file },
+    envFile: { source: injection.autoDetect ? "detected" : "saved", value: envFile },
     envKey: { source: saved ? "saved" : "default", value: spot.key },
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,

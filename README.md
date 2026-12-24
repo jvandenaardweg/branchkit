@@ -73,7 +73,8 @@ the known limits.
 
 The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity
 and GitHub Copilot. With it, your agent asks you one question before it changes the database: a
-branched database, or the shared one?
+branched database, or the shared one? When you are not there to answer, it takes a branched one and
+tells you.
 
 You can also install only the skill, for example to share it with your team in a repo. It runs the
 `branchkit` command, so everyone who uses it needs that installed too:
@@ -88,6 +89,7 @@ Or leave the whole setup to your agent. Paste this:
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
 ```
 
 ## Desktop app (beta)

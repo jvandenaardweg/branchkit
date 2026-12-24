@@ -5,9 +5,17 @@ import type { CopyKind } from "./copy";
 
 export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 
-export function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
+interface CopyButtonProps {
+  kind: CopyKind;
+  place: string;
+  className?: string;
+  children: string;
+}
+
+/** `place` tells the buttons apart when their clicks are counted. */
+export function CopyButton({ kind, place, className, children }: CopyButtonProps) {
   return (
-    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind}>
+    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind} data-place={place}>
       {children}
     </button>
   );
@@ -33,8 +41,8 @@ export function Logo() {
   );
 }
 
-/** The last thing on a page. `children` goes under the command. */
-export function Install({ children }: { children?: ReactNode }) {
+/** The last thing on a page. `children` goes under the text. */
+export function Install({ place, children }: { place: string; children?: ReactNode }) {
   return (
     <section className="close" id="install" aria-labelledby="h-close">
       <h2 id="h-close">Try it on your next branch.</h2>
@@ -44,8 +52,14 @@ export function Install({ children }: { children?: ReactNode }) {
           curl <span className="stay">-fsSL</span> {SITE}/<wbr />
           install.sh <span className="stay">| sh</span>
         </code>
-        <CopyButton kind="install">Copy install command</CopyButton>
+        <CopyButton kind="install" place={place}>
+          Copy install command
+        </CopyButton>
       </div>
+      <p className="needs safe">
+        No sudo, and it stays in your home folder. <External href={`${REPO}/blob/main/apps/cli/install.sh`}>Read the script</External>{" "}
+        first, or <External href={`${REPO}/tree/main/apps/cli#uninstall`}>undo it</External> later.
+      </p>
       {children}
     </section>
   );
@@ -58,6 +72,8 @@ export function Footer() {
       <External href={REPO}>GitHub</External>
       <External href={DOCS}>Docs</External>
       <a href="/guides">Guides</a>
+      <External href={`${REPO}/releases`}>Releases</External>
+      <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
       <External href={`${REPO}/blob/main/LICENSE`}>License</External>
       <a href="/index.md">Markdown</a>
     </footer>

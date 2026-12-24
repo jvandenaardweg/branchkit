@@ -65,11 +65,13 @@ function Hero() {
           <span>
             A free, open source <span className="whole">command-line</span> tool for your local Postgres.
           </span>{" "}
-          <span>Any git worktree or branch can have its own copy of the database, data included.</span>
+          <span>Give every branch its own copy, so a migration on one can’t break the others.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt">Copy install prompt</CopyButton>
-          <CopyButton kind="install" className="line">
+          <CopyButton kind="prompt" place="hero">
+            Copy install prompt
+          </CopyButton>
+          <CopyButton kind="install" place="hero" className="line">
             Copy install command
           </CopyButton>
         </div>
@@ -81,7 +83,7 @@ function Hero() {
               </li>
             ))}
           </ul>
-          <p>Works with any AI coding agent.</p>
+          <p>Paste the prompt into any AI coding agent.</p>
         </div>
       </div>
     </section>
@@ -109,14 +111,14 @@ function Problem() {
           Your branches aren’t <br />
           as separate as you think.
         </h2>
-        <p>With git worktrees you can work on three things at once. They still share one dev database.</p>
+        <p>Switch branches, or work on three at once with git worktrees. They all share one dev database.</p>
       </div>
       <ul className="cards steps">
         <Step picture={<CodePerBranch />} title="Git splits your code.">
           Every branch has its own files. What you change on one stays on that one.
         </Step>
         <Step picture={<SharedDatabase />} title="Git skips your database.">
-          All your branches run on the same one. Change a table on checkout, and search and emails can stop working.
+          All your branches run on the same one. Run a migration on checkout, and search and emails can stop working.
         </Step>
         <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
           Every branch can have its own copy, with your data in it. Change what you like, the others keep working.
@@ -131,7 +133,7 @@ function Start() {
     <Section
       id="start"
       title="Give a branch its database. Run your app on it."
-      sub="Database branching on the Postgres you already run. No account, and your data stays on your machine."
+      sub="Database branching on the Postgres you already run, with any ORM. No account, and your data stays on your machine."
     >
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
@@ -193,11 +195,7 @@ function Migrations() {
 
 function Keep() {
   return (
-    <Section
-      id="keep"
-      title={<>Check&nbsp;it. Diff&nbsp;it. Merge&nbsp;it.</>}
-      sub="Be sure which database you’re on, see what changed, then keep it."
-    >
+    <Section id="keep" title="See what a branch changed. Then merge it." sub="Always be sure which database you’re on.">
       <ul className="cards">
         <Card picture={<CheckPicture />} command="branchkit check">
           Asks Postgres which database your running app uses.
@@ -289,7 +287,9 @@ function Skill() {
         <p>
           <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="prompt">Copy install prompt</CopyButton>
+        <CopyButton kind="prompt" place="skill">
+          Copy install prompt
+        </CopyButton>
       </div>
     </section>
   );
@@ -308,10 +308,15 @@ export function HomePage() {
           <Logo />
           Branchkit
         </a>
+        <External className="gh docs" href={DOCS}>
+          Docs
+        </External>
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt">Copy install prompt</CopyButton>
+        <CopyButton kind="prompt" place="header">
+          Copy install prompt
+        </CopyButton>
       </header>
       <main id="main">
         <Hero />
@@ -326,7 +331,7 @@ export function HomePage() {
           <Migrations />
           <Agents />
           <Skill />
-          <Install>
+          <Install place="end">
             <p className="needs">
               macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and
               open source, Apache-2.0. No account, no telemetry.

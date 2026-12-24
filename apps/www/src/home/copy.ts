@@ -4,7 +4,11 @@ import type { Stage } from "./stage";
 
 const COPIES = {
   prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
-  install: { text: INSTALL, title: "Install command copied.", next: "Run it in your terminal." },
+  install: {
+    text: INSTALL,
+    title: "Install command copied.",
+    next: "Run it in your terminal, then <code>branchkit init</code> in your project.",
+  },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -33,6 +37,14 @@ export async function copyText(text: string) {
   } catch {
     return copyOld(text);
   }
+}
+
+/** Cloudflare counts the requests to each address, so this is how many clicks each button gets. See the README. */
+function count({ copy, place }: DOMStringMap) {
+  // Past the browser's cache, or a second click would not be counted.
+  fetch(`/c/${copy}-${place}`, { cache: "no-store" }).catch(() => {
+    // Not counted, and nothing the visitor should notice.
+  });
 }
 
 /** The ordered 16 by 16 pattern the panel is printed in, 0 to 255. */
@@ -232,7 +244,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = `${title} ${next}`;
+      live.textContent = `${title} ${next.replaceAll(/<\/?code>/g, "")}`;
     }, 60);
     linger();
   };
@@ -270,6 +282,7 @@ export function startCopy({ reduced, signal }: Stage) {
       }
       const button = target.closest<HTMLElement>("[data-copy]");
       if (button) {
+        count(button.dataset);
         copy(button);
       }
     },
