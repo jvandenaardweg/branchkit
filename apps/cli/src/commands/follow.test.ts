@@ -3,14 +3,13 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { clearGitCaches } from "@branchkit/node/git";
 import { recordBranchDb } from "@branchkit/node/worktree-link";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "../io";
 import { runCli } from "../program";
-import { settingsPath, writeSettings } from "../settings";
+import { DEFAULT_ENV, settingsPath, writeSettings } from "../settings";
 import { followSwitch } from "./follow";
 
 // Nothing listens there: the hook has to do without the server.
@@ -37,7 +36,7 @@ beforeEach(async () => {
   writeFileSync(join(repo, ".gitignore"), ".env*\n");
   git(repo, "add", "-A");
   git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-  writeSettings(await settingsPath(repo), { injection: DEFAULT_INJECTION, url: url("shop_development") });
+  writeSettings(await settingsPath(repo), { injection: DEFAULT_ENV, url: url("shop_development") });
   git(repo, "branch", "feature/a");
   await recordBranchDb(repo, "feature/a", [], DB);
 });

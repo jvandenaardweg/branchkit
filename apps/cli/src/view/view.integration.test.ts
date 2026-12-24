@@ -291,13 +291,6 @@ suite("the interactive view against a real Postgres", () => {
       expect(copied).toEqual([uriFor("shop_dev_feature")]);
       expect(last).toContain("copied the connection string of shop_dev_feature (through the terminal)");
     }, 60_000);
-
-    it("says that nothing is written when the setup has no file for it", async () => {
-      const { last } = await view(feature, [at("feature"), ...key("e")], {
-        change: (context) => ({ ...context, injection: { ...context.injection, mode: "display" } }),
-      });
-      expect(last).toContain("nothing written");
-    }, 60_000);
   });
 
   it("shows why a promote is refused, and goes back on any key", async () => {

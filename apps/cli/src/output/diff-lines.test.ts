@@ -113,6 +113,24 @@ describe("overviewLines", () => {
     );
   });
 
+  it("names only the kind of rule that differs, and one enum value as one", () => {
+    const check = { change: "added" as const, columns: ["at"], definition: "CHECK ((at > 0))" };
+    const index = { change: "added" as const, definition: "btree (at)", unique: false };
+    const lines = overviewLines(
+      diffOf([], {
+        enums: [{ change: "changed", name: "status", schema: "public", valuesOnlyInBase: ["void"], valuesOnlyInBranch: [] }],
+        tables: [shape("a", { constraints: [check] }), shape("b", { indexes: [index, { ...index, definition: "btree (b)" }] })],
+      }),
+      false
+    );
+    expect(lines.slice(3)).toEqual([
+      "  a      1 constraint  same",
+      "  b      2 indexes     same",
+      "",
+      "  Enum       status: void is only in base",
+    ]);
+  });
+
   it("cuts a long name rather than the counts beside it", () => {
     const name = "a_table_with_a_very_long_name_that_goes_on";
     const lines = overviewLines(diffOf([entry(name, { counts: { added: 1, changed: 0, removed: 0 } })]), false, 40);
@@ -359,6 +377,29 @@ describe("rowLines", () => {
     const line = rowLines("orders", row({ v: "a 49.00 b" }, { v: "a 44.10 b" }), true, 80)[3];
 
     expect(line).toBe("  v       a \u001B[31m49.00\u001B[39m b  a \u001B[32m44.10\u001B[39m b");
+  });
+
+  it("colours what was added or left out between words, and not the words around it", () => {
+    expect(rowLines("orders", row({ v: "a, b" }, { v: "a; b" }), true, 80)[3]).toBe(
+      "  v       a\u001B[31m,\u001B[39m b  a\u001B[32m;\u001B[39m b"
+    );
+    expect(rowLines("orders", row({ v: "a b" }, { v: "a bc" }), true, 80)[3]).toBe(
+      "  v       a \u001B[31mb\u001B[39m   a \u001B[32mbc\u001B[39m"
+    );
+  });
+
+  it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {
+    const same = "word ".repeat(200);
+    const [first] = lines({ v: `x${same}` }, { v: `y${same}` }, 60).slice(3);
+    expect(first).toMatch(/^ {2}v {7}xword word.* yword word/);
+    const last = lines({ v: `${same}x` }, { v: `${same}y` }, 60).slice(3);
+    expect(last[0]).toMatch(/^ {2}v {7}…word.* …word/);
+    expect(last.join("\n")).toMatch(/x +word word.*y$|x {2,}.*y$/m);
+    expect(last.at(-1)).toBe("  Long values are cut. In full: branchkit diff --json orders 7");
+  });
+
+  it("shows a character at a time where not even one fits", () => {
+    expect(lines({ v: "😀😀" }, { v: "" }, 10).slice(3, 5).join("")).toContain("😀");
   });
 
   it("never splits a character, and measures the wide ones", () => {

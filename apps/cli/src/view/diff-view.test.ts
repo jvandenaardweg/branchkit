@@ -165,7 +165,9 @@ describe("the steps", () => {
     const lines = press(view, "j j j j j enter");
     expect(cursor(lines)).toMatch(/^❯ Migration/);
     expect(lines.at(-1)).toBe(" [↑↓] select   [esc] back to the databases");
-    expect(cursor(press(view, "k k k k k"))).toMatch(/^❯ customers/);
+    expect(cursor(press(view, "k k k up up"))).toMatch(/^❯ customers/);
+    expect(cursor(press(view, "down return"))).toBeUndefined();
+    expect(diffKey(view, { name: "x" })).toEqual({});
   });
 });
 
@@ -230,6 +232,22 @@ describe("diffPage", () => {
   it("names the branch in the command it gives, as that need not be the one of this checkout", () => {
     const table = { data: entry("events", { mode: "too-large" }), name: "events", ref: ref("events") };
     expect(draw(openView({ table })).join(" ").replaceAll(/\s+/g, " ")).toContain("For one of them: branchkit diff coupons events <id>");
+    const detached = { ...openView({ table }), diff: { ...diff, branch: null } };
+    expect(draw(detached).join(" ").replaceAll(/\s+/g, " ")).toContain("branchkit diff shop_dev_coupons events <id>");
+  });
+
+  it("has nothing to read for a table of which only the columns differ, and shows no rows of one", () => {
+    const onlyColumns = { ...diff, branch: null, data: { ...diff.data, tables: [] } };
+    const lines = press({ ...openView(), ...openDiff({ detail: {}, diff: onlyColumns }, "shop") }, "enter", { height: 20, width: 90 });
+    expect(lines[0]).toBe("shop  ›  shop_dev_coupons  ›  orders");
+    expect(lines.join("\n")).toContain("note");
+    expect(lines.join("\n")).not.toContain("read the rows");
+  });
+
+  it("still says how much there is where only the titles fit", () => {
+    const lines = press(openView(), "", { height: 6, width: 70 });
+    expect(lines).toHaveLength(6);
+    expect(lines.at(-3)).toMatch(/↓ \d+ more/);
   });
 
   it("says so when nothing differs", () => {

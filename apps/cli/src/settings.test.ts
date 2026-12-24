@@ -38,6 +38,8 @@ describe("saved settings", () => {
   it.each([
     ["broken JSON", "{", /not JSON/],
     ["null", "null", /no connection string/],
+    ["a connection string that is none", JSON.stringify({ url: "localhost" }), /postgres:\/\//],
+    ["env settings without a variable", JSON.stringify({ injection: { mode: "file", targetFile: ".env" }, url: URL }), /requires a key/],
     ["no connection string", JSON.stringify({ injection: injectionFor(null, "DATABASE_URL") }), /no connection string/],
     ["a file outside the worktree", JSON.stringify({ injection: injectionFor("../.env", "DATABASE_URL"), url: URL }), /relative path/],
     ["a shell command", JSON.stringify({ injection: { command: "touch pwned", mode: "command" }, url: URL }), /unsupported/],

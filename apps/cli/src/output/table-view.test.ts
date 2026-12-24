@@ -39,7 +39,7 @@ if (branch) {
   };
 }
 
-const options: RenderOptions = {
+const options: RenderOptions & { columns: number } = {
   color: false,
   columns: 100,
   home: "/Users/me",

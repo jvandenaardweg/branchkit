@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { tableView } from "./output/table-view";
 import { type RenderOptions, renderTree } from "./output/tree-lines";
-import { buildTree, type TreeDb, type TreeInput, worktreeUses } from "./project-tree";
+import { buildTree, type TreeDb, type TreeInput, worktreeOf, worktreeUses } from "./project-tree";
 
 const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -85,6 +85,21 @@ describe("buildTree", () => {
     for (const name of ["shop_dev_a ", "shop_dev_b ", "shop_dev_c ", "shop_dev_self "]) {
       expect(text.split("\n").filter((line) => line.includes(`● ${name}`) || line.includes(`○ ${name}`))).toHaveLength(1);
     }
+  });
+
+  it("draws what is known when Postgres or a database's own record leaves something out", () => {
+    const dbs = buildTree(input({ catalog: [db("shop_snapshot"), db("shop_dev_a")], checkpoints: [], worktrees: [] }));
+    expect(dbs.map(({ at, from, name, parent, path, sizeBytes }) => ({ at, from, name, parent, path, sizeBytes }))).toEqual([
+      { at: null, from: null, name: "shop_development", parent: null, path: null, sizeBytes: null },
+      { at: null, from: null, name: "shop_snapshot", parent: "shop_development", path: null, sizeBytes: 400 * MB },
+      { at: null, from: null, name: "shop_dev_a", parent: "shop_snapshot", path: null, sizeBytes: 400 * MB },
+    ]);
+  });
+
+  it("only takes a directory from a row that has one", () => {
+    const [base] = buildTree(input());
+    expect(worktreeOf(base)).toBe("/home/me/shop");
+    expect(() => worktreeOf({ ...base, path: null })).toThrow("no worktree uses shop_development");
   });
 
   it("falls back to base as the root when there is no snapshot", () => {

@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { RefusalError } from "@branchkit/core/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, migrationToolName, serverAddress } from "./context";
+import {
+  assertBaseUrl,
+  connectionCandidates,
+  connectionTargets,
+  detectMigration,
+  isBranchNameOf,
+  migrationToolName,
+  serverAddress,
+} from "./context";
 
 /** Why a base URL is refused, without and with --allow-remote; null when it is not. */
 const refusal = (url: string, allowRemote = false): string | null => {
@@ -42,6 +50,19 @@ describe("the base's connection string", () => {
       expect(refusal(url)).toMatch(/^connection string must be a postgres:\/\/ URL that includes a database name/);
     }
     expect(assertBaseUrl("postgres://localhost/app?sslmode=disable", false)).toBe("app");
+  });
+});
+
+describe("isBranchNameOf", () => {
+  it.each([
+    ["shop_dev_a", "postgres://localhost/shop", true],
+    ["shop", "postgres://localhost/shop", false],
+    ["other_dev_a", "postgres://localhost/shop", false],
+    // No names can be derived from these, so none is one of their branches.
+    ["_dev_a", "postgres://localhost", false],
+    ["my_app_dev_a", "postgres://localhost/my-app", false],
+  ])("%s, of the base in %s: %s", (name, url, isBranch) => {
+    expect(isBranchNameOf(name, url)).toBe(isBranch);
   });
 });
 

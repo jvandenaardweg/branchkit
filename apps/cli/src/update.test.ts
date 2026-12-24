@@ -87,6 +87,10 @@ describe("parseRelease", () => {
     expect(plainNotes(release.notes).join("")).not.toMatch(/\p{Cc}/u);
   });
 
+  it("takes a release without notes", () => {
+    expect(parseRelease(JSON.stringify({ sha256: "a".repeat(64), version: "1.2.3" })).notes).toBe("");
+  });
+
   it.each([
     ["a sign-in page", "<html>"],
     ["a version that is a path", JSON.stringify({ version: "../1.0.0", sha256: "a".repeat(64) })],

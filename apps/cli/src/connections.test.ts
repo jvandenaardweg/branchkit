@@ -56,6 +56,16 @@ describe("judging a worktree's connections", () => {
     expect(verdict([backend("shop_test", 11)], [socket(11)]).state).toBe("none");
   });
 
+  it("counts the connections of a process, and names each of its databases once", () => {
+    expect(verdict([backend("shop_dev_feature", 10), backend("shop_dev_feature", 11)], [socket(10), socket(11)]).clients).toEqual([
+      { command: "node", connections: 2, databases: ["shop_dev_feature"], pid: 1 },
+    ]);
+    // One that can't be told leaves the process undecided, whatever comes after it; a client on a socket has no port at all.
+    expect(verdict([backend("shop", 11), backend("shop_test", null)], [socket(10), socket(11), socket(11)]).clients).toMatchObject([
+      { connections: 3, databases: null },
+    ]);
+  });
+
   it("with ports hidden, decides only when the whole list leaves one answer", () => {
     expect(verdict([backend("shop_dev_feature", 90)], [socket(10)]).state).toBe("ok");
     expect(verdict([backend("shop", 90)], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
