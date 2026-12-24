@@ -136,6 +136,27 @@ export async function readShared(client: Client): Promise<Map<string, { column: 
   );
 }
 
+/** Whether new rows in `database` get their ids from the base's counters; null when it has no counters. Asks the base, so it is what an app would find now. */
+export async function isSharing(connectionString: string, database: string): Promise<boolean | null> {
+  const client = new Client(clientConfigFor(connectionString, database));
+  try {
+    await client.connect();
+    if ((await client.query(COUNTERS_SQL)).rowCount === 0) {
+      return null;
+    }
+    if ((await readShared(client)).size === 0) {
+      return false;
+    }
+    const { isAnswered } = await queryRow<{ isAnswered: boolean }>(
+      client,
+      `SELECT pg_catalog.branchkit_base('here', NULL, system_identifier) IS NOT NULL AS "isAnswered" FROM pg_control_system()`
+    );
+    return isAnswered;
+  } finally {
+    await client.end();
+  }
+}
+
 /** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. */
 export async function keepCounters(connectionString: string, from: string, to: string): Promise<void> {
   await withDatabases(connectionString, [from, to], async (old, next) => {

@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 
 import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
-import { Command, CommanderError, InvalidArgumentError } from "commander";
+import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
@@ -267,8 +267,14 @@ export function buildProgram(io: Io): Command {
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
     .option("--forget <name>", "a table or column that `merge` remembers from --skip or --ref, e.g. audit or products.supplier", collect)
+    .addOption(
+      new Option("--shared-ids <on|off>", "whether new branch databases take the ids of new rows from the base's counters").choices([
+        "on",
+        "off",
+      ])
+    )
     .action(
-      run<[{ forget?: string[] }]>(async (globals, opts) => {
+      run<[{ forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
         await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );

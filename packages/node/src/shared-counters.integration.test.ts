@@ -4,7 +4,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { keepCounters, readShared, shareCounters } from "./shared-counters";
+import { isSharing, keepCounters, readShared, shareCounters } from "./shared-counters";
 
 const USERS =
   "CREATE TABLE users (id serial PRIMARY KEY, name text); INSERT INTO users (name) SELECT 'u' || g FROM generate_series(1, 40) g;";
@@ -189,7 +189,9 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     await base.end();
     await admin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'base'; ALTER DATABASE base RENAME TO gone");
     expect(await ids(a)).toEqual([44]);
+    expect(await isSharing(url, "a")).toBe(false);
     await admin("ALTER DATABASE gone RENAME TO base");
+    expect(await isSharing(url, "a")).toBe(true);
     await (await connect("base")).query("TRUNCATE users RESTART IDENTITY");
     // It was started again, and is moved past the numbers that this branch has.
     const later = await connect("a");
@@ -216,6 +218,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
   it("has nothing to do without counted columns", async () => {
     const { a, base } = await setUp("CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid())");
     expect(await readShared(a)).toEqual(new Map());
+    expect(await isSharing(url, "a")).toBeNull();
     expect((await base.query("SELECT FROM pg_proc WHERE proname LIKE 'branchkit%'")).rowCount).toBe(0);
   });
 
@@ -233,6 +236,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     expect(reason).toContain("not permitted to log in");
     const b = await connect("b");
     expect((await b.query("SELECT FROM pg_proc WHERE proname LIKE 'branchkit%'")).rowCount).toBe(0);
+    expect(await isSharing(url, "b")).toBe(false);
     expect([...(await ids(a)), ...(await ids(b)), ...(await ids(base))]).toEqual([41, 41, 42]);
   });
 
