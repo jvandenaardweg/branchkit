@@ -1,16 +1,9 @@
-import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// pg-tool-runner is the only consumer of node:child_process in its import graph
-// (node:fs / node:path stay real so the on-disk bundle lookups run for real).
-const spawnMock = vi.hoisted(() => vi.fn());
-const execFileMock = vi.hoisted(() => vi.fn());
-vi.mock("node:child_process", () => ({ execFile: execFileMock, spawn: spawnMock }));
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   availablePgMajorsAt,
@@ -20,50 +13,43 @@ import {
   loaderEnv,
   pgBinDirAt,
   pgPlatformArchDir,
+  type PgToolRunnerOptions,
 } from "./pg-tool-runner";
 import { withPlatform } from "./testing/with-platform";
 
-/** Fake stream: EventEmitter plus a `.pipe` that just returns its destination. */
-class FakeStream extends EventEmitter {
-  pipe(dest: unknown): unknown {
-    return dest;
+const URL = "postgresql://myuser:p%40ss@myhost:5433/db";
+let root: string;
+
+/**
+ * Two programs in the place of the bundled ones: each writes down how it was started and then runs its script. By default
+ * they do what a copy comes down to, and `pg_restore.in` has what came through.
+ */
+function bundleMajor(major: number, { dump = "echo data", restore = "cat > $0.in", lib = false } = {}): void {
+  const bin = join(root, String(major), "bin");
+  mkdirSync(bin, { recursive: true });
+  for (const [tool, script] of [["pg_dump", dump] as const, ["pg_restore", restore] as const]) {
+    const keep = 'for arg; do echo "$arg"; done > $0.args; echo "$PGPASSWORD" > $0.password';
+    writeFileSync(join(bin, tool), `#!/bin/sh\n${keep}\n${script}\n`, { mode: 0o755 });
+  }
+  if (lib) {
+    mkdirSync(join(root, String(major), "lib"));
   }
 }
 
-/** Fake ChildProcess with the surface pg-tool-runner touches. */
-class FakeChild extends EventEmitter {
-  stdout = new FakeStream();
-  stderr = new FakeStream();
-  stdin = new FakeStream();
-  kill = vi.fn();
-}
+const written = (file: string, major = 16): string => readFileSync(join(root, String(major), "bin", file), "utf8");
 
-/** Queue two children so spawn returns dump first, restore second (source order). */
-function spawnPair(): { dump: FakeChild; restore: FakeChild } {
-  const dump = new FakeChild();
-  const restore = new FakeChild();
-  const queue: FakeChild[] = [dump, restore];
-  spawnMock.mockImplementation(() => queue.shift());
-  return { dump, restore };
-}
-
-function makeRoot(): string {
-  return mkdtempSync(join(tmpdir(), "branchkit-pgtools-"));
-}
-
-/** Create `<root>/<major>/bin/{pg_dump,pg_restore}` (+ optional lib dir) on disk. */
-function bundleMajor(root: string, major: number, opts: { lib?: boolean } = {}): void {
-  const binDir = join(root, String(major), "bin");
-  mkdirSync(binDir, { recursive: true });
-  writeFileSync(join(binDir, "pg_dump"), "");
-  writeFileSync(join(binDir, "pg_restore"), "");
-  if (opts.lib) {
-    mkdirSync(join(root, String(major), "lib"), { recursive: true });
-  }
+/** Copy with the bundled programs, and give what was reported meanwhile. */
+async function copy(options: PgToolRunnerOptions = {}, events: WorktreeOpEvent[] = []): Promise<WorktreeOpEvent[]> {
+  await createPgToolRunnerAt(root, URL, options).dumpRestore("src_db", "dst_db", (event) => events.push(event));
+  return events;
 }
 
 beforeEach(() => {
-  spawnMock.mockReset();
+  root = mkdtempSync(join(tmpdir(), "branchkit-pgtools-"));
+});
+
+afterEach(() => {
+  rmSync(root, { force: true, recursive: true });
 });
 
 describe("pgPlatformArchDir", () => {
@@ -109,16 +95,14 @@ describe("loaderEnv", () => {
 
 describe("availablePgMajorsAt", () => {
   it("returns [] when the root does not exist", () => {
-    expect(availablePgMajorsAt(join(makeRoot(), "missing"))).toEqual([]);
+    expect(availablePgMajorsAt(join(root, "missing"))).toEqual([]);
   });
 
   it("keeps only numeric subdir names, ascending", () => {
-    const root = makeRoot();
-    mkdirSync(join(root, "17"));
-    mkdirSync(join(root, "16"));
-    mkdirSync(join(root, "notes"));
-    mkdirSync(join(root, "bin"));
-    expect(availablePgMajorsAt(root)).toEqual([16, 17]);
+    for (const name of ["17", "9", "16", "notes", "bin", "17beta", "v18"]) {
+      mkdirSync(join(root, name));
+    }
+    expect(availablePgMajorsAt(root)).toEqual([9, 16, 17]);
   });
 });
 
@@ -130,246 +114,150 @@ describe("pgBinDirAt", () => {
 
 describe("createPgToolRunnerAt", () => {
   it("throws synchronously when no bundled major is present", () => {
-    const root = makeRoot();
-    expect(() => createPgToolRunnerAt(root, "postgresql://u:p@h/x")).toThrow(/no bundled pg tools found/);
+    expect(() => createPgToolRunnerAt(root, URL)).toThrow(/no bundled pg tools found/);
   });
 
-  it("rejects dumpRestore when the bundled binary is missing from an otherwise-present major", async () => {
-    const root = makeRoot();
-    mkdirSync(join(root, "16")); // major dir present, but no bin/pg_dump
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    await expect(runner.dumpRestore("a", "b", () => {})).rejects.toThrow(/bundled pg_dump not found/);
-    expect(spawnMock).not.toHaveBeenCalled();
+  it("rejects when the bundled binary is missing from an otherwise-present major", async () => {
+    mkdirSync(join(root, "16"));
+    await expect(copy()).rejects.toThrow(/bundled pg_dump not found/);
   });
 
-  it("resolves on dump+restore exit 0, wiring host/port/user/password and the loader path from a full URL", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16, { lib: true });
-    const { dump, restore } = spawnPair();
+  it("copies with the tools of the server's version, and says what they say", async () => {
+    bundleMajor(16, { dump: "echo reading schemas >&2; echo >&2; echo data", restore: "cat > $0.in; echo creating TABLE >&2" });
+    bundleMajor(17);
+
+    const events = await copy({ serverMajor: 16 });
+
+    expect(written("pg_restore.in")).toBe("data\n");
+    expect(written("pg_dump.args").trim().split("\n")).toEqual([
+      "-h",
+      "myhost",
+      "-p",
+      "5433",
+      "-U",
+      "myuser",
+      "-Fc",
+      "--compress=0",
+      "src_db",
+    ]);
+    expect(written("pg_restore.args").trim().split("\n")).toEqual([
+      "-h",
+      "myhost",
+      "-p",
+      "5433",
+      "-U",
+      "myuser",
+      "--no-owner",
+      "--no-privileges",
+      "-d",
+      "dst_db",
+    ]);
+    expect([written("pg_dump.password"), written("pg_restore.password")]).toEqual(["p@ss\n", "p@ss\n"]);
+    expect(events.filter(({ type }) => type === "log").map(({ data }) => data)).toEqual([
+      "using bundled pg tools v16 for server v16",
+      "reading schemas",
+      "creating TABLE",
+    ]);
+  });
+
+  it("uses the newest tools when the server's version is not known, and Postgres' defaults for what the URL leaves out", async () => {
+    bundleMajor(16);
+    bundleMajor(17);
     const events: WorktreeOpEvent[] = [];
-
-    // Platform-pinned (not host-derived): the mac loader wiring must stay asserted on linux CI too.
-    const runner = withPlatform("darwin", () =>
-      createPgToolRunnerAt(root, "postgresql://myuser:p%40ss@myhost:5433/db", { serverMajor: 16 })
-    );
-    const p = runner.dumpRestore("src_db", "dst_db", (e) => events.push(e));
-
-    // stderr is surfaced as log lines; blank lines are dropped.
-    dump.stderr.emit("data", Buffer.from("pg_dump: reading schemas\n\n"));
-    restore.stderr.emit("data", Buffer.from("pg_restore: creating TABLE\n"));
-    dump.emit("close", 0);
-    restore.emit("close", 0);
-    await expect(p).resolves.toBeUndefined();
-
-    expect(spawnMock).toHaveBeenCalledTimes(2);
-    const [dumpBin, dumpArgs, dumpOpts] = spawnMock.mock.calls[0];
-    const [restoreBin, restoreArgs] = spawnMock.mock.calls[1];
-    expect(dumpBin).toBe(join(root, "16", "bin", "pg_dump"));
-    expect(restoreBin).toBe(join(root, "16", "bin", "pg_restore"));
-    expect(dumpArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "-Fc", "--compress=0", "src_db"]);
-    expect(restoreArgs).toEqual(["-h", "myhost", "-p", "5433", "-U", "myuser", "--no-owner", "--no-privileges", "-d", "dst_db"]);
-    expect(dumpOpts.env.PGPASSWORD).toBe("p@ss");
-    const libDir = join(root, "16", "lib");
-    expect(dumpOpts.env.DYLD_LIBRARY_PATH).toBe([libDir, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(":"));
-
-    expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16 for server v16" });
-    expect(events).toContainEqual({ type: "log", data: "pg_dump: reading schemas" });
-    expect(events).toContainEqual({ type: "log", data: "pg_restore: creating TABLE" });
+    await createPgToolRunnerAt(root, "postgresql:///db").dumpRestore("a", "b", (event) => events.push(event));
+    expect(written("pg_dump.args", 17).trim().split("\n")).toEqual([
+      "-h",
+      "localhost",
+      "-p",
+      "5432",
+      "-U",
+      "postgres",
+      "-Fc",
+      "--compress=0",
+      "a",
+    ]);
+    expect(events[0]).toEqual({ data: "using bundled pg tools v17", type: "log" });
   });
 
-  it("falls back to localhost/5432/postgres and adds no loader path when the URL and lib dir are bare", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16); // no lib dir
-    const { dump, restore } = spawnPair();
-    const events: WorktreeOpEvent[] = [];
-
-    // serverMajor defaults to null; linux-pinned so the LD_ branch is asserted on mac dev hosts too.
-    const runner = withPlatform("linux", () => createPgToolRunnerAt(root, "postgresql:///db"));
-    const p = runner.dumpRestore("a", "b", (e) => events.push(e));
-    dump.emit("close", 0);
-    restore.emit("close", 0);
-    await expect(p).resolves.toBeUndefined();
-
-    const [, dumpArgs, dumpOpts] = spawnMock.mock.calls[0];
-    expect(dumpArgs).toEqual(["-h", "localhost", "-p", "5432", "-U", "postgres", "-Fc", "--compress=0", "a"]);
-    // No lib dir → the loader var passes through from process.env untouched.
-    expect(dumpOpts.env.LD_LIBRARY_PATH).toBe(process.env.LD_LIBRARY_PATH);
-    expect(events).toContainEqual({ type: "log", data: "using bundled pg tools v16" });
+  it("lets the tools find the libraries they come with", async () => {
+    // macOS takes DYLD_ variables away from a shell script, so this one goes by that of Linux on every machine.
+    bundleMajor(16, { dump: 'echo "$LD_LIBRARY_PATH" > $0.lib; echo data', lib: true });
+    await withPlatform("linux", () => createPgToolRunnerAt(root, URL)).dumpRestore("a", "b", () => undefined);
+    const own = process.env.LD_LIBRARY_PATH;
+    expect(written("pg_dump.lib").trim()).toBe([join(root, "16", "lib"), own].filter(Boolean).join(":"));
   });
 
-  it("rejects when pg_dump exits non-zero, killing restore and ignoring a later restore close", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16, { lib: true });
-    const { dump, restore } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    dump.emit("close", 3);
-    restore.emit("close", 0); // no-op: dumpFailed/settled short-circuit
-    await expect(p).rejects.toThrow("pg_dump exited with code 3");
-    expect(restore.kill).toHaveBeenCalled();
+  it("rejects when pg_dump fails, also when pg_restore was happy with what it got", async () => {
+    bundleMajor(16, { dump: "echo part; exit 3" });
+    await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
+    // Its output ends before it does.
+    bundleMajor(16, { dump: "echo part; exec >&-; sleep 0.3; exit 3" });
+    await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
+    expect(written("pg_restore.in")).toBe("part\n");
   });
 
-  it("rejects when pg_restore exits non-zero after a clean dump", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    dump.emit("close", 0);
-    restore.emit("close", 2);
-    await expect(p).rejects.toThrow("pg_restore exited with code 2");
+  it("rejects when pg_restore fails after a clean dump", async () => {
+    bundleMajor(16, { restore: "cat > /dev/null; exit 2" });
+    await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
   });
 
-  it("ignores a non-zero dump close that arrives after restore already settled", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    restore.emit("close", 1); // settles first
-    dump.emit("close", 1); // code !== 0 but already settled -> no-op
-    await expect(p).rejects.toThrow("pg_restore exited with code 1");
-    expect(restore.kill).not.toHaveBeenCalled();
+  it("stops the one that still runs when the other fails", async () => {
+    bundleMajor(16, { dump: "trap 'touch $0.stopped; exit 1' TERM; exec >&-; sleep 5 & wait", restore: "exit 2" });
+    await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
+    await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped"))).toBe(true);
+    bundleMajor(16, { dump: "exit 3", restore: "trap 'touch $0.stopped; exit 0' TERM; sleep 5 & wait" });
+    await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
   });
 
-  it("rejects on a dump process spawn error", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    dump.emit("error", new Error("dump spawn failed"));
-    await expect(p).rejects.toThrow("dump spawn failed");
+  it("rejects, and does not bring down the process, when pg_restore ends while pg_dump writes on", async () => {
+    bundleMajor(16, { dump: "yes data | head -c 5000000", restore: "exit 1" });
+    await expect(copy()).rejects.toThrow(/EPIPE|pg_restore exited with code 1|pg_dump exited with code/);
   });
 
-  it("rejects on a restore process spawn error", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { restore } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    restore.emit("error", new Error("restore spawn failed"));
-    await expect(p).rejects.toThrow("restore spawn failed");
+  it("rejects when a tool can't be started", async () => {
+    bundleMajor(16);
+    rmSync(join(root, "16/bin/pg_restore"));
+    writeFileSync(join(root, "16/bin/pg_restore"), "", { mode: 0o644 });
+    await expect(copy()).rejects.toThrow("EACCES");
+    rmSync(join(root, "16/bin/pg_dump"));
+    writeFileSync(join(root, "16/bin/pg_dump"), "", { mode: 0o644 });
+    await expect(copy()).rejects.toThrow("EACCES");
   });
 
-  it("rejects when the dump stdout stream errors (EPIPE) via the settle guard", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    dump.stdout.emit("error", new Error("write EPIPE"));
-    await expect(p).rejects.toThrow("write EPIPE");
-  });
-
-  it("rejects when the restore stdin stream errors (EPIPE)", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { restore } = spawnPair();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    restore.stdin.emit("error", new Error("stdin EPIPE"));
-    await expect(p).rejects.toThrow("stdin EPIPE");
-  });
-
-  it("rejects immediately with 'action cancelled' when the signal is already aborted", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
+  it("stops both when it is cancelled, before or while they run", async () => {
+    const wait = "trap 'touch $0.stopped; exit 0' TERM; touch $0.started; sleep 5 & wait";
+    bundleMajor(16, { dump: wait, restore: wait });
+    const there = (what: string) => ["pg_dump", "pg_restore"].every((tool) => existsSync(join(root, "16/bin", `${tool}.${what}`)));
     const controller = new AbortController();
+    const running = copy({ signal: controller.signal });
+    await expect.poll(() => there("started")).toBe(true);
     controller.abort();
+    await expect(running).rejects.toThrow("action cancelled");
+    await expect.poll(() => there("stopped")).toBe(true);
 
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { signal: controller.signal });
-    const p = runner.dumpRestore("a", "b", () => {});
-    await expect(p).rejects.toThrow("action cancelled");
-    expect(dump.kill).toHaveBeenCalledWith("SIGTERM");
-    expect(restore.kill).toHaveBeenCalledWith("SIGTERM");
+    await expect(copy({ signal: AbortSignal.abort() })).rejects.toThrow("action cancelled");
   });
 
-  it("ignores a late error after already settling (the settle guard)", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
+  it("says how far it is, by the size of the source, and no more often than asked", async () => {
+    bundleMajor(16, { dump: "head -c 1000 /dev/zero; sleep 0.2; head -c 500 /dev/zero" });
+    const progressOf = (events: WorktreeOpEvent[]) => events.filter(({ type }) => type === "progress");
 
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x");
-    const p = runner.dumpRestore("a", "b", () => {});
-    dump.emit("close", 0);
-    restore.emit("close", 0);
-    await expect(p).resolves.toBeUndefined();
-
-    // A trailing stream error must be a no-op: settle short-circuits on the second call.
-    expect(() => dump.stdout.emit("error", new Error("late EPIPE"))).not.toThrow();
+    const sourceSizeBytes = (db: string) => Promise.resolve(db === "src_db" ? 3000 : null);
+    const all = progressOf(await copy({ progressIntervalMs: 0, sourceSizeBytes }));
+    expect(all).toMatchObject([
+      { bytes: 1000, step: "dump-restore", totalBytes: 3000 },
+      { bytes: 1500, data: "1.5 kB / ~3.0 kB (50%)", totalBytes: 3000 },
+    ]);
+    // Half a second apart unless told otherwise.
+    expect(progressOf(await copy({ sourceSizeBytes }))).toMatchObject([{ bytes: 1000 }]);
   });
 
-  it("emits throttled progress events counting bytes through the pipe against the probed source size", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
-    const events: WorktreeOpEvent[] = [];
-
-    // progressIntervalMs 0: every chunk may emit, keeping the test time-independent.
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", {
-      serverMajor: 16,
-      progressIntervalMs: 0,
-      sourceSizeBytes: (db) => Promise.resolve(db === "src_db" ? 1_000_000 : null),
-    });
-    const p = runner.dumpRestore("src_db", "dst_db", (e) => events.push(e));
-    await Promise.resolve(); // let the size probe settle before data flows
-
-    dump.stdout.emit("data", Buffer.alloc(250_000));
-    dump.stdout.emit("data", Buffer.alloc(250_000));
-    dump.emit("close", 0);
-    restore.emit("close", 0);
-    await expect(p).resolves.toBeUndefined();
-
-    const progress = events.filter((e) => e.type === "progress");
-    expect(progress).toHaveLength(2);
-    expect(progress[0]).toMatchObject({ step: "dump-restore", bytes: 250_000, totalBytes: 1_000_000 });
-    expect(progress[1]).toMatchObject({ bytes: 500_000, data: "500.0 kB / ~1.0 MB (50%)" });
-  });
-
-  it("keeps copying (progress with unknown total) when the size probe fails or is absent", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
-    const events: WorktreeOpEvent[] = [];
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", {
-      serverMajor: 16,
-      progressIntervalMs: 0,
-      sourceSizeBytes: () => Promise.reject(new Error("probe failed")),
-    });
-    const p = runner.dumpRestore("a", "b", (e) => events.push(e));
-    await Promise.resolve();
-
-    dump.stdout.emit("data", Buffer.alloc(1500));
-    dump.emit("close", 0);
-    restore.emit("close", 0);
-    await expect(p).resolves.toBeUndefined();
-
-    const progress = events.filter((e) => e.type === "progress");
-    expect(progress).toEqual([{ type: "progress", step: "dump-restore", bytes: 1500, totalBytes: null, data: "1.5 kB copied" }]);
-  });
-
-  it("rejects with 'action cancelled' when the signal aborts mid-run", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const { dump, restore } = spawnPair();
-    const controller = new AbortController();
-
-    const runner = createPgToolRunnerAt(root, "postgresql://u:p@h:5432/x", { signal: controller.signal });
-    const p = runner.dumpRestore("a", "b", () => {});
-    controller.abort();
-    await expect(p).rejects.toThrow("action cancelled");
-    expect(dump.kill).toHaveBeenCalledWith("SIGTERM");
-    expect(restore.kill).toHaveBeenCalledWith("SIGTERM");
+  it("copies on when the size can't be told", async () => {
+    bundleMajor(16, { dump: "head -c 1500 /dev/zero" });
+    const events = await copy({ sourceSizeBytes: () => Promise.reject(new Error("probe failed")) });
+    expect(events.filter(({ type }) => type === "progress")).toEqual([
+      { bytes: 1500, data: "1.5 kB copied", step: "dump-restore", totalBytes: null, type: "progress" },
+    ]);
   });
 });
 
@@ -392,31 +280,35 @@ describe("formatBytes / formatProgress", () => {
 });
 
 describe("dumpSchema", () => {
-  type Done = (error: Error | null, stdout: string, stderr: string) => void;
-
   it("asks pg_dump for the schema alone, without waiting long for a lock", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    execFileMock.mockImplementation((_file: string, _args: string[], _opts: unknown, done: Done) => done(null, "CREATE TABLE t ();", ""));
+    bundleMajor(16, { dump: "echo 'CREATE TABLE t ();'" });
+    await expect(createPgToolRunnerAt(root, URL).dumpSchema("app")).resolves.toBe("CREATE TABLE t ();\n");
+    expect(written("pg_dump.args").trim().split("\n")).toEqual([
+      "-h",
+      "myhost",
+      "-p",
+      "5433",
+      "-U",
+      "myuser",
+      "--schema-only",
+      "--no-owner",
+      "--no-privileges",
+      "--lock-wait-timeout=1000",
+      "app",
+    ]);
+    expect(written("pg_dump.password")).toBe("p@ss\n");
+  });
 
-    await expect(createPgToolRunnerAt(root, "postgres://u:p@h:5433/app").dumpSchema("app")).resolves.toBe("CREATE TABLE t ();");
-    const [file, args, opts] = execFileMock.mock.calls[0];
-    expect(file).toBe(join(root, "16", "bin", "pg_dump"));
-    expect(args).toEqual(
-      expect.arrayContaining(["-p", "5433", "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", "app"])
-    );
-    expect(opts.env.PGPASSWORD).toBe("p");
+  it("has room for a large schema", async () => {
+    bundleMajor(16, { dump: "head -c 5000000 /dev/zero" });
+    expect(await createPgToolRunnerAt(root, URL).dumpSchema("app")).toHaveLength(5_000_000);
   });
 
   it("rejects with what pg_dump said, else with the error itself", async () => {
-    const root = makeRoot();
-    bundleMajor(root, 16);
-    const runner = createPgToolRunnerAt(root, "postgres://u:p@h:5433/app");
-    execFileMock.mockImplementationOnce((_file: string, _args: string[], _opts: unknown, done: Done) =>
-      done(new Error("Command failed: /long/command line"), "", "pg_dump: error: canceling statement due to lock timeout\n")
-    );
+    bundleMajor(16, { dump: "echo 'pg_dump: error: canceling statement due to lock timeout' >&2; exit 1" });
+    const runner = createPgToolRunnerAt(root, URL);
     await expect(runner.dumpSchema("app")).rejects.toThrow(/^pg_dump: error: canceling statement due to lock timeout$/);
-    execFileMock.mockImplementationOnce((_file: string, _args: string[], _opts: unknown, done: Done) => done(new Error("ENOENT"), "", ""));
-    await expect(runner.dumpSchema("app")).rejects.toThrow("ENOENT");
+    bundleMajor(16, { dump: "exit 1" });
+    await expect(runner.dumpSchema("app")).rejects.toThrow("Command failed");
   });
 });

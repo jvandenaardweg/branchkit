@@ -6,7 +6,7 @@
  * Electron main process (pg-tools.ts resolves the root via the `app` API) and the
  * standalone CLI (which resolves it relative to its own bundled location).
  */
-import { execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -190,7 +190,6 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         const restore = spawn(toolPath(pgRootDir, "pg_restore", major), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
 
         let settled = false;
-        let dumpFailed = false;
         const settle = (fn: () => void) => {
           if (!settled) {
             settled = true;
@@ -240,25 +239,22 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         });
         dump.stdout.pipe(restore.stdin);
 
-        // A failed dump must not read as success if pg_restore happens to exit 0 on
-        // truncated input — gate on both exit codes.
-        dump.on("close", (code) => {
-          if (code !== 0 && !settled) {
-            dumpFailed = true;
-            restore.kill();
-            fail(new Error(`pg_dump exited with code ${code}`));
-          }
-        });
-        restore.on("close", (code) => {
-          if (settled || dumpFailed) {
+        // A failed dump must not read as success because pg_restore exits 0 on truncated
+        // input, whichever of the two ends first: it takes a 0 of both.
+        const running = new Set<PgTool>(["pg_dump", "pg_restore"]);
+        const ended = (tool: PgTool, other: ChildProcess) => (code: number | null) => {
+          if (code !== 0) {
+            other.kill();
+            fail(new Error(`${tool} exited with code ${code}`));
             return;
           }
-          if (code === 0) {
+          running.delete(tool);
+          if (running.size === 0) {
             settle(resolve);
-          } else {
-            fail(new Error(`pg_restore exited with code ${code}`));
           }
-        });
+        };
+        dump.on("close", ended("pg_dump", restore));
+        restore.on("close", ended("pg_restore", dump));
       });
     },
   };
