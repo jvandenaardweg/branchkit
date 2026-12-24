@@ -130,23 +130,25 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
   const migrations = await compareMigrations(context, branchDb, journals);
+  if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
+    return;
+  }
+  const { onlyInBase, onlyInBranch } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
-  const run = ctx.migrations.migrateCommand === null ? "run them" : `run \`${ctx.migrations.migrateCommand}\``;
+  const run = `run \`${ctx.migrations.migrateCommand}\``;
   const lines = [
-    ...(migrations?.onlyInBranch.length
+    ...(onlyInBranch.length > 0
       ? [
-          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${migrations.onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
+          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
         ]
       : []),
-    ...(migrations?.onlyInBase.length
+    ...(onlyInBase.length > 0
       ? [
-          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${migrations.onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
+          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
         ]
       : []),
   ];
-  if (lines.length > 0) {
-    throw new RefusalError(lines.join("\n"));
-  }
+  throw new RefusalError(lines.join("\n"));
 }
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
