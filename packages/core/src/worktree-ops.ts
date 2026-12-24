@@ -1097,13 +1097,14 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
             const kept = await startNameInUse(ctx, meta);
             // With branches that began with it, base having changed at all is worth finding out first.
             let next = kept === null ? null : await sync.check(baseDbName, snapshotDbName, syncPoint);
-            let { startId } = meta;
+            let startId: DbMeta["startId"] = newStartId();
             if (next === null) {
-              startId = newStartId();
               if (kept !== null) {
                 await keepStart(ctx, meta, kept, startId);
               }
               next = await sync.update(baseDbName, snapshotDbName, syncPoint);
+            } else {
+              ({ startId } = meta);
             }
             // Only now: until this is written the older point stands, which only means more rows to compare.
             await setDbComment(ctx.connector, snapshotDbName, "snapshot", {

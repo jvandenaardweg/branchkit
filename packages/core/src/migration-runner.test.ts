@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runMigrateCommand } from "./migration-runner";
 import type { WorktreeOpEvent } from "./pg-ports";
+
+vi.mock("node:child_process", async (original) => {
+  const child = await original<typeof import("node:child_process")>();
+  return { ...child, spawn: vi.fn(child.spawn) };
+});
 
 const execFileAsync = promisify(execFile);
 
@@ -50,6 +55,17 @@ describe("runMigrateCommand", () => {
     const { events, onEvent } = recorder();
     await runMigrateCommand({ command: "echo oops 1>&2", connectionString: CONN, cwd: process.cwd(), onEvent });
     expect(events).toContainEqual({ type: "log", data: "oops" });
+  });
+
+  it("goes by how the command ends when its output breaks off", async () => {
+    const { events, onEvent } = recorder();
+    const running = runMigrateCommand({ command: "sleep 0.2; exit 3", connectionString: CONN, cwd: process.cwd(), onEvent });
+    const { stderr, stdout } = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcess;
+    for (const stream of [stdout, stderr]) {
+      stream?.destroy(new Error("read EPIPE"));
+    }
+    await expect(running).rejects.toThrow(/exited with code 3/);
+    expect(events).toEqual([]);
   });
 
   it("exposes the connection string as DATABASE_URL to the command", async () => {

@@ -1030,6 +1030,18 @@ describe("backupBase", () => {
     expect([...pg.dbs]).toEqual(["app_dev"]);
   });
 
+  it("says why the copy failed, also when what there was of it can't be dropped", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    pg.dumpRestore = () => {
+      vi.spyOn(pg, "withClient").mockRejectedValue(new Error("connect ECONNREFUSED"));
+      return Promise.reject(new Error("pg_dump exited with code 1"));
+    };
+    await expect(backupBase(ctx)).rejects.toThrow(/^pg_dump exited with code 1$/);
+    expect([...pg.dbs]).toEqual(["app_dev", "app_snap_next_bak"]);
+  });
+
   it("makes one backup of a base at a time, and lets the snapshot be used meanwhile", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
