@@ -51,7 +51,7 @@ export function progress(io: Io): OnEvent {
       io.loading?.(() => howFar(activity));
     } else if (event.type === "step:done") {
       io.loading?.(null);
-    } else if (event.type === "error" || /^(?:warning|note):/.test(event.data)) {
+    } else if (event.type === "error" || event.data === activity.toolError || /^(?:warning|note):/.test(event.data)) {
       io.err(event.data);
     }
   };
