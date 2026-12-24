@@ -55,12 +55,15 @@ its own database later on.
 
 ## Working in a worktree
 
-1. **Know what `new` did** — it creates the database only when missing and always rewrites
-   `DATABASE_URL` in the worktree's `.env.local`, or another local env file it already has (or the
-   variable and file the repo's saved setup names; `envFile` in the JSON is the file written).
+1. **Know what `new` did** — it creates the database only when missing, and points this checkout's env files to it.
+   Every setting that led to the base is changed in place, also in a plain `.env` that git ignores. Only a file that git
+   tracks, or a link out of the worktree, stays as it is: `.env.local` beside it then overrides the setting. A worktree also
+   gets `DATABASE_URL` in `.env.local`, or in another local env file it already has (or the variable and file the repo's
+   saved setup names). Tell the user which files from the JSON: `envFile` has the connection, `changed` what was changed
+   per file, `left` what stayed.
 2. **Run the app and its tools on it** — `branchkit run -- <command>` (`run -- npx prisma
    migrate dev`, or on Prisma 8 `run -- npx prisma db migrate`; `run -- psql -c '<sql>'`
-   for a query of your own). It works whichever env file the app reads; without it, an app that reads only `.env` can still be on the base.
+   for a query of your own). It works whichever env file the app reads; without it, an app that reads only a file in `left` is still on the base.
    Once the app runs, `branchkit check --json` proves it: done when `state` is `ok`. On
    `wrong`, stop the app before it writes to the base.
 3. **Checkpoint before anything risky** — a migration, a seed script, a bulk `UPDATE` or
