@@ -7,12 +7,12 @@ import { existsSync } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import { branchOfPrimary, isOfPrimary } from "@branchkit/core/branch-id";
+import { branchOfPrimary, carriersOf, isOfPrimary } from "@branchkit/core/branch-id";
 import type { WorktreeRecord } from "@branchkit/core/orphans";
 import { type DbWithMeta, isWorktreeToken, SEVERAL_REPOS, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
 
 import { readCommonDir, readPorcelainWorktrees } from "./git";
-import { linkContextAt, readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
+import { linkContextAt, listLocalBranches, readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
 
 /** `value`, or null when what it reads does not exist. Any other failure is one. */
 async function unlessAbsent<T>(value: Promise<T>): Promise<T | null> {
@@ -82,21 +82,31 @@ export async function worktreeStillAt(path: string, token: string): Promise<"clo
   }
 }
 
+/** The git dir in an id of a clone or a branch, `<id>@<shared git dir>`. */
+const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
+
 /**
- * `dbs`, with a mark on each that another clone or project still uses: the worktree it is linked to is there, or its branch
- * has it in the primary checkout. Without one when that clone was deleted or moved, or can't be read: then it can be taken over.
+ * `dbs`, as the clone at `repoDir` has to see them:
+ *
+ * - with a mark on each that another clone or project still uses: the worktree it is linked to is there, or its branch has it in
+ *   the primary checkout. Without one when that clone was deleted or moved, or can't be read: then it can be taken over;
+ * - with the id its branch has here, when that was recorded before the clone was moved: an id has the place of the clone in it.
  */
-export async function markUsedElsewhere<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<D[]> {
+export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<D[]> {
   const here = await readCommonDir(repoDir)
     .then((commonDir) => realpath(commonDir))
     .catch(() => null);
-  /** The git dir in a database's `worktreeRepo`, when that is another clone's. */
+  if (here === null) {
+    return [...dbs];
+  }
   const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
-    const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : worktreeRepo.slice(worktreeRepo.indexOf("@") + 1);
-    return here === null || clone === here ? null : clone;
+    const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : gitDirIn(worktreeRepo);
+    return clone === here ? null : clone;
   };
   const clones = [...new Set(dbs.map(otherClone))].filter((clone) => clone !== null);
   const contexts = new Map(await Promise.all(clones.map(async (clone) => [clone, await linkContextAt(clone)] as const)));
+  const isGone = ({ meta: { worktreeBranchId: id } }: D): boolean => id !== undefined && !existsSync(gitDirIn(id));
+  const localBranches = dbs.some(isGone) ? await listLocalBranches(repoDir) : undefined;
   return dbs.map((db) => {
     const { meta, name } = db;
     const there = contexts.get(otherClone(db) ?? "");
@@ -104,6 +114,11 @@ export async function markUsedElsewhere<D extends DbWithMeta>(dbs: readonly D[],
       there !== undefined &&
       (there.liveWorktrees.has(meta.worktreeToken ?? "") ||
         (isOfPrimary(meta) && branchOfPrimary(name, meta, there.localBranches) !== undefined));
-    return isUsed ? { ...db, usedElsewhere: true } : db;
+    if (isUsed) {
+      return { ...db, usedElsewhere: true };
+    }
+    const movedId = isGone(db) ? `${meta.worktreeBranchId?.split("@")[0]}@${here}` : null;
+    const isOurs = movedId !== null && localBranches !== undefined && carriersOf(movedId, localBranches).length > 0;
+    return isOurs ? { ...db, meta: { ...meta, worktreeBranchId: movedId } } : db;
   });
 }

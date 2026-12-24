@@ -145,7 +145,7 @@ function tokenDbNameFor(token: string, cfg: NamingConfig): string {
 export interface DbWithMeta {
   meta: DbMeta;
   name: string;
-  /** A checkout of another clone or project still has it (`markUsedElsewhere` in `@branchkit/node/worktree-records`). */
+  /** A checkout of another clone or project still has it (`seenFromClone` in `@branchkit/node/worktree-records`). */
   usedElsewhere?: boolean;
 }
 

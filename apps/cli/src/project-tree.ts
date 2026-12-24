@@ -19,7 +19,7 @@ import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { type LinkedWorktreeInfo, listLocalBranches, listWorktreesWithTokens, readWorktreeIdentity } from "@branchkit/node/worktree-link";
-import { markUsedElsewhere } from "@branchkit/node/worktree-records";
+import { seenFromClone } from "@branchkit/node/worktree-records";
 
 import { type CliContext, mainBranch } from "./context";
 import { escaped, tilde } from "./output/text";
@@ -350,7 +350,7 @@ export async function placeTree(
   ]);
   const { naming, worktreePath } = context;
   const sharing = onSharedBase(worktrees);
-  const rows = await markUsedElsewhere(
+  const rows = await seenFromClone(
     catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes })),
     context.mainWorktreeRoot
   );

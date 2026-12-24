@@ -173,6 +173,47 @@ describe("a linked worktree", () => {
   });
 });
 
+describe("in a repository that was moved, with a branch that was renamed before", () => {
+  const move = (): void => {
+    renameSync(repo, join(dir, "repo-2"));
+    repo = join(dir, "repo-2");
+  };
+
+  it("keeps the database of the primary checkout, and records where it is now", async () => {
+    git(repo, "switch", "-q", "-c", "aa");
+    await recordBranchDb(repo, "aa", [], "app_dev_aa");
+    await give(repo, "app_dev_aa");
+    git(repo, "branch", "-m", "bb");
+    move();
+    expect(await judged(repo)).toEqual({ dbName: "app_dev_aa", renamedFrom: "aa", state: "own" });
+    await settleCheckout(ctx, repo);
+    expect(await settled(repo)).toEqual({ dbName: "app_dev_aa", renamedFrom: null, state: "own" });
+    expect(pg.comments.get("app_dev_aa")).toMatchObject({ worktreeBranch: "bb", worktreePath: repo });
+  });
+
+  it("does not give it to another branch in the worktree", async () => {
+    const wt = worktree("aa");
+    await give(wt, "app_dev_aa");
+    git(wt, "branch", "-m", "bb");
+    move();
+    git(repo, "worktree", "repair", wt);
+    git(wt, "switch", "-q", "-c", "other");
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_other", state: "undecided" });
+    git(wt, "switch", "-q", "bb");
+    expect(await judged(wt)).toEqual({ dbName: "app_dev_aa", renamedFrom: "aa", state: "own" });
+  });
+
+  it("records the new place on one whose branch was not renamed", async () => {
+    const wt = worktree("aa");
+    await give(wt, "app_dev_aa");
+    move();
+    git(repo, "worktree", "repair", wt);
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_aa", renamedFrom: null, state: "own" });
+    const { worktreeBranchId, worktreeRepo } = pg.comments.get("app_dev_aa") as DbMeta;
+    expect([worktreeBranchId, worktreeRepo]).toEqual([expect.stringMatching(/repo-2\/\.git$/), expect.stringMatching(/repo-2\/\.git$/)]);
+  });
+});
+
 it("knows the branch of each worktree in a repository with reftable, which keeps no branch in the HEAD file", async () => {
   repo = join(dir, "reftable");
   execFileSync("git", ["init", "-q", "-b", "main", "--ref-format=reftable", repo]);

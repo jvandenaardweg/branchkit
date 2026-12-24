@@ -5,7 +5,7 @@ import { buildMigrationAdapter } from "@branchkit/node/migration-factory";
 import { resolveMainBranch } from "@branchkit/node/origin-migrations";
 import { connectionStringForDb, createPooledConnector, type DisposableConnector, listDatabases } from "@branchkit/node/pg-client";
 import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
-import { markUsedElsewhere } from "@branchkit/node/worktree-records";
+import { seenFromClone } from "@branchkit/node/worktree-records";
 
 /**
  * The single source of topology freshness. Owns ONE poll of the active project, caches
@@ -401,7 +401,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
     listWorktrees: () => listWorktreesWithTokens(project.repoDir),
     leftOver: (dbs) => leftOverDbs(project.repoDir, project.naming, dbs),
     listLocalBranches: () => listLocalBranches(project.repoDir),
-    markUsedElsewhere: (dbs) => markUsedElsewhere(dbs, project.repoDir),
+    seenFromClone: (dbs) => seenFromClone(dbs, project.repoDir),
     getDefaultBranchRef: (worktreePath) => defaultBranchRef(worktreePath),
     getLastFetchAt: (repoDir) => lastFetchAt(repoDir),
     getMainBranch: (mainWorktreePath) => resolveMainBranch(adapter, mainWorktreePath),

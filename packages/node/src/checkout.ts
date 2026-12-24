@@ -11,6 +11,7 @@ import {
   assignWorktreeDbs,
   dbOfBranch,
   type DbWithMeta,
+  hasWorktreeLink,
   isMadeForBranch,
   type LinkContext,
   matchWorktreeDb,
@@ -33,11 +34,11 @@ import {
   settleBranchDb,
   type WorktreeIdentityInfo,
 } from "./worktree-link";
-import { markUsedElsewhere } from "./worktree-records";
+import { seenFromClone } from "./worktree-records";
 
 /** The project's branch databases, as a checkout at `repoDir` has to see them. */
 const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
-  markUsedElsewhere(await listWorktreeDbsWithMeta(connector, naming), repoDir);
+  seenFromClone(await listWorktreeDbsWithMeta(connector, naming), repoDir);
 
 /** What a checkout uses. Only `new` changes that: no other command creates a database. */
 export type CheckoutDb =
@@ -145,7 +146,7 @@ export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: stri
     const link = worktreeLinkFor({ ...identity, token }, branchId);
     if (match.kind === "adopted" || match.renamedFrom !== null) {
       await linkWorktreeDb(ctx, match.dbName, link);
-    } else if (branchId !== undefined && branchId !== recorded?.worktreeBranchId) {
+    } else if (branchId !== undefined && !hasWorktreeLink(recorded ?? {}, link)) {
       // Only the owner of a database can record something on it, and no command depends on this.
       await linkWorktreeDb(ctx, match.dbName, link).catch(() => undefined);
     }

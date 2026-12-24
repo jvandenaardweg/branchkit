@@ -7,7 +7,7 @@ import { branchNow, branchOfPrimary } from "@branchkit/core/branch-id";
 import { assignWorktreeDbs, linkContextOf } from "@branchkit/core/worktree-link";
 import { listCheckpoints, listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
-import { markUsedElsewhere } from "@branchkit/node/worktree-records";
+import { seenFromClone } from "@branchkit/node/worktree-records";
 
 import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
@@ -25,7 +25,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
       listLocalBranches(context.mainWorktreeRoot),
     ]);
     const { naming, worktreePath } = context;
-    const dbs = await markUsedElsewhere(listed, context.mainWorktreeRoot);
+    const dbs = await seenFromClone(listed, context.mainWorktreeRoot);
     const checkout = await listedCheckout(worktreePath, { dbs, links: linkContextOf(worktrees, localBranches), naming });
     const currentDb = listedDb(checkout, naming);
     const assigned = assignWorktreeDbs(worktrees, dbs, context.naming, localBranches);

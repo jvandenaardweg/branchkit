@@ -62,8 +62,8 @@ export interface TopologyDeps {
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
   listLocalBranches?: () => Promise<LocalBranches | undefined>;
-  /** `dbs`, with a mark on each that another clone or project still uses: no worktree here has it. */
-  markUsedElsewhere?: (dbs: DbWithMeta[]) => Promise<DbWithMeta[]>;
+  /** `dbs` as this clone has to see them: one that another clone or project still uses is no worktree's here. */
+  seenFromClone?: (dbs: DbWithMeta[]) => Promise<DbWithMeta[]>;
   naming: NamingConfig;
   /** Read a file's content on a git ref (for hash-based adapters reading a committed migration journal). */
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
@@ -136,7 +136,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // its database), else the one its branch derives — core's rule, as the CLIs apply it.
   const listed = worktrees.map((wt) => ({ ...wt, token: "token" in wt ? (wt.token ?? null) : null }));
   const unmarked = databases.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name }));
-  const metas = (await deps.markUsedElsewhere?.(unmarked)) ?? unmarked;
+  const metas = (await deps.seenFromClone?.(unmarked)) ?? unmarked;
   const dbByWorktreePath = new Map(
     [...assignWorktreeDbs(listed, metas, deps.naming, localBranches)].map(([dbName, wt]) => [wt.path, dbName])
   );

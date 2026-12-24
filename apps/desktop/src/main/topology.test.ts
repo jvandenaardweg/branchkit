@@ -776,7 +776,7 @@ it("gives a worktree no database that another clone of the repo still uses", asy
     deps({
       adapter: new FakeAdapter({}, {}),
       databases: ["app_dev", "app_snap", "app_dev_wt_feature"].map(row),
-      markUsedElsewhere: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, usedElsewhere: true }))),
+      seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, usedElsewhere: true }))),
       worktrees: WORKTREES,
     })
   );
