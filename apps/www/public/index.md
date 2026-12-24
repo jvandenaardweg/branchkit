@@ -41,7 +41,7 @@ Whether a worktree or branch gets its own database is the user's choice. Before 
 - Branched: `branchkit new`
 - Shared: `branchkit use-base`
 
-After installing, run `branchkit skill` and follow it. It prints the full instructions for the installed version. `branchkit skill install` saves them as a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot.
+After installing, run `~/.local/bin/branchkit skill` and follow it: `branchkit` alone works in terminals opened after the install. It prints the full instructions for the installed version. `branchkit skill install` saves them as a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot.
 
 Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refused on purpose (read the message, do not retry the same command).
 

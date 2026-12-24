@@ -650,7 +650,8 @@ Or hand the whole setup to your agent:
 ```text
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
-then run `branchkit skill` and follow it whenever work touches the database.
+then run `~/.local/bin/branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
 ```
 
 ## How it works
