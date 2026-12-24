@@ -331,8 +331,9 @@ function Install() {
         </CopyButton>
       </div>
       <p className="needs">
-        Works on macOS and Linux with the Postgres you already run, in Docker too. Free and open source (Apache-2.0), with no account and no
-        telemetry.
+        Works on macOS and Linux with the Postgres you already run, in Docker too.
+        <br />
+        Free and open source (Apache-2.0), with no account and no telemetry.
       </p>
     </section>
   );
