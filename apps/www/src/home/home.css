@@ -159,7 +159,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.pic.narrow { display: none; max-width: 480px; margin: 0 auto; }
+/* As large as at 480px wide. In a wider panel it stays in the middle, and its dashed lines go on to the sides. */
+.pic.narrow { display: none; max-height: 630px; } .beside .narrow { max-height: 450px; }
 .q { color: var(--wire); } .w { color: var(--ink); } .g { color: var(--leaf); } .r { color: var(--coral); } .a { color: var(--amber); }
 .dash { stroke-dasharray: 5 7; opacity: .55; }
 .tile, .dot { fill: var(--panel); }

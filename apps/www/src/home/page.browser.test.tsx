@@ -329,6 +329,21 @@ describe("the pictures", () => {
     }
   });
 
+  it("take the dashed lines to the edges of the panel, on every screen", async () => {
+    await open();
+    for (const width of [320, 390, 600, 734, 760, 761, 1280, 1920]) {
+      await page.viewport(width, 800);
+      const picture = $$(".panel .pic").find((one) => one.getClientRects().length > 0) as HTMLElement;
+      const edge = $(".panel").getBoundingClientRect();
+      const [seen, lines] = [picture, $(":scope > .dash", picture)].map((one) => one.getBoundingClientRect());
+      // The panel has a border of one pixel. What is outside of the picture doesn't show.
+      expect(Math.max(seen.left, lines.left) - edge.left).toBeLessThan(2);
+      expect(edge.right - Math.min(seen.right, lines.right)).toBeLessThan(2);
+      expect(Math.max(seen.top, lines.top) - edge.top).toBeLessThan(2);
+    }
+    await page.viewport(1280, 800);
+  });
+
   it("play once each, when they come into view", async () => {
     await open();
     expect(document.documentElement.classList).toContain("plays");
