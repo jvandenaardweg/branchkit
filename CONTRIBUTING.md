@@ -47,7 +47,7 @@ disagree on a database name or a migration verdict. The two never import each ot
 - Node ≥ 24 (`nvm use` reads `.nvmrc`)
 - pnpm
 - A local PostgreSQL server
-- Docker, for the integration tests that start a real Postgres
+- Docker, for the integration tests that start a real Postgres, and to build the CLI for Linux
 
 ## Develop
 

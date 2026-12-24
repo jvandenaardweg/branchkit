@@ -14,9 +14,16 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { archiveName, bakedIn, bundledLicenses, pkg, root, TARGETS } from "./shared.mjs";
+import { archiveName, bakedIn, bundledLicenses, copyright, pkg, root, TARGETS } from "./shared.mjs";
 
 const BUN = "1.5.0";
+/** What npm says about @oven/bun-<system>: the program that runs Branchkit is a part of every release, so it has to be exactly this one. */
+const BUN_SHA512 = {
+  "darwin-arm64": "4TxAYZCfVYcbjWLSCJQHnSHy6MO+XcVeyntguKYiUZfuYsQAVb3M0urLb4e6GkUosL6r3hfbZUwvjKTiG3uNNQ==",
+  "darwin-x64": "89GflEv5byPV6J6z+Zxu0l6HOxoNp69bY1gDezNp9Cxjb1Oy+ZHf8+9XrOfEdPxgAItKGsQBzaJTGtHdFYEJRg==",
+  "linux-arm64": "2wuCl4uzDRyEcce91YcO/znzgCJPHNQ4tWp8tA24hreFW0jVlOwochNZ4ikPQ7rLFuh13ZpnWj766m3JcrVYhQ==",
+  "linux-x64": "D42dKQKqEJGGJ7ECSHkF8BV2M/nTP6ZJPr1p1ph3LHo79R4WPicLRDewd9O7yLRnExExNmr033YebWE8INHAPg==",
+};
 const here = `${process.platform}-${process.arch}`;
 const target = process.argv[2] ?? here;
 if (!TARGETS.includes(target)) {
@@ -28,6 +35,23 @@ const run = (command, args) => execFileSync(command, args, { cwd: root, encoding
 const tools = Object.fromEntries(["pg_dump", "pg_restore"].map((name) => [name, join(root, "out", "pg-tools", target, name)]));
 if (!Object.values(tools).every((file) => existsSync(file))) {
   process.stdout.write(run("sh", [join(root, "scripts", "pg-tools.sh"), target]));
+}
+
+/** Bun for `system`, from npm. */
+async function bunFor(system) {
+  const dir = join(root, "out", `bun-${BUN}`, system);
+  const bun = join(dir, "package", "bin", "bun");
+  if (!existsSync(bun)) {
+    const name = `bun-${system.replace("arm64", "aarch64")}`;
+    const response = await fetch(`https://registry.npmjs.org/@oven/${name}/-/${name}-${BUN}.tgz`);
+    const archive = Buffer.from(await response.arrayBuffer());
+    if (createHash("sha512").update(archive).digest("base64") !== BUN_SHA512[system]) {
+      throw new Error(`${name} ${BUN} does not match its checksum (the download answered ${response.status})`);
+    }
+    mkdirSync(dir, { recursive: true });
+    execFileSync("tar", ["-xzf", "-", "-C", dir], { input: archive });
+  }
+  return bun;
 }
 
 const out = join(root, "out", target);
@@ -49,15 +73,13 @@ setOwnTools({ id: ${JSON.stringify(id)}, pg_dump, pg_restore });
 await import("../../src/index");
 `
 );
-run("pnpm", [
-  "--silent",
-  "--allow-build=bun",
-  "dlx",
-  `bun@${BUN}`,
+run(await bunFor(here), [
   "build",
   entry,
   "--compile",
   `--target=bun-${target}`,
+  // Or it would download that by itself, and check nothing.
+  `--compile-executable-path=${await bunFor(target)}`,
   // Without what Branchkit never uses of Bun, which is half of it.
   "--trim",
   "--bytecode",
@@ -82,9 +104,7 @@ const text = (name) => readFileSync(join(root, "licenses", name), "utf8").trim()
 writeFileSync(
   join(out, "LICENSES.txt"),
   `${[
-    `Branchkit ${pkg.version} - Copyright (C) 2026 Jordy van den Aardweg
-License Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
-Source: https://github.com/jvandenaardweg/branchkit/tree/v${pkg.version}
+    `${copyright.join("\n")}
 
 This program has the software below in it. How it is put together: apps/cli/scripts/one-file.mjs in the source.`,
     `Bun ${BUN} (https://github.com/oven-sh/bun/tree/bun-v${BUN})\n\n${text("bun.md")}`,

@@ -10,6 +10,13 @@ export const changelog = readFileSync(join(root, "..", "..", "CHANGELOG.md"), "u
 // Installed copies look here for updates: keep the address working if the repository moves.
 export const RELEASES_URL = "https://github.com/jvandenaardweg/branchkit/releases";
 
+/** What is on top of everything that is shipped. */
+export const copyright = [
+  `Branchkit ${pkg.version} - Copyright (C) 2026 Jordy van den Aardweg`,
+  "License Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0",
+  `Source: https://github.com/jvandenaardweg/branchkit/tree/v${pkg.version}`,
+];
+
 /** The systems with a program. */
 export const TARGETS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
 /** What a release calls a system's program, in out/ until bundle.mjs takes it. */

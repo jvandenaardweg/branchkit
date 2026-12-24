@@ -37,7 +37,7 @@ compile() {
   cd "$work/postgresql-$VERSION"
   {
     # One folder after the other: in parallel, two of them would build the same library at the same time.
-    # Without OpenSSL they are small and need no library, but can't encrypt: dropOwnToolsForTls() in own-tools.ts keeps them
+    # Without OpenSSL they are small and need no library, but can't encrypt: ownToolsLackTls() in own-tools.ts keeps them
     # away from connections that ask for it.
     ./configure --without-readline --without-icu --without-zlib --without-openssl --disable-nls "$@" &&
       make -C src/backend generated-headers &&

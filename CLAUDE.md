@@ -78,7 +78,7 @@ tools, and so do `ensure`/`create` when they must first rebuild a missing or dri
 snapshot. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
 `pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>` — see
 `apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
-tests.
+tests, and to build the CLI's pg tools for Linux (`apps/cli/scripts/pg-tools.sh`).
 
 ## The five database roles (all on one local Postgres server)
 

@@ -32,7 +32,7 @@ import { join } from "node:path";
 
 import { build } from "esbuild";
 
-import { archiveName, bakedIn, bundledLicenses, changelog, pkg, RELEASES_URL, root, TARGETS } from "./shared.mjs";
+import { archiveName, bakedIn, bundledLicenses, changelog, copyright, pkg, RELEASES_URL, root, TARGETS } from "./shared.mjs";
 
 const dist = join(root, "dist");
 const latest = join(dist, "latest", "download");
@@ -53,9 +53,7 @@ const LOWEST_NODE_THAT_RUNS = 20;
 const banner = `#!/usr/bin/env node
 "use strict";
 /*!
- * Branchkit ${pkg.version} - Copyright (C) 2026 Jordy van den Aardweg
- * License Apache-2.0: https://www.apache.org/licenses/LICENSE-2.0
- * Source: https://github.com/jvandenaardweg/branchkit/tree/v${pkg.version}
+${copyright.map((line) => ` * ${line}`).join("\n")}
  * The licenses of the packages in this file are at the end of it.
  */
 if (Number(process.versions.node.split(".")[0]) < ${LOWEST_NODE_THAT_RUNS}) {
