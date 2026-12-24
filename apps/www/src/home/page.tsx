@@ -118,7 +118,7 @@ function Problem() {
           Every branch has its own files. What you change on one stays on that one.
         </Step>
         <Step picture={<SharedDatabase />} title="Git skips your database.">
-          All your branches run on the same one. Run a migration on checkout, and search and emails can stop working.
+          All your branches run on the same one. Run a migration on payments, and search and emails can stop working.
         </Step>
         <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
           Every branch can have its own copy, with your data in it. Change what you like, the others keep working.
@@ -152,7 +152,7 @@ function Start() {
 
 /** In the words `branchkit` uses. `migration` is the one that a branch's database doesn't have. */
 const BRANCHES = [
-  { name: "checkout", status: "in sync", ink: "g" },
+  { name: "payments", status: "in sync", ink: "g" },
   { name: "search", migration: "0004_add_discount", status: "1 missing", ink: "r" },
   { name: "emails", migration: "0005_add_inbox", status: "1 pending", ink: "a" },
   { name: "invoices", status: "in sync", ink: "g" },
@@ -203,7 +203,7 @@ function Keep() {
         <Card picture={<DiffPicture />} command="branchkit diff">
           Shows what the branch changed, down to a single row.
         </Card>
-        <Card picture={<MergePicture />} command="branchkit merge checkout">
+        <Card picture={<MergePicture />} command="branchkit merge payments">
           Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
