@@ -229,6 +229,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     as.username = "owner";
     as.password = "secret";
     expect(await shareCounters(as.toString(), "base", "a")).toBe("only a superuser can set that up");
+    expect(await keepCounters(as.toString(), "base", "a")).toBe("only a superuser can set that up");
 
     await admin("ALTER ROLE branchkit_counter NOLOGIN");
     const reason = await shareCounters(url, "base", "b");

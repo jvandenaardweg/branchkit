@@ -1731,6 +1731,23 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await sql(snapshotDbName, left)).toEqual([]);
     });
 
+    it("promotes as a role that is no superuser too, and says what the other branches do from then on", async () => {
+      await sql(
+        "postgres",
+        "CREATE ROLE e2e_ids_dev LOGIN CREATEDB PASSWORD 'secret'; DO $$ BEGIN EXECUTE format('GRANT %I TO e2e_ids_dev', current_user); END $$"
+      );
+      const url = new URL(uriFor(BASE));
+      [url.username, url.password] = ["e2e_ids_dev", "secret"];
+      const { code, err } = await cli("promote", "--yes", "--worktree", pathOf(one), "--url", url.toString());
+      expect({ code, err: err.join("\n") }).toEqual({
+        code: 0,
+        err: expect.stringContaining(
+          "note: from now on, the branch databases that exist give out ids by themselves: only a superuser can set that up"
+        ),
+      });
+      expect(await isShared(two)).toBe(false);
+    });
+
     it("says so when a branch has to give out ids by itself", async () => {
       await sql("postgres", "ALTER ROLE branchkit_counter NOLOGIN");
       try {

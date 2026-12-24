@@ -56,6 +56,11 @@ async function runQuietly(client: Client, queries: string[]): Promise<void> {
   await client.query([QUIET_SQL, ...queries].join(";\n"));
 }
 
+const NOT_ALLOWED = "only a superuser can set that up";
+
+const isSuperuser = async (client: Client): Promise<boolean> =>
+  (await queryRow<{ rolsuper: boolean }>(client, "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).rolsuper;
+
 /** How the server connects to itself, which can be another way than ours. Runs in a transaction that has {@link LINK_SQL}. */
 async function findRoute(client: Client, base: string): Promise<string> {
   const { port, server, sockets } = await queryRow<{
@@ -91,12 +96,8 @@ async function findRoute(client: Client, base: string): Promise<string> {
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
 export async function shareCounters(connectionString: string, base: string, branch: string): Promise<string | null> {
   return withDatabases(connectionString, [base, branch], async (inBase, client) => {
-    const { isSuperuser } = await queryRow<{ isSuperuser: boolean }>(
-      client,
-      `SELECT rolsuper AS "isSuperuser" FROM pg_roles WHERE rolname = current_user`
-    );
-    if (!isSuperuser) {
-      return "only a superuser can set that up";
+    if (!(await isSuperuser(client))) {
+      return NOT_ALLOWED;
     }
     const known = new Set(
       (await inBase.query<CounterRow>(COUNTERS_SQL)).rows.map(({ column, sequence, table }) => `${table} ${column} ${sequence}`)
@@ -149,15 +150,18 @@ export async function isSharing(connectionString: string, database: string): Pro
   });
 }
 
-/** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. */
-export async function keepCounters(connectionString: string, from: string, to: string): Promise<void> {
-  await withDatabases(connectionString, [from, to], async (old, next) => {
+/** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. Returns why that is not possible, else null. */
+export async function keepCounters(connectionString: string, from: string, to: string): Promise<string | null> {
+  return withDatabases(connectionString, [from, to], async (old, next) => {
     const { isAsked } = await queryRow<{ isAsked: boolean }>(
       old,
       `SELECT to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)') IS NOT NULL AS "isAsked"`
     );
     if (!isAsked) {
-      return;
+      return null;
+    }
+    if (!(await isSuperuser(next))) {
+      return NOT_ALLOWED;
     }
     await runQuietly(next, BASE_SQL);
     for (const { down, last, sequence } of (await old.query<CounterRow>(COUNTERS_SQL)).rows) {
@@ -168,5 +172,6 @@ export async function keepCounters(connectionString: string, from: string, to: s
         );
       }
     }
+    return null;
   });
 }

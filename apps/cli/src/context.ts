@@ -368,7 +368,12 @@ export async function buildContext(
       },
     },
   });
-  ctx.keepCounters = (from, to) => keepCounters(connectionString, from, to);
+  ctx.keepCounters = async (from, to) => {
+    const reason = await keepCounters(connectionString, from, to);
+    if (reason !== null) {
+      onEvent({ data: `note: from now on, the branch databases that exist give out ids by themselves: ${reason}`, type: "log" });
+    }
+  };
   if (saved?.sharedIds !== false) {
     ctx.shareCounters = async (dbName) => {
       const reason = await shareCounters(connectionString, baseDbName, dbName);
