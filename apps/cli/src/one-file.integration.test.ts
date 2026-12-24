@@ -167,24 +167,27 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     await sql("postgres", "ALTER SYSTEM SET ssl = on");
     await sql("postgres", "SELECT pg_reload_conf()");
     try {
-      const encrypted = ["--url", `${uriFor("onefile_development")}?sslmode=no-verify`];
       const feature = join(tmp, "feature");
-      // The program itself can: it reads the databases over that connection.
-      await expect.poll(() => branchkit(feature, "status", ...encrypted, "--json").code).toBe(0);
+      env.PGSSLMODE = "no-verify";
+      // Its own connections are encrypted: this waits until the server has read the certificate.
+      await expect.poll(() => branchkit(feature, "status", "--json").code).toBe(0);
 
-      // Its tools can't, so they stay packed. Whether a copy works then depends on the tools of this computer.
+      // Its tools can't do that, so they stay packed. Whether a copy works then depends on the tools of this computer.
       const unpacked = join(env.HOME, ".cache", "branchkit", "own-tools");
       rmSync(unpacked, { recursive: true });
-      expect(JSON.parse(branchkit(feature, "config", ...encrypted, "--json").out)).toMatchObject({ pgTools: { source: "found" } });
-      branchkit(feature, "promote", "--yes", ...encrypted);
+      expect(JSON.parse(branchkit(feature, "config", "--json").out)).toMatchObject({ pgTools: { source: "found" } });
+      branchkit(feature, "promote", "--yes");
       const second = join(tmp, "second");
       await sql("postgres", "CREATE DATABASE onefile_second");
       execFileSync("git", ["init", "-q", second], { env });
-      expect(branchkit(second, "init", "--yes", "--url", `${uriFor("onefile_second")}?sslmode=no-verify`).code).toBe(0);
+      expect(branchkit(second, "init", "--yes", "--url", uriFor("onefile_second")).code).toBe(0);
       expect(existsSync(unpacked)).toBe(false);
+
+      delete env.PGSSLMODE;
       expect(branchkit(feature, "promote", "--yes").code).toBe(0);
       expect(existsSync(unpacked)).toBe(true);
     } finally {
+      delete env.PGSSLMODE;
       await sql("postgres", "ALTER SYSTEM RESET ssl");
       await sql("postgres", "SELECT pg_reload_conf()");
     }

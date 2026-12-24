@@ -27,7 +27,7 @@ export const hasOwnTools = (): boolean => own !== null;
 
 /**
  * Ours have no TLS in them, and would send the data in plain text without a word. So this process does without them once
- * it is about a connection that the driver encrypts, by its URL or by $PGSSLMODE.
+ * it is about a connection that has to be encrypted, by its URL or by $PGSSLMODE.
  */
 export function dropOwnToolsForTls(connectionString: string): void {
   if (own !== null && new Client({ connectionString }).ssl) {
