@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -85,6 +85,39 @@ describe("createBranchDb", () => {
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
     expect(env(repo, ".git/branchkit.json")).toContain("shop_development");
     expect(events).toContainEqual(expect.stringContaining("note: saved the setup in .git/branchkit.json"));
+  });
+
+  it.each([
+    ["new", {}],
+    ["new --from", { from: "shop_dev_other" }],
+  ])("gives a database to one of two worktrees whose branches make the same name, with %s in both at once", async (_what, opts) => {
+    await createBranchDb(context, await here(worktree("other")));
+    const [first, second] = [worktree("fix/tax"), worktree("fix-tax")];
+    const refusal = `refusing to use "shop_dev_fix_tax": it belongs to the worktree at ${first} (fix/tax), whose branch derives the same name`;
+    // Both saw that there was none yet.
+    const [one, two] = [await here(first), await here(second)];
+    const withLock = async <T>(_key: string, fn: () => Promise<T>): Promise<T> => {
+      await createBranchDb(context, one, opts);
+      return fn();
+    };
+    await expect(createBranchDb({ ...context, ctx: { ...context.ctx, withLock } }, two)).rejects.toThrow(refusal);
+    await expect(createBranchDb(context, two)).rejects.toThrow(refusal);
+    expect(existsSync(join(second, ".env.local"))).toBe(false);
+  });
+
+  it.each(["new", "reset"])("%s takes over the database of a worktree that is gone, for another one on its branch", async (verb) => {
+    const path = worktree("feat");
+    await createBranchDb(context, await here(path));
+    const before = pg.comments.get("shop_dev_feat")?.worktreeToken;
+    git("worktree", "remove", "--force", path);
+    git("worktree", "add", "-q", path, "feat");
+
+    await (verb === "new" ? createBranchDb(context, await here(path)) : resetBranchDb(context, "shop_dev_feat", path));
+
+    expect(pg.comments.get("shop_dev_feat")).toMatchObject({
+      worktreePath: path,
+      worktreeToken: expect.not.stringMatching(before as string),
+    });
   });
 
   const BASE_LINE = `DATABASE_URL=${urlOf("shop_development")}\n`;

@@ -32,7 +32,7 @@ import { messageOf, RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
-import { hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
+import { assertNotTaken, hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
 import { firstPromoteBlocker, type MigrationReference, missingFrom, readMigrationStatus } from "./worktree-migrations";
 import {
   assertNamingSafe,
@@ -1406,6 +1406,9 @@ export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string, 
   }
   await withSnapshotLock(ctx, async () => {
     // Asked again: another process may have created it while this one waited, and a clone would drop it.
+    if (link) {
+      assertNotTaken(dbName, await readDbMeta(ctx.connector, dbName), link);
+    }
     if (!(await keepExisting())) {
       await cloneFromSnapshot(ctx, dbName, link);
     }

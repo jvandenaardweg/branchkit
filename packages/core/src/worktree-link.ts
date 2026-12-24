@@ -290,9 +290,22 @@ export function matchWorktreeDb(
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
     throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`);
   }
-  throw new RefusalError(
-    `refusing to use "${dbName}": it belongs to the worktree at ${existing.meta.worktreePath ?? "?"} (${recorded ?? "another branch"}), whose branch derives the same name — rename this branch`
+  throw heldElsewhere(dbName, existing.meta);
+}
+
+const heldElsewhere = (dbName: string, { worktreeBranch, worktreePath }: DbMeta): RefusalError =>
+  new RefusalError(
+    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`
   );
+
+/**
+ * Refuses a database that was not there when {@link matchWorktreeDb} gave its name to the worktree of `link`, and that another
+ * one made since: their branches derive the same name.
+ */
+export function assertNotTaken(dbName: string, meta: DbMeta, link: WorktreeLink): void {
+  if (meta.worktreeToken !== undefined && meta.worktreeToken !== link.worktreeToken) {
+    throw heldElsewhere(dbName, meta);
+  }
 }
 
 /** A live worktree as listings know it. */

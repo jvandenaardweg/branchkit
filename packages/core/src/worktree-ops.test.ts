@@ -292,6 +292,36 @@ describe("the snapshot lock", () => {
 
 const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeRepo: "repo_aaaaaaaaaaaa", worktreeToken: "wt_aaaaaaaaaaaa" };
 
+describe("ensureWorktreeDb link", () => {
+  const OTHER = { ...LINK, worktreeBranch: "fe/at", worktreePath: "/w/other", worktreeToken: "wt_bbbbbbbbbbbb" };
+
+  it("refuses a database that another worktree made while this one waited, and goes on when it is this one's", async () => {
+    for (const { by, isRefused } of [
+      { by: OTHER, isRefused: true },
+      { by: LINK, isRefused: false },
+    ]) {
+      const pg = new FakePg();
+      pg.dbs.add("app_dev");
+      pg.addSnapshot("app_snap");
+      const { ctx } = makeCtx(pg, new NoneAdapter());
+      const waiting: WorktreeOpsContext = {
+        ...ctx,
+        withLock: async (_key, fn) => {
+          await ensureWorktreeDb(ctx, "app_dev_wt_x", by);
+          return fn();
+        },
+      };
+      const made = ensureWorktreeDb(waiting, "app_dev_wt_x", LINK);
+      await (isRefused
+        ? expect(made).rejects.toThrow(
+            'refusing to use "app_dev_wt_x": it belongs to the worktree at /w/other (fe/at), whose branch derives the same name — rename this branch'
+          )
+        : made);
+      expect(pg.comments.get("app_dev_wt_x")).toMatchObject(by);
+    }
+  });
+});
+
 describe("createWorktreeDb link", () => {
   it("keeps the worktree link across a re-clone", async () => {
     const pg = new FakePg();

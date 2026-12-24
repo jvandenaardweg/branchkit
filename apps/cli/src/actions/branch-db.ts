@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
   dropCheckpointsOf,
@@ -17,7 +18,7 @@ import {
   refreshSnapshot,
 } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
+import { type Checkout, readCheckout, settleCheckout } from "@branchkit/node/checkout";
 import {
   forgetBaseChoice,
   forgetBranchDb,
@@ -81,14 +82,23 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
 }
 
 /**
+ * What ties `dbName` to the checkout of `place`. Refuses when that is on another branch by now, and when another worktree made
+ * the database after this one was given its name.
+ */
+async function claimDb(context: CliContext, dbName: string, place: Place): Promise<{ isPrimary: boolean; link?: WorktreeLink }> {
+  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
+  const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
+  await readCheckout(context.ctx, place.path);
+  return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
+}
+
+/**
  * Clone (or with `destructive`, re-clone) `dbName` for the branch of `place`, and point the env files there to it. Callers
  * check that these can be written before they do anything.
  */
 async function provisionAt(context: CliContext, dbName: string, place: Place, destructive: boolean): Promise<Provisioned> {
   const { path } = place;
-  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
-  const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
-  const link = (await worktreeLinkAt(path, dbs, dbName)) ?? undefined;
+  const { isPrimary, link } = await claimDb(context, dbName, place);
   const { connectionString: url } = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
@@ -192,7 +202,7 @@ async function makeDb(
   assertEnvWritable(context, place.path);
   const existing = from === undefined ? (await readDbMetas(ctx.connector, [dbName])).get(dbName) : undefined;
   if (from !== undefined) {
-    await forkWorktreeDb(ctx, from, dbName);
+    await forkWorktreeDb(ctx, from, dbName, (await claimDb(context, dbName, place)).link);
     await assertNotSwitched(place, madeAlready(dbName));
   } else if (fresh) {
     if (existing) {
