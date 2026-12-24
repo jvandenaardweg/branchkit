@@ -117,7 +117,7 @@ describe("command routing", () => {
   it("drop of a pinned database maps the core guard to exit 2", async () => {
     const { deps, pg } = fakeDeps();
     pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
     const { io, err } = fakeIo();
     const wt = await tmpWorktree();
 

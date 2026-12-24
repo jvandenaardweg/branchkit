@@ -181,14 +181,19 @@ describe("a pinned database", () => {
 });
 
 describe("a pin", () => {
-  it("makes a database without a record one of a branch, and keeps what an older record has", async () => {
+  it("does not make a database without a record one of a branch, and keeps what an older record has", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
     pg.comments.set("app_dev_wt_y", { shadowOf: DB });
     for (const name of [DB, "app_dev_wt_y"]) {
       await setWorktreeDbProtected(pg, NAMING, name, true);
     }
-    expect(await readDbMeta(pg, DB)).toEqual({ kind: "branch", protectedAt: expect.any(String) });
+    expect(await readDbMeta(pg, DB)).toEqual({ protectedAt: expect.any(String) });
     expect(await readDbMeta(pg, "app_dev_wt_y")).toMatchObject({ kind: "shadow", protectedAt: expect.any(String), shadowOf: DB });
+
+    // Pinned by 0.3.0, which wrote a kind.
+    pg.comments.set(DB, { kind: "branch", ...PINNED });
+    await setWorktreeDbProtected(pg, NAMING, DB, false);
+    expect(await readDbMeta(pg, DB)).toEqual({});
   });
 });
 

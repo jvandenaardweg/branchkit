@@ -21,6 +21,7 @@ import {
   type DbKind,
   type DbMeta,
   dbCommentSql,
+  hasRecord,
   kindOf,
   type MetaOf,
   quoteLiteral,
@@ -68,7 +69,7 @@ export {
   type ManagedDb,
   type StartCopy,
 } from "./db-catalog";
-export { type DbMeta, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
+export { type DbMeta, hasRecord, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
 export interface WorktreeOpsContext {
   connector: PgConnector;
@@ -232,7 +233,9 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   // What is recorded goes before the name. A backup from before kinds were written has nothing, or what base had.
   const kind = meta.kind ?? (isBackupDbName(dbName, naming) ? "backup" : (kindOf(meta) ?? "branch"));
   assertKind(dbName, { kind }, ["backup", ...BRANCH_KINDS]);
-  await setDbComment(connector, dbName, kind, { ...meta, protectedAt: value ? nowIso() : undefined });
+  // One that nothing says Branchkit made stays that: with a kind it would be taken for a branch's.
+  const known = kind === "backup" || hasRecord(meta) ? kind : undefined;
+  await setDbComment(connector, dbName, known, { ...meta, protectedAt: value ? nowIso() : undefined });
 }
 
 /** What a database can be that has the name of a branch's: a shadow is dropped and replaced like one. */

@@ -595,7 +595,7 @@ describe("runCreate", () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
 
     await expect(runCreate({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
@@ -636,7 +636,7 @@ describe("runDrop", () => {
   it("refuses a pinned database (core guard)", async () => {
     const { deps, pg } = fakeDeps();
     pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
     await expect(runDrop({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
   });
 });

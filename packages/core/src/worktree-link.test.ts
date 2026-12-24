@@ -220,7 +220,10 @@ describe("matchWorktreeDb", () => {
 
   it("never takes one that nothing says it made, whatever its name", () => {
     const refusal = 'refusing to use "app_dev_test": nothing records that Branchkit made it, so it can hold something of yours';
-    for (const meta of [{}, { kind: "base", promotedFrom: "app_dev_test_dev_x" }, { kind: "checkpoint" }] as DbMeta[]) {
+    const protectedAt = "2026-12-01T00:00:00.000Z";
+    const others: DbMeta[] = [{}, { kind: "base", promotedFrom: "app_dev_test_dev_x" }, { checkpointOf: "app_dev_x", kind: "checkpoint" }];
+    // What a pin left on it, now or with 0.3.0, says nothing of who made it.
+    for (const meta of [...others, { protectedAt }, { kind: "branch", protectedAt }, { kind: "branch" }] satisfies DbMeta[]) {
       const dbs = [db("app_dev_test", meta)];
       expect(() => matchWorktreeDb(wt("test"), dbs, live, NAMING)).toThrow(refusal);
       expect(() => matchWorktreeDb(wt("test", null), dbs, live, NAMING)).toThrow(refusal);

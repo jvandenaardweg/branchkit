@@ -137,6 +137,20 @@ suite("the interactive view against a real Postgres", () => {
     expect(await isPinned("shop_dev_feature")).toBe(false);
   }, 60_000);
 
+  it("pins a database that something else made, which no branch gets by that", async () => {
+    await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
+    const path = join(project.tmp, "test");
+    execFileSync("git", ["-C", project.repo, "worktree", "add", "-q", "-b", "test", path]);
+    for (const [did, pinned] of [
+      ["pinned", true],
+      ["unpinned", false],
+    ] as const) {
+      expect((await view(project.feature, [at("shop_dev_test"), ...key("p")])).last).toContain(`${did} shop_dev_test`);
+      expect(await isPinned("shop_dev_test")).toBe(pinned);
+      await expect(ok("new", "--worktree", path)).rejects.toThrow("nothing records that Branchkit made it");
+    }
+  }, 60_000);
+
   it("backs the base up, restores and drops a backup, and refreshes the snapshot", async () => {
     await view(project.feature, [at("shop "), ...key("b")]).then(({ last }) => expect(last).toMatch(/backed up to shop_bak_\d+/));
     const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_")) ?? "";

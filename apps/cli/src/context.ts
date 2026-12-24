@@ -15,7 +15,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { type DbMeta, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
+import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
@@ -254,7 +254,7 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 }
 
 /** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
-export const isDerivedDb = (meta: DbMeta): boolean => ![undefined, "backup", "base"].includes(kindOf(meta));
+export const isDerivedDb = (meta: DbMeta): boolean => hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
 
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {

@@ -140,6 +140,12 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
   return meta.promotedFrom === undefined && meta.restoredFrom === undefined && meta.mergedFrom === undefined ? undefined : "base";
 }
 
+/**
+ * Whether Branchkit recorded where the database comes from. A pin says nothing of that, nor does the kind beside it:
+ * Branchkit up to 0.3.0 wrote both on a database that it did not make, when that was pinned.
+ */
+export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key) => key !== "kind" && key !== "protectedAt");
+
 /** Copy only the fields a database of this kind has, and those only when they are strings. Provenance is read back as
  * authoritative, so a hand-edited or foreign comment must not slip non-string fields
  * (e.g. an object where a name is expected) past the type into the readers. */
@@ -178,12 +184,17 @@ export function parseDbMeta(comment: string | null): DbMeta {
  * by the topology via shobj_description(). Exported for worktree-ops only — not
  * part of the package's re-exported surface.
  */
-export async function setDbComment<K extends DbKind>(connector: PgConnector, dbName: string, kind: K, meta: MetaOf<K>): Promise<void> {
+export async function setDbComment<K extends DbKind>(
+  connector: PgConnector,
+  dbName: string,
+  kind: K | undefined,
+  meta: MetaOf<K>
+): Promise<void> {
   await connector.withClient("postgres", (client) => client.query(dbCommentSql(dbName, kind, meta)));
 }
 
-/** The statement behind {@link setDbComment}, for worktree-ops to run together with others. */
-export function dbCommentSql<K extends DbKind>(dbName: string, kind: K, meta: MetaOf<K>): string {
+/** The statement behind {@link setDbComment}, for worktree-ops to run together with others. Without a `kind`, it says none. */
+export function dbCommentSql<K extends DbKind>(dbName: string, kind: K | undefined, meta: MetaOf<K>): string {
   assertSafeIdentifier("database name", dbName);
   return `COMMENT ON DATABASE "${dbName}" IS ${quoteLiteral(JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) }))};`;
 }

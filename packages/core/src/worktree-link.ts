@@ -15,7 +15,7 @@
  * Pure: the git and catalog reads live in `@branchkit/node/worktree-link`.
  */
 import { branchById, branchNow, type LocalBranches } from "./branch-id";
-import { type DbMeta, kindOf } from "./db-meta";
+import { type DbMeta, hasRecord, kindOf } from "./db-meta";
 import { RefusalError } from "./errors";
 import { devDbNameForBranch, isWorktreeCloneDbName, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
 
@@ -227,8 +227,7 @@ function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConf
  * test database is easily called `app_dev_test`, the name that a branch `test` makes.
  */
 export function isMadeForBranch({ meta }: DbWithMeta): boolean {
-  const kind = kindOf(meta);
-  return kind === undefined ? Object.keys(meta).length > 0 : kind === "branch" || kind === "shadow";
+  return hasRecord(meta) && ["branch", "shadow", undefined].includes(kindOf(meta));
 }
 
 const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalError =>

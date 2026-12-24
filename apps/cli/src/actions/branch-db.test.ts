@@ -202,12 +202,16 @@ describe("what is done to one that is there", () => {
   });
 
   it.each([
-    ["the worktree's own env file", true],
-    ["the primary checkout's env file", false],
-  ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied) => {
+    ["the worktree's own env file", true, null],
+    ["the primary checkout's env file", false, null],
+    ["the worktree's own env file, also when 0.3.0 pinned it", true, { kind: "branch", protectedAt: "2026-12-01T00:00:00.000Z" }],
+  ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied, comment) => {
     const path = worktree("feat");
     const mine = `DATABASE_URL=${urlOf("shop_dev_old")}\nDIRECT_URL=${urlOf("shop_development")}\nTEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`;
     pg.dbs.add("shop_dev_test");
+    if (comment !== null) {
+      pg.comments.set("shop_dev_test", comment);
+    }
     writeFileSync(join(copied ? path : repo, ".env"), mine);
     const pointed = (): string => env(path, copied ? ".env" : ".env.local");
 
