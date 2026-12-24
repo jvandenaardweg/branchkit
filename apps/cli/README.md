@@ -575,8 +575,10 @@ also when Postgres itself runs in Docker. `new` and `reset` also ask `pg_dump` f
 since the snapshot. Without the tools those two still work, with a warning that the data can be older.
 
 The program has its own, which work with Postgres 13 to 19. It writes them to `~/.cache/branchkit/own-tools` when it first
-needs them, or to a temporary folder where a sandbox keeps that one closed. It uses the tools on your computer in two cases: for a newer Postgres, and when the connection string or
-`$PGSSLMODE` asks for encryption, which its own can't do. The version for Node always uses those.
+needs them, or to a temporary folder where a sandbox keeps that one closed. It uses the tools on your computer in two cases: for a newer Postgres, and for
+a connection that can have to be encrypted, which its own can't do. That is when the connection string or `$PGSSLMODE` asks
+for it, or when neither says anything and the server is on another machine: add `sslmode=disable` to the connection string
+when plain text is fine there. The version for Node always uses the tools on your computer.
 
 They have to be of the server's major version or a newer one. Several versions can be installed side by side;
 Branchkit picks the right one.

@@ -6,7 +6,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clientConfigFor } from "./pg-client";
-import { tlsEnv, tlsOptions } from "./pg-tls";
+import { asksForTls, tlsEnv, tlsOptions } from "./pg-tls";
 
 // What each setting means to a real server is in apps/cli/src/tls.integration.test.ts.
 describe("the encryption that a connection string asks for", () => {
@@ -108,6 +108,21 @@ describe("the encryption that a connection string asks for", () => {
     });
     // Prisma has its own use for `sslcert`, without a key.
     expect(tlsOptions(url(`sslmode=require&sslcert=${cert}`))).toEqual(unverified);
+  });
+
+  it.each([
+    ["sslmode=require", undefined, true],
+    ["sslmode=no-verify", undefined, true],
+    ["sslmode=prefer", "require", false],
+    ["sslmode=disable", undefined, false],
+    ["", "require", true],
+    ["", "prefer", false],
+    ["", "disable", false],
+    ["", undefined, null],
+    ["", "", null],
+  ])("has to be there, may be left out, or is not mentioned: %j with $PGSSLMODE %j", (params, mode, asked) => {
+    vi.stubEnv("PGSSLMODE", mode);
+    expect(asksForTls(url(params))).toBe(asked);
   });
 
   it("refuses what it can't do as asked", () => {

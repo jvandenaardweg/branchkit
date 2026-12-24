@@ -5,8 +5,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { asksForTls } from "@branchkit/node/pg-tls";
 
+import { normalHost } from "./env-refs";
 import { inToolsCache, putInPlace } from "./tools-cache";
 
 export interface OwnTools {
@@ -22,8 +24,16 @@ export function setOwnTools(tools: OwnTools | null): void {
   own = tools;
 }
 
-/** Whether there are tools inside that can't be used for `url`: they have no TLS, and it has to be encrypted. */
-export const ownToolsLackTls = (url: string | null): boolean => own !== null && url !== null && asksForTls(url);
+function isThisMachine(url: string): boolean {
+  const host = normalHost(decodeURIComponent(pgConnectionParams(url).host));
+  return host === "localhost" || host.startsWith("/");
+}
+
+/**
+ * Whether there are tools inside that are not for `url`, as they have no TLS. To another machine every other pg_dump tries
+ * that first when nothing is said about it, so without it only works there when it is said to be fine.
+ */
+export const ownToolsLackTls = (url: string | null): boolean => own !== null && url !== null && (asksForTls(url) ?? !isThisMachine(url));
 
 /** Whether there are tools inside for a connection to `url`, null when that is not known. */
 export const hasOwnTools = (url: string | null): boolean => own !== null && !ownToolsLackTls(url);

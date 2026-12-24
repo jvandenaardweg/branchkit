@@ -167,7 +167,7 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   const install = hasBrew ? `brew install postgresql@${serverMajor}` : null;
   const found = [
     installed.length > 0 ? `only ${installed.join(", ")} found` : "none found",
-    ...(lacksTls ? ["and the ones inside Branchkit can't encrypt, which this connection asks for"] : []),
+    ...(lacksTls ? ["and the ones inside Branchkit can't encrypt, so here they need sslmode=disable in the connection string"] : []),
   ].join(", ");
   return {
     found,

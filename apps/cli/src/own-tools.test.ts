@@ -143,7 +143,10 @@ describe("the tools a command gets", () => {
     ["postgres://me@db/shop?sslmode=require", "allow"],
     ["postgres://me@db/shop?sslmode=prefer&sslmode=require", undefined],
     ["postgres://me@db/shop", "require"],
-  ])("are the machine's when the connection is encrypted, which ours can't do: %s, $PGSSLMODE %s", (url, mode) => {
+    ["postgres://me@localhost/shop", "require"],
+    // Nothing is said, and it is another machine.
+    ["postgres://me@db/shop", undefined],
+  ])("are the machine's when the connection can have to be encrypted, which ours can't do: %s, $PGSSLMODE %s", (url, mode) => {
     const machine = tools("machine", 98);
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     vi.stubEnv("PGSSLMODE", mode);
@@ -152,7 +155,9 @@ describe("the tools a command gets", () => {
     expect(hasOwnTools(url)).toBe(false);
     expect(target(98, { serverMajor: 98, url })).toBe(join(machine, "pg_dump"));
     const issue = localToolsIssue({ serverMajor: 99, url });
-    expect(issue?.found).toMatch(/98 found, and the ones inside Branchkit can't encrypt, which this connection asks for$/);
+    expect(issue?.found).toMatch(
+      /98 found, and the ones inside Branchkit can't encrypt, so here they need sslmode=disable in the connection string$/
+    );
     expect(issue?.message).toContain(issue?.found);
     // For the next connection they are there again.
     expect(target(98, { serverMajor: 98, url: "postgres://me@localhost/shop?sslmode=disable" })).toContain("own-tools");
@@ -164,6 +169,10 @@ describe("the tools a command gets", () => {
     ["postgres://me@localhost/shop?sslmode=prefer", undefined],
     ["postgres://me@localhost/shop?sslmode=allow", undefined],
     ["postgres://me@localhost/shop", "prefer"],
+    ["postgres://me@%2Ftmp/shop", undefined],
+    ["postgres://me@[::1]:5433/shop", undefined],
+    ["postgres://me@db/shop?sslmode=disable", undefined],
+    ["postgres://me@db/shop", "disable"],
   ])("are still ours when plain text is fine: %s, $PGSSLMODE %s", (url, mode) => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("PGSSLMODE", mode);

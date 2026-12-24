@@ -98,12 +98,15 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
   return options;
 }
 
-/**
- * Whether a connection has to be encrypted. For a string that says nothing the driver looks at $PGSSLMODE, where it takes
- * `prefer` for more than it is.
- */
-export function asksForTls(connectionString: string): boolean {
-  return Boolean(tlsOptions(connectionString) ?? (process.env.PGSSLMODE !== "prefer" && new Client({}).ssl));
+/** Whether a connection has to be encrypted; null when neither the string nor $PGSSLMODE says anything about it. */
+export function asksForTls(connectionString: string): boolean | null {
+  const options = tlsOptions(connectionString);
+  const mode = process.env.PGSSLMODE;
+  if (options === undefined && !mode) {
+    return null;
+  }
+  // The driver takes `prefer` in $PGSSLMODE for more than it is.
+  return Boolean(options ?? (mode !== "prefer" && new Client({}).ssl));
 }
 
 /** The same for pg_dump and pg_restore, which get the host and port on their command line. */
