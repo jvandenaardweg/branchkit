@@ -131,6 +131,15 @@ function parseEntries(text: string): Entry[] {
   return entries;
 }
 
+/** Whether `path` is a regular file, or a link to one. Reading a named pipe waits until something writes to it. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "out", "target", "vendor", "venv", "coverage"]);
 const MAX_DEPTH = 4;
 
@@ -155,7 +164,11 @@ export function envFiles(root: string): string[] {
           if (!(entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name))) {
             next.push(join(dir, entry.name));
           }
-        } else if (/^\.env(?:rc|\..+)?$/.test(entry.name) && !/\.(?:example|sample|template|dist|defaults?|bak|vault)$/.test(entry.name)) {
+        } else if (
+          /^\.env(?:rc|\..+)?$/.test(entry.name) &&
+          !/\.(?:example|sample|template|dist|defaults?|bak|vault)$/.test(entry.name) &&
+          isFile(join(dir, entry.name))
+        ) {
           files.push(relative(root, join(dir, entry.name)));
         }
       }
@@ -167,7 +180,7 @@ export function envFiles(root: string): string[] {
 
 function readText(path: string): string {
   try {
-    return readFileSync(path, "utf8");
+    return isFile(path) ? readFileSync(path, "utf8") : "";
   } catch {
     return "";
   }

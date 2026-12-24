@@ -8,7 +8,7 @@
  * fs) — unlike worktree-naming this must not be imported from the renderer.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
@@ -122,7 +122,7 @@ function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   }
 }
 
-/** Why a connection string (password included) must not be written into `targetFile`, or null when it may. */
+/** Why a connection string (password included) must not, or can't, be written into `targetFile`, or null when it may. */
 export function envFileProblem(worktreePath: string, targetFile: string): string | null {
   if (leavesWorktree(worktreePath, targetFile)) {
     return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
@@ -130,6 +130,9 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
   // What is written through a link ends up in the file it leads to.
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
+  if (existsSync(filePath) && !statSync(filePath).isFile()) {
+    return `${targetFile} is not a regular file`;
+  }
   const written = existsSync(filePath) ? relative(base, realpathSync(filePath)) : targetFile;
   if (!isGitTracked(base, written)) {
     return null;

@@ -369,6 +369,12 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(dir, ".envrc"), "utf8")).toBe("layout node\n");
   });
 
+  it("passes over a named pipe, which would never end", async () => {
+    const dir = await repo();
+    await execFileAsync("mkfifo", [join(dir, ".env.development.local")]);
+    expect((await injectConnection(auto, dir, "postgres://x/db")).wroteFile).toBe(join(dir, ".env.local"));
+  });
+
   it("still writes an untracked .envrc", async () => {
     const dir = await repo();
     await writeFile(join(dir, ".envrc"), "layout node\n");

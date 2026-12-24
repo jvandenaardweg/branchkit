@@ -14,6 +14,7 @@ import {
   familyOf,
   findBeside,
   isLeftover,
+  readEnvValue,
   redirected,
   redirectEnvFiles,
   removeLeftover,
@@ -105,6 +106,24 @@ describe("which settings lead to the project", () => {
     const root = checkout(Object.fromEntries([...files, ...passedOver].map((file) => [file, ""])));
     writeFileSync(join(root, "nested", ".git"), "gitdir: elsewhere\n");
     expect(envFiles(root)).toEqual([".env", ".envrc", "apps/web/.env", "a/b/c/d/.env"]);
+  });
+
+  it("passes over a file that it may not read", () => {
+    const root = checkout({ ".env": `URL=${BASE}\n` });
+    chmodSync(join(root, ".env"), 0);
+    expect(readEnvValue(join(root, ".env"), "URL")).toBeNull();
+  });
+
+  it("reads regular files only, and links to one: a named pipe would never end", () => {
+    const root = checkout({ ".env": `URL=${BASE}\n`, "folder/x": "" });
+    execFileSync("mkfifo", [join(root, ".env.staging"), join(root, ".env.local")]);
+    const links = { ".env.a": ".env", ".env.b": ".env.staging", ".env.c": "folder", ".env.d": "missing", ".env.e": ".env.e" };
+    for (const [name, target] of Object.entries(links)) {
+      symlinkSync(target, join(root, name));
+    }
+    expect(envFiles(root)).toEqual([".env", ".env.a"]);
+    expect(readEnvValue(join(root, ".env.local"), "URL")).toBeNull();
+    expect(envSpotProblem(root, ".env.local")).toBe(".env.local is not a regular file");
   });
 });
 
