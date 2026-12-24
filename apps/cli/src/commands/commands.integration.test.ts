@@ -62,7 +62,8 @@ suite("the commands when something is off", () => {
     machine.hasTools = true;
     machine.hidesClients = false;
     machine.refusesClients = false;
-    for (const child of started.splice(0)) {
+    // One whose connection was closed has ended by itself.
+    for (const child of started.splice(0).filter(({ exitCode }) => exitCode === null)) {
       child.kill();
       await once(child, "close");
     }
@@ -76,6 +77,26 @@ suite("the commands when something is off", () => {
   it("says that a database has no checkpoints", async () => {
     expect((await ok("checkpoint", "ls", "--worktree", project.feature)).out).toBe(`no checkpoints of ${own}`);
   });
+
+  it("checkpoint restore and rm: ask nothing about one that is not there", async () => {
+    for (const verb of ["restore", "rm"]) {
+      expect(await inFeature(["checkpoint", verb, "nosuch"], true), verb).toEqual({
+        code: 2,
+        err: `error: "${own}" has no checkpoint "nosuch"`,
+        out: "",
+      });
+    }
+  }, 60_000);
+
+  it("says that `new` would change the choice for the base, where a database of its own is needed", async () => {
+    const save = ["checkpoint", "save", "before", "--worktree", project.hotfix];
+    expect((await cli(save)).err).toMatch(/has no database of its own to checkpoint — `branchkit new` creates one$/);
+    await ok("use-base", "--worktree", project.hotfix);
+    expect(await cli(save)).toMatchObject({
+      code: 2,
+      err: expect.stringMatching(/to checkpoint: it stays on the shared shop, as was chosen\. `branchkit new` would change that choice$/),
+    });
+  }, 60_000);
 
   it("changes nothing on a no", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
@@ -96,6 +117,37 @@ suite("the commands when something is off", () => {
     }
     expect(await dbNames()).toEqual(before);
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
+  }, 60_000);
+
+  it("says how many connections it closed, as not every app connects again", async () => {
+    const closed = (count: string, db: string): string =>
+      `note: closed ${count} to ${db}: restart an app that does not connect again by itself`;
+    const steps: Array<[argv: string[], db: string]> = [
+      [["checkpoint", "save", "before", "--worktree", project.feature], own],
+      [["checkpoint", "restore", "before", "--yes", "--worktree", project.feature], own],
+      [["reset", "--yes", "--worktree", project.feature], own],
+      [["new", "--from", "feature", "--worktree", project.hotfix], own],
+    ];
+    for (const [argv, db] of steps) {
+      await app(project.feature, db);
+      const { err, out } = await ok(...argv, "--json");
+      expect(err, argv.join(" ")).toContain(closed("1 open connection", db));
+      expect(JSON.parse(out)).toHaveProperty("database");
+    }
+    // That it can't be seen who is connected stops nothing.
+    machine.refusesClients = true;
+    expect((await ok("checkpoint", "save", "unseen", "--worktree", project.feature)).err).not.toContain("closed");
+    machine.refusesClients = false;
+    // Nobody was connected any more, and one to another database is not closed.
+    await app(project.repo, "shop");
+    for (const argv of [
+      ["checkpoint", "save", "after"],
+      ["reset", "--yes"],
+    ]) {
+      expect((await inFeature(argv)).err, argv.join(" ")).not.toContain("closed");
+    }
+    await app(project.repo, "shop");
+    expect((await inFeature(["promote", "--yes"])).err).toContain(closed("2 open connections", "shop"));
   }, 60_000);
 
   describe("a database that took the name of the one it asked about", () => {
@@ -227,11 +279,99 @@ suite("the commands when something is off", () => {
     expect(await items("shop_dev_hotfix")).toBe(3);
   }, 60_000);
 
+  it("new and reset: warn while git would take the connection string into a commit", async () => {
+    const { hotfix, repo } = project;
+    writeFileSync(join(hotfix, ".gitignore"), ".env\n");
+    const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
+    const made = await ok("new", "--json", "--worktree", hotfix);
+    expect(made.err).toContain(warning);
+    expect(JSON.parse(made.out)).toMatchObject({ created: true, envFile: join(hotfix, ".env.local") });
+    expect((await ok("reset", "--yes", "--worktree", hotfix)).err).toContain(warning);
+    writeFileSync(join(hotfix, ".gitignore"), ".env*\n");
+    expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+
+    git("switch", "-q", "-c", "prices");
+    writeFileSync(join(repo, ".gitignore"), "");
+    expect((await ok("new", "--worktree", repo)).err).toContain("warning: git does not ignore .env, which has");
+  }, 60_000);
+
+  it("use-base: says in the primary checkout that there is nothing to remember, as a branch is on the base there", async () => {
+    git("switch", "-q", "-c", "prices");
+    const at = ["--worktree", project.repo];
+    expect((await ok("use-base", ...at)).out).toBe(
+      "this checkout uses the base database shop. Nothing is remembered: every branch here uses it, until `branchkit new` gives one a database of its own"
+    );
+    await ok("new", ...at);
+    expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
+  }, 60_000);
+
+  it.each(["new", "use-base"])(
+    "%s: keeps a --url that nothing else here says",
+    async (verb) => {
+      const { hotfix, repo } = project;
+      const saved = join(repo, ".git", "branchkit.json");
+      const at = ["--worktree", hotfix];
+      await ok(verb, "--url", uriFor("shop"), ...at);
+      // The env file of the primary checkout does.
+      expect(existsSync(saved)).toBe(false);
+      rmSync(join(repo, ".env"));
+      expect((await cli(["status", ...at])).err).toContain("no connection string found");
+      const { err } = await ok(verb, "--url", uriFor("shop"), ...at);
+      expect(err).toContain(
+        `note: saved the setup in ${saved}: no env file here has a DATABASE_URL, and without that the next command could not find shop`
+      );
+      expect((await ok("status", ...at)).out).toContain(
+        verb === "new" ? "own database: shop_dev_hotfix" : "uses the shared database: shop"
+      );
+      expect((await ok(verb, "--url", uriFor("shop"), ...at)).err).not.toContain("saved the setup");
+    },
+    60_000
+  );
+
   it("rm: takes the checkpoints of a database that something else dropped", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql("postgres", `DROP DATABASE "${own}"`);
     expect((await inFeature(["rm"], true)).out).toBe(`dropped the checkpoints of ${own}, which was already gone`);
     expect(await dbNames()).toEqual(["shop", "shop_snapshot"]);
+  }, 60_000);
+
+  it("rm: says which env files still lead to the database that is gone", async () => {
+    const { feature, repo } = project;
+    writeFileSync(join(feature, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+    await inFeature(["new"]);
+    const { err, out } = await ok("rm", "--yes", "--json", "--worktree", feature);
+    expect(err).toContain(
+      `warning: DATABASE_URL in .env and DATABASE_URL in .env.local lead to ${own}, which is gone. \`branchkit use-base\` points this worktree to shop, \`branchkit new\` makes a new copy`
+    );
+    expect(JSON.parse(out)).toEqual({ checkpoints: [], database: own, dropped: true });
+    await ok("use-base", "--worktree", feature);
+    expect(readFileSync(join(feature, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
+    expect(readFileSync(join(feature, ".env.local"), "utf8")).not.toContain(own);
+
+    git("switch", "-q", "-c", "prices");
+    await ok("new", "--worktree", repo);
+    expect((await ok("rm", "--yes", "--worktree", repo)).err).not.toContain("which is gone");
+  }, 60_000);
+
+  it("status and run: warn of an env file on the base that `new` can still change, and not of one that git tracks", async () => {
+    const { feature } = project;
+    const toBase = `DATABASE_URL=${uriFor("shop")}\n`;
+    const warned = async (): Promise<boolean[]> => {
+      const [status, run] = [await inFeature(["status"]), await cli(["run", "--worktree", feature, "--", "true"])];
+      return [status.out, run.err].map((text) => text.includes("DATABASE_URL in .env leads to the shared shop"));
+    };
+    expect(await warned()).toEqual([false, false]);
+    // Copied from the example, as many a README says.
+    writeFileSync(join(feature, ".env"), toBase);
+    expect(await warned()).toEqual([true, true]);
+    await inFeature(["new"]);
+    expect(await warned()).toEqual([false, false]);
+    expect(readFileSync(join(feature, ".env"), "utf8")).toContain(own);
+
+    writeFileSync(join(feature, ".env"), toBase);
+    git("-C", feature, "add", "-f", ".env");
+    expect((await inFeature(["new"])).err).toContain("note: DATABASE_URL in .env was left alone (.env is tracked by git");
+    expect(await warned()).toEqual([false, false]);
   }, 60_000);
 
   it("tree: says what a worktree on the shared database can do", async () => {
@@ -263,6 +403,37 @@ suite("the commands when something is off", () => {
   }, 60_000);
 
   describe("diff", () => {
+    it("says that the base can have changed too, and what shows the changes of the branch alone", async () => {
+      expect((await ok("diff", "--worktree", project.feature)).err).not.toContain("note:");
+      await sql("shop", "INSERT INTO item VALUES (3)");
+      const both = "note: shop can have changed too since feature began, so not every difference is a change of feature";
+      const { err, out } = await ok("diff", "--json", "--worktree", project.feature);
+      expect(JSON.parse(out)).toMatchObject({ data: { totals: { removedRows: 1 } } });
+      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run --worktree ${project.repo}\``);
+      const inPrimary = await ok("diff", "feature", "item", "--worktree", project.repo);
+      expect(inPrimary.err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run\``);
+      expect((await ok("diff", "item", "3", "--worktree", project.feature)).err).not.toContain("note:");
+      // The row was added to the base, so the branch did not delete it.
+      expect((await ok("merge", "feature", "--dry-run", "--worktree", project.repo)).out).toContain("nothing to merge");
+
+      // Where a merge refuses it is no way to look at a branch: a database of an old Branchkit, whose start nothing recorded,
+      const { start } = await editMeta(own);
+      await editMeta(own, { start: undefined });
+      expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+      expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
+      await editMeta(own, { start });
+      // and one with other migrations.
+      for (const checkout of [project.repo, project.feature]) {
+        mkdirSync(join(checkout, "prisma", "migrations", "20260101000000_init"), { recursive: true });
+        writeFileSync(join(checkout, "prisma", "migrations", "20260101000000_init", "migration.sql"), "");
+      }
+      for (const db of ["shop", own]) {
+        await sql(db, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
+      }
+      await sql(own, "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
+      expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
+    }, 60_000);
+
     it("can't look up a row of a table without a key, and says so of one that is the same in both", async () => {
       for (const db of ["shop", own]) {
         await sql(db, "CREATE TABLE log (line text); INSERT INTO log VALUES ('a')");
@@ -291,7 +462,13 @@ suite("the commands when something is off", () => {
         await once(child, "close");
       }
       await vi.waitFor(async () => expect((await inFeature(["check"])).out).toContain("nothing in"), { timeout: 5000 });
-      expect(await inFeature(["check", "--wait", "1"])).toMatchObject({ code: 1, out: expect.stringContaining("✗ nothing in") });
+      // An app that runs has none either before its first query, or once its pool closed what was idle.
+      const page = "open a page of it that reads the database";
+      expect(await inFeature(["check", "--wait", "1"])).toMatchObject({
+        code: 1,
+        err: expect.stringContaining(`start it now, or ${page}`),
+        out: expect.stringMatching(new RegExp(`✗ nothing in .*start your app, or ${page}: an app can run without a connection`)),
+      });
     }, 60_000);
 
     it("says which other database an app is on, by the name that `run` gives its connections", async () => {
@@ -423,6 +600,25 @@ suite("the commands when something is off", () => {
       git("switch", "-q", "other");
       expect(await running).toMatchObject({ code: 0, err: expect.stringContaining("branchkit: other uses another database, so") });
       expect(readFileSync(seen, "utf8")).toBe(`${uriFor("shop_dev_prices")}\n${uriFor("shop_dev_other")}\n`);
+    }, 60_000);
+
+    it("leads psql to the base in the primary checkout, as that reads no env file, unless the shell says where to", async () => {
+      const seen = join(project.tmp, "seen");
+      const bin = programsIn(join(project.tmp, "bin"), { psql: `echo "$PGDATABASE $PGPORT" > '${seen}'` });
+      vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+      vi.stubEnv("DATABASE_URL", undefined);
+      vi.stubEnv("PGPORT", undefined);
+      vi.stubEnv("PGDATABASE", undefined);
+      const psql = async (): Promise<[seen: string, err: string]> => {
+        const { err } = await ok("run", "--worktree", project.repo, "--", "psql");
+        return [readFileSync(seen, "utf8").trim(), err];
+      };
+      expect(await psql()).toEqual([`shop ${new URL(uriFor("shop")).port}`, "psql runs on shop (DATABASE_URL, PGDATABASE)"]);
+      vi.stubEnv("PGDATABASE", "mine");
+      expect(await psql()).toEqual(["mine", ""]);
+      vi.stubEnv("PGDATABASE", undefined);
+      rmSync(join(project.repo, ".env"));
+      expect(await psql()).toEqual(["", expect.stringMatching(/^psql runs with its own settings: no connection string found/)]);
     }, 60_000);
 
     it("leaves the primary checkout as it is while no setup is saved", async () => {
@@ -617,6 +813,35 @@ suite("the commands when something is off", () => {
       expect(await sql("shop", "SELECT amount FROM price")).toEqual([{ amount: 30 }]);
     }, 60_000);
 
+    it("says that a base that was replaced can lack what came over before, and how to bring it back", async () => {
+      const { feature, hotfix, repo } = project;
+      await ok("new", "--worktree", hotfix);
+      await sql(own, "INSERT INTO item VALUES (100)");
+      await sql("shop_dev_hotfix", "INSERT INTO item VALUES (200)");
+      await merge(repo, ["feature"], true);
+      await ok("promote", "--yes", "--worktree", hotfix);
+      expect(await items("shop")).toBe(3);
+
+      const lost = await merge(repo, ["feature", "--dry-run"]);
+      expect(lost.out).toBe(
+        `nothing new to merge: ${own} was merged into shop before that was replaced\n\nwarning: shop was replaced since ${own} was merged into it, so what came over then can be missing there`
+      );
+      expect(lost.err).toContain(`first run \`branchkit merge shop --worktree ${feature}\`: it asks about each row`);
+      expect(lost.err).toContain(`Then run \`branchkit merge ${own}\` here again`);
+      const { code, out } = await merge(feature, ["shop"]);
+      expect({ code, out }).toEqual({ code: 2, out: expect.stringContaining("--take item:100=branch") });
+      await ok("merge", "shop", "--take", "item:100=branch", "--yes", "--worktree", feature);
+      await ok("merge", own, "--yes", "--worktree", repo);
+      expect(await sql("shop", "SELECT id FROM item WHERE id > 99 ORDER BY id")).toEqual([{ id: 100 }, { id: 200 }]);
+      expect((await merge(repo, ["feature", "--dry-run"])).out).toBe(`nothing to merge: shop has what changed in ${own}`);
+
+      await ok("promote", "--yes", "--worktree", hotfix);
+      git("worktree", "remove", "--force", feature);
+      expect((await merge(repo, ["feature", "--dry-run"])).err).toContain(
+        "first run `branchkit merge shop` in a worktree of that branch: it asks"
+      );
+    }, 60_000);
+
     it("does not take a side that would break a rule of the tables", async () => {
       await begin("CREATE TABLE product (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), slug text UNIQUE)");
       const add = "INSERT INTO product (slug) VALUES ('mug') RETURNING id";
@@ -687,6 +912,29 @@ suite("the commands when something is off", () => {
       git("worktree", "remove", "--force", project.feature);
       expect(await merge(project.repo, ["feature"])).toMatchObject({ code: 2, err: expect.stringContaining(`${lacks} its worktree and`) });
     }, 60_000);
+
+    it.each([
+      ["reset", [["reset", "--yes"]]],
+      ["rm", [["rm", "--yes"], ["new"]]],
+      ["checkpoint restore", [["checkpoint", "restore", "before", "--yes"]]],
+    ])(
+      "can't undo a merge after %s, and says what it needs for that",
+      async (_, steps) => {
+        const why = `can't be undone any more: that needs what ${own} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`;
+        await ok("checkpoint", "save", "before", "--worktree", project.feature);
+        await sql(own, "INSERT INTO item VALUES (3)");
+        await merge(project.repo, ["feature"], true);
+        for (const argv of steps) {
+          await ok(...argv, "--worktree", project.feature);
+        }
+        expect(await merge(project.repo, ["--undo"], true)).toMatchObject({
+          code: 2,
+          err: expect.stringContaining(`the last merge into shop ${why}`),
+        });
+        expect(await items("shop")).toBe(3);
+      },
+      60_000
+    );
 
     it("can't undo a merge without the branch it came from, or without a base", async () => {
       await sql(own, "INSERT INTO item VALUES (3)");

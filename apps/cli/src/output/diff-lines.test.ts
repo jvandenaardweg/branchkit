@@ -109,7 +109,7 @@ describe("overviewLines", () => {
       "  Enum       kind is new",
     ]);
     expect(lostDataLine(diff, false)).toBe(
-      "Data: 6 tables differ · 1,201 base rows will be lost · base columns lost: users.legacy · not counted: rows of events, visits"
+      "Data: 6 tables differ · 3 base rows will be overwritten · 1,201 base rows will be lost · base columns lost: users.legacy · not counted: rows of events, visits"
     );
   });
 

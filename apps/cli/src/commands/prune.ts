@@ -24,7 +24,7 @@ import { databaseSizeBytes } from "@branchkit/node/pg-client";
 import { listBackends } from "../connections";
 import { type CliContext, withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
-import { escaped, formatAge, plural, tilde } from "../output/text";
+import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
 
 /** A database to drop, as it is shown and as `--json` has it. */
@@ -232,6 +232,10 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     }
     for (const line of [...listing, ""]) {
       io.err(line);
+    }
+    if (!(io.interactive || globals.yes || names.length > 0)) {
+      const these = orphans.map(({ name }) => quoted(name)).join(" ");
+      io.err(`note: \`branchkit prune ${these} --yes\` drops only these. Without names, \`--yes\` also drops what is left over by then`);
     }
     if (!(await confirmed(globals, io, `This DROPS ${count(orphans)}. There is no backup of them.`))) {
       return 0;

@@ -197,7 +197,7 @@ export function buildProgram(io: Io): Command {
     .commandsGroup("Everyday:")
     .command("new")
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
-    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
+    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean; from?: string }]>(async (globals, opts) => (await import("./commands/new")).runNew(globals, io, opts)));
 
@@ -246,7 +246,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("diff [branch] [table] [id...]")
     .description(
-      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]"
+      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]. Both as they are now: `merge <branch> --dry-run` shows what the branch itself changed"
     )
     .action(
       run<[string | undefined, string | undefined, string[]]>(async (globals, first, second, rest) =>

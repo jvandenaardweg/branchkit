@@ -235,7 +235,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const run = await cli(["--worktree", path, "run", "--", ...NODE]);
       expect(run).toMatchObject({ code: 0, out: "" });
       expect(run.err.split("\n")).toEqual([
-        `warning: ${line}. Apps started without \`branchkit run\` use that one: \`branchkit new\` points this worktree to ${A_DB}`,
+        `warning: ${line}. Apps started without \`branchkit run\` can use that one: \`branchkit new\` points this worktree to ${A_DB}`,
         `${NODE[0]} runs on ${A_DB} (DATABASE_URL, PGDATABASE)`,
       ]);
       const check = await cli(["check", "--worktree", path]);
@@ -271,7 +271,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const toBase = "DATABASE_URL in .env.local leads to the shared shop_development";
       const back = `\`branchkit new\` points this worktree to ${A_DB}`;
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toContain(
-        `warning: ${toBase}. Apps started without \`branchkit run\` use that one: ${back}`
+        `warning: ${toBase}. Apps started without \`branchkit run\` can use that one: ${back}`
       );
       expect((await cli(["status", "--worktree", path])).out).toContain(`\n! ${toBase} — ${back}\n`);
       expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env.local leads to shop_development");
@@ -345,7 +345,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
     }, 60_000);
 
-    it("on a branch with its own database, warns of the base only when nothing overrides that", async () => {
+    it("on a branch with its own database, warns of the base until `new` changes that, also beside a file that overrides it", async () => {
       git(repo, "switch", "-q", "-c", "feature/a");
       await json("new", "--worktree", repo);
       const outputs = async (): Promise<string[]> => [(await cli(["status", "--worktree", repo])).out, (await databaseOfRun()).err];
@@ -355,7 +355,10 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
       expect(await isWarned()).toEqual([true, true]);
+      // Not every app reads this one.
       writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${uriFor(A_DB)}\n`);
+      expect(await isWarned()).toEqual([true, true]);
+      await json("new", "--worktree", repo);
       expect(await isWarned()).toEqual([false, false]);
     }, 60_000);
 

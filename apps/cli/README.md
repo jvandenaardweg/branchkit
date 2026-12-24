@@ -35,14 +35,14 @@ branchkit rm                     # drop the database and its checkpoints
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
 | `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
-| `use-base` | Keep this worktree on the shared base, and remember that. | no |
+| `use-base` | Keep this worktree on the shared base, and remember that. In the primary checkout there is nothing to remember: a branch without a database of its own uses the base there. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
 | `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
 | `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
-| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
+| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
@@ -108,7 +108,8 @@ is the whole first run. `branchkit init` itself ends with the next step for the 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
 worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
 `init` again to change it, or delete the file to go back to detection. Every other verb works
-without it.
+without it. `new` and `use-base` save it too when you give them a `--url` that no env file here has, as the next command
+could not find the base without it.
 
 Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
 `--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
@@ -198,7 +199,8 @@ them: another `PGDATABASE` in `.env.test`, or a second URL without a role or wit
 `pg_dump` itself always gets them.
 
 `run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
-command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
+command unchanged, so it can go into a shared `package.json` script. Only `psql`, `pg_dump` and the like, which read no
+env file, are led to the base there, unless your shell sets `PGDATABASE` or `PGSERVICE`. It sets `PGAPPNAME` unless you did.
 
 **`check` proves it.** It reads the server's own list of connections and finds the process
 behind each one, so it does not matter which language or loader the app uses. It exits 0
@@ -376,7 +378,7 @@ rows that only the base has are gone from it afterwards, and so are its versions
 shows the tables that differ first, what is lost, and asks:
 
 ```text
-Data: 5 tables differ · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
+Data: 5 tables differ · 3 base rows will be overwritten · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
 This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 

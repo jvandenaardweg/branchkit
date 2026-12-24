@@ -214,6 +214,13 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
   }
 }
 
+/** The way back for what a branch brought over to a base that was replaced since: for a merge, the base has it. */
+function aboutReplaced({ branchDb, branchPath }: Place, base: string): string {
+  const command = `branchkit merge ${quoted(base)}`;
+  const there = branchPath === null ? `\`${command}\` in a worktree of that branch` : `\`${command} --worktree ${quoted(branchPath)}\``;
+  return `note: to bring back what ${branchDb} brought over before, first run ${there}: it asks about each row that is missing or older. Then run \`branchkit merge ${quoted(branchDb)}\` here again`;
+}
+
 const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
   tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
@@ -286,11 +293,17 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         const planned = resultOf(plan, place, base, false);
         const { from: fromDb, into, tables } = planned;
         const title = painter(io.color)("bold", `${fromDb} into ${into}`);
+        const isLost = from === "branch" && merge.isReplaced;
         const nothing = ({ heldBack, stayed }: MergeResult): string =>
-          `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
+          isLost
+            ? `nothing new to merge: ${fromDb} was merged into ${into} before that was replaced`
+            : `nothing to merge: ${into} has what changed in ${fromDb}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`;
         // Settling a conflict can change no row, and still says what the next merges do.
         const isNothing = ({ conflicts, tables: changed }: MergeResult): boolean => conflicts.length + changed.length === 0;
         await assertChoicesFit(choices, planned, async () => resultOf(await merge.plan(() => null), place, base, false));
+        if (isLost) {
+          io.err(aboutReplaced(place, base));
+        }
         if (opts.dryRun) {
           show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now`, planned);
           return 0;
