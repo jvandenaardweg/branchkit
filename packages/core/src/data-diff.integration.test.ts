@@ -222,22 +222,83 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       }
       const changed = await fetchRowDiffPage(connector, BASE, WT, {
         bucket: "changed",
+        newColumns: [...detail.newColumns.keys()],
         pkColumns: detail.pkColumns,
         pks: detail.changed,
         ref: detail.ref,
         sharedColumns: detail.sharedColumns,
       });
       expect(changed.rows).toEqual([
-        { base: { email: "b@x.com", name: "Bob" }, pk: { id: "2" }, worktree: { email: "b@x.com", name: "Robert" } },
+        { base: { email: "b@x.com", name: "Bob" }, pk: { id: "2" }, worktree: { avatar_id: null, email: "b@x.com", name: "Robert" } },
       ]);
       const removed = await fetchRowDiffPage(connector, BASE, WT, {
         bucket: "removed",
+        newColumns: [...detail.newColumns.keys()],
         pkColumns: detail.pkColumns,
         pks: detail.removed,
         ref: detail.ref,
         sharedColumns: detail.sharedColumns,
       });
       expect(removed.rows).toEqual([{ base: { email: "c@x.com", name: "C" }, pk: { id: "3" }, worktree: null }]);
+    },
+    TIMEOUT
+  );
+
+  it(
+    "counts a row by the value it has in a column only the worktree has, but not by what the column's default gave every row",
+    async () => {
+      for (const db of [BASE, WT]) {
+        await run(
+          db,
+          `CREATE TABLE orders (id int PRIMARY KEY); INSERT INTO orders SELECT generate_series(1, 6);
+           CREATE TABLE derived (id int PRIMARY KEY); INSERT INTO derived VALUES (1);
+           CREATE TABLE log (line text); INSERT INTO log VALUES ('a'), ('b')`
+        );
+      }
+      await run(
+        WT,
+        `CREATE TYPE "Order State" AS ENUM ('Not Paid', 'it''s paid');
+         ALTER TABLE orders ADD COLUMN coupon text, ADD COLUMN paid bool NOT NULL DEFAULT false, ADD COLUMN code char(5) DEFAULT 'x',
+           ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(), ADD COLUMN meta json DEFAULT '{"a": "it''s"}',
+           ADD COLUMN tags text[] NOT NULL DEFAULT ARRAY['a,b', 'c'], ADD COLUMN state "Order State" DEFAULT 'it''s paid',
+           ADD COLUMN price numeric(6, 2) DEFAULT 1;
+         ALTER TABLE derived ADD COLUMN double int GENERATED ALWAYS AS (id * 2) STORED;
+         ALTER TABLE log ADD COLUMN level int DEFAULT 1`
+      );
+      const compare = async (name: string) => {
+        const { detail, summary } = await computeDataDiff(connector, BASE, WT, { only: { schema: "public", table: name } });
+        const [entry] = summary.tables;
+        const rows = await listDifferingRows(connector, BASE, WT, entry, { detail, limit: 10 });
+        return { counts: entry.counts, rows: rows.map(({ columns, pk }) => [pk.id, ...columns]), status: entry.status };
+      };
+      const same = { counts: null, rows: [], status: "identical" };
+      expect(await compare("orders")).toEqual(same);
+      expect(await compare("derived")).toEqual(same);
+      expect(await compare("log")).toEqual(same);
+
+      await run(
+        WT,
+        `UPDATE orders SET coupon = 'SAVE10' WHERE id = 1;
+         UPDATE orders SET paid = true, code = 'y' WHERE id = 2;
+         UPDATE orders SET code = NULL WHERE id = 3;
+         UPDATE orders SET meta = '{"a":1}', tags = '{}', state = 'Not Paid' WHERE id = 4;
+         UPDATE orders SET created_at = '2020-01-01', price = 1.01 WHERE id = 5;
+         UPDATE orders SET paid = false WHERE id = 6;
+         UPDATE log SET level = 2 WHERE line = 'a'`
+      );
+      expect(await compare("orders")).toEqual({
+        counts: { added: 0, changed: 5, removed: 0 },
+        rows: [
+          ["1", "coupon"],
+          ["2", "paid", "code"],
+          ["3", "code"],
+          ["4", "meta", "tags", "state"],
+          ["5", "created_at", "price"],
+        ],
+        status: "differs",
+      });
+      // Without a key it is only known that they differ.
+      expect(await compare("log")).toEqual({ counts: null, rows: [], status: "differs" });
     },
     TIMEOUT
   );
