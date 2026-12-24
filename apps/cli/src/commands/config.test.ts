@@ -173,6 +173,18 @@ describe("config", () => {
     }
   });
 
+  it.each([
+    ["mysql://localhost:1/shop", "must be a postgres:// URL"],
+    ["postgres://%zz@localhost:1/shop", "write a % in its user, password or parameters as %25"],
+  ])("shows the rest of the setup too when it can't use %s, and says why", async (url, why) => {
+    const { code, out } = await run("config", "--json", "--url", url);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({
+      envFile: { source: "detected", value: ".env.local" },
+      refused: expect.stringContaining(why),
+    });
+  });
+
   it("names the database of a $DATABASE_URL that the saved setup overrules, only when that is another one", async () => {
     const file = join(repo, ".git", "branchkit.json");
     const ignored = async (database: string): Promise<unknown> => {
