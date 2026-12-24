@@ -207,6 +207,12 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
 
+/** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
+export function findBeside(root: string, spot: EnvSpot, family: Family, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
+  const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));
+  return beside.find((ref) => ref.file === spot.file) ?? beside.at(0);
+}
+
 /** The variables of an environment that lead to one of the project's databases. */
 export function findVariables(environment: Record<string, string | undefined>, family: Family): Array<Pick<EnvRef, "database" | "key">> {
   const current = new Map(Object.entries(environment).filter((entry): entry is [string, string] => Boolean(entry[1])));
