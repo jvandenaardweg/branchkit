@@ -204,11 +204,10 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
     (await screen.input("Folder with pg_dump and pg_restore", setup.draft.pgBinDir ?? "", (value) =>
       toolsFolderProblem(value, serverMajor)
     ));
-  if (!dir) {
-    return false;
+  if (dir) {
+    setup.draft.pgBinDir = toolsFolder(dir);
   }
-  setup.draft.pgBinDir = toolsFolder(dir);
-  return true;
+  return Boolean(dir);
 }
 
 /** Whether the base may be on another machine. False when the user backed out. */

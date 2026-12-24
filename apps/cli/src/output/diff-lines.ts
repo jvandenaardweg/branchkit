@@ -217,13 +217,12 @@ function differing(text: string, other: string): [from: number, end: number] {
   return [from, text.length - same];
 }
 
-/** `text` in lines of at most `width` columns, broken after a space or a comma where there is one. */
+/** `text` in lines of at most `width` columns, two at least, broken after a space or a comma where there is one. */
 function broken(text: string, width: number): string[] {
   const lines: string[] = [];
   let rest = text;
   while (textWidth(rest) > width) {
-    // At least one character, also when it is wider than the line.
-    const fits = takeStart(rest, width) || [...rest][0];
+    const fits = takeStart(rest, width);
     const line = rest[fits.length] === " " ? `${fits} ` : (/^.*[ ,]/.exec(fits)?.[0] ?? fits);
     lines.push(line);
     rest = rest.slice(line.length);

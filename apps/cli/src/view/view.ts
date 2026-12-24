@@ -8,7 +8,6 @@ import { homedir } from "node:os";
 
 import { tableKey } from "@branchkit/core/data-diff";
 import { messageOf } from "@branchkit/core/errors";
-import type { OnEvent } from "@branchkit/core/pg-ports";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { planPromote } from "../actions/promote";
@@ -16,7 +15,7 @@ import { buildContext, type CliContext } from "../context";
 import { compareWithBase } from "../diff";
 import { envState } from "../env-state";
 import { editField, type Field } from "../field";
-import { type Globals, type Io, progress } from "../io";
+import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
@@ -649,7 +648,7 @@ export async function runInteractive(
   opening?: string
 ): Promise<void> {
   // Each action reports through its own sink too (see interact). What still runs once the view is closed goes on here.
-  let onEvent: OnEvent = () => undefined;
+  let onEvent = silent;
   const context = await buildContext(globals, (event) => onEvent(event));
   let running: Job[] = [];
   terminal.enter();

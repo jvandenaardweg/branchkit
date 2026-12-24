@@ -194,7 +194,8 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         clonedAt: meta.clonedAt ?? null,
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
-        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath ?? null),
+        // One without a path is never taken for an orphan.
+        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath as string),
       }))
     );
     const listing = [

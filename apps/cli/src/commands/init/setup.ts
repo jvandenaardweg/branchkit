@@ -26,7 +26,7 @@ import {
   withContext,
 } from "../../context";
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
-import { folderOf, type Globals } from "../../io";
+import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
@@ -66,7 +66,7 @@ interface OldLine extends MovedLine {
 
 /** The env file a saved setup names; null when each worktree's own is detected. */
 const savedEnvFile = (saved: CliSettings | null): string | null =>
-  saved && !saved.injection.autoDetect ? (saved.injection.targetFile ?? null) : null;
+  saved && !saved.injection.autoDetect ? (saved.injection.targetFile as string) : null;
 
 export class Setup {
   readonly draft: Draft;
@@ -354,7 +354,7 @@ export class Setup {
   }
 
   /** Through the saved settings, like every later command — so this also proves they work. */
-  private withSaved<T>(fn: (context: CliContext) => Promise<T>, onEvent: OnEvent = () => undefined): Promise<T> {
+  private withSaved<T>(fn: (context: CliContext) => Promise<T>, onEvent: OnEvent = silent): Promise<T> {
     return withContext({ worktree: this.globals.worktree }, onEvent, fn);
   }
 }

@@ -48,12 +48,13 @@ export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrim
 /** The settings file of the clone whose shared git dir is `commonDir`. */
 export const settingsIn = (commonDir: string): string => join(commonDir, SETTINGS_FILENAME);
 
+export const notInRepoError = (dir: string): RefusalError =>
+  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`);
+
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
   if (commonDir === null) {
-    throw new RefusalError(
-      `${repoDir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
-    );
+    throw notInRepoError(repoDir);
   }
   return settingsIn(commonDir);
 }

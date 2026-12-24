@@ -27,7 +27,7 @@ import { parse } from "pg-connection-string";
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, DEFAULT_ENV, type EnvSettings, readSettings, settingsIn, settingsPath } from "./settings";
+import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSettings, settingsIn } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -138,10 +138,8 @@ export async function placeOf(identity: WorktreeIdentityInfo): Promise<RepoPlace
 
 /** Where in a repo `dir` is. */
 export async function locateRepo(dir: string): Promise<RepoPlace> {
-  const identity = await readWorktreeIdentity(dir).catch(async (error: unknown) => {
-    // It refuses, in words, a path that is in no repo.
-    await settingsPath(dir);
-    throw error;
+  const identity = await readWorktreeIdentity(dir).catch(() => {
+    throw notInRepoError(dir);
   });
   return placeOf(identity);
 }

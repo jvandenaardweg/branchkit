@@ -43,6 +43,9 @@ export interface Globals {
 /** The folder a command is about: `--worktree`, else the one it runs in. */
 export const folderOf = ({ worktree }: { worktree?: string }): string => resolve(worktree ?? process.cwd());
 
+/** For work that nobody has to hear about. */
+export const silent: OnEvent = () => undefined;
+
 /**
  * Progress on stderr: one line per step, on a terminal with a moving one under it, plus warnings — core's
  * detail log lines stay quiet.
