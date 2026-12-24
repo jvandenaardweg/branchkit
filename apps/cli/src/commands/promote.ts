@@ -6,7 +6,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { planPromote, promoteBranchDb } from "../actions/promote";
 import { type Globals, type Io, print } from "../io";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
-import { askAbout, ownDb, withTarget } from "./target";
+import { askAbout, closingClients, ownDb, withTarget } from "./target";
 
 /**
  * `promote` — destructive: replace the base (and the snapshot) with a copy of this worktree's database.
@@ -31,7 +31,7 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
     if (!(await ask(question))) {
       return;
     }
-    const backup = await promoteBranchDb(target, dbName, worktreePath);
+    const backup = await closingClients(target, naming.baseDbName, io, () => promoteBranchDb(target, dbName, worktreePath));
     const human = [
       `promoted ${dbName} into ${naming.baseDbName}`,
       ...(backup === null

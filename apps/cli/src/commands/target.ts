@@ -10,11 +10,12 @@ import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
+import { listBackends } from "../connections";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
-import { escaped, quoted } from "../output/text";
+import { escaped, plural, quoted } from "../output/text";
 
 export interface Target extends CliContext {
   /** What this checkout used when the command started. */
@@ -117,6 +118,17 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
     io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
   }`;
   throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
+}
+
+/** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
+export async function closingClients<T>({ ctx }: Target, dbName: string, io: Io, fn: () => Promise<T>): Promise<T> {
+  // Only for what it says afterwards: nothing is left undone because this can't be seen.
+  const open = (await listBackends(ctx.connector).catch(() => [])).filter(({ database }) => database === dbName).length;
+  const result = await fn();
+  if (open > 0) {
+    io.err(`note: closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`);
+  }
+  return result;
 }
 
 /** Say which settings were changed and which could not be. */

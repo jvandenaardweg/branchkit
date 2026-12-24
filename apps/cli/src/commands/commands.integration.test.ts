@@ -62,7 +62,8 @@ suite("the commands when something is off", () => {
     machine.hasTools = true;
     machine.hidesClients = false;
     machine.refusesClients = false;
-    for (const child of started.splice(0)) {
+    // One whose connection was closed has ended by itself.
+    for (const child of started.splice(0).filter(({ exitCode }) => exitCode === null)) {
       child.kill();
       await once(child, "close");
     }
@@ -96,6 +97,37 @@ suite("the commands when something is off", () => {
     }
     expect(await dbNames()).toEqual(before);
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
+  }, 60_000);
+
+  it("says how many connections it closed, as not every app connects again", async () => {
+    const closed = (count: string, db: string): string =>
+      `note: closed ${count} to ${db}: restart an app that does not connect again by itself`;
+    const steps: Array<[argv: string[], db: string]> = [
+      [["checkpoint", "save", "before", "--worktree", project.feature], own],
+      [["checkpoint", "restore", "before", "--yes", "--worktree", project.feature], own],
+      [["reset", "--yes", "--worktree", project.feature], own],
+      [["new", "--from", "feature", "--worktree", project.hotfix], own],
+    ];
+    for (const [argv, db] of steps) {
+      await app(project.feature, db);
+      const { err, out } = await ok(...argv, "--json");
+      expect(err, argv.join(" ")).toContain(closed("1 open connection", db));
+      expect(JSON.parse(out)).toHaveProperty("database");
+    }
+    // That it can't be seen who is connected stops nothing.
+    machine.refusesClients = true;
+    expect((await ok("checkpoint", "save", "unseen", "--worktree", project.feature)).err).not.toContain("closed");
+    machine.refusesClients = false;
+    // Nobody was connected any more, and one to another database is not closed.
+    await app(project.repo, "shop");
+    for (const argv of [
+      ["checkpoint", "save", "after"],
+      ["reset", "--yes"],
+    ]) {
+      expect((await inFeature(argv)).err, argv.join(" ")).not.toContain("closed");
+    }
+    await app(project.repo, "shop");
+    expect((await inFeature(["promote", "--yes"])).err).toContain(closed("2 open connections", "shop"));
   }, 60_000);
 
   describe("a database that took the name of the one it asked about", () => {
