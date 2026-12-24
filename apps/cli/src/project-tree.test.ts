@@ -193,13 +193,13 @@ describe("worktrees without a database of their own", () => {
   const tree = (): TreeDb[] =>
     buildTree(
       input({
-        catalog: [...input().catalog, fork("shop_dev_payments", "shop_snapshot")],
+        catalog: [...input().catalog, fork("shop_dev_new_prices", "shop_snapshot")],
         currentDb: "shop_dev_fix_typo",
         herePath: "/home/me/shop-typo",
         sharing: new Set(["/home/me/shop-typo"]),
         worktrees: [
           worktree("main", "/home/me/shop", true),
-          worktree("payments", "/home/me/shop-pay"),
+          worktree("new-prices", "/home/me/shop-pay"),
           worktree("fix/typo", "/home/me/shop-typo"),
           worktree("spike/search", "/home/me/shop-spike"),
           worktree(null, "/home/me/shop-bisect"),
@@ -226,12 +226,12 @@ describe("worktrees without a database of their own", () => {
       [
         "shop  ·  localhost:5432  ·  PostgreSQL 18  ·  3 databases  ·  1.2 GB",
         "",
-        "● shop_development         400 MB  base · main · ~/shop",
-        "├─ ○ fix/typo                   -  uses base · ~/shop-typo         ← here",
-        "├─ ○ spike/search               -  not chosen yet · ~/shop-spike",
-        "├─ ○ (detached)                 -  not chosen yet · ~/shop-bisect",
-        "└─ ◌ shop_snapshot         400 MB  snapshot · refreshed 2h ago",
-        "   └─ ● shop_dev_payments  400 MB  payments · ~/shop-pay",
+        "● shop_development           400 MB  base · main · ~/shop",
+        "├─ ○ fix/typo                     -  uses base · ~/shop-typo         ← here",
+        "├─ ○ spike/search                 -  not chosen yet · ~/shop-spike",
+        "├─ ○ (detached)                   -  not chosen yet · ~/shop-bisect",
+        "└─ ◌ shop_snapshot           400 MB  snapshot · refreshed 2h ago",
+        "   └─ ● shop_dev_new_prices  400 MB  new-prices · ~/shop-pay",
       ].join("\n")
     );
   });
@@ -264,20 +264,20 @@ describe("renderTree", () => {
         db("shop_development", {}, 412),
         db("shop_development_bak_20261213120000", {}, 412),
         db("shop_snapshot", { snapshotAt: ago(120) }, 412),
-        db("shop_dev_feature_payments", { clonedAt: ago(3000), clonedFrom: "shop_snapshot" }, 428),
-        db("shop_dev_hotfix", { clonedAt: ago(14), clonedFrom: "shop_dev_feature_payments", protectedAt: ago(1) }, 428),
+        db("shop_dev_feature_new_prices", { clonedAt: ago(3000), clonedFrom: "shop_snapshot" }, 428),
+        db("shop_dev_hotfix", { clonedAt: ago(14), clonedFrom: "shop_dev_feature_new_prices", protectedAt: ago(1) }, 428),
         db("shop_dev_old", { clonedAt: ago(21 * 24 * 60), clonedFrom: "shop_snapshot" }, 398),
       ],
       checkpoints: [
-        { dbName: "ckpt_1", name: "seeded", of: "shop_dev_feature_payments", savedAt: ago(2900), sizeBytes: 420 * MB },
-        { dbName: "ckpt_2", name: "before", of: "shop_dev_feature_payments", savedAt: ago(14), sizeBytes: null },
+        { dbName: "ckpt_1", name: "seeded", of: "shop_dev_feature_new_prices", savedAt: ago(2900), sizeBytes: 420 * MB },
+        { dbName: "ckpt_2", name: "before", of: "shop_dev_feature_new_prices", savedAt: ago(14), sizeBytes: null },
       ],
       currentDb: "shop_dev_hotfix",
       leftOver: new Map([["shop_dev_old", null]]),
       naming,
       worktrees: [
         worktree("main", "/home/me/shop", true),
-        worktree("feature/payments", "/home/me/shop-payments"),
+        worktree("feature/new-prices", "/home/me/shop-new-prices"),
         worktree("hotfix", "/srv/shop-hotfix"),
       ],
     });
@@ -290,7 +290,7 @@ describe("renderTree", () => {
         };
       }
     };
-    migrated("shop_dev_feature_payments", ["1"]);
+    migrated("shop_dev_feature_new_prices", ["1"]);
     migrated("shop_dev_hotfix", ["1", "2"]);
     return dbs;
   };
@@ -303,25 +303,25 @@ describe("renderTree", () => {
         "● shop_development                        412 MB  base · main · ~/shop",
         "├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
         "└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago",
-        "   ├─ ● shop_dev_feature_payments         428 MB  feature/payments · ~/shop-payments  ✓ in sync",
+        "   ├─ ● shop_dev_feature_new_prices       428 MB  feature/new-prices · ~/shop-new-prices  ✓ in sync",
         "   │  ├─ ◆ before                              -  checkpoint · 14m ago",
         "   │  ├─ ◆ seeded                         420 MB  checkpoint · 2d ago",
-        "   │  └─ ● shop_dev_hotfix                428 MB  hotfix · /srv/shop-hotfix · pinned  ▲ 1 not on main  ← here",
-        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago       orphan",
+        "   │  └─ ● shop_dev_hotfix                428 MB  hotfix · /srv/shop-hotfix · pinned      ▲ 1 not on main  ← here",
+        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago           orphan",
       ].join("\n")
     );
   });
 
   it("counts the snapshots kept for a merge with the databases, and says below the tree what they are", () => {
     const startCopies = [
-      { name: "start_shop_development_1a2b", sizeBytes: 100 * 1024 ** 2, usedBy: ["shop_dev_feature_payments", "shop_dev_old"] },
+      { name: "start_shop_development_1a2b", sizeBytes: 100 * 1024 ** 2, usedBy: ["shop_dev_feature_new_prices", "shop_dev_old"] },
       { name: "start_shop_development_3c4d", sizeBytes: null, usedBy: [] },
     ];
     const lines = renderTree(full(), { ...options, startCopies }).split("\n");
     expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
     expect(lines.slice(-3)).toEqual([
       "",
-      "Kept snapshot: start_shop_development_1a2b (100 MB), the data shop_dev_feature_payments, shop_dev_old began with",
+      "Kept snapshot: start_shop_development_1a2b (100 MB), the data shop_dev_feature_new_prices, shop_dev_old began with",
       "Kept snapshot: start_shop_development_3c4d, the data no branch began with",
     ]);
   });
