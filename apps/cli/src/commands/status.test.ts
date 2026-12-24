@@ -41,7 +41,13 @@ const none: Status = {
   state: "undecided",
 };
 
-const lines = (status: Status, branchDbs = 1, inPrimary = false, onBase: Status["settings"] = []): string[] =>
+const lines = (
+  status: Status,
+  branchDbs = 1,
+  inPrimary = false,
+  onBase: Status["settings"] = [],
+  refusal: string | null = null
+): string[] =>
   statusLines(status, {
     branchDbs,
     color: false,
@@ -51,6 +57,7 @@ const lines = (status: Status, branchDbs = 1, inPrimary = false, onBase: Status[
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
     onBase,
+    refusal,
   });
 /** What it says of the apps. */
 const app = (apps: Status["apps"]): string | undefined =>
@@ -153,6 +160,14 @@ describe("statusLines", () => {
     expect(lines(primary, 0).join("\n")).not.toContain("Branches");
     expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new on it");
     expect(lines({ ...primary, branch: "feature/search" }, 3).at(-1)).toBe("Give this branch its own database: branchkit new");
+  });
+
+  it("does not offer a database where `new` refuses, and says why", () => {
+    const refusal = 'refusing to use "shop_dev_test": it is a\u001B[2A test';
+    const shown = String.raw`refusing to use "shop_dev_test": it is a\x1b[2A test`;
+    const base: Status = { ...none, branch: "test", database: "shop_development", state: "base" };
+    expect(lines(base, 1, false, [], refusal).at(-1)).toBe(`This worktree can't get its own database: ${shown}`);
+    expect(lines({ ...base, state: "primary" }, 1, true, [], refusal).at(-1)).toBe(`This branch can't get its own database: ${shown}`);
   });
 
   it("speaks of the branch in the primary checkout, where the database goes with that", () => {

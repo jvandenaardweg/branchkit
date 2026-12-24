@@ -470,9 +470,17 @@ suite("the commands when something is off", () => {
       const refusal = "nothing records that Branchkit made it";
       const settings = readFileSync(join(project.repo, ".env"), "utf8");
       for (const argv of [["status"], ["env"], ["run", "--", "true"], ["new"], ["reset", "--yes"], ["rm", "--yes"], ["check"]]) {
-        expect(await cli(["--worktree", test, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+        const { code, err } = await cli(["--worktree", test, ...argv]);
+        expect({ code, err }, argv.join(" ")).toEqual({ code: 2, err: expect.stringContaining(refusal) });
+        expect(err, argv.join(" ")).toMatch(/rename or drop that database, or work on the base with `branchkit use-base`$/);
       }
-      expect(await cli(["new", "--worktree", project.repo])).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      expect((await ok("tree", "--worktree", test)).out).toMatch(
+        /has no database of its own — `branchkit use-base` keeps the shared shop\. It can't get/
+      );
+      // The primary checkout works on the base already.
+      const inPrimary = await cli(["new", "--worktree", project.repo]);
+      expect(inPrimary).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      expect(inPrimary.err).not.toContain("use-base");
       // Named, it is no branch's, but it is there.
       for (const [argv, what] of [
         [["new", "--from", "test", "--worktree", project.hotfix], "fork"],
@@ -483,9 +491,24 @@ suite("the commands when something is off", () => {
         expect({ code, err }, what).toEqual({ code: 2, err: expect.stringContaining(`branch "test" has no database to ${what}\n`) });
       }
       expect(readFileSync(join(project.repo, ".env"), "utf8")).toBe(settings);
-      expect((await cli(["status", "--worktree", project.repo])).out).toContain("works on the base database: shop");
-
-      expect((await ok("use-base", "--worktree", test)).out).toContain("this worktree uses the shared shop");
+      // Nothing offers `new`, which refuses here.
+      const primary = (await cli(["status", "--worktree", project.repo])).out;
+      expect(primary).toContain("works on the base database: shop");
+      expect(primary).toMatch(new RegExp(`This branch can't get its own database: .*"shop_dev_staging": ${refusal}`));
+      const chose = (await ok("use-base", "--worktree", test)).out;
+      expect(chose).toContain('this worktree uses the shared shop. It can\'t get its own: refusing to use "shop_dev_test"');
+      expect((await ok("tree", "--worktree", test)).out).not.toContain("branchkit new");
+      const outputs = [primary, chose, (await ok("status", "--worktree", test)).out];
+      for (const argv of [["diff"], ["reset", "--yes"], ["promote", "--yes"], ["merge", "main"]]) {
+        const { code, err } = await cli([...argv, "--worktree", test]);
+        expect(code, argv[0]).toBe(2);
+        outputs.push(err);
+      }
+      outputs.push((await cli(["reset", "--yes", "--worktree", project.repo])).err);
+      for (const text of outputs) {
+        expect(text).toContain(refusal);
+        expect(text).not.toContain("branchkit new");
+      }
       expect((await ok("--worktree", test, "run", "--", "true")).err).toContain("true runs on shop");
       for (const path of [test, e2e]) {
         git("worktree", "remove", "--force", path);

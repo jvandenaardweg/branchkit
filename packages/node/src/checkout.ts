@@ -112,6 +112,18 @@ export async function readCheckout(
   return judgeCheckout(identity, { dbs, links, naming });
 }
 
+/** Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is written. */
+export async function refusalAt(
+  { connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">,
+  identity: WorktreeIdentityInfo
+): Promise<RefusalError | null> {
+  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, identity.path), linkContextAt(identity.path)]);
+  // In the primary checkout a branch only gets its token with its database: any will do that no database has.
+  const token = identity.isPrimary ? "" : identity.token;
+  const match = matchOf({ ...identity, choseBase: true, token }, { dbs, links, naming });
+  return match instanceof Error ? match : null;
+}
+
 /** The database a checkout uses; null while that is undecided. */
 export function usedDb(checkout: CheckoutDb, { baseDbName }: NamingConfig): string | null {
   if (checkout.state === "own") {

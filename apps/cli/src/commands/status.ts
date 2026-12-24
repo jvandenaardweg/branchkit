@@ -4,7 +4,7 @@
  */
 import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
-import { type CheckoutDb, readCheckout, usedDb } from "@branchkit/node/checkout";
+import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
 
 import type { Verdict } from "../connections";
 import { withContext } from "../context";
@@ -16,7 +16,7 @@ import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { lookAtApps } from "./check";
-import { leftOverLines, pointBack } from "./target";
+import { leftOverLines, orUseBase, pointBack } from "./target";
 
 export interface Status {
   /** What the apps of this worktree have open; null when that can't be seen. */
@@ -57,23 +57,31 @@ export interface StatusOptions {
   now: number;
   /** The settings that lead an app to the base, although the worktree has a database of its own. */
   onBase: OtherSetting[];
+  /** Why this checkout can't get a database of its own, while it works on the base; null when it can. */
+  refusal: string | null;
 }
 
 export function statusLines(
   status: Status,
-  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase }: StatusOptions
+  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, refusal }: StatusOptions
 ): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
   const holder = inPrimary ? "This branch" : "This worktree";
+  const cannot = `${holder} can't get its own database: ${escaped(refusal ?? "")}`;
   const [title, next] = {
-    base: [`This worktree uses the shared database: ${paint("bold", base)}`, "Give it its own database: branchkit new"],
+    base: [
+      `This worktree uses the shared database: ${paint("bold", base)}`,
+      refusal === null ? "Give it its own database: branchkit new" : cannot,
+    ],
     own: [`${holder} has its own database: ${paint("bold", uses)}`, "See what changed: branchkit diff"],
     primary: [
       `This is the primary checkout, which works on the base database: ${paint("bold", base)}`,
       status.branch !== null && !isMainBranch
-        ? "Give this branch its own database: branchkit new"
+        ? refusal === null
+          ? "Give this branch its own database: branchkit new"
+          : cannot
         : branchDbs > 0
           ? "See them all: branchkit tree"
           : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it",
@@ -127,7 +135,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
     const { ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
-    const checkout = placed ?? (await readCheckout(ctx, worktreePath));
+    const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
     const { state } = checkout;
     const { branch } = checkout.identity;
     const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
@@ -162,6 +170,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       naming,
       now: Date.now(),
       onBase,
+      refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
     };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });

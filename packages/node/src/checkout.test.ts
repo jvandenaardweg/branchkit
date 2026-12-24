@@ -16,6 +16,7 @@ import {
   findBranchDb,
   listedWorktreeDb,
   readCheckout,
+  refusalAt,
   settleCheckout,
   usedDb,
   worktreeDbAt,
@@ -185,6 +186,27 @@ describe("a linked worktree", () => {
     await give(worktree("a", "-b", "feat/x"), "app_dev_feat_x");
     const refusal = expect.objectContaining({ message: expect.stringContaining("it belongs to the worktree at") });
     expect(await settled(other)).toEqual({ dbName: null, refusal, state: "base" });
+  });
+});
+
+describe("whether a checkout on the base could get a database of its own", () => {
+  const refusal = async (path: string): Promise<string | undefined> => (await refusalAt(ctx, await readWorktreeIdentity(path)))?.message;
+
+  it("is told without making anything, in a worktree and in the primary checkout", async () => {
+    const wt = worktree("test");
+    await recordBaseChoice(wt);
+    git(repo, "switch", "-q", "-c", "staging");
+    expect([await refusal(wt), await refusal(repo)]).toEqual([undefined, undefined]);
+
+    database("app_dev_test");
+    database("app_dev_staging");
+    for (const [path, name] of [
+      [wt, "app_dev_test"],
+      [repo, "app_dev_staging"],
+    ]) {
+      expect(await refusal(path)).toContain(`refusing to use "${name}": nothing records that Branchkit made it`);
+    }
+    expect((await readWorktreeIdentity(repo)).worksOnBase).toBe(true);
   });
 });
 

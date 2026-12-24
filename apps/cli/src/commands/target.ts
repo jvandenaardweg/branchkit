@@ -4,7 +4,7 @@
  */
 
 import { RefusalError } from "@branchkit/core/errors";
-import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } from "@branchkit/node/checkout";
+import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
@@ -27,11 +27,22 @@ export const leftOverLines = ({ leftOver = [] }: Checkout): string[] =>
       `${name} is left over from ${meta.worktreeBranch}, a branch that was deleted: \`branchkit new --from ${name}\` copies it for this branch, \`branchkit prune ${name}\` drops it`
   );
 
+/** `read` of what a checkout uses. Where that is refused, a worktree can still work on the base, which the desktop app has no command for. */
+export async function orUseBase<T>(read: Promise<T>, inPrimary: boolean): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    throw error instanceof RefusalError && !inPrimary
+      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``)
+      : error;
+  }
+}
+
 /** Run `fn` on what this checkout uses. */
 export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
   const place = globals.place ?? (await locateRepo(folderOf(globals)));
   return withContext({ ...globals, place }, progress(io), async (context) => {
-    const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
+    const checkout = await orUseBase(settleCheckout(context.ctx, context.worktreePath, place.identity), context.inPrimary);
     if (checkout.state === "own" && checkout.renamedFrom !== null) {
       io.err(`${checkout.dbName} is this worktree's database (its branch was renamed from ${checkout.renamedFrom})`);
     }
@@ -68,12 +79,20 @@ export async function ownDb(target: Target, what: string): Promise<string> {
   if (checkout.state === "own") {
     return checkout.dbName;
   }
+  // `new` is no way on where it refuses too.
+  const refusal = await refusalAt(target.ctx, checkout.identity);
   if (checkout.state === "primary") {
     const { branch } = checkout.identity;
     const isMain = branch === null || branch === (await mainBranch(target));
-    throw worksOnBaseError(target, branch, isMain ? OTHER_BRANCH : `\`branchkit new\` gives ${branch} a database of its own`);
+    throw worksOnBaseError(
+      target,
+      branch,
+      isMain ? OTHER_BRANCH : (refusal?.message ?? `\`branchkit new\` gives ${branch} a database of its own`)
+    );
   }
-  throw new RefusalError(`this worktree has no database of its own to ${what} — \`branchkit new\` creates one`);
+  throw new RefusalError(
+    `this worktree has no database of its own to ${what}${refusal === null ? " — `branchkit new` creates one" : `, and can't get one: ${refusal.message}`}`
+  );
 }
 
 /** Says that this worktree's env files lead to another branch's database, not to `expected`: a line for each such database. */
