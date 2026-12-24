@@ -88,6 +88,9 @@ function unclaimed(
   { localBranches, naming }: Pick<OrphanInput, "localBranches" | "naming">
 ): Set<string> {
   const assigned = assignWorktreeDbs(worktrees, dbs, naming);
+  // What a deleted branch left is no other branch's, also not of the one its worktree is on now, or of one that makes the same name.
+  const isLeftOver = ({ branchDeleted, meta }: DbWithMeta): boolean =>
+    branchDeleted === true && !worktrees.some(({ branch, token }) => branch === null && token !== null && token === meta.worktreeToken);
   const orphans = findOrphanDbNames(
     dbs.map((db) => db.name),
     worktrees.flatMap((worktree) => (worktree.branch === null ? [] : [worktree.branch])),
@@ -98,9 +101,9 @@ function unclaimed(
       metas: dbs.map((db) => [db.name, db.meta] as const),
     }
   );
-  // One that another clone uses is no worktree's here, whatever name its branch makes.
-  const elsewhere = dbs.flatMap(({ name, usedElsewhere }) => (usedElsewhere ? [name] : []));
-  return new Set([...orphans.filter((name) => !assigned.has(name)), ...elsewhere]);
+  // Neither is one that another clone uses, whatever name a branch here makes.
+  const others = dbs.filter((db) => db.usedElsewhere || isLeftOver(db)).map(({ name }) => name);
+  return new Set([...orphans, ...others].filter((name) => !assigned.has(name)));
 }
 
 /** The dev prefix of the project whose base is `baseDbName`; null for a name that can't be a base. */
@@ -144,7 +147,7 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
   );
   // Git still has a record of a worktree with this link, or on this branch.
   const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
-    worktrees.find((worktree) => worktree.token !== null && worktree.token === db.meta.worktreeToken) ??
+    worktrees.find(({ folder, token }) => token !== null && token === db.meta.worktreeToken && !(db.branchDeleted && folder === "there")) ??
     worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], input).has(db.name));
 
   const judge = (db: DbWithMeta): Omit<SkippedDb, "db"> | null => {

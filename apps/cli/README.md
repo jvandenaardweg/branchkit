@@ -421,7 +421,7 @@ Left alone:
 This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
 ```
 
-- It only drops a database that was made for a worktree of this clone, which git no longer has. It leaves alone,
+- It only drops a database that was made for a worktree of this clone, when git no longer has that or its branch was deleted. It leaves alone,
   and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
   the main checkout is on now. One that was [made in the primary checkout](#branches-without-worktrees) goes only once its branch is deleted.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
@@ -492,6 +492,11 @@ branch-derived name and linked by the next command that uses them. A database wi
 record on is never taken: it can be yours, like a test database `app_dev_test` beside a branch `test`. Commands on that branch
 then refuse until you rename the branch or that database; `use-base` works. They refuse one that a worktree of another
 clone or project still uses in the same way. Once that clone is deleted or moved, or the worktree is removed, the branch gets it.
+
+After you delete a branch, no other branch gets its database: not the one its worktree goes on with, nor one whose name
+makes the same database name. `status`, `run` and `new` say where it is. `branchkit new --from <database>` copies it for the
+branch you are on, and `branchkit prune <database>` drops it. When you make the same branch again, that goes on with it. So rename a
+branch with `git branch -m`: a new branch and a delete of the old one look like a deleted branch.
 
 The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
 same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete

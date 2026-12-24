@@ -123,6 +123,21 @@ describe("a linked worktree", () => {
     expect(await settled(wt)).toEqual({ dbName: "app_dev_other", state: "undecided" });
   });
 
+  it("has none once the branch it was on is deleted, and says what that left", async () => {
+    const wt = worktree("feat");
+    await give(wt, "app_dev_feat");
+    git(wt, "switch", "-q", "-c", "next");
+    git(repo, "branch", "-q", "-D", "feat");
+    const leftOver = [expect.objectContaining({ branchDeleted: true, name: "app_dev_feat" })];
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_next", leftOver, state: "undecided" });
+    await recordBaseChoice(wt);
+    expect(await settled(wt)).toEqual({ dbName: "app_dev_next", leftOver, state: "base" });
+    // By its old name it can still be named, but it is not that of a branch that makes the same one.
+    expect(await findBranchDb(ctx, repo, "feat")).toMatchObject({ dbName: "app_dev_feat", exists: true });
+    git(repo, "branch", "feat!");
+    expect(await findBranchDb(ctx, repo, "feat!")).toMatchObject({ dbName: "app_dev_feat", exists: false });
+  });
+
   it("on no branch goes by its folder, and by the only database it has", async () => {
     const wt = worktree("grok-7", "--detach");
     expect(await settled(wt)).toEqual({ dbName: "app_dev_wt_grok_7", state: "undecided" });

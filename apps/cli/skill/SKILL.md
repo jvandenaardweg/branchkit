@@ -239,6 +239,11 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   ask the user which one to use.
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
+- **"is left over from Y, a branch that was deleted"**: this worktree was on Y before, and its database does not go to the
+  branch it is on now. When the user still needs that data here, `branchkit new --from <database>` copies it; plain
+  `branchkit new` starts from the base. Never prune it without asking. Rename a branch with `git branch -m`, which keeps its database.
+- **"it is left over from the branch Y, which was deleted — prune it, or rename this branch"**: both branches make the same
+  database name. Ask the user: `branchkit prune <database>` drops the old data, and `git branch -m <name>` leaves it there.
 - **"nothing records that Branchkit made it"**: a database that is not Branchkit's has the name this branch would get.
   Never drop or rename that one yourself: ask the user for another branch name (`git branch -m <name>`), or work on the
   base with `branchkit use-base`.

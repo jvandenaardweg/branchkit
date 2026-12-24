@@ -299,33 +299,42 @@ export async function liveWorktreeTokens(repoDir: string): Promise<Map<string, s
   return new Map(live.flatMap((worktree) => (worktree.token === null ? [] : [[worktree.root, worktree.token] as const])));
 }
 
-/** The records in the clone's git config, by branch: also of branches that are gone. None when it can't be read. */
-async function readBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
-  const records = new Map<string, BranchRecord>();
-  try {
-    const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
-    const [commonDir, { stdout }] = await Promise.all([
-      knownCommonDir ?? readCommonDir(repoDir),
-      execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]),
-    ]);
-    const clone = await realpath(commonDir);
-    for (const entry of stdout.split("\0").slice(0, -1)) {
-      const [key = "", value = ""] = entry.split("\n");
-      const variable = key.slice(key.lastIndexOf(".") + 1);
-      const branch = key.slice("branch.".length, -`.${variable}`.length);
-      const record = records.get(branch) ?? NO_RECORD;
-      if (variable === BRANCH_DB_KEY) {
-        const [dbName = null, recordedAs = null] = value.split(" ");
-        records.set(branch, { ...record, dbName, recordedAs });
-      } else if (isBranchId(value)) {
-        records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
+/** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
+async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
+  const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
+  const [commonDir, stdout] = await Promise.all([
+    knownCommonDir ?? readCommonDir(repoDir),
+    execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]).then(
+      (result) => result.stdout,
+      (error: { code?: unknown }) => {
+        // How git says that there are none.
+        if (error.code === 1) {
+          return "";
+        }
+        throw error;
       }
+    ),
+  ]);
+  const clone = await realpath(commonDir);
+  const records = new Map<string, BranchRecord>();
+  for (const entry of stdout.split("\0").slice(0, -1)) {
+    const [key = "", value = ""] = entry.split("\n");
+    const variable = key.slice(key.lastIndexOf(".") + 1);
+    const branch = key.slice("branch.".length, -`.${variable}`.length);
+    const record = records.get(branch) ?? NO_RECORD;
+    if (variable === BRANCH_DB_KEY) {
+      const [dbName = null, recordedAs = null] = value.split(" ");
+      records.set(branch, { ...record, dbName, recordedAs });
+    } else if (isBranchId(value)) {
+      records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
     }
-  } catch {
-    // Also how git says that there are none.
   }
   return records;
 }
+
+/** {@link readAllBranchRecords}, none when it can't be read. */
+const readBranchRecords = (repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> =>
+  readAllBranchRecords(repoDir, knownCommonDir).catch(() => new Map());
 
 /** The link of `branch` in the primary checkout: its id in the place of a token, and its database. Null while it works on the base. */
 function ownInPrimary(records: LocalBranches, branch: string): { dbName: string; token: string } | null {
@@ -341,15 +350,18 @@ export async function recordedBranchDbs(repoDir: string): Promise<Map<string, st
   return new Map([...records].flatMap(([branch, { dbName }]) => (dbName === null ? [] : [[branch, dbName] as const])));
 }
 
-/** The repo's local branches with what the config has on them. Throws when git can't say. */
-export async function readLocalBranches(repoDir: string): Promise<LocalBranches> {
+/** The repo's local branches with what the config has on them, and all `records` in that. Throws when git can't say. */
+export async function readBranches(repoDir: string): Promise<{ localBranches: LocalBranches; records: LocalBranches }> {
   const [{ stdout }, records] = await Promise.all([
     execGit(["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
-    readBranchRecords(repoDir),
+    readAllBranchRecords(repoDir),
   ]);
   const names = stdout.split("\n").filter((line) => line !== "");
-  return new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD]));
+  return { localBranches: new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD])), records };
 }
+
+/** The repo's local branches with what the config has on them. Throws when git can't say. */
+export const readLocalBranches = async (repoDir: string): Promise<LocalBranches> => (await readBranches(repoDir)).localBranches;
 
 /** {@link readLocalBranches}, undefined when git can't say. */
 export async function listLocalBranches(repoDir: string): Promise<LocalBranches | undefined> {

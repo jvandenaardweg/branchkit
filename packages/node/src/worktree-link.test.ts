@@ -327,6 +327,8 @@ describe("a branch with a database of its own in the primary checkout", () => {
     await recordBranchDb(repo, "feature/login", [], A);
     git(repo, "branch", "-q", "-D", "feature/login");
     expect(await recordedBranchDbs(repo)).toEqual(new Map());
+    // Neither when git can't say.
+    expect(await recordedBranchDbs(join(repo, "nowhere"))).toEqual(new Map());
   });
 
   it("goes by the capitals that git stored the branch with, where the disk ignores them", async () => {

@@ -20,6 +20,13 @@ export interface Target extends CliContext {
   checkout: Checkout;
 }
 
+/** What to say of each database that a deleted branch left in this worktree, while that has none of its own. */
+export const leftOverLines = ({ leftOver = [] }: Checkout): string[] =>
+  leftOver.map(
+    ({ meta, name }) =>
+      `${name} is left over from ${meta.worktreeBranch}, a branch that was deleted: \`branchkit new --from ${name}\` copies it for this branch, \`branchkit prune ${name}\` drops it`
+  );
+
 /** Run `fn` on what this checkout uses. */
 export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
   const place = globals.place ?? (await locateRepo(folderOf(globals)));
@@ -27,6 +34,11 @@ export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Targe
     const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
     if (checkout.state === "own" && checkout.renamedFrom !== null) {
       io.err(`${checkout.dbName} is this worktree's database (its branch was renamed from ${checkout.renamedFrom})`);
+    }
+    if (checkout.state === "undecided") {
+      for (const line of leftOverLines(checkout)) {
+        io.err(line);
+      }
     }
     return fn({ ...context, checkout });
   });

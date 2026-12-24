@@ -72,6 +72,22 @@ describe("judgeOrphans", () => {
     expect(judge([detached], { worktrees: [main, worktree(null, { path: "/code/feat" })] })).toEqual({ orphans: [], skipped: [] });
   });
 
+  it("drops what a deleted branch left, also when its worktree is there on another branch, or a branch makes its name", () => {
+    const left = { ...db("a", "a"), branchDeleted: true };
+    const next = worktree("next", { token: token("a") });
+    for (const worktrees of [[next], [worktree("A")], [next, worktree("A")]]) {
+      expect(judge([left], { worktrees: [main, ...worktrees] })).toEqual({ orphans: [left.name], skipped: [] });
+    }
+    // Not while the branch was made again, nor on no branch, which goes on with it: also when it has more of them.
+    const none = { orphans: [], skipped: [] };
+    expect(judge([left], { worktrees: [main, worktree("a", { token: token("a") })] })).toEqual(none);
+    expect(judge([left], { worktrees: [main, worktree("a")] })).toEqual(none);
+    const detached = worktree(null, { path: "/code/x", token: token("a") });
+    expect(judge([left, { ...db("b", "a"), branchDeleted: true }], { worktrees: [main, detached] })).toEqual(none);
+    // A worktree whose folder can't be seen now: nobody knows.
+    expect(judge([left], { worktrees: [main, { ...next, folder: "absent" }] }).skipped).toEqual(["shop_dev_a absent /code/next"]);
+  });
+
   it("mentions one that another clone uses, also when a branch here makes its name", () => {
     const theirs = { ...db("a", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" }), usedElsewhere: true };
     expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });

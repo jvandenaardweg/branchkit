@@ -8,11 +8,12 @@ import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { branchOfPrimary, carriersOf, isOfPrimary } from "@branchkit/core/branch-id";
+import type { DbMeta } from "@branchkit/core/db-meta";
 import type { WorktreeRecord } from "@branchkit/core/orphans";
 import { type DbWithMeta, isWorktreeToken, SEVERAL_REPOS, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
 
 import { readCommonDir, readPorcelainWorktrees } from "./git";
-import { linkContextAt, listLocalBranches, readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
+import { linkContextAt, readBranches, readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
 
 /** `value`, or null when what it reads does not exist. Any other failure is one. */
 async function unlessAbsent<T>(value: Promise<T>): Promise<T | null> {
@@ -90,35 +91,46 @@ const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
  *
  * - with a mark on each that another clone or project still uses: the worktree it is linked to is there, or its branch has it in
  *   the primary checkout. Without one when that clone was deleted or moved, or can't be read: then it can be taken over;
+ * - with a mark on each whose branch was deleted: git took its id out of the config, and no branch has the name. One that is made
+ *   again with that name goes on with it. Without one when the id is from another place;
  * - with the id its branch has here, when that was recorded before the clone was moved: an id has the place of the clone in it.
+ *
+ * As they are when git can't say.
  */
-export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<D[]> {
-  const here = await readCommonDir(repoDir)
-    .then((commonDir) => realpath(commonDir))
-    .catch(() => null);
-  if (here === null) {
+export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<Array<D & DbWithMeta>> {
+  let branches: Awaited<ReturnType<typeof readBranches>>;
+  let here: string;
+  try {
+    [branches, here] = await Promise.all([readBranches(repoDir), readCommonDir(repoDir).then((commonDir) => realpath(commonDir))]);
+  } catch {
     return [...dbs];
   }
+  // The records also have a branch without commits, which git does not list.
+  const { localBranches, records } = branches;
   const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
     const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : gitDirIn(worktreeRepo);
     return clone === here ? null : clone;
   };
   const clones = [...new Set(dbs.map(otherClone))].filter((clone) => clone !== null);
   const contexts = new Map(await Promise.all(clones.map(async (clone) => [clone, await linkContextAt(clone)] as const)));
-  const isGone = ({ meta: { worktreeBranchId: id } }: D): boolean => id !== undefined && !existsSync(gitDirIn(id));
-  const localBranches = dbs.some(isGone) ? await listLocalBranches(repoDir) : undefined;
+  const isDeleted = ({ worktreeBranch: branch, worktreeBranchId: id }: DbMeta): boolean =>
+    branch !== undefined && id !== undefined && gitDirIn(id) === here && !localBranches.has(branch) && carriersOf(id, records).length === 0;
   return dbs.map((db) => {
     const { meta, name } = db;
+    const { worktreeBranchId: id, worktreeToken: token } = meta;
     const there = contexts.get(otherClone(db) ?? "");
     const isUsed =
       there !== undefined &&
-      (there.liveWorktrees.has(meta.worktreeToken ?? "") ||
+      ((token !== undefined && there.liveWorktrees.has(token)) ||
         (isOfPrimary(meta) && branchOfPrimary(name, meta, there.localBranches) !== undefined));
     if (isUsed) {
       return { ...db, usedElsewhere: true };
     }
-    const movedId = isGone(db) ? `${meta.worktreeBranchId?.split("@")[0]}@${here}` : null;
-    const isOurs = movedId !== null && localBranches !== undefined && carriersOf(movedId, localBranches).length > 0;
+    if (isDeleted(meta)) {
+      return { ...db, branchDeleted: true };
+    }
+    const movedId = id === undefined || existsSync(gitDirIn(id)) ? null : `${id.split("@")[0]}@${here}`;
+    const isOurs = movedId !== null && carriersOf(movedId, localBranches).length > 0;
     return isOurs ? { ...db, meta: { ...meta, worktreeBranchId: movedId } } : db;
   });
 }

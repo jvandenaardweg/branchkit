@@ -15,10 +15,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readWorktreeIdentity, recordBranchDb, worktreeLinkAt } from "./worktree-link";
-import { listWorktreeRecords, worktreeStillAt } from "./worktree-records";
+import { listWorktreeRecords, seenFromClone, worktreeStillAt } from "./worktree-records";
 
 let dir: string;
 let repo: string;
@@ -190,5 +191,46 @@ describe("worktreeStillAt", () => {
     writeFileSync(join(path, ".git"), `gitdir: ${join(dir, "deleted-repo", ".git", "worktrees", "x")}\n`);
 
     expect(await worktreeStillAt(path, "wt_aaaaaaaaaaaa")).toBe("unreadable");
+  });
+});
+
+describe("seenFromClone", () => {
+  /** Whether the database of the worktree at `path` is seen as one that a deleted branch left. */
+  const isDeleted = async (path: string): Promise<boolean> => (await seenFromClone([await linked(path)], repo))[0].branchDeleted === true;
+  const metas = new Map<string, DbWithMeta>();
+  async function linked(path: string): Promise<DbWithMeta> {
+    const known = metas.get(path) ?? { meta: (await worktreeLinkAt(path, [], "app_dev_feat")) ?? {}, name: "app_dev_feat" };
+    metas.set(path, known);
+    return known;
+  }
+
+  it("knows that a branch was deleted, and not only renamed or without commits", async () => {
+    const { path } = await addWorktree(repo, "feat");
+    expect(await isDeleted(path)).toBe(false);
+    git(path, "branch", "-m", "login");
+    expect(await isDeleted(path)).toBe(false);
+    git(path, "switch", "-q", "--detach");
+    git(repo, "branch", "-q", "-D", "login");
+    expect(await isDeleted(path)).toBe(true);
+    git(repo, "branch", "feat");
+    expect(await isDeleted(path)).toBe(false);
+
+    const unborn = await addWorktree(repo, "unborn");
+    git(unborn.path, "switch", "-q", "--orphan", "empty");
+    metas.delete(unborn.path);
+    expect((await linked(unborn.path)).meta).toMatchObject({ worktreeBranch: "empty", worktreeBranchId: expect.any(String) });
+    expect(await isDeleted(unborn.path)).toBe(false);
+  });
+
+  it("does not say so when the config can't be read, the id is from another place, or nothing is a repository", async () => {
+    const { path } = await addWorktree(repo, "feat");
+    const db = await linked(path);
+    git(path, "switch", "-q", "--detach");
+    git(repo, "branch", "-q", "-D", "feat");
+    const elsewhere = { ...db, meta: { ...db.meta, worktreeBranchId: "br_aaaaaaaaaaaa@/gone/.git" } };
+    expect(await seenFromClone([elsewhere], repo)).toEqual([elsewhere]);
+    expect(await seenFromClone([db], dir)).toEqual([db]);
+    writeFileSync(join(repo, ".git", "config"), "[branch\n");
+    expect(await seenFromClone([db], repo)).toEqual([db]);
   });
 });

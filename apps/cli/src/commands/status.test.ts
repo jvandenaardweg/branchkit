@@ -47,6 +47,7 @@ const lines = (status: Status, branchDbs = 1, inPrimary = false, onBase: Status[
     color: false,
     inPrimary,
     isMainBranch: status.branch === "main",
+    leftOver: [],
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
     onBase,

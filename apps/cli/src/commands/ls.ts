@@ -32,8 +32,8 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const uses = worktreeUses(worktrees, assigned, onSharedBase(worktrees));
     // Its worktree is there, but on another branch, or it is a branch's from the primary checkout.
     const notCheckedOut = new Map(
-      dbs.flatMap(({ meta, name }) => {
-        const isLinked = worktrees.some(({ token }) => token !== null && token === meta.worktreeToken);
+      dbs.flatMap(({ branchDeleted, meta, name }) => {
+        const isLinked = !branchDeleted && worktrees.some(({ token }) => token !== null && token === meta.worktreeToken);
         const branch = isLinked ? branchNow(meta, localBranches) : branchOfPrimary(name, meta, localBranches);
         return branch === undefined ? [] : [[name, branch]];
       })

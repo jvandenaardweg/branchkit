@@ -706,6 +706,86 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     expect(await metaOf(A_DB)).toMatchObject({ worktreeBranchId: `${id}@${join(repo, ".git")}` });
   }, 60_000);
 
+  describe("a branch that is deleted while its worktree goes on with another one", () => {
+    const leftOver = `${A_DB} is left over from feature/a, a branch that was deleted: \`branchkit new --from ${A_DB}\` copies it for this branch, \`branchkit prune ${A_DB}\` drops it`;
+
+    /** The worktree of feature/a, now on `next`, with feature/a deleted. */
+    async function onNext(): Promise<string> {
+      const path = await featureA();
+      git(path, "switch", "-q", "-c", "next", "main");
+      git(repo, "branch", "-q", "-D", "feature/a");
+      return path;
+    }
+
+    it("that one does not get its database, and is told where it is; `prune` drops it", async () => {
+      const path = await onNext();
+      const status = await cli(["status", "--worktree", path]);
+      expect(status.out).toContain("This worktree has no database of its own yet");
+      expect(status.out).toContain(`! ${leftOver}\n`);
+      for (const verb of [["run", "--", "true"], ["env"], ["check"]]) {
+        const { code, err } = await cli(["--worktree", path, ...verb]);
+        expect({ code, err }, verb[0]).toEqual({ code: 2, err: expect.stringContaining(leftOver) });
+      }
+      expect((await cli(["ls", "--worktree", path])).out).toMatch(new RegExp(String.raw`${A_DB} +\(no worktree\)`));
+
+      const made = await cli(["new", "--worktree", path]);
+      expect(made).toMatchObject({
+        code: 0,
+        err: expect.stringContaining(leftOver),
+        out: expect.stringContaining("created shop_dev_next"),
+      });
+      expect(await isMarked("shop_dev_next")).toBe(false);
+      expect((await cli(["env", "--worktree", path])).err).not.toContain("left over");
+
+      const listed = await cli(["prune", A_DB, "--dry-run", "--worktree", path]);
+      expect(listed.out).toMatch(/· branch feature\/a is gone$/);
+      expect(await json("prune", "--yes", "--worktree", path)).toMatchObject({ dropped: [{ name: A_DB }], skipped: [] });
+      expect(await branchDbs()).toEqual(["shop_dev_next"]);
+    }, 90_000);
+
+    it("the data can still come along, as after a rename by hand", async () => {
+      const path = await onNext();
+      expect((await cli(["new", "--from", A_DB, "--worktree", path])).code).toBe(0);
+      expect(await isMarked("shop_dev_next")).toBe(true);
+    }, 60_000);
+
+    it("a worktree that chose the base stays on it", async () => {
+      const path = await featureA();
+      git(path, "switch", "-q", "-c", "next", "main");
+      await json("use-base", "--worktree", path);
+      git(repo, "branch", "-q", "-D", "feature/a");
+      const ran = await cli(["--worktree", path, "run", "--", "true"]);
+      expect(ran).toMatchObject({ code: 0, err: expect.stringContaining("true runs on shop_development") });
+      expect((await cli(["status", "--worktree", path])).out).toContain(`! ${leftOver}\n`);
+    }, 60_000);
+
+    it("the branch made again there goes on with it, and so does a detached HEAD", async () => {
+      const path = await onNext();
+      git(path, "switch", "-q", "--detach");
+      expect(await json("env", "--worktree", path)).toMatchObject({ database: A_DB });
+      expect(await json("prune", "--yes", "--worktree", path)).toMatchObject({ dropped: [] });
+      git(path, "switch", "-q", "-c", "feature/a");
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: false, database: A_DB });
+      // With its new id it is a rename that git knows of.
+      git(path, "branch", "-m", "other");
+      expect(await json("env", "--worktree", path)).toMatchObject({ database: A_DB });
+    }, 60_000);
+
+    it("another branch whose name makes the same one is refused until it is pruned", async () => {
+      removeWorktree(await featureA());
+      const path = checkout("same", "feature-a");
+      git(repo, "branch", "-q", "-D", "feature/a");
+      const refusal = `refusing to use "${A_DB}": it is left over from the branch feature/a, which was deleted — prune it, or rename this branch`;
+      for (const verb of [["status"], ["new"], ["reset", "--yes"], ["rm", "--yes"], ["env"]]) {
+        expect(await cli([...verb, "--worktree", path])).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      }
+      expect(await cli(["diff", "feature-a", "--worktree", repo])).toMatchObject({ code: 2 });
+      expect(await isMarked(A_DB)).toBe(true);
+      expect(await json("prune", "--yes", "--worktree", path)).toMatchObject({ dropped: [{ name: A_DB }] });
+      expect(await json("new", "--worktree", path)).toMatchObject({ created: true, database: A_DB });
+    }, 60_000);
+  });
+
   it("a database without an id gets it from the next command, and until then prune does not say what it can't know", async () => {
     const path = await featureA();
     await forgetId(A_DB, "feature/a");

@@ -143,9 +143,11 @@ function tokenDbNameFor(token: string, cfg: NamingConfig): string {
 
 /** A worktree database with its parsed provenance, as `listWorktreeDbsWithMeta` returns them. */
 export interface DbWithMeta {
+  /** The branch it was made for was deleted, for certain (`seenFromClone` in `@branchkit/node/worktree-records`). */
+  branchDeleted?: boolean;
   meta: DbMeta;
   name: string;
-  /** A checkout of another clone or project still has it (`seenFromClone` in `@branchkit/node/worktree-records`). */
+  /** A checkout of another clone or project still has it (`seenFromClone` as well). */
   usedElsewhere?: boolean;
 }
 
@@ -179,12 +181,23 @@ export interface LinkContext {
   localBranches?: LocalBranches;
 }
 
+/** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
+const isLeftOverFor = ({ branchDeleted, meta }: DbWithMeta, branch: string | null): boolean =>
+  branchDeleted === true && branch !== null && branch !== meta.worktreeBranch;
+
+/** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
+export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly DbWithMeta[]): DbWithMeta[] =>
+  dbs.filter((db) => token !== null && db.meta.worktreeToken === token && !db.usedElsewhere && isLeftOverFor(db, branch));
+
 /**
  * Whether a worktree now on `branch` keeps the linked database `db`: it is on the branch
- * the link was written under, its branch was renamed (the recorded one is gone), or it
- * is detached (a bisect, a checked-out commit).
+ * the link was written under, its branch was renamed (the recorded one is gone, and nothing says that it
+ * was deleted), or it is detached (a bisect, a checked-out commit).
  */
 function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
+  if (isLeftOverFor(db, branch)) {
+    return false;
+  }
   const own = branchNow(db.meta, context.localBranches);
   return branch === null || own === undefined || own === branch || !context.localBranches?.has(own);
 }
@@ -233,7 +246,7 @@ const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalE
  * 2. the database that is the branch's by its id, whatever its name (not in the primary
  *    checkout while it works on the base), else the one with the name derived from the branch
  *    (or, detached, from the worktree directory) — adopted when its record says that Branchkit made it, and it
- *    is unlinked, or linked to a worktree that is gone or no longer on it;
+ *    is unlinked, or linked to a worktree that is gone or no longer on it, and not left over from another branch that was deleted;
  * 3. that same name, new.
  *
  * A database that ANOTHER live worktree still holds, or that is another existing branch's by
@@ -294,7 +307,8 @@ export function matchWorktreeDb(
   const isOthers = owner !== undefined && owner !== branch;
   const otherBase = otherBaseOf(existing, dbs, cfg);
   const isMade = isMadeForBranch(existing);
-  if (isMade && !(existing.usedElsewhere || held || isOthers || otherBase !== undefined)) {
+  const isLeftOver = branchOverride === undefined && isLeftOverFor(existing, branch);
+  if (isMade && !(existing.usedElsewhere || isLeftOver || held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
   if (branch === null && token !== null) {
@@ -314,6 +328,11 @@ export function matchWorktreeDb(
   }
   if (existing.usedElsewhere) {
     throw usedElsewhereError(existing, branch === null ? "check out a branch" : "rename this branch");
+  }
+  if (isLeftOver) {
+    throw new RefusalError(
+      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`
+    );
   }
   if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;

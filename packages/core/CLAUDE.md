@@ -59,7 +59,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
   `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`
   keeps the database; a branch *switch* does not (a link is followed only while its
-  recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name, if its record says Branchkit made it → new; detached
+  recorded branch is current, renamed, gone without a word on which of the two, or HEAD is detached; after a delete it is no
+  other branch's, see `branchDeleted`, which `seenFromClone` in node sets). `matchWorktreeDb` (linked → adopt the derived name, if its record says Branchkit made it → new; detached
   worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
   never map a worktree to a database by `devDbNameForBranch` alone.
 - `branch-id.ts` — what the branch recorded on a database is called now (`branchNow`, `branchById`): the branch's id in

@@ -40,7 +40,7 @@ export interface Orphan {
   /** What `branch` was called when the database was linked to it; null when that has not changed. */
   renamedFrom: string | null;
   sizeBytes: number | null;
-  /** Null for one that was made in the primary checkout. */
+  /** Null for one that was made in the primary checkout, or whose worktree is still there. */
   worktreePath: string | null;
 }
 
@@ -58,6 +58,8 @@ interface Found {
   names: Set<string>;
   orphans: DbWithMeta[];
   skipped: Skipped[];
+  /** Those of the worktrees there are. */
+  tokens: ReadonlySet<string | null>;
 }
 
 const inUseMessage = (clients: string[]): string => `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`;
@@ -81,7 +83,12 @@ async function look(context: CliContext): Promise<Found> {
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
-  const { localBranches, orphans, skipped } = await judgeBranchDbs(context.mainWorktreeRoot, context.naming, dbs, new Set(clients.keys()));
+  const { localBranches, orphans, skipped, tokens } = await judgeBranchDbs(
+    context.mainWorktreeRoot,
+    context.naming,
+    dbs,
+    new Set(clients.keys())
+  );
   return {
     checkpoints,
     localBranches,
@@ -95,6 +102,7 @@ async function look(context: CliContext): Promise<Found> {
       name: db.name,
       reason,
     })),
+    tokens,
   };
 }
 
@@ -194,8 +202,8 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         clonedAt: meta.clonedAt ?? null,
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
-        // One without a path is never taken for an orphan.
-        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath as string),
+        // One without a path is never taken for an orphan. Its worktree can still be there, on another branch than the one that was deleted.
+        worktreePath: isOfPrimary(meta) || found.tokens.has(meta.worktreeToken as string) ? null : (meta.worktreePath as string),
       }))
     );
     const listing = [

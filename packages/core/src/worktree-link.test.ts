@@ -11,6 +11,7 @@ import {
   hasWorktreeLink,
   isRepoId,
   isWorktreeToken,
+  leftOverIn,
   linkContextOf,
   linkedRepo,
   matchWorktreeDb,
@@ -196,6 +197,25 @@ describe("matchWorktreeDb", () => {
     expect(() => matchWorktreeDb(wt(null), [...folder, ...theirs(`app_dev_${T1}`)], live, NAMING)).toThrow(
       `refusing to use "app_dev_${T1}": it belongs to`
     );
+  });
+
+  it("gives what a deleted branch left to no other branch, by its link or its name, but to the same one and a detached HEAD", () => {
+    const meta = { ...MADE, worktreeBranch: "feat", worktreeBranchId: "br_a", worktreeToken: T1 };
+    const left = [{ ...db("app_dev_feat", meta), branchDeleted: true }];
+    expect(matchWorktreeDb(wt("next"), left, live, NAMING)).toEqual({ dbName: "app_dev_next", kind: "new" });
+    expect(leftOverIn(wt("next"), left)).toEqual(left);
+    for (const branch of ["feat", null]) {
+      expect(matchWorktreeDb(wt(branch), left, live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "linked", renamedFrom: null });
+      expect(leftOverIn(wt(branch), left)).toEqual([]);
+    }
+    expect(leftOverIn(wt("next", null), left)).toEqual([]);
+    expect(leftOverIn(wt("next"), [{ ...left[0], usedElsewhere: true }])).toEqual([]);
+    const refusal =
+      'refusing to use "app_dev_feat": it is left over from the branch feat, which was deleted — prune it, or rename this branch';
+    expect(() => matchWorktreeDb(wt("Feat"), left, live, NAMING)).toThrow(refusal);
+    expect(() => matchWorktreeDb(wt("Feat", null), left, live, NAMING)).toThrow(refusal);
+    // Named on the command line it is meant.
+    expect(matchWorktreeDb(wt("x", null), left, live, NAMING, "Feat")).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
   });
 
   it("never takes one that nothing says it made, whatever its name", () => {

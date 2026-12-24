@@ -16,7 +16,7 @@ import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { lookAtApps } from "./check";
-import { pointBack } from "./target";
+import { leftOverLines, pointBack } from "./target";
 
 export interface Status {
   /** What the apps of this worktree have open; null when that can't be seen. */
@@ -51,13 +51,18 @@ export interface StatusOptions {
   inPrimary: boolean;
   /** On the main branch, whose work the base has. */
   isMainBranch: boolean;
+  /** What to say of the databases that deleted branches left here. */
+  leftOver: string[];
   naming: NamingConfig;
   now: number;
   /** The settings that lead an app to the base, although the worktree has a database of its own. */
   onBase: OtherSetting[];
 }
 
-export function statusLines(status: Status, { branchDbs, color, inPrimary, isMainBranch, naming, now, onBase }: StatusOptions): string[] {
+export function statusLines(
+  status: Status,
+  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase }: StatusOptions
+): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
@@ -108,14 +113,12 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const rows = facts.flatMap(([name, value]) => (value ? [[`  ${paint("dim", name)}`, value]] : []));
   // While that is undecided, the last line says what to do.
   const fix = status.database === null ? "" : ` — ${pointBack(uses, base)}`;
-  const warnings = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map(
-    (line) => `${paint("yellow", "!")} ${escaped(line)}${fix}`
-  );
-  if (status.uncheckedMigrations.length > 0) {
-    warnings.push(
-      `${paint("yellow", "!")} not checked: the migrations in ${escaped(few(status.uncheckedMigrations))}. Branchkit can check only one folder, so promote refuses`
-    );
-  }
+  const wrong = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map((line) => `${line}${fix}`);
+  const unchecked =
+    status.uncheckedMigrations.length > 0
+      ? [`not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder, so promote refuses`]
+      : [];
+  const warnings = [...wrong, ...leftOver, ...unchecked].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -150,7 +153,16 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
     const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
-    const options = { branchDbs, color: io.color, inPrimary, isMainBranch, naming, now: Date.now(), onBase };
+    const options = {
+      branchDbs,
+      color: io.color,
+      inPrimary,
+      isMainBranch,
+      leftOver: leftOverLines(checkout),
+      naming,
+      now: Date.now(),
+      onBase,
+    };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });
 }

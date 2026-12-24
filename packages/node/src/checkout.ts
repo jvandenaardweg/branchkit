@@ -13,6 +13,7 @@ import {
   type DbWithMeta,
   hasWorktreeLink,
   isMadeForBranch,
+  leftOverIn,
   type LinkContext,
   matchWorktreeDb,
   type WorktreeDbMatch,
@@ -53,7 +54,11 @@ export type CheckoutDb =
   /** The base: this is the primary checkout, and `new` gave its branch no database there. */
   | { dbName: null; state: "primary" };
 
-export type Checkout = CheckoutDb & { identity: WorktreeIdentityInfo };
+export type Checkout = CheckoutDb & {
+  identity: WorktreeIdentityInfo;
+  /** The databases of branches this worktree was on that were deleted, when it has none of its own: one of them may be missed. */
+  leftOver?: DbWithMeta[];
+};
 
 /** The project's branch databases and what git has on its worktrees and branches, to judge a checkout by. */
 export interface CheckoutCatalog {
@@ -74,7 +79,7 @@ function matchOf(identity: WorktreeIdentityInfo, { dbs, links, naming }: Checkou
   }
 }
 
-const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch): Checkout => {
+const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch, dbs: readonly DbWithMeta[]): Checkout => {
   if (match instanceof Error) {
     return { dbName: null, identity, refusal: match, state: "base" };
   }
@@ -82,7 +87,8 @@ const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeD
   if (match.kind !== "new") {
     return { dbName, identity, renamedFrom: match.renamedFrom ?? null, state: "own" };
   }
-  return { dbName, identity, state: identity.choseBase ? "base" : "undecided" };
+  const leftOver = leftOverIn(identity, dbs);
+  return { dbName, identity, state: identity.choseBase ? "base" : "undecided", ...(leftOver.length > 0 ? { leftOver } : {}) };
 };
 
 /**
@@ -90,7 +96,7 @@ const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeD
  * can't be told which database is its own, or when the name it would get is another branch's, unless it chose the base.
  */
 export function judgeCheckout(identity: WorktreeIdentityInfo, catalog: CheckoutCatalog): Checkout {
-  return identity.worksOnBase ? { dbName: null, identity, state: "primary" } : matched(identity, matchOf(identity, catalog));
+  return identity.worksOnBase ? { dbName: null, identity, state: "primary" } : matched(identity, matchOf(identity, catalog), catalog.dbs);
 }
 
 /**
@@ -146,12 +152,12 @@ export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: stri
     const link = worktreeLinkFor({ ...identity, token }, branchId);
     if (match.kind === "adopted" || match.renamedFrom !== null) {
       await linkWorktreeDb(ctx, match.dbName, link);
-    } else if (branchId !== undefined && !hasWorktreeLink(recorded ?? {}, link)) {
+    } else if (branchId !== undefined && recorded !== undefined && !hasWorktreeLink(recorded, link)) {
       // Only the owner of a database can record something on it, and no command depends on this.
       await linkWorktreeDb(ctx, match.dbName, link).catch(() => undefined);
     }
   }
-  return matched(identity, match);
+  return matched(identity, match, dbs);
 }
 
 /** The database of a branch that a command is given by name. */
@@ -195,7 +201,8 @@ export async function findBranchDb(
     dbName !== branch &&
     ((found !== undefined && (found.usedElsewhere || !isMadeForBranch(found))) ||
       ![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
-      (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
+      ((found?.branchDeleted ? found.meta.worktreeBranch !== branch : owner !== undefined && owner !== branch) &&
+        localBranches?.has(branch) === true));
   return {
     branches: dbs.flatMap(({ meta, name }) => {
       const worktree = assigned.get(name);
