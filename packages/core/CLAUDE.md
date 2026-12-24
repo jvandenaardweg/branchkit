@@ -92,6 +92,8 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
 - `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
   (migrate + injection command) use on cancel/timeout.
+- `git-env.ts` — `gitEnv`, the environment for every git command we run: without the variables by which git tells a hook
+  which repository it is in, as those go before `-C`. In node and the apps, use `execGit` or `askGit` from `packages/node`, which have it.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
   actions, CLI, hooks) must go through it** so none can provision differently.

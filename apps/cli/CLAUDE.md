@@ -10,12 +10,14 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
   checkout uses. `commands/init/` is the guided setup, one file per part.
 - `actions/`: what changes something (create, reset, drop, promote, stay on the base, write the env file). The commands and the view
   both call these. An action never prints or asks: it returns what it did and reports steps and `warning:`/`note:` lines as events.
+  `same-db.ts` is for what asks first: whether a database is still the one that was shown. A command gets that from `askAbout`
+  in `commands/target.ts`.
 - `view/`: bare `branchkit`. `actions.ts` has what a row offers, `execute.ts` does it, `frame.ts` and `details.ts` lay it out, and
   `view.ts` is the loop. All but `execute.ts` and `view.ts` are pure.
 - `output/`: how things are written, as lines of text. It never reads a database, a file or git.
 - `project-tree.ts`: every database of the project with its worktree and migrations, for `tree`, `status` and the view.
 - The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
-  (`env-refs.ts`), the pg tools (`pg-tools.ts`), and so on.
+  (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools (`pg-tools.ts`), and so on.
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
   (`own-tools.ts`). `bundle.mjs` makes the file for Node, for systems without a program and for updates from 0.2.0, and lays
   out the release. What only Bun understands stays in `one-file.mjs`, as the tests and the file for Node run on Node.

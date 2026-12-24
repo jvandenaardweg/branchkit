@@ -14,6 +14,8 @@ runtime dependency; this package is where pg-composing infra lives.
   optional non-interactive env + timeout, invalidates the fetch-staled caches on
   success; `invalidateRepoStateCaches` for externally-observed git activity — the
   app's gitdir watcher); owns `StaleWorktree`.
+- `exec-git.ts` — `execGit`, the one place that starts git here, with core's `gitEnv`. `askGit` in `git.ts` is the same for
+  a question that may fail.
 - `origin-migrations.ts` — `resolveOriginMigrations`: best-effort read of the
   migrations committed on origin's default branch (all-null on any failure), shared
   by the CLI and the app's promote path so the origin-aware promote guard sees
@@ -55,7 +57,7 @@ runtime dependency; this package is where pg-composing infra lives.
 - `checkout.ts` — which database a checkout uses, decided here for both CLIs and the app: `own`, the `base` it chose,
   `undecided`, or `primary` (the primary checkout, whose branch has none of its own). `settleCheckout` for a command that
   acts on it (it records what ties the database to the checkout), `readCheckout` for one that only looks, `judgeCheckout`
-  with lists at hand, `findBranchDb` for a branch by name; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
+  with lists at hand, `findBranchDb` for a branch by name, `refusalAt` for why `new` would refuse; `worktreeLinkState`, `worktreeDbAt` and `listedWorktreeDb` are
   the app's. Don't work this out from a branch, a token or a file in new code.
 - `worktree-link.ts` — reads and writes what Branchkit keeps in git: the token file, the choice for
   the base, the clone's id (`.git/branchkit-repo-id`) and the branches' records in the git config. `listWorktreesWithTokens`
@@ -66,6 +68,8 @@ runtime dependency; this package is where pg-composing infra lives.
   `branch.<name>.branchkitdb` is the exception: a branch in the primary checkout has no other link to its database.
 - `worktree-records.ts` — the git side of core's `orphans`: every worktree git has a record of, also one whose
   folder is gone and with its token, and the clone's id. Throws on a record it can't read, where `worktree-link.ts` leaves it out.
+  `seenFromClone` marks the databases that another clone still uses, or whose branch was deleted. Core's `matchWorktreeDb`,
+  `assignWorktreeDbs` and `judgeOrphans` go by those marks, so give them a list that went through it.
 - `left-over.ts` — `leftOverDbs`, which databases no worktree uses and why one may still be in use: what the CLI, the app
   and `branchkit-desktop` all go by before they call a database an orphan or sweep it.
 - `worktree-ops-factory.ts` — the single factory composing core's `WorktreeOpsContext`
