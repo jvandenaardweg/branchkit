@@ -2,3 +2,5 @@
 /install.sh https://github.com/jvandenaardweg/branchkit/releases/latest/download/install.sh 302
 # The markdown homepage under the name some agents look for. 200: the same file, not a redirect.
 /llms.txt /index.md 200
+# Each click on a copy button asks for an address in here, so that Cloudflare counts it (count in src/home/copy.ts).
+/c/* /c.txt 200

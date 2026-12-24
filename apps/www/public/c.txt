@@ -1,0 +1,1 @@
+The copy buttons on branchkit.dev ask for this file, so that their clicks can be counted. It sets no cookies.

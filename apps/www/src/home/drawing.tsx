@@ -320,7 +320,7 @@ interface Inside {
   h: number;
 }
 const APPS = {
-  checkout: ({ x, y, w, h }: Inside) => (
+  payments: ({ x, y, w, h }: Inside) => (
     <>
       <Box x={x} y={y} width={w} height={h * 0.26} />
       <Bar x={x + 10} y={y + h * 0.13 - 3} width={w * 0.34} />
