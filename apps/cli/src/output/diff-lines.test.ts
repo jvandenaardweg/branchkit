@@ -141,6 +141,10 @@ describe("overviewLines", () => {
   it("says so when nothing differs", () => {
     expect(overviewLines({ ...diffOf([]), branch: null }, false)).toEqual(["shop_dev_coupons compared with base", "", "  No differences."]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
+    // Red is for data that is lost.
+    expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");
+    const loses = diffOf([entry("orders", { counts: { added: 0, changed: 0, removed: 1 } })]);
+    expect(lostDataLine(loses, true)).toBe(`\u001B[31m${lostDataLine(loses, false)}\u001B[39m`);
   });
 });
 
@@ -216,6 +220,46 @@ describe("tableLines", () => {
       "  unique index  gin (tags)          –",
       "",
       "  The rows are the same.",
+    ]);
+  });
+
+  it("lists every constraint, also of a column that was there, and pairs only what is about the same", () => {
+    const added = (columns: string[], definition: string) => ({ change: "added" as const, columns, definition });
+    const removed = (columns: string[], definition: string) => ({ change: "removed" as const, columns, definition });
+    const schema = shape("orders", {
+      columns: [column("code", null, "text"), column("note", "text", "character varying(9)")],
+      constraints: [
+        added(["code"], "FOREIGN KEY (code) REFERENCES codes(code)"),
+        added(["email"], "UNIQUE (email)"),
+        added(["note"], "UNIQUE (note)"),
+        removed(["total"], "CHECK ((total > 0))"),
+        removed(["total"], "CHECK ((total < 9))"),
+        added(["total"], "CHECK ((total > 1))"),
+        added(["total"], "UNIQUE (total)"),
+        added(["price"], "CHECK ((price > 1))"),
+      ],
+    });
+    expect(tableLines(item("orders", { schema }), [], false, 100).slice(3, -2)).toEqual([
+      "  code    –          text, references codes(code)",
+      "  note    text       varchar(9)",
+      "  unique  –          (email)",
+      "  unique  –          (note)",
+      "  check   total > 0  total > 1",
+      "  check   total < 9  –",
+      "  unique  –          (total)",
+      "  check   –          price > 1",
+    ]);
+  });
+
+  it("says nothing of more rows or of columns where there are none", () => {
+    const data = entry("orders", { counts: { added: 1, changed: 0, removed: 0 } });
+    expect(tableLines(item("orders", { data }), [{ change: "added", columns: [], pk: { id: "7" } }], false, 80)).toEqual([
+      "orders compared with base",
+      "",
+      "  ROW",
+      "  7    new",
+      "",
+      "One row: branchkit diff orders 7",
     ]);
   });
 
