@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/jvandenaardweg/branchkit/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** make the agent skill four times shorter ([#95](https://github.com/jvandenaardweg/branchkit/issues/95)) ([1e5c681](https://github.com/jvandenaardweg/branchkit/commit/1e5c681ac86e3158c6c03ddd3cafc744256f645b))
+
+
+### Bug Fixes
+
+* **cli:** keep tests off the branch's data, and new env files private ([#99](https://github.com/jvandenaardweg/branchkit/issues/99)) ([e88d354](https://github.com/jvandenaardweg/branchkit/commit/e88d354bcf93ab995aaec10c18f914240b23cbe4))
+* **cli:** keep what a merge can't bring over, and say what stays behind ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** never replace or use a database that is not the branch's own ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** say what a command leaves behind, closes or overwrites ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** say what a command would do when nobody can confirm it ([1e5c681](https://github.com/jvandenaardweg/branchkit/commit/1e5c681ac86e3158c6c03ddd3cafc744256f645b))
+
 ## [0.3.0](https://github.com/jvandenaardweg/branchkit/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
