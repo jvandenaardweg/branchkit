@@ -28,9 +28,10 @@ import { startHome } from "./start";
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
 
-function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
+/** `place` tells the buttons apart when their clicks are counted. */
+function CopyButton({ kind, place, className, children }: { kind: CopyKind; place: string; className?: string; children: string }) {
   return (
-    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind}>
+    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind} data-place={place}>
       {children}
     </button>
   );
@@ -87,8 +88,10 @@ function Hero() {
           <span>Any git worktree or branch can have its own copy of the database, data included.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt">Copy install prompt</CopyButton>
-          <CopyButton kind="install" className="line">
+          <CopyButton kind="prompt" place="hero">
+            Copy install prompt
+          </CopyButton>
+          <CopyButton kind="install" place="hero" className="line">
             Copy install command
           </CopyButton>
         </div>
@@ -308,7 +311,9 @@ function Skill() {
         <p>
           <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="prompt">Copy install prompt</CopyButton>
+        <CopyButton kind="prompt" place="skill">
+          Copy install prompt
+        </CopyButton>
       </div>
     </section>
   );
@@ -324,7 +329,9 @@ function Install() {
           curl <span className="stay">-fsSL</span> {SITE}/<wbr />
           install.sh <span className="stay">| sh</span>
         </code>
-        <CopyButton kind="install">Copy install command</CopyButton>
+        <CopyButton kind="install" place="end">
+          Copy install command
+        </CopyButton>
       </div>
       <p className="needs">
         macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
@@ -354,7 +361,9 @@ export function HomePage() {
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt">Copy install prompt</CopyButton>
+        <CopyButton kind="prompt" place="header">
+          Copy install prompt
+        </CopyButton>
       </header>
       <main id="main">
         <Hero />

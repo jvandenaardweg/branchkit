@@ -35,6 +35,14 @@ async function copyText(text: string) {
   }
 }
 
+/** Cloudflare counts the requests to each address, so this is how many clicks each button gets. See the README. */
+function count({ copy, place }: DOMStringMap) {
+  // Past the browser's cache, or a second click would not be counted.
+  fetch(`/c/${copy}-${place}`, { cache: "no-store" }).catch(() => {
+    // Not counted, and nothing the visitor should notice.
+  });
+}
+
 /** The ordered 16 by 16 pattern the panel is printed in, 0 to 255. */
 function threshold(i: number, j: number) {
   let value = 0;
@@ -270,6 +278,7 @@ export function startCopy({ reduced, signal }: Stage) {
       }
       const button = target.closest<HTMLElement>("[data-copy]");
       if (button) {
+        count(button.dataset);
         copy(button);
       }
     },

@@ -34,6 +34,13 @@ curl -H "Accept: text/markdown" https://branchkit.dev
 The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
 Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
 
+## Counting clicks on the copy buttons
+
+Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
+`/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`. Cloudflare counts the
+requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan
+keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+
 ## Develop
 
 From the repo root:
