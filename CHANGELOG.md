@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.4.0](https://github.com/jvandenaardweg/branchkit/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** make the agent skill four times shorter ([#95](https://github.com/jvandenaardweg/branchkit/issues/95)) ([1e5c681](https://github.com/jvandenaardweg/branchkit/commit/1e5c681ac86e3158c6c03ddd3cafc744256f645b))
+* **cli:** say how many new rows a merge brought over, and warn in rm, prune and reset when a branch has the only copy ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** show what merges remember in config, and end that with config --forget ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** merge without a superuser from postgres 15 on, with two grants ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+
+
+### Bug Fixes
+
+* **cli:** never replace, use or drop a database of your own because of its name ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** keep the branch databases of two clones of a repo apart ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** keep the old database until the copy is complete in new, reset and checkpoint restore ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** keep the owners and permissions of the base in promote ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** refuse to promote when the repo has several migration folders ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** ask in a merge about changes that a later migration hid ([#96](https://github.com/jvandenaardweg/branchkit/issues/96)) ([979ff44](https://github.com/jvandenaardweg/branchkit/commit/979ff441d60b8431a77c1293b57582b93123838d))
+* **cli:** keep the rows of a branch that a merge could not bring over ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** ask in a merge about a deleted row that the base has again ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** finish merge --undo for large merges ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** give a command that works for a migration that drizzle-kit migrate leaves out ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** recognise more columns that hold an id without a foreign key in a merge ([#100](https://github.com/jvandenaardweg/branchkit/issues/100)) ([4a16d00](https://github.com/jvandenaardweg/branchkit/commit/4a16d00797e07cd60c18a87b5130bee871d2e3f9))
+* **cli:** leave a test database alone in new, also when a test run still has to make it ([#99](https://github.com/jvandenaardweg/branchkit/issues/99)) ([e88d354](https://github.com/jvandenaardweg/branchkit/commit/e88d354bcf93ab995aaec10c18f914240b23cbe4))
+* **cli:** let only the owner read an env file that branchkit makes ([#99](https://github.com/jvandenaardweg/branchkit/issues/99)) ([e88d354](https://github.com/jvandenaardweg/branchkit/commit/e88d354bcf93ab995aaec10c18f914240b23cbe4))
+* **cli:** warn in new and reset when git would commit the connection string ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** say in rm which env files still lead to the dropped database ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** warn in status and run of an ignored .env that leads to the base ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** count the base rows that promote overwrites ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** say how many connections a command closed ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** lead run -- psql to the base in the primary checkout ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** remember --url when no env file has it ([#97](https://github.com/jvandenaardweg/branchkit/issues/97)) ([1261db1](https://github.com/jvandenaardweg/branchkit/commit/1261db14f1b24d1c7deb4e3f02a9a896cf2df663))
+* **cli:** say what a command would do when nobody can confirm it ([#95](https://github.com/jvandenaardweg/branchkit/issues/95)) ([1e5c681](https://github.com/jvandenaardweg/branchkit/commit/1e5c681ac86e3158c6c03ddd3cafc744256f645b))
+
 ## [0.3.0](https://github.com/jvandenaardweg/branchkit/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
