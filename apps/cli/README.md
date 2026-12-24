@@ -453,6 +453,11 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
   (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
   servers is always refused.
 
+Connections are encrypted when the connection string asks for it, by the same rules as `psql`: `sslmode=require`
+encrypts, `verify-ca` and `verify-full` also check the server's certificate, and `sslrootcert`, `sslcert` and `sslkey`
+name the files. Branchkit stops when the server can't do what is asked. `allow` and `prefer` are fine without
+encryption, so with those it connects without. A string that says nothing leaves it to `$PGSSLMODE`.
+
 A worktree finds its database by a **link**, not by its branch name alone: `new` writes
 a random token into the worktree's own git admin directory (`.git/worktrees/<id>/branchkit-id`)
 and the same token into the database's provenance, with the clone it is of (an id in

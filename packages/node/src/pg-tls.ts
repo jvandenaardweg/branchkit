@@ -1,0 +1,102 @@
+/**
+ * Whether a connection string wants an encrypted connection, and whose certificate it trusts, by the rules of libpq
+ * (https://www.postgresql.org/docs/current/libpq-ssl.html): the driver then does what pg_dump, pg_restore and psql do
+ * with the same string.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { ConnectionOptions } from "node:tls";
+
+import { RefusalError } from "@branchkit/core/errors";
+
+const UNENCRYPTED = ["disable", "allow", "prefer"];
+const MODES = [...UNENCRYPTED, "require", "verify-ca", "verify-full"];
+
+/** The other ways to say it: `ssl` is for JDBC and node-postgres, and `no-verify` is what node-postgres calls `require`. */
+const ALIASES: Record<string, string> = { "0": "disable", "1": "require", false: "disable", "no-verify": "require", true: "require" };
+
+interface TlsSettings {
+  /** The client's own certificate and its key, for a server that wants to see one. */
+  client: { cert: string; key: string } | null;
+  mode: string;
+  /** The file with the CAs to trust, `system` for the usual ones, or null. */
+  rootCert: string | null;
+}
+
+/** Null when the string does not say anything about it: $PGSSLMODE then decides, for the driver and for the tools. */
+function tlsSettings(connectionString: string): TlsSettings | null {
+  const params = new URL(connectionString).searchParams;
+  const param = (name: string): string | null => params.getAll(name).at(-1) || null;
+  const cert = param("sslcert");
+  const key = param("sslkey");
+  const ownRootCert = param("sslrootcert");
+  const implied = ownRootCert === "system" ? "verify-full" : ownRootCert || key ? "require" : null;
+  const said = param("sslmode") ?? param("ssl") ?? implied;
+  if (said === null) {
+    return null;
+  }
+  const mode = ALIASES[said] ?? said;
+  if (!MODES.includes(mode)) {
+    throw new RefusalError(`the connection string has sslmode "${said}" — use one of ${MODES.join(", ")}`);
+  }
+  const rootCert = said === "no-verify" ? null : (ownRootCert ?? (process.env.PGSSLROOTCERT || null));
+  if (mode === "verify-ca" && rootCert === null) {
+    throw new RefusalError("sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file> to the connection string");
+  }
+  return { client: cert && key ? { cert, key } : null, mode, rootCert };
+}
+
+function read(param: string, file: string): string {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    throw new RefusalError(`can't read the ${param} of the connection string, ${resolve(file)} (${(error as NodeJS.ErrnoException).code})`);
+  }
+}
+
+/**
+ * The driver's `ssl`. It can't try both ways, so `allow` and `prefer`, which are fine without encryption, connect without it.
+ */
+export function tlsOptions(connectionString: string): ConnectionOptions | false | undefined {
+  const tls = tlsSettings(connectionString);
+  if (tls === null) {
+    return undefined;
+  }
+  const { client, mode, rootCert } = tls;
+  if (UNENCRYPTED.includes(mode)) {
+    return false;
+  }
+  const options: ConnectionOptions = {};
+  if (client) {
+    options.cert = read("sslcert", client.cert);
+    options.key = read("sslkey", client.key);
+  }
+  if (rootCert !== null && rootCert !== "system") {
+    options.ca = read("sslrootcert", rootCert);
+  }
+  if (mode !== "verify-full") {
+    if (rootCert === null) {
+      options.rejectUnauthorized = false;
+    } else {
+      // The certificate has to be from that CA, for whatever host.
+      options.checkServerIdentity = () => undefined;
+    }
+  }
+  return options;
+}
+
+/** The same for pg_dump and pg_restore, which get the host and port on their command line. */
+export function tlsEnv(connectionString: string): Record<string, string> {
+  const tls = tlsSettings(connectionString);
+  if (tls === null) {
+    return {};
+  }
+  const { client, mode, rootCert } = tls;
+  // The driver trusts the usual CAs when no other is named. libpq only does when told so.
+  const trusted = rootCert ?? (mode === "verify-full" ? "system" : null);
+  return {
+    PGSSLMODE: mode,
+    ...(trusted === null ? {} : { PGSSLROOTCERT: trusted }),
+    ...(client === null ? {} : { PGSSLCERT: client.cert, PGSSLKEY: client.key }),
+  };
+}
