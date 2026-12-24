@@ -15,6 +15,7 @@ import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { pgConnectionParams } from "./pg-connection-url";
 import { pickPgMajor } from "./pg-major";
+import { tlsEnv } from "./pg-tls";
 
 type PgTool = "pg_dump" | "pg_restore";
 
@@ -160,6 +161,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const env = {
     ...process.env,
     PGPASSWORD: params.password,
+    ...tlsEnv(connectionString),
     ...loaderEnv(existsSync(libDir) ? libDir : null),
   };
 

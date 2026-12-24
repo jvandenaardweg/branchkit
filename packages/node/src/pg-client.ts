@@ -10,6 +10,7 @@ import { Client, type ClientConfig, Pool } from "pg";
 
 import { pgConnectionParams } from "./pg-connection-url";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
+import { tlsOptions } from "./pg-tls";
 
 export interface TestConnectionResult {
   /** Whether the role can CREATE DATABASE. */
@@ -62,6 +63,7 @@ export function clientConfigFor(connectionString: string, database: string, quer
     user,
     password,
     database,
+    ssl: tlsOptions(connectionString),
     connectionTimeoutMillis: 4000,
     // Long-running clones (CREATE DATABASE ... TEMPLATE) must not be cut off, so
     // ops connectors pass no query timeout; the topology (read) connector passes one.

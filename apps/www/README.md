@@ -20,6 +20,12 @@ The image in link previews, `public/og.png`, is a picture of the top of the page
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
+## Fonts
+
+The two fonts in `src/assets/fonts` have only the characters that the website uses, and Geist Mono
+only its regular weight. `pnpm build` fails when a page has a character that isn't in them. Add it to
+the list in `scripts/fonts.mjs`, run `pnpm fonts` and commit the new fonts.
+
 ## The markdown version for agents
 
 Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
@@ -49,6 +55,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
+pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
 pnpm lint           # oxlint --fix
@@ -76,7 +83,8 @@ pnpm run deploy                 # build and put it live (`pnpm deploy` is a diff
 ### GitHub Actions
 
 [`deploy-www.yml`](../../.github/workflows/deploy-www.yml) runs the same deploy. Until the launch
-it only runs by hand, from the Actions tab. It needs two repository secrets:
+it only runs by hand, from the Actions tab. It needs two secrets in the `production`
+environment, which only `main` can use:
 
 | Secret | Where to get it |
 |---|---|

@@ -78,7 +78,12 @@ export function connectionTargets(
   env: Record<string, string | undefined> = process.env
 ): ConnectionTargets | null {
   try {
-    const driver = parse(connectionString) as unknown as Record<string, unknown>;
+    // Only host and port matter here. For the rest, the parser would read certificate files and print warnings.
+    const url = new URL(connectionString);
+    for (const name of [...url.searchParams.keys()].filter((param) => param.startsWith("ssl"))) {
+      url.searchParams.delete(name);
+    }
+    const driver = parse(url.toString()) as unknown as Record<string, unknown>;
     const tools = pgConnectionParams(connectionString);
     const driverHost = String(driver.host || env.PGHOST || "localhost");
     const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
