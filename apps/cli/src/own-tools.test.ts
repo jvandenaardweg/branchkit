@@ -136,6 +136,8 @@ describe("the tools a command gets", () => {
     expect(localToolsIssue(forServer(100))?.message).toMatch(
       /^Postgres 100 client tools \(pg_dump\/pg_restore\) missing — only .*98, 99 found\. A copy/
     );
+    // Nothing is copied with them either.
+    expect(() => pgToolsRoot(forServer(100))).toThrow(localToolsIssue(forServer(100))?.message);
   });
 
   it("are those of the folder that the user chose, before ours", () => {

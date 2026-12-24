@@ -361,14 +361,8 @@ export async function buildContext(
     pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
     snapshotSync: createSnapshotSync,
     // A getter: tools are only resolved (and PATH probed) by commands that dump/restore.
-    // Tools that can't serve this server are refused before anything is copied, with the
-    // fix in the message, instead of a bare "pg_restore exited with code 1" at the end.
     tools: {
       get pgRootDir() {
-        const issue = localToolsIssue(tools);
-        if (issue) {
-          throw new RefusalError(issue.message);
-        }
         return pgToolsRoot(tools);
       },
     },

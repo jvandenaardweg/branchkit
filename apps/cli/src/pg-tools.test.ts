@@ -227,6 +227,7 @@ describe("the tools on PATH", () => {
       expect(installedToolMajors(using(), {})).toEqual([]);
       expect(issue(null)).toBeNull();
       expect(issue(17)).toMatchObject({ found: "none found", install: null, serverMajor: 17 });
+      expect(() => pgToolsRoot({ ...using(), serverMajor: 17 }, {})).toThrow(/^Postgres 17 client tools .* missing — none found\./);
       vi.stubEnv("PATH", `${programsIn(join(root, "bin"), { brew: "" })}:/bin`);
       expect(issue(17)).toMatchObject({ found: "none found", install: "brew install postgresql@17" });
       // The folder that `init` saved.
