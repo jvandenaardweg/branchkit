@@ -303,12 +303,6 @@ describe("createConnector", () => {
     const connector = createConnector("postgres://u:p@localhost:5432/base");
     await expect(connector.withClient("app_dev", (client) => client.query("SELECT 1"))).rejects.toThrow("relation does not exist");
   });
-
-  it("ignores teardown errors from client.end()", async () => {
-    pg.clientEnd.mockRejectedValueOnce(new Error("end failed"));
-    const connector = createConnector("postgres://u:p@localhost:5432/base");
-    await expect(connector.withClient("app_dev", async () => "ok")).resolves.toBe("ok");
-  });
 });
 
 describe("createPooledConnector", () => {

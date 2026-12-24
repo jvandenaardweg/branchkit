@@ -60,8 +60,8 @@ describe("runMigrateCommand", () => {
   it("goes by how the command ends when its output breaks off", async () => {
     const { events, onEvent } = recorder();
     const running = runMigrateCommand({ command: "sleep 0.2; exit 3", connectionString: CONN, cwd: process.cwd(), onEvent });
-    const { stderr, stdout } = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcess;
-    for (const stream of [stdout, stderr]) {
+    const child = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcess;
+    for (const stream of [child.stdout, child.stderr]) {
       stream?.destroy(new Error("read EPIPE"));
     }
     await expect(running).rejects.toThrow(/exited with code 3/);

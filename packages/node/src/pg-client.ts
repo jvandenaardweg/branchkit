@@ -143,9 +143,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       } catch (error) {
         rethrowFriendlyUnreachable(error, connectionString, database);
       } finally {
-        await client.end().catch(() => {
-          // ignore teardown errors (e.g. connect never succeeded)
-        });
+        await client.end();
       }
     },
   };
@@ -174,9 +172,7 @@ export function createDbLock(connectionString: string): DbLock {
       }
       return await fn();
     } finally {
-      await client.end().catch(() => {
-        // ignore teardown errors (e.g. connect never succeeded)
-      });
+      await client.end();
     }
   };
 }

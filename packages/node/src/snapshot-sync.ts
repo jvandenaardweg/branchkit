@@ -367,7 +367,7 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
       await client.query(SETTINGS_SQL);
       return await fn(client);
     } finally {
-      await client.end().catch(() => {});
+      await client.end();
     }
   }
   const readSchema = async (db: string): Promise<string> => schemaHash(await dumpSchema(db));

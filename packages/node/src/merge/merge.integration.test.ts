@@ -1576,6 +1576,24 @@ suite("a merge on a real Postgres", () => {
       await app.end();
     });
 
+    it("changes nothing when the connection is lost while it writes", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 0 WHERE name = 'P1'");
+      const app = await db.connect("base");
+      await app.query("BEGIN; UPDATE products SET price = 5 WHERE name = 'P2'");
+      const merging = db.merge("branch");
+      const outcome = expect(merging).rejects.toThrow(/terminating connection|Connection terminated/);
+      await waiting(db, "base");
+      await admin(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('${db.names.base}', '${db.names.start}') AND pid <> ${(app as unknown as { processID: number }).processID}`
+      );
+      await outcome;
+      await app.query("COMMIT");
+      await app.end();
+      expect(await db.run("base", "SELECT FROM orders WHERE total = 0 UNION ALL SELECT FROM products WHERE price = 0")).toEqual([]);
+      expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "orders" }, { table: "products" }] });
+    });
+
     it("waits too for one that is writing to a table that its rows point at", async () => {
       const db = await shop();
       await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (9, 500)");

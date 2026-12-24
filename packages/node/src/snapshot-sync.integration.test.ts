@@ -106,7 +106,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   }
 
   beforeAll(async () => {
-    container = await startPostgres(16);
+    container = await startPostgres(Number(process.env.TEST_POSTGRES ?? 16));
     await run("postgres", "CREATE ROLE plain LOGIN PASSWORD 'plain' CREATEDB");
   }, 120_000);
 
@@ -157,6 +157,24 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     expect(await run(SNAPSHOT, "SELECT array_agg(relfilenode ORDER BY oid) AS files FROM pg_class WHERE relkind IN ('r', 'm')")).toEqual([
       before,
     ]);
+    await expectSame();
+  }, 60_000);
+
+  it("fails, and changes nothing, when the server ends its connections while they are idle", async () => {
+    await run(BASE, "UPDATE users SET status = 'b' WHERE id = 3");
+    const before = await contents(SNAPSHOT);
+    const ended = createSnapshotSync(uriFor(BASE), async (db) => {
+      const pids = `SELECT pid FROM pg_stat_activity WHERE datname IN ('${BASE}', '${SNAPSHOT}') AND backend_type = 'client backend'`;
+      await run("postgres", `SELECT pg_terminate_backend(pid) FROM (${pids}) l`);
+      // Without anybody to hear it, that ends the process here.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      return shell(`pg_dump ${user()} -s --no-owner --no-privileges ${db}`);
+    });
+    await expect(ended.update(BASE, SNAPSHOT, point)).rejects.toThrow(/connection|not queryable/i);
+    expect(await contents(SNAPSHOT)).toEqual(before);
+    await update();
     await expectSame();
   }, 60_000);
 

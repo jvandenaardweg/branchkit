@@ -53,6 +53,7 @@ suite("loading what changed", () => {
     return withClients(server.url, [db.names.start, db.names.branch, db.names.base], async (start, source, target) => {
       const catalog = await readCatalog(target);
       const change = changeOf(findTable(catalog, name), 0);
+      await start.query("BEGIN");
       await target.query("BEGIN");
       const found = await loadChange({ source, start, target }, change, isFresh);
       const read = [await inserted(target, change.before), await inserted(target, change.after)];
@@ -114,6 +115,14 @@ suite("loading what changed", () => {
     expect(found).toBe(true);
     expect(after).toEqual(["other", "thing 5"]);
     expect(before).toEqual([...(inBranch ? ["thing 10000"] : []), "thing 7", ...(inBranch ? ["thing 9999"] : [])]);
+  });
+
+  it("says what went wrong first when a table can't be read", async () => {
+    await db.run("branch", "UPDATE thing SET name = 'other' WHERE id = 5; ALTER TABLE thing RENAME TO moved");
+    await expect(load("thing", FRESH + since)).rejects.toThrow('relation "public.thing" does not exist');
+    await db.run("branch", "ALTER TABLE moved RENAME TO thing");
+    await db.run("start", "ALTER TABLE thing RENAME COLUMN name TO title");
+    await expect(load("thing", FRESH + since)).rejects.toThrow('column "name" does not exist');
   });
 
   it("reads only the groups of rows that differ when it can't tell when they were written", async () => {

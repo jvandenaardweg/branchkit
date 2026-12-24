@@ -207,6 +207,28 @@ suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (m
   );
 
   it(
+    "createDbLock lets the work go on when the server ends the connection of the lock",
+    async () => {
+      const connector = createConnector(baseUri);
+      const holders = "SELECT pid FROM pg_locks WHERE locktype = 'advisory'";
+      const work = async (): Promise<string> => {
+        const { rows } = await connector.withClient("postgres", (client) =>
+          client.query(`SELECT count(pg_terminate_backend(pid))::int AS ended FROM (${holders}) l`)
+        );
+        expect(rows).toEqual([{ ended: 1 }]);
+        await expect.poll(async () => (await connector.withClient("postgres", (client) => client.query(holders))).rows).toEqual([]);
+        // Until the connection here has heard of it too.
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100);
+        });
+        return "done";
+      };
+      expect(await createDbLock(baseUri)("snapshot", work, () => expect.fail("nobody else has it"))).toBe("done");
+    },
+    TIMEOUT
+  );
+
+  it(
     "createDbLock makes a second holder wait, and releases the lock when the first fails",
     async () => {
       const events: string[] = [];
