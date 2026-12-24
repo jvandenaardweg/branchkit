@@ -10,7 +10,7 @@ import { createBranchDb } from "../actions/branch-db";
 import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
-import { formatAge, tilde } from "../output/text";
+import { escaped, formatAge, tilde } from "../output/text";
 import { reportRedirect, withTarget } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
@@ -61,7 +61,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     reportRedirect(made, made.database, io);
     const { key } = injection;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
-    const file = tilde(made.envFile, homedir());
+    const file = escaped(tilde(made.envFile, homedir()));
     const human = existing
       ? [
           `${made.database} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,

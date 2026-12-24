@@ -6,7 +6,7 @@ import { migrationPillLabel, snapshotDriftStatus, type StatusTone } from "@branc
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
-import { formatAge, plural, shorten, tilde } from "./text";
+import { escaped, formatAge, plural, shorten, tilde } from "./text";
 import { type Paint, painter, textWidth } from "./text-width";
 
 type Style = Parameters<Paint>[0];
@@ -61,7 +61,7 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
     snapshot: ["snapshot", age && `refreshed ${age}`],
     worktree: [db.usesBase ? "uses base" : "not chosen yet", path],
   };
-  return parts[db.role].filter(Boolean).join(" · ");
+  return escaped(parts[db.role].filter(Boolean).join(" · "));
 }
 
 const TONE_GLYPH: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "·", red: "✕" };
@@ -126,7 +126,7 @@ export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
   const worktrees = dbs.filter((db) => db.role === "worktree").length;
   return [
-    options.project,
+    escaped(options.project),
     // The server line can carry the Postgres version as a fact of its own.
     ...options.server.split("  ·  "),
     `${plural(dbs.length - checkpoints - worktrees + options.startCopies.length, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,

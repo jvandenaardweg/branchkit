@@ -238,6 +238,40 @@ suite("the commands when something is off", () => {
     expect(code).toBe(0);
   }, 60_000);
 
+  it("shows no control character of an env file or a folder as it is, and leaves --json as it was", async () => {
+    // Each of these moves the cursor up, over what was printed before.
+    const path = join(project.tmp, "w\u001B[2Ax");
+    const file = ".env.\u001B[2Ax";
+    git("worktree", "add", "-q", "-b", "odd", path);
+    const odd = (...argv: string[]): ReturnType<typeof cli> => cli(["--worktree", path, ...argv]);
+    const lead = (db: string): void => writeFileSync(join(path, file), `DIRECT_URL=${uriFor(db)}\n`);
+    lead(own);
+    const refused = await odd("check");
+    const made = await odd("new");
+    lead(own);
+    const [checked, ran, listed] = [await odd("check"), await odd("run", "--", "true"), await odd("ls")];
+    lead("shop");
+    const onBase = await odd("run", "--", "true");
+    const json = await odd("check", "--json");
+    git("-C", path, "add", "-f", file);
+    const left = await odd("reset", "--yes");
+    await odd("rm", "--yes");
+    const without = await odd("ls");
+
+    const said = [refused, made, checked, ran, listed, onBase, left, without].map(({ err, out }) => `${err}\n${out}`);
+    for (const text of said) {
+      expect(text).not.toMatch(/[^\P{Cc}\n]/u);
+    }
+    const [shownFile, shownPath] = [String.raw`.env.\x1b[2Ax`, String.raw`w\x1b[2Ax`];
+    for (const text of [said[0], said[1], said[2], said[3], said[5], said[6]]) {
+      expect(text).toContain(shownFile);
+    }
+    for (const text of [said[1], said[2], said[7]]) {
+      expect(text).toContain(shownPath);
+    }
+    expect(JSON.parse(json.out)).toMatchObject({ settings: [{ file, key: "DIRECT_URL" }] });
+  }, 60_000);
+
   describe("run", () => {
     /** The variables that a command in `cwd` gets. */
     async function envOf(cwd: string, ...argv: string[]): Promise<{ env: Record<string, string>; err: string }> {

@@ -10,7 +10,7 @@ import type { Verdict } from "../connections";
 import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
-import { formatAge, plural } from "../output/text";
+import { escaped, formatAge, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
@@ -80,7 +80,7 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
     const { clients, wrong } = apps;
     const about = apps.state === "wrong" ? wrong : [uses];
     const meant = clients.filter(({ databases }) => databases === null || databases.some((database) => about.includes(database)));
-    const who = `${few(meant.map(({ command, pid }) => `${command} (pid ${pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
+    const who = `${few(meant.map(({ command, pid }) => `${escaped(command)} (pid ${pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
     return {
       none: "none connected",
       ok: `${paint("green", "✓")} ${who} ${uses}`,
@@ -91,7 +91,7 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const source = from === naming.snapshotDbName ? base : from;
   const label = migrations && migrationPillLabel(migrations);
   const facts: Array<[string, string | false | null]> = [
-    ["Branch", status.branch ?? "(detached)"],
+    ["Branch", escaped(status.branch ?? "(detached)")],
     ["Copied from", source && `${source}${clonedAt === null ? "" : `, ${formatAge(clonedAt, now)}`}`],
     ["Migrations", label && paint(TONE_STYLE[label.tone], `${label.glyph} ${label.text}`)],
     ["App", appText()],
@@ -106,7 +106,7 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   // While that is undecided, the last line says what to do.
   const fix = status.database === null ? "" : ` — ${pointBack(uses, base)}`;
   const warnings = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map(
-    (line) => `${paint("yellow", "!")} ${line}${fix}`
+    (line) => `${paint("yellow", "!")} ${escaped(line)}${fix}`
   );
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }

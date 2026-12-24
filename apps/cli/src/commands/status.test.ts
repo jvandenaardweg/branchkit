@@ -97,6 +97,16 @@ describe("statusLines", () => {
     );
   });
 
+  it("shows no control character of a file, a branch or a program as it is", () => {
+    const setting = { branch: "b", database: "shop_dev_b", file: ".env.\u001B[2Ax", key: "DATABASE_URL" };
+    const clients = [{ command: "no\u001B[2Ade", connections: 1, databases: [DB], pid: 1 }];
+    const text = lines({ ...own, apps: { clients, state: "ok", wrong: [] }, branch: "a\u009B2A", settings: [setting] }).join("\n");
+    expect(text).toContain(String.raw`DATABASE_URL in .env.\x1b[2Ax leads to`);
+    expect(text).toContain(String.raw`✓ no\x1b[2Ade (pid 1) uses`);
+    expect(text).toContain(String.raw`Branch       a\x9b2A`);
+    expect(text).not.toMatch(/[^\P{Cc}\n]/u);
+  });
+
   it("says what to run without a database of its own", () => {
     expect(
       lines({ ...none, branch: null })

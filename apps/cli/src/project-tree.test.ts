@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { tableView } from "./output/table-view";
 import { type RenderOptions, renderTree } from "./output/tree-lines";
 import { buildTree, type TreeDb, type TreeInput, worktreeOf, worktreeUses } from "./project-tree";
+import { detailLines } from "./view/details";
 
 const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -59,6 +60,24 @@ describe("buildTree", () => {
 
     expect(parents(dbs).shop_dev_b).toBe("shop_snapshot");
     expect(lineOf(renderTree(dbs, options), "shop_dev_b")).toContain("forked from shop_dev_gone");
+  });
+
+  it("shows no control character of a folder or a branch as it is", () => {
+    // A repo or a worktree can bring these: this one clears the screen, and \u009B does what ESC [ does.
+    const worktrees = [worktree("main", "/home/me/s\u001B[2Jhop", true), worktree("a\u009B2Jb", "/home/me/w\u001B[2Jx")];
+    const dbs = buildTree(input({ worktrees }));
+    const shown = { ...options, project: "s\u001B[2Jhop" };
+    const view = tableView(dbs, { ...shown, columns: 200 });
+    const odd = dbs.find((row) => row.role === "worktree") as TreeDb;
+    const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
+    const texts = [renderTree(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
+    for (const text of texts) {
+      expect(text).toContain(String.raw`~/w\x1b[2Jx`);
+      expect(text).toContain(String.raw`a\x9b2Jb`);
+      expect(text).not.toMatch(/[^\P{Cc}\n]/u);
+    }
+    expect(texts[0].split("\n")[0]).toContain(String.raw`s\x1b[2Jhop`);
+    expect(odd).toMatchObject({ path: "/home/me/w\u001B[2Jx" });
   });
 
   it("draws every database once when two name each other as their source", () => {

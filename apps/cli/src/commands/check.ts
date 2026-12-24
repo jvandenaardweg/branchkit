@@ -68,7 +68,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
     const look = (): Promise<Verdict> => lookAtApps(target, expected, checkouts);
     const verdict = opts.wait
-      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, () =>
+      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now`, () =>
           waitForApp(look, deadline)
         )
       : await look();
@@ -81,13 +81,13 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       wrong: `this worktree uses ${verdict.wrong.join(", ")}, not ${expected} — run \`branchkit ${expected === naming.baseDbName ? "use-base" : "new"}\` and restart the app, or start it with \`branchkit run -- <command>\``,
     }[verdict.state];
     const lines = [
-      `${verdict.state === "ok" ? "✓" : "✗"} ${answer}`,
+      `${verdict.state === "ok" ? "✓" : "✗"} ${escaped(answer)}`,
       ...verdict.clients.map(
         (client) =>
           `  ${escaped(client.command)} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
-      ...otherBranchLines(here, settings).map((line) => `  ${line} — ${pointBack(expected, naming.baseDbName)}`),
-      ...settings.filter((ref) => ref.branch === null).map((ref) => `  ${ref.key} in ${ref.file} leads to ${ref.database}`),
+      ...otherBranchLines(here, settings).map((line) => `  ${escaped(line)} — ${pointBack(expected, naming.baseDbName)}`),
+      ...settings.filter((ref) => ref.branch === null).map((ref) => escaped(`  ${ref.key} in ${ref.file} leads to ${ref.database}`)),
     ];
     print(
       globals,

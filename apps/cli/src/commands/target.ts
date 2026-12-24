@@ -12,7 +12,7 @@ import { type CliContext, locateRepo, mainBranch, withContext } from "../context
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
 import { folderOf, type Globals, type Io, progress } from "../io";
-import { quoted } from "../output/text";
+import { escaped, quoted } from "../output/text";
 
 export interface Target extends CliContext {
   /** What this checkout used when the command started. */
@@ -71,14 +71,14 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
 /** Say which settings were changed and which could not be. */
 export function reportRedirect(result: RedirectResult, dbName: string, io: Io): void {
   for (const { file, keys } of result.changed) {
-    io.err(`${file}: ${keys.join(", ")} → ${dbName}`);
+    io.err(escaped(`${file}: ${keys.join(", ")} → ${dbName}`));
   }
   for (const { file, key, overriddenIn, reason } of result.left) {
-    io.err(
+    const line =
       overriddenIn === null
         ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run -- <command>\``
-        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``
-    );
+        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``;
+    io.err(escaped(line));
   }
 }
 

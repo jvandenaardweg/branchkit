@@ -21,7 +21,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { type LinkedWorktreeInfo, listLocalBranches, listWorktreesWithTokens, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { type CliContext, mainBranch } from "./context";
-import { tilde } from "./output/text";
+import { escaped, tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
 export interface WorktreeUse {
@@ -37,7 +37,7 @@ export interface WorktreeUse {
 export const worktreeRowName = (path: string): string => `worktree:${path}`;
 
 /** What a row is called on screen: a checkpoint's label, a worktree's branch, else the database's name. */
-export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? (db.branch ?? "(detached)") : db.name);
+export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? escaped(db.branch ?? "(detached)") : db.name);
 
 export interface TreeDb {
   /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */

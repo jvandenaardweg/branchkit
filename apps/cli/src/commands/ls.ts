@@ -10,7 +10,7 @@ import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/work
 
 import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
-import { tilde } from "../output/text";
+import { escaped, tilde } from "../output/text";
 import { table } from "../output/text-width";
 import { isBranchDb, listedCheckout, listedDb, onSharedBase, worktreeUses } from "../project-tree";
 
@@ -47,7 +47,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     }));
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
-      db.branch ?? (notCheckedOut.has(db.name) ? `${notCheckedOut.get(db.name)} (not checked out)` : "(no worktree)"),
+      escaped(db.branch ?? (notCheckedOut.has(db.name) ? `${notCheckedOut.get(db.name)} (not checked out)` : "(no worktree)")),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",
     ]);
@@ -61,9 +61,9 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
             `\nWorktrees without a database of their own (on ${context.naming.baseDbName}):`,
             table(
               without.map((use) => [
-                `  ${use.branch ?? "(detached)"}`,
+                `  ${escaped(use.branch ?? "(detached)")}`,
                 use.usesBase ? "uses base" : "not chosen yet",
-                tilde(use.path, homedir()),
+                escaped(tilde(use.path, homedir())),
               ])
             ),
           ]

@@ -5,7 +5,7 @@ import { formatSize } from "@branchkit/core/format-size";
 import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
 import type { EnvState } from "../env-state";
-import { formatAge, tilde } from "../output/text";
+import { escaped, formatAge, tilde } from "../output/text";
 import { snapshotSync } from "../output/tree-lines";
 import { baseOf, checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
 
@@ -80,6 +80,6 @@ export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Arra
         : db.role;
   return [
     { label: "", value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  pinned" : ""}` },
-    ...DETAIL_LABELS.map((label) => ({ label, value: fields[label] || NO_VALUE })),
+    ...DETAIL_LABELS.map((label) => ({ label, value: escaped(fields[label] || NO_VALUE) })),
   ];
 }
