@@ -225,7 +225,11 @@ jobs:
       - name: Unpack
         env:
           TARGET: ${{ matrix.target }}
-        run: mkdir "apps/cli/out/$TARGET" && tar -xzf "apps/cli/out/branchkit-$TARGET.tar.gz" -C "apps/cli/out/$TARGET"
+        run: |
+          mkdir "apps/cli/out/$TARGET"
+          tar -xzf "apps/cli/out/branchkit-$TARGET.tar.gz" -C "apps/cli/out/$TARGET"
+          # An artifact doesn't keep that they can be started.
+          chmod +x apps/cli/out/pg-tools/*/pg_*
 
       # The whole suite sends its commands to the program.
       - name: Test
