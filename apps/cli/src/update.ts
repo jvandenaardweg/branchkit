@@ -176,14 +176,13 @@ function problemWith(file: string, version: string): string | null {
 }
 
 /** Put `name` from `staging` in its place in one step, and keep the old one beside it as `branchkit.previous` (.cjs for Node). */
-function swap(staging: string, name: "branchkit" | "branchkit.cjs"): string {
+function swap(staging: string, name: "branchkit" | "branchkit.cjs"): void {
   const file = installedFile(name);
   // A link leads to the program: another update was first, and kept the old file.
   if (existsSync(file) && !lstatSync(file).isSymbolicLink()) {
     copyFileSync(file, installedFile(name.replace("branchkit", "branchkit.previous")));
   }
   renameSync(join(staging, name), file);
-  return file;
 }
 
 /** Download the program, and put it in place where it starts. Otherwise nothing is changed, and it returns the reason. */
