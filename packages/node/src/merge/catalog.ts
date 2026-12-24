@@ -94,7 +94,8 @@ const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = '
   CASE WHEN EXISTS (SELECT FROM pg_trigger t WHERE t.tgenabled IN ('A', 'R')
         AND (t.tgrelid = c.oid OR t.tgrelid IN (SELECT relid FROM pg_partition_tree(c.oid)))) THEN 'has a trigger that always fires'
     WHEN EXISTS (SELECT FROM pg_rewrite r WHERE r.ev_class = c.oid AND r.ev_enabled IN ('A', 'R')) THEN 'has a rule that always fires'
-    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.contype = 'x' AND x.condeferrable)
+    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.condeferrable
+        AND (x.contype = 'x' OR (x.contype IN ('p', 'u') AND to_jsonb(x) ->> 'conperiod' = 'true')))
       THEN 'has an exclusion constraint that is deferrable'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND c.oid IN (x.conrelid, x.confrelid) AND to_jsonb(x) ->> 'conperiod' = 'true')
       THEN 'has a foreign key over a period'

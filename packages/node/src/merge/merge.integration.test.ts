@@ -1606,6 +1606,21 @@ suite("a merge on a real Postgres", () => {
       ]);
     });
 
+    it("stops at a key WITHOUT OVERLAPS that is deferrable, which nothing checks while it writes", async (context) => {
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+      if (Number(version) < 180_000) {
+        context.skip();
+      }
+      const db = await shop(`CREATE EXTENSION btree_gist;
+        CREATE TABLE stays (room int, during daterange, PRIMARY KEY (room, during WITHOUT OVERLAPS) DEFERRABLE);
+        CREATE TABLE places (id int PRIMARY KEY DEFERRABLE, name text);`);
+      await db.run("branch", "INSERT INTO places VALUES (1, 'one')");
+      expect((await db.merge("branch")).tables).toMatchObject([{ inserted: 1, table: "places" }]);
+      await db.run("branch", "INSERT INTO stays VALUES (1, '[2026-01-01,2026-01-10)')");
+      await db.run("base", "INSERT INTO stays VALUES (1, '[2026-01-05,2026-01-12)')");
+      await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has an exclusion constraint that is deferrable");
+    });
+
     it("refuses a change that needs a row that stays behind to make sense", async () => {
       const db = await shop(`
         CREATE TABLE profiles (id serial PRIMARY KEY, customer_id int UNIQUE REFERENCES customers);
