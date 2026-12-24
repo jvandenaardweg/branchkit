@@ -14,7 +14,7 @@ import { envFor, type Family, familyOf, isLibpqTool } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
-import { decidedDb, envWarnings, pointBack, reportRedirect, withTarget } from "./target";
+import { decidedDb, envWarnings, pointBack, reportMade, reportRedirect, withTarget } from "./target";
 
 /** The variables that lead a command started here to `dbName`. `command`: its program, and `family`, when known. */
 async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: string, family?: Family): Promise<Record<string, string>> {
@@ -151,7 +151,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       dbName = baseDbName;
       if (answer === "own") {
         const made = await createBranchDb(target, checkout);
-        reportRedirect(made, made.database, io);
+        reportMade(target, made, io);
         dbName = made.database;
       } else if (answer === "base") {
         reportRedirect(await chooseBase(target, checkout), baseDbName, io);

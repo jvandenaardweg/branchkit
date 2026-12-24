@@ -2,16 +2,17 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
+import { relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
+import { OTHER_BRANCH, type Provisioned, worksOnBaseError } from "../actions/branch-db";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
 import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
-import type { RedirectResult } from "../env-refs";
+import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
 import { escaped, quoted } from "../output/text";
 
@@ -129,6 +130,15 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
         ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run -- <command>\``
         : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``;
     io.err(escaped(line));
+  }
+}
+
+/** {@link reportRedirect} for a database that was made for this checkout, and a warning when a commit would take its URL along. */
+export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io): void {
+  reportRedirect(made, made.database, io);
+  if (!isIgnored(worktreePath, made.envFile)) {
+    const file = relative(worktreePath, made.envFile);
+    io.err(escaped(`warning: git does not ignore ${file}, which has the connection string: add it to .gitignore before you commit`));
   }
 }
 

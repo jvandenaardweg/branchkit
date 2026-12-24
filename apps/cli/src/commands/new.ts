@@ -11,7 +11,7 @@ import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
 import { escaped, formatAge, tilde } from "../output/text";
-import { reportRedirect, withTarget } from "./target";
+import { reportMade, withTarget } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
 async function branchDbName(context: CliContext, branch: string, own: string | null): Promise<string> {
@@ -58,7 +58,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     }
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const { existing, needsHook, snapshot, ...made } = await createBranchDb(target, checkout, { fresh: opts.fresh, from });
-    reportRedirect(made, made.database, io);
+    reportMade(target, made, io);
     const { key } = injection;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));

@@ -3,7 +3,7 @@
  */
 import { resetBranchDb } from "../actions/branch-db";
 import { type Globals, type Io, print } from "../io";
-import { askAbout, ownDb, reportRedirect, withTarget } from "./target";
+import { askAbout, ownDb, reportMade, withTarget } from "./target";
 
 /** `reset` — destructive: replace this worktree's database with a fresh clone of the snapshot (`--fresh`: rebuilt in full first). */
 export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {}): Promise<void> {
@@ -15,7 +15,7 @@ export function runReset(globals: Globals, io: Io, opts: { fresh?: boolean } = {
       return;
     }
     const result = await resetBranchDb(target, dbName, target.worktreePath, opts);
-    reportRedirect(result, dbName, io);
+    reportMade(target, result, io);
     print(globals, io, result, `${dbName} reset`);
   });
 }

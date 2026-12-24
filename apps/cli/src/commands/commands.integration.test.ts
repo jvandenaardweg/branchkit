@@ -227,6 +227,22 @@ suite("the commands when something is off", () => {
     expect(await items("shop_dev_hotfix")).toBe(3);
   }, 60_000);
 
+  it("new and reset: warn while git would take the connection string into a commit", async () => {
+    const { hotfix, repo } = project;
+    writeFileSync(join(hotfix, ".gitignore"), ".env\n");
+    const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
+    const made = await ok("new", "--json", "--worktree", hotfix);
+    expect(made.err).toContain(warning);
+    expect(JSON.parse(made.out)).toMatchObject({ created: true, envFile: join(hotfix, ".env.local") });
+    expect((await ok("reset", "--yes", "--worktree", hotfix)).err).toContain(warning);
+    writeFileSync(join(hotfix, ".gitignore"), ".env*\n");
+    expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+
+    git("switch", "-q", "-c", "prices");
+    writeFileSync(join(repo, ".gitignore"), "");
+    expect((await ok("new", "--worktree", repo)).err).toContain("warning: git does not ignore .env, which has");
+  }, 60_000);
+
   it("rm: takes the checkpoints of a database that something else dropped", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql("postgres", `DROP DATABASE "${own}"`);
