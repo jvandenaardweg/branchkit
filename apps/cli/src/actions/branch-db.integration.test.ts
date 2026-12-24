@@ -34,7 +34,11 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   /** Work with the checkout at `path`, on a server that waits for `before` with each statement. */
   const inside = <T>(path: string, before: (text: string) => unknown, fn: (context: CliContext) => Promise<T>): Promise<T> =>
-    withContext({ worktree: path }, () => {}, (context) => fn(interrupted(context, before)));
+    withContext(
+      { worktree: path },
+      () => {},
+      (context) => fn(interrupted(context, before))
+    );
   /** Make the change, once, right before the first statement with `text` in it. */
   const at = (text: string, change: () => unknown): ((statement: string) => Promise<void>) => {
     let done = false;
