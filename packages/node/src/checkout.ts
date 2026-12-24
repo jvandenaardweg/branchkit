@@ -38,7 +38,7 @@ import {
 import { seenFromClone } from "./worktree-records";
 
 /** The project's branch databases, as a checkout at `repoDir` has to see them. */
-const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
+export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
   seenFromClone(await listWorktreeDbsWithMeta(connector, naming), repoDir);
 
 /** What a checkout uses. Only `new` changes that: no other command creates a database. */

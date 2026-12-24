@@ -9,16 +9,9 @@ import { RefusalError } from "@branchkit/core/errors";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import {
-  dropCheckpointsOf,
-  dropWorktreeDb,
-  forkWorktreeDb,
-  listWorktreeDbsWithMeta,
-  readDbMetas,
-  refreshSnapshot,
-} from "@branchkit/core/worktree-ops";
+import { dropCheckpointsOf, dropWorktreeDb, forkWorktreeDb, readDbMetas, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { type Checkout, readCheckout, settleCheckout } from "@branchkit/node/checkout";
+import { type Checkout, listBranchDbs, readCheckout, settleCheckout } from "@branchkit/node/checkout";
 import {
   forgetBaseChoice,
   forgetBranchDb,
@@ -86,7 +79,7 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
  * the database after this one was given its name.
  */
 async function claimDb(context: CliContext, dbName: string, place: Place): Promise<{ isPrimary: boolean; link?: WorktreeLink }> {
-  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
+  const dbs = await listBranchDbs(context.ctx.connector, context.naming, place.path);
   const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
   await readCheckout(context.ctx, place.path);
   return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
@@ -151,7 +144,7 @@ async function claimBranch(context: CliContext): Promise<string> {
     const shown = tilde(shownSettingsPath(settings, mainWorktreeRoot, true), homedir());
     ctx.onEvent({ data: `note: saved the setup in ${shown}: the env file here goes with the branch from now on`, type: "log" });
   }
-  const dbs = await listWorktreeDbsWithMeta(ctx.connector, naming);
+  const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
   await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
   return branch;
 }

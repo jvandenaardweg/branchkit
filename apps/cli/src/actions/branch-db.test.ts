@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -263,5 +263,34 @@ describe("what is done to one that is there", () => {
     expect(await here(path)).toMatchObject({ state: "base" });
     await createBranchDb(context, await here(path));
     await expect(chooseBase(context, await here(path))).rejects.toThrow("this worktree has its own database, shop_dev_feat");
+  });
+});
+
+describe("in a repository that was moved, after the branch of a database was renamed", () => {
+  beforeEach(async () => {
+    const path = worktree("feat");
+    await createBranchDb(context, await here(path));
+    git("worktree", "remove", "--force", path);
+    git("branch", "-m", "feat", "login");
+    git("branch", "-c", "login", "copy");
+  });
+  const move = (): void => {
+    renameSync(repo, join(dir, "repo-2"));
+    repo = join(dir, "repo-2");
+    context = { ...context, mainWorktreeRoot: repo, worktreePath: repo };
+  };
+
+  // Nothing tells which of the two was renamed: that must stay so when one of them gets a database.
+  it.each(["a worktree", "the primary checkout"])("does not give it to a copy of that branch when that gets one in %s", async (where) => {
+    move();
+    if (where === "a worktree") {
+      git("worktree", "add", "-q", join(dir, "login"), "login");
+      expect(await createBranchDb(context, await here(join(dir, "login")))).toMatchObject({ database: "shop_dev_login" });
+    } else {
+      git("switch", "-q", "login");
+      await expect(createBranchDb(context, await here())).rejects.toThrow("could not record the database of login");
+    }
+    git("worktree", "add", "-q", join(dir, "copy"), "copy");
+    expect(await here(join(dir, "copy"))).toMatchObject({ dbName: "shop_dev_copy", state: "undecided" });
   });
 });
