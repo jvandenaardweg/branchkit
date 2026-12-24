@@ -13,9 +13,8 @@ import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 
 /** The status line for installed pg tools that can't serve the server, with the install key when there is a fix. */
 export function toolsIssueText(issue: ToolsIssue): string {
-  const found = issue.installed.length > 0 ? `only ${issue.installed.join(", ")} installed` : "none installed";
   const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
-  return `Postgres ${issue.serverMajor} client tools missing (${found}) — refresh, backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
+  return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — refresh, backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
 }
 
 /** What the footer shows under the tree. */

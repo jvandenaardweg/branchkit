@@ -30,6 +30,7 @@ import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
+import { PROGRAM } from "./testing/one-file";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
@@ -38,8 +39,12 @@ vi.mock("./version", () => ({ VERSION: "0.2.0" }));
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
+/** Before 15, Postgres does not record the version of a collation. */
+const itSince15 = it.skipIf((major ?? 0) < 15);
 
-const TSX = import.meta.resolve("tsx");
+/** What starts the CLI as a process of its own: the built program, or this source. */
+const CLI =
+  PROGRAM === null ? [process.execPath, "--import", import.meta.resolve("tsx"), join(import.meta.dirname, "index.ts")] : [PROGRAM];
 const OTHER_CLIENTS =
   "SELECT datname FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND datname LIKE 'e2e%'";
 const NAMING = defaultNamingForBase("e2e_app");
@@ -224,7 +229,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   /** The CLI as a process of its own, for what only shows there: a command's environment, output and exit code. */
   function spawnCli(cwd: string, args: string[], env: Record<string, string> = {}): { code: number; err: string; out: string } {
-    const result = spawnSync(process.execPath, ["--import", TSX, join(import.meta.dirname, "index.ts"), ...args], {
+    const result = spawnSync(CLI[0], [...CLI.slice(1), ...args], {
       cwd,
       encoding: "utf8",
       env: { ...process.env, ...env },
@@ -241,11 +246,10 @@ suite("standalone CLI against a real Postgres", () => {
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch, paths[index]]);
     }
     const run = async (path: string): Promise<{ code: number; err: string }> => {
-      const child = spawn(
-        process.execPath,
-        ["--import", TSX, join(import.meta.dirname, "index.ts"), "new", "--json", "--url", uriFor("e2e_race")],
-        { cwd: path, stdio: ["ignore", "ignore", "pipe"] }
-      );
+      const child = spawn(CLI[0], [...CLI.slice(1), "new", "--json", "--url", uriFor("e2e_race")], {
+        cwd: path,
+        stdio: ["ignore", "ignore", "pipe"],
+      });
       let err = "";
       child.stderr.on("data", (chunk) => (err += String(chunk)));
       const [code] = (await once(child, "close")) as [number];
@@ -859,14 +863,14 @@ suite("standalone CLI against a real Postgres", () => {
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
     // Stands in for a Homebrew install: the "tools" exist once the command has run.
-    const missing = { install: `touch ${marker}`, installed: [18], message: "tools missing", serverMajor: 16 };
+    const missing = { found: "only 14 found", install: `touch ${marker}`, message: "tools missing", serverMajor: 16 };
     try {
       await interact({ ...context, toolsIssue: () => (existsSync(marker) ? null : missing) }, terminal);
     } finally {
       await context.dispose();
     }
 
-    expect(frames[0]).toContain("Postgres 16 client tools missing (only 18 installed)");
+    expect(frames[0]).toContain("Postgres 16 client tools missing (only 14 found)");
     expect(frames[0]).toContain("install pg 16 tools");
     expect(frames.some((frame) => frame.includes(`Install the Postgres 16 client tools now? This runs: touch ${marker}`))).toBe(true);
     expect(frames.at(-1)).toContain("installed the Postgres client tools");
@@ -894,7 +898,7 @@ suite("standalone CLI against a real Postgres", () => {
     };
     // Longer than the screen.
     const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
-    const release = { changelog, sha256: "", version: "9.0.0" };
+    const release = { changelog, programs: {}, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
@@ -1550,20 +1554,24 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await backups()).toEqual([]);
     }, 60_000);
 
-    it("refuses a base whose backup could not be restored, before it compares or asks", async () => {
-      const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
-      const [{ v }] = await sql("postgres", recorded);
-      const setVersion = (version: unknown) =>
-        sql("postgres", `UPDATE pg_database SET datcollversion = '${version}' WHERE datname = 'e2e_promote'`);
-      await setVersion("0.1");
-      const result = await promote("--yes");
-      await setVersion(v);
+    itSince15(
+      "refuses a base whose backup could not be restored, before it compares or asks",
+      async () => {
+        const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
+        const [{ v }] = await sql("postgres", recorded);
+        const setVersion = (version: unknown) =>
+          sql("postgres", `UPDATE pg_database SET datcollversion = '${version}' WHERE datname = 'e2e_promote'`);
+        await setVersion("0.1");
+        const result = await promote("--yes");
+        await setVersion(v);
 
-      expect(result.code).toBe(2);
-      expect(result.err.join("\n")).toMatch(
-        /^error: refusing to promote: the server's collation library changed[^]*REFRESH COLLATION VERSION;$/
-      );
-    }, 60_000);
+        expect(result.code).toBe(2);
+        expect(result.err.join("\n")).toMatch(
+          /^error: refusing to promote: the server's collation library changed[^]*REFRESH COLLATION VERSION;$/
+        );
+      },
+      60_000
+    );
 
     it("replaces the base and the snapshot, keeps the old base as a backup, and leaves the branch in use", async () => {
       const app = new Client({ connectionString: uriFor(branchDb) });

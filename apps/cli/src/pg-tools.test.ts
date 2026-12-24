@@ -1,10 +1,22 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installedToolMajors, localToolsIssue, parsePgMajor, pgToolsRoot, toolDirsByMajor, toolsIssue } from "./pg-tools";
+import { fakeTools } from "./testing/fake-tools";
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
@@ -44,16 +56,20 @@ describe("toolDirsByMajor", () => {
 });
 
 describe("toolsIssue", () => {
-  it("accepts tools of the server's major, or newer ones from 17 on", () => {
+  it("accepts tools of the server's major, or newer ones", () => {
     expect(toolsIssue([16, 18], 16, true)).toBeNull();
-    expect(toolsIssue([18, 19], 18, true)).toBeNull();
+    expect(toolsIssue([18, 19], 16, true)).toBeNull();
     expect(toolsIssue([19], 17, true)).toBeNull();
     expect(toolsIssue([18], null, true)).toBeNull();
   });
 
-  it("flags newer-than-16 tools on an older server, and tools older than the server", () => {
-    expect(toolsIssue([18, 19], 16, true)).toMatchObject({ install: "brew install postgresql@16", installed: [18, 19], serverMajor: 16 });
-    expect(toolsIssue([18, 19], 16, true)?.message).toMatch(/only 18, 19 found, and newer tools can't restore into a Postgres 16 server/);
+  it("flags tools older than the server", () => {
+    expect(toolsIssue([14, 16], 18, true)).toMatchObject({
+      found: "only 14, 16 found",
+      install: "brew install postgresql@18",
+      serverMajor: 18,
+    });
+    expect(toolsIssue([14, 16], 18, true)?.message).toContain("only 14, 16 found. A copy needs that version or a newer one");
     expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
     expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
   });
@@ -66,11 +82,9 @@ describe("toolsIssue", () => {
 
 describe("the tools on PATH", () => {
   afterEach(() => vi.unstubAllEnvs());
-  const tools = (dir: string, major: number): string => {
-    const made = toolDir(dir, "bin");
-    writeFileSync(join(made, "pg_dump"), `#!/bin/sh\necho "pg_dump (PostgreSQL) ${major}.1"\n`);
-    return made;
-  };
+  const tools = (dir: string, major: number): string => fakeTools(join(dir, "bin"), major);
+  /** For a server whose version is not known. */
+  const using = (dir?: string) => ({ dir, serverMajor: null, url: null });
 
   it("passes over Debian's pg_wrapper, whose version is not that of the tools it runs", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
@@ -83,20 +97,48 @@ describe("the tools on PATH", () => {
     }
 
     vi.stubEnv("PATH", `${real}:/usr/bin:/bin`);
-    expect(installedToolMajors(undefined, {})).toContain(3);
+    expect(installedToolMajors(using(), {})).toContain(3);
     vi.stubEnv("PATH", `${wrapped}:/usr/bin:/bin`);
-    expect(installedToolMajors(undefined, {})).not.toContain(4);
+    expect(installedToolMajors(using(), {})).not.toContain(4);
   });
 
-  it("relinks them on every run, leaving nothing else behind", () => {
+  it("links them in a folder for each set, leaving nothing else behind", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
     const env = { XDG_CACHE_HOME: join(root, "cache") };
-    pgToolsRoot(tools(join(root, "old"), 3), env);
-    const upgraded = tools(join(root, "new"), 3);
-    const bin = join(pgToolsRoot(upgraded, env), "3", "bin");
+    const linked = (dir: string): string => realpathSync(join(pgToolsRoot(using(dir), env), "3", "bin", "pg_dump"));
+    const old = tools(join(root, "old"), 3);
+    const other = tools(join(root, "new"), 3);
 
-    expect(readdirSync(bin).toSorted()).toEqual(["pg_dump", "pg_restore"]);
-    expect(realpathSync(join(bin, "pg_dump"))).toBe(realpathSync(join(upgraded, "pg_dump")));
+    const before = pgToolsRoot(using(old), env);
+    expect(linked(other)).toBe(realpathSync(join(other, "pg_dump")));
+    // A Branchkit that still runs with the first set keeps it.
+    expect(pgToolsRoot(using(old), env)).toBe(before);
+    expect(linked(old)).toBe(realpathSync(join(old, "pg_dump")));
+    expect(readdirSync(join(before, "3", "bin")).toSorted()).toEqual(["pg_dump", "pg_restore"]);
+
+    rmSync(join(before, "3", "bin", "pg_dump"));
+    expect(linked(old)).toBe(realpathSync(join(old, "pg_dump")));
+  });
+
+  it.skipIf(process.getuid?.() === 0)("uses what is in a cache that can only be read, down to every folder in it", () => {
+    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+    const env = { XDG_CACHE_HOME: join(root, "cache") };
+    const made = tools(join(root, "installed"), 3);
+    const linked = pgToolsRoot(using(made), env);
+    const bin = join(linked, "3", "bin");
+
+    chmodSync(bin, 0o500);
+    try {
+      expect(pgToolsRoot(using(made), env)).toBe(linked);
+      chmodSync(bin, 0o700);
+      rmSync(join(bin, "pg_dump"));
+      chmodSync(bin, 0o500);
+      const elsewhere = pgToolsRoot(using(made), env);
+      expect(elsewhere).not.toContain(root);
+      expect(realpathSync(join(elsewhere, "3", "bin", "pg_dump"))).toBe(realpathSync(join(made, "pg_dump")));
+    } finally {
+      chmodSync(bin, 0o700);
+    }
   });
 
   // Root can write anywhere.
@@ -105,15 +147,15 @@ describe("the tools on PATH", () => {
     const cache = join(root, "cache");
     mkdirSync(cache, { mode: 0o500 });
     const made = tools(join(root, "installed"), 3);
-    const linked = pgToolsRoot(made, { XDG_CACHE_HOME: cache });
+    const linked = pgToolsRoot(using(made), { XDG_CACHE_HOME: cache });
 
-    expect(linked.startsWith(join(tmpdir(), "branchkit-pg-tools-"))).toBe(true);
-    expect(statSync(linked).mode & 0o777).toBe(0o700);
+    expect(linked.startsWith(join(tmpdir(), "branchkit-"))).toBe(true);
+    expect(statSync(dirname(linked)).mode & 0o777).toBe(0o700);
     expect(realpathSync(join(linked, "3", "bin", "pg_dump"))).toBe(realpathSync(join(made, "pg_dump")));
     // Once per process, and any other problem is reported.
-    expect(pgToolsRoot(made, { XDG_CACHE_HOME: cache })).toBe(linked);
+    expect(pgToolsRoot(using(made), { XDG_CACHE_HOME: cache })).toBe(linked);
     writeFileSync(join(root, "file"), "");
-    expect(() => pgToolsRoot(made, { XDG_CACHE_HOME: join(root, "file") })).toThrow("ENOTDIR");
+    expect(() => pgToolsRoot(using(made), { XDG_CACHE_HOME: join(root, "file") })).toThrow("ENOTDIR");
     // Gone with the process.
     process.listeners("exit").at(-1)?.call(process, 0);
     expect(existsSync(linked)).toBe(false);
@@ -125,7 +167,7 @@ describe("the tools on PATH", () => {
     mkdirSync(cache, { mode: 0o500 });
     vi.stubEnv("XDG_CACHE_HOME", cache);
     vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
-    expect(localToolsIssue(3, tools(root, 3))).toBeNull();
+    expect(localToolsIssue({ ...using(tools(root, 3)), serverMajor: 3 })).toBeNull();
     expect(readdirSync(cache)).toEqual([]);
   });
 });

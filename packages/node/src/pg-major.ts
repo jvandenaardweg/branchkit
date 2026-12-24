@@ -2,9 +2,8 @@
  * Pure bundled-pg-tools version selection — electron-free so it is unit-testable.
  *
  * Why matching matters: pg_dump can only dump servers up to its own major (it
- * refuses newer ones), and pg_restore >= 17 emits `SET transaction_timeout` in its
- * preamble, which servers < 17 reject — the restore succeeds but exits 1. The
- * safest bundled pair is therefore the smallest major >= the server's.
+ * refuses newer ones). Newer tools work too (see `onlyTimeoutRefused` in pg-tool-runner.ts),
+ * but the smallest major >= the server's is the closest to what its own would do.
  */
 
 /** Postgres major from `server_version_num` (e.g. 160014 -> 16). */

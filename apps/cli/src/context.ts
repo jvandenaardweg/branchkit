@@ -26,7 +26,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
-import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
+import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
 export interface CliContext {
@@ -314,8 +314,8 @@ export async function buildContext(
   const allowRemote = Boolean(opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote));
   const baseDbName = assertBaseUrl(connectionString, allowRemote);
   const naming = defaultNamingForBase(baseDbName);
-  // Probed once the connector exists, below; tools are only resolved after that.
-  let serverMajor: number | null = null;
+  // The server is probed once the connector exists, below; tools are only resolved after that.
+  const tools: ToolsFor = { dir: saved?.pgBinDir, serverMajor: null, url: connectionString };
   const { connector, ctx } = createWorktreeOpsContext({
     connectionString,
     migration: await detectMigration(mainWorktreeRoot),
@@ -329,11 +329,11 @@ export async function buildContext(
     // fix in the message, instead of a bare "pg_restore exited with code 1" at the end.
     tools: {
       get pgRootDir() {
-        const issue = localToolsIssue(serverMajor, saved?.pgBinDir);
+        const issue = localToolsIssue(tools);
         if (issue) {
           throw new RefusalError(issue.message);
         }
-        return pgToolsRoot(saved?.pgBinDir);
+        return pgToolsRoot(tools);
       },
     },
   });
@@ -348,12 +348,12 @@ export async function buildContext(
       `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`
     );
   }
-  serverMajor = await serverMajorVersion(connector);
+  tools.serverMajor = await serverMajorVersion(connector);
   return {
     allowRemote,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
-    toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),
+    toolsIssue: () => localToolsIssue(tools),
     dispose: () => connector.end(),
     injection: saved?.injection ?? DEFAULT_INJECTION,
     inPrimary,

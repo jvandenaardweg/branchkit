@@ -660,7 +660,7 @@ function SelectSection() {
               mono={false}
               onValueChange={setInline}
               options={[
-                { label: "feature/payments", value: "a" },
+                { label: "feature/new-prices", value: "a" },
                 { label: "fix/login-loop", value: "b" },
                 { label: "main", value: "c" },
               ]}

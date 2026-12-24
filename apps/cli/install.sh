@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Branchkit in your home folder. No sudo.
 #
-#   1. Downloads one file from GitHub and verifies its checksum
+#   1. Downloads the program for your system from GitHub and verifies its checksum
 #   2. Links it as ~/.local/bin/branchkit
 #   3. Adds a skill for your AI agents
 #   4. Adds ~/.local/bin to your PATH
@@ -9,14 +9,14 @@
 # Uninstall: https://github.com/jvandenaardweg/branchkit/tree/main/apps/cli#uninstall
 set -eu
 
-# The one version this copy installs. In the repository these two are blanks, which
-# scripts/bundle.mjs fills in for each release.
+# The one version this copy installs, and the checksums of its files. In the repository these
+# two are blanks, which scripts/bundle.mjs fills in for each release.
 VERSION="__VERSION__"
-SHA256="__SHA256__"
+CHECKSUMS="__CHECKSUMS__"
 
 # You can set BRANCHKIT_BIN_DIR to put the command in another folder. BRANCHKIT_INSTALL_URL is for testing.
 RELEASES="${BRANCHKIT_INSTALL_URL:-https://github.com/jvandenaardweg/branchkit/releases}"
-FILE="${XDG_DATA_HOME:-$HOME/.local/share}/branchkit/branchkit.cjs"
+DIR="${XDG_DATA_HOME:-$HOME/.local/share}/branchkit"
 BIN_DIR="${BRANCHKIT_BIN_DIR:-$HOME/.local/bin}"
 COMMAND="$BIN_DIR/branchkit"
 
@@ -25,35 +25,85 @@ fail() {
   exit 1
 }
 
-check_computer() {
-  node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
-  [ "$node_major" -ge 22 ] || fail "Node.js 22 or newer is required (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
-
-  # Never replace a `branchkit` that this script did not put there.
+# Never replace a `branchkit` that this script did not put there.
+check_command() {
   if [ -e "$COMMAND" ] || [ -L "$COMMAND" ]; then
-    [ "$(readlink "$COMMAND")" = "$FILE" ] ||
-      fail "$COMMAND already exists and is not from this script, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR."
+    case "$(readlink "$COMMAND")" in
+      "$DIR/branchkit" | "$DIR/branchkit.cjs") ;;
+      *) fail "$COMMAND already exists and is not from this script, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR." ;;
+    esac
   fi
 }
 
-install_command() {
-  url="$RELEASES/download/v$VERSION/branchkit.cjs"
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+# Nothing for a system that has no program.
+find_system() {
+  case "$(uname -s) $(uname -m)" in
+    "Darwin arm64") echo darwin-arm64 ;;
+    "Darwin x86_64")
+      # What an ARM Mac says too, in a terminal that runs in Rosetta.
+      if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then echo darwin-arm64; else echo darwin-x64; fi
+      ;;
+    # The programs for Linux need glibc, which Alpine Linux does not have. This is where they look for it.
+    "Linux x86_64") [ ! -e /lib64/ld-linux-x86-64.so.2 ] || echo linux-x64 ;;
+    "Linux aarch64" | "Linux arm64") [ ! -e /lib/ld-linux-aarch64.so.1 ] || echo linux-arm64 ;;
+  esac
+}
 
-  echo "Downloading $url"
-  curl -fsSL "$url" -o "$tmp/branchkit.cjs" || fail "the download failed, so nothing was changed."
-  [ "$(checksum "$tmp/branchkit.cjs")" = "$SHA256" ] || fail "the download does not match its checksum, so nothing was changed."
-
-  mkdir -p "$(dirname "$FILE")" "$BIN_DIR"
-  chmod 755 "$tmp/branchkit.cjs"
-  mv "$tmp/branchkit.cjs" "$FILE"
-  ln -sf "$FILE" "$COMMAND"
-  echo "Installed branchkit $VERSION at $COMMAND"
+expected_checksum() {
+  echo "$CHECKSUMS" | sed -n "s/^\([0-9a-f]*\)  $1\$/\1/p"
 }
 
 checksum() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1
+}
+
+download() {
+  url="$RELEASES/download/v$VERSION/$1"
+  echo "Downloading $url"
+  curl -fsSL "$url" -o "$tmp/$1" || fail "the download failed, so nothing was changed."
+  [ "$(checksum "$tmp/$1")" = "$(expected_checksum "$1")" ] || fail "the download does not match its checksum, so nothing was changed."
+}
+
+install_command() {
+  mkdir -p "$DIR" "$BIN_DIR"
+  # In the same folder, so that the last step is a rename: a Branchkit that runs now is not disturbed.
+  tmp=$(mktemp -d "$DIR/new.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  # Not every shell does that by itself when you stop it.
+  trap 'exit 130' INT TERM HUP
+
+  FILE=
+  why="there is no program for this system"
+  archive="branchkit-$(find_system).tar.gz"
+  if [ -n "$(expected_checksum "$archive")" ]; then
+    download "$archive"
+    # -o: for root, tar would keep the owner that the files had where they were made.
+    if tar -xzof "$tmp/$archive" -C "$tmp" && "$tmp/branchkit" --version >/dev/null 2>&1; then
+      FILE="$DIR/branchkit"
+      mv -f "$tmp/LICENSES.txt" "$DIR/LICENSES.txt"
+      mv -f "$tmp/branchkit" "$FILE"
+      # What an older version of this script put here. Something can still lead to it.
+      [ ! -e "$DIR/branchkit.cjs" ] || ln -sf branchkit "$DIR/branchkit.cjs"
+    else
+      why="the program for this system does not start here"
+    fi
+  fi
+  [ -n "$FILE" ] || install_for_node
+
+  ln -sf "$FILE" "$COMMAND"
+  echo "Installed branchkit $VERSION at $COMMAND"
+}
+
+# The same Branchkit without a program around it, for the systems that have none.
+install_for_node() {
+  node_major=$(node -p 'parseInt(process.versions.node)' 2>/dev/null) || node_major=0
+  [ "$node_major" -ge 22 ] ||
+    fail "$why. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: $(node --version 2>/dev/null || echo none)"
+  download branchkit.cjs
+  chmod 755 "$tmp/branchkit.cjs"
+  FILE="$DIR/branchkit.cjs"
+  mv -f "$tmp/branchkit.cjs" "$FILE"
+  command -v pg_dump >/dev/null || echo "On this system Branchkit also needs pg_dump and pg_restore, of the version of your Postgres server or a newer one."
 }
 
 # Adds one line to your shell's startup file, unless the folder is on PATH already.
@@ -91,7 +141,7 @@ main() {
     *) fail "unknown option: $1 (the only option is --cli-only)" ;;
   esac
 
-  check_computer
+  check_command
   install_command
   if [ "${1:-}" = --cli-only ]; then
     echo "Left for you: add $BIN_DIR to your PATH, and run \`branchkit skill install\` for your AI agents."
@@ -100,8 +150,6 @@ main() {
     "$FILE" skill install
     add_to_path
   fi
-
-  command -v pg_dump >/dev/null || echo "Branchkit also needs pg_dump and pg_restore, in the same version as your Postgres server."
   echo "Next, in your project: branchkit init"
 }
 

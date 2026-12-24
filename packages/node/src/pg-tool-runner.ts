@@ -82,6 +82,15 @@ function streamStderr(onEvent: OnEvent, chunk: Buffer): void {
   }
 }
 
+/**
+ * Whether a pg_restore that exited with 1 refused nothing but its own `SET transaction_timeout = 0`. Versions from 17 on
+ * send that, servers before 17 don't know it, and the copy is complete without it. Both lines are recognised by what is the
+ * same in every language: the statement, and the number of errors that the last line ends with.
+ */
+function onlyTimeoutRefused(stderr: string): boolean {
+  return /: SET transaction_timeout = 0;$/m.test(stderr) && /^pg_restore: .*\D1$/.test(stderr.trimEnd().split("\n").at(-1) ?? "");
+}
+
 /** Human-readable byte count (1 decimal, binary-ish 1000 steps to match pg_size_pretty's ballpark). */
 export function formatBytes(bytes: number): string {
   if (bytes < 1000) {
@@ -225,7 +234,11 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         dump.stdout.on("error", fail);
         restore.stdin.on("error", fail);
         dump.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
-        restore.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
+        let restoreErrors = "";
+        restore.stderr.on("data", (chunk: Buffer) => {
+          restoreErrors += chunk.toString();
+          streamStderr(onEvent, chunk);
+        });
 
         // Byte-based progress: this process owns the dump→restore pipe, so bytes
         // through it against the source's pg_database_size give a fair estimate.
@@ -255,7 +268,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           if (settled || dumpFailed) {
             return;
           }
-          if (code === 0) {
+          if (code === 0 || (code === 1 && onlyTimeoutRefused(restoreErrors))) {
             settle(resolve);
           } else {
             fail(new Error(`pg_restore exited with code ${code}`));

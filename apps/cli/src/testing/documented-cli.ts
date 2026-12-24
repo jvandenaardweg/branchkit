@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { Io } from "../io";
 import * as program from "../program";
+import { PROGRAM, runProgram } from "./one-file";
 
 /** The keys of an object, or of every object in a list; null where the skill says no more. */
 interface Shape {
@@ -99,14 +100,17 @@ const OTHER_OUTPUT = new Set(["run", "skill"]);
 
 export async function runCli(argv: string[], io: Io): Promise<number> {
   const out: string[] = [];
-  const code = await program.runCli(argv, {
+  const kept: Io = {
     ...io,
     out(line) {
       out.push(line);
       io.out(line);
     },
-  });
+  };
   const own = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
+  // Nobody is asked anything with --json, so another process can do it. What `run` starts writes to this one's stdout.
+  const built = own.includes("--json") && !own.includes("run") ? PROGRAM : null;
+  const code = await (built === null ? program.runCli(argv, kept) : runProgram(built, argv, kept));
   if (own.includes("--json") && !own.some((word) => OTHER_OUTPUT.has(word))) {
     check(own, code, out);
   }
