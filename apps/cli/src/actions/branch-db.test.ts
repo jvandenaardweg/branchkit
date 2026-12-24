@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CliContext } from "../context";
 import { chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./branch-db";
+import { envFileFor } from "./env-files";
 import { promoteBranchDb } from "./promote";
 
 const naming = defaultNamingForBase("shop_development");
@@ -72,6 +73,7 @@ describe("createBranchDb", () => {
     expect(made).toMatchObject({ database: "shop_dev_feat", existing: null, needsHook: false, url: urlOf("shop_dev_feat") });
     expect(await here(path)).toMatchObject({ dbName: "shop_dev_feat", state: "own" });
     expect(env(path, ".env.local")).toContain(urlOf("shop_dev_feat"));
+    expect(made.envFile).toBe(join(path, await envFileFor({ ...context, worktreePath: path })));
     expect((await createBranchDb(context, await here(path))).existing).not.toBeNull();
   });
 
@@ -83,6 +85,33 @@ describe("createBranchDb", () => {
     expect(env(repo, ".git/branchkit.json")).toContain("shop_development");
     expect(events).toContainEqual(expect.stringContaining("note: saved the setup in .git/branchkit.json"));
   });
+
+  const BASE_LINE = `DATABASE_URL=${urlOf("shop_development")}\n`;
+  const OTHER_LINE = "DATABASE_URL=postgresql://example.com:5432/other\n";
+  it.each([
+    ["a plain .env", { ".env": BASE_LINE }, ".env"],
+    ["a .env that git tracks", { ".env": BASE_LINE }, ".env.local", ".env"],
+    ["both files", { ".env": BASE_LINE, ".env.local": BASE_LINE }, ".env.local"],
+    ["a .env.local without the variable", { ".env": BASE_LINE, ".env.local": "PORT=1\n" }, ".env"],
+    ["a .env.local for another server", { ".env": BASE_LINE, ".env.local": OTHER_LINE }, ".env"],
+    ["the base under another name only", { ".env": BASE_LINE.replace("DATABASE_URL", "DB_URL") }, ".env.local"],
+  ])(
+    "in the primary checkout with %s, writes the file that envFileFor says beforehand",
+    async (_what, files, expected, tracked?: string) => {
+      for (const [file, text] of Object.entries(files)) {
+        writeFileSync(join(repo, file), text);
+      }
+      if (tracked) {
+        git("add", "-f", tracked);
+      }
+      git("switch", "-q", "-c", "feat");
+      expect(await envFileFor(context)).toBe(expected);
+      const { envFile } = await createBranchDb(context, await here());
+      expect(envFile).toBe(join(repo, expected));
+      expect(env(repo, expected)).toContain(urlOf("shop_dev_feat"));
+      expect(await envFileFor(context)).toBe(expected);
+    }
+  );
 
   it("leaves a branch in the primary checkout on the base when it fails", async () => {
     git("switch", "-q", "-c", "feat");
