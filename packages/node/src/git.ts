@@ -252,12 +252,13 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
  * long-lived watchers from the result.
  */
 export async function gitCommonDir(repoDir: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
-    return resolve(repoDir, stdout.trim());
-  } catch {
-    return null;
-  }
+  return await readCommonDir(repoDir).catch(() => null);
+}
+
+/** {@link gitCommonDir}, which throws when `repoDir` isn't in a repo. */
+export async function readCommonDir(repoDir: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+  return resolve(repoDir, stdout.trim());
 }
 
 /**

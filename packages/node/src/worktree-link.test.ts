@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,10 +21,24 @@ import {
   recordBranchDb,
   recordedBranchDbs,
   releaseBranchDb,
+  writeConfig,
 } from "./worktree-link";
 
 let dir: string;
 let repo: string;
+const { PATH } = process.env;
+
+/**
+ * Put a `git` first on the PATH that runs `script` and then the real one, for what only another git or disk answers.
+ * `$*` has its arguments, `$HERE` is a folder it can write to.
+ */
+function wrapGit(script: string): void {
+  const here = join(dir, "bin");
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  mkdirSync(here);
+  writeFileSync(join(here, "git"), `#!/bin/sh\nHERE='${here}'\n${script}\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${here}:${PATH}`;
+}
 
 /** The local branches as they are listed, with these ids and no database in the primary checkout. */
 const withIds = (branches: Record<string, string[]>): LocalBranches =>
@@ -42,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  process.env.PATH = PATH;
   rmSync(dir, { force: true, recursive: true });
 });
 
@@ -82,6 +97,8 @@ describe("worktree tokens", () => {
     writeFileSync(identity.tokenFile, "not-a-token\n");
     expect((await readWorktreeIdentity(wt)).token).toBeNull();
     expect(await liveWorktreeTokens(repo)).toEqual(new Map());
+    expect((await ensureWorktreeToken(identity)).token).toBeNull();
+    expect(readFileSync(identity.tokenFile, "utf8")).toBe("not-a-token\n");
   });
 
   it("lists worktrees with their tokens", async () => {
@@ -195,6 +212,7 @@ describe("branch ids", () => {
     expect((await worktreeLinkAt(wt, [], "app_dev_feat"))?.worktreeBranchId).toBe(id);
     git(wt, "switch", "-q", "--detach");
     expect(await worktreeLinkAt(wt, [], "app_dev_feat")).not.toHaveProperty("worktreeBranchId");
+    expect(git(repo, "config", "--get-regexp", "branchkitid").split("\n")).toHaveLength(1);
     git(repo, "branch", "-q", "-D", "login");
     git(repo, "branch", "login");
     expect(await idsOf("login")).toEqual([]);
@@ -234,6 +252,14 @@ describe("branch ids", () => {
     expect(own).toMatch(ID);
     expect(own).not.toBe(id);
     expect([await idsOf("copy"), await idsOf("feat")]).toEqual([[own], [id]]);
+  });
+
+  it("takes nothing else that is in the config for an id", async () => {
+    git(repo, "config", "branch.main.branchkitid", "mine");
+    git(repo, "config", "branch.main.branchkitdb", "app_dev_main main");
+    expect((await listLocalBranches(repo))?.get("main")).toEqual({ dbName: "app_dev_main", ids: [], recordedAs: "main" });
+    // Without one nothing ties the database to the branch, so that works on the base.
+    expect(await readWorktreeIdentity(repo)).toMatchObject({ branchDb: null, token: null, worksOnBase: true });
   });
 
   it("has other ids in a copy of the repository", async () => {
@@ -323,6 +349,26 @@ describe("a branch with a database of its own in the primary checkout", () => {
     git(repo, "symbolic-ref", "HEAD", "refs/heads/Feat");
     const isSame = existsSync(join(repo, ".git", "refs", "heads", "Feat"));
     expect((await readWorktreeIdentity(repo)).branch).toBe(isSame ? "feat" : "Feat");
+    // Packed, they count on every disk.
+    git(repo, "pack-refs", "--all");
+    expect((await readWorktreeIdentity(repo)).branch).toBe("Feat");
+  });
+
+  it("takes a branch for the one git lists, on a disk that ignores capitals", async () => {
+    git(repo, "branch", "feat");
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/Feat");
+    wrapGit('case "$*" in *"rev-parse --verify --quiet refs/heads/Feat"*) exit 0;; esac');
+    expect((await readWorktreeIdentity(repo)).branch).toBe("feat");
+  });
+
+  it("tells two branches apart of which only the capitals differ", async () => {
+    git(repo, "branch", "feat");
+    git(repo, "pack-refs", "--all");
+    git(repo, "branch", "Feat");
+    for (const branch of ["feat", "Feat"]) {
+      git(repo, "symbolic-ref", "HEAD", `refs/heads/${branch}`);
+      expect((await readWorktreeIdentity(repo)).branch).toBe(branch);
+    }
   });
 
   it("keeps its link during a rebase, and has none on a detached HEAD", async () => {
@@ -379,6 +425,32 @@ describe("a branch with a database of its own in the primary checkout", () => {
     expect(await listWorktreesWithTokens(sub)).toEqual([expect.objectContaining({ branch: "feature/a", isMain: true, token })]);
   });
 
+  it("waits while another process has the config, also with a git that gives up at once and speaks another language", async () => {
+    wrapGit(`
+case "$*" in *branchkitid*|*branchkitdb*) ;; *) exec '${execFileSync("which", ["git"], { encoding: "utf8" }).trim()}' "$@";; esac
+case "$*" in *--get-regexp*) ;; *)
+  if [ "$(ls "$HERE" | wc -l)" -lt 4 ]; then
+    touch "$HERE/try$(ls "$HERE" | wc -l | tr -d ' ')"
+    [ "$LC_ALL" = C ] && echo 'could not lock config file .git/config: File exists' >&2 || echo 'Datei existiert bereits' >&2
+    exit 255
+  fi;;
+esac`);
+    await recordBranchDb(repo, "main", [], A);
+    expect(await recordedBranchDbs(repo)).toEqual(new Map([["main", A]]));
+    expect(existsSync(join(dir, "bin", "try3"))).toBe(true);
+  });
+
+  it("writeConfig says whether it did, and does not wait for what will not change", async () => {
+    expect(await writeConfig(repo, ["branchkit.a", "1"])).toBe(true);
+    expect(git(repo, "config", "branchkit.a")).toBe("1");
+    const start = Date.now();
+    expect(await writeConfig(repo, ["not-a-key", "1"])).toBe(false);
+    expect(Date.now() - start).toBeLessThan(900);
+    writeFileSync(join(repo, ".git", "config.lock"), "");
+    expect(await writeConfig(repo, ["branchkit.a", "2"])).toBe(false);
+    expect(git(repo, "config", "branchkit.a")).toBe("1");
+  });
+
   it("says so when it can't be recorded", async () => {
     writeFileSync(join(repo, ".git", "config.lock"), "");
     await expect(recordBranchDb(repo, "main", [], A)).rejects.toThrow("could not record the database of main in the git config");
@@ -406,6 +478,13 @@ describe("link helpers", () => {
     git(join(repo, "sub"), "worktree", "add", "-q", wt);
     expect(await getMainWorktreeRoot(wt)).toBe(join(repo, "sub"));
     expect((await listWorktreesWithTokens(wt)).map(({ path }) => path)).toEqual([join(repo, "sub"), wt]);
+    // Its worktree is still there when that folder is not.
+    const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
+    rmSync(join(repo, "sub"), { recursive: true });
+    expect((await listWorktreesWithTokens(wt)).map((worktree) => [worktree.branch, worktree.choseBase, worktree.token])).toEqual([
+      [expect.anything(), false, null],
+      ["sub-wt", false, token],
+    ]);
   });
 
   it("worktreeLinkAt links a worktree and nothing in the primary checkout", async () => {

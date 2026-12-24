@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DbWithMeta } from "@branchkit/core/worktree-link";
+import { type DbWithMeta, SEVERAL_REPOS } from "@branchkit/core/worktree-link";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { leftOverDbs } from "./left-over";
+import { judgeBranchDbs, leftOverDbs } from "./left-over";
 import { worktreeLinkAt } from "./worktree-link";
 
 const naming = defaultNamingForBase("shop_development");
@@ -57,6 +57,59 @@ it("tells a database whose worktree is gone from another clone's, and leaves out
     shop_dev_pinned: null,
     shop_dev_theirs: { message: "made for a worktree of another clone: ~/theirs", reason: "clone" },
   });
+});
+
+it("keeps what the folder of a worktree says, though git has no record of it here any more", async () => {
+  const moved = await worktreeDb(repo, "moved");
+  const copy = join(dir, "copy");
+  cpSync(repo, copy, { recursive: true });
+  // `repair` says on stderr what it did.
+  execFileSync("git", ["-C", copy, "worktree", "repair", join(dir, "moved")], { stdio: "ignore" });
+  rmSync(join(repo, ".git", "worktrees", "moved"), { recursive: true });
+  const [cut, reused, emptied] = [await worktreeDb(repo, "cut"), await worktreeDb(repo, "reused"), await worktreeDb(repo, "emptied")];
+  rmSync(join(repo, ".git", "worktrees", "cut"), { recursive: true });
+  git(repo, "worktree", "remove", join(dir, "reused"));
+  git(repo, "worktree", "add", "-q", "-b", "other", join(dir, "reused"));
+  git(repo, "worktree", "remove", join(dir, "emptied"));
+  // Without what says where it was, or for which worktree it was made.
+  const { worktreePath: _, ...nowhere } = { ...emptied.meta };
+  const { worktreeToken: __, ...unlinked } = { ...cut.meta };
+  const dbs = [moved, cut, reused, emptied, { meta: nowhere, name: "shop_dev_nowhere" }, { meta: unlinked, name: "shop_dev_unlinked" }];
+
+  const found = await leftOverDbs(repo, naming, dbs);
+
+  const nothing = { message: "nothing records which worktree it was made for", reason: "unlinked" };
+  expect(Object.fromEntries(found)).toEqual({
+    shop_dev_cut: { message: `git can't read what is in the folder of its worktree: ${join(dir, "cut")}`, reason: "unreadable" },
+    shop_dev_emptied: null,
+    shop_dev_moved: { message: `made for a worktree of another clone: ${join(dir, "moved")}`, reason: "clone" },
+    shop_dev_nowhere: nothing,
+    shop_dev_reused: null,
+    shop_dev_unlinked: nothing,
+  });
+});
+
+it("asks git nothing about the folder of another clone's database, nor of one that is in use here", async () => {
+  const live = await worktreeDb(repo, "live");
+  const foreign = await worktreeDb(repo, "foreign");
+  rmSync(join(repo, ".git", "worktrees", "foreign"), { recursive: true });
+  foreign.meta.worktreeRepo = SEVERAL_REPOS;
+
+  const { orphans, skipped } = await judgeBranchDbs(repo, naming, [live, foreign], new Set());
+
+  expect(orphans).toEqual([]);
+  expect(skipped).toEqual([{ db: foreign, detail: null, reason: "clone" }]);
+});
+
+it("does not take one for left over that somebody has open", async () => {
+  const gone = await worktreeDb(repo, "gone");
+  git(repo, "worktree", "remove", join(dir, "gone"));
+
+  expect(await judgeBranchDbs(repo, naming, [gone], new Set(["shop_dev_gone"]))).toMatchObject({
+    orphans: [],
+    skipped: [{ reason: "in-use" }],
+  });
+  expect(await judgeBranchDbs(repo, naming, [gone], new Set(["shop_dev_other"]))).toMatchObject({ orphans: [gone], skipped: [] });
 });
 
 it("calls nothing left over when git can't list the worktrees", async () => {

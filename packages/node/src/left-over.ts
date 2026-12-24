@@ -8,7 +8,7 @@ import { type Doubt, judgeOrphans, type SkippedDb, skipMessage } from "@branchki
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
-import { listLocalBranches } from "./worktree-link";
+import { readLocalBranches } from "./worktree-link";
 import { listWorktreeRecords, worktreeStillAt } from "./worktree-records";
 
 /** Judge `dbs`, which must be read before this is called: one that is made meanwhile then has its worktree too. Throws when git can't say. */
@@ -18,10 +18,7 @@ export async function judgeBranchDbs(
   dbs: DbWithMeta[],
   connected: ReadonlySet<string>
 ): Promise<{ localBranches: LocalBranches; orphans: DbWithMeta[]; skipped: SkippedDb[] }> {
-  const [{ repo, worktrees }, localBranches] = await Promise.all([listWorktreeRecords(repoDir), listLocalBranches(repoDir)]);
-  if (localBranches === undefined) {
-    throw new Error(`git can't list the branches of ${repoDir}`);
-  }
+  const [{ repo, worktrees }, localBranches] = await Promise.all([listWorktreeRecords(repoDir), readLocalBranches(repoDir)]);
   const tokens = new Set(worktrees.map((worktree) => worktree.token));
   const folders = new Map<string, "clone" | "unreadable">();
   for (const { meta, name } of dbs) {
