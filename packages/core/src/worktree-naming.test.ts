@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   assertSafeIdentifier,
-  BASE_DB,
   backupDbName,
-  DEFAULT_NAMING,
   dbNameFromConnectionString,
   defaultNamingForBase,
   devDbNameForBranch,
@@ -22,6 +20,9 @@ import {
 } from "./worktree-naming";
 import { assertNamingSafe } from "./worktree-ops";
 
+const BASE_DB = "app_development";
+const DEFAULT_NAMING = defaultNamingForBase(BASE_DB);
+
 const CUSTOM: NamingConfig = {
   baseDbName: "myapp_dev",
   snapshotDbName: "myapp_snapshot",
@@ -31,25 +32,25 @@ const CUSTOM: NamingConfig = {
 
 describe("slugifyBranch", () => {
   it("lowercases and replaces non-alphanumerics", () => {
-    expect(slugifyBranch("feature/foo-bar")).toBe("feature_foo_bar");
+    expect(slugifyBranch("feature/foo-bar", "app_dev_")).toBe("feature_foo_bar");
   });
 
   it("makes one underscore of whatever is between the words, and none at the ends", () => {
-    expect(slugifyBranch("--feat//my -- branch__")).toBe("feat_my_branch");
+    expect(slugifyBranch("--feat//my -- branch__", "app_dev_")).toBe("feat_my_branch");
   });
 
   it("trims leading and trailing underscores", () => {
-    expect(slugifyBranch("/weird/")).toBe("weird");
+    expect(slugifyBranch("/weird/", "app_dev_")).toBe("weird");
   });
 
   it("truncates long branch names to fit postgres identifier limit", () => {
     const longBranch = "a".repeat(100);
-    const slug = slugifyBranch(longBranch);
+    const slug = slugifyBranch(longBranch, "app_dev_");
     expect(`app_dev_${slug}`.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
   });
 
   it("collides for branches that normalize to the same slug", () => {
-    expect(slugifyBranch("feature/foo")).toBe(slugifyBranch("feature-foo"));
+    expect(slugifyBranch("feature/foo", "app_dev_")).toBe(slugifyBranch("feature-foo", "app_dev_"));
   });
 });
 
@@ -369,25 +370,5 @@ describe("dbNameFromConnectionString", () => {
     expect(dbNameFromConnectionString("mysql://u@h/db")).toBeNull();
     expect(dbNameFromConnectionString("not a url")).toBeNull();
     expect(dbNameFromConnectionString("")).toBeNull();
-  });
-});
-
-describe("the name of the base when nobody says one", () => {
-  const load = async () => {
-    vi.resetModules();
-    return (await import("./worktree-naming")).BASE_DB;
-  };
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
-
-  it("is what the environment says, also where there is no environment, as in the app's window", async () => {
-    vi.stubEnv("BASE_DB", "shop_development");
-    expect(await load()).toBe("shop_development");
-    vi.stubEnv("BASE_DB", undefined);
-    expect(await load()).toBe("app_development");
-    vi.stubGlobal("process", undefined);
-    expect(await load()).toBe("app_development");
   });
 });

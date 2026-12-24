@@ -73,7 +73,7 @@ promote-safety verdict that differs from what the actual DB operations do.
   In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
-- `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
+- `worktree-naming.ts` — the naming contract: `NamingConfig`, `defaultNamingForBase`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — drift assessment, pure but for `readMigrationStatus` (`assessMigrationStatus`,
   `missingFrom`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
