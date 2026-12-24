@@ -320,7 +320,7 @@ interface Inside {
   h: number;
 }
 const APPS = {
-  pricing: ({ x, y, w, h }: Inside) => (
+  "new-prices": ({ x, y, w, h }: Inside) => (
     <>
       <Box x={x} y={y} width={w} height={h * 0.26} />
       <Bar x={x + 10} y={y + h * 0.13 - 3} width={w * 0.34} />

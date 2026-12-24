@@ -76,20 +76,20 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
   {
     title: "Start with your data",
     text: "The branch gets its own copy of your dev database, and your app runs on it.",
-    branch: "pricing",
+    branch: "new-prices",
     lines: [
-      { type: "git checkout -b pricing" },
+      { type: "git checkout -b new-prices" },
       { type: "branchkit new" },
-      { print: "created shop_dev_pricing" },
+      { print: "created shop_dev_new_prices" },
       { print: <Faint>{"  a copy of shop as of just now"}</Faint> },
       { type: "branchkit run -- npm run dev" },
-      { print: "npm runs on shop_dev_pricing" },
+      { print: "npm runs on shop_dev_new_prices" },
     ],
   },
   {
     title: "Go back when it goes wrong",
     text: "Save a checkpoint before you or your agent try something risky.",
-    branch: "pricing",
+    branch: "new-prices",
     lines: [
       { type: "branchkit checkpoint save before" },
       { print: 'saved checkpoint "before"' },
@@ -108,7 +108,7 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
   {
     title: "See what changed",
     text: "What differs from your dev database, down to one value in one row.",
-    branch: "pricing",
+    branch: "new-prices",
     lines: [
       { type: "branchkit diff" },
       ...CHANGED,
@@ -132,11 +132,11 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
     branch: "main",
     lines: [
       { type: "git checkout main" },
-      { type: "git merge pricing" },
-      { type: "branchkit merge pricing" },
+      { type: "git merge new-prices" },
+      { type: "branchkit merge new-prices" },
       ...CHANGED,
       CONTINUE,
-      { print: "merged shop_dev_pricing into shop" },
+      { print: "merged shop_dev_new_prices into shop" },
     ],
   },
   {
@@ -144,10 +144,10 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
     text: "Finds the databases of branches and worktrees you removed, and drops them.",
     branch: "main",
     lines: [
-      { type: "git branch -d pricing" },
+      { type: "git branch -d new-prices" },
       { type: "branchkit prune" },
       { print: "1 database whose branch is gone:" },
-      { print: "  shop_dev_pricing" },
+      { print: "  shop_dev_new_prices" },
       CONTINUE,
       { print: "dropped 1 database and 1 checkpoint" },
     ],
