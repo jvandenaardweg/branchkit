@@ -5,7 +5,7 @@
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
@@ -26,6 +26,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
+import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
@@ -294,7 +295,7 @@ export async function buildContext(
   opts: { allowRemote?: boolean; place?: RepoPlace; url?: string; worktree?: string },
   onEvent: OnEvent
 ): Promise<CliContext> {
-  const place = opts.place ?? (await locateRepo(resolve(opts.worktree ?? process.cwd())));
+  const place = opts.place ?? (await locateRepo(folderOf(opts)));
   const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const saved = readSettings(settingsFile);

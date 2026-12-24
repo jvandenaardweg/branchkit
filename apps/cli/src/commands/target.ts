@@ -2,7 +2,6 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
-import { resolve } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } from "@branchkit/node/checkout";
@@ -12,7 +11,7 @@ import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
 import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
-import { type Globals, type Io, progress } from "../io";
+import { folderOf, type Globals, type Io, progress } from "../io";
 import { quoted } from "../output/text";
 
 export interface Target extends CliContext {
@@ -22,7 +21,7 @@ export interface Target extends CliContext {
 
 /** Run `fn` on what this checkout uses. */
 export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
-  const place = globals.place ?? (await locateRepo(resolve(globals.worktree ?? process.cwd())));
+  const place = globals.place ?? (await locateRepo(folderOf(globals)));
   return withContext({ ...globals, place }, progress(io), async (context) => {
     const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
     if (checkout.state === "own" && checkout.renamedFrom !== null) {

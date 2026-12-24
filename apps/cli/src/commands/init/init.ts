@@ -5,12 +5,10 @@
  * snapshot is built so the first `new` is instant. Off a terminal (or with --json or
  * --yes) it takes the same values from flags and detection, and refuses what it can't use.
  */
-import { resolve } from "node:path";
-
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 
-import { type Globals, type Io, progress } from "../../io";
+import { folderOf, type Globals, type Io, progress } from "../../io";
 import { plural } from "../../output/text";
 import { readSettings, settingsPath } from "../../settings";
 import { processTerminal, type Terminal } from "../../terminal";
@@ -162,5 +160,5 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
 
 /** Whether bare `branchkit` should start with the setup: nothing is saved, and neither --url nor --yes asks it to just go on. */
 export async function needsInit(globals: Globals): Promise<boolean> {
-  return !(globals.url || globals.yes) && readSettings(await settingsPath(resolve(globals.worktree ?? process.cwd()))) === null;
+  return !(globals.url || globals.yes) && readSettings(await settingsPath(folderOf(globals))) === null;
 }

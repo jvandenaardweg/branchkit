@@ -23,14 +23,14 @@ import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
-import { loadTree, rowLabel, type TreeDb } from "../project-tree";
+import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../terminal";
 import { availableUpdate, fetchLatest, installRelease, plainNotes, type Release } from "../update";
 import { VERSION } from "../version";
 import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
-import { execute } from "./execute";
+import { execute, type Executed } from "./execute";
 import {
   emptyHint,
   foldActions,
@@ -69,7 +69,7 @@ export interface Updates {
   latest(): Promise<Release>;
 }
 
-const UPDATES: Updates = { available: () => availableUpdate(), install: (release) => installRelease(release), latest: () => fetchLatest() };
+const UPDATES: Updates = { available: availableUpdate, install: installRelease, latest: fetchLatest };
 
 /** The interactive loop over an open context; returns when the user quits, with the actions still running. Exported for tests. */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
@@ -95,9 +95,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       : { kind: "status", text: opening, tone: "ok" };
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
-  const actionsAt = (db: TreeDb | undefined): Action[] => [
+  const actionsAt = (db: TreeDb): Action[] => [
     ...actionsFor(db, tree.databases, tree).map((action) => {
-      const touched = db ? touchedBy(action.id, db, tree.databases, tree, context.naming) : [];
+      const touched = touchedBy(action.id, db, tree.databases, tree, context.naming);
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
     }),
     // On every row while the server's client tools are missing: it isn't about the selected database.
@@ -147,12 +147,12 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     rows = view.rows.map((row) => row.db);
     const named = rows.findIndex((db) => db.name === selectedName);
     selected = named === -1 ? Math.min(selected, rows.length - 1) : named;
-    selectedName = rows[selected]?.name ?? null;
     const db = rows[selected];
+    selectedName = db.name;
     // A worktree's row shows the base it shares, and nothing while it has not chosen.
-    const worksOn = db?.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : (db?.name ?? null);
+    const worksOn = db.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : db.name;
     const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
-    const hasEnv = db !== undefined && db.path !== null && (db.role === "worktree" ? db.usesBase : db.role === "branch" && !db.orphan);
+    const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
     const layout = layoutFrame(
       {
         // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
@@ -164,7 +164,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: hasEnv ? envState(context.injection, db.path ?? "", worksOn ?? "", url, context.naming) : null,
+          env: hasEnv && db.path !== null && worksOn !== null ? envState(context.injection, db.path, worksOn, url, context.naming) : null,
           home: homedir(),
           now,
           url,
@@ -292,16 +292,16 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     job.done = moving(finish());
   };
 
-  const start = (action: Action, db: TreeDb, input: string): void =>
+  const start = (id: Executed, label: string, db: TreeDb, input: string): void =>
     background(
-      `${action.label}: ${rowLabel(db)}`,
+      `${label}: ${rowLabel(db)}`,
       {
-        touched: touchedBy(action.id, db, tree.databases, tree, context.naming),
-        usesTools: needsPgTools(action.id) && action.id !== "promote",
+        touched: touchedBy(id, db, tree.databases, tree, context.naming),
+        usesTools: needsPgTools(id) && id !== "promote",
       },
-      (own) => execute(action, db, own, tree, terminal, input),
+      (own) => execute(id, db, own, tree, terminal, input),
       async () => {
-        if (action.id !== "copy" && action.id !== "env") {
+        if (id !== "copy" && id !== "env") {
           await reload();
         }
         if (selectedName !== db.name) {
@@ -311,7 +311,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         if (db.role === "worktree") {
           // Its row is gone once it has a database: follow it there.
           selectedName = tree.databases.find((other) => other.path === db.path)?.name ?? selectedName;
-        } else if (action.id === "new" || action.id === "fork") {
+        } else if (id === "new" || id === "fork") {
           selectedName = tree.currentDb;
         }
       }
@@ -319,15 +319,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   /** i: install the server's client tools with Homebrew, after a confirm. */
   const install = async (): Promise<void> => {
-    const command = toolsIssue?.install;
-    if (!command) {
-      return;
-    }
+    // The key is there only while the tools are missing and Homebrew can install them.
+    const { install: command, serverMajor } = toolsIssue as ToolsIssue & { install: string };
     if (jobs.some((job) => job.activity.title === command)) {
       prompt = hint("already installing");
       return;
     }
-    if (!(await ask(`Install the Postgres ${toolsIssue?.serverMajor} client tools now? This runs: ${command}`))) {
+    if (!(await ask(`Install the Postgres ${serverMajor} client tools now? This runs: ${command}`))) {
       prompt = hint("cancelled");
       return;
     }
@@ -438,7 +436,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const cancel = new AbortController();
     const { own, page: comparing } = comparingPage(db);
     let view = comparing;
-    void moving(planPromote(own, db.name, db.path ?? "", { signal: cancel.signal }), cancel.signal)
+    void moving(planPromote(own, db.name, worktreeOf(db), { signal: cancel.signal }), cancel.signal)
       .then(
         ({ diff, notes, question }) => {
           const lost = diff === null ? [] : [lostDataLine(diff, terminal.color)];
@@ -536,19 +534,24 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       prompt = { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" };
       return;
     }
-    if (action.id === "diff") {
+    const { id } = action;
+    if (id === "install-tools") {
+      await install();
+      return;
+    }
+    if (id === "diff") {
       prompt = null;
       await browseDiff(db);
       return;
     }
-    const question = confirmationFor(action.id, db, tree.databases, context.naming.baseDbName);
-    const agreed = action.id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
+    const question = confirmationFor(id, db, tree.databases, context.naming.baseDbName);
+    const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
       prompt = hint("cancelled");
       return;
     }
     let input = "";
-    if (action.id === "checkpoint") {
+    if (id === "checkpoint") {
       const name = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
       if (name === null) {
         prompt = hint("cancelled");
@@ -557,18 +560,18 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       input = name;
     }
     // A job that finished while the question was up may have changed the tree: ask again.
-    const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === action.id);
-    if (rows[selected]?.name !== db.name || !fresh || fresh.locked) {
+    const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === id);
+    if (rows[selected].name !== db.name || !fresh || fresh.locked) {
       prompt = hint("the tree changed meanwhile — nothing done");
       return;
     }
     prompt = null;
-    start(action, db, input);
+    start(id, action.label, db, input);
   };
 
   const move = (to: number): void => {
     selected = Math.max(0, Math.min(rows.length - 1, to));
-    selectedName = rows[selected]?.name ?? null;
+    selectedName = rows[selected].name;
   };
 
   // Not waited for: the view opens at once and the offer appears when the answer is in.
@@ -626,9 +629,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         const db = rows[selected];
         const pressed = isEnter(key) ? "enter" : key.name;
         const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === pressed);
-        if (action?.id === "install-tools") {
-          await install();
-        } else if (action && db) {
+        if (action) {
           await run(action, db);
         }
       }

@@ -10,7 +10,7 @@ import { snapshotSync } from "../output/tree-lines";
 import { checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
-export const hasUrl = (db: TreeDb | undefined): db is TreeDb => db?.role === "base" || db?.role === "branch";
+export const hasUrl = (db: TreeDb): boolean => db.role === "base" || db.role === "branch";
 
 export interface DetailInput {
   /** The env-file check for a row with a worktree and a database it works on; null otherwise. */
@@ -31,10 +31,7 @@ export const DETAIL_HEIGHT = 1 + DETAIL_LABELS.length;
 export const NO_VALUE = "—";
 
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
-export function detailLines(db: TreeDb | undefined, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
-  if (db === undefined) {
-    return [];
-  }
+export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = db.migrations && migrationPillLabel(db.migrations);
   const baseName = dbs.find((other) => other.role === "base")?.name ?? "";

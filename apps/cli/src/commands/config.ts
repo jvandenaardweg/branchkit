@@ -4,7 +4,7 @@
  * setup, and never prints the connection string, which carries a password.
  */
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { messageOf } from "@branchkit/core/errors";
@@ -24,7 +24,7 @@ import {
   serverAddress,
 } from "../context";
 import { envSpot } from "../env-refs";
-import type { Globals, Io } from "../io";
+import { folderOf, type Globals, type Io } from "../io";
 import { tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { installedToolMajors } from "../pg-tools";
@@ -71,7 +71,7 @@ const serverMajor = (url: string): Promise<number | null> =>
   Promise.race([serverMajorVersion(createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS })), sleep(SERVER_WAIT_MS, null, { ref: false })]);
 
 export async function readConfig(globals: Globals): Promise<Config> {
-  const dir = resolve(globals.worktree ?? process.cwd());
+  const dir = folderOf(globals);
   const { mainWorktreeRoot, settingsFile: file, worktreePath } = await locateRepo(dir);
   let saved: CliSettings | null = null;
   let problem: string | null = null;
@@ -196,6 +196,6 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
 export async function runConfig(globals: Globals, io: Io): Promise<void> {
   const config = await readConfig(globals);
-  const inPrimary = globals.json || (await locateRepo(globals.worktree ?? process.cwd())).inPrimary;
+  const inPrimary = globals.json || (await locateRepo(folderOf(globals))).inPrimary;
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), inPrimary).join("\n"));
 }

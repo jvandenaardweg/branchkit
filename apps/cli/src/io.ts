@@ -1,6 +1,8 @@
 /**
  * How a command talks to its user: what it is given, and the ways to print, to ask and to say how far it is.
  */
+import { resolve } from "node:path";
+
 import type { OnEvent } from "@branchkit/core/pg-ports";
 
 import type { RepoPlace } from "./context";
@@ -37,6 +39,9 @@ export interface Globals {
   worktree?: string;
   yes: boolean;
 }
+
+/** The folder a command is about: `--worktree`, else the one it runs in. */
+export const folderOf = ({ worktree }: { worktree?: string }): string => resolve(worktree ?? process.cwd());
 
 /**
  * Progress on stderr: one line per step, on a terminal with a moving one under it, plus warnings — core's

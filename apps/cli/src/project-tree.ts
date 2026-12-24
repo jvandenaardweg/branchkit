@@ -72,6 +72,18 @@ export interface TreeDb {
   usesBase: boolean | null;
 }
 
+type CheckpointRow = TreeDb & { checkpoint: string; from: string };
+/** Whether a row is a checkpoint, which always has a name and the database it is of. */
+export const isCheckpoint = (db: TreeDb): db is CheckpointRow => db.role === "checkpoint";
+
+/** The directory a row is used in, for what can only be done there: never the one this command happens to run in. */
+export function worktreeOf({ name, path }: TreeDb): string {
+  if (path === null) {
+    throw new Error(`no worktree uses ${name}`);
+  }
+  return path;
+}
+
 export interface TreeInput {
   /** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
   catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number; writes?: string | null }>;

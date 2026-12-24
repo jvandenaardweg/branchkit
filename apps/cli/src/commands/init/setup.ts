@@ -2,7 +2,7 @@
  * The setup as `init` has it so far: what was found, what was changed, and what is saved in the end.
  */
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
@@ -25,7 +25,7 @@ import {
   withContext,
 } from "../../context";
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
-import type { Globals } from "../../io";
+import { folderOf, type Globals } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
@@ -110,7 +110,7 @@ export class Setup {
   }
 
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
-    const dir = resolve(globals.worktree ?? process.cwd());
+    const dir = folderOf(globals);
     const place = await locateRepo(dir);
     let saved: CliSettings | null = null;
     try {
