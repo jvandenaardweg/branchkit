@@ -265,5 +265,3 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   `--allow-remote` is the user's call, for a host they say is their own dev server.
 - **A detached HEAD works too**: its database is named after the worktree's directory
   (`<prefix>wt_<dir>`) instead of a branch.
-- **A failed `checkpoint restore` can leave the database missing.** The checkpoint is
-  intact: run the restore again.

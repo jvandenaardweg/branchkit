@@ -1,7 +1,7 @@
 # The Branchkit CLI
 
 Database branching for local Postgres with **no desktop app**: no account, no required
-config, no bundled binaries. This is the main way to use Branchkit, by hand and with AI
+config, one program with its own `pg_dump` and `pg_restore` inside. This is the main way to use Branchkit, by hand and with AI
 agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
 so both derive the same database names.
 
@@ -504,8 +504,9 @@ The branch has an id too, once it has a database: `branch.<name>.branchkitid` in
 same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete
 the branch. In the primary checkout, which has no link, the branch finds its database by that id, and
 `branch.<name>.branchkitdb` beside it has the names of the database and of the branch it was recorded for, for the git hook. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
-branch with the old name never gets it: Branchkit then refuses, and asks you to rename that branch. A database from
-before these ids gets one from the next command that uses it. Where the git config can't be written, the
+branch with the old name does not get it: Branchkit then refuses, and asks you to rename that branch. A rename counts once
+a command such as `run` or `env` ran on the renamed branch: if you delete that branch before one did, a new branch with the old
+name does get the database. A database from before these ids gets one from the next command that uses it. Where the git config can't be written, the
 database is found by its link and its name only.
 
 A worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
