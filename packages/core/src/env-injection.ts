@@ -68,7 +68,8 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   if (next === original) {
     return;
   }
-  writeFileSync(filePath, next);
+  // A new file is only for its owner: it holds the password. One that is there keeps its mode.
+  writeFileSync(filePath, next, { mode: 0o600 });
 }
 
 /**
