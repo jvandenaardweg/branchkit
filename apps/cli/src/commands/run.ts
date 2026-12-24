@@ -3,7 +3,7 @@
  */
 import { realpathSync } from "node:fs";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 
 import { chooseBase, createBranchDb } from "../actions/branch-db";
 import { familyAt, strays } from "../actions/env-files";
@@ -90,22 +90,39 @@ function commandEnv(env: Record<string, string>, dbName: string, command: string
   return { ...process.env, ...env, ...first, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
 }
 
-/** The environment for a command in the primary checkout while it works on the base: as it is, unless something leads elsewhere. */
-async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command: string[]): Promise<NodeJS.ProcessEnv> {
-  const left = await leftBehind(globals, io, command[0]);
-  if (left === null) {
+/**
+ * The environment for a command in the primary checkout while it works on the base: as it is, unless something leads elsewhere.
+ * An app finds the base in its env file. `psql` and the like read none, and would go to the database that is called like the user.
+ */
+async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command]: string[]): Promise<NodeJS.ProcessEnv> {
+  const left = await leftBehind(globals, io, command);
+  if (left !== null) {
+    io.err(escaped(`warning: ${left.warning}`));
+    io.err(`${command} runs with ${databaseKeys(left.env)} set to the base`);
+    return commandEnv(left.env, left.base, command);
+  }
+  if (!isLibpqTool(command) || process.env.PGDATABASE || process.env.PGSERVICE) {
     return process.env;
   }
-  io.err(escaped(`warning: ${left.warning}`));
-  io.err(`${command[0]} runs with ${databaseKeys(left.env)} set to the base`);
-  return commandEnv(left.env, left.base, command[0]);
+  try {
+    return await withContext(globals, progress(io), async (context) => {
+      const { baseDbName } = context.naming;
+      const env = await branchEnv(context, baseDbName, io, command);
+      io.err(`${command} runs on ${baseDbName} (${databaseKeys(env)})`);
+      return commandEnv(env, baseDbName, command);
+    });
+  } catch (error) {
+    // A script that a team shares also runs where there is no base, and what starts Postgres runs before there is a server.
+    io.err(escaped(`${command} runs with its own settings: ${messageOf(error)}`));
+    return process.env;
+  }
 }
 
 /**
  * `run -- <command>` — start a command with every variable that leads to this project's
  * database leading to the one this worktree uses. While that is undecided it asks (own,
  * shared, or not now: the base this once), and refuses when there is no terminal to ask on. In the primary checkout it starts the
- * command as it is while that works on the base, so a shared script can always use it, and starts it again after a
+ * command as it is while that works on the base (see {@link baseEnv}), so a shared script can always use it, and starts it again after a
  * switch to a branch with another database.
  * Resolves to the command's own exit code.
  */

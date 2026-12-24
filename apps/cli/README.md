@@ -199,7 +199,8 @@ them: another `PGDATABASE` in `.env.test`, or a second URL without a role or wit
 `pg_dump` itself always gets them.
 
 `run` passes the exit code on. In the primary checkout, on a branch that uses the base, it starts the
-command unchanged, so it can go into a shared `package.json` script. It sets `PGAPPNAME` unless you did.
+command unchanged, so it can go into a shared `package.json` script. Only `psql`, `pg_dump` and the like, which read no
+env file, are led to the base there, unless your shell sets `PGDATABASE` or `PGSERVICE`. It sets `PGAPPNAME` unless you did.
 
 **`check` proves it.** It reads the server's own list of connections and finds the process
 behind each one, so it does not matter which language or loader the app uses. It exits 0

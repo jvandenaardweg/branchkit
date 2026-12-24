@@ -572,6 +572,25 @@ suite("the commands when something is off", () => {
       expect(readFileSync(seen, "utf8")).toBe(`${uriFor("shop_dev_prices")}\n${uriFor("shop_dev_other")}\n`);
     }, 60_000);
 
+    it("leads psql to the base in the primary checkout, as that reads no env file, unless the shell says where to", async () => {
+      const seen = join(project.tmp, "seen");
+      const bin = programsIn(join(project.tmp, "bin"), { psql: `echo "$PGDATABASE $PGPORT" > '${seen}'` });
+      vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+      vi.stubEnv("DATABASE_URL", undefined);
+      vi.stubEnv("PGPORT", undefined);
+      vi.stubEnv("PGDATABASE", undefined);
+      const psql = async (): Promise<[seen: string, err: string]> => {
+        const { err } = await ok("run", "--worktree", project.repo, "--", "psql");
+        return [readFileSync(seen, "utf8").trim(), err];
+      };
+      expect(await psql()).toEqual([`shop ${new URL(uriFor("shop")).port}`, "psql runs on shop (DATABASE_URL, PGDATABASE)"]);
+      vi.stubEnv("PGDATABASE", "mine");
+      expect(await psql()).toEqual(["mine", ""]);
+      vi.stubEnv("PGDATABASE", undefined);
+      rmSync(join(project.repo, ".env"));
+      expect(await psql()).toEqual(["", expect.stringMatching(/^psql runs with its own settings: no connection string found/)]);
+    }, 60_000);
+
     it("leaves the primary checkout as it is while no setup is saved", async () => {
       vi.stubEnv("DATABASE_URL", "postgres://elsewhere/db");
       const { env } = await envOf(project.repo, "--worktree", project.repo);
