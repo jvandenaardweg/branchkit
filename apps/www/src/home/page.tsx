@@ -220,7 +220,7 @@ function Keep() {
         <Card picture={<CheckPicture />} command="branchkit check">
           Asks Postgres which database your running app uses.
         </Card>
-        <Card picture={<DiffPicture />} command="branchkit diff">
+        <Card picture={<DiffPicture />} command="branchkit diff payments">
           Shows what the branch changed, down to a single row.
         </Card>
         <Card picture={<MergePicture />} command="branchkit merge payments">

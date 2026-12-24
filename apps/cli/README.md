@@ -20,7 +20,7 @@ branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from feature/payments   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
-branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
+branchkit diff                   # which tables differ from the base; then: diff products, diff products 1042
 branchkit diff feature/payments  # in the primary checkout: the same for that branch
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
@@ -260,41 +260,41 @@ feature/coupons compared with base
   customers    same       2 only in base
   events       same       5,006 instead of 5,000
   order_items  same       3 new · 2 only in base
-  orders       3 changed  2 new · 3 changed · 1 only in base
+  products     3 changed  2 new · 3 changed · 1 only in base
 
   Migration  20261220140000_add_coupons is new
-  Enum       order_status: refunded is new
+  Enum       product_status: archived is new
 
-$ branchkit diff orders
-orders compared with base
+$ branchkit diff products
+products compared with base
 
   COLUMN      BASE         THIS BRANCH
-  note        varchar(80)  text
+  summary     varchar(80)  text
   coupon_id   –            integer, references coupons(id)
-  legacy_ref  text         –
+  legacy_sku  text         –
 
   ROW                 COLUMNS THAT DIFFER
-  1042  changed       status, total, coupon_id
-  1043  changed       total
+  1042  changed       status, price, coupon_id
+  1043  changed       price
   1045  changed       status
   1047  new
   1048  new
   1031  only in base
 
-$ branchkit diff orders 1042
-orders 1042 compared with base
+$ branchkit diff products 1042
+products 1042 compared with base
 
-  COLUMN      BASE     THIS BRANCH
-  status      pending  paid
-  total       49.00    44.10
-  coupon_id   –        1
-  legacy_ref  L-1042   –
+  COLUMN      BASE    THIS BRANCH
+  status      draft   active
+  price       12.00   15.00
+  coupon_id   –       1
+  legacy_sku  L-1042  –
 
   The other 3 columns are the same.
 ```
 
 - In the primary checkout, which works on the base itself, name the branch first, as with `merge`:
-  `branchkit diff feature/coupons orders`. That also works when the branch's worktree is gone. In a worktree,
+  `branchkit diff feature/coupons products`. That also works when the branch's worktree is gone. In a worktree,
   `branchkit diff main` is the same as `branchkit diff`.
 - It reads every table of both databases, which can take a minute when they are large. On a terminal it
   shows which table it is at.
@@ -318,21 +318,21 @@ databases with the data the branch began with, so it knows which side changed a 
 $ branchkit merge feature/coupons
 shop_dev_feature_coupons into shop_development: nothing is merged yet
 
-  TABLE    ROWS
-  coupons  3 new
-  orders   1 new · 2 changed
+  TABLE     ROWS
+  coupons   3 new
+  products  1 new · 2 changed
 
 1 conflict. Merge again and say which side wins:
 
-  orders 1042: both changed it
-    COLUMN  BEFORE   BASE       BRANCH
-    status  pending  cancelled  paid
-    --take orders:1042=base  or  --take orders:1042=branch
+  products 1042: both changed it
+    COLUMN  BEFORE  BASE   BRANCH
+    price   12.00   13.00  15.00
+    --take products:1042=base  or  --take products:1042=branch
 
-  For a whole table: --take orders=base. For everything: --take base, or --take branch
+  For a whole table: --take products=base. For everything: --take base, or --take branch
 
 1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_development gave out the number already
-  orders 1047  its number is taken
+  products 1047  its number is taken
 ```
 
 - **Two changes to one row go together** when they are in different columns. In the same column they are
@@ -346,7 +346,7 @@ shop_dev_feature_coupons into shop_development: nothing is merged yet
   same in both is one row, but one that either side changed since stays behind, as if its number was taken. The same goes
   for a checkpoint of before a merge, once it is restored.
 - **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the
-  id of a row that stays behind, a warning says so. `--ref activity.order_id=orders` tells `merge` what it is.
+  id of a row that stays behind, a warning says so. `--ref activity.product_id=products` tells `merge` what it is.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
   `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)).
 - **Migrations first.** Both databases need the same ones, so merge the code and run them before the data. They
@@ -373,7 +373,7 @@ rows that only the base has are gone from it afterwards, and so are its versions
 shows the tables that differ first, what is lost, and asks:
 
 ```text
-Data: 5 tables differ · 5 base rows will be lost · base columns lost: orders.legacy_ref · not counted: rows of events
+Data: 5 tables differ · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
 This REPLACES shop_development with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 

@@ -294,7 +294,7 @@ const PRODUCTS: { name: string; price: string; mark?: { sign: "-" | "+"; ink: "r
   { name: "Notebook", price: "15.00", mark: { sign: "+", ink: "g", at: 1.1 } },
   { name: "Stapler", price: "8.00", mark: { sign: "+", ink: "g", at: 1.3 } },
 ];
-const LAST = { name: "Tape", price: "2.00", y: 190 };
+const LAST = { name: "Tape", price: "2.00" };
 
 interface ProductProps {
   name: string;
@@ -307,29 +307,35 @@ interface ProductProps {
 function Product({ name, price, y, ink, left = 76, right = 360 }: ProductProps) {
   return (
     <>
-      <Label x={left} y={y + 21} ink={ink} anchor="start">
+      <Label x={left} y={y} ink={ink} anchor="start">
         {name}
       </Label>
-      <Label x={right} y={y + 21} ink={ink} anchor="end">
+      <Label x={right} y={y} ink={ink} anchor="end">
         {price}
       </Label>
     </>
   );
 }
 
-/** A table, with the rows that the branch changed marked the way git does it. It gets longer for the new ones: the last row moves down. */
+/** What's in the table's first line. It says that this is a table, because the other names in these pictures are branches. */
+const TableName = ({ x, y }: { x: number; y: number }) => (
+  <text x={x} y={y}>
+    <tspan className="w">products</tspan> table
+  </text>
+);
+
+/** A table in the branch's database, with the rows that the branch changed marked the way git does it. It gets longer for the new ones: the last row moves down. */
 export function DiffPicture() {
   return (
     <Picture size={[412, 250]}>
-      <Dash d="M0 125H36M376 125H412M206 0V28" />
-      <path className="q tile" d="M36 190V36A8 8 0 0 1 44 28H368A8 8 0 0 1 376 36V190" />
-      <path className="q" d="M36 62h340M36 94h340M36 126h340M36 158h340" />
+      <Dash d="M0 125H36M376 125H412M206 0V20" />
+      <path className="g tile" d="M36 172V28A8 8 0 0 1 44 20H368A8 8 0 0 1 376 28V172" />
+      <path className="q" d="M37 52h338M37 82h338M37 112h338M37 142h338" />
       <g className="bare">
-        <Label x={52} y={50} ink="w" anchor="start">
-          products
-        </Label>
+        <TableName x={52} y={41} />
         {PRODUCTS.map(({ name, price, mark }, i) => {
-          const product = { name, price, y: 62 + 32 * i };
+          const top = 52 + 30 * i;
+          const product = { name, price, y: top + 20 };
           if (!mark) {
             return <Product key={price} {...product} />;
           }
@@ -342,8 +348,8 @@ export function DiffPicture() {
                 </Gone>
               )}
               <Appear at={at}>
-                <rect className={`${ink} band`} x={37} y={product.y} width={338} height={32} />
-                <Label x={52} y={product.y + 21} ink={ink} anchor="start">
+                <rect className={`${ink} band`} x={37} y={top} width={338} height={30} />
+                <Label x={52} y={product.y} ink={ink} anchor="start">
                   {sign}
                 </Label>
                 <Product {...product} ink={ink} />
@@ -351,13 +357,17 @@ export function DiffPicture() {
             </g>
           );
         })}
-        <Move at={0.8} from={[0, -64]}>
-          <rect className="patch" x={34} y={190} width={344} height={100} />
-          <Dash d="M206 222V314" />
-          <path className="q" d="M36 190H376V214A8 8 0 0 1 368 222H44A8 8 0 0 1 36 214Z" />
-          <Product {...LAST} />
+        <Move at={0.8} from={[0, -60]}>
+          <rect className="patch" x={34} y={172} width={344} height={100} />
+          <Dash d="M206 202V312" />
+          <path className="g" d="M36 172V194A8 8 0 0 0 44 202H368A8 8 0 0 0 376 194V172" />
+          <path className="q" d="M37 172H375" />
+          <Product {...LAST} y={192} />
         </Move>
       </g>
+      <Label x={206} y={234} ink="w">
+        payments
+      </Label>
     </Picture>
   );
 }
@@ -375,31 +385,29 @@ export function MergePicture() {
       <path className="w tile" d="M172 158V36A8 8 0 0 1 180 28H384A8 8 0 0 1 392 36V158" />
       <path className="q" d="M172 62h220M172 94h220M172 126h220" />
       <g className="bare">
-        <Label x={188} y={50} ink="w" anchor="start">
-          products
-        </Label>
-        <Product {...place} name="Pencil" price="3.00" y={62} ink="w" />
+        <TableName x={188} y={50} />
+        <Product {...place} name="Pencil" price="3.00" y={83} ink="w" />
         <Gone at={0.55}>
-          <Product {...place} name="Notebook" price="12.00" y={94} ink="w" />
+          <Product {...place} name="Notebook" price="12.00" y={115} ink="w" />
         </Gone>
         <Appear at={0.55}>
           <rect className="g band" x={173} y={94} width={218} height={32} />
-          <Product {...place} name="Notebook" price="15.00" y={94} ink="g" />
+          <Product {...place} name="Notebook" price="15.00" y={115} ink="g" />
         </Appear>
         <Appear at={1.35}>
           <rect className="g band" x={173} y={126} width={218} height={32} />
-          <Product {...place} name="Stapler" price="8.00" y={126} ink="g" />
+          <Product {...place} name="Stapler" price="8.00" y={147} ink="g" />
         </Appear>
         <Move at={0.6} from={[0, -32]}>
           <rect className="patch" x={170} y={158} width={224} height={34} />
           <path className="w" d="M172 158V182A8 8 0 0 0 180 190H384A8 8 0 0 0 392 182V158" />
           <path className="q" d="M172 158H392" />
-          <Product {...place} name="Tape" price="2.00" y={158} ink="w" />
+          <Product {...place} {...LAST} y={179} ink="w" />
         </Move>
       </g>
       <Dot x={172} y={110} ink="g" at={0.55} />
       <Dot x={172} y={142} ink="g" at={1.35} />
-      <Label x={66} y={186}>
+      <Label x={66} y={186} ink="w">
         payments
       </Label>
       <Label x={282} y={224} ink="w">
