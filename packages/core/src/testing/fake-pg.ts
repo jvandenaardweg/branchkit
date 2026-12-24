@@ -83,6 +83,12 @@ export class FakePg implements PgConnector, PgToolRunner {
     return fn(client);
   }
 
+  /** A snapshot, with the least that every version of Branchkit recorded on one. */
+  addSnapshot(name: string): void {
+    this.dbs.add(name);
+    this.comments.set(name, { snapshotAt: "2026-01-01T00:00:00.000Z" });
+  }
+
   private assertExists(name: string): void {
     if (!this.dbs.has(name)) {
       throw pgError("3D000", `database "${name}" does not exist`);

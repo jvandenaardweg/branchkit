@@ -237,6 +237,18 @@ function assertKind(dbName: string, { kind }: DbMeta, expected: readonly DbKind[
   }
 }
 
+/**
+ * Refuse to replace or clone a database that has the snapshot's name and is something else: `blog_snapshot` can be the user's
+ * own. Every version of Branchkit recorded what its snapshot is, so one without a record is not taken for one either.
+ */
+function assertOwnSnapshot({ baseDbName, snapshotDbName }: NamingConfig, meta: DbMeta): void {
+  if (kindOf(meta) !== "snapshot") {
+    throw new RefusalError(
+      `refusing to use "${snapshotDbName}": Branchkit did not make it, and needs that name for its own copy of ${baseDbName}. Rename that database, or drop it if nothing needs it, and try again`
+    );
+  }
+}
+
 /** Refuse to drop or replace a database that is pinned, or that is not one of the `expected` kinds. */
 async function assertExpendable(connector: PgConnector, dbName: string, expected: readonly DbKind[]): Promise<void> {
   const meta = await readDbMeta(connector, dbName);
@@ -381,6 +393,7 @@ async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Pro
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — start your stack and migrate it first`);
   }
+  await assertSnapshotReplaceable(ctx);
   const staging = stagingTargets(ctx.naming);
   // As large as base, and listed nowhere: left behind by a promote that was cut short.
   await dropDatabase(ctx.connector, staging.base);
@@ -401,6 +414,14 @@ async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Pro
     await installSnapshot(ctx, staging.snapshot);
   });
   log(ctx, `snapshot ready: ${snapshotDbName}`);
+}
+
+/** {@link assertOwnSnapshot}, when there is a database of that name. */
+async function assertSnapshotReplaceable({ connector, naming }: WorktreeOpsContext): Promise<void> {
+  const meta = (await readDbMetas(connector, [naming.snapshotDbName])).get(naming.snapshotDbName);
+  if (meta !== undefined) {
+    assertOwnSnapshot(naming, meta);
+  }
 }
 
 /** Where `dbName` stands now, for a later {@link updateSnapshot}. Undefined without a snapshotSync, or when it can't be read. */
@@ -944,6 +965,7 @@ async function replaceBaseAndSnapshot(
 ): Promise<string | null> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   const next = stagingTargets(ctx.naming);
+  await assertSnapshotReplaceable(ctx);
   await assertBaseCanBeBackup(ctx, opts.opLabel);
 
   let backup: string | null = null;
@@ -1149,11 +1171,12 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
     await refreshSnapshotLocked(ctx);
     return;
   }
+  const meta = await readDbMeta(ctx.connector, snapshotDbName);
+  assertOwnSnapshot(ctx.naming, meta);
   if (!existing.has(baseDbName)) {
     return;
   }
   // `shop` and `shop_development` derive the same snapshot name: one taken of the other holds the wrong data.
-  const meta = await readDbMeta(ctx.connector, snapshotDbName);
   const { clonedFrom } = meta;
   if (clonedFrom !== undefined && clonedFrom !== baseDbName) {
     log(ctx, `snapshot "${snapshotDbName}" is a copy of ${clonedFrom}, not ${baseDbName} — rebuilding it first`);

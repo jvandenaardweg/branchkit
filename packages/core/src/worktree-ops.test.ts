@@ -108,7 +108,7 @@ describe("createWorktreeDb", () => {
   it("refuses the bare dev prefix an empty branch slug derives, before any clone", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     const bare = devDbNameForBranch("ñ/é", NAMING);
     expect(bare).toBe("app_dev_wt_");
@@ -136,7 +136,7 @@ describe("createWorktreeDb", () => {
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1"]);
     pg.applied.set("app_snap", ["m1"]);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -154,7 +154,7 @@ describe("createWorktreeDb", () => {
   it("refreshes the snapshot first when it has drifted from base", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1", "m2"]);
     pg.applied.set("app_snap", ["m1"]); // behind by m2
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -183,7 +183,7 @@ describe("createWorktreeDb", () => {
   it("refuses to clone over the base or snapshot database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
@@ -198,7 +198,7 @@ describe("ensureWorktreeDb", () => {
   it("skips cloning when the database already exists", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -212,7 +212,7 @@ describe("ensureWorktreeDb", () => {
   it("clones when the database is missing", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1"]);
     pg.applied.set("app_snap", ["m1"]);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -225,7 +225,7 @@ describe("ensureWorktreeDb", () => {
   it("records the worktree link on a fresh clone", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new NoneAdapter());
 
     await ensureWorktreeDb(ctx, "app_dev_wt_x", LINK);
@@ -255,7 +255,7 @@ describe("the snapshot lock", () => {
     ctx.withLock = (key, fn, onWait) => {
       keys.push(key);
       onWait();
-      pg.dbs.add("app_snap");
+      pg.addSnapshot("app_snap");
       pg.dbs.add("app_dev_wt_x");
       return fn();
     };
@@ -296,7 +296,7 @@ describe("createWorktreeDb link", () => {
   it("keeps the worktree link across a re-clone", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -309,7 +309,7 @@ describe("createWorktreeDb link", () => {
   it("keeps a detached worktree's link (no branch)", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { worktreePath: "/w/x", worktreeToken: LINK.worktreeToken });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -352,7 +352,7 @@ describe("linkWorktreeDb", () => {
 
   it("remembers that a worktree of another clone had the database, also when it is replaced", async () => {
     const pg = new FakePg();
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -390,7 +390,7 @@ describe("dropWorktreeDb", () => {
   it("refuses to drop the base or snapshot database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await expect(dropWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
@@ -608,7 +608,7 @@ describe("setWorktreeDbProtected", () => {
   it("refuses to pin the base or snapshot database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
 
     await expect(setWorktreeDbProtected(pg, NAMING, "app_dev", true)).rejects.toThrow(/it is the base database/);
     await expect(setWorktreeDbProtected(pg, NAMING, "app_snap", true)).rejects.toThrow(/it is the snapshot database/);
@@ -631,7 +631,7 @@ describe("protected pin guards", () => {
   it("createWorktreeDb refuses to re-clone over a pinned database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -921,8 +921,8 @@ describe("refreshSnapshot", () => {
   it("is rebuilt before a clone when it was taken of another base that derives the same name", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
-    pg.comments.set("app_snap", { clonedFrom: "app" });
+    pg.addSnapshot("app_snap");
+    pg.comments.set("app_snap", { clonedFrom: "app", kind: "snapshot" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
     await ensureWorktreeDb(ctx, "app_dev_wt_x");
@@ -936,7 +936,7 @@ describe("refreshSnapshot", () => {
   it("is kept when it does not say which base it was taken of, as one made before that was recorded", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -947,7 +947,7 @@ describe("refreshSnapshot", () => {
   it("builds into a staging database and swaps it in, leaving no staging database behind", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1", "m2"]);
     pg.applied.set("app_snap", ["m1"]);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -965,7 +965,7 @@ describe("refreshSnapshot", () => {
   it("keeps the current snapshot when the copy fails", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
     pg.dumpRestore = () => Promise.reject(new Error("pg_restore exited with code 1"));
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1124,7 +1124,7 @@ describe("dropBackupDb", () => {
       backupInfix: "_bak_",
     };
     const pg = new FakePg();
-    pg.dbs.add(overlapNaming.snapshotDbName);
+    pg.addSnapshot(overlapNaming.snapshotDbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     ctx.naming = overlapNaming;
 
@@ -1139,7 +1139,7 @@ describe("restoreBackupDb", () => {
   it("restores base + snapshot from the backup via TEMPLATE clones only, preserving the current base", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add(BACKUP);
     pg.applied.set("app_dev", ["m1", "m2"]);
     pg.applied.set("app_snap", ["m1", "m2"]);
@@ -1179,7 +1179,7 @@ describe("restoreBackupDb", () => {
       backupInfix: "_bak_",
     };
     const pg = new FakePg();
-    pg.dbs.add(overlapNaming.snapshotDbName);
+    pg.addSnapshot(overlapNaming.snapshotDbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     ctx.naming = overlapNaming;
 
@@ -1316,7 +1316,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   function seed(pg: FakePg) {
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.applied.set("app_dev", ["m1"]);
   }
@@ -1458,9 +1458,9 @@ describe("promoteWorktreeDb — success", () => {
 
   it("judges the copy it installs, not the source that got a migration meanwhile", async () => {
     const pg = new FakePg();
-    for (const name of ["app_dev", "app_snap", "app_dev_wt_x"]) {
-      pg.dbs.add(name);
-    }
+    pg.dbs.add("app_dev");
+    pg.addSnapshot("app_snap");
+    pg.dbs.add("app_dev_wt_x");
     // Main and the source both get m2 while the copy, which still has only m1, is being made.
     const onDisk = { "/main": ["m1"], "/wt": ["m1"] };
     const applied: Record<string, string[]> = { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] };
@@ -1480,9 +1480,9 @@ describe("promoteWorktreeDb — success", () => {
 
   it("keeps the new base when the connection is lost right after the rename and the swap runs again", async () => {
     const pg = new FakePg();
-    for (const name of ["app_dev", "app_snap", "app_dev_wt_x"]) {
-      pg.dbs.add(name);
-    }
+    pg.dbs.add("app_dev");
+    pg.addSnapshot("app_snap");
+    pg.dbs.add("app_dev_wt_x");
     pg.applied.set("app_dev", ["m0"]);
     pg.applied.set("app_dev_wt_x", ["m1"]);
     const { ctx } = makeCtx(pg, new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] }));
@@ -1522,7 +1522,7 @@ describe("promoteWorktreeDb — success", () => {
   it("copies the source once and that copy once more, then renames base to the backup and the copies into place", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.applied.set("app_dev", ["m1"]);
     pg.applied.set("app_dev_wt_x", ["m1"]);
@@ -1551,7 +1551,8 @@ describe("promoteWorktreeDb — success", () => {
 
   it("gives the new snapshot the sync point of the copy that becomes base", async () => {
     const pg = new FakePg();
-    pg.dbs.add("app_dev").add("app_snap").add("app_dev_wt_x");
+    pg.dbs.add("app_dev").add("app_dev_wt_x");
+    pg.addSnapshot("app_snap");
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
     const notCalled = () => Promise.reject(new Error("not called"));
@@ -1571,7 +1572,7 @@ describe("promoteWorktreeDb — success", () => {
   it("stamps lastPromotedAt on the source, preserving its existing provenance", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
     pg.applied.set("app_dev", ["m1"]);
@@ -1593,7 +1594,7 @@ describe("promoteWorktreeDb — success", () => {
   it("stamps snapshot provenance and the backup carries base's pre-promote history", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.applied.set("app_dev", ["m1"]);
     pg.applied.set("app_dev_wt_x", ["m1", "m2"]);
@@ -1619,7 +1620,7 @@ describe("promoteWorktreeDb — success", () => {
   it("allows promote with the none adapter and warns that safety is unverified", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.applied.set("app_dev", ["m1"]);
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
@@ -1762,7 +1763,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
   it("clones with a warning when base/snapshot applied migrations are unknown (null)", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     // FakeAdapter returns null for base -> the compare short-circuits with a warning.
     const adapter = new FakeAdapter({}, { app_dev: null, app_snap: ["m1"] });
     const { ctx, events } = makeCtx(pg, adapter);
@@ -1775,7 +1776,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
   it("clones with a warning when comparing migrations throws", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const throwing: MigrationAdapter = {
       guardsPromote: true,
       migrateCommand: null,
@@ -1795,7 +1796,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
 
   it("skips the base/snapshot compare entirely when base does not exist yet", async () => {
     const pg = new FakePg();
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     pg.applied.set("app_snap", ["m1"]);
     const adapter = new FakeAdapter({}, { app_snap: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1839,9 +1840,9 @@ describe("replaceBaseAndSnapshot failure path", () => {
 
   function setup() {
     const pg = new FakePg();
-    for (const name of ["app_dev", "app_snap", "app_dev_wt_src"]) {
-      pg.dbs.add(name);
-    }
+    pg.dbs.add("app_dev");
+    pg.addSnapshot("app_snap");
+    pg.dbs.add("app_dev_wt_src");
     pg.applied.set("app_dev", ["m0"]);
     pg.applied.set("app_dev_wt_src", ["m1"]);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"], app_snap_next: ["m1"] });
@@ -1950,9 +1951,9 @@ describe("replaceBaseAndSnapshot failure path", () => {
 describe("promoteWorktreeDb when the copy fails", () => {
   it("leaves base and snapshot as they were, with no backup made and nobody disconnected", async () => {
     const pg = new FakePg();
-    for (const name of ["app_dev", "app_snap", "app_dev_wt_src"]) {
-      pg.dbs.add(name);
-    }
+    pg.dbs.add("app_dev");
+    pg.addSnapshot("app_snap");
+    pg.dbs.add("app_dev_wt_src");
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
     const { ctx, events } = makeCtx(pg, adapter);
     pg.dumpRestore = () => Promise.reject(new Error("pg_restore exited with code 1"));
@@ -2043,7 +2044,7 @@ describe("step events", () => {
   it("ensure/create emit a clone-db step when cloning from the snapshot", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
-    pg.dbs.add("app_snap");
+    pg.addSnapshot("app_snap");
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
 
     await ensureWorktreeDb(ctx, "app_dev_wt_feature");

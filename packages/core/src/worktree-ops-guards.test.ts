@@ -49,6 +49,9 @@ function setup(dbs: string[], naming: Partial<NamingConfig> = {}) {
   for (const db of dbs) {
     pg.dbs.add(db);
   }
+  if (dbs.includes(NAMING.snapshotDbName)) {
+    pg.addSnapshot(NAMING.snapshotDbName);
+  }
   const events: WorktreeOpEvent[] = [];
   const ctx: WorktreeOpsContext = {
     connector: pg,
@@ -222,9 +225,36 @@ describe("a staging database, which is dropped before every copy", () => {
     ["a checkpoint", { snapshotDbName: "ckpt_snap" }, "ckpt_snap_next"],
   ])("is refused the name of %s", async (_name, naming, staging) => {
     const { changes, ctx, pg } = setup([], naming);
-    pg.dbs.add(ctx.naming.baseDbName).add(ctx.naming.snapshotDbName);
+    pg.dbs.add(ctx.naming.baseDbName);
+    pg.addSnapshot(ctx.naming.snapshotDbName);
     await expect(refreshSnapshot(ctx)).rejects.toThrow(`the staging name "${staging}" collides with this project's database naming`);
     expect(changes()).toEqual([]);
+  });
+});
+
+describe("a database of the user's own with the name of the snapshot", () => {
+  const COPIES: [string, (ctx: WorktreeOpsContext) => Promise<unknown>][] = [
+    ["a refresh", (ctx) => refreshSnapshot(ctx)],
+    ["a new branch", (ctx) => ensureWorktreeDb(ctx, "app_dev_wt_new")],
+    ["a reset", (ctx) => createWorktreeDb(ctx, DB)],
+    ["a promote", (ctx) => promoteWorktreeDb(ctx, { mainWorktreePath: "/main", source: DB, worktreePath: "/w/x" })],
+    ["a restored backup", (ctx) => restoreBackupDb(ctx, BACKUP, "/main")],
+  ];
+
+  it.each(COPIES)("is not replaced or copied by %s", async (_name, run) => {
+    // Without a record, or with that of the base of another project.
+    for (const record of [undefined, { promotedFrom: "app_snap_dev_x" }]) {
+      const { changes, ctx, pg } = setup(["app_dev", "app_snap", DB, BACKUP]);
+      pg.comments.delete("app_snap");
+      if (record) {
+        pg.comments.set("app_snap", record);
+      }
+      const error = await run(ctx).catch((thrown: unknown) => thrown);
+      expect(isRefusalError(error)).toBe(true);
+      expect((error as Error).message).toMatch(/^refusing to use "app_snap": Branchkit did not make it.* Rename that database/);
+      expect(changes()).toEqual([]);
+      expect(pg.dumps).toEqual([]);
+    }
   });
 });
 
@@ -255,7 +285,7 @@ describe("the kept copy of an old snapshot", () => {
     const project = setup([], naming);
     const { baseDbName, snapshotDbName } = project.ctx.naming;
     project.pg.dbs.add(baseDbName).add(snapshotDbName).add(DB);
-    project.pg.comments.set(snapshotDbName, { ...snapshot, startId });
+    project.pg.comments.set(snapshotDbName, { kind: "snapshot", ...snapshot, startId });
     project.pg.comments.set(DB, { clonedFrom: snapshotDbName, start: startId });
     return project;
   }
@@ -478,7 +508,7 @@ describe("a clone", () => {
     const { ctx, messages, pg } = setup(["app_snap"]);
     const never = () => Promise.reject(new Error("not called"));
     ctx.snapshotSync = { check: never, readPoint: never, readStartPoint: () => Promise.resolve("server/1"), update: never };
-    pg.comments.set("app_snap", { clonedFrom: "app_dev", syncPoint: "point-1" });
+    pg.comments.set("app_snap", { clonedFrom: "app_dev", kind: "snapshot", syncPoint: "point-1" });
     await createWorktreeDb(ctx, DB);
     expect(pg.dbs).toContain(DB);
     expect(messages()).not.toContain("warning");
@@ -486,6 +516,7 @@ describe("a clone", () => {
 
   it("says that the age of the snapshot is unknown when it can't be updated", async () => {
     const { ctx, messages, pg } = setup(["app_dev", "app_snap"]);
+    pg.comments.set("app_snap", { kind: "snapshot" });
     pg.clients.add("app_dev");
     ctx.snapshotSync = {
       check: () => Promise.resolve(null),

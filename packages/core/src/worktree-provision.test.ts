@@ -26,7 +26,7 @@ function makeCtx(pg: FakePg): { ctx: WorktreeOpsContext; events: WorktreeOpEvent
 
 function seed(pg: FakePg): void {
   pg.dbs.add("app_dev");
-  pg.dbs.add("app_snap");
+  pg.addSnapshot("app_snap");
   pg.applied.set("app_dev", ["m1"]);
   pg.applied.set("app_snap", ["m1"]);
 }
