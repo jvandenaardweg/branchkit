@@ -3,24 +3,14 @@
  * pg_restore made: every test changes base and expects the snapshot to equal it again, or
  * the sync to say why it can't. Skipped without Docker.
  */
-import { execFileSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
+import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createSnapshotSync } from "./snapshot-sync";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const BASE = "sync_base";
 const SNAPSHOT = "sync_snapshot";

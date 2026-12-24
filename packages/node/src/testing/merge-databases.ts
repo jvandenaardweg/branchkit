@@ -1,8 +1,6 @@
 /** Test-only: a base, the data a branch of it began with, and that branch, on a real Postgres. */
-import { execFileSync } from "node:child_process";
-
 import { type DbMeta, parseDbMeta } from "@branchkit/core/db-meta";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import { Client } from "pg";
 
 import type { Side, Take } from "../merge/classify";
@@ -15,27 +13,13 @@ import { POINT_SQL } from "../snapshot-sync";
 /** An own server to run these tests on, instead of a container. */
 const OWN_SERVER = process.env.MERGE_TEST_URL;
 
-export function hasServer(): boolean {
-  if (OWN_SERVER) {
-    return true;
-  }
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const hasServer = (): boolean => Boolean(OWN_SERVER) || hasDocker();
 
-export async function startServer(image = "postgres:16"): Promise<{ stop(): Promise<unknown>; url: string }> {
+export async function startServer(major = 18): Promise<{ stop(): Promise<unknown>; url: string }> {
   if (OWN_SERVER) {
     return { stop: () => Promise.resolve(), url: OWN_SERVER };
   }
-  // Nothing here has to survive a crash. Kept in memory, as other suites use the disk at the same time.
-  const container = await new PostgreSqlContainer(image)
-    .withCommand(["postgres", "-c", "fsync=off"])
-    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
-    .start();
+  const container = await startPostgres(major);
   return { stop: () => container.stop(), url: container.getConnectionUri() };
 }
 

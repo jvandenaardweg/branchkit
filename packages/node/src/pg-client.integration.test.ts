@@ -9,24 +9,14 @@
  * Docker is required. When it is unavailable the whole suite is skipped (so
  * Docker-less CI stays green); the fast fake-`pg` suites remain the coverage floor.
  */
-import { execFileSync } from "node:child_process";
 import type { Socket } from "node:net";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
+import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import { backupDbPrefix, type NamingConfig } from "@branchkit/core/worktree-naming";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createConnector, createDbLock, createPooledConnector, listDatabases, serverMajorVersion, testConnection } from "./pg-client";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const TIMEOUT = 60_000;
 // Distinctive names so the namespace filter is meaningfully exercised.

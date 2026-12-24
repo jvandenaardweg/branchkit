@@ -9,8 +9,6 @@
  * Docker is required. When it is unavailable the whole suite is skipped (so
  * Docker-less CI stays green); the fast FakePg suites remain the coverage floor.
  */
-import { execFileSync } from "node:child_process";
-
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -19,7 +17,7 @@ import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { interceptQueries } from "./testing/fake-pg";
-import { startPostgres } from "./testing/postgres-container";
+import { hasDocker, startPostgres } from "./testing/postgres-container";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -39,15 +37,6 @@ import {
   setWorktreeDbProtected,
   type WorktreeOpsContext,
 } from "./worktree-ops";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const TIMEOUT = 60_000;
 const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "itest_base", devDbPrefix: "itest_dev_", snapshotDbName: "itest_snap" };

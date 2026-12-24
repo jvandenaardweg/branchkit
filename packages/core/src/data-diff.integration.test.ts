@@ -5,7 +5,6 @@
  * parameterized row-page fetch are actually proven. Docker required; the suite
  * is skipped without it (the FakeDataPg unit tests remain the coverage floor).
  */
-import { execFileSync } from "node:child_process";
 import type { Socket } from "node:net";
 
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -15,16 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, pinSession, tableKey } from "./data-diff";
 import type { PgConnector, SqlClient } from "./pg-ports";
 import { listDifferingRows, readRow } from "./table-rows";
-import { startPostgres } from "./testing/postgres-container";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { hasDocker, startPostgres } from "./testing/postgres-container";
 
 const TIMEOUT = 60_000;
 const BASE = "itest_dd_base";
