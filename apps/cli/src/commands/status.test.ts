@@ -26,6 +26,7 @@ const own: Status = {
   },
   settings: [],
   state: "own",
+  uncheckedMigrations: [],
   worktree: "/code/shop-add-sale",
 };
 /** A worktree without a database of its own has nothing to say about one. */
@@ -70,6 +71,16 @@ describe("statusLines", () => {
       "See what changed: branchkit diff",
     ]);
     expect(lines({ ...own, from: "shop_dev_api" }).join("\n")).toContain("Copied from  shop_dev_api, 2h ago");
+  });
+
+  it("says which migrations its verdict is not about", () => {
+    const uncheckedMigrations = ["packages/auth/drizzle", "packages/shop/prisma/migrations"];
+    expect(lines({ ...own, uncheckedMigrations }).slice(-4)).toEqual([
+      "",
+      "! not checked: the migrations in packages/auth/drizzle, packages/shop/prisma/migrations. Branchkit can check only one folder, so promote refuses",
+      "",
+      "See what changed: branchkit diff",
+    ]);
   });
 
   it("says which settings lead to the database of another branch, and what points them back", () => {

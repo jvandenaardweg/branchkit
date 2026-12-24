@@ -178,9 +178,10 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   - `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
     already there; `left` has the settings in files that could not be changed, and the file that overrides each.
   - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
-  - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, checkpoints: [{name, savedAt}], settings, apps}`:
+  - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, apps}`:
     `state` is `own`, `base` (the user chose the shared one), `undecided` (ask; `database` is null) or `primary` (the primary
-    checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+    checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of
+    those `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
   - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
     worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
   - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.

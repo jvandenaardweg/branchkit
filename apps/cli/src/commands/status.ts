@@ -10,6 +10,7 @@ import type { Verdict } from "../connections";
 import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
+import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
@@ -33,6 +34,8 @@ export interface Status {
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
   state: CheckoutDb["state"];
+  /** The migration folders that `migrations` says nothing about, for which a promote is refused. */
+  uncheckedMigrations: string[];
   worktree: string;
 }
 
@@ -108,6 +111,11 @@ export function statusLines(status: Status, { branchDbs, color, inPrimary, isMai
   const warnings = [...otherBranchLines(status.branch, status.settings), ...onBaseLines(onBase)].map(
     (line) => `${paint("yellow", "!")} ${escaped(line)}${fix}`
   );
+  if (status.uncheckedMigrations.length > 0) {
+    warnings.push(
+      `${paint("yellow", "!")} not checked: the migrations in ${escaped(few(status.uncheckedMigrations))}. Branchkit can check only one folder, so promote refuses`
+    );
+  }
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -137,6 +145,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       migrations: own?.migrations ?? null,
       settings,
       state,
+      uncheckedMigrations: own ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;

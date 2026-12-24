@@ -565,6 +565,7 @@ suite("standalone CLI against a real Postgres", () => {
       migrations: null,
       settings: [],
       state: "own",
+      uncheckedMigrations: [],
       worktree: feature,
     });
     expect((await cli("status", "--worktree", join(tmp, "repo"))).json).toMatchObject({

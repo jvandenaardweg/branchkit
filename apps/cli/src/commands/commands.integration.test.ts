@@ -502,6 +502,41 @@ suite("the commands when something is off", () => {
       60_000
     );
 
+    it("refuses while there are migrations that it can't check, and status says so", async () => {
+      for (const checkout of [project.repo, project.feature]) {
+        for (const folder of ["prisma", "packages/shop/prisma"]) {
+          mkdirSync(join(checkout, folder, "migrations", "20260101000000_init"), { recursive: true });
+          writeFileSync(join(checkout, folder, "migrations", "20260101000000_init", "migration.sql"), "");
+        }
+      }
+      for (const db of ["shop", own]) {
+        await sql(db, "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)");
+        await sql(db, "INSERT INTO _prisma_migrations VALUES ('20260101000000_init', now())");
+      }
+      const { code, err } = await inFeature(["promote", "--yes"], true);
+      expect(code).toBe(2);
+      expect(err).toContain("this repo has several migration folders, and Branchkit can check only one");
+      expect(err).toMatch(/ checked: +prisma\/migrations\n +not checked: +packages\/shop\/prisma\/migrations\n/);
+      expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
+      const status = await inFeature(["status"]);
+      expect(status).toMatchObject({
+        code: 0,
+        out: expect.stringContaining("not checked: the migrations in packages/shop/prisma/migrations."),
+      });
+
+      // The way that the refusal names.
+      await sql(own, "INSERT INTO item VALUES (3)");
+      const merged = await cli(["merge", "feature", "--worktree", project.repo], true);
+      expect(merged.code, merged.err).toBe(0);
+      expect(await items("shop")).toBe(3);
+
+      // Without the other one a promote is as it was.
+      for (const checkout of [project.repo, project.feature]) {
+        rmSync(join(checkout, "packages"), { recursive: true });
+      }
+      expect(await inFeature(["promote", "--yes"], true)).toMatchObject({ code: 0 });
+    }, 60_000);
+
     it("makes a base again when that is gone, and has nothing to compare or keep", async () => {
       await sql(own, "INSERT INTO item VALUES (3)");
       await sql("postgres", 'DROP DATABASE "shop"');

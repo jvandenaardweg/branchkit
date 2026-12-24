@@ -383,6 +383,9 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
   the main checkout's: one that is not merged yet, one of main's that is missing here, one that is
   not applied, or one that is on origin but not pulled. Without Prisma or Drizzle there is nothing
   to check, and it says so.
+- **It needs a single migration folder.** Branchkit can check only one, so in a repo with several it refuses and
+  names them. Folders that git ignores don't count. Merge the branch's code, run its migrations on the base and
+  bring its rows over with `merge` instead.
 - **The old base is kept**, as `shop_dev_bak_<timestamp>`. To go back to it, select it in
   `branchkit` and press `r`; `d` drops it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed

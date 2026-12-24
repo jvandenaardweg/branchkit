@@ -2,13 +2,14 @@
  * Putting a branch's database in the place of the base: what it changes and whether that is allowed, and doing it. For
  * the command and the interactive view alike, which show the plan in their own way and ask.
  */
-import { messageOf } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { assertBaseCanBeBackup, assertPromoteSafe, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
 
 import type { CliContext } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
+import { migrationFolders } from "../migration-folders";
 import { assertStillOn } from "./branch-db";
 
 /** A promote the guard allows, and what to show before asking for it. */
@@ -18,6 +19,23 @@ export interface PromotePlan {
   /** What the user has to know beyond the comparison. */
   notes: string[];
   question: string;
+}
+
+/** Refuses in a repo with several migration folders: the guard goes by one, and would let through what is not merged in another. */
+async function assertAllChecked(context: CliContext, worktreePath: string): Promise<void> {
+  const folders = await migrationFolders(context, worktreePath);
+  if (folders === null || folders.unchecked.length === 0) {
+    return;
+  }
+  const { baseDbName } = context.naming;
+  throw new RefusalError(
+    [
+      "refusing to promote: this repo has several migration folders, and Branchkit can check only one",
+      `  checked:      ${folders.checked}`,
+      ...folders.unchecked.map((folder) => `  not checked:  ${folder}`),
+      `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge <branch>\` in ${context.mainWorktreeRoot}`,
+    ].join("\n")
+  );
 }
 
 /**
@@ -32,6 +50,7 @@ export async function planPromote(
   opts: { signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
   const { ctx, mainWorktreeRoot, naming } = context;
+  await assertAllChecked(context, worktreePath);
   await assertPromoteSafe(ctx, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }));
   await assertBaseCanBeBackup(ctx, "promote");
   const notes: string[] = [];
