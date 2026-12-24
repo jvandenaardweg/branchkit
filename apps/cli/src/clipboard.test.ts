@@ -44,6 +44,15 @@ describe("copyToClipboard", () => {
     expect(written).toEqual([osc52("x")]);
   });
 
+  it("does not end when a tool ends before it has read everything", async () => {
+    vi.stubEnv("PATH", programsIn(dir, { xclip: "exec 0<&-; exit 1" }));
+    const written: string[] = [];
+    // More than a pipe holds.
+    const text = "x".repeat(1_000_000);
+    expect(await copyToClipboard(text, (sequence) => written.push(sequence), "linux", { DISPLAY: ":0" })).toBe("terminal");
+    expect(written).toEqual([osc52(text)]);
+  });
+
   it("falls back to OSC 52 through the terminal when no tool is available", async () => {
     const written: string[] = [];
 

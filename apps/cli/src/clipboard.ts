@@ -34,6 +34,8 @@ function pipeTo(tool: Tool, text: string): Promise<boolean> {
     const child = spawn(tool.command, tool.args, { stdio: ["pipe", "ignore", "ignore"] });
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
+    // A tool that ends before it has read everything. Without this the write error would end the CLI.
+    child.stdin.on("error", () => resolve(false));
     child.stdin.end(text);
   });
 }
