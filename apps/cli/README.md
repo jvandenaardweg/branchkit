@@ -636,7 +636,8 @@ anything. `BRANCHKIT_NO_UPDATE_CHECK=1` turns all of this off.
 ### Uninstall
 
 Drop what Branchkit made first: `branchkit rm` in each worktree, then `branchkit prune`, and what
-that leaves alone from the interactive view. Then, with your own names, remove the snapshot and the files:
+that leaves alone from the interactive view. In each repo where you ran `branchkit hook install`, also run `branchkit hook remove`,
+or git prints an error at every switch. Then, with your own names, remove the snapshot and the files:
 
 ```bash
 psql -d postgres -c 'DROP DATABASE shop_snapshot'
