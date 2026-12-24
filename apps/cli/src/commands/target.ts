@@ -56,13 +56,16 @@ export async function envWarnings(context: CliContext, expected: string): Promis
 export const pointBack = (expected: string, baseDbName: string): string =>
   `\`branchkit ${expected === baseDbName ? "use-base" : "new"}\` points this worktree to ${expected}`;
 
-/** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which has to put it to its user. */
+/** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which puts it to its user, if there is one. */
 export async function decidedDb(target: Target, io: Io): Promise<string> {
   const used = usedDb(target.checkout, target.naming);
   if (used !== null) {
     return used;
   }
-  const question = `this worktree has no database of its own${io.interactive ? " yet:" : ". Ask the user which one to use:"} \`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  const options = `\`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  const question = `this worktree has no database of its own${
+    io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
+  }`;
   throw new RefusalError([...(await envWarnings(target, target.checkout.dbName ?? "")), question].join("\n"));
 }
 

@@ -12,12 +12,12 @@
  * must therefore still restore into a v16 server with the v16 tools.
  *
  * The runner (in the node package) addresses tools as `<root>/<major>/bin/<tool>`, so the
- * found tools are bridged with symlinks in a per-user cache directory (never a shared
- * tmp dir: the links are executed).
+ * found tools are bridged with symlinks in a per-user cache directory, or in a new temporary
+ * one where that can't be written (never a shared tmp dir: the links are executed).
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -98,6 +98,9 @@ export function installedToolMajors(extraDir?: string, env: Record<string, strin
   return majors.toSorted((a, b) => a - b);
 }
 
+/** Where the links are when the cache directory can't be written, for as long as this process runs. */
+let temporaryRoot: string | undefined;
+
 /** `extraDir`: a tools directory saved by `branchkit init`, preferred over the ones found. */
 export function pgToolsRoot(extraDir?: string, env: Record<string, string | undefined> = process.env): string {
   if (env.BRANCHKIT_PG_DIR) {
@@ -108,6 +111,25 @@ export function pgToolsRoot(extraDir?: string, env: Record<string, string | unde
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }
   const root = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", "pg-tools");
+  try {
+    linkTools(root, byMajor);
+    return root;
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS"].includes(String((error as { code?: unknown }).code))) {
+      throw error;
+    }
+    // An AI agent's sandbox keeps commands from writing in the home directory, but not to temporary files.
+    if (temporaryRoot === undefined) {
+      const dir = mkdtempSync(join(tmpdir(), "branchkit-pg-tools-"));
+      process.once("exit", () => rmSync(dir, { force: true, recursive: true }));
+      temporaryRoot = dir;
+    }
+    linkTools(temporaryRoot, byMajor);
+    return temporaryRoot;
+  }
+}
+
+function linkTools(root: string, byMajor: Map<number, string>): void {
   // Re-link every run so an upgraded, removed or relocated install is picked up. Links
   // are replaced one by one (never the whole root) so another branchkit process that is
   // mid-restore keeps its tools.
@@ -125,7 +147,6 @@ export function pgToolsRoot(extraDir?: string, env: Record<string, string | unde
       renameSync(staging, join(binDir, name));
     }
   }
-  return root;
 }
 
 /** Installed client tools that can't serve the server, and how to fix it. */
@@ -171,13 +192,7 @@ export function localToolsIssue(serverMajor: number | null, extraDir?: string): 
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
-  let installed: number[] = [];
-  try {
-    installed = availablePgMajorsAt(pgToolsRoot(extraDir));
-  } catch {
-    // No tools at all: reported as an issue with nothing installed.
-  }
-  return toolsIssue(installed, serverMajor, onPath("brew") !== null);
+  return toolsIssue(installedToolMajors(extraDir), serverMajor, onPath("brew") !== null);
 }
 
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */

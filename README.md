@@ -46,7 +46,7 @@ migrations match your main branch:
 ```text
 ● shop_development                 412 MB  base · main
 └─ ◌ shop_snapshot                 412 MB  snapshot · refreshed 2h ago
-   └─ ● shop_dev_feature_checkout  428 MB  feature/checkout  ✓ in sync         ← here
+   └─ ● shop_dev_feature_payments  428 MB  feature/payments  ✓ in sync         ← here
       ├─ ◆ before_seed             428 MB  checkpoint · 14m ago
       └─ ● shop_dev_hotfix         428 MB  hotfix            ▲ 1 not on main
 ```
@@ -73,7 +73,8 @@ the known limits.
 
 The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity
 and GitHub Copilot. With it, your agent asks you one question before it changes the database: a
-branched database, or the shared one?
+branched database, or the shared one? When you are not there to answer, it takes a branched one and
+tells you.
 
 You can also install only the skill, for example to share it with your team in a repo. It runs the
 `branchkit` command, so everyone who uses it needs that installed too:
@@ -88,6 +89,7 @@ Or leave the whole setup to your agent. Paste this:
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
 ```
 
 ## Desktop app (beta)

@@ -120,7 +120,7 @@ async function askBaseUrl(
         assertBaseUrl(probe, setup.allowsRemote("picked"));
         listed = { server: await readServer(probe), url: probe };
       } catch (error) {
-        return error instanceof Error && error.message ? error.message : String(error);
+        return messageOf(error);
       }
     }
     if ((await listBases(listed)).length === 0) {

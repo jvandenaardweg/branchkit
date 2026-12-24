@@ -11,8 +11,13 @@ export class RefusalError extends Error {
   readonly isRefusal = true;
 }
 
-/** What an error says, for a line that goes on after it. */
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What an error says, for a line that goes on after it. One that stands for several, as when Node tried every address of a host, says nothing itself. */
+export function messageOf(error: unknown): string {
+  if (error instanceof AggregateError && error.message === "") {
+    return [...new Set(error.errors.map(messageOf))].join("; ");
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function isRefusalError(error: unknown): boolean {
   return error instanceof Error && (error as { isRefusal?: unknown }).isRefusal === true;
