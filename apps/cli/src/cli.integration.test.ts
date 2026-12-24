@@ -546,6 +546,7 @@ suite("standalone CLI against a real Postgres", () => {
       from: NAMING.snapshotDbName,
       migrations: null,
       settings: [],
+      sharedIds: null,
       state: "own",
       uncheckedMigrations: [],
       worktree: feature,
@@ -1676,6 +1677,75 @@ suite("standalone CLI against a real Postgres", () => {
     }, 60_000);
   });
 
+  describe("ids that all databases share", () => {
+    const BASE = "e2e_ids";
+    const { devDbPrefix, snapshotDbName } = defaultNamingForBase(BASE);
+    const [one, two] = ["ids-one", "ids-two"].map((name) => ({ db: `${devDbPrefix}${name.replace("-", "_")}`, name }));
+    const pathOf = ({ name }: typeof one): string => join(tmp, name);
+    const at = (branch: typeof one): string[] => ["--worktree", pathOf(branch), "--url", uriFor(BASE)];
+    const mergeIn = (branch: typeof one): ReturnType<typeof cli> =>
+      cli("merge", branch.name, "--yes", "--worktree", join(tmp, "repo"), "--url", uriFor(BASE));
+    const add = async (db: string): Promise<unknown> => (await sql(db, "INSERT INTO sale (note) VALUES ('new') RETURNING id"))[0].id;
+    const isShared = async (branch: typeof one): Promise<unknown> => (await cli("status", ...at(branch))).json.sharedIds;
+
+    beforeAll(async () => {
+      await sql("postgres", `CREATE DATABASE "${BASE}"`);
+      await sql(BASE, "CREATE TABLE sale (id serial PRIMARY KEY, note text); INSERT INTO sale (note) VALUES ('a'), ('b')");
+      for (const branch of [one, two]) {
+        execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch.name, pathOf(branch)]);
+        expect((await cli("new", ...at(branch))).code).toBe(0);
+      }
+    }, 60_000);
+
+    afterAll(async () => {
+      for (const branch of [one, two]) {
+        execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", pathOf(branch)]);
+      }
+      for (const name of (await dbNames()).filter((db) => db.includes(BASE))) {
+        await sql("postgres", `DROP DATABASE "${name}" WITH (FORCE)`);
+      }
+    });
+
+    it("brings over the rows that two branches and the base added at the same time", async () => {
+      expect([await add(one.db), await add(two.db), await add(BASE), await add(one.db)]).toEqual([3, 4, 5, 6]);
+      expect([await isShared(one), await isShared(two)]).toEqual([true, true]);
+      for (const [branch, inserted] of [
+        [one, 2],
+        [two, 1],
+      ] as const) {
+        expect((await mergeIn(branch)).json).toMatchObject({ conflicts: [], stayed: [], tables: [{ inserted, table: "sale" }] });
+      }
+      expect((await sql(BASE, "SELECT id FROM sale ORDER BY id")).map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
+    });
+
+    it("goes on after a checkpoint, a reset and a promote, which leaves nothing but the counting function in the base", async () => {
+      expect((await cli("checkpoint", "save", "before", ...at(one))).code).toBe(0);
+      expect(await add(one.db)).toBe(7);
+      expect((await cli("checkpoint", "restore", "before", "--yes", ...at(one))).code).toBe(0);
+      expect((await cli("reset", "--yes", ...at(two))).code).toBe(0);
+      expect([await add(one.db), await add(two.db)]).toEqual([8, 9]);
+      expect((await cli("promote", "--yes", ...at(one))).code).toBe(0);
+      expect([await add(BASE), await add(two.db), await add(one.db)]).toEqual([10, 11, 12]);
+      const left = "SELECT proname AS name FROM pg_proc WHERE proname LIKE 'branchkit%' UNION ALL SELECT tgname FROM pg_trigger";
+      expect(await sql(BASE, left)).toEqual([{ name: "branchkit_count" }]);
+      expect(await sql(snapshotDbName, left)).toEqual([]);
+    });
+
+    it("says so when a branch has to give out ids by itself", async () => {
+      await sql("postgres", "ALTER ROLE branchkit_counter NOLOGIN");
+      try {
+        const { code, err } = await cli("reset", "--yes", ...at(two));
+        expect(code).toBe(0);
+        expect(err.join("\n")).toMatch(
+          /note: this database gives out ids by itself, .* is not permitted to log in.* To not try this again: branchkit config --shared-ids off/
+        );
+      } finally {
+        await sql("postgres", "ALTER ROLE branchkit_counter LOGIN");
+      }
+      expect(await isShared(two)).toBe(false);
+    });
+  });
+
   describe("merge", () => {
     const BASE = "e2e_merge";
     const branchDb = `${defaultNamingForBase(BASE).devDbPrefix}prices`;
@@ -1727,7 +1797,12 @@ suite("standalone CLI against a real Postgres", () => {
         INSERT INTO item (name, price) VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4)`;
       await migrate("20250101000000_init", init, [main]);
       mkdirSync(join(worktree, "prisma", "migrations", "20250101000000_init"), { recursive: true });
+      // With ids of its own, a new row can get one that the base has too.
+      const saved = join(main, ".git", "branchkit.json");
+      writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), sharedIds: false, url: uriFor(BASE) });
       expect((await cli("new", "--worktree", worktree, "--url", uriFor(BASE))).code).toBe(0);
+      expect((await cli("status", "--worktree", worktree, "--url", uriFor(BASE))).json.sharedIds).toBe(false);
+      rmSync(saved);
       await sql(
         branchDb,
         `UPDATE item SET price = 10 WHERE id IN (1, 2); DELETE FROM item WHERE id = 4; INSERT INTO item (name, price) VALUES ('branch', 5);

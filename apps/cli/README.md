@@ -57,7 +57,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Read-only, works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids off` has new branch databases give out [ids](#ids-of-new-rows) by themselves. | no |
 
 ### If you know git
 
@@ -75,7 +75,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch`, `git log --graph` | `ls`, `tree` | |
 | `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers. |
+| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers, and `--shared-ids` is only about new branch databases. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
 the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
@@ -339,19 +339,16 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
 
   For a whole table: --take products=base. For everything: --take base, or --take branch
 
-1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_dev gave out the number already
-  products 1047  its number is taken
 ```
 
 - **Two changes to one row go together** when they are in different columns. In the same column they are
   a conflict, and nothing is written until `--take` settles every one. In a column like `updated_at`
   the later time wins.
-- **An id never changes.** When both sides gave the same number to a new row, the row that would come over
-  stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
-  where it is. Two new rows with the same number and the same values are one row, unless something else that is new
-  points at them. Tables with uuids don't have this.
-- **Run `branchkit merge main` on a branch before you add rows there.** Its new rows then get ids after those of the
-  base, so they can come over, as long as the base gets no new rows in the same tables before that.
+- **An id never changes.** New rows of the base and of all branches get different ids, so they can all come over: see
+  [Ids of new rows](#ids-of-new-rows). Should both sides have given the same number to a new row after all, then the row that
+  would come over stays behind, together with the new rows that point at it or that it points at. It is listed each time, and
+  stays where it is. Two new rows with the same number and the same values are one row, unless something else that is new
+  points at them.
 - **What stays behind is only in the branch**, and `rm`, `prune` and `reset` warn about that before they drop it. The same
   goes for a row that you left out with `--take`, because the base has another one with the same email for example. The
   branch keeps it as it is, also when it gets the base's changes. It comes over by itself once nothing is in its way.
@@ -529,6 +526,36 @@ A worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<pr
 named after its directory. During a rebase a worktree keeps the database of the branch being
 rebased; on any other detached HEAD, one that has databases of several branches is refused.
 
+## Ids of new rows
+
+A branch database is a copy, so its counters would give new rows the same numbers as the base and the other branches do. Then
+only one of those rows could be merged. So a branch takes each number from the base's counter instead:
+
+```text
+branch add-sale   INSERT INTO products …   41
+branch new-cart   INSERT INTO products …   42
+the base          INSERT INTO products …   43
+```
+
+Ids are what they would be if everybody worked in one database, and none is reserved or changed later. This works for every
+`serial` and identity column that the base has too, in any app or tool, and needs nothing in your code.
+
+- **What it adds.** Two triggers on each of those tables, only in branch databases. One function in the base, and one role on the
+  server, `branchkit_counter`, which can call that function and do nothing else. None of it is in a schema dump or in a
+  migration that Prisma or Drizzle makes, and the triggers are not in the list of `\d`. An insert takes a fraction of a
+  millisecond longer, as Postgres asks the base for each number.
+- **Rows that a migration adds are the exception.** The same migration gives them the same id in every database, as long as
+  nobody added other rows to that table there. That goes for Prisma and Drizzle, and for any tool that changes the schema in the same transaction. A
+  migration of another tool that only adds rows is not recognized.
+- **Numbers can be left out**, as with any counter in Postgres: those of a branch that you drop are not used again.
+- **An insert never fails over this.** When the base can't be asked, the branch gives out its own number. That is also what a table
+  does that only the branch has, or that was made again, as `prisma migrate reset` does.
+- **`branchkit status` says when a database gives out ids by itself.** It does that when it was made by an older Branchkit, with
+  a role that is no superuser, or on a server without the `dblink` library, which comes with Postgres' own extensions. A new row
+  can then get an id that the base gives out too, and stay behind in a merge. Run `branchkit merge main` on the branch before you add
+  rows there: they then get ids after those of the base. `branchkit reset` makes a new copy that shares its ids.
+- **To turn it off**: `branchkit config --shared-ids off`. That is for the branch databases that you make from then on.
+
 ## Branches without worktrees
 
 In the primary checkout, the folder you cloned, a branch works on the base until you give it a database of its own:
@@ -676,6 +703,8 @@ or git prints an error at every switch. Then, with your own names, remove the sn
 
 ```bash
 psql -d postgres -c 'DROP DATABASE shop_snapshot'
+psql -d shop_dev -c 'DROP FUNCTION IF EXISTS pg_catalog.branchkit_count'
+psql -d postgres -c 'DROP ROLE IF EXISTS branchkit_counter'
 rm -f .git/branchkit.json .git/branchkit-repo-id   # in the primary checkout of each repo
 rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
 rm -r ~/.claude/skills/branchkit
@@ -706,8 +735,9 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
 - `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
   already there; `left` has the settings in files that could not be changed, and the file that overrides each.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
-- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, apps}`:
-  `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
+- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
+  `sharedIds` is false when the database gives out [ids](#ids-of-new-rows) by itself, and null without a database of its own or
+  when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
   `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
@@ -742,7 +772,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
   before the last update, or null when that is not known: `changes` then has the installed version only.
 - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-  `own`, `default`), and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+  `own`, `default`), among them `sharedIds`, and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 
 ## Agent skill
 

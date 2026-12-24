@@ -109,9 +109,11 @@ for this, which the default one of a Homebrew or Docker Postgres is. With anothe
 says what to give it.
 
 It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
-got in the meantime. Do that before you add rows on a branch. An id never changes, so a new row can't
-come over when your dev database gave the same id to another one. After `branchkit merge main`, new
-rows on the branch get ids that your dev database has not used yet.
+got in the meantime.
+
+New rows of several branches can all come over, as no two of them get the same id. A branch takes each new
+id from the counter of your dev database, so ids are what they would be if everybody worked in one database.
+[Ids of new rows](../apps/cli/README.md#ids-of-new-rows) says how that works and how to turn it off.
 
 To keep everything in the branch's database instead, run this on the branch:
 

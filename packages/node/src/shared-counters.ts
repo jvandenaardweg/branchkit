@@ -38,17 +38,13 @@ import { queryRow } from "./snapshot-sync";
 /** For a value in a connection string of libpq. */
 const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
-async function withDatabases<T>(
-  connectionString: string,
-  names: [string, string],
-  fn: (one: Client, other: Client) => Promise<T>
-): Promise<T> {
+async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
   const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
   try {
     await Promise.all(clients.map((client) => client.connect()));
     // Not the project's own: we can be a superuser, and must not run a function or operator that somebody else put there.
     await Promise.all(clients.map((client) => client.query("SET search_path = pg_catalog, pg_temp")));
-    return await fn(clients[0], clients[1]);
+    return await fn(...clients);
   } finally {
     await Promise.all(clients.map((client) => client.end()));
   }
@@ -138,9 +134,7 @@ export async function readShared(client: Client): Promise<Map<string, { column: 
 
 /** Whether new rows in `database` get their ids from the base's counters; null when it has no counters. Asks the base, so it is what an app would find now. */
 export async function isSharing(connectionString: string, database: string): Promise<boolean | null> {
-  const client = new Client(clientConfigFor(connectionString, database));
-  try {
-    await client.connect();
+  return withDatabases(connectionString, [database], async (client) => {
     if ((await client.query(COUNTERS_SQL)).rowCount === 0) {
       return null;
     }
@@ -152,9 +146,7 @@ export async function isSharing(connectionString: string, database: string): Pro
       `SELECT pg_catalog.branchkit_base('here', NULL, system_identifier) IS NOT NULL AS "isAnswered" FROM pg_control_system()`
     );
     return isAnswered;
-  } finally {
-    await client.end();
-  }
+  });
 }
 
 /** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. */
