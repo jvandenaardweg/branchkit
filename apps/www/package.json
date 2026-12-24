@@ -8,17 +8,17 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite dev",
-    "build": "cf build && node scripts/check-markdown.mjs",
+    "build": "cf build && node scripts/check-markdown.mjs && node scripts/fonts.mjs --check",
     "preview": "vite preview",
     "deploy": "pnpm run build && cf deploy --prebuilt",
     "og-image": "cf build && node scripts/og-image.mjs",
+    "fonts": "node scripts/fonts.mjs",
     "type-check": "tsc --noEmit",
     "lint": "oxlint --fix -c ../../oxlint.config.mjs",
     "format": "oxfmt -c ../../oxfmt.config.mjs .",
     "clean": "rm -rf dist .turbo .wrangler .cloudflare node_modules"
   },
   "dependencies": {
-    "@fontsource-variable/host-grotesk": "^5.3.1",
     "@tanstack/react-router": "^1.170.18",
     "@tanstack/react-start": "^1.168.30",
     "react": "^19.2.7",
@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.1",
+    "@fontsource-variable/host-grotesk": "^5.3.1",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
@@ -34,6 +35,7 @@
     "oxfmt": "^0.83.0",
     "oxlint": "^1.74.0",
     "playwright-core": "^1.66.1",
+    "subset-font": "^2.10.0",
     "typescript": "^7.0.2",
     "vite": "^8.1.5"
   }
