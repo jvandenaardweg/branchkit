@@ -77,7 +77,7 @@ async function leftBehind(
     warning:
       left.file === undefined
         ? `${left.key} in this shell ${leads}`
-        : `${left.key} in ${left.file} ${leads}. Apps started without \`branchkit run\` use that one: ${pointBack(baseDbName, baseDbName)}`,
+        : `${left.key} in ${left.file} ${leads}. Apps started without \`branchkit run\` can use that one: ${pointBack(baseDbName, baseDbName)}`,
   };
 }
 
@@ -161,7 +161,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       dbName = await decidedDb(target, io);
       const { here, onBase, settings } = await otherSettings(target, dbName);
       for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
-        io.err(escaped(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, baseDbName)}`));
+        io.err(escaped(`warning: ${line}. Apps started without \`branchkit run\` can use that one: ${pointBack(dbName, baseDbName)}`));
       }
     }
     const own = await branchEnv(target, dbName, io, command[0]);

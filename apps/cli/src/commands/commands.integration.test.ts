@@ -255,7 +255,9 @@ suite("the commands when something is off", () => {
       rmSync(join(repo, ".env"));
       expect((await cli(["status", ...at])).err).toContain("no connection string found");
       const { err } = await ok(verb, "--url", uriFor("shop"), ...at);
-      expect(err).toContain(`note: saved the setup in ${saved}: no env file here has a DATABASE_URL, and without that the next command could not find shop`);
+      expect(err).toContain(
+        `note: saved the setup in ${saved}: no env file here has a DATABASE_URL, and without that the next command could not find shop`
+      );
       expect((await ok("status", ...at)).out).toContain(
         verb === "new" ? "own database: shop_dev_hotfix" : "uses the shared database: shop"
       );
@@ -287,6 +289,27 @@ suite("the commands when something is off", () => {
     git("switch", "-q", "-c", "prices");
     await ok("new", "--worktree", repo);
     expect((await ok("rm", "--yes", "--worktree", repo)).err).not.toContain("which is gone");
+  }, 60_000);
+
+  it("status and run: warn of an env file on the base that `new` can still change, and not of one that git tracks", async () => {
+    const { feature } = project;
+    const toBase = `DATABASE_URL=${uriFor("shop")}\n`;
+    const warned = async (): Promise<boolean[]> => {
+      const [status, run] = [await inFeature(["status"]), await cli(["run", "--worktree", feature, "--", "true"])];
+      return [status.out, run.err].map((text) => text.includes("DATABASE_URL in .env leads to the shared shop"));
+    };
+    expect(await warned()).toEqual([false, false]);
+    // Copied from the example, as many a README says.
+    writeFileSync(join(feature, ".env"), toBase);
+    expect(await warned()).toEqual([true, true]);
+    await inFeature(["new"]);
+    expect(await warned()).toEqual([false, false]);
+    expect(readFileSync(join(feature, ".env"), "utf8")).toContain(own);
+
+    writeFileSync(join(feature, ".env"), toBase);
+    git("-C", feature, "add", "-f", ".env");
+    expect((await inFeature(["new"])).err).toContain("note: DATABASE_URL in .env was left alone (.env is tracked by git");
+    expect(await warned()).toEqual([false, false]);
   }, 60_000);
 
   it("tree: says what a worktree on the shared database can do", async () => {
