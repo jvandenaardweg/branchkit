@@ -33,6 +33,11 @@ import {
   settleBranchDb,
   type WorktreeIdentityInfo,
 } from "./worktree-link";
+import { markUsedElsewhere } from "./worktree-records";
+
+/** The project's branch databases, as a checkout at `repoDir` has to see them. */
+const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
+  markUsedElsewhere(await listWorktreeDbsWithMeta(connector, naming), repoDir);
 
 /** What a checkout uses. Only `new` changes that: no other command creates a database. */
 export type CheckoutDb =
@@ -96,7 +101,7 @@ export async function readCheckout(
   worktreePath: string
 ): Promise<Checkout> {
   const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
-  const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(identity.path)]);
+  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, identity.path), linkContextAt(identity.path)]);
   return judgeCheckout(identity, { dbs, links, naming });
 }
 
@@ -123,7 +128,7 @@ export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: stri
     return { dbName: null, identity, state: "primary" };
   }
   const { branch, isPrimary, path, token } = identity;
-  const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(path)]);
+  const [dbs, links] = await Promise.all([listBranchDbs(connector, naming, path), linkContextAt(path)]);
   const match = matchOf(identity, { dbs, links, naming });
   // Without a token, as in a sandbox that can't write to the git dir, there is nothing to record.
   if (token !== null && !(match instanceof Error) && match.kind !== "new") {
@@ -173,7 +178,7 @@ export async function findBranchDb(
   own: string | null = null
 ): Promise<BranchDb> {
   const [dbs, worktrees, localBranches] = await Promise.all([
-    listWorktreeDbsWithMeta(connector, naming),
+    listBranchDbs(connector, naming, repoDir),
     listWorktreesWithTokens(repoDir),
     listLocalBranches(repoDir),
   ]);
@@ -187,7 +192,7 @@ export async function findBranchDb(
   const owner = branchById(found?.meta ?? {}, localBranches);
   const isOthers =
     dbName !== branch &&
-    ((found !== undefined && !isMadeForBranch(found)) ||
+    ((found !== undefined && (found.usedElsewhere || !isMadeForBranch(found))) ||
       ![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
       (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
   return {
@@ -234,7 +239,7 @@ export async function worktreeDbAt(
   branch: string,
   { override, readState = worktreeLinkState }: { override?: string; readState?: (path: string) => Promise<WorktreeLinkState> } = {}
 ): Promise<{ dbName: string; link: WorktreeLink | null }> {
-  const [{ context, identity }, dbs] = await Promise.all([readState(worktreePath), listWorktreeDbsWithMeta(connector, naming)]);
+  const [{ context, identity }, dbs] = await Promise.all([readState(worktreePath), listBranchDbs(connector, naming, worktreePath)]);
   const { dbName } = matchWorktreeDb({ ...identity, branch }, dbs, context, naming, override);
   const link =
     identity.token === null || override !== undefined
@@ -264,7 +269,7 @@ export async function listedWorktreeDb(
     // Nothing is linked yet: every database is its branch's derived name.
     return target.branch === null ? null : devDbNameForBranch(target.branch, naming);
   }
-  const dbs = await listWorktreeDbsWithMeta(connector, naming);
+  const dbs = await listBranchDbs(connector, naming, target.path);
   for (const [dbName, worktree] of assignWorktreeDbs(listed, dbs, naming, localBranches)) {
     if (worktree.path === target.path) {
       return dbName;

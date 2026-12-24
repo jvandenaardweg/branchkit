@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -169,6 +169,74 @@ describe("a linked worktree", () => {
     await give(worktree("a", "-b", "feat/x"), "app_dev_feat_x");
     const refusal = expect.objectContaining({ message: expect.stringContaining("it belongs to the worktree at") });
     expect(await settled(other)).toEqual({ dbName: null, refusal, state: "base" });
+  });
+});
+
+describe("beside another clone of the repo", () => {
+  /** A clone of its own, with a worktree on `feat` that has a database. */
+  async function otherClone(): Promise<{ clone: string; theirs: string }> {
+    const clone = join(dir, "clone");
+    execFileSync("git", ["clone", "-q", repo, clone]);
+    const theirs = join(dir, "theirs");
+    git(clone, "worktree", "add", "-q", "-b", "feat", theirs);
+    await give(theirs, "app_dev_feat");
+    await settleCheckout(ctx, theirs);
+    return { clone, theirs };
+  }
+
+  it("is refused the database of a worktree there, wherever that was moved to, and writes nothing on it", async () => {
+    const { clone, theirs } = await otherClone();
+    const before = { ...pg.comments.get("app_dev_feat") };
+    const wt = worktree("feat");
+    const refusal = `refusing to use "app_dev_feat": it belongs to ${theirs} (feat), in another clone or project`;
+    await expect(settleCheckout(ctx, wt)).rejects.toThrow(refusal);
+    await expect(judged(wt)).rejects.toThrow(refusal);
+    await expect(worktreeDbAt(ctx, wt, "feat")).rejects.toThrow(refusal);
+    await expect(worktreeDbAt(ctx, wt, "x", { override: "feat" })).rejects.toThrow(refusal);
+    expect(await findBranchDb(ctx, repo, "feat")).toMatchObject({ branches: [], exists: false, path: null });
+    const listed = await listWorktreesWithTokens(repo);
+    expect(await listedWorktreeDb(pg, NAMING, listed, listed[1])).toBeNull();
+    git(clone, "worktree", "move", theirs, join(dir, "moved"));
+    await expect(settleCheckout(ctx, wt)).rejects.toThrow("in another clone or project");
+    expect(pg.comments.get("app_dev_feat")).toEqual(before);
+    // Its own clone goes on with it.
+    expect(await settled(join(dir, "moved"))).toMatchObject({ dbName: "app_dev_feat", state: "own" });
+    await recordBaseChoice(wt);
+    expect(await settled(wt)).toMatchObject({ dbName: null, state: "base" });
+  });
+
+  it("takes over what a clone that was deleted or moved left, or whose worktree is gone", async () => {
+    const { clone, theirs } = await otherClone();
+    const wt = worktree("feat");
+    git(clone, "worktree", "remove", theirs);
+    expect(await judged(wt)).toMatchObject({ dbName: "app_dev_feat", state: "own" });
+    git(clone, "worktree", "add", "-q", theirs, "feat");
+    database("app_dev_feat");
+    await give(theirs, "app_dev_feat");
+    await expect(judged(wt)).rejects.toThrow("in another clone or project");
+    renameSync(clone, join(dir, "clone-2"));
+    expect(await settled(wt)).toMatchObject({ dbName: "app_dev_feat", state: "own" });
+  });
+
+  it("is refused what a branch has in the primary checkout there, also while that is on another one", async () => {
+    git(repo, "switch", "-q", "-c", "feature");
+    await recordBranchDb(repo, "feature", [], "app_dev_feature");
+    await give(repo, "app_dev_feature");
+    const copy = join(dir, "copy");
+    cpSync(repo, copy, { recursive: true });
+    const refusal = `refusing to use "app_dev_feature": it belongs to ${repo} (feature), in another clone or project`;
+    await expect(settleCheckout(ctx, copy)).rejects.toThrow(refusal);
+    git(repo, "switch", "-q", "main");
+    await expect(settleCheckout(ctx, copy)).rejects.toThrow(refusal);
+    // The branch is gone there, or works on the base again.
+    git(repo, "branch", "-q", "-D", "feature");
+    expect(await judged(copy)).toMatchObject({ dbName: "app_dev_feature", state: "own" });
+  });
+
+  it("goes on with one that several clones have used", async () => {
+    await otherClone();
+    database("app_dev_feat", { ...pg.comments.get("app_dev_feat"), worktreeRepo: "several" });
+    expect(await judged(worktree("feat"))).toMatchObject({ dbName: "app_dev_feat", state: "own" });
   });
 });
 

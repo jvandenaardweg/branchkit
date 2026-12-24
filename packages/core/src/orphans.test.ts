@@ -72,6 +72,11 @@ describe("judgeOrphans", () => {
     expect(judge([detached], { worktrees: [main, worktree(null, { path: "/code/feat" })] })).toEqual({ orphans: [], skipped: [] });
   });
 
+  it("mentions one that another clone uses, also when a branch here makes its name", () => {
+    const theirs = { ...db("a", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" }), usedElsewhere: true };
+    expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });
+  });
+
   it("never takes the base, the snapshot, a backup or a shadow for one", () => {
     // With this base, the names of its backups start with the prefix of its branches.
     const own = defaultNamingForBase("shop_dev");

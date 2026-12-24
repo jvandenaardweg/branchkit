@@ -179,6 +179,25 @@ describe("matchWorktreeDb", () => {
     }
   });
 
+  it("never takes one that another clone still uses, by its name or by a token that a copy of the repo has as well", () => {
+    const meta = { clonedFrom: "app_snapshot", worktreeBranch: "feat", worktreePath: "/other/wt", worktreeToken: T1 };
+    const theirs = (name: string, fields: DbMeta = {}) => [{ ...db(name, { ...meta, ...fields }), usedElsewhere: true }];
+    const refusal = 'refusing to use "app_dev_feat": it belongs to /other/wt (feat), in another clone or project — rename this branch';
+    expect(() => matchWorktreeDb(wt("feat"), theirs("app_dev_feat"), live, NAMING)).toThrow(refusal);
+    expect(() => matchWorktreeDb(wt("feat", null), theirs("app_dev_feat"), live, NAMING)).toThrow(refusal);
+    expect(() => matchWorktreeDb(wt("x"), theirs("app_dev_feat"), live, NAMING, "feat")).toThrow(refusal);
+    expect(matchWorktreeDb(wt("login"), theirs("app_dev_feat"), live, NAMING)).toEqual({ dbName: "app_dev_login", kind: "new" });
+
+    const folder = theirs("app_dev_wt_feat", { worktreeBranch: undefined });
+    expect(matchWorktreeDb(wt(null), folder, live, NAMING)).toEqual({ dbName: `app_dev_${T1}`, kind: "new" });
+    expect(() => matchWorktreeDb(wt(null, null), folder, live, NAMING)).toThrow(
+      "(no branch), in another clone or project — check out a branch"
+    );
+    expect(() => matchWorktreeDb(wt(null), [...folder, ...theirs(`app_dev_${T1}`)], live, NAMING)).toThrow(
+      `refusing to use "app_dev_${T1}": it belongs to`
+    );
+  });
+
   it("never takes one that nothing says it made, whatever its name", () => {
     const refusal = 'refusing to use "app_dev_test": nothing records that Branchkit made it, so it can hold something of yours';
     for (const meta of [{}, { kind: "base", promotedFrom: "app_dev_test_dev_x" }, { kind: "checkpoint" }] as DbMeta[]) {

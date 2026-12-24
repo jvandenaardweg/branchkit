@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -470,6 +470,33 @@ suite("the commands when something is off", () => {
         );
         expect(comment).toBeNull();
       }
+    }, 60_000);
+
+    it("never uses, resets or drops the database that a worktree of another clone has, and lists it as that one's", async () => {
+      const clone = join(project.tmp, "clone");
+      const theirs = join(project.tmp, "theirs");
+      git("clone", "-q", project.repo, clone);
+      cpSync(join(project.repo, ".env"), join(clone, ".env"));
+      git("-C", clone, "worktree", "add", "-q", "-b", "report", theirs);
+      await ok("new", "--worktree", theirs);
+      await sql("shop_dev_report", "CREATE TABLE precious (id int); INSERT INTO precious VALUES (1)");
+      const ours = join(project.tmp, "ours");
+      git("worktree", "add", "-q", "-b", "report", ours);
+      const refusal = `refusing to use "shop_dev_report": it belongs to ${theirs} (report), in another clone or project — rename this branch`;
+      for (const argv of [["status"], ["env"], ["run", "--", "true"], ["new"], ["reset", "--yes"], ["rm", "--yes"], ["promote", "--yes"]]) {
+        expect(await cli(["--worktree", ours, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      }
+      expect(await cli(["new", "--from", "report", "--worktree", ours])).toMatchObject({ code: 2 });
+      const listed = JSON.parse((await ok("ls", "--json", "--worktree", ours)).out);
+      expect(listed.databases).toContainEqual(expect.objectContaining({ branch: null, current: false, name: "shop_dev_report" }));
+      expect(listed.worktrees).toContainEqual(expect.objectContaining({ branch: "report", database: null }));
+      const tree = (await ok("tree", "--worktree", ours)).out;
+      expect(tree).toMatch(/shop_dev_report .*other clone/);
+      expect(await sql("shop_dev_report", "SELECT id FROM precious")).toEqual([{ id: 1 }]);
+      expect((await ok("status", "--worktree", theirs)).out).toContain("shop_dev_report");
+      // The way on.
+      git("-C", ours, "branch", "-m", "report-2");
+      expect((await ok("new", "--worktree", ours)).out).toContain("shop_dev_report_2");
     }, 60_000);
 
     it("needs a connection string to begin with", async () => {

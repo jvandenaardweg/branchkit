@@ -490,7 +490,8 @@ deletes the token, which is how `tree` and `prune` know the database is an orpha
 links existed, and what a removed worktree on the same branch left, are picked up by their
 branch-derived name and linked by the next command that uses them. A database with such a name that Branchkit has no
 record on is never taken: it can be yours, like a test database `app_dev_test` beside a branch `test`. Commands on that branch
-then refuse until you rename the branch or that database; `use-base` works.
+then refuse until you rename the branch or that database; `use-base` works. They refuse one that a worktree of another
+clone or project still uses in the same way. Once that clone is deleted or moved, or the worktree is removed, the branch gets it.
 
 The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
 same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete

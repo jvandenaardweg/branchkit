@@ -4,14 +4,15 @@
  * can't read, these throw or say so: a worktree that is missing here would lose its database.
  */
 import { existsSync } from "node:fs";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
+import { branchOfPrimary, isOfPrimary } from "@branchkit/core/branch-id";
 import type { WorktreeRecord } from "@branchkit/core/orphans";
-import { isWorktreeToken, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
+import { type DbWithMeta, isWorktreeToken, SEVERAL_REPOS, WORKTREE_TOKEN_FILE } from "@branchkit/core/worktree-link";
 
-import { readPorcelainWorktrees } from "./git";
-import { readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
+import { readCommonDir, readPorcelainWorktrees } from "./git";
+import { linkContextAt, readRepoId, readWorktreeIdentity, rebasingBranch } from "./worktree-link";
 
 /** `value`, or null when what it reads does not exist. Any other failure is one. */
 async function unlessAbsent<T>(value: Promise<T>): Promise<T | null> {
@@ -79,4 +80,30 @@ export async function worktreeStillAt(path: string, token: string): Promise<"clo
   } catch {
     return "unreadable";
   }
+}
+
+/**
+ * `dbs`, with a mark on each that another clone or project still uses: the worktree it is linked to is there, or its branch
+ * has it in the primary checkout. Without one when that clone was deleted or moved, or can't be read: then it can be taken over.
+ */
+export async function markUsedElsewhere<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<D[]> {
+  const here = await readCommonDir(repoDir)
+    .then((commonDir) => realpath(commonDir))
+    .catch(() => null);
+  /** The git dir in a database's `worktreeRepo`, when that is another clone's. */
+  const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
+    const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : worktreeRepo.slice(worktreeRepo.indexOf("@") + 1);
+    return here === null || clone === here ? null : clone;
+  };
+  const clones = [...new Set(dbs.map(otherClone))].filter((clone) => clone !== null);
+  const contexts = new Map(await Promise.all(clones.map(async (clone) => [clone, await linkContextAt(clone)] as const)));
+  return dbs.map((db) => {
+    const { meta, name } = db;
+    const there = contexts.get(otherClone(db) ?? "");
+    const isUsed =
+      there !== undefined &&
+      (there.liveWorktrees.has(meta.worktreeToken ?? "") ||
+        (isOfPrimary(meta) && branchOfPrimary(name, meta, there.localBranches) !== undefined));
+    return isUsed ? { ...db, usedElsewhere: true } : db;
+  });
 }

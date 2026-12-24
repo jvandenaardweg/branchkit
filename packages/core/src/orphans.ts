@@ -98,7 +98,9 @@ function unclaimed(
       metas: dbs.map((db) => [db.name, db.meta] as const),
     }
   );
-  return new Set(orphans.filter((name) => !assigned.has(name)));
+  // One that another clone uses is no worktree's here, whatever name its branch makes.
+  const elsewhere = dbs.flatMap(({ name, usedElsewhere }) => (usedElsewhere ? [name] : []));
+  return new Set([...orphans.filter((name) => !assigned.has(name)), ...elsewhere]);
 }
 
 /** The dev prefix of the project whose base is `baseDbName`; null for a name that can't be a base. */

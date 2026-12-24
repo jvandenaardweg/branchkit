@@ -245,14 +245,18 @@ suite("prune against a real Postgres", () => {
   }, 120_000);
 
   it("leaves alone what a worktree of another clone uses too, or a new one on the same branch", async () => {
-    // Two clones on one base, each with a worktree on the same branch: one database.
-    await worktree("shared");
+    // Two clones on one base, each with a worktree on the same branch. The second gets the database once the first one's is gone.
+    const ours = await worktree("shared");
     const clone = join(tmp, "clone");
     execFileSync("git", ["clone", "-q", repo, clone]);
     writeFileSync(join(clone, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
     const theirs = join(tmp, "theirs");
     git(clone, "worktree", "add", "-q", "-b", "shared", theirs);
+    expect(await cli(["env", "--worktree", theirs])).toMatchObject({ code: 2, err: expect.stringContaining(`it belongs to ${ours}`) });
+    removeWorktree(ours);
     await ok("env", "--worktree", theirs);
+    git(repo, "worktree", "add", "-q", ours, "shared");
+    await ok("env", "--worktree", ours);
     git(clone, "worktree", "remove", "--force", theirs);
     const inClone = await cli(["prune", "--yes", "--json", "--worktree", clone]);
     expect((JSON.parse(inClone.out) as Result).skipped).toEqual([

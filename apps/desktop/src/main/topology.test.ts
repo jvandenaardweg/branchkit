@@ -763,6 +763,26 @@ describe("buildTopology edge branches", () => {
   });
 });
 
+it("gives a worktree no database that another clone of the repo still uses", async () => {
+  const row = (name: string): CatalogDb => ({
+    actualCollversion: null,
+    comment: MADE,
+    connections: 0,
+    name,
+    recordedCollversion: null,
+    sizeBytes: 1,
+  });
+  const graph = await buildTopology(
+    deps({
+      adapter: new FakeAdapter({}, {}),
+      databases: ["app_dev", "app_snap", "app_dev_wt_feature"].map(row),
+      markUsedElsewhere: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, usedElsewhere: true }))),
+      worktrees: WORKTREES,
+    })
+  );
+  expect(graph.worktrees.map((wt) => wt.dbExists)).toEqual([false]);
+});
+
 describe("while the primary checkout is on a branch with a database of its own", () => {
   const row = (name: string, comment: Record<string, string> | null = null): CatalogDb => ({
     actualCollversion: null,
