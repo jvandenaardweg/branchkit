@@ -327,8 +327,7 @@ function Install() {
         <CopyButton kind="install">Copy install command</CopyButton>
       </div>
       <p className="needs">
-        macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
-        source, Apache-2.0. No account, no telemetry.
+        macOS and Linux. Postgres 13 or newer, in Docker too. Free and open source, Apache-2.0. No account, no telemetry.
       </p>
     </section>
   );

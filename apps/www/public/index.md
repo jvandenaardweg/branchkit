@@ -10,9 +10,10 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 
 ## Requirements
 
-- macOS or Linux
-- Node 22 or newer
-- A local PostgreSQL 13 or newer, with `pg_dump` and `pg_restore` of the server's major version, also when Postgres runs in Docker
+- macOS 13 or newer, or Linux, with git
+- A local PostgreSQL 13 or newer, also when it runs in Docker
+
+Node, `pg_dump` and `pg_restore` are not needed: Branchkit is one program with its own copy of those tools. Only Alpine Linux and other systems without glibc need Node 22 or newer and the tools.
 
 ## Install
 
@@ -20,7 +21,7 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-The script downloads one file, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
+The script downloads one program for your system, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
 
 ## Get started
 
