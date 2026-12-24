@@ -12,12 +12,13 @@ import { tlsEnv, tlsOptions } from "./pg-tls";
 describe("the encryption that a connection string asks for", () => {
   const url = (params: string): string => `postgres://me:pw@db:5432/shop${params && `?${params}`}`;
   const unverified = { rejectUnauthorized: false };
+  const CA = "-----BEGIN CERTIFICATE-----";
   let dir: string;
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "branchkit-tls-"));
     for (const name of ["ca", "cert", "key"]) {
-      writeFileSync(join(dir, name), `the ${name}`);
+      writeFileSync(join(dir, name), name === "ca" ? CA : `the ${name}`);
     }
   });
   afterAll(() => rmSync(dir, { recursive: true }));
@@ -58,13 +59,13 @@ describe("the encryption that a connection string asks for", () => {
     const ca = join(dir, "ca");
     for (const mode of ["sslmode=require&", "sslmode=verify-ca&", ""]) {
       const options = tlsOptions(url(`${mode}sslrootcert=${ca}`));
-      expect(options).toEqual({ ca: "the ca", checkServerIdentity: expect.any(Function) });
+      expect(options).toEqual({ ca: CA, checkServerIdentity: expect.any(Function) });
       expect(options && options.checkServerIdentity?.("another-host", {} as never)).toBeUndefined();
     }
-    expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${ca}`))).toEqual({ ca: "the ca" });
+    expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${ca}`))).toEqual({ ca: CA });
 
     vi.stubEnv("PGSSLROOTCERT", ca);
-    expect(tlsOptions(url("sslmode=verify-full"))).toEqual({ ca: "the ca" });
+    expect(tlsOptions(url("sslmode=verify-full"))).toEqual({ ca: CA });
     expect(tlsEnv(url("sslmode=verify-ca"))).toEqual({ PGSSLMODE: "verify-ca", PGSSLROOTCERT: ca });
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
     expect(tlsEnv(url("sslmode=no-verify"))).toEqual({ PGSSLMODE: "require", PGSSLROOTCERT: "" });
@@ -74,12 +75,12 @@ describe("the encryption that a connection string asks for", () => {
     const home = join(dir, "home");
     const ca = join(home, ".postgresql", "root.crt");
     mkdirSync(join(home, ".postgresql"), { recursive: true });
-    writeFileSync(ca, "the ca at home");
+    writeFileSync(ca, `${CA} at home`);
     vi.stubEnv("HOME", home);
 
-    expect(tlsOptions(url("sslmode=require"))).toEqual({ ca: "the ca at home", checkServerIdentity: expect.any(Function) });
+    expect(tlsOptions(url("sslmode=require"))).toEqual({ ca: `${CA} at home`, checkServerIdentity: expect.any(Function) });
     expect(tlsEnv(url("sslmode=verify-full"))).toEqual({ PGSSLMODE: "verify-full", PGSSLROOTCERT: ca });
-    expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${join(dir, "ca")}`))).toEqual({ ca: "the ca" });
+    expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${join(dir, "ca")}`))).toEqual({ ca: CA });
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
   });
 
@@ -108,6 +109,16 @@ describe("the encryption that a connection string asks for", () => {
     });
     // Prisma has its own use for `sslcert`, without a key.
     expect(tlsOptions(url(`sslmode=require&sslcert=${cert}`))).toEqual(unverified);
+  });
+
+  it.each(["require", "verify-ca", "verify-full"])("sslmode=%s refuses a CA file without a certificate", (mode) => {
+    const file = join(dir, "no-ca");
+    for (const text of ["", "\n", "the ca", "-----BEGIN PRIVATE KEY-----"]) {
+      writeFileSync(file, text);
+      expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=${file}`))).toThrow(
+        new RefusalError(`the sslrootcert of the connection string, ${file}, has no certificate in it`)
+      );
+    }
   });
 
   it("refuses what it can't do as asked", () => {
