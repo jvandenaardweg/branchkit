@@ -1,4 +1,5 @@
 /** The SQL of ./shared-counters, which says what it is for. */
+import { quoteLiteral } from "@branchkit/core/db-meta";
 
 export const ROLE = "branchkit_counter";
 /** A trigger fires in the order of its name, and this has to be the first. */
@@ -33,12 +34,11 @@ export const COUNTERS_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.at
     AND NOT EXISTS (SELECT FROM pg_partitioned_table p WHERE p.partrelid = c.oid AND (a.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[])))
   ORDER BY c.oid, a.attnum`;
 
-export const literal = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 export const ident = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /** One of our functions. In pg_catalog it is in no dump, and no migration tool sees it. */
 const ours = (signature: string, returns: string, body: string, how = ""): string =>
-  `CREATE FUNCTION pg_catalog.branchkit_${signature} RETURNS ${returns} LANGUAGE plpgsql ${how} SET search_path = pg_catalog, pg_temp AS ${literal(body)}`;
+  `CREATE FUNCTION pg_catalog.branchkit_${signature} RETURNS ${returns} LANGUAGE plpgsql ${how} SET search_path = pg_catalog, pg_temp AS ${quoteLiteral(body)}`;
 
 /** For a transaction that makes or drops what is ours: no event trigger of the project sees it. */
 export const QUIET_SQL =
@@ -133,13 +133,14 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
       BEGIN PERFORM branchkit_disconnect('branchkit'); EXCEPTION WHEN OTHERS THEN NULL; END;
       IF attempt = 1 THEN
-        BEGIN PERFORM branchkit_connect('branchkit', ${literal(target)} || ${PASSWORD_SQL}); EXCEPTION WHEN OTHERS THEN EXIT; END;
+        BEGIN PERFORM branchkit_connect('branchkit', ${quoteLiteral(target)} || ${PASSWORD_SQL}); EXCEPTION WHEN OTHERS THEN EXIT; END;
       END IF;
     END;
   END LOOP;
   PERFORM set_config('branchkit.wait', (extract(epoch FROM clock_timestamp()) + 5)::text, false);
   RETURN NULL;
-END`
+END`,
+    "SECURITY DEFINER"
   );
 
 /** The tables in which Prisma keeps its migrations: those of 7 and older, and whether there is one of 8. */
@@ -160,16 +161,14 @@ const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
   ours(
     "migrating()",
     "boolean",
-    `DECLARE unfinished boolean; query text; noted text := current_setting('branchkit.migrating', true);
+    `DECLARE unfinished boolean; noted text := current_setting('branchkit.migrating', true);
 BEGIN
   ${ids
     .map(
-      (id) => `query := NULL;
-  -- Before Postgres 16 its owner can turn it into a view, which would run their functions with the rights of this one.
-  SELECT format('SELECT EXISTS (SELECT FROM ONLY %s WHERE finished_at IS NULL AND rolled_back_at IS NULL)', oid::regclass)
-    FROM pg_class WHERE oid = ${id} AND relkind = 'r' INTO query;
-  IF query IS NOT NULL THEN EXECUTE query INTO unfinished; END IF;
-  IF unfinished THEN RETURN true; END IF;`
+      (id) => `IF has_table_privilege(${id}, 'SELECT') THEN
+    EXECUTE format('SELECT EXISTS (SELECT FROM ONLY %s WHERE finished_at IS NULL AND rolled_back_at IS NULL)', ${id}::regclass) INTO unfinished;
+    IF unfinished THEN RETURN true; END IF;
+  END IF;`
     )
     .join("\n  ")}
   ${
@@ -207,60 +206,67 @@ END`
     FROM pg_event_trigger t, pg_extension x WHERE t.evtname = 'branchkit_ddl' AND x.extname = 'plpgsql'`,
 ];
 
-/** The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number. */
+/**
+ * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
+ * They run with the rights of whoever adds the row. That role may not be allowed to read or move the counter itself, so one
+ * function does that for them.
+ */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
   const [past, atMost] = down ? ["<", ">="] : [">", "<="];
   const id = `${tableId}_${attnum}`;
   // In the base. By the name it has here now, or by the one it had: a migration can rename it on one side first.
-  const names = `ARRAY[${sequenceId}::regclass::text, ${literal(sequence)}]`;
+  const names = `ARRAY[${sequenceId}::regclass::text, ${quoteLiteral(sequence)}]`;
   const [value, noted, covered] = [`NEW.${ident(column)}`, `'branchkit.noted_${id}'`, `'branchkit.covered_${id}'`];
   /** Where the counter was when a migration here added rows. As long as the base's counter is not past it, the base has yet to give out their numbers. */
-  const waiting = `obj_description('branchkit_take_${id}()'::regprocedure, 'pg_proc')::bigint`;
-  const readDrawn = `BEGIN drawn := currval(${sequenceId}); EXCEPTION WHEN object_not_in_prerequisite_state THEN drawn := NULL; END;`;
+  const waiting = `obj_description('branchkit_own_${id}(text, bigint)'::regprocedure, 'pg_proc')::bigint`;
   return [
     ours(
-      `note_${id}()`,
-      "trigger",
-      `DECLARE drawn bigint;
-BEGIN
-  IF branchkit_migrating() THEN
-    PERFORM set_config(${noted}, 'own', false);
-    drawn := branchkit_base('last', ${names}, NULL);
-    IF ${waiting} IS NULL OR drawn ${past} ${waiting} THEN
-      EXECUTE format('COMMENT ON FUNCTION branchkit_take_${id}() IS %L', coalesce(pg_sequence_last_value(${sequenceId}), ${before}));
-    END IF;
-    RETURN NULL;
-  END IF;
-  ${readDrawn}
-  PERFORM set_config(${noted}, coalesce(drawn::text, ''), false);
-  RETURN NULL;
-EXCEPTION WHEN OTHERS THEN RETURN NULL;
+      `own_${id}(what text, n bigint)`,
+      "bigint",
+      `BEGIN
+  CASE what
+    WHEN 'drawn' THEN RETURN currval(${sequenceId});
+    WHEN 'last' THEN RETURN pg_sequence_last_value(${sequenceId});
+    WHEN 'move' THEN RETURN setval(${sequenceId}, n);
+    WHEN 'wait' THEN EXECUTE format('COMMENT ON FUNCTION branchkit_own_${id}(text, bigint) IS %L', coalesce(pg_sequence_last_value(${sequenceId}), ${before})); RETURN n;
+  END CASE;
+EXCEPTION WHEN object_not_in_prerequisite_state THEN RETURN NULL; -- This session drew none yet.
 END`,
       "SECURITY DEFINER"
     ),
     ours(
+      `note_${id}()`,
+      "trigger",
+      `DECLARE last bigint;
+BEGIN
+  IF branchkit_migrating() THEN
+    PERFORM set_config(${noted}, 'own', false);
+    last := branchkit_base('last', ${names}, NULL);
+    IF ${waiting} IS NULL OR last ${past} ${waiting} THEN PERFORM branchkit_own_${id}('wait', NULL); END IF;
+  ELSE
+    PERFORM set_config(${noted}, coalesce(branchkit_own_${id}('drawn', NULL)::text, ''), false);
+  END IF;
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN RETURN NULL;
+END`
+    ),
+    ours(
       `take_${id}()`,
       "trigger",
-      `DECLARE mine bigint; drawn bigint; result bigint; held boolean := false; again boolean; turn bigint := ${sequenceId} + (1112690259::bigint << 32);
+      `DECLARE mine bigint; result bigint; held boolean := false; again boolean; turn bigint := ${sequenceId} + (1112690259::bigint << 32);
 BEGIN
-  -- This runs with the rights of a superuser. So not for a table that somebody else puts it on, and not for a column that got a type with
-  -- casts of its own.
-  IF coalesce(pg_partition_root(TG_RELID), TG_RELID) <> ${tableId} OR pg_typeof(${value}) NOT IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) THEN
-    RETURN NEW;
-  END IF;
   mine := ${value};
   -- One from before the branch began: typed, or the counter was started again, as a seed can do.
   IF mine IS NULL OR mine ${atMost} ${start} OR current_setting(${noted}, true) = 'own' THEN RETURN NEW; END IF;
-  ${readDrawn}
   -- One that this session drew since the statement began came from the column's default.
-  IF mine = drawn AND mine::text <> coalesce(current_setting(${noted}, true), '') THEN
+  IF mine = branchkit_own_${id}('drawn', NULL) AND mine::text <> coalesce(current_setting(${noted}, true), '') THEN
     -- One session at a time, so that this counter never goes back to a number that a session here has.
     PERFORM pg_advisory_lock(turn);
     held := true;
     result := branchkit_base('next', ${names}, ${waiting});
     IF NOT result ${past}= mine THEN
-      EXECUTE format('SELECT $1 ${atMost} ${start} OR EXISTS (SELECT FROM %s WHERE %I = $1)', TG_RELID::regclass, ${literal(column)}) INTO again USING result;
+      EXECUTE format('SELECT $1 ${atMost} ${start} OR EXISTS (SELECT FROM %s WHERE %I = $1)', TG_RELID::regclass, ${quoteLiteral(column)}) INTO again USING result;
       IF again THEN
         -- The base was replaced or reset, and gives out numbers again that this database has. Its counter goes past them.
         PERFORM branchkit_base('past', ${names}, mine);
@@ -271,12 +277,12 @@ BEGIN
       ${value} := result;
       -- So that currval() and lastval() give the number that the row got. Also when it is the same: another session may
       -- have put the counter back since, and this one would draw the number once more and take it for a typed one.
-      PERFORM setval(${sequenceId}, result);
+      PERFORM branchkit_own_${id}('move', result);
     END IF;
     PERFORM pg_advisory_unlock(turn);
     held := false;
     PERFORM set_config(${noted}, coalesce(result, mine)::text, false);
-  ELSIF mine ${past} coalesce(nullif(current_setting(${covered}, true), '')::bigint, ${start}) AND mine ${atMost} pg_sequence_last_value(${sequenceId}) THEN
+  ELSIF mine ${past} coalesce(nullif(current_setting(${covered}, true), '')::bigint, ${start}) AND mine ${atMost} branchkit_own_${id}('last', NULL) THEN
     -- The app asked for the number before it inserted the row, so it has to stay. The base's counter goes past it.
     PERFORM set_config(${covered}, branchkit_base('past', ${names}, mine)::text, false);
   END IF;
@@ -288,11 +294,10 @@ EXCEPTION
   WHEN OTHERS THEN
     IF held THEN PERFORM pg_advisory_unlock(turn); END IF;
     RETURN NEW;
-END`,
-      "SECURITY DEFINER"
+END`
     ),
     `CREATE TRIGGER "${TRIGGER} note ${attnum}" BEFORE INSERT ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION pg_catalog.branchkit_note_${id}()`,
-    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${literal(column)}, ${literal(start)})`,
+    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${quoteLiteral(column)}, ${quoteLiteral(start)})`,
   ];
 }
 
