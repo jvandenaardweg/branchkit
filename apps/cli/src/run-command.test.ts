@@ -13,6 +13,10 @@ vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   return { ...fs, watch: vi.fn(fs.watch) };
 });
+vi.mock("@branchkit/node/worktree-link", async (original) => {
+  const link = await original<typeof import("@branchkit/node/worktree-link")>();
+  return { ...link, readWorktreeIdentity: vi.fn(link.readWorktreeIdentity) };
+});
 
 let dir: string;
 const git = (...args: string[]): string => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
@@ -108,6 +112,31 @@ it("asks for the variables again when the branch was switched meanwhile", async 
   expect(await runInPrimary(dir, ["sh", "-c", `echo "$DB" >> "${at("started")}"`], say, envFor)).toBe(0);
   expect(read).toEqual([null, "shop_dev_feature_a"]);
   expect(lines("started")).toEqual(["shop_dev_feature_a"]);
+});
+
+it("says nothing about a switch once the command has ended, also when it was looking at that already", async () => {
+  git("branch", "feature/a");
+  await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
+  const command = ["sh", "-c", `echo run >> "${at("started")}"; until [ -e "${at("stop")}" ]; do sleep 0.02; done`];
+  const listening = process.listenerCount("SIGTERM");
+  const ended = runInPrimary(dir, command, say, () => Promise.resolve(process.env));
+  await started(1);
+  const reading = vi.mocked(readWorktreeIdentity);
+  let goOn: () => void = () => undefined;
+  const afterwards = new Promise<void>((resolve) => {
+    goOn = resolve;
+  });
+  const before = reading.mock.calls.length;
+  reading.mockImplementationOnce((path) => afterwards.then(() => readWorktreeIdentity(path)));
+  git("switch", "-q", "feature/a");
+  await vi.waitFor(() => expect(reading.mock.calls.length).toBeGreaterThan(before), { interval: 20, timeout: 5000 });
+  writeFileSync(at("stop"), "");
+  expect(await ended).toBe(0);
+
+  goOn();
+  expect(await reading.mock.results[before].value).toMatchObject({ branchDb: "shop_dev_feature_a" });
+  expect(say).not.toHaveBeenCalled();
+  expect(process.listenerCount("SIGTERM")).toBe(listening);
 });
 
 it("ends on a signal that comes while the command is being stopped for a switch", async () => {

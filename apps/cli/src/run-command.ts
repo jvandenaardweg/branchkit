@@ -168,6 +168,8 @@ export async function runInPrimary(
       identity = await readWorktreeIdentity(dir);
     }
   } finally {
+    // A look that has begun by now has nothing left to stop.
+    started = undefined;
     clearTimeout(timer);
     watcher?.close();
   }
