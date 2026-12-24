@@ -1,0 +1,41 @@
+import type { RehypeShikiOptions } from "@shikijs/rehype";
+
+/**
+ * Colors the code in the guides with Shiki, while the site is built: a visitor gets the colored text and none of Shiki.
+ * The colors are the ones in home.css.
+ */
+export const highlight: RehypeShikiOptions = {
+  langs: ["sh"],
+  theme: {
+    name: "branchkit",
+    // What has no color of its own gets the one from guides.css.
+    fg: "inherit",
+    bg: "transparent",
+    settings: [
+      { scope: "entity.name.command", settings: { foreground: "#2fbf7d" } },
+      { scope: "string.quoted", settings: { foreground: "#e9cf98" } },
+      { scope: ["constant.other.option", "variable", "string.quoted variable"], settings: { foreground: "#dba63f" } },
+      { scope: ["keyword.operator", "punctuation.definition.subshell"], settings: { foreground: "#9c9b94" } },
+      { scope: "comment", settings: { foreground: "#8d8c85" } },
+    ],
+    colors: { "terminal.ansiRed": "#ef6a5a", "terminal.ansiGreen": "#2fbf7d", "terminal.ansiYellow": "#dba63f" },
+  },
+  // ```sh title="new-worktree.sh"
+  parseMetaString: (meta) => ({ title: meta.match(/title="(.+)"/)?.[1] }),
+  mergeWhitespaces: "never",
+  transformers: [
+    {
+      // What a terminal prints is an `ansi` block, with the terminal's own codes for colors: \e[31m is red, \e[0m ends it.
+      preprocess: (code, { lang }) => (lang === "ansi" ? code.replaceAll(String.raw`\e`, "\u001B") : undefined),
+      pre(node) {
+        node.properties["data-lang"] = this.options.lang;
+      },
+      // A long line goes on at the next word, never in the middle of an option like --data-only.
+      span(node, _line, _column, _lineElement, token) {
+        if (!/\s/.test(token.content)) {
+          this.addClassToHast(node, "whole");
+        }
+      },
+    },
+  ],
+};

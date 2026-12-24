@@ -20,6 +20,18 @@ The image in link previews, `public/og.png`, is a picture of the top of the page
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
+## The guides
+
+`/guides` lists the guides in `src/guides/guides.ts`. Each one is an `.mdx` file in `src/guides`: text,
+code blocks and a table here and there. It also exports what goes next to the text: the contents, the
+versions it was tested with and its sources. [Shiki](https://shiki.style) colors the code while the site
+is built, with the colors in `highlight.ts`. A ` ```sh ` block gets a copy button. An ` ```ansi ` block shows
+what a terminal prints, where `\e[31m` starts red text and `\e[0m` ends it.
+
+To add one, write the file, add it to `guides.ts`, give it a route next to the other one in `src/routes`
+and a picture in `cover.tsx`, and put its address in `public/sitemap.xml` and `public/index.md`. The build
+fails when one of those two misses a guide or has another date. Run every command before you publish it.
+
 ## Fonts
 
 The two fonts in `src/assets/fonts` have only the characters that the website uses, and Geist Mono

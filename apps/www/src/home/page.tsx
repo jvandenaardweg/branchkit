@@ -2,11 +2,11 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { REPO, SITE } from "./commands";
-import type { CopyKind } from "./copy";
+import { REPO } from "./commands";
 import { Demo } from "./demo";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
+import { CopyButton, DOCS, External, Footer, Install, Logo } from "./parts";
 import {
   AskPicture,
   CheckPicture,
@@ -25,26 +25,7 @@ import {
 } from "./pictures";
 import { startHome } from "./start";
 
-const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
-
-function CopyButton({ kind, className, children }: { kind: CopyKind; className?: string; children: string }) {
-  return (
-    <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind}>
-      {children}
-    </button>
-  );
-}
-
-function External({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
-  return (
-    // The referrer stays on: GitHub shows the repo's owner where visitors came from.
-    // oxlint-disable-next-line react/jsx-no-target-blank
-    <a className={className} target="_blank" rel="noopener" href={href}>
-      {children}
-    </a>
-  );
-}
 
 function Section({ id, title, sub, children }: { id: string; title: ReactNode; sub?: string; children: ReactNode }) {
   return (
@@ -314,26 +295,6 @@ function Skill() {
   );
 }
 
-function Install() {
-  return (
-    <section className="close" id="install" aria-labelledby="h-close">
-      <h2 id="h-close">Try it on your next branch.</h2>
-      <div className="install">
-        <code>
-          <span className="sigil">$ </span>
-          curl <span className="stay">-fsSL</span> {SITE}/<wbr />
-          install.sh <span className="stay">| sh</span>
-        </code>
-        <CopyButton kind="install">Copy install command</CopyButton>
-      </div>
-      <p className="needs">
-        macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and open
-        source, Apache-2.0. No account, no telemetry.
-      </p>
-    </section>
-  );
-}
-
 /** The markup is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
 export function HomePage() {
   useEffect(startHome, []);
@@ -344,11 +305,7 @@ export function HomePage() {
       </a>
       <header className="top at-top">
         <a className="brand" href="#top" aria-label="Branchkit, back to top">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 2 2 7l10 5 10-5-10-5Z" />
-            <path d="m2 12 10 5 10-5" />
-            <path d="m2 17 10 5 10-5" />
-          </svg>
+          <Logo />
           Branchkit
         </a>
         <External className="gh" href={REPO}>
@@ -369,16 +326,15 @@ export function HomePage() {
           <Migrations />
           <Agents />
           <Skill />
-          <Install />
+          <Install>
+            <p className="needs">
+              macOS and Linux. Node 22 or newer. Postgres 13 or newer, in Docker too, with pg_dump and pg_restore on your machine. Free and
+              open source, Apache-2.0. No account, no telemetry.
+            </p>
+          </Install>
         </div>
       </main>
-      <footer className="cell foot">
-        <span>Branchkit</span>
-        <External href={REPO}>GitHub</External>
-        <External href={DOCS}>Docs</External>
-        <External href={`${REPO}/blob/main/LICENSE`}>License</External>
-        <a href="/index.md">Markdown</a>
-      </footer>
+      <Footer />
       <div className="sr" role="status" aria-live="polite" id="live" />
     </>
   );

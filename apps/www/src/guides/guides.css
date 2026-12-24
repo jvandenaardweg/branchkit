@@ -1,0 +1,100 @@
+/* The pages under /guides. They come after home.css, which has the colors, the frame, the top bar and the footer. */
+
+/* ---------- Top bar ---------- */
+.nav { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; text-decoration: none; font-size: 16px; white-space: nowrap; }
+.guides .top .btn { margin-left: 6px; }
+
+/* ---------- Opening ---------- */
+.g-head { padding: 84px 44px 72px; }
+.g-head h1 { max-width: 15em; margin-top: 18px; }
+.g-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
+.guides .over { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
+.guides .over a { color: var(--leaf); text-underline-offset: 4px; }
+.meta { color: var(--quiet); font-size: 16px; } .g-head .meta { margin-top: 26px; } .meta span { white-space: nowrap; }
+.meta a, .trust a { color: var(--ink); text-decoration-color: #6d6d67; text-underline-offset: 4px; }
+.with-cover { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; padding: 0; }
+.with-cover > div { padding: 72px 0 72px 44px; } .with-cover h1 { font-size: clamp(34px, 3.6vw, 46px); }
+.cover { --text: 16px; } .with-cover .cover { --panel: var(--ground); }
+
+/* ---------- Overview ---------- */
+.lead-guide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: -1px; text-decoration: none; }
+.lead-guide > .panel { display: grid; align-items: center; margin-left: -1px; }
+.lead-guide .txt { display: flex; flex-direction: column; padding: 40px 44px 36px; }
+.lead-guide h2 { font-size: clamp(27px, 2.6vw, 37px); } .lead-guide p { margin-top: 16px; font-size: 18px; color: var(--quiet); } .lead-guide .meta { margin-top: auto; padding-top: 44px; font-size: 16px; }
+@media (hover: hover) { .lead-guide:hover h2 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
+.gap { height: 96px; }
+
+/* ---------- A guide: contents, text, facts ---------- */
+.cols { display: grid; grid-template-columns: 250px minmax(0, 1fr) 250px; }
+.cols > .cell { margin-top: -1px; } .cols > * + * { margin-left: -1px; }
+.side { padding: 40px 24px 40px 30px; } .side > * { position: sticky; top: 96px; }
+.small { margin: 0 0 10px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--ink); }
+.toc b, .prose h2 b { font-weight: inherit; color: var(--leaf); }
+.toc a { display: block; padding: 8px 0; color: var(--quiet); font-size: 16px; line-height: 1.4; text-decoration: none; }
+@media (hover: hover) { .toc a:hover { color: var(--ink); } }
+/* Where the contents stay on the screen, browsers that can show how far the reader is. The build doesn't know :target-current yet and warns about it. */
+@media (min-width: 900px) { .toc { scroll-target-group: auto; } .toc a:target-current { color: var(--ink); text-decoration: underline var(--leaf) 1.5px; text-underline-offset: 5px; } }
+.facts { margin: 0; } .facts dt { color: var(--quiet); font-size: 15px; } .facts > div + div { margin-top: 14px; }
+.facts dd { margin: 2px 0 0; font-size: 16px; line-height: 1.45; }
+
+/* Text to read: a little quieter than titles, about 70 characters on a line. */
+.prose { padding: 40px 44px 84px; font-size: 18px; line-height: 1.65; color: #d6d5cd; }
+.prose > * { max-width: 680px; }
+.prose p { text-wrap: pretty; } .prose > * + :is(p, .table) { margin-top: 20px; }
+.prose h2 { margin-top: 76px; font-size: 30px; line-height: 1.2; letter-spacing: -.024em; color: var(--ink); } .prose h2 + * { margin-top: 16px; }
+.prose a { color: var(--ink); text-decoration: underline var(--leaf) 1.5px; text-underline-offset: 4px; }
+@media (hover: hover) { .prose a:hover { text-decoration-color: currentColor; } }
+.prose :not(pre) > code { padding: 2px 5px; border-radius: 3px; background: #20201e; color: var(--ink); font-size: .86em; letter-spacing: -.02em; overflow-wrap: anywhere; }
+
+/* ---------- Code ---------- */
+.code { position: relative; margin: 22px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
+.code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; color: var(--ink); }
+/* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
+.code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .code .whole { white-space: nowrap; }
+.code .name { padding: 11px 20px; border-bottom: 1px solid var(--edge); font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--quiet); }
+.code:not(.out) > pre:first-child .line:first-child { padding-right: 40px; }   /* room for the button */
+.code .copy { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--quiet); } .code .name ~ .copy { top: -2px; }
+.copy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.done-icon, .copied .copy-icon { display: none; } .copied .done-icon { display: inline; } .code .copied { color: var(--leaf); }
+@media (hover: hover) { .code .copy:not(.copied):hover { color: var(--ink); } }
+/* What the terminal answers: no box to copy from. */
+.code.out { border-color: var(--line); background: none; } .code.out pre { color: #b9b8b0; }
+
+/* ---------- Tables ---------- */
+.table { overflow-x: auto; }
+.table table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
+.table caption { padding-bottom: 10px; text-align: left; color: var(--quiet); }
+.table :is(th, td) { padding: 12px 16px 12px 0; border-top: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; }
+.table thead th { padding-top: 0; border-top: 0; color: var(--quiet); }
+.table tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
+.table .best td { color: var(--leaf); }
+
+/* ---------- Who wrote it and where it comes from ---------- */
+.trust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: -1px; padding-right: 1px; }
+.trust > .cell { margin-right: -1px; padding: 30px 30px 32px; font-size: 16px; color: var(--quiet); }
+.trust p + p { margin-top: 10px; } .trust b { font-weight: 500; color: var(--ink); } .trust li { padding: 4px 0; }
+
+/* ---------- Smaller screens ---------- */
+@media (max-width: 1099px) {
+  .cols { grid-template-columns: 230px minmax(0, 1fr); } .cols > .right { grid-column: 1 / 3; margin-left: 0; } .right > div { position: static; }
+  .right .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 30px; } .right .facts > div { margin: 0; }
+}
+@media (max-width: 899px) {
+  .cols, .lead-guide, .trust, .with-cover { grid-template-columns: minmax(0, 1fr); }
+  .cols > * + *, .lead-guide > .panel { margin-left: 0; } .cols > .right { grid-column: auto; } .side > * { position: static; }
+  .trust { padding-right: 0; } .trust > .cell { margin-right: 0; } .trust > .cell + .cell, .lead-guide > .cell + .cell { margin-top: -1px; }
+  .lead-guide .panel { order: -1; } .lead-guide .meta { padding-top: 24px; } .with-cover > div { padding: 56px 44px 12px; }
+  .side, .trust > .cell { padding-inline: 44px; }
+}
+@media (max-width: 760px) {
+  .cover { --text: 23px; } .g-head .meta > span { display: block; }
+  .g-head:not(.with-cover) { padding: 56px 20px 44px; } .with-cover > div { padding-inline: 20px; } .g-head .sub { margin-top: 16px; font-size: 17px; } .lead-guide .txt { padding: 26px 20px 28px; } .gap { height: 60px; }
+  .side, .prose, .trust > .cell { padding: 30px 20px 34px; } .toc a { padding: 10px 0; }
+  .prose { font-size: 17px; line-height: 1.6; } .prose h2 { margin-top: 60px; font-size: 26px; }
+  .code pre { padding: 16px; font-size: 13.5px; }
+}
+/* Unlike on the homepage, the button is always there. GitHub is also in the footer. */
+@media (max-width: 600px) { .guides .top .btn { position: static; } .guides .top .gh { display: none; } .nav { padding: 0 8px; } }
+@media (max-width: 430px) { .guides .top .btn { padding: 0 13px; font-size: 15px; } .nav { padding: 0 6px; } }
+@media (max-width: 380px) { .guides .top { gap: 2px; } .guides .top .btn { margin: 0; padding: 0 10px; } .guides .brand { gap: 7px; } .nav { padding: 0 5px; } }
+@media (max-width: 350px) { .guides .top .btn { display: none; } }

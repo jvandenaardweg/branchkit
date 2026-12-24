@@ -72,6 +72,7 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 
 - [Full documentation](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/README.md): every command, setup options, uninstall, known limits
 - [Agent skill](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/skill/SKILL.md): what `branchkit skill` prints
+- [A separate Postgres database for every git worktree](https://branchkit.dev/guides/postgres-database-per-git-worktree): a guide to doing it by hand, with only git and Postgres
 - [Source code](https://github.com/jvandenaardweg/branchkit)
 - [Releases](https://github.com/jvandenaardweg/branchkit/releases)
 - [Report an issue](https://github.com/jvandenaardweg/branchkit/issues)

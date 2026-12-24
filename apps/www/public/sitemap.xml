@@ -3,4 +3,11 @@
   <url>
     <loc>https://branchkit.dev/</loc>
   </url>
+  <url>
+    <loc>https://branchkit.dev/guides</loc>
+  </url>
+  <url>
+    <loc>https://branchkit.dev/guides/postgres-database-per-git-worktree</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
 </urlset>
