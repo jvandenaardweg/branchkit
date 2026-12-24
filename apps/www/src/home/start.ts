@@ -11,10 +11,11 @@ function startHeader({ signal }: Stage) {
   const ready = setTimeout(() => bar.classList.add("ready"), 600);
   window.addEventListener("resize", measure, { signal });
   document.fonts.ready.then(measure);
-  const watcher = new IntersectionObserver(([entry]) => bar.classList.toggle("at-top", entry.intersectionRatio >= 0.5), {
-    rootMargin: "-64px 0px 0px",
-    threshold: 0.5,
-  });
+  const watcher = new IntersectionObserver(
+    // The browser can tell more than one change at a time: the last one is how it is now.
+    (entries) => bar.classList.toggle("at-top", entries[entries.length - 1].intersectionRatio >= 0.5),
+    { rootMargin: "-64px 0px 0px", threshold: 0.5 }
+  );
   watcher.observe($(".duo"));
   signal.addEventListener("abort", () => {
     clearTimeout(ready);
@@ -71,8 +72,9 @@ function startDemo({ reduced, signal }: Stage) {
     demo.classList.toggle("paused", paused);
     hold.setAttribute("aria-label", paused ? "Play" : "Pause");
   };
-  const watcher = new IntersectionObserver(([entry]) => {
-    if (isInView(entry)) {
+  const watcher = new IntersectionObserver((entries) => {
+    // Not only the first one: right after the page opened, the next one can come along with it.
+    if (entries.some(isInView)) {
       demo.classList.add("in", "auto");
       watcher.disconnect();
     }
