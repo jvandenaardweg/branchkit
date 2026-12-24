@@ -11,7 +11,7 @@ import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { askGit } from "@branchkit/node/git";
 
-import { type CliContext, detectMigration } from "./context";
+import { type CliContext, detectMigration, listForPostgres } from "./context";
 
 /** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal. */
 const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json"];
@@ -29,16 +29,17 @@ const listing =
     return [...entries.values()];
   };
 
-/** Every migration folder of the checkout at `root` that git does not ignore. Git doesn't look into another worktree inside it either. */
+/** Every migration folder for Postgres in the checkout at `root` that git does not ignore. Git doesn't look into another worktree inside it either. */
 async function foldersIn(root: string): Promise<string[]> {
   const patterns = TELLTALES.map((name) => `:(glob)**/${name}`);
   const listed = await askGit(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns);
   // Without those that were deleted: git lists them until that is committed.
   let files = (listed ?? "").split("\0").filter((file) => file !== "" && existsSync(join(root, file)));
   const folders: string[] = [];
+  const list = (): ListDirEntries => listForPostgres(listing(root, files));
   for (const find of [findPrisma8MigrationsPath, findPrismaMigrationsPath, findDrizzleMigrationsPath]) {
     // Each finds the first one only: look again without that, until there is none left.
-    for (let found = await find(root, listing(root, files)); found !== null; found = await find(root, listing(root, files))) {
+    for (let found = await find(root, list()); found !== null; found = await find(root, list())) {
       const inside = `${found}/`;
       folders.push(found);
       files = files.filter((file) => !file.startsWith(inside));

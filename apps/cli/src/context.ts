@@ -5,9 +5,10 @@
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
+import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
@@ -166,8 +167,37 @@ export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }
 /** The migration tool of a repo, with the folder that gave it away. */
 export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
+/** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
+const DATABASE_OF: Record<string, RegExp> = {
+  "_journal.json": /"dialect"\s*:\s*"([^"]+)"/,
+  "migration_lock.toml": /^\s*provider\s*=\s*"([^"]+)"/m,
+};
+
+/** What Prisma and Drizzle call Postgres. */
+const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
+
+/** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
+async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
+  for (const { name } of entries.filter((entry) => !entry.isDirectory && Object.hasOwn(DATABASE_OF, entry.name))) {
+    // One that can't be read says nothing.
+    const database = DATABASE_OF[name].exec(await readFile(join(path, name), "utf8").catch(() => ""))?.[1];
+    if (database !== undefined && !POSTGRES.has(database)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** `list` for a search after migrations: a folder of them that is for another database than Postgres looks empty. */
+export const listForPostgres =
+  (list: ListDirEntries): ListDirEntries =>
+  async (path) => {
+    const entries = await list(path);
+    return (await isForOtherDatabase(path, entries)) ? [] : entries;
+  };
+
 export async function detectMigration(repoDir: string): Promise<FoundMigrations> {
-  const memo = memoizeListDirEntries(readDirEntries);
+  const memo = memoizeListDirEntries(listForPostgres(readDirEntries));
   const [prisma8, prisma, drizzle] = await Promise.all([
     findPrisma8MigrationsPath(repoDir, memo),
     findPrismaMigrationsPath(repoDir, memo),

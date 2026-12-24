@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -91,6 +91,17 @@ describe("detectMigration", () => {
       expect(await detectMigration(root)).toEqual({ type: "none" });
       writeFileSync(join(root, "db", "drizzle", "meta", "_journal.json"), "{}");
       expect(await detectMigration(root)).toEqual({ migrationsPath: "db/drizzle", type: "drizzle" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  it("goes by a journal that can't be read, which does not say that it is for another database", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      mkdirSync(join(root, "drizzle", "meta"), { recursive: true });
+      symlinkSync("nowhere", join(root, "drizzle", "meta", "_journal.json"));
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "drizzle", type: "drizzle" });
     } finally {
       rmSync(root, { recursive: true });
     }
