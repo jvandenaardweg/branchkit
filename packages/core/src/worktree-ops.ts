@@ -538,17 +538,19 @@ async function startNameInUse(ctx: WorktreeOpsContext, { clonedFrom, startId }: 
   return startTarget(ctx.naming, clonedFrom ?? ctx.naming.baseDbName, startId);
 }
 
+/** Whether `name` is the base's or the snapshot's, or in the catalog pattern of the clones or the backups. */
+const collidesWithProject = (naming: NamingConfig, name: string): boolean =>
+  name === naming.baseDbName ||
+  name === naming.snapshotDbName ||
+  name.startsWith(naming.devDbPrefix) ||
+  name.startsWith(backupDbPrefix(naming));
+
 /** The name of the starting copy `startId` of `base`, refused when it collides with the project's other names. */
 function startTarget(naming: NamingConfig, base: string, startId: string): string {
   const name = startDbName(base, startId);
   assertSafeIdentifier("starting copy", name);
   // As with a checkpoint: a name in a catalog pattern would be swept as a clone, or restored as a backup.
-  if (
-    name === naming.baseDbName ||
-    name === naming.snapshotDbName ||
-    name.startsWith(naming.devDbPrefix) ||
-    name.startsWith(backupDbPrefix(naming))
-  ) {
+  if (collidesWithProject(naming, name)) {
     throw new RefusalError(`refusing to go on: the name "${name}" for a starting copy collides with this project's database naming`);
   }
   return name;
@@ -884,13 +886,7 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
   const staging = stagingDbNames(naming);
   for (const name of Object.values(staging)) {
     assertSafeIdentifier("staging database", name);
-    if (
-      name === naming.baseDbName ||
-      name === naming.snapshotDbName ||
-      name.startsWith(naming.devDbPrefix) ||
-      name.startsWith(backupDbPrefix(naming)) ||
-      name.startsWith(CHECKPOINT_DB_PREFIX)
-    ) {
+    if (collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX)) {
       throw new RefusalError(`refusing to go on: the staging name "${name}" collides with this project's database naming`);
     }
   }
@@ -1669,12 +1665,7 @@ function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: stri
   assertSafeIdentifier("checkpoint database", checkpointDb);
   // The checkpoint prefix must stay outside every catalog pattern, or the name would
   // be listed/swept as a worktree clone or accepted as a promote backup.
-  if (
-    checkpointDb === naming.baseDbName ||
-    checkpointDb === naming.snapshotDbName ||
-    checkpointDb.startsWith(naming.devDbPrefix) ||
-    checkpointDb.startsWith(backupDbPrefix(naming))
-  ) {
+  if (collidesWithProject(naming, checkpointDb)) {
     throw new RefusalError(`refusing to use "${checkpointDb}" as a checkpoint: it collides with this project's database naming`);
   }
   return { checkpointDb, slug };
