@@ -49,7 +49,7 @@ export interface CliContext {
 }
 
 /** The branch whose work the base has, as far as git can tell. */
-export async function mainBranch({ mainWorktreeRoot }: CliContext): Promise<string | null> {
+export async function mainBranch({ mainWorktreeRoot }: Pick<CliContext, "mainWorktreeRoot">): Promise<string | null> {
   return (await findMainBranch(mainWorktreeRoot))?.name ?? null;
 }
 

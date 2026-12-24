@@ -101,7 +101,7 @@ offers to install them with Homebrew or to use a folder you name. Then it builds
 snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
-is the whole first run. While there is no branch database yet, the tree says how to get one.
+is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the tree says how to get one.
 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
 worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
