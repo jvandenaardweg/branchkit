@@ -22,7 +22,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { pickPgMajor } from "@branchkit/node/pg-major";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
-import { ownToolsDir, withoutOwnTools } from "./own-tools";
+import { hasOwnTools, ownToolsDir, withoutOwnTools } from "./own-tools";
 
 function onPath(tool: string): string | null {
   try {
@@ -118,7 +118,9 @@ export function pgToolsRoot(extraDir?: string, env: Record<string, string | unde
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }
-  const root = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", "pg-tools");
+  // Links to our own are kept apart: another process may need tools that can encrypt, at the same time.
+  const links = hasOwnTools() ? "pg-tools-own" : "pg-tools";
+  const root = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", links);
   // Re-link every run so an upgraded, removed or relocated install is picked up. Links
   // are replaced one by one (never the whole root) so another branchkit process that is
   // mid-restore keeps its tools.

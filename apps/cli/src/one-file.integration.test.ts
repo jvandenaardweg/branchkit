@@ -170,7 +170,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       const feature = join(tmp, "feature");
       env.PGSSLMODE = "no-verify";
       // Its own connections are encrypted: this waits until the server has read the certificate.
-      await expect.poll(() => branchkit(feature, "status", "--json").code).toBe(0);
+      await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 15_000 }).toBe(0);
 
       // Its tools can't do that, so they stay packed. Whether a copy works then depends on the tools of this computer.
       const unpacked = join(env.HOME, ".cache", "branchkit", "own-tools");

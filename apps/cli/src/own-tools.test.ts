@@ -128,18 +128,27 @@ describe("the tools a command gets", () => {
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     vi.stubEnv("PGSSLMODE", mode);
     bring("a", 98);
+    const forOthers = pgToolsRoot();
     dropOwnToolsForTls(url);
 
     expect(hasOwnTools()).toBe(false);
     expect(target(98)).toBe(join(machine, "pg_dump"));
+    // Another process at the same time keeps the ones it prepared.
+    expect(realpathSync(join(forOthers, "98", "bin", "pg_dump"))).toContain("own-tools");
     expect(localToolsIssue(99)?.message).toContain(
       "missing (the ones inside Branchkit can't encrypt, which this connection asks for) — only"
     );
   });
 
-  it.each(["postgres://me@localhost/shop", "postgres://me@localhost/shop?sslmode=disable"])("are still ours for %s", (url) => {
+  it.each([
+    ["postgres://me@localhost/shop", undefined],
+    ["postgres://me@localhost/shop?sslmode=disable", "require"],
+    ["postgres://me@localhost/shop?sslmode=prefer", undefined],
+    ["postgres://me@localhost/shop?sslmode=allow", undefined],
+    ["postgres://me@localhost/shop", "prefer"],
+  ])("are still ours when plain text is fine: %s, $PGSSLMODE %s", (url, mode) => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
-    vi.stubEnv("PGSSLMODE", undefined);
+    vi.stubEnv("PGSSLMODE", mode);
     bring("a", 98);
     dropOwnToolsForTls(url);
 
