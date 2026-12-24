@@ -197,7 +197,7 @@ export function buildProgram(io: Io): Command {
     .commandsGroup("Everyday:")
     .command("new")
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
-    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot")
+    .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(run<[{ fresh?: boolean; from?: string }]>(async (globals, opts) => (await import("./commands/new")).runNew(globals, io, opts)));
 

@@ -42,7 +42,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
 | `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
-| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. | no |
+| `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
