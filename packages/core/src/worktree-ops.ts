@@ -753,7 +753,7 @@ async function dropReplicationSlots(ctx: WorktreeOpsContext, dbName: string): Pr
  * names (base, a worktree clone, a backup, a checkpoint) — a copy drops any existing
  * database of that name first.
  */
-function stagingTargets(naming: NamingConfig): { snapshot: string; base: string } {
+function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames> {
   const staging = stagingDbNames(naming);
   for (const name of Object.values(staging)) {
     assertSafeIdentifier("staging database", name);
@@ -785,17 +785,33 @@ async function freeBackupDbName(ctx: WorktreeOpsContext): Promise<string> {
   return freeBackupDbName(ctx);
 }
 
-/** Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. */
+/**
+ * Full pg_dump | pg_restore copy of the base DB to a timestamped backup database. It gets that
+ * name once it is complete: a copy that failed or was cut short must not be there to restore.
+ */
 export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   assertNamingSafe(ctx.naming);
   const { baseDbName } = ctx.naming;
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
-  const name = await freeBackupDbName(ctx);
-  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, () => cloneViaDump(ctx, baseDbName, name));
-  log(ctx, `backup ready: ${name}`);
-  return name;
+  const staging = stagingTargets(ctx.naming).backup;
+  // A lock of its own: new branches don't have to wait for a backup.
+  return withDbLock(ctx, staging, "wait-backup", async () => {
+    const name = await freeBackupDbName(ctx);
+    await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, async () => {
+      try {
+        await cloneViaDump(ctx, baseDbName, staging);
+        await swapIn(ctx, staging, name, [renameDatabaseSql(staging, name)]);
+      } catch (error) {
+        // Best-effort: the next backup drops it too.
+        await dropDatabase(ctx.connector, staging).catch(() => {});
+        throw error;
+      }
+    });
+    log(ctx, `backup ready: ${name}`);
+    return name;
+  });
 }
 
 /**
@@ -958,7 +974,7 @@ async function replaceBaseAndSnapshot(
     });
   } catch (error) {
     // Best-effort: the next refresh or promote drops them too.
-    for (const name of Object.values(next)) {
+    for (const name of [next.snapshot, next.base]) {
       await dropDatabase(ctx.connector, name).catch(() => {});
     }
     throw error;

@@ -167,12 +167,13 @@ export function shadowDbNameFor(dbName: string): string {
 
 /**
  * Where copies are finished before they are renamed into place, so that a database is only
- * replaced once its copy is complete: `snapshot` for a refresh, both for a promote or restore.
+ * replaced once its copy is complete: `snapshot` for a refresh, that and `base` for a promote or
+ * restore. `backup` is for a backup, so that half a copy is never taken for one.
  * Callers refuse a name that collides with the project's other database names.
  */
-export function stagingDbNames(naming: NamingConfig): { snapshot: string; base: string } {
+export function stagingDbNames(naming: NamingConfig): { snapshot: string; base: string; backup: string } {
   const named = (suffix: string): string => `${naming.snapshotDbName.slice(0, MAX_IDENTIFIER_LENGTH - suffix.length)}${suffix}`;
-  return { snapshot: named("_next"), base: named("_next_base") };
+  return { snapshot: named("_next"), base: named("_next_base"), backup: named("_next_bak") };
 }
 
 /**
