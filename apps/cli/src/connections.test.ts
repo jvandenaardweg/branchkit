@@ -84,6 +84,20 @@ describe("judging a worktree's connections", () => {
     expect(verdict([named("shop_dev_feature", 90), backend("shop", 91)], [socket(10), socket(11, WORKTREE, 2)]).state).toBe("unknown");
   });
 
+  it("that name fits in the 63 bytes Postgres keeps of it, and ends as the database does", () => {
+    expect(runTag("shop_dev_feature")).toBe("branchkit:shop_dev_feature");
+    const long = `shop_dev_${"a".repeat(40)}_${"b".repeat(13)}`;
+    expect(runTag(long)).toBe(`branchkit:${long.slice(10)}`);
+    expect(runTag(long)).toHaveLength(63);
+  });
+
+  it("says nothing of the worktree while one of its processes can't be told", () => {
+    const [told, hidden] = [socket(10), socket(12, WORKTREE, 2)];
+    const backends = [backend("shop_dev_feature", 10), backend("shop", null)];
+    expect(verdict(backends, [told, hidden]).state).toBe("unknown");
+    expect(verdict(backends, [told]).state).toBe("ok");
+  });
+
   it("nothing from this worktree is no answer", () => {
     expect(verdict([backend("shop", 10)], [socket(10, "/code/shop"), socket(12, null)]).state).toBe("none");
   });

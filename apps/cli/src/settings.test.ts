@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { injectionFor, injectionProblem, readSettings, settingsPath, writeSettings } from "./settings";
+import { injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 
 const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), "bk-settings-")));
 const URL = "postgres://me:secret@localhost:5432/shop_development";
@@ -33,6 +33,19 @@ describe("saved settings", () => {
     expect(readSettings(path)).toEqual(settings);
     expect(statSync(path).mode % 0o1000).toBe(0o600);
     expect(readFileSync(path, "utf8")).toContain("POSTGRES_URL");
+  });
+
+  it("are shown by their path in the main checkout where that leads to them, else by the whole one", () => {
+    const path = "/code/shop/.git/branchkit.json";
+    expect(shownSettingsPath(path, "/code/shop", true)).toBe(".git/branchkit.json");
+    expect(shownSettingsPath(path, "/code/shop", false)).toBe(path);
+    expect(shownSettingsPath("/repos/shop.git/branchkit.json", "/code/shop", true)).toBe("/repos/shop.git/branchkit.json");
+  });
+
+  it("go on without a folder of tools that is no text", () => {
+    const path = join(tmp(), "branchkit.json");
+    writeFileSync(path, JSON.stringify({ injection: injectionFor(null, "DATABASE_URL"), pgBinDir: 16, url: URL }));
+    expect(readSettings(path)?.pgBinDir).toBeUndefined();
   });
 
   it("leave out what is no table's name in the choices for a merge", () => {
@@ -68,6 +81,7 @@ describe("saved settings", () => {
 describe("injection settings", () => {
   it("exports the variable in an .envrc, and detects the file when none is named", () => {
     expect(injectionFor(".envrc", "DATABASE_URL")).toMatchObject({ autoDetect: false, format: "shell", targetFile: ".envrc" });
+    expect(injectionFor("./apps/web/.env", "PG_URL")).toMatchObject({ format: "dotenv", targetFile: "apps/web/.env" });
     expect(injectionFor(null, "PG_URL")).toMatchObject({ autoDetect: true, key: "PG_URL" });
   });
 

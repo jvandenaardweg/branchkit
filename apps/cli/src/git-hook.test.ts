@@ -33,8 +33,8 @@ function gitThatIs(version: string): void {
 
 describe("the git hook", () => {
   it("knows which git has hooks in its config", () => {
-    const versions = ["git version 2.43.0", "git version 2.53.9", "git version 2.54.0 (Apple Git-161)", "git version 3.0.1", "", null];
-    expect(versions.map(hasConfigHooks)).toEqual([false, false, true, true, false, false]);
+    const versions = ["1.60.0", "2.43.0", "2.53.9", "2.54.0 (Apple Git-161)", "3.0.1"].map((version) => `git version ${version}`);
+    expect([...versions, "", null].map(hasConfigHooks)).toEqual([false, false, false, true, true, false, false]);
   });
 
   it("is there when git's config has it, also for a git that does not run it from there", async () => {
@@ -109,6 +109,7 @@ describe("the git hook", () => {
     expect(command).toContain(dirname(process.execPath));
     git("config", "hook.branchkit.command", command.replace(dirname(process.execPath), "/gone"));
     expect(await installHook(repo)).toBe("renewed the git hook");
+    expect(await installHook(repo)).toBe("the git hook is there already");
     expect(git("config", "--get-all", "hook.branchkit.command")).toBe(command);
   });
 
@@ -131,6 +132,17 @@ describe("the git hook", () => {
 
     expect(await hasHook(repo)).toBe(true);
     await expect(removeHook(repo)).rejects.toThrow("take it out there");
+  });
+
+  it("does not remove its own file once somebody added to it", async () => {
+    gitThatIs("2.47.3");
+    await installHook(repo);
+    const own = readFileSync(file(), "utf8");
+    for (const text of [`${own}echo mine\n`, `#!/bin/sh\necho mine\n${own}`]) {
+      writeFileSync(file(), text);
+      await expect(removeHook(repo)).rejects.toThrow("take it out there");
+      expect(readFileSync(file(), "utf8")).toBe(text);
+    }
   });
 
   it("refuses a folder that is in no repository", async () => {
