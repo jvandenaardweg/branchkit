@@ -764,6 +764,35 @@ suite("the commands when something is off", () => {
       expect(await sql("shop", "SELECT amount FROM price")).toEqual([{ amount: 30 }]);
     }, 60_000);
 
+    it("says that a base that was replaced can lack what came over before, and how to bring it back", async () => {
+      const { feature, hotfix, repo } = project;
+      await ok("new", "--worktree", hotfix);
+      await sql(own, "INSERT INTO item VALUES (100)");
+      await sql("shop_dev_hotfix", "INSERT INTO item VALUES (200)");
+      await merge(repo, ["feature"], true);
+      await ok("promote", "--yes", "--worktree", hotfix);
+      expect(await items("shop")).toBe(3);
+
+      const lost = await merge(repo, ["feature", "--dry-run"]);
+      expect(lost.out).toBe(
+        `nothing new to merge: ${own} was merged into shop before that was replaced\n\nwarning: shop was replaced since ${own} was merged into it, so what came over then can be missing there`
+      );
+      expect(lost.err).toContain(`first run \`branchkit merge shop --worktree ${feature}\`: it asks about each row`);
+      expect(lost.err).toContain(`Then run \`branchkit merge ${own}\` here again`);
+      const { code, out } = await merge(feature, ["shop"]);
+      expect({ code, out }).toEqual({ code: 2, out: expect.stringContaining("--take item:100=branch") });
+      await ok("merge", "shop", "--take", "item:100=branch", "--yes", "--worktree", feature);
+      await ok("merge", own, "--yes", "--worktree", repo);
+      expect(await sql("shop", "SELECT id FROM item WHERE id > 99 ORDER BY id")).toEqual([{ id: 100 }, { id: 200 }]);
+      expect((await merge(repo, ["feature", "--dry-run"])).out).toBe(`nothing to merge: shop has what changed in ${own}`);
+
+      await ok("promote", "--yes", "--worktree", hotfix);
+      git("worktree", "remove", "--force", feature);
+      expect((await merge(repo, ["feature", "--dry-run"])).err).toContain(
+        "first run `branchkit merge shop` in a worktree of that branch: it asks"
+      );
+    }, 60_000);
+
     it("does not take a side that would break a rule of the tables", async () => {
       await begin("CREATE TABLE product (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), slug text UNIQUE)");
       const add = "INSERT INTO product (slug) VALUES ('mug') RETURNING id";
