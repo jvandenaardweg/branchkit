@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, isLocalTargets, migrationToolName } from "./context";
 
@@ -95,6 +95,16 @@ describe("the local-only guard", () => {
     expect(accepted("postgres:///app", { PGHOST: "db.example.com" })).toBe(false);
     expect(accepted("postgres://localhost/app", { PGPORT: "6000" })).toBe(false);
     expect(accepted("postgres://localhost:6000/app", { PGPORT: "6000" })).toBe(true);
+  });
+
+  it("does not depend on the encryption settings, and has nothing to warn about", () => {
+    const warn = vi.spyOn(process, "emitWarning").mockReturnValue();
+    for (const params of ["sslmode=require", "sslmode=verify-ca", "sslmode=require&sslrootcert=/no/such/file"]) {
+      expect(accepted(`postgres://localhost/app?${params}`)).toBe(true);
+      expect(accepted(`postgres://localhost/app?${params}&host=db.example.com`)).toBe(false);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("still reports every reachable host when the caller allows remote ones", () => {
