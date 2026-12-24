@@ -112,7 +112,11 @@ describe("install.sh, with a program for the system", () => {
 Installed branchkit 1.2.3 at ${home}/${COMMAND}
 branchkit program skill install
 ${home}/.local/bin is added to PATH in ${home}/.zshrc. Open a new terminal to use it.
-Next, in your project: branchkit init
+
+Get started, in your project:
+  branchkit init                set it up, once per project
+  git checkout -b new-prices    start a branch, or a worktree
+  branchkit new                 give it its own database
 `,
     });
     expect(inHome()).toEqual(FILES);
@@ -194,7 +198,11 @@ describe("install.sh, without a program for the system", () => {
 Installed branchkit 1.2.3 at ${home}/${COMMAND}
 branchkit skill install
 ${home}/.local/bin is added to PATH in ${home}/.zshrc. Open a new terminal to use it.
-Next, in your project: branchkit init
+
+Get started, in your project:
+  branchkit init                set it up, once per project
+  git checkout -b new-prices    start a branch, or a worktree
+  branchkit new                 give it its own database
 `,
     });
     expect(spawnSync(join(home, COMMAND), ["new"], { encoding: "utf8" }).stdout).toBe("branchkit new\n");
