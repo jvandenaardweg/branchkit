@@ -51,7 +51,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      # Without the desktop app and its Electron.
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
 
       - name: Cache pg_dump and pg_restore
         uses: actions/cache@v6
