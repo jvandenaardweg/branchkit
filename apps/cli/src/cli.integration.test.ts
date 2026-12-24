@@ -12,12 +12,10 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
 import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { clearGitCaches } from "@branchkit/node/git";
 import { createConnector } from "@branchkit/node/pg-client";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -31,6 +29,7 @@ import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
 import { clear, guided, key, type } from "./testing/guided";
 import { PROGRAM } from "./testing/one-file";
+import { useServer } from "./testing/server";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
@@ -56,26 +55,10 @@ const CHECKPOINT_DB = `ckpt_${FEATURE_DB}_before`;
 const isLoading = (frame: string | undefined): boolean => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u.test(frame ?? "");
 
 suite("standalone CLI against a real Postgres", () => {
-  let container: StartedPostgreSqlContainer;
+  const { sql, uriFor } = useServer(major as number);
   let tmp: string;
   let feature: string;
   let hotfix: string;
-
-  function uriFor(db: string): string {
-    const url = new URL(container.getConnectionUri());
-    url.pathname = `/${db}`;
-    return url.toString();
-  }
-
-  async function sql(db: string, text: string): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor(db) });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
 
   const widgets = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS c FROM widget"))[0].c);
   const dbNames = async (): Promise<string[]> =>
@@ -101,7 +84,6 @@ suite("standalone CLI against a real Postgres", () => {
   }
 
   beforeAll(async () => {
-    container = await startPostgres(major as number);
     await sql("postgres", 'CREATE DATABASE "e2e_app"');
     // Another project's, with a name Branchkit can't work with: it must not get in the way of anything.
     await sql("postgres", 'CREATE DATABASE "other-app"');
@@ -132,10 +114,9 @@ suite("standalone CLI against a real Postgres", () => {
     allowCommands();
   }, 180_000);
 
-  afterAll(async () => {
+  afterAll(() => {
     vi.unstubAllEnvs();
     rmSync(tmp, { force: true, recursive: true });
-    await container?.stop();
   });
 
   it("refuses to provision in the primary checkout, which works on the base database", async () => {
