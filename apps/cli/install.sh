@@ -64,9 +64,21 @@ download() {
   [ "$(checksum "$tmp/$1")" = "$(expected_checksum "$1")" ] || fail "the download does not match its checksum, so nothing was changed."
 }
 
+# What an install or update left here that was killed. Only when it is over a day old, as another one can be busy, and has
+# nothing in it but what those put there.
+remove_leftovers() {
+  for left in "$DIR"/new[.-]??????; do
+    if [ -n "$(find "$left" -prune -type d -mtime +1 2>/dev/null)" ] &&
+      ! ls -A "$left" 2>/dev/null | grep -qvx -e 'branchkit.*' -e 'LICENSES\.txt'; then
+      rm -rf "$left" 2>/dev/null || :
+    fi
+  done
+}
+
 install_command() {
   mkdir -p "$DIR" "$BIN_DIR"
   [ -w "$BIN_DIR" ] || fail "$BIN_DIR can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR."
+  remove_leftovers
   # In the same folder, so that the last step is a rename: a Branchkit that runs now is not disturbed.
   tmp=$(mktemp -d "$DIR/new.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT

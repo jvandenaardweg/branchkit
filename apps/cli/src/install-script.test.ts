@@ -11,6 +11,7 @@ import {
   readlinkSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -264,6 +265,35 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     expect(code).toBe(1);
     expect(err).toContain(`branchkit install: ${message}\n`);
     expect(inHome().filter((name) => !lstatSync(join(home, name)).isDirectory())).toEqual([]);
+  });
+
+  it("removes what a killed install or update left, once it is over a day old, and nothing else", () => {
+    install();
+    const leave = (name: string, inside: string[], days: number): void => {
+      const folder = join(home, FOLDER, name);
+      mkdirSync(folder);
+      for (const file of inside) {
+        writeFileSync(join(folder, file), "");
+      }
+      const then = new Date(Date.now() - days * 24 * 60 * 60_000);
+      utimesSync(folder, then, then);
+    };
+    leave("new-aB3dE6", ["branchkit-darwin-arm64.tar.gz", "branchkit", "LICENSES.txt"], 3);
+    leave("new.aB3dE6", [], 3);
+    leave("new.bUsy00", ["branchkit"], 0.5);
+    leave("new-design", ["branchkit", "mine.txt"], 3);
+    leave("new-ideas-of-mine", [], 3);
+    writeFileSync(join(home, FOLDER, "new-a_file"), "");
+    utimesSync(join(home, FOLDER, "new-a_file"), 0, 0);
+
+    expect(install()).toMatchObject({ code: 0, err: "" });
+    expect(readdirSync(join(home, FOLDER)).toSorted()).toEqual([
+      "branchkit.cjs",
+      "new-a_file",
+      "new-design",
+      "new-ideas-of-mine",
+      "new.bUsy00",
+    ]);
   });
 
   it("keeps the installed one when a download is not the file it should be", () => {

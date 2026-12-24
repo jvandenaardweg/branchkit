@@ -8,6 +8,7 @@ import {
   existsSync,
   lstatSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -16,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -42,6 +43,7 @@ export interface Release {
 const CHECK_TIMEOUT_MS = 5000;
 /** A program is 34 to 46 MB. */
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /** Where releases are served; null for a build from source, which has nothing to update to. */
@@ -260,6 +262,23 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
   return { notes: [`the program that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
 }
 
+/** Remove the folders of installs and updates that were killed: over a day old, and with nothing in them but what those put there. */
+function removeLeftovers(): void {
+  const folder = dirname(managedFile());
+  for (const name of readdirSync(folder).filter((entry) => /^new[-.]\w{6}$/.test(entry))) {
+    const left = join(folder, name);
+    try {
+      const found = lstatSync(left);
+      const old = found.isDirectory() && found.mtimeMs < Date.now() - DAY_MS;
+      if (old && readdirSync(left).every((file) => /^(?:branchkit.*|LICENSES\.txt)$/.test(file))) {
+        rmSync(left, { force: true, recursive: true });
+      }
+    } catch {
+      // Someone else's, or gone by now: no reason not to update.
+    }
+  }
+}
+
 /**
  * Replace the installed CLI with `release`. The new file is checked and started once before it takes over in a single rename;
  * the old one stays beside it. Returns what else there is to say, and whether anything was replaced.
@@ -268,6 +287,7 @@ export async function installRelease(release: Release): Promise<{ notes: string[
   assertManaged();
   // Asked before the swap: afterwards the installed skill is an older version's either way.
   const refreshSkill = skillInstalled();
+  removeLeftovers();
   const staging = mkdtempSync(installedFile("new-"));
   const clean = (): void => rmSync(staging, { force: true, recursive: true });
   const stop = (): never => process.exit(130);

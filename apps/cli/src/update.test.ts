@@ -1,4 +1,15 @@
-import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +156,38 @@ describe("installRelease", () => {
     process.argv[1] = import.meta.filename;
     await expect(installRelease(await fetchLatest())).rejects.toThrow("was not installed by install.sh");
     expect(releases.requests).toEqual(["/latest/download/latest.json"]);
+  });
+
+  it("removes what a killed install or update left, once it is a day old, and nothing else", async () => {
+    const folder = dirname(releases.installed);
+    const DAY = 24 * 60 * 60_000;
+    const leave = (name: string, inside: string[], age: number): void => {
+      mkdirSync(join(folder, name));
+      for (const file of inside) {
+        writeFileSync(join(folder, name, file), "");
+      }
+      const then = new Date(Date.now() - age);
+      utimesSync(join(folder, name), then, then);
+    };
+    leave("new-aB3dE6", ["branchkit-darwin-arm64.tar.gz", "branchkit", "LICENSES.txt"], 2 * DAY);
+    leave("new.aB3dE6", ["branchkit.cjs"], 2 * DAY);
+    leave("new-bUsy00", ["branchkit"], DAY / 2);
+    leave("new-design", ["branchkit", "mine.txt"], 2 * DAY);
+    leave("new-ideas-of-mine", [], 2 * DAY);
+    leave("new-closed", [], 2 * DAY);
+    chmodSync(join(folder, "new-closed"), 0);
+    writeFileSync(join(folder, "new-a_file"), "");
+    utimesSync(join(folder, "new-a_file"), 0, 0);
+
+    await installRelease(await fetchLatest());
+    chmodSync(join(folder, "new-closed"), 0o755);
+    expect(files().filter((name) => name.startsWith("new"))).toEqual([
+      "new-a_file",
+      "new-bUsy00",
+      ...(process.getuid?.() === 0 ? [] : ["new-closed"]),
+      "new-design",
+      "new-ideas-of-mine",
+    ]);
   });
 
   it("updates the agent skill along, unless it was changed or never installed", async () => {
