@@ -325,7 +325,13 @@ suite("the commands when something is off", () => {
         await once(child, "close");
       }
       await vi.waitFor(async () => expect((await inFeature(["check"])).out).toContain("nothing in"), { timeout: 5000 });
-      expect(await inFeature(["check", "--wait", "1"])).toMatchObject({ code: 1, out: expect.stringContaining("✗ nothing in") });
+      // An app that runs has none either before its first query, or once its pool closed what was idle.
+      const page = "open a page of it that reads the database";
+      expect(await inFeature(["check", "--wait", "1"])).toMatchObject({
+        code: 1,
+        err: expect.stringContaining(`start it now, or ${page}`),
+        out: expect.stringMatching(new RegExp(`✗ nothing in .*start your app, or ${page}: an app can run without a connection`)),
+      });
     }, 60_000);
 
     it("says which other database an app is on, by the name that `run` gives its connections", async () => {

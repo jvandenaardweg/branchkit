@@ -68,14 +68,16 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
     const look = (): Promise<Verdict> => lookAtApps(target, expected, checkouts);
     const verdict = opts.wait
-      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now`, () =>
-          waitForApp(look, deadline)
+      ? await whileLoading(
+          io,
+          `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
+          () => waitForApp(look, deadline)
         )
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
     const { here, settings } = await otherSettings(target, expected);
     const answer = {
-      none: `nothing in ${worktree} is connected to this server — start your app, or run \`branchkit check --wait 30\` and start it then`,
+      none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`branchkit check --wait 30\` waits for that`,
       ok: `${expected} is what this worktree really uses`,
       unknown: `this worktree is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
       wrong: `this worktree uses ${verdict.wrong.join(", ")}, not ${expected} — run \`branchkit ${expected === naming.baseDbName ? "use-base" : "new"}\` and restart the app, or start it with \`branchkit run -- <command>\``,
