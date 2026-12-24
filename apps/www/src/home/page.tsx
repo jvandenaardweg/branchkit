@@ -150,7 +150,7 @@ function Start() {
     <Section
       id="start"
       title="Give a branch its database. Run your app on it."
-      sub="On the Postgres you already run. No account, and your data stays on your machine."
+      sub="Database branching on the Postgres you already run. No account, and your data stays on your machine."
     >
       <ul className="cards">
         <Card picture={<InitPicture />} command="branchkit init">
