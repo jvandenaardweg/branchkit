@@ -1,10 +1,13 @@
-import { mkdtemp, readFile, realpath, symlink } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, realpath, rename, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { NO_RECORD } from "@branchkit/core/branch-id";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { worktreeLinkState } from "@branchkit/node/checkout";
+import { worktreeLinkAt } from "@branchkit/node/worktree-link";
 import { describe, expect, it } from "vitest";
 
 import { runCreate, runDrop, runEnsure, runList, runPromote, runRemoved, runStatus } from "./commands";
@@ -290,6 +293,38 @@ describe("runRemoved", () => {
         expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
       }
     }
+  });
+
+  it("does not drop the database of another branch when the repo was moved after a rename", async () => {
+    const dir = await realpath(await tmpWorktree());
+    const git = (repo: string, ...args: string[]): string => execFileSync("git", ["-C", join(dir, repo), ...args], { encoding: "utf8" });
+    execFileSync("git", ["init", "-q", "-b", "main", join(dir, "repo")]);
+    git("repo", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+    const wt = join(dir, "wt");
+    git("repo", "worktree", "add", "-q", "-b", "one", wt);
+    const { deps, pg } = fakeDeps({
+      branch: "renamed",
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      paths: [wt],
+    });
+    deps.linkState = worktreeLinkState;
+    const link = async (name: string): Promise<void> => {
+      pg.dbs.add(name);
+      pg.comments.set(name, { ...(await worktreeLinkAt(wt, [], name)), clonedAt: "x" } as Record<string, string>);
+    };
+    // One worktree that had a database on each of two branches.
+    git("wt", "switch", "-q", "-c", "two");
+    await link("app_wt_two");
+    git("wt", "branch", "-m", "renamed");
+    await rename(join(dir, "repo"), join(dir, "repo-2"));
+    git("repo-2", "worktree", "repair", wt);
+    git("wt", "switch", "-q", "one");
+    await link("app_wt_one");
+    git("wt", "switch", "-q", "renamed");
+
+    await runRemoved({ worktree: wt }, deps);
+
+    expect([...pg.dbs].toSorted()).toEqual(["app_wt_one", "app_wt_two"]);
   });
 
   it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
