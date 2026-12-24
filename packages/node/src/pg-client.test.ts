@@ -1,7 +1,7 @@
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectionStringForDb,
@@ -252,6 +252,41 @@ describe("createConnector", () => {
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
     expect(pg.clientEnd).toHaveBeenCalledTimes(1);
+  });
+
+  describe("in a sandbox", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const refused = (error: unknown): Promise<string> => {
+      pg.clientConnect.mockRejectedValue(error);
+      const connector = createConnector("postgres://u:p@localhost:5433/base");
+      return connector.withClient("app_dev", async () => "unused").catch((thrown: Error) => thrown.message);
+    };
+    const denied = (address: string) => Object.assign(withCode(`connect EPERM ${address}`, "EPERM"), { syscall: "connect" });
+    // What Node throws for a host with two addresses: no message, and the code of the first.
+    const both = Object.assign(new AggregateError([denied("::1:5433"), denied("127.0.0.1:5433")], "unused"), {
+      code: "EPERM",
+      message: "",
+    });
+
+    it("says that the connection is blocked, not that the database is down", async () => {
+      vi.stubEnv("CODEX_SANDBOX_NETWORK_DISABLED", undefined);
+      const message =
+        "Not allowed to connect to Postgres at localhost:5433: a sandbox or a firewall blocks it. Run this command outside the sandbox, or let the sandbox connect to that address";
+      expect(await refused(both)).toBe(message);
+      expect(await refused(denied("127.0.0.1:5433"))).toBe(message);
+    });
+
+    it("names the setting in Codex, also when the sandbox keeps the host from being looked up", async () => {
+      vi.stubEnv("CODEX_SANDBOX_NETWORK_DISABLED", "1");
+      for (const error of [both, withCode("getaddrinfo EAI_AGAIN db", "EAI_AGAIN")]) {
+        expect(await refused(error)).toContain("`network_access = true` under `[sandbox_workspace_write]` in ~/.codex/config.toml");
+      }
+    });
+
+    it("leaves a file that is off limits what it is", async () => {
+      expect(await refused(Object.assign(withCode("EPERM: mkdir '/x'", "EPERM"), { syscall: "mkdir" }))).toBe("EPERM: mkdir '/x'");
+      expect(await refused(new AggregateError([], "none"))).toBe("none");
+    });
   });
 
   it("rethrows non-unreachable errors unchanged", async () => {

@@ -652,6 +652,15 @@ are installed. The skill is baked into the bundle, so it always matches the inst
 name commands that your version does not have yet. Update that one with `npx skills update branchkit`:
 `branchkit update` may leave it as it is.
 
+**In a sandbox.** Some agents run commands where they can't reach the network, and then not your local Postgres
+either. Branchkit says so when that is why it can't connect. Let the agent run it outside its sandbox, or let the
+sandbox connect. In Codex that is a setting in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
 Or hand the whole setup to your agent:
 
 ```text
