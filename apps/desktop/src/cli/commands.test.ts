@@ -70,6 +70,7 @@ describe("runEnsure", () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     const wt = await tmpWorktree();
 
     await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
@@ -553,6 +554,7 @@ describe("runCreate", () => {
     const { deps, pg, calls } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     pg.applied.set("app_wt_feature_foo", ["local_only_data"]);
     const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
@@ -569,6 +571,7 @@ describe("runCreate", () => {
     const { deps, pg } = fakeDeps({ confirmAnswer: false });
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     pg.applied.set("app_wt_feature_foo", ["precious"]);
     const { print, lines } = collectPrint();
 
@@ -676,6 +679,7 @@ describe("runPromote", () => {
     });
     seedServer(pg);
     pg.dbs.add("app_wt_other");
+    pg.comments.set("app_wt_other", { clonedFrom: "app_snap" });
 
     // /wt-other has m2 on disk but unapplied: pending — invisible if judged against /wt.
     await expect(runPromote({ branch: "other", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
@@ -691,6 +695,7 @@ describe("runPromote", () => {
     });
     seedServer(pg);
     pg.dbs.add("app_wt_detached_work");
+    pg.comments.set("app_wt_detached_work", { clonedFrom: "app_snap" });
     pg.applied.set("app_dev", ["m1"]);
 
     await runPromote({ branch: "detached-work", json: false, worktree: "/wt", yes: true }, deps, () => {});

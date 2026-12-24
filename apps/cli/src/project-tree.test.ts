@@ -141,7 +141,7 @@ describe("buildTree", () => {
       input({
         catalog: [
           ...input().catalog,
-          db("shop_dev_a"),
+          fork("shop_dev_a", "shop_snapshot"),
           db("shop_dev_a_shadow", { shadowOf: "shop_dev_a" }),
           db("shop_dev_old"),
           // The snapshot of a base that is called shop_dev_tools.

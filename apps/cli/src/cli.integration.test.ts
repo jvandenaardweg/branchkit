@@ -1068,13 +1068,24 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}two"`);
   }, 60_000);
 
-  it("status: says so in both worktrees when their branches make the name of the same database", async () => {
+  it("status: says so in both worktrees when their branches make the name of the same database, unless something else made that", async () => {
     const [one, two] = [join(tmp, "same-one"), join(tmp, "same-two")];
     const git = (...args: string[]): Buffer => execFileSync("git", ["-C", join(tmp, "repo"), ...args]);
     git("worktree", "add", "-q", "-b", "same/name", one);
     git("worktree", "add", "-q", "-b", "same-name", two);
-    // Made by hand, so that it belongs to neither.
     await sql("postgres", `CREATE DATABASE "${NAMING.devDbPrefix}same_name"`);
+    for (const path of [one, two]) {
+      const { code, json } = await cli("status", "--worktree", path);
+      expect({ code, json }).toEqual({
+        code: 2,
+        json: { error: expect.stringContaining("nothing records that Branchkit made it"), refused: true },
+      });
+    }
+    // A record without a link, so that it belongs to neither.
+    await sql(
+      "postgres",
+      `COMMENT ON DATABASE "${NAMING.devDbPrefix}same_name" IS '${JSON.stringify({ clonedFrom: NAMING.snapshotDbName })}'`
+    );
     for (const [path, branch] of [
       [one, "same/name"],
       [two, "same-name"],

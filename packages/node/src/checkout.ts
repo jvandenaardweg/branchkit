@@ -11,6 +11,7 @@ import {
   assignWorktreeDbs,
   dbOfBranch,
   type DbWithMeta,
+  isMadeForBranch,
   type LinkContext,
   matchWorktreeDb,
   type WorktreeDbMatch,
@@ -182,10 +183,12 @@ export async function findBranchDb(
     [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
     (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, naming)));
   // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
-  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, localBranches);
+  const found = dbs.find((db) => db.name === dbName);
+  const owner = branchById(found?.meta ?? {}, localBranches);
   const isOthers =
     dbName !== branch &&
-    (![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
+    ((found !== undefined && !isMadeForBranch(found)) ||
+      ![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
       (owner !== undefined && owner !== branch && localBranches?.has(branch) === true));
   return {
     branches: dbs.flatMap(({ meta, name }) => {

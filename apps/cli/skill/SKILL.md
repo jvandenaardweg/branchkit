@@ -239,6 +239,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   ask the user which one to use.
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
+- **"nothing records that Branchkit made it"**: a database that is not Branchkit's has the name this branch would get.
+  Never drop or rename that one yourself: ask the user for another branch name (`git branch -m <name>`), or work on the
+  base with `branchkit use-base`.
 - **The first `new` in a project is slow**: it builds the clone template with
   `pg_dump | pg_restore`, of the server's major version or a newer one. Later ones
   copy only what changed.

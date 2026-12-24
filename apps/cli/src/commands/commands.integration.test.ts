@@ -434,6 +434,44 @@ suite("the commands when something is off", () => {
       expect(await dbNames()).toEqual(before);
     }, 60_000);
 
+    it("never takes a database that something else made, in a worktree or the primary checkout, and can work on the base", async () => {
+      const [test, e2e] = ["test", "e2e"].map((name) => join(project.tmp, name));
+      git("worktree", "add", "-q", "-b", "test", test);
+      git("worktree", "add", "-q", "-b", "e2e", e2e);
+      git("switch", "-q", "-c", "staging");
+      for (const db of ["shop_dev_test", "shop_dev_e2e", "shop_dev_staging"]) {
+        await sql("postgres", `CREATE DATABASE "${db}"`);
+        await sql(db, "CREATE TABLE precious (id int); INSERT INTO precious VALUES (1)");
+      }
+      const refusal = "nothing records that Branchkit made it";
+      const settings = readFileSync(join(project.repo, ".env"), "utf8");
+      for (const argv of [["status"], ["env"], ["run", "--", "true"], ["new"], ["reset", "--yes"], ["rm", "--yes"], ["check"]]) {
+        expect(await cli(["--worktree", test, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      }
+      expect(await cli(["new", "--worktree", project.repo])).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      expect(readFileSync(join(project.repo, ".env"), "utf8")).toBe(settings);
+      expect((await cli(["status", "--worktree", project.repo])).out).toContain("works on the base database: shop");
+
+      expect((await ok("use-base", "--worktree", test)).out).toContain("this worktree uses the shared shop");
+      expect((await ok("--worktree", test, "run", "--", "true")).err).toContain("true runs on shop");
+      for (const path of [test, e2e]) {
+        git("worktree", "remove", "--force", path);
+      }
+      git("switch", "-q", "main");
+      expect(JSON.parse((await ok("prune", "--yes", "--json", "--worktree", project.repo)).out)).toMatchObject({
+        dropped: [],
+        orphans: [],
+      });
+      for (const db of ["shop_dev_test", "shop_dev_e2e", "shop_dev_staging"]) {
+        expect(await sql(db, "SELECT id FROM precious")).toEqual([{ id: 1 }]);
+        const [{ comment }] = await sql(
+          "postgres",
+          `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${db}'`
+        );
+        expect(comment).toBeNull();
+      }
+    }, 60_000);
+
     it("needs a connection string to begin with", async () => {
       rmSync(join(project.repo, ".env"));
       rmSync(join(project.repo, ".git", "branchkit.json"), { force: true });

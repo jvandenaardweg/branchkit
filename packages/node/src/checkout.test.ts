@@ -151,6 +151,18 @@ describe("a linked worktree", () => {
     await expect(judged(other)).rejects.toThrow("it belongs to the worktree at");
   });
 
+  it("is refused a database that Branchkit did not make, and writes nothing on it", async () => {
+    const wt = worktree("test");
+    database("app_dev_test");
+    await expect(settleCheckout(ctx, wt)).rejects.toThrow('refusing to use "app_dev_test": nothing records that Branchkit made it');
+    await expect(judged(wt)).rejects.toThrow("nothing records that Branchkit made it");
+    expect(pg.comments.get("app_dev_test")).toEqual({});
+    const detached = worktree("grok-7", "--detach");
+    database("app_dev_wt_grok_7");
+    const { identity } = await settleCheckout(ctx, detached);
+    expect(await settled(detached)).toEqual({ dbName: `app_dev_${identity.token}`, state: "undecided" });
+  });
+
   it("works on the base it chose, also when another worktree has the name its branch makes", async () => {
     const other = worktree("b", "-b", "feat-x");
     await recordBaseChoice(other);
@@ -257,12 +269,13 @@ describe("what a command that acts on a checkout records", () => {
     expect(await settled(wt)).toMatchObject({ dbName: "app_dev_feat", state: "own" });
 
     const sandboxed = worktree("other");
-    database("app_dev_other", {});
+    const made = { clonedFrom: "app_snapshot" };
+    database("app_dev_other", made);
     const adminDir = join(repo, ".git", "worktrees", "other");
     chmodSync(adminDir, 0o500);
     try {
       expect(await settled(sandboxed)).toMatchObject({ dbName: "app_dev_other", state: "own" });
-      expect(pg.comments.get("app_dev_other")).toEqual({});
+      expect(pg.comments.get("app_dev_other")).toEqual(made);
     } finally {
       chmodSync(adminDir, 0o700);
     }
@@ -307,7 +320,7 @@ describe("findBranchDb", () => {
   });
 
   it("goes by the id of a renamed branch without a worktree, also when another one gets its old name", async () => {
-    database("app_dev_a");
+    database("app_dev_a", { clonedFrom: "app_snapshot" });
     const wt = worktree("feat");
     await give(wt, "app_dev_feat");
     git(repo, "worktree", "remove", wt);
@@ -337,6 +350,12 @@ describe("findBranchDb", () => {
       path: null,
     });
     expect(await find("nothing")).toMatchObject({ branches: ["feature"], dbName: "app_dev_nothing", exists: false });
+  });
+
+  it("does not take one for a branch's that Branchkit did not make, unless it is named itself", async () => {
+    database("app_dev_test");
+    expect(await find("test")).toMatchObject({ dbName: "app_dev_test", exists: false });
+    expect(await find("app_dev_test")).toMatchObject({ dbName: "app_dev_test", exists: true });
   });
 
   it("does not take the database of a branch whose name makes the same one", async () => {

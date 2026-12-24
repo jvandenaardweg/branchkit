@@ -38,6 +38,9 @@ function db(name: string, meta: DbMeta = {}): DbWithMeta {
   return { meta, name };
 }
 
+/** All that an old record can say. */
+const MADE: DbMeta = { clonedFrom: NAMING.snapshotDbName };
+
 /** Local branches with their ids, and the database one has in the primary checkout: recorded for `feature/a`. */
 const records = (branches: Array<[name: string, ids: string[], dbName?: string]>): LocalBranches =>
   new Map(branches.map(([name, ids, dbName = null]) => [name, { dbName, ids, recordedAs: dbName && "feature/a" }]));
@@ -170,8 +173,26 @@ describe("matchWorktreeDb", () => {
     });
   });
 
-  it("adopts an unlinked database by its derived name (existing databases)", () => {
-    expect(matchWorktreeDb(wt("feat"), [db("app_dev_feat")], live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+  it("adopts an unlinked database by its derived name when its record says that Branchkit made it", () => {
+    for (const meta of [{ clonedFrom: NAMING.snapshotDbName }, { clonedAt: "2026-01-01T00:00:00.000Z" }, { shadowOf: "app_dev_x" }]) {
+      expect(matchWorktreeDb(wt("feat"), [db("app_dev_feat", meta)], live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
+    }
+  });
+
+  it("never takes one that nothing says it made, whatever its name", () => {
+    const refusal = 'refusing to use "app_dev_test": nothing records that Branchkit made it, so it can hold something of yours';
+    for (const meta of [{}, { kind: "base", promotedFrom: "app_dev_test_dev_x" }, { kind: "checkpoint" }] as DbMeta[]) {
+      const dbs = [db("app_dev_test", meta)];
+      expect(() => matchWorktreeDb(wt("test"), dbs, live, NAMING)).toThrow(refusal);
+      expect(() => matchWorktreeDb(wt("test", null), dbs, live, NAMING)).toThrow(refusal);
+      expect(() => matchWorktreeDb({ ...wt("test", "br_a"), isPrimary: true }, dbs, live, NAMING)).toThrow(refusal);
+      // Also when the branch is named on the command line.
+      expect(() => matchWorktreeDb(wt("x"), dbs, live, NAMING, "test")).toThrow(refusal);
+    }
+    // On a detached HEAD, there is another name to take.
+    const folder = [db("app_dev_wt_feat")];
+    expect(matchWorktreeDb(wt(null), folder, live, NAMING)).toEqual({ dbName: `app_dev_${T1}`, kind: "new" });
+    expect(() => matchWorktreeDb(wt(null, null), folder, live, NAMING)).toThrow('refusing to use "app_dev_wt_feat"');
   });
 
   it("adopts a database whose worktree is gone", () => {
@@ -376,9 +397,9 @@ describe("another project whose names begin like this one's", () => {
   });
 
   it("gives a detached worktree another name", () => {
-    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools"), ...theirs], context, NAMING).kind).toBe("adopted");
+    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools", MADE), ...theirs], context, NAMING).kind).toBe("adopted");
     const base = db("app_dev_wt_tools_snapshot", { clonedFrom: "app_dev_wt_tools", kind: "snapshot" });
-    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools"), base], context, NAMING)).toMatchObject({
+    expect(matchWorktreeDb(wt(null, T1, "/w/tools"), [db("app_dev_wt_tools", MADE), base], context, NAMING)).toMatchObject({
       dbName: expect.not.stringMatching(/^app_dev_wt_tools$/),
       kind: "new",
     });
@@ -395,9 +416,9 @@ describe("another project whose names begin like this one's", () => {
     expect(matchWorktreeDb(wt("feature/x"), [own, mine], context, NAMING).kind).toBe("adopted");
   });
 
-  it("takes no database for theirs that has no record", () => {
+  it("takes no database for theirs when no snapshot says so", () => {
     const noBase = db("app_dev_other_snapshot", { snapshotAt: "2026-01-01T00:00:00.000Z" });
-    expect(matchWorktreeDb(wt("feature/x"), [db("app_dev_feature_x"), noBase], context, NAMING)).toEqual({
+    expect(matchWorktreeDb(wt("feature/x"), [db("app_dev_feature_x", MADE), noBase], context, NAMING)).toEqual({
       dbName: "app_dev_feature_x",
       kind: "adopted",
     });
@@ -589,7 +610,7 @@ describe("assignWorktreeDbs", () => {
       { branch: "fresh", isMain: false, path: "/w/c", token: T2 },
       { branch: "jordy/abc", isMain: false, path: "/w/d", token: "wt_cccccccccccc" },
     ];
-    const dbs = [db("app_dev_main"), db("app_dev_jordy_abc", { worktreeToken: T1 }), db("app_dev_legacy")];
+    const dbs = [db("app_dev_main"), db("app_dev_jordy_abc", { worktreeToken: T1 }), db("app_dev_legacy", MADE)];
     const byDb = assignWorktreeDbs(worktrees, dbs, NAMING);
     expect([...byDb].map(([name, w]) => [name, w.path])).toEqual([
       ["app_dev_jordy_abc", "/w/a"],
