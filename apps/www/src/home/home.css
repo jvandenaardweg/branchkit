@@ -261,16 +261,16 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* A dark edge, so the panel stands out on a green block. */
 .top .said, .row .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
-/* The line from the button takes 1.4 seconds: it draws the outline in green, and leaves the gray edge behind. The text can be read after half of that. */
+/* The line from the button takes 1.4 seconds: it draws the outline in green, and leaves the gray edge behind. The text follows when the outline is almost closed. */
 .trace { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; fill: none; stroke: var(--leaf); stroke-width: 1.5; stroke-dasharray: 1; }
 .trace path { animation: draw .8s .1s cubic-bezier(.6, 0, .2, 1) backwards, settle .5s .9s ease-out forwards; }
 .trace path:first-child { animation: draw .15s linear, leave .4s .55s ease-out forwards; }
 @keyframes settle { to { stroke: var(--edge); } } @keyframes leave { to { opacity: 0; } }
-.said:has(.trace) { animation: bare 1.4s step-end, surface .175s .15s ease-out backwards; }
+.said:has(.trace) { animation: bare 1.4s step-end, surface .2s .5s ease-out backwards; }
 @keyframes bare { from { border-color: transparent; } }
 @keyframes surface { from { background-color: transparent; box-shadow: none; } }
-.said:has(.trace) .said-head { animation: bare .4s .325s ease-out backwards; }
-.said:has(.trace) :is(.said-head > *, .said-x, .said-body) { animation: fade .375s .325s ease-out backwards; }
+.said:has(.trace) .said-head { animation: bare .3s .7s ease-out backwards; }
+.said:has(.trace) :is(.said-head > *, .said-x, .said-body) { animation: fade .3s .7s ease-out backwards; }
 .said-head { display: flex; gap: 10px; padding: 12px 55px 12px 20px; border-bottom: 1px solid var(--edge); }
 .said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--leaf); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .said-body { padding: 16px 20px 18px; }
