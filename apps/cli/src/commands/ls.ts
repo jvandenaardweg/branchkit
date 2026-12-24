@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 
 import { branchNow, branchOfPrimary } from "@branchkit/core/branch-id";
 import { assignWorktreeDbs, linkContextOf } from "@branchkit/core/worktree-link";
+import { isWorktreeCloneDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { listLocalBranches, listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 import { seenFromClone } from "@branchkit/node/worktree-records";
@@ -38,18 +39,27 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
         return branch === undefined ? [] : [[name, branch]];
       })
     );
-    const databases = dbs.filter(isBranchDb).map((db) => ({
-      branch: assigned.get(db.name)?.branch ?? null,
-      checkpoints: checkpoints.filter((c) => c.of === db.name).map((c) => c.name),
-      clonedAt: db.meta.clonedAt ?? null,
-      current: db.name === currentDb,
-      from: db.meta.clonedFrom ?? null,
-      name: db.name,
-      pinned: Boolean(db.meta.protectedAt),
-    }));
+    const databases = dbs
+      .filter((db) => isBranchDb(db) && isWorktreeCloneDbName(db.name, naming))
+      .map((db) => ({
+        branch: assigned.get(db.name)?.branch ?? null,
+        checkpoints: checkpoints.filter((c) => c.of === db.name).map((c) => c.name),
+        clonedAt: db.meta.clonedAt ?? null,
+        current: db.name === currentDb,
+        from: db.meta.clonedFrom ?? null,
+        name: db.name,
+        pinned: Boolean(db.meta.protectedAt),
+      }));
+    /** Who has a database that no checkout has by its branch. */
+    const holderOf = (name: string): string => {
+      if (assigned.has(name)) {
+        return "(detached)";
+      }
+      return notCheckedOut.has(name) ? `${notCheckedOut.get(name)} (not checked out)` : "(no worktree)";
+    };
     const rows = databases.map((db) => [
       `${db.current ? "*" : " "} ${db.name}`,
-      escaped(db.branch ?? (notCheckedOut.has(db.name) ? `${notCheckedOut.get(db.name)} (not checked out)` : "(no worktree)")),
+      escaped(db.branch ?? holderOf(db.name)),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",
     ]);

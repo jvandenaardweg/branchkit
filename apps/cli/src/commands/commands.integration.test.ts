@@ -199,6 +199,25 @@ suite("the commands when something is off", () => {
     ]);
   }, 60_000);
 
+  it("ls: names a worktree on no branch as that, and lists no backup of the base as a branch's", async () => {
+    // With this base, the names of its backups start as those of its branches do.
+    await sql("postgres", 'CREATE DATABASE "store_dev" TEMPLATE shop');
+    const backup = "store_dev_bak_20261224201055";
+    await sql("postgres", `CREATE DATABASE "${backup}" TEMPLATE shop`);
+    const detached = join(project.tmp, "loose");
+    git("worktree", "add", "-q", "--detach", detached);
+    const on = ["--worktree", detached, "--url", uriFor("store_dev")];
+    await ok("new", ...on);
+    const { out } = await ok("ls", ...on);
+    expect(out).toMatch(/^\* store_dev_wt_loose +\(detached\) /m);
+    expect(out).not.toContain(backup);
+    expect(JSON.parse((await ok("ls", "--json", ...on)).out).databases).toEqual([
+      expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose" }),
+    ]);
+    // It is in the list with the others.
+    expect((await ok("tree", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
+  }, 60_000);
+
   it("new: takes a fork or a fresh snapshot, not both", async () => {
     const { code, err } = await cli(["new", "--from", "feature", "--fresh", "--worktree", project.hotfix]);
     expect({ code, err }).toEqual({ code: 2, err: expect.stringContaining("pass one or the other") });
