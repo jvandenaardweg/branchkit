@@ -77,7 +77,8 @@ const CONTINUE: Line = { ask: "Continue? [y/N]" };
 
 /**
  * One branch, from create to clean up. The commands are real and work one after the other. What they print is shorter than in
- * the CLI: no progress or hints, fewer columns, and only the end of a question. `branch` is the one in the title bar.
+ * the CLI: no progress or hints, fewer columns, and only the end of a question, or none for `checkpoint restore`. `branch` is the
+ * one in the title bar.
  */
 const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = [
   {
@@ -109,7 +110,6 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
         ),
       },
       { type: "branchkit checkpoint restore coupons", wait: 1.3 },
-      CONTINUE,
       { print: 'restored to checkpoint "coupons"' },
     ],
   },
