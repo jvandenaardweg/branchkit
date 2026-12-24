@@ -26,7 +26,7 @@ import {
 /* ---------- Under the title: one dev database, a copy for every branch, and that branch's app on it ---------- */
 
 const SPOTS = [
-  { app: "payments", x: 330, y: 122, side: -1, at: 0.4 },
+  { app: "pricing", x: 330, y: 122, side: -1, at: 0.4 },
   { app: "emails", x: 910, y: 122, side: 1, at: 0.7 },
   { app: "search", x: 330, y: 348, side: -1, at: 1 },
   { app: "invoices", x: 910, y: 348, side: 1, at: 1.3 },
@@ -73,7 +73,7 @@ function OverviewNarrow() {
       <Dash d="M179 0V30M0 92H117M328 92H358" />
       {(
         [
-          { app: "payments", x: 90, at: 0.4, labelX: 77, anchor: "end" },
+          { app: "pricing", x: 90, at: 0.4, labelX: 77, anchor: "end" },
           { app: "emails", x: 268, at: 0.8, labelX: 281, anchor: "start" },
         ] as const
       ).map(({ app, x, at, labelX, anchor }) => (
@@ -111,7 +111,7 @@ export const Overview = () => (
 /* ---------- The problem and the solution: the same three branches, and what is under them ---------- */
 
 const BRANCHES = [
-  { name: "payments", x: 82 },
+  { name: "pricing", x: 82 },
   { name: "search", x: 206 },
   { name: "emails", x: 330 },
 ];
@@ -154,7 +154,7 @@ export function CodePerBranch() {
   );
 }
 
-/** Payments changes something in the database, and that breaks the other two. */
+/** Pricing changes something in the database, and that breaks the other two. */
 export function SharedDatabase() {
   return (
     <Picture size={[412, 280]}>
@@ -237,7 +237,7 @@ export function NewPicture() {
       <Dot x={164} y={92} ink="g" at={0.5} />
       <Dot x={248} y={92} ink="g" at={0.75} />
       <Label x={206} y={158} ink="w" at={0.6}>
-        payments
+        pricing
       </Label>
     </Picture>
   );
@@ -248,7 +248,7 @@ export function RunPicture() {
     <Picture size={[412, 206]}>
       <Dash d="M314 92H412" />
       <Wire d="M0 92H106" ink="g" takes={106 / PACE} />
-      <AppWindow app="payments" x={210} y={92} width={208} height={136} at={0.3} />
+      <AppWindow app="pricing" x={210} y={92} width={208} height={136} at={0.3} />
       <Dot x={106} y={92} ink="g" at={0.3} />
       <Label x={210} y={184} ink="w" at={0.4}>
         your app
@@ -265,7 +265,7 @@ export function CheckPicture() {
     <Picture size={[412, 250]}>
       <Dash d="M0 118H26M98 0V60M98 176V250M330 0V24M366 60H412M366 176H412" />
       <Wire d="M170 118C234 118 230 60 294 60" ink="g" at={0.3} takes={140 / PACE} />
-      <AppWindow app="payments" x={98} y={118} width={144} height={116} />
+      <AppWindow app="pricing" x={98} y={118} width={144} height={116} />
       <DatabaseTile x={330} y={60} size={72} ink="g" at={0.7} />
       <DatabaseTile x={330} y={176} size={72} ink="q" />
       <Dot x={170} y={118} ink="g" at={0.2} />
@@ -279,7 +279,7 @@ export function CheckPicture() {
         your app
       </Label>
       <Label x={330} y={118} ink="w" at={0.8}>
-        payments
+        pricing
       </Label>
       <Label x={330} y={234}>
         dev database
@@ -366,7 +366,7 @@ export function DiffPicture() {
         </Move>
       </g>
       <Label x={206} y={234} ink="w">
-        payments
+        pricing
       </Label>
     </Picture>
   );
@@ -408,7 +408,7 @@ export function MergePicture() {
       <Dot x={172} y={110} ink="g" at={0.55} />
       <Dot x={172} y={142} ink="g" at={1.35} />
       <Label x={66} y={186} ink="w">
-        payments
+        pricing
       </Label>
       <Label x={282} y={224} ink="w">
         dev database
@@ -420,7 +420,7 @@ export function MergePicture() {
 /* ---------- Three agents: one line that runs through three cards. The answer to the agent's question decides which line. ---------- */
 
 const TASKS = [
-  { name: "payments", y: 60 },
+  { name: "pricing", y: 60 },
   { name: "search", y: 140 },
   { name: "emails", y: 220 },
 ];

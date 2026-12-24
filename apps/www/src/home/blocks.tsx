@@ -203,7 +203,7 @@ export function PanesBlock() {
         search
       </Label>
       <Label x={222} y={76} anchor="start">
-        payments
+        pricing
       </Label>
       <Label x={222} y={165} anchor="start">
         emails
@@ -300,7 +300,7 @@ export function ClashBlock() {
       <Dash d="M270 125H304" />
       <DatabaseTile x={346} y={125} size={84} ink="q" />
       {[
-        { name: "0004_discount", branch: "payments", y: 66 },
+        { name: "0004_discount", branch: "pricing", y: 66 },
         { name: "0004_inbox", branch: "emails", y: 184 },
       ].map(({ name, branch, y }) => (
         <g key={name}>

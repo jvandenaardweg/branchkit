@@ -76,23 +76,23 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
   {
     title: "Start with your data",
     text: "The branch gets its own copy of your dev database, and your app runs on it.",
-    branch: "payments",
+    branch: "pricing",
     lines: [
-      { type: "git checkout -b payments" },
+      { type: "git checkout -b pricing" },
       { type: "branchkit new" },
-      { print: "created shop_dev_payments" },
+      { print: "created shop_dev_pricing" },
       { print: <Faint>{"  a copy of shop as of just now"}</Faint> },
       { type: "branchkit run -- npm run dev" },
-      { print: "npm runs on shop_dev_payments" },
+      { print: "npm runs on shop_dev_pricing" },
     ],
   },
   {
     title: "Go back when it goes wrong",
     text: "Save a checkpoint before you or your agent try something risky.",
-    branch: "payments",
+    branch: "pricing",
     lines: [
-      { type: "branchkit checkpoint save prices" },
-      { print: 'saved checkpoint "prices"' },
+      { type: "branchkit checkpoint save before" },
+      { print: 'saved checkpoint "before"' },
       { type: "npm run update-prices" },
       {
         print: (
@@ -101,14 +101,14 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
           </>
         ),
       },
-      { type: "branchkit checkpoint restore prices", wait: 1.3 },
-      { print: 'restored to checkpoint "prices"' },
+      { type: "branchkit checkpoint restore before", wait: 1.3 },
+      { print: 'restored to checkpoint "before"' },
     ],
   },
   {
     title: "See what changed",
     text: "What differs from your dev database, down to one value in one row.",
-    branch: "payments",
+    branch: "pricing",
     lines: [
       { type: "branchkit diff" },
       ...CHANGED,
@@ -132,11 +132,11 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
     branch: "main",
     lines: [
       { type: "git checkout main" },
-      { type: "git merge payments" },
-      { type: "branchkit merge payments" },
+      { type: "git merge pricing" },
+      { type: "branchkit merge pricing" },
       ...CHANGED,
       CONTINUE,
-      { print: "merged shop_dev_payments into shop" },
+      { print: "merged shop_dev_pricing into shop" },
     ],
   },
   {
@@ -144,10 +144,10 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
     text: "Finds the databases of branches and worktrees you removed, and drops them.",
     branch: "main",
     lines: [
-      { type: "git branch -d payments" },
+      { type: "git branch -d pricing" },
       { type: "branchkit prune" },
       { print: "1 database whose branch is gone:" },
-      { print: "  shop_dev_payments" },
+      { print: "  shop_dev_pricing" },
       CONTINUE,
       { print: "dropped 1 database and 1 checkpoint" },
     ],
