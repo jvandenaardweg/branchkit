@@ -28,7 +28,7 @@ import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
 import { readSettings, shownSettingsPath, writeSettings } from "../settings";
-import { assertEnvWritable, pointWorktreeAt, redirectWorktree } from "./env-files";
+import { assertEnvWritable, familyAt, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
 export const worksOnBaseError = ({ mainWorktreeRoot, naming }: CliContext, branch: string | null, instead: string): RefusalError =>
@@ -250,7 +250,7 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
   await releaseBranchDb(mainWorktreeRoot, dbName);
   if (branchDb === dbName) {
-    await redirectWorktree(context, naming.baseDbName, mainWorktreeRoot);
+    await redirectWorktree(context, naming.baseDbName, mainWorktreeRoot, await familyAt(context, dbName, mainWorktreeRoot));
   }
   return checkpoints;
 }

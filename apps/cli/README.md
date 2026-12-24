@@ -174,13 +174,16 @@ worktree, and `new` replaces it. After `rm` the question is open again.
 worktree, packages included, for everything that leads to the base (or to another branch
 database) and points all of it at the worktree's database: URLs under any name, and
 separate parts such as `PGDATABASE` or `DB_NAME`. Credentials, parameters, quotes and
-comments stay. Another database (`shop_test`) or another server is never touched, and
-neither is a file outside the worktree:
+comments stay. Another database (`shop_test`) or another server is never touched. Nor is one that
+Branchkit did not make, like a test database `shop_dev_test`, also when your tests still have to make it: then
+it goes by the setting, which is in `.env.test` or has `TEST` in its name. These files are not written:
 
 - A file **git tracks** is not written, because the URL holds a password. The setting is
   overridden in `.env.local` beside it.
 - A file that is a **link out of the worktree** is not written: it is usually the primary
   checkout's own `.env`. It is overridden the same way.
+
+An env file that Branchkit makes is readable for you only. One that is there keeps its permissions.
 
 An override only helps an app that reads `.env.local`. Plain `dotenv`, which Prisma 7
 recommends, reads only `.env`. `new` says when that can matter, and `run` settles it:

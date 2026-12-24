@@ -680,6 +680,8 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const lines = { DATABASE_URL: "shop", DIRECT_URL: "shop", OLD_URL: "shop_dev_old", TEST_DATABASE_URL: "shop_dev_test" };
       const text = Object.entries(lines).map(([name, db]) => `${name}=${uriFor(db)}\n`);
       writeFileSync(join(repo, ".env"), text.join(""));
+      // Nor of one that a test run still has to make.
+      writeFileSync(join(repo, ".env.test"), `DIRECT_URL=${uriFor("shop_dev_test_2")}\n`);
       const setup = await Setup.open({ json: false, worktree: feature, yes: false }, {});
       expect((await setup.summary()).alsoRedirected).toEqual({ files: [".env"], keys: ["DIRECT_URL", "OLD_URL"] });
     });

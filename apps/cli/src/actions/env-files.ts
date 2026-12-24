@@ -18,6 +18,7 @@ import {
   findBeside,
   findEnvRefs,
   findVariables,
+  onlyForTests,
   readEnvValue,
   redirectEnvFiles,
   type RedirectResult,
@@ -29,9 +30,14 @@ export const strays = (root: string, family: Family): Array<{ database: string; 
 
 /**
  * Those of `names` that only have the name of a branch database: the user's own, such as a test database. With the server
- * at hand that is one that was not cloned by Branchkit, else one that no branch has.
+ * at hand that is one that was not cloned by Branchkit, else one that no branch has. One that is not on the server can be a
+ * branch database that was dropped, or, when it is in `tests` (see {@link onlyForTests}), one that a test run still makes.
  */
-export async function othersOf({ ctx, mainWorktreeRoot }: EnvContext, names: string[]): Promise<ReadonlySet<string>> {
+export async function othersOf(
+  { ctx, mainWorktreeRoot }: EnvContext,
+  names: string[],
+  tests: ReadonlySet<string> = new Set()
+): Promise<ReadonlySet<string>> {
   if (names.length === 0) {
     return new Set();
   }
@@ -39,7 +45,7 @@ export async function othersOf({ ctx, mainWorktreeRoot }: EnvContext, names: str
   const known = new Set(recorded.values());
   const isOther = (name: string): boolean => {
     const meta = metas?.get(name);
-    return !known.has(name) && (metas === undefined || (meta !== undefined && !isDerivedDb(meta)));
+    return !known.has(name) && (metas === undefined || (meta === undefined ? tests.has(name) : !isDerivedDb(meta)));
   };
   return new Set(names.filter(isOther));
 }
@@ -51,10 +57,11 @@ export async function othersOf({ ctx, mainWorktreeRoot }: EnvContext, names: str
 export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath): Promise<Family> {
   const { mainWorktreeRoot, naming } = context;
   const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
-  const named = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family).map(({ database }) => database));
+  const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family));
   const others = await othersOf(
     context,
-    named.filter((name) => name !== uses)
+    found.flatMap(({ database }) => (database === uses ? [] : [database])),
+    onlyForTests(found, envSpot(worktreePath, context.injection))
   );
   return { ...family, others };
 }
@@ -104,8 +111,10 @@ export async function pointWorktreeAt(
   if (worktreePath === context.mainWorktreeRoot) {
     return pointPrimaryAt(context, dbName);
   }
+  // Read before the URL is replaced: that can be all that tells a dropped branch database in `.env.test` from a test database.
+  const family = await familyAt(context, dbName, worktreePath);
   const { wroteFile } = await injectConnection(context.injection, worktreePath, context.connectionStringForDb(dbName));
-  return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath)) };
+  return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
 }
 
 /**
