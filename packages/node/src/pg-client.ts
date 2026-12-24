@@ -6,7 +6,7 @@ import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
-import { Client, type ClientConfig, Pool } from "pg";
+import { Client, type ClientBase, type ClientConfig, Pool } from "pg";
 
 import { pgConnectionParams } from "./pg-connection-url";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
@@ -126,6 +126,16 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string, da
 }
 
 /**
+ * Readies a connection to the maintenance database, once it is there: not every server takes settings while connecting.
+ * The timeouts of the role or the server are meant for an app. Here they would cut off a copy or the wait for a lock, or
+ * end the idle connection that holds one. Older versions of Postgres don't have all of these.
+ */
+async function prepareMaintenance(client: ClientBase): Promise<void> {
+  await client.query(`SELECT set_config(name, '0', false) FROM pg_settings
+    WHERE name IN ('statement_timeout', 'lock_timeout', 'idle_session_timeout', 'transaction_timeout')`);
+}
+
+/**
  * A {@link PgConnector} over the `pg` client. Each call opens a fresh connection to
  * the requested database, runs `fn`, and always closes it. Unreachable-server
  * errors are rewritten to a friendly message.
@@ -139,6 +149,9 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       client.on("error", () => {});
       try {
         await client.connect();
+        if (database === "postgres") {
+          await prepareMaintenance(client);
+        }
         return await fn(client as unknown as SqlClient);
       } catch (error) {
         rethrowFriendlyUnreachable(error, connectionString, database);
@@ -162,6 +175,7 @@ export function createDbLock(connectionString: string): DbLock {
     try {
       try {
         await client.connect();
+        await prepareMaintenance(client);
         const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
         if (!rows[0].locked) {
           onWait();
@@ -214,6 +228,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
     max: 1,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
     allowExitOnIdle: options.allowExitOnIdle ?? false,
+    onConnect: prepareMaintenance,
   });
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.

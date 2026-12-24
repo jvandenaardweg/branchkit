@@ -269,6 +269,51 @@ suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (m
     TIMEOUT
   );
 
+  it(
+    "waits for a lock, and holds it, for longer than the role's own timeouts allow",
+    async () => {
+      const connector = createConnector(baseUri);
+      const pooled = createPooledConnector(baseUri);
+      const role = container.getUsername();
+      const pause = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 1000));
+      const holders = "SELECT count(*)::int AS holders FROM pg_locks WHERE locktype = 'advisory' AND granted";
+      const timeouts = ["statement_timeout", "lock_timeout", ...(major < 14 ? [] : ["idle_session_timeout"])];
+      await connector.withClient("branchkit_base", (client) =>
+        client.query(timeouts.map((name) => `ALTER ROLE "${role}" SET ${name} = '300ms'`).join("; "))
+      );
+      try {
+        const waiting = Promise.withResolvers<undefined>();
+        const entered = Promise.withResolvers<undefined>();
+        const first = createDbLock(baseUri)(
+          "snapshot",
+          async () => {
+            entered.resolve(undefined);
+            await waiting.promise;
+            await pause();
+            return (await pooled.withClient("postgres", (client) => client.query(holders))).rows;
+          },
+          () => expect.fail("nobody else has it")
+        );
+        await entered.promise;
+        const second = createDbLock(baseUri)(
+          "snapshot",
+          () => Promise.resolve("second"),
+          () => waiting.resolve(undefined)
+        );
+        expect(await Promise.all([first, second])).toEqual([[{ holders: 1 }], "second"]);
+        for (const each of [connector, pooled]) {
+          expect((await each.withClient("postgres", (client) => client.query("SELECT 1 AS one FROM pg_sleep(0.6)"))).rows).toEqual([
+            { one: 1 },
+          ]);
+        }
+      } finally {
+        await pooled.end();
+        await connector.withClient("branchkit_base", (client) => client.query(`ALTER ROLE "${role}" RESET ALL`));
+      }
+    },
+    TIMEOUT
+  );
+
   it("createDbLock says plainly when the server is not running", async () => {
     await expect(
       createDbLock("postgres://u:p@127.0.0.1:1/base")(
