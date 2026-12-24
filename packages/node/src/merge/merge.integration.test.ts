@@ -412,6 +412,28 @@ suite("a merge on a real Postgres", () => {
     expect((await db.merge("branch")).stayed).toEqual([{ key: ["900"], reason: "its number is taken", table: "customers" }]);
   });
 
+  it("moves the counters of other columns than the id too, so that an app can go on adding rows", async () => {
+    const db = await shop(`CREATE SEQUENCE invoice_seq; CREATE SEQUENCE debt_seq INCREMENT -1; CREATE SEQUENCE shared;
+      CREATE TABLE invoices (id serial PRIMARY KEY, order_no serial UNIQUE, name text DEFAULT 'INV-' || nextval('invoice_seq') UNIQUE,
+        debt int DEFAULT nextval('debt_seq') UNIQUE, unused serial);
+      INSERT INTO invoices (unused) VALUES (0), (0);
+      CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text); CREATE TABLE notes (id serial PRIMARY KEY, place int DEFAULT nextval('shared'));`);
+    const add = "INSERT INTO invoices (unused) VALUES (0) RETURNING id, order_no, name, debt";
+    await db.run("branch", add);
+    await db.run("branch", add);
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ inserted: 2, table: "invoices" }] });
+    expect(await db.run("base", add)).toEqual([{ debt: -5, id: 5, name: "INV-5", order_no: 5 }]);
+    expect(await db.run("base", "SELECT nextval('invoices_unused_seq')::int AS next")).toEqual([{ next: 1 }]);
+    // One that is further on stays where it is.
+    await db.run("branch", "UPDATE invoices SET unused = 1 WHERE id = 1");
+    await db.merge("branch");
+    expect(await db.run("base", add)).toEqual([{ debt: -6, id: 6, name: "INV-6", order_no: 6 }]);
+    // And one that also numbers rows says which of those can come over, so it only moves for them.
+    await db.run("branch", "INSERT INTO tasks (what) VALUES ('mine'); INSERT INTO notes DEFAULT VALUES");
+    await db.merge("branch", { skip: ["tasks"] });
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "tasks" }] });
+  });
+
   it("knows which numbers are free when two tables share a counter", async () => {
     const db = await shop(`CREATE SEQUENCE shared; CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text);
       CREATE TABLE bugs (id int PRIMARY KEY DEFAULT nextval('shared'), what text);`);

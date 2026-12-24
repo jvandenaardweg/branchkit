@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
 import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
-import { differences, keepBehind, mergeStates, nameOf, readState, type Rows, type State } from "../testing/merge-oracle";
+import { countersAfter, differences, keepBehind, mergeStates, nameOf, readState, type Rows, type State } from "../testing/merge-oracle";
 import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
@@ -139,16 +139,28 @@ suite("random work, merged", () => {
           counted ? [...(state.get(nameOf(table))?.values() ?? [])].map(({ values }) => `${nameOf(table)} ${values[counted.column]}`) : []
         )
       );
+    const lastOf = async (which: Which, sequence: string): Promise<bigint | null> => {
+      const { rows } = await clients[which].query(`SELECT last_value, is_called FROM ${sequence}`);
+      return rows[0].is_called ? BigInt(rows[0].last_value) : null;
+    };
     const counters = async (which: Which): Promise<Map<string, bigint | null>> => {
       const last = new Map<string, bigint | null>();
       for (const table of ORACLE_SCHEMA.tables) {
         if (table.counted) {
-          const { rows } = await clients[which].query(`SELECT last_value, is_called FROM ${table.counted.sequence}`);
-          last.set(nameOf(table), rows[0].is_called ? BigInt(rows[0].last_value) : null);
+          last.set(nameOf(table), await lastOf(which, table.counted.sequence));
         }
       }
       return last;
     };
+    /** Those of the other columns, by sequence. */
+    const otherCounters = async (which: Which): Promise<Map<string, bigint | null>> => {
+      const last = new Map<string, bigint | null>();
+      for (const { sequence } of ORACLE_SCHEMA.tables.flatMap((table) => table.counters ?? [])) {
+        last.set(sequence, await lastOf(which, sequence));
+      }
+      return last;
+    };
+    const countersBefore = await otherCounters(into);
     /** What the merge should do now. */
     const expected = async (side: "source" | "target" | null): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
       const kept = keepBehind(
@@ -225,6 +237,9 @@ suite("random work, merged", () => {
     count("merges");
     expect(got.merged, label).toBe(true);
     expect(differences(wanted.result, await read(into)), label).toEqual([]);
+    expect(await otherCounters(into), label).toEqual(
+      countersAfter(ORACLE_SCHEMA, { source: wanted.source, start: states.start }, countersBefore, await otherCounters(from))
+    );
     if (!isKilled) {
       checkRows(got, wanted);
       expect(conflictsOf(got), label).toEqual(wanted.conflicts);

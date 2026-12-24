@@ -12,6 +12,8 @@ export interface OracleTable {
   checks?: ((values: Record<string, string | null>) => boolean)[];
   columns: string[];
   counted?: { column: string; down?: boolean; sequence: string };
+  /** The sequences that fill its other columns. */
+  counters?: { down?: boolean; sequence: string }[];
   /** Columns in which upper and lower case are the same (citext). */
   folded?: string[];
   key: string[];
@@ -365,6 +367,29 @@ export function keepBehind(
     [...stays].flatMap(([name, keys]) => [...keys].map((key) => `${name} ${tableOf(schema, name).key.length > 0 ? key : ""}`))
   );
   return { free, held: [...held].sort(), source: seen, stayed: [...stayed].sort() };
+}
+
+/**
+ * Where the target's other counters are after the merge, by sequence. `source`: without what stays behind; `last` and
+ * `given`: where the target's and the source's are before it, null before their first number.
+ */
+export function countersAfter(
+  { tables }: OracleSchema,
+  { source, start }: Pick<States, "source" | "start">,
+  last: Map<string, bigint | null>,
+  given: Map<string, bigint | null>
+): Map<string, bigint | null> {
+  const after = new Map(last);
+  for (const { counters = [], ...table } of tables) {
+    const only = (state: State): State => new Map([[nameOf(table), rowsOf(state, nameOf(table))]]);
+    for (const { down, sequence } of differences(only(source), only(start)).length > 0 ? counters : []) {
+      const [ours, theirs] = [last.get(sequence) ?? null, given.get(sequence) ?? null];
+      if (theirs !== null && (ours === null || (down ? theirs < ours : theirs > ours))) {
+        after.set(sequence, theirs);
+      }
+    }
+  }
+  return after;
 }
 
 /** The rows that differ, for people to read. */

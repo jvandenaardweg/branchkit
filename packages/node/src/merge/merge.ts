@@ -33,7 +33,7 @@ import {
   readReplaced,
   writePoints,
 } from "./state";
-import { createOwnIds, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
+import { createOwnIds, followCounters, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
 import { moveStart } from "./undo";
 import { keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
 
@@ -249,8 +249,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     ];
 
     const counters = await readCounters(source);
-    const given = (table: string): string | null =>
-      counters.find(({ name }) => name === view.catalog.tables.get(table)?.counted?.sequence)?.last ?? null;
+    const given = (table: string, column: string): string | null => {
+      const filled = view.catalog.tables.get(table)?.counters.find((counter) => counter.column === column);
+      return counters.find(({ name }) => name === filled?.sequence)?.last ?? null;
+    };
     // Nothing more to read there: its tables are not kept locked while somebody thinks about the plan.
     await source.query("COMMIT");
 
@@ -307,6 +309,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             return { ...plan, merged: true };
           }
 
+          await followCounters(target, catalog, changes.values(), given);
           for (const change of changes.values()) {
             await writeRows(target, change);
           }

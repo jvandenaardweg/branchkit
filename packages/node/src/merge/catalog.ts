@@ -42,6 +42,8 @@ export interface Table {
   compared: string[];
   /** The counted column that says which row this is. */
   counted: Counted | null;
+  /** All columns that a sequence fills, also as a part of a text. */
+  counters: Counted[];
   /** The name to read and delete from: without the tables that inherit from it, but with its partitions. */
   from: string;
   /** The columns that Postgres computes from the others. */
@@ -109,7 +111,8 @@ const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = '
 // A sequence is the column's through its default (serial, or written by hand), or as its identity.
 const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name, format_type(a.atttypid, a.atttypmod)
     || coalesce((SELECT ' (' || string_agg(e.enumlabel, ', ' ORDER BY e.enumlabel) || ')' FROM pg_enum e WHERE e.enumtypid IN (a.atttypid, y.typelem, y.typbasetype)), '') AS type,
-  a.attgenerated <> '' AS generated, s.name AS sequence, coalesce(s.down, false) AS down
+  a.attgenerated <> '' AS generated, s.name AS sequence, coalesce(s.down, false) AS down,
+  coalesce(nullif(y.typbasetype, 0), a.atttypid) IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AS whole
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type y ON y.oid = a.atttypid
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   LEFT JOIN LATERAL (
@@ -117,9 +120,8 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
     FROM pg_depend d
     JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
     JOIN pg_class sc ON sc.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace
-    WHERE coalesce(nullif(y.typbasetype, 0), a.atttypid) IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AND (
-      (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
-      OR (d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum AND d.deptype = 'i'))
+    WHERE (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
+      OR (d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum AND d.deptype = 'i')
     LIMIT 1
   ) s ON true
   WHERE ${USER_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.oid, a.attnum`;
@@ -171,6 +173,8 @@ interface ColumnRow {
   sequence: string | null;
   tbl: string;
   type: string;
+  /** It holds whole numbers. */
+  whole: boolean;
 }
 
 interface UniqueRow {
@@ -203,15 +207,16 @@ const group = <T extends { schema: string; tbl: string }>(rows: T[]): Map<string
   return groups;
 };
 
+const countersOf = (columns: ColumnRow[]): Counted[] =>
+  columns.flatMap(({ down, name, sequence }) => (sequence === null ? [] : [{ column: quoteIdent(name), down, sequence }]));
+
 /**
  * The counted column that says which row this is: the one in the key, else one that is unique by
  * itself, like an order number next to a uuid. Any other counted column is a value like the rest, and
  * one that refers to another table (in `references`) holds the number of a row of that one.
  */
 function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColumn[][], references: Set<string>): Counted | null {
-  const found = columns
-    .filter(({ name, sequence }) => sequence !== null && !references.has(name))
-    .map(({ down, name, sequence }) => ({ column: quoteIdent(name), down, sequence: sequence as string }));
+  const found = countersOf(columns.filter(({ name, whole }) => whole && !references.has(name)));
   return (
     found.find(({ column }) => key.some(({ name }) => name === column)) ??
     found.find(({ column }) => uniques.some((unique) => unique.length === 1 && unique[0].name === column)) ??
@@ -253,6 +258,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       columns: writable.map((column) => quoteIdent(column.name)),
       compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own.get(name)?.includes(column)),
       counted: countedColumn(all, key, uniques, new Set(references.map(({ child }) => child))),
+      counters: countersOf(all),
       from: partitioned ? name : `ONLY ${name}`,
       generated: all.filter(({ generated }) => generated).map((column) => quoteIdent(column.name)),
       key,

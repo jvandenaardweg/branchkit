@@ -9,7 +9,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
-import { type Counted, type Link, plain, type Table } from "./catalog";
+import { type Catalog, type Counted, type Link, plain, type Table } from "./catalog";
 import { type Change, dropUnchanged, type Loader } from "./changes";
 import { hasRow, queryRows, rowKey, rowOrder, rowText, sameRow, sameValue } from "./session";
 import type { RowId } from "./state";
@@ -134,18 +134,32 @@ export const readCounters = (client: Client): Promise<Counter[]> =>
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname !~ '^pg_'`
   );
 
+/** Moves a counter of the target past `numbers`, unless it is further on already, and returns where it was. */
+async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "column">, numbers: string[]): Promise<string | null> {
+  // One statement asks where the counter is and moves it: between two, an app could take a number unseen.
+  const [{ last }] = await queryRows<{ last: string | null }>(
+    target,
+    `SELECT CASE WHEN s.is_called THEN s.last_value END::text AS last,
+      CASE WHEN f.id ${down ? "<" : ">"} s.last_value OR (f.id = s.last_value AND NOT s.is_called)
+        THEN setval(${target.escapeLiteral(sequence)}::regclass, f.id) END
+      FROM ${sequence} s, (SELECT ${down ? "min" : "max"}(id) AS id FROM unnest($1::bigint[]) AS u(id)) f`,
+    [numbers]
+  );
+  return last;
+}
+
 /**
  * Moves the target's counters past the numbers of the new rows that can come over, so that no app
  * gets one of them in the meantime, and returns those numbers. A counter does not go back when
  * a transaction is undone, so they have to be remembered whatever happens next.
  *
- * `given`: where the source's counter of a table is. A number past it was written by hand, and does not pull the target's along.
+ * `given`: where the source's counter of a column is. A number past it was written by hand, and does not pull the target's along.
  */
 export async function reserveIds(
   target: Client,
   changes: Map<string, Change>,
   links: Link[],
-  given: (table: string) => string | null
+  given: (table: string, column: string) => string | null
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
   const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }>();
@@ -162,7 +176,7 @@ export async function reserveIds(
       `SELECT a.${column}::text AS id, bool_or(${isThere(table)}) AS identical FROM ${after} a
         WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`
     );
-    const last = given(table.name);
+    const last = given(table.name, column);
     const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), table: table.name }));
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
@@ -170,23 +184,32 @@ export async function reserveIds(
   const reserved: RowId[][] = [];
   for (const [sequence, { down, rows }] of found) {
     const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
-    // One statement asks where the counter is and moves it: between two, an app could take a number unseen.
-    const [counter] = await queryRows<{ last: string | null }>(
-      target,
-      `SELECT CASE WHEN s.is_called THEN s.last_value END::text AS last,
-        CASE WHEN f.id ${down ? "<" : ">"} s.last_value OR (f.id = s.last_value AND NOT s.is_called)
-          THEN setval(${target.escapeLiteral(sequence)}::regclass, f.id) END
-        FROM ${sequence} s, (SELECT ${down ? "min" : "max"}(id) AS id FROM unnest($1::bigint[]) AS u(id)) f`,
-      [numbers]
-    );
+    const last = await moveCounter(target, { down, sequence }, numbers);
     reserved.push(
-      rows
-        .filter(({ byHand, id, identical }) => identical || !(byHand || isGiven(id, counter.last, down)))
-        .map(({ id, table }) => ({ id, table }))
+      rows.filter(({ byHand, id, identical }) => identical || !(byHand || isGiven(id, last, down))).map(({ id, table }) => ({ id, table }))
     );
   }
   await addOwnIds(target, reserved.flat());
   return reserved.flat();
+}
+
+/**
+ * Moves the target's other counters to where the source's are, for the values that come over in columns that say nothing
+ * about which row it is. Not one that numbers the rows of a table too: past them, those could not come over any more.
+ */
+export async function followCounters(
+  target: Client,
+  { tables }: Catalog,
+  changes: Iterable<Change>,
+  given: (table: string, column: string) => string | null
+): Promise<void> {
+  const numbering = new Set([...tables.values()].map(({ counted }) => counted?.sequence));
+  for (const { table } of changes) {
+    for (const counter of table.counters.filter(({ sequence }) => !numbering.has(sequence))) {
+      const last = given(table.name, counter.column);
+      await moveCounter(target, counter, last === null ? [] : [last]);
+    }
+  }
 }
 
 /**
