@@ -94,7 +94,7 @@ Then open a new terminal in the folder of your project, and run:
 branchkit init
 ```
 
-It finds your dev database by itself and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
+It finds the dev database that your main branch uses, and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
 
 <h3 id="new">
   <b>2.</b> Start a branch with its own database
@@ -134,7 +134,7 @@ Save a checkpoint before you or your agent try something risky:
 branchkit checkpoint save before-sale
 ```
 
-Say you want to lower the price of 12 products, but your script does it for all 1,000. Go back to the checkpoint:
+Say you want to lower the price of 2 products, but your script does it for all 240. Go back to the checkpoint:
 
 ```sh
 branchkit checkpoint restore before-sale
@@ -157,10 +157,10 @@ branchkit merge add-sale
 shop_dev_add_sale into shop_dev
 
   TABLE     ROWS
-  products  \e[33m12 changed\e[0m
+  products  \e[33m2 changed\e[0m
 ```
 
-It first shows you what will change, and asks if you want to go on. After that, the 12 products have their new price in your dev database too. If your branch has new migrations, run them between the two merges.
+It first shows you what will change, and asks if you want to go on. After that, both products have their new price in your dev database too. If your branch has new migrations, run them between the two merges.
 
 Branchkit only brings over the rows you changed on the branch. If someone added a product to your dev database in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
 
