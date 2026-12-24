@@ -100,7 +100,7 @@ function withAdvice(program: Command, error: string): string {
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string): Promise<never> =>
-  Promise.reject(new RefusalError(`${prompt} Nothing is done yet: pass --yes once the user has agreed to this`));
+  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Pass --yes once the user has agreed to this`));
 
 const EXAMPLES = `
 Examples:

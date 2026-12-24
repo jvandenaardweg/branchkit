@@ -1550,7 +1550,7 @@ suite("standalone CLI against a real Postgres", () => {
       const err = result.err.join("\n");
       expect(err).toContain("Migration  20260101000000_coupons is new");
       expect(err).toContain("1 new · 1 changed · 1 only in base");
-      expect(err).toMatch(/1 base row will be lost\nerror: .*pass --yes/);
+      expect(err).toMatch(/1 base row will be lost\nerror: nothing is done yet\. This REPLACES e2e_promote .* Pass --yes/);
       expect(await names("e2e_promote")).toBe("1a 2b 9z");
       expect(await backups()).toEqual([]);
     }, 60_000);
@@ -1826,7 +1826,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const settled = ["prices", "--take", "item=branch", "--ref", "note.item_id=item"];
       expect(await mergeIn(main, ...settled)).toMatchObject({
         code: 2,
-        json: { error: expect.stringContaining("pass --yes"), refused: true },
+        json: { error: expect.stringContaining("Pass --yes"), refused: true },
       });
       const declined = await mergeText(main, false, ...settled);
       expect(declined).toMatchObject({ code: 0, out: "" });
@@ -2061,7 +2061,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       // The plan is for who reads along: with --json, stdout only has the refusal.
       expect(await mergeIn(main, "prices", "--take", "base")).toMatchObject({
         code: 2,
-        json: { error: expect.stringContaining("pass --yes"), refused: true },
+        json: { error: expect.stringContaining("Pass --yes"), refused: true },
         out: { length: 1 },
       });
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
@@ -2079,7 +2079,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     const lossy = [
       ["This DROPS database", "rm"],
       ["This REPLACES database", "reset"],
-      ["This REPLACES", "promote"],
+      ["This REPLACES \\S+ with a copy of", "promote"],
       ["This ROLLS BACK database", "checkpoint", "restore", "before"],
       ["This DROPS checkpoint", "checkpoint", "rm", "before"],
     ];
@@ -2087,7 +2087,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const { code, json, out } = await cli(...command, "--worktree", feature);
       expect({ code, json, objects: out.length }, command.join(" ")).toEqual({
         code: 2,
-        json: { error: expect.stringMatching(new RegExp(`^${question}.* pass --yes`)), refused: true },
+        json: { error: expect.stringMatching(new RegExp(`^nothing is done yet\\. ${question}.* Pass --yes`)), refused: true },
         objects: 1,
       });
     }

@@ -169,7 +169,7 @@ suite("prune against a real Postgres", () => {
     );
     const asJson = await cli(["prune", "--json", "--worktree", repo], () => Promise.resolve(true));
     expect(asJson.code).toBe(2);
-    expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringContaining("pass --yes"), refused: true });
+    expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/), refused: true });
     expect(await cli(["prune", "--worktree", repo], () => Promise.resolve(false))).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 

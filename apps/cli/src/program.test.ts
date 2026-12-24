@@ -205,7 +205,7 @@ describe("on the terminal that it is started from", () => {
 
     tty = fakeTty({ terminals: ["stdout", "stderr"] });
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow(
-      "This DROPS it. Nothing is done yet: pass --yes once the user has agreed to this"
+      "nothing is done yet. This DROPS it. Pass --yes once the user has agreed to this"
     );
     expect(tty.written()).toBe("");
   });
