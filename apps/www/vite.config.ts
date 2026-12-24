@@ -22,5 +22,14 @@ export default defineConfig({
       },
     }),
     react(),
+    {
+      name: "reload-pages",
+      // Visitors don't get React, so in the browser nothing notices that a page or its styles changed.
+      hotUpdate({ modules, server }) {
+        if (this.environment.name === "ssr" && modules.length > 0) {
+          server.environments.client.hot.send({ type: "full-reload" });
+        }
+      },
+    },
   ],
 });

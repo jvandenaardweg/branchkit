@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
@@ -23,7 +22,6 @@ import {
   SideBySidePicture,
   SkillPicture,
 } from "./pictures";
-import { startHome } from "./start";
 
 const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
@@ -334,9 +332,8 @@ function Install() {
   );
 }
 
-/** The markup is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
+/** The markup is static: client.tsx plays the pictures and handles the buttons, and React isn't sent to the browser. */
 export function HomePage() {
-  useEffect(startHome, []);
   return (
     <>
       <a className="skip" href="#main">
