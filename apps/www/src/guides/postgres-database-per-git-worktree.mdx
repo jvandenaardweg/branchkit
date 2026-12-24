@@ -26,15 +26,15 @@ export const sources = [
   ["Prisma: drift and resets", "https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production"],
 ];
 
-With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still uses the same local database. When one branch changes the database, it changes for all the others too.
+With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still uses the same local database: your dev database. When one branch changes it, it changes for all the others too.
 
-The fix is to give every worktree its own copy of the database. You can do that by hand, or let Branchkit do it for you. This guide shows both.
+The fix is to give every worktree its own copy of your dev database. You can do that by hand, or let Branchkit do it for you. This guide shows both.
 
 <h2 id="problem">What goes wrong when worktrees share a database</h2>
 
 Say your project is a shop, and you have two worktrees. In the branch `add-sale` you lower some prices. In the branch `fix-tax` you rename the column `price` to `net_price`, and run the migration.
 
-That renames the column in the one database that both branches use. The app in `add-sale` still asks for `price`, so it breaks:
+That renames the column in your dev database, which both branches use. The app in `add-sale` still asks for `price`, so it breaks:
 
 ```ansi
 \e[31merror:\e[0m column "price" does not exist
@@ -53,7 +53,7 @@ Prisma found a change that this branch knows nothing about, and its advice is to
 
 <h2 id="by-hand">The old way: copy the database by hand</h2>
 
-Say you’re about to start on `add-sale`. The folder of your project is `shop`, and its database is `shop_dev`. You create the worktree, and copy your `.env` to it:
+Say you’re about to start on `add-sale`. The folder of your project is `shop`, and your dev database is `shop_dev`. You create the worktree, and copy your `.env` to it:
 
 ```sh
 git worktree add -b add-sale ../shop_add_sale
@@ -69,7 +69,7 @@ Now it needs its own database. By hand, that takes four steps:
 
 You do this again for every branch. And it leaves you with more to think about:
 
-- If you forget to change `.env` once, that branch still changes `shop_dev`.
+- If you forget to change `.env` once, that branch still changes your dev database.
 - If a script ruins your copy, there is no way back. You make a new copy and start over.
 - When you merge the branch, git brings over your code. The data you changed stays behind in the copy.
 - Old copies stay on your disk until you remember to delete them.
@@ -94,7 +94,7 @@ Then open a new terminal in the folder of your project, and run:
 branchkit init
 ```
 
-It finds your database by itself and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
+It finds your dev database by itself and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
 
 <h3 id="new">
   <b>2.</b> Start a branch with its own database
@@ -120,7 +120,7 @@ branchkit new
   a copy of shop_dev as of just now
 ```
 
-The branch has a full copy of your database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
+The branch has a full copy of your dev database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
 
 Start the app in the new folder, and it uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working.
 
@@ -146,7 +146,7 @@ It asks if you’re sure, and then your data is back to how it was. You can do t
   <b>4.</b> Merge your code and your data
 </h3>
 
-When the branch is done, go back to the folder of your project. Git merges the code, and Branchkit merges the data:
+When the branch is done, go back to the folder of your project. Git merges the code into `main`, and Branchkit merges the data into your dev database:
 
 ```sh
 git merge add-sale
@@ -160,9 +160,9 @@ shop_dev_add_sale into shop_dev
   products  \e[33m12 changed\e[0m
 ```
 
-It first shows you what will change, and asks if you want to go on. After that, the 12 products have their new price in `shop_dev` too. If your branch has new migrations, run them between the two merges.
+It first shows you what will change, and asks if you want to go on. After that, the 12 products have their new price in your dev database too. If your branch has new migrations, run them between the two merges.
 
-Branchkit only brings over the rows you changed on the branch. If someone added a product to `shop_dev` in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
+Branchkit only brings over the rows you changed on the branch. If someone added a product to your dev database in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
 
 <h3 id="clean">
   <b>5.</b> Clean up
@@ -181,7 +181,7 @@ It shows you what it found, and asks before it deletes anything.
 
 Worktrees are a good way to let several coding agents work at the same time. That is also when a shared database goes wrong the fastest.
 
-Your agents got a skill when you installed Branchkit. It tells them to ask you a question before they change your database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself.
+Your agents got a skill when you installed Branchkit. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself.
 
 <h2 id="compare">Both ways compared</h2>
 

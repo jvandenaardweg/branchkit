@@ -1,6 +1,6 @@
 import { AppWindow, Dash, DatabaseTile, Dot, Label, Line, Picture } from "../home/drawing";
 
-/** The database of the project, and a copy of it for each of two branches. */
+/** The dev database, and a copy of it for each of two branches. Every database has the name of its branch. */
 export function WorktreeCover() {
   return (
     <Picture size={[650, 304]} className="cover">
@@ -15,7 +15,7 @@ export function WorktreeCover() {
       <Dot x={164} y={150} ink="w" />
       {[75, 225].flatMap((y) => [279, 377, 470].map((x) => <Dot key={`${x} ${y}`} x={x} y={y} ink="g" />))}
       <Label x={110} y={228} ink="w">
-        shop_dev
+        main
       </Label>
       <Label x={328} y={146} ink="w">
         add-sale
