@@ -18,7 +18,7 @@ export function WorktreeCover() {
         shop_dev
       </Label>
       <Label x={328} y={146} ink="w">
-        pricing
+        new-prices
       </Label>
       <Label x={328} y={296} ink="w">
         search

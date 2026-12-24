@@ -22,8 +22,6 @@ export const highlight: RehypeShikiOptions = {
     ],
     colors: { "terminal.ansiRed": "#ef6a5a", "terminal.ansiGreen": "#2fbf7d", "terminal.ansiYellow": "#dba63f" },
   },
-  // ```sh title="../shop_payments/.env"
-  parseMetaString: (meta) => ({ title: meta.match(/title="(.+)"/)?.[1] }),
   mergeWhitespaces: "never",
   transformers: [
     {

@@ -32,7 +32,7 @@ The fix is to give every worktree its own copy of the database. You can do that 
 
 <h2 id="problem">What goes wrong when worktrees share a database</h2>
 
-Say you have two worktrees: one for the branch `pricing` and one for the branch `search`. In `pricing` you add a column to the `products` table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
+Say you have two worktrees: one for the branch `new-prices` and one for the branch `search`. In `new-prices` you add a column to the `products` table and run the migration. Later you run a migration in `search`. Prisma stops, and says something like this:
 
 ```ansi
 \e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
@@ -41,23 +41,26 @@ You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-You did nothing wrong in `search`. Prisma found a column that this branch knows nothing about, because `pricing` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
+You did nothing wrong in `search`. Prisma found a column that this branch knows nothing about, because `new-prices` added it. If you or your coding agent follow the advice and reset, you lose the data of both branches.
 
 <h2 id="by-hand">The old way: copy the database by hand</h2>
 
-Postgres can copy a database, but not while something is connected to it. So first you stop your app. Then you make the copy and the worktree. Here the project is called `shop`, and its database `shop_dev`:
+Say you start a new branch called `new-prices`. Your project is called `shop`, and its database `shop_dev`. You create the worktree, and copy your `.env` to it:
 
 ```sh
-createdb --template=shop_dev shop_pricing
-git worktree add -b pricing ../shop_pricing
-cp .env ../shop_pricing/.env
+git worktree add -b new-prices ../shop_new_prices
+cp .env ../shop_new_prices/.env
 ```
 
-Now you open the new `.env`, change `shop_dev` to `shop_pricing`, and start your app again.
+Now it needs its own database. By hand, that takes four steps:
 
-The branch has its own database now. But you do this again for every branch, and that is only the start:
+1. Stop your app. Postgres can’t copy a database while something is connected to it.
+2. Run `createdb --template=shop_dev shop_new_prices` to make the copy.
+3. Open the new `.env`, and change `shop_dev` to `shop_new_prices`.
+4. Start your app again.
 
-- You stop your app every time you need a copy.
+You do this again for every branch. And it leaves you with more to think about:
+
 - If you forget to change `.env` once, that branch still changes `shop_dev`.
 - If a script ruins your copy, there is no way back. You make a new copy and start over.
 - When you merge the branch, git brings over your code. The data you added stays behind in the copy.
@@ -83,28 +86,33 @@ Then open a new terminal in the folder of your project, and run:
 branchkit init
 ```
 
-It finds your database by itself and shows you what it found. Press Enter if it’s right. You only do this once for a project.
+It finds your database by itself and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
 
 <h3 id="new">
   <b>2.</b> Start a branch with its own database
 </h3>
 
-Create the worktree like you always do. Then run `branchkit new` in it:
+Create the worktree in the same way as before, and go to its folder:
 
 ```sh
-git worktree add -b pricing ../shop_pricing
-cp .env ../shop_pricing/.env
-cd ../shop_pricing
+git worktree add -b new-prices ../shop_new_prices
+cp .env ../shop_new_prices/.env
+cd ../shop_new_prices
+```
+
+The four steps by hand are now one command:
+
+```sh
 branchkit new
 ```
 
 ```ansi
-.env: DATABASE_URL → shop_dev_pricing
-\e[32mcreated shop_dev_pricing\e[0m
+.env: DATABASE_URL → shop_dev_new_prices
+\e[32mcreated shop_dev_new_prices\e[0m
   a copy of shop_dev as of just now
 ```
 
-That’s all. The branch has a full copy of your database, with all your tables and data. You didn’t have to stop your app, and Branchkit changed the `.env` for you.
+The branch has a full copy of your database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
 
 Start the app in the new folder, and it uses its own database. Whatever happens there, `shop_dev` stays the same.
 
@@ -118,28 +126,28 @@ Save a checkpoint before you or your agent try something risky:
 branchkit checkpoint save before-sale
 ```
 
-Say you want to put 12 products on sale, but your script does it for all 1,000. Go back to the checkpoint and try again:
+Say you want to put 12 products on sale, but your script does it for all 1,000. Go back to the checkpoint:
 
 ```sh
 branchkit checkpoint restore before-sale
 ```
 
-You can do this as often as you like, because it’s only the database of this branch.
+It asks if you’re sure, and then your data is back to how it was. You can do this as often as you like, because it’s only the database of this branch.
 
 <h3 id="merge">
   <b>4.</b> Merge your code and your data
 </h3>
 
-When the branch is done, go back to the folder of your project. Merge the code and run the migrations. Then let Branchkit merge the data:
+When the branch is done, go back to the folder of your project. Merge the code and run the migrations, here with Prisma. Then let Branchkit merge the data:
 
 ```sh
-git merge pricing
+git merge new-prices
 npx prisma migrate dev
-branchkit merge pricing
+branchkit merge new-prices
 ```
 
 ```ansi
-shop_dev_pricing into shop_dev
+shop_dev_new_prices into shop_dev
 
   TABLE     ROWS
   products  \e[33m12 changed\e[0m
@@ -156,7 +164,7 @@ Branchkit only brings over the rows you changed on the branch. If someone added 
 Stop the app in the worktree, and remove the worktree. Branchkit then finds the database that nobody needs any more:
 
 ```sh
-git worktree remove ../shop_pricing
+git worktree remove ../shop_new_prices
 branchkit prune
 ```
 

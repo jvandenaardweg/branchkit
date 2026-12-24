@@ -73,11 +73,10 @@ export function GuidesPage({ covers }: { covers: Record<string, ReactNode> }) {
 }
 
 /** A block of code, which Shiki already colored (highlight.ts). What a terminal prints is not there to copy. */
-function Code({ title, children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
+function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const output = lang === "ansi";
   return (
     <div className={output ? "code out" : "code"}>
-      {title && <p className="name">{title}</p>}
       <pre {...pre}>{children}</pre>
       {!output && (
         <button className="copy" type="button" aria-label="Copy">
@@ -121,7 +120,14 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
   );
 }
 
-const ELEMENTS = { a: External, pre: Code, Table };
+/** A name in the text, such as new-prices, stays on one line. A command may go on at the next word. */
+const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => (
+  <code className={typeof children === "string" && !children.includes(" ") ? "whole" : undefined} {...code}>
+    {children}
+  </code>
+);
+
+const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table };
 
 /** `text` is a whole .mdx file. */
 export function GuidePage({ guide, cover, text }: { guide: Guide; cover: ReactNode; text: typeof import("*.mdx") }) {
