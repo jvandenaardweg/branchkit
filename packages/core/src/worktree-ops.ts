@@ -16,7 +16,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
-import { type DbKind, type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
+import {
+  type DbKind,
+  type DbMeta,
+  dbCommentSql,
+  kindOf,
+  type MetaOf,
+  quoteLiteral,
+  readDbMeta,
+  readDbMetas,
+  setDbComment,
+} from "./db-meta";
 import { copyDbSettings } from "./db-settings";
 import { messageOf, RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
@@ -272,12 +282,38 @@ async function createEmptyDatabase(connector: PgConnector, dbName: string): Prom
   await connector.withClient("postgres", (client) => client.query(`CREATE DATABASE "${dbName}";`));
 }
 
+/**
+ * Create `dbName` empty, for a dump of `sourceDb`: with its encoding and locale, by which text sorts and compares, and from
+ * template0, since the dump already has what people put in template1.
+ */
+async function createDatabaseLike(connector: PgConnector, sourceDb: string, dbName: string): Promise<void> {
+  await connector.withClient("postgres", async (client) => {
+    // The whole row: which columns there are for the locale differs between Postgres 14, 15, 16 and 17.
+    const { rows } = await client.query<{ db: Partial<Record<string, string | null>>; encoding: string }>(
+      "SELECT pg_encoding_to_char(d.encoding) AS encoding, to_jsonb(d) AS db FROM pg_database d WHERE d.datname = $1",
+      [sourceDb]
+    );
+    const [{ db, encoding }] = rows;
+    const provider = { b: "builtin", c: "libc", i: "icu" }[db.datlocprovider ?? ""];
+    const options = {
+      ENCODING: encoding,
+      LC_COLLATE: db.datcollate,
+      LC_CTYPE: db.datctype,
+      LOCALE_PROVIDER: provider,
+      [`${provider}_LOCALE`]: db.datlocale ?? db.daticulocale,
+      ICU_RULES: db.daticurules,
+    };
+    const given = Object.entries(options).flatMap(([name, value]) => (value ? [` ${name} ${quoteLiteral(value)}`] : []));
+    await client.query(`CREATE DATABASE "${dbName}" TEMPLATE template0${given.join("")};`);
+  });
+}
+
 /** Replace `toDb` with a full (schema + data + migration history) copy of `fromDb` via dump/restore. */
 async function cloneViaDump(ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> {
   assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
-  await createEmptyDatabase(ctx.connector, toDb);
+  await createDatabaseLike(ctx.connector, fromDb, toDb);
   await ctx.tools.dumpRestore(fromDb, toDb, ctx.onEvent);
 }
 

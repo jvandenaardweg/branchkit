@@ -1535,7 +1535,7 @@ describe("promoteWorktreeDb — success", () => {
     expect(pg.dbs).toContain(backup);
     expect(pg.dumps).toEqual([{ from: "app_dev_wt_x", to: "app_snap_next" }]);
     // Base's clients are disconnected only once nothing is left to copy.
-    expect(pg.sqlLog.filter((sql) => /^(ALTER|CREATE DATABASE .* TEMPLATE)|datname = 'app_dev'/.test(sql))).toEqual([
+    expect(pg.sqlLog.filter((sql) => /^(ALTER|CREATE DATABASE .* TEMPLATE ")|datname = 'app_dev'/.test(sql))).toEqual([
       'CREATE DATABASE "app_snap_next_base" TEMPLATE "app_snap_next" STRATEGY FILE_COPY;',
       expect.stringContaining("pg_terminate_backend"),
       `ALTER DATABASE "app_dev" RENAME TO "${backup}";`,

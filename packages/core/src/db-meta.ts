@@ -185,12 +185,12 @@ export async function setDbComment<K extends DbKind>(connector: PgConnector, dbN
 /** The statement behind {@link setDbComment}, for worktree-ops to run together with others. */
 export function dbCommentSql<K extends DbKind>(dbName: string, kind: K, meta: MetaOf<K>): string {
   assertSafeIdentifier("database name", dbName);
-  // An E'' literal escapes backslashes itself, so the JSON (whose escapes are
-  // backslashes) round-trips whatever the server's standard_conforming_strings is.
-  const literal = JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) })
-    .replace(/\\/g, "\\\\")
-    .replace(/'/g, "''");
-  return `COMMENT ON DATABASE "${dbName}" IS E'${literal}';`;
+  return `COMMENT ON DATABASE "${dbName}" IS ${quoteLiteral(JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) }))};`;
+}
+
+/** `text` as a string in SQL. An E'' literal escapes backslashes itself, so it round-trips whatever the server's standard_conforming_strings is. */
+export function quoteLiteral(text: string): string {
+  return `E'${text.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 
 /** Read a database's provenance comment back into {@link DbMeta} ({} when absent). */

@@ -17,7 +17,7 @@ import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { interceptQueries } from "./testing/fake-pg";
-import { hasDocker, startPostgres } from "./testing/postgres-container";
+import { hasDocker, serverIn, startPostgres } from "./testing/postgres-container";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -55,41 +55,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
 
   beforeAll(async () => {
     container = await startPostgres(16);
-    const baseUri = container.getConnectionUri();
-    uriFor = (db) => {
-      const url = new URL(baseUri);
-      url.pathname = `/${db}`;
-      return url.toString();
-    };
-
-    connector = {
-      async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-        const client = new Client({ connectionString: uriFor(database) });
-        await client.connect();
-        try {
-          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
-          return await fn(sql);
-        } finally {
-          await client.end();
-        }
-      },
-    };
-
-    // pg_dump | pg_restore executed INSIDE the container (its own binaries match the
-    // server), reaching Postgres over TCP with the container's credentials.
-    tools = {
-      async dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
-        onEvent({ data: `pg_dump ${fromDb} | pg_restore ${toDb}`, type: "log" });
-        const user = container.getUsername();
-        const pass = container.getPassword();
-        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc --no-owner --no-privileges -d ${fromDb}`;
-        const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
-        const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
-        if (result.exitCode !== 0) {
-          throw new Error(`dumpRestore(${fromDb} -> ${toDb}) failed (exit ${result.exitCode}): ${result.output}`);
-        }
-      },
-    };
+    ({ connector, tools, uriFor } = serverIn(container));
   }, 120_000);
 
   afterAll(async () => {

@@ -217,7 +217,17 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: this.clients.delete(name) ? [{ pg_terminate_backend: true }] : [] };
     }
 
-    if (text.includes("TEMPLATE")) {
+    // createDatabaseLike: every database has the same locale here.
+    if (text.startsWith("SELECT pg_encoding_to_char")) {
+      const locale = {
+        datcollate: "en_US.utf8",
+        datctype: "en_US.utf8",
+        ...(this.serverVersionNum < 150_000 ? {} : { datlocprovider: "c" }),
+      };
+      return { rows: this.dbs.has(String(values?.[0])) ? [{ db: locale, encoding: "UTF8" }] : [] };
+    }
+
+    if (text.includes('TEMPLATE "')) {
       const match = text.match(/^CREATE DATABASE "([^"]+)" TEMPLATE "([^"]+)"( STRATEGY FILE_COPY)?;$/);
       if (!match) {
         throw new Error(`fake: unparseable TEMPLATE statement: ${text}`);
@@ -246,7 +256,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.startsWith("CREATE DATABASE")) {
-      const name = text.match(/^CREATE DATABASE "([^"]+)";$/)?.[1];
+      const name = text.match(/^CREATE DATABASE "([^"]+)"(?: TEMPLATE template0(?: [A-Z_]+ E'[^']+')+)?;$/)?.[1];
       if (!name) {
         throw new Error(`fake: unparseable CREATE DATABASE statement: ${text}`);
       }
