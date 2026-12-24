@@ -1,17 +1,31 @@
+import type * as ChildProcess from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// git.ts wraps execFile in promisify at module load. A plain callback-style mock works
-// under promisify as long as the callback's success value is the { stdout } object
-// (the real execFile's promisify custom would produce the same shape).
-const execFileMock = vi.hoisted(() => vi.fn());
-vi.mock("node:child_process", () => ({ execFile: execFileMock }));
-const statMock = vi.hoisted(() => vi.fn());
-vi.mock("node:fs/promises", () => ({ stat: statMock }));
+/** What was asked of git, without the `-C <dir>`. It is the real git that answers: a made-up answer only tests what we think it says. */
+const asked = vi.hoisted((): string[][] => []);
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcess>();
+  const run = (file: string, args: string[], ...rest: object[]): unknown => {
+    asked.push(args.slice(2));
+    return (promisify(actual.execFile) as (...all: unknown[]) => unknown)(file, args, ...rest);
+  };
+  return { ...actual, execFile: Object.assign(() => undefined, { [promisify.custom]: run }) };
+});
+
+const { execFileSync } = await vi.importActual<typeof ChildProcess>("node:child_process");
 
 import {
+  askGit,
+  buildFetchEnv,
   clearGitCaches,
   defaultBranchRef,
   fetchOrigin,
+  fetchOutcomeLabel,
   findMainBranch,
   getBranchForPath,
   getMainWorktreeRoot,
@@ -25,876 +39,661 @@ import {
   listWorktrees,
   originRemoteUrl,
   parseGithubOwner,
+  parsePorcelainWorktrees,
   pruneWorktrees,
   readTreeFile,
   toExternalGitUrl,
 } from "./git";
 
-type GitHandler = (args: string[]) => string;
+let dir: string;
+/** On `main`, with one commit. */
+let repo: string;
 
-/** Route every git invocation through `handler`; throwing simulates a git failure. */
-function mockGit(handler: GitHandler): void {
-  execFileMock.mockImplementation(
-    (_cmd: string, args: string[], callback: (err: Error | null, result?: { stdout: string; stderr: string }) => void) => {
-      try {
-        callback(null, { stdout: handler(args), stderr: "" });
-      } catch (error) {
-        callback(error as Error);
-      }
-    }
-  );
+const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+
+function commit(cwd: string, message: string, files: Record<string, string> = {}): string {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(cwd, path, ".."), { recursive: true });
+    writeFileSync(join(cwd, path), content);
+  }
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message);
+  return git(cwd, "rev-parse", "HEAD");
 }
 
-function gitCalls(): string[][] {
-  return execFileMock.mock.calls.map((call) => call[1] as string[]);
+function makeRepo(name: string, branch = "main"): string {
+  const path = join(dir, name);
+  git(dir, "init", "-q", "-b", branch, path);
+  return path;
 }
+
+/** How often git was asked for `subcommand` since the last time. */
+function timesAsked(subcommand: string): number {
+  const times = asked.filter((args) => args.includes(subcommand)).length;
+  asked.length = 0;
+  return times;
+}
+
+/** Only the clock: git itself needs the timers. */
+function stopClock(): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+}
+const pass = (ms: number): void => void vi.setSystemTime(Date.now() + ms);
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 
 beforeEach(() => {
-  execFileMock.mockReset();
-  statMock.mockReset();
+  // Not what this machine has configured.
+  vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+  for (const who of ["AUTHOR", "COMMITTER"]) {
+    vi.stubEnv(`GIT_${who}_NAME`, "t");
+    vi.stubEnv(`GIT_${who}_EMAIL`, "t@t");
+    vi.stubEnv(`GIT_${who}_DATE`, "1700000000 +0000");
+  }
   clearGitCaches();
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "bk-git-")));
+  repo = makeRepo("repo");
+  commit(repo, "one");
+  asked.length = 0;
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  rmSync(dir, { force: true, recursive: true });
 });
 
 describe("parseGithubOwner", () => {
   it("extracts the owner from every github.com remote form", () => {
-    expect(parseGithubOwner("git@github.com:acme/app.git")).toBe("acme");
-    expect(parseGithubOwner("https://github.com/acme/app.git")).toBe("acme");
-    expect(parseGithubOwner("https://github.com/acme/app")).toBe("acme");
-    expect(parseGithubOwner("ssh://git@github.com/acme/app.git")).toBe("acme");
-    expect(parseGithubOwner("https://github.com/acme/app/")).toBe("acme");
+    for (const url of [
+      "git@github.com:acme/app.git",
+      "https://github.com/acme/app.git",
+      "https://github.com/acme/app",
+      "ssh://git@github.com/acme/app.git",
+      "https://github.com/acme/app/",
+      " https://GitHub.com/acme/app\n",
+    ]) {
+      expect(parseGithubOwner(url), url).toBe("acme");
+    }
+    expect(parseGithubOwner("git@github.com:a/app.git")).toBe("a");
+    expect(parseGithubOwner("git@github.com:a-1/app.git")).toBe("a-1");
   });
 
   it("returns null for non-github or malformed remotes", () => {
-    expect(parseGithubOwner("git@gitlab.com:owner/repo.git")).toBeNull();
-    expect(parseGithubOwner("https://example.com/foo/bar.git")).toBeNull();
-    expect(parseGithubOwner("not a url")).toBeNull();
+    for (const url of [
+      "git@gitlab.com:owner/repo.git",
+      "https://example.com/foo/bar.git",
+      "not a url",
+      "https://github.com/acme/app/issues",
+      "https://github.com/-acme/app",
+      "https://github.com/acme-/app",
+      "https://github.com/ac?me/app",
+    ]) {
+      expect(parseGithubOwner(url), url).toBeNull();
+    }
   });
 });
 
 describe("toExternalGitUrl", () => {
   it("rewrites scp and ssh remotes to a browsable https url and strips .git", () => {
     expect(toExternalGitUrl("git@github.com:acme/app.git")).toBe("https://github.com/acme/app");
+    expect(toExternalGitUrl(" git@github.com:acme/app.github.git\n")).toBe("https://github.com/acme/app.github");
     expect(toExternalGitUrl("ssh://git@github.com/acme/app.git")).toBe("https://github.com/acme/app");
+    expect(toExternalGitUrl("ssh://github.com/acme/app.github")).toBe("https://github.com/acme/app.github");
     expect(toExternalGitUrl("git://gitlab.com/owner/repo.git")).toBe("https://gitlab.com/owner/repo");
   });
 
   it("normalizes http(s) remotes and leaves anything else untouched", () => {
     expect(toExternalGitUrl("https://github.com/acme/app.git")).toBe("https://github.com/acme/app");
-    expect(toExternalGitUrl("https://github.com/acme/app")).toBe("https://github.com/acme/app");
-    expect(toExternalGitUrl("/local/path/to/repo")).toBe("/local/path/to/repo");
+    expect(toExternalGitUrl("HTTP://github.com/acme/app.github")).toBe("HTTP://github.com/acme/app.github");
+    for (const other of ["/local/path/to/repo.git", "/local/https://x.git", "file:///ssh://a/b.git", "/a b@c:d.git"]) {
+      expect(toExternalGitUrl(other)).toBe(other);
+    }
+  });
+});
+
+describe("askGit", () => {
+  it("has what git prints, and null for what it can't answer", async () => {
+    expect(await askGit(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(await askGit(repo, "config", "--get", "no.such")).toBeNull();
+    expect(await askGit(join(dir, "nowhere"), "status")).toBeNull();
   });
 });
 
 describe("originRemoteUrl / githubOwner", () => {
-  it("reads and caches the origin remote url per repo dir", async () => {
-    mockGit((args) => {
-      if (args.includes("remote") && args.includes("get-url")) {
-        return "git@github.com:acme/app.git\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme/app.git");
-    expect(await originRemoteUrl("/repo")).toBe("git@github.com:acme/app.git");
-    expect(execFileMock).toHaveBeenCalledTimes(1);
-    expect(await githubOwner("/repo")).toBe("acme");
+  it("reads the origin remote, once in five minutes", async () => {
+    stopClock();
+    git(repo, "remote", "add", "origin", "git@github.com:acme/app.git");
+    expect(await originRemoteUrl(repo)).toBe("git@github.com:acme/app.git");
+    expect(await githubOwner(repo)).toBe("acme");
+    git(repo, "remote", "set-url", "origin", "git@github.com:other/app.git");
+    pass(5 * MINUTE - 1);
+    expect(await githubOwner(repo)).toBe("acme");
+    expect(timesAsked("get-url")).toBe(1);
+    pass(1);
+    expect(await githubOwner(repo)).toBe("other");
   });
 
-  it("caches a missing origin as null (no repeated git calls)", async () => {
-    mockGit(() => {
-      throw new Error("fatal: No such remote 'origin'");
-    });
-
-    expect(await originRemoteUrl("/repo")).toBeNull();
-    expect(await githubOwner("/repo")).toBeNull();
-    expect(execFileMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("treats blank stdout from a successful get-url as no remote", async () => {
-    mockGit((args) => {
-      if (args.includes("remote") && args.includes("get-url")) {
-        return "  \n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await originRemoteUrl("/repo")).toBeNull();
+  it("remembers that there is none too", async () => {
+    expect(await originRemoteUrl(repo)).toBeNull();
+    expect(await githubOwner(repo)).toBeNull();
+    expect(timesAsked("get-url")).toBe(1);
   });
 });
 
+/** A clone of a repo whose default branch is `branch`. */
+function cloneOf(branch: string): { clone: string; origin: string } {
+  const origin = makeRepo("origin", branch);
+  commit(origin, "one");
+  const clone = join(dir, "clone");
+  git(dir, "clone", "-q", origin, clone);
+  return { clone, origin };
+}
+
 describe("defaultBranchRef", () => {
-  it("caches the resolved ref per worktree path", async () => {
-    mockGit((args) => {
-      if (args.includes("symbolic-ref")) {
-        return "refs/remotes/origin/develop\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await defaultBranchRef("/wt")).toBe("origin/develop");
-    expect(await defaultBranchRef("/wt")).toBe("origin/develop");
-    expect(execFileMock).toHaveBeenCalledTimes(1);
-
-    // A different path is its own cache entry.
-    expect(await defaultBranchRef("/other")).toBe("origin/develop");
-    expect(execFileMock).toHaveBeenCalledTimes(2);
+  it("is what origin's HEAD was when it was cloned, remembered per path", async () => {
+    const { clone } = cloneOf("release/next");
+    expect(await defaultBranchRef(clone)).toBe("origin/release/next");
+    expect(await defaultBranchRef(clone)).toBe("origin/release/next");
+    expect(timesAsked("symbolic-ref")).toBe(1);
   });
 
-  it("caches a failed lookup as null (negative caching)", async () => {
-    mockGit(() => {
-      throw new Error("no origin/HEAD");
-    });
-
-    expect(await defaultBranchRef("/wt")).toBeNull();
-    expect(await defaultBranchRef("/wt")).toBeNull();
-    expect(execFileMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("resolves to null when symbolic-ref yields an empty ref", async () => {
-    mockGit((args) => {
-      if (args.includes("symbolic-ref")) {
-        return "refs/remotes/\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await defaultBranchRef("/wt")).toBeNull();
+  it("is null without an origin, which is remembered too", async () => {
+    expect(await defaultBranchRef(repo)).toBeNull();
+    expect(await defaultBranchRef(repo)).toBeNull();
+    expect(timesAsked("symbolic-ref")).toBe(1);
   });
 });
 
 describe("findMainBranch", () => {
-  /** A repo with these refs, origin's default branch and `init.defaultBranch`. */
-  function repoWith(refs: string[], origin: string | null, configured: string | null, bareHead?: string): void {
-    clearGitCaches();
-    mockGit((args) => {
-      if (args.includes("--is-bare-repository")) {
-        return bareHead === undefined ? "false\nmain\n" : `true\n${bareHead}\n`;
-      }
-      const answer = args.includes("symbolic-ref")
-        ? origin
-        : args.includes("config")
-          ? configured
-          : refs.find((ref) => args.some((arg) => arg.startsWith(ref)));
-      if (!answer) {
-        throw new Error("none");
-      }
-      return `${answer}\n`;
-    });
-  }
-
   it("is origin's default branch, from here when it is there", async () => {
-    repoWith(["refs/heads/trunk", "refs/heads/main"], "origin/trunk", "main");
-    expect(await findMainBranch("/repo")).toEqual({ name: "trunk", ref: "refs/heads/trunk" });
-    repoWith(["refs/heads/main"], "origin/trunk", null);
-    expect(await findMainBranch("/repo")).toEqual({ name: "trunk", ref: "origin/trunk" });
+    const { clone } = cloneOf("trunk");
+    git(clone, "switch", "-q", "-c", "main");
+    expect(await findMainBranch(clone)).toEqual({ name: "trunk", ref: "refs/heads/trunk" });
+    git(clone, "branch", "-q", "-D", "trunk");
+    expect(await findMainBranch(clone)).toEqual({ name: "trunk", ref: "origin/trunk" });
+  });
+
+  it("takes only the name of the remote off", async () => {
+    const { clone } = cloneOf("x/origin/y");
+    expect(await findMainBranch(clone)).toEqual({ name: "x/origin/y", ref: "refs/heads/x/origin/y" });
   });
 
   it("without an origin is the configured one, main or master, whichever exists", async () => {
-    repoWith(["refs/heads/dev", "refs/heads/main"], null, "dev");
-    expect(await findMainBranch("/repo")).toEqual({ name: "dev", ref: "refs/heads/dev" });
-    repoWith(["refs/heads/master"], null, "dev");
-    expect(await findMainBranch("/repo")).toEqual({ name: "master", ref: "refs/heads/master" });
-    repoWith(["refs/heads/other"], null, null);
-    expect(await findMainBranch("/repo")).toBeNull();
-    // `git clone --bare` gives it no origin/HEAD, but the HEAD of origin itself.
-    repoWith(["refs/heads/develop", "refs/heads/main"], null, null, "develop");
-    expect(await findMainBranch("/repo")).toEqual({ name: "develop", ref: "refs/heads/develop" });
+    git(repo, "branch", "dev");
+    git(repo, "branch", "master");
+    git(repo, "config", "init.defaultBranch", "dev");
+    git(repo, "switch", "-q", "-c", "feature");
+    expect(await findMainBranch(repo)).toEqual({ name: "dev", ref: "refs/heads/dev" });
+    git(repo, "branch", "-D", "dev");
+    expect(await findMainBranch(repo)).toEqual({ name: "main", ref: "refs/heads/main" });
+    git(repo, "branch", "-D", "main");
+    expect(await findMainBranch(repo)).toEqual({ name: "master", ref: "refs/heads/master" });
+    git(repo, "branch", "-D", "master");
+    expect(await findMainBranch(repo)).toBeNull();
+    expect(await findMainBranch(dir)).toBeNull();
+  });
+
+  it("of a bare repository is its HEAD, since `git clone --bare` gives it no origin/HEAD, also when a tag has its name", async () => {
+    const { origin } = cloneOf("develop");
+    git(origin, "branch", "main");
+    git(origin, "tag", "develop");
+    const bare = join(dir, "bare.git");
+    git(dir, "clone", "-q", "--bare", origin, bare);
+    expect(await findMainBranch(bare)).toEqual({ name: "develop", ref: "refs/heads/develop" });
   });
 });
 
 describe("listTreeDirectories", () => {
-  it("appends a trailing slash to the tree path and reduces entries to their basename", async () => {
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "abc123\n";
-      }
-      if (args.includes("ls-tree")) {
-        return "prisma/migrations/20240101_init\nprisma/migrations/20240202_more\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
+  const MIGRATIONS = "prisma/migrations";
+
+  it("has the names of the directories on a branch that is not checked out, also with other letters than ASCII", async () => {
+    commit(repo, "migrations", {
+      [`${MIGRATIONS}/20240101_init/migration.sql`]: "",
+      [`${MIGRATIONS}/20240202_año "x"/migration.sql`]: "",
+      [`${MIGRATIONS}/migration_lock.toml`]: "",
     });
-
-    const entries = await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
-
-    expect(entries).toEqual(["20240101_init", "20240202_more"]);
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "--", "prisma/migrations/"]);
+    git(repo, "switch", "-q", "-c", "other", "HEAD~1");
+    for (const path of [MIGRATIONS, `${MIGRATIONS}/`]) {
+      expect(await listTreeDirectories(repo, "main", path)).toEqual(["20240101_init", '20240202_año "x"']);
+    }
+    expect(await listTreeDirectories(repo, "other", MIGRATIONS)).toEqual([]);
   });
 
-  it("passes a tree path that already ends with a trailing slash through unchanged", async () => {
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "abc123\n";
-      }
-      if (args.includes("ls-tree")) {
-        return "";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations/")).toEqual([]);
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "ls-tree", "--name-only", "-d", "HEAD", "--", "prisma/migrations/"]);
+  it("lists them again only when the branch has moved, and keeps no more than one answer", async () => {
+    const first = commit(repo, "first", { [`${MIGRATIONS}/1/migration.sql`]: "" });
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
+    expect(timesAsked("ls-tree")).toBe(1);
+    commit(repo, "second", { [`${MIGRATIONS}/2/migration.sql`]: "" });
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1", "2"]);
+    git(repo, "reset", "-q", "--hard", first);
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
+    expect(timesAsked("ls-tree")).toBe(2);
   });
 
-  it("returns [] for a non-existent path (empty output, zero exit)", async () => {
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "abc123\n";
-      }
-      if (args.includes("ls-tree")) {
-        return "\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
+  it("says so when git can't, and does not take that for an answer", async () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    expect(await listTreeDirectories(repo, "nope", MIGRATIONS)).toEqual([]);
+    expect(error).toHaveBeenCalledExactlyOnceWith(`git ls-tree failed for nope:${MIGRATIONS}:`, expect.stringContaining("nope"));
 
-    expect(await listTreeDirectories("/repo", "HEAD", "no/such/dir")).toEqual([]);
-  });
-
-  it("caches entries per resolved commit SHA and re-fetches when the ref moves", async () => {
-    let sha = "abc123";
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return `${sha}\n`;
-      }
-      if (args.includes("ls-tree")) {
-        return `prisma/migrations/20240101_init_${sha}\n`;
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
-    // Second call resolved the SHA again but served ls-tree from the cache.
-    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(1);
-
-    sha = "def456";
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_def456"]);
-    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(2);
-  });
-
-  it("replaces the cache entry when the ref moves instead of retaining old-SHA entries", async () => {
-    let sha = "abc123";
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return `${sha}\n`;
-      }
-      if (args.includes("ls-tree")) {
-        return `prisma/migrations/20240101_init_${sha}\n`;
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
-    sha = "def456";
-    await listTreeDirectories("/repo", "HEAD", "prisma/migrations");
-    // Moving BACK to the first SHA must re-run ls-tree: the entry was overwritten,
-    // not kept alongside — one entry per path, so entries can't pile up per commit.
-    sha = "abc123";
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual(["20240101_init_abc123"]);
-    expect(gitCalls().filter((args) => args.includes("ls-tree"))).toHaveLength(3);
-  });
-
-  it("logs and returns [] on a genuine git failure (bad ref)", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mockGit(() => {
-      throw new Error("fatal: bad revision 'nope'");
-    });
-
-    expect(await listTreeDirectories("/repo", "nope", "prisma/migrations")).toEqual([]);
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining("git ls-tree failed for nope:prisma/migrations:"),
-      "fatal: bad revision 'nope'"
-    );
-
-    errorSpy.mockRestore();
-  });
-
-  it("logs the raw thrown value when the failure isn't an Error instance", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    execFileMock.mockImplementation((_cmd: string, _args: string[], callback: (err: unknown) => void) => {
-      callback("not-an-error-instance");
-    });
-
-    expect(await listTreeDirectories("/repo", "HEAD", "prisma/migrations")).toEqual([]);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("git ls-tree failed for"), "not-an-error-instance");
-
-    errorSpy.mockRestore();
+    // A repository that lost a file.
+    commit(repo, "first", { [`${MIGRATIONS}/1/migration.sql`]: "" });
+    const tree = git(repo, "rev-parse", "HEAD^{tree}");
+    const object = join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2));
+    const content = readFileSync(object);
+    rmSync(object, { force: true });
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual([]);
+    expect(error).toHaveBeenCalledTimes(2);
+    writeFileSync(object, content);
+    expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
   });
 });
 
 describe("readTreeFile", () => {
-  it("returns the file content at the given ref", async () => {
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "abc123\n";
-      }
-      if (args.includes("show")) {
-        return '{"entries":[]}';
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
+  const JOURNAL = "drizzle/meta/_journal.json";
 
-    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "show", "HEAD:drizzle/meta/_journal.json"]);
+  it("has the file as it is on a branch that is not checked out, byte for byte", async () => {
+    commit(repo, "journal", { [JOURNAL]: '{"entries":[]}\n\n' });
+    git(repo, "switch", "-q", "-c", "other", "HEAD~1");
+    expect(await readTreeFile(repo, "main", JOURNAL)).toBe('{"entries":[]}\n\n');
+    expect(await readTreeFile(repo, "other", JOURNAL)).toBeNull();
+    expect(await readTreeFile(repo, "nope", JOURNAL)).toBeNull();
   });
 
-  it("caches content per resolved commit SHA, including a missing-path null", async () => {
-    let showCalls = 0;
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "abc123\n";
-      }
-      if (args.includes("show")) {
-        showCalls += 1;
-        if (String(args.at(-1)).includes("missing.json")) {
-          throw new Error("fatal: path 'missing.json' does not exist in 'HEAD'");
-        }
-        return '{"entries":[]}';
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
-    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBe('{"entries":[]}');
-    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
-    expect(await readTreeFile("/repo", "HEAD", "missing.json")).toBeNull();
-    expect(showCalls).toBe(2);
-  });
-
-  it("returns null without logging when the path is missing on the ref", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mockGit(() => {
-      throw new Error("fatal: path 'drizzle/meta/_journal.json' does not exist in 'HEAD'");
-    });
-
-    expect(await readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json")).toBeNull();
-    expect(errorSpy).not.toHaveBeenCalled();
-
-    errorSpy.mockRestore();
-  });
-
-  it("returns null for a bad ref", async () => {
-    mockGit(() => {
-      throw new Error("fatal: bad revision 'nope'");
-    });
-
-    expect(await readTreeFile("/repo", "nope", "drizzle/meta/_journal.json")).toBeNull();
+  it("reads it again only when the branch has moved, also when it was not there", async () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    expect(await readTreeFile(repo, "main", JOURNAL)).toBeNull();
+    expect(await readTreeFile(repo, "main", JOURNAL)).toBeNull();
+    expect(timesAsked("show")).toBe(1);
+    commit(repo, "journal", { [JOURNAL]: "1" });
+    expect(await readTreeFile(repo, "main", JOURNAL)).toBe("1");
+    expect(await readTreeFile(repo, "main", JOURNAL)).toBe("1");
+    expect(timesAsked("show")).toBe(1);
+    // It is no failure that a branch doesn't have it.
+    expect(error).not.toHaveBeenCalled();
   });
 });
 
-describe("listStaleWorktrees", () => {
-  it("keeps only prunable entries, capturing path, branch, and reason", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return [
-          "worktree /repo",
-          "HEAD abc123",
-          "branch refs/heads/main",
-          "",
-          "worktree /repo/wt-gone",
-          "HEAD def456",
-          "branch refs/heads/feature/foo",
-          "prunable gitdir file points to non-existent location",
-          "",
-        ].join("\n");
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
+describe("the worktrees of a repository", () => {
+  it("are the primary one first, then the linked ones, without those whose folder is gone", async () => {
+    const [detached, feature, gone, goneToo] = ["wt detached", "wt-feature", "wt-gone", "wt-gone-too"].map((name) => join(dir, name));
+    git(repo, "worktree", "add", "-q", "--detach", detached);
+    git(repo, "worktree", "add", "-q", "-b", "feature/refs/heads/x", feature);
+    git(repo, "worktree", "add", "-q", "-b", "feature/foo", gone);
+    git(repo, "worktree", "add", "-q", "--detach", goneToo);
+    rmSync(gone, { recursive: true });
+    rmSync(goneToo, { recursive: true });
+    const head = git(repo, "rev-parse", "HEAD");
 
-    const stale = await listStaleWorktrees("/repo");
-
-    // The live main worktree is excluded; only the prunable one is returned.
-    expect(stale).toEqual([{ branch: "feature/foo", path: "/repo/wt-gone", reason: "gitdir file points to non-existent location" }]);
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "list", "--porcelain"]);
-  });
-
-  it("reads a detached prunable worktree and tolerates a reasonless prunable line", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return ["worktree /repo/wt-detached", "HEAD 789abc", "detached", "prunable", ""].join("\n");
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await listStaleWorktrees("/repo")).toEqual([{ branch: null, path: "/repo/wt-detached", reason: "" }]);
-  });
-
-  it("returns [] when nothing is prunable", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return "worktree /repo\nHEAD abc123\nbranch refs/heads/main\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await listStaleWorktrees("/repo")).toEqual([]);
-  });
-});
-
-describe("getWorktreeGitInfo", () => {
-  /** Serves last-commit + status; rev-list succeeds only for refs in `working`. */
-  function worktreeHandler(working: Set<string>): GitHandler {
-    return (args) => {
-      if (args.includes("show")) {
-        return "1700000000\0subject line\n";
-      }
-      if (args.includes("status")) {
-        return " M file.ts\n";
-      }
-      if (args.includes("rev-list")) {
-        const range = args[args.length - 1];
-        const base = range.replace("...HEAD", "");
-        if (!working.has(base)) {
-          throw new Error(`unknown revision ${base}`);
-        }
-        return "1\t2\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    };
-  }
-
-  it("passes --no-optional-locks BEFORE the status subcommand (git-level flag)", async () => {
-    mockGit(worktreeHandler(new Set(["main"])));
-
-    await getWorktreeGitInfo("/wt", null);
-
-    const statusCall = gitCalls().find((args) => args.includes("status"));
-    expect(statusCall).toEqual(["-C", "/wt", "--no-optional-locks", "status", "--porcelain"]);
-  });
-
-  it("serves dirty count, last commit, AND ahead/behind from the short TTL cache", async () => {
-    mockGit(worktreeHandler(new Set(["main"])));
-
-    const first = await getWorktreeGitInfo("/wt", null);
-    const second = await getWorktreeGitInfo("/wt", null);
-    expect(second).toEqual(first);
-    // All three per-worktree signals ran once — nothing repeats inside the TTL.
-    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(1);
-    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(1);
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(1);
-
-    clearGitCaches();
-    await getWorktreeGitInfo("/wt", null);
-    expect(gitCalls().filter((args) => args.includes("status"))).toHaveLength(2);
-    expect(gitCalls().filter((args) => args.includes("show"))).toHaveLength(2);
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(2);
-  });
-
-  it("caches the winning ahead/behind candidate: post-TTL refresh runs one rev-list, not the candidate walk", async () => {
-    vi.useFakeTimers();
-    const working = new Set(["master"]);
-    mockGit(worktreeHandler(working));
-
-    // First call walks the candidates: main ✗, origin/main ✗, master ✓.
-    const first = await getWorktreeGitInfo("/wt", null);
-    expect(first).toMatchObject({ ahead: 2, behind: 1, dirtyCount: 1, lastCommitAt: 1_700_000_000, lastCommitSubject: "subject line" });
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(3);
-
-    // Past the counts TTL (but inside the winner's longer TTL): the refresh goes
-    // straight to the cached winner — exactly one more rev-list.
-    vi.advanceTimersByTime(31_000);
-    await getWorktreeGitInfo("/wt", null);
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(4);
-  });
-
-  it("falls back to the full candidate loop when the cached winner starts failing", async () => {
-    vi.useFakeTimers();
-    const working = new Set(["master"]);
-    mockGit(worktreeHandler(working));
-
-    await getWorktreeGitInfo("/wt", null); // winner: master
-
-    working.delete("master");
-    working.add("main");
-    vi.advanceTimersByTime(31_000); // expire the cached counts, keep the winner
-    const info = await getWorktreeGitInfo("/wt", null);
-    expect(info).toMatchObject({ ahead: 2, behind: 1 }); // recovered via main
-
-    // And the new winner is cached: one more rev-list only on the next refresh.
-    vi.advanceTimersByTime(31_000);
-    const before = gitCalls().filter((args) => args.includes("rev-list")).length;
-    await getWorktreeGitInfo("/wt", null);
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(before + 1);
-  });
-
-  it("returns null ahead/behind when no candidate resolves (and does not cache a winner)", async () => {
-    vi.useFakeTimers();
-    mockGit(worktreeHandler(new Set()));
-
-    const info = await getWorktreeGitInfo("/wt", "origin/develop");
-    expect(info).toMatchObject({ ahead: null, behind: null });
-
-    // The null result rides the counts TTL; past it, no winner was cached, so the
-    // next refresh walks the candidates again.
-    vi.advanceTimersByTime(31_000);
-    const before = gitCalls().filter((args) => args.includes("rev-list")).length;
-    await getWorktreeGitInfo("/wt", "origin/develop");
-    expect(gitCalls().filter((args) => args.includes("rev-list"))).toHaveLength(before * 2);
-  });
-
-  it("falls back to null commit info and zero dirty count when git fails for those signals", async () => {
-    mockGit((args) => {
-      if (args.includes("show")) {
-        throw new Error("bad object HEAD");
-      }
-      if (args.includes("status")) {
-        throw new Error("not a git repository");
-      }
-      if (args.includes("rev-list")) {
-        return "0\t0\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    const info = await getWorktreeGitInfo("/wt", "main");
-    expect(info).toEqual({ ahead: 0, behind: 0, dirtyCount: 0, lastCommitAt: null, lastCommitSubject: null });
-  });
-
-  it("treats an empty commit timestamp and subject as null", async () => {
-    mockGit((args) => {
-      if (args.includes("show")) {
-        return "\0\n";
-      }
-      if (args.includes("status")) {
-        return "\n";
-      }
-      if (args.includes("rev-list")) {
-        return "3\t4\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    const info = await getWorktreeGitInfo("/wt", "main");
-    expect(info).toMatchObject({ lastCommitAt: null, lastCommitSubject: null, dirtyCount: 0 });
-  });
-
-  it("maps unparseable rev-list output to null ahead/behind counts", async () => {
-    mockGit((args) => {
-      if (args.includes("show")) {
-        return "1700000000\0subject line\n";
-      }
-      if (args.includes("status")) {
-        return "\n";
-      }
-      if (args.includes("rev-list")) {
-        return "left right\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    const info = await getWorktreeGitInfo("/wt", "main");
-    expect(info).toMatchObject({ ahead: null, behind: null });
-  });
-});
-
-describe("getMainWorktreeRoot", () => {
-  it("returns the first porcelain worktree path", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return ["worktree /repo", "HEAD abc123", "branch refs/heads/main", "", "worktree /repo/wt-a", "HEAD def456", ""].join("\n");
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await getMainWorktreeRoot("/repo")).toBe("/repo");
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "list", "--porcelain"]);
-  });
-
-  it("falls back to rev-parse --show-toplevel when the porcelain has no worktree line", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return "\n";
-      }
-      if (args.includes("rev-parse")) {
-        return "/repo/top-level\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await getMainWorktreeRoot("/repo")).toBe("/repo/top-level");
-    expect(gitCalls()[1]).toEqual(["-C", "/repo", "rev-parse", "--show-toplevel"]);
-  });
-});
-
-describe("listWorktrees", () => {
-  it("parses porcelain entries, flags the first as main, and drops prunable ones", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return [
-          "worktree /repo",
-          "HEAD abc123",
-          "branch refs/heads/main",
-          "",
-          "worktree /repo/wt-detached",
-          "HEAD def456",
-          "detached",
-          "",
-          "worktree /repo/wt-gone",
-          "HEAD 789abc",
-          "branch refs/heads/feature/foo",
-          "prunable gitdir file points to non-existent location",
-          "",
-        ].join("\n");
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    const worktrees = await listWorktrees("/repo");
-
-    expect(worktrees).toEqual([
-      { branch: "main", head: "abc123", isMain: true, path: "/repo" },
-      { branch: null, head: "def456", isMain: false, path: "/repo/wt-detached" },
+    for (const from of [repo, feature]) {
+      expect(await listWorktrees(from)).toEqual([
+        { branch: "main", head, isMain: true, path: repo },
+        { branch: null, head, isMain: false, path: detached },
+        { branch: "feature/refs/heads/x", head, isMain: false, path: feature },
+      ]);
+      expect(await getMainWorktreeRoot(from)).toBe(repo);
+    }
+    const reason = expect.stringContaining("gitdir file points to non-existent location");
+    expect(await listStaleWorktrees(repo)).toEqual([
+      { branch: "feature/foo", path: gone, reason },
+      { branch: null, path: goneToo, reason },
     ]);
+
+    // What git said it would remove is what goes, and what it says that it removed.
+    expect(await pruneWorktrees(repo)).toEqual([
+      expect.stringMatching(/^Removing worktrees\/wt-gone(-too)?: \S/),
+      expect.stringMatching(/^Removing worktrees\/wt-gone(-too)?: \S/),
+    ]);
+    expect(await listStaleWorktrees(repo)).toEqual([]);
+    expect(await pruneWorktrees(repo)).toEqual([]);
+    expect(await listWorktrees(repo)).toHaveLength(3);
   });
 
-  it("flushes a trailing entry that has no terminating blank line", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return "worktree /repo\nHEAD abc123\nbranch refs/heads/main";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await listWorktrees("/repo")).toEqual([{ branch: "main", head: "abc123", isMain: true, path: "/repo" }]);
+  it("has the folder of a submodule, and no folder for a bare repository", async () => {
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo, "sub");
+    expect(await getMainWorktreeRoot(join(repo, "sub"))).toBe(join(repo, "sub"));
+    const bare = join(dir, "bare.git");
+    git(dir, "clone", "-q", "--bare", repo, bare);
+    expect(await getMainWorktreeRoot(bare)).toBe(bare);
   });
 
-  it("ignores leading and repeated blank lines that precede any worktree entry", async () => {
-    mockGit((args) => {
-      if (args.includes("list")) {
-        return ["", "", "worktree /repo", "HEAD abc123", "branch refs/heads/main", "", ""].join("\n");
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
+  it("can't be told outside a repository", async () => {
+    await expect(getMainWorktreeRoot(dir)).rejects.toThrow("not a git repository");
+    await expect(listWorktrees(dir)).rejects.toThrow("not a git repository");
+  });
+});
 
-    expect(await listWorktrees("/repo")).toEqual([{ branch: "main", head: "abc123", isMain: true, path: "/repo" }]);
+describe("parsePorcelainWorktrees", () => {
+  it("reads the lines of each record, whatever follows it", () => {
+    const main = { branch: "main", head: "a1", path: "/repo", prunable: false, reason: "" };
+    const text = "worktree /repo\nHEAD a1\nbranch refs/heads/main";
+    for (const output of [text, `${text}\n`, `${text}\n\n\n`, `\n\n${text}\n\n`, `HEAD b2\nbranch refs/heads/x\nprunable\n\n${text}`]) {
+      expect(parsePorcelainWorktrees(output)).toEqual([main]);
+    }
+    expect(parsePorcelainWorktrees("")).toEqual([]);
+    // Older versions of git give no reason, and newer ones have lines that this doesn't know.
+    const locked = "worktree /wt\nHEAD a1\ndetached\nlocked in use\nprunable";
+    expect(parsePorcelainWorktrees(`${text}\n\n${locked}\n`)).toEqual([
+      main,
+      { branch: null, head: "a1", path: "/wt", prunable: true, reason: "" },
+    ]);
   });
 });
 
 describe("getBranchForPath", () => {
-  it("returns the trimmed abbreviated ref of HEAD", async () => {
-    mockGit((args) => {
-      if (args.includes("rev-parse")) {
-        return "feature/foo\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await getBranchForPath("/wt")).toBe("feature/foo");
-    expect(gitCalls()[0]).toEqual(["-C", "/wt", "rev-parse", "--abbrev-ref", "HEAD"]);
-  });
-
-  it("returns null for a detached HEAD", async () => {
-    mockGit(() => "HEAD\n");
-
-    expect(await getBranchForPath("/wt")).toBeNull();
+  it("is the branch, also without commits or with a tag of the same name, and null when it is detached", async () => {
+    git(repo, "switch", "-q", "-c", "feature/foo");
+    expect(await getBranchForPath(repo)).toBe("feature/foo");
+    git(repo, "tag", "feature/foo");
+    expect(await getBranchForPath(repo)).toBe("feature/foo");
+    git(repo, "switch", "-q", "--detach");
+    expect(await getBranchForPath(repo)).toBeNull();
+    expect(await getBranchForPath(makeRepo("new", "first"))).toBe("first");
+    await expect(getBranchForPath(dir)).rejects.toThrow("not a git repository");
   });
 });
 
-describe("pruneWorktrees", () => {
-  it("returns the non-empty trimmed verbose prune lines", async () => {
-    mockGit((args) => {
-      if (args.includes("prune")) {
-        return "Removing worktrees/wt-a: gitdir file points to non-existent location\n\n  Removing worktrees/wt-b\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
+describe("getWorktreeGitInfo", () => {
+  const COUNTS_TTL = 30 * SECOND;
 
-    expect(await pruneWorktrees("/repo")).toEqual([
-      "Removing worktrees/wt-a: gitdir file points to non-existent location",
-      "Removing worktrees/wt-b",
-    ]);
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "worktree", "prune", "--verbose"]);
-  });
-});
-
-describe("fetchOrigin non-interactive env (core.sshCommand gate)", () => {
-  // These need the 4-arg execFile signature (cmd, args, options, callback) that the
-  // promisified call uses once options are passed — the plain mockGit helper above
-  // only models the 3-arg form. End-to-end fetch behavior lives in git-fetch.test.ts;
-  // this covers the git-config read that decides whether BatchMode is forced.
-  function mockGitCapturing(handler: GitHandler): Array<{ args: string[]; options?: { env?: NodeJS.ProcessEnv; timeout?: number } }> {
-    const captured: Array<{ args: string[]; options?: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
-    execFileMock.mockImplementation((_cmd: string, args: string[], optionsOrCallback: unknown, maybeCallback: unknown) => {
-      const callback = (typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback) as (
-        err: Error | null,
-        result?: { stdout: string; stderr: string }
-      ) => void;
-      captured.push({ args, options: typeof optionsOrCallback === "function" ? undefined : (optionsOrCallback as never) });
-      try {
-        callback(null, { stdout: handler(args), stderr: "" });
-      } catch (error) {
-        callback(error as Error);
-      }
-    });
-    return captured;
+  /** `repo` on `feature`, two commits ahead of `base` and one behind it. */
+  function diverged(base: string): void {
+    git(repo, "branch", "-m", "main", base);
+    git(repo, "switch", "-q", "-c", "feature");
+    commit(repo, "two");
+    commit(repo, "three: a, b");
+    git(repo, "switch", "-q", base);
+    commit(repo, "other");
+    git(repo, "switch", "-q", "feature");
+    asked.length = 0;
   }
 
-  it("forces BatchMode + prompt suppression when core.sshCommand is unset", async () => {
-    const captured = mockGitCapturing((args) => {
-      if (args.includes("config")) {
-        throw new Error("exit 1"); // `git config --get` exits non-zero for an unset key
-      }
-      if (args.includes("fetch")) {
-        return "";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
+  it("has the last commit, what is not committed, and how far it is from the default branch", async () => {
+    diverged("trunk");
+    writeFileSync(join(repo, "new file"), "");
+    writeFileSync(join(repo, "other"), "");
+    git(repo, "add", "other");
+    expect(await getWorktreeGitInfo(repo, "trunk")).toEqual({
+      ahead: 2,
+      behind: 1,
+      dirtyCount: 2,
+      lastCommitAt: 1_700_000_000,
+      lastCommitSubject: "three: a, b",
     });
-
-    await fetchOrigin("/repo", { nonInteractive: true, timeoutMs: 5000 });
-
-    expect(captured[0].args).toEqual(["-C", "/repo", "config", "--get", "core.sshCommand"]);
-    const fetch = captured.find((call) => call.args.includes("fetch"));
-    expect(fetch?.args).toEqual(["-C", "/repo", "-c", "credential.interactive=false", "fetch", "origin"]);
-    expect(fetch?.options?.env?.GIT_TERMINAL_PROMPT).toBe("0");
-    expect(fetch?.options?.env?.GIT_SSH_COMMAND).toBe("ssh -oBatchMode=yes");
-    expect(fetch?.options?.timeout).toBe(5000);
   });
 
-  it("never clobbers a user-configured core.sshCommand with BatchMode", async () => {
-    vi.stubEnv("GIT_SSH_COMMAND", "");
-    const captured = mockGitCapturing((args) => {
-      if (args.includes("config")) {
-        return "ssh -i ~/.ssh/work\n";
-      }
-      if (args.includes("fetch")) {
-        return "";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
+  it("does not write to the index, which would get in the way of the user's own git", async () => {
+    commit(repo, "file", { file: "1" });
+    // Only its time differs: `git status` would store that it is the same.
+    writeFileSync(join(repo, "file"), "1");
+    const before = readFileSync(join(repo, ".git/index"));
+    expect((await getWorktreeGitInfo(repo)).dirtyCount).toBe(0);
+    expect(readFileSync(join(repo, ".git/index")).equals(before)).toBe(true);
+    expect(asked).toContainEqual(["--no-optional-locks", "status", "--porcelain"]);
+  });
+
+  it("says that it doesn't know where there is nothing to compare with, no message, or no commit", async () => {
+    git(repo, "branch", "-m", "main", "trunk");
+    commit(repo, "");
+    expect(await getWorktreeGitInfo(repo, "origin/develop")).toEqual({
+      ahead: null,
+      behind: null,
+      dirtyCount: 0,
+      lastCommitAt: 1_700_000_000,
+      lastCommitSubject: null,
     });
-
-    await fetchOrigin("/repo", { nonInteractive: true });
-
-    const fetch = captured.find((call) => call.args.includes("fetch"));
-    expect(fetch?.options?.env?.GIT_TERMINAL_PROMPT).toBe("0");
-    expect(fetch?.options?.env?.GIT_SSH_COMMAND).toBeFalsy();
-    vi.unstubAllEnvs();
+    const nothing = { ahead: null, behind: null, dirtyCount: 0, lastCommitAt: null, lastCommitSubject: null };
+    expect(await getWorktreeGitInfo(makeRepo("new"))).toEqual(nothing);
+    expect(await getWorktreeGitInfo(dir)).toEqual(nothing);
   });
 
-  it("skips the config probe entirely for an interactive fetch (inherited env, no timeout)", async () => {
-    const captured = mockGitCapturing((args) => {
-      if (args.includes("fetch")) {
-        return "";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    await fetchOrigin("/repo");
-
-    expect(captured.some((call) => call.args.includes("config"))).toBe(false);
-    expect(captured[0].args).toEqual(["-C", "/repo", "fetch", "origin"]);
-    expect(captured[0].options).toEqual({});
-  });
-});
-
-describe("lastFetchAt", () => {
-  it("stats FETCH_HEAD in the common gitdir, resolved against the repo dir", async () => {
-    mockGit((args) => {
-      if (args.includes("--git-common-dir")) {
-        return ".git\n";
-      }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-    statMock.mockResolvedValue({ mtimeMs: 1_752_800_000_123.7 });
-
-    expect(await lastFetchAt("/repo")).toBe(1_752_800_000_123);
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "rev-parse", "--git-common-dir"]);
-    expect(statMock).toHaveBeenCalledWith("/repo/.git/FETCH_HEAD");
+  it("asks git once in thirty seconds, per worktree and default branch", async () => {
+    stopClock();
+    diverged("main");
+    const first = await getWorktreeGitInfo(repo);
+    expect([timesAsked("status"), first.ahead]).toEqual([1, 2]);
+    commit(repo, "four");
+    writeFileSync(join(repo, "new file"), "");
+    pass(COUNTS_TTL - 1);
+    expect(await getWorktreeGitInfo(repo)).toEqual(first);
+    expect(asked).toEqual([]);
+    pass(1);
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: 3, dirtyCount: 1, lastCommitSubject: "four" });
+    expect(["status", "show", "rev-list"].map((subcommand) => asked.filter((args) => args.includes(subcommand)).length)).toEqual([1, 1, 1]);
+    // Another default branch is another question, and only that one.
+    asked.length = 0;
+    expect(await getWorktreeGitInfo(repo, "feature")).toMatchObject({ ahead: 0, behind: 0 });
+    expect(asked).toEqual([["rev-list", "--left-right", "--count", "feature...HEAD"]]);
   });
 
-  it("returns null when the repo never fetched (no FETCH_HEAD)", async () => {
-    mockGit(() => ".git\n");
-    statMock.mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+  it("remembers longer which branch there was to compare with, until that is gone", async () => {
+    stopClock();
+    diverged("master");
+    // There is no main and no origin/main.
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: 2, behind: 1 });
+    expect(timesAsked("rev-list")).toBe(3);
+    pass(COUNTS_TTL);
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: 2, behind: 1 });
+    expect(timesAsked("rev-list")).toBe(1);
 
-    expect(await lastFetchAt("/repo")).toBeNull();
-  });
+    git(repo, "branch", "-m", "master", "main");
+    pass(COUNTS_TTL);
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: 2, behind: 1 });
+    expect(timesAsked("rev-list")).toBe(2);
+    pass(COUNTS_TTL);
+    await getWorktreeGitInfo(repo);
+    expect(timesAsked("rev-list")).toBe(1);
 
-  it("caches per repo dir (negative results too)", async () => {
-    mockGit(() => ".git\n");
-    statMock.mockRejectedValue(new Error("ENOENT"));
-
-    await lastFetchAt("/repo");
-    await lastFetchAt("/repo");
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    // Gone, with nothing in its place: that is not remembered as one.
+    git(repo, "branch", "-m", "main", "trunk");
+    pass(COUNTS_TTL);
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: null, behind: null });
+    expect(timesAsked("rev-list")).toBe(5);
+    pass(COUNTS_TTL);
+    await getWorktreeGitInfo(repo);
+    expect(timesAsked("rev-list")).toBe(4);
   });
 });
 
 describe("gitCommonDir", () => {
-  it("resolves git's relative output against the repo dir", async () => {
-    mockGit((args) => {
-      if (args.includes("--git-common-dir")) {
-        return ".git\n";
+  it("is the git dir that all worktrees share, or null outside a repository", async () => {
+    const linked = join(dir, "wt");
+    git(repo, "worktree", "add", "-q", linked);
+    mkdirSync(join(repo, "sub"));
+    for (const path of [repo, join(repo, "sub"), linked]) {
+      expect(await gitCommonDir(path)).toBe(join(repo, ".git"));
+    }
+    expect(await gitCommonDir(dir)).toBeNull();
+  });
+});
+
+/** A program in the place of ssh: it writes down how it was called, then does `then`. */
+function fakeSsh(name: string, then = "exit 1"): { called: () => string } {
+  const path = join(dir, name);
+  const log = `${path}.log`;
+  writeFileSync(path, `#!/bin/sh\necho "$0 $* prompt=$GIT_TERMINAL_PROMPT" > "${log}"\n${then}\n`);
+  chmodSync(path, 0o755);
+  return { called: () => readFileSync(log, "utf8") };
+}
+
+describe("fetchOrigin", () => {
+  it("gets what is new in origin, from a linked worktree too, and says which refs moved", async () => {
+    const { clone, origin } = cloneOf("main");
+    const linked = join(dir, "wt");
+    git(clone, "worktree", "add", "-q", linked);
+    // A fresh clone never fetched, and that is remembered as well.
+    expect(await lastFetchAt(linked)).toBeNull();
+    expect(await getWorktreeGitInfo(linked, "origin/main")).toMatchObject({ behind: 0 });
+    const head = commit(origin, "two");
+    git(origin, "branch", "new");
+
+    const { refUpdates } = await fetchOrigin(linked, { nonInteractive: true, timeoutMs: 30_000 });
+
+    expect(git(clone, "rev-parse", "origin/main")).toBe(head);
+    expect(refUpdates).toEqual([
+      expect.stringMatching(/^\S.*main\s+-> origin\/main$/),
+      expect.stringMatching(/^\* \[new branch\]\s+new\s+-> origin\/new$/),
+    ]);
+    expect(Math.abs(((await lastFetchAt(linked)) ?? 0) - Date.now())).toBeLessThan(MINUTE);
+    expect(await getWorktreeGitInfo(linked, "origin/main")).toMatchObject({ behind: 1 });
+    expect((await fetchOrigin(linked)).refUpdates).toEqual([]);
+  });
+
+  it("forgets what the default branch was, which can be known only now", async () => {
+    const { origin } = cloneOf("main");
+    git(repo, "remote", "add", "origin", origin);
+    expect(await defaultBranchRef(repo)).toBeNull();
+    await fetchOrigin(repo);
+    git(repo, "remote", "set-head", "origin", "main");
+    expect(await defaultBranchRef(repo)).toBe("origin/main");
+  });
+
+  it("fails with what git says, and with why it was ended when that is nothing", async () => {
+    await expect(fetchOrigin(repo, { nonInteractive: true })).rejects.toThrow(
+      /^git fetch origin failed: fatal: 'origin' does not appear to be/
+    );
+    fakeSsh("ssh", "exec sleep 20");
+    git(repo, "remote", "add", "origin", "ssh://host/app.git");
+    git(repo, "config", "core.sshCommand", join(dir, "ssh"));
+    const failure = await fetchOrigin(repo, { nonInteractive: true, timeoutMs: 300 }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      cause: { killed: true },
+      message: expect.stringMatching(/^git fetch origin failed: Command failed: git /),
+    });
+  });
+
+  it("is one fetch for everybody who asks meanwhile, and a new one after that", async () => {
+    const { clone } = cloneOf("main");
+    const first = fetchOrigin(clone);
+    expect(fetchOrigin(clone)).toBe(first);
+    await first;
+    expect(timesAsked("fetch")).toBe(1);
+    const failing = fetchOrigin(repo);
+    await expect(failing).rejects.toThrow("git fetch origin failed");
+    expect(fetchOrigin(repo)).not.toBe(failing);
+    await expect(fetchOrigin(repo)).rejects.toThrow("git fetch origin failed");
+  });
+
+  it("has ssh and git ask nothing when nobody is there to answer", async () => {
+    vi.stubEnv("GIT_SSH_COMMAND", undefined);
+    vi.stubEnv("GIT_SSH", undefined);
+    vi.stubEnv("GIT_TERMINAL_PROMPT", undefined);
+    git(repo, "remote", "add", "origin", "ssh://host/app.git");
+    vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH}`);
+    const { called } = fakeSsh("ssh");
+
+    await expect(fetchOrigin(repo, { nonInteractive: true })).rejects.toThrow("Could not read from remote repository");
+    expect(called()).toMatch(/^\S*ssh -oBatchMode=yes .*host/);
+    expect(called()).toContain(" prompt=0\n");
+    expect(asked.at(-1)).toEqual(["-c", "credential.interactive=false", "fetch", "origin"]);
+
+    // The user is there.
+    await expect(fetchOrigin(repo)).rejects.toThrow("Could not read from remote repository");
+    expect(called()).not.toContain("BatchMode");
+    expect(called()).toContain(" prompt=\n");
+    expect(asked.at(-1)).toEqual(["fetch", "origin"]);
+  });
+
+  it("leaves the ssh command that the user configured as it is", async () => {
+    vi.stubEnv("GIT_SSH_COMMAND", undefined);
+    vi.stubEnv("GIT_SSH", undefined);
+    git(repo, "remote", "add", "origin", "ssh://host/app.git");
+    const { called } = fakeSsh("own-ssh");
+    git(repo, "config", "core.sshCommand", `${join(dir, "own-ssh")} -i key`);
+    await expect(fetchOrigin(repo, { nonInteractive: true })).rejects.toThrow("Could not read from remote repository");
+    expect(called()).toMatch(/own-ssh -i key /);
+    expect(called()).not.toContain("BatchMode");
+  });
+});
+
+describe("buildFetchEnv", () => {
+  it("adds BatchMode only when no ssh command is configured anywhere", () => {
+    const quiet = { GIT_TERMINAL_PROMPT: "0", HOME: "/h" };
+    expect(buildFetchEnv({ HOME: "/h" }, false)).toEqual({ ...quiet, GIT_SSH_COMMAND: "ssh -oBatchMode=yes" });
+    expect(buildFetchEnv({ HOME: "/h" }, true)).toEqual(quiet);
+    expect(buildFetchEnv({ GIT_SSH_COMMAND: "mine", HOME: "/h" }, false)).toEqual({ ...quiet, GIT_SSH_COMMAND: "mine" });
+    expect(buildFetchEnv({ GIT_SSH: "/mine", HOME: "/h" }, false)).toEqual({ ...quiet, GIT_SSH: "/mine" });
+  });
+});
+
+describe("fetchOutcomeLabel", () => {
+  it.each([
+    [[], "origin fetched — already up to date"],
+    [["a"], "origin fetched — 1 ref updated"],
+    [["a", "b"], "origin fetched — 2 refs updated"],
+  ])("%j", (refUpdates, label) => {
+    expect(fetchOutcomeLabel({ refUpdates })).toBe(label);
+  });
+});
+
+describe("lastFetchAt", () => {
+  it("is remembered for thirty seconds, also that there was none", async () => {
+    stopClock();
+    const { clone } = cloneOf("main");
+    expect(await lastFetchAt(clone)).toBeNull();
+    git(clone, "fetch", "-q");
+    pass(30 * SECOND - 1);
+    expect(await lastFetchAt(clone)).toBeNull();
+    pass(1);
+    expect(Number.isInteger(await lastFetchAt(clone))).toBe(true);
+    expect(timesAsked("--git-common-dir")).toBe(2);
+    expect(await lastFetchAt(dir)).toBeNull();
+  });
+
+  it("is the last one of all worktrees, which each have a FETCH_HEAD", async () => {
+    const { clone } = cloneOf("main");
+    const linked = join(dir, "wt");
+    git(clone, "worktree", "add", "-q", linked);
+    git(linked, "fetch", "-q");
+    git(clone, "fetch", "-q");
+    const heads = [join(clone, ".git/FETCH_HEAD"), join(clone, ".git/worktrees/wt/FETCH_HEAD")];
+    for (const [newer, older] of [heads, heads.toReversed()]) {
+      utimesSync(older, 1000, 1000);
+      utimesSync(newer, 2000, 2000.5);
+      for (const path of [clone, linked]) {
+        clearGitCaches();
+        expect(await lastFetchAt(path)).toBe(2_000_500);
       }
-      throw new Error(`unexpected git call: ${args.join(" ")}`);
-    });
-
-    expect(await gitCommonDir("/repo")).toBe("/repo/.git");
-    expect(gitCalls()[0]).toEqual(["-C", "/repo", "rev-parse", "--git-common-dir"]);
-  });
-
-  it("passes an absolute output through (a linked worktree names the main repo's gitdir)", async () => {
-    mockGit(() => "/repo/.git\n");
-
-    expect(await gitCommonDir("/worktrees/feature")).toBe("/repo/.git");
-  });
-
-  it("returns null when repoDir is not a git repo", async () => {
-    mockGit(() => {
-      throw new Error("fatal: not a git repository");
-    });
-
-    expect(await gitCommonDir("/nowhere")).toBeNull();
+    }
   });
 });
 
 describe("invalidateRepoStateCaches", () => {
-  /** Serves every lookup this test primes; `working` gates rev-list like the worktree suite. */
-  const handler: GitHandler = (args) => {
-    if (args.includes("symbolic-ref")) {
-      return "refs/remotes/origin/main\n";
-    }
-    if (args.includes("show")) {
-      return "1700000000\0subject line\n";
-    }
-    if (args.includes("status")) {
-      return " M file.ts\n";
-    }
-    if (args.includes("rev-list")) {
-      return "1\t2\n";
-    }
-    if (args.includes("--git-common-dir")) {
-      return ".git\n";
-    }
-    if (args.includes("remote") && args.includes("get-url")) {
-      return "git@github.com:acme/app.git\n";
-    }
-    throw new Error(`unexpected git call: ${args.join(" ")}`);
-  };
+  it("has git asked again for all that another git command can have changed, but not for the rest", async () => {
+    const { clone } = cloneOf("main");
+    const other = join(dir, "other");
+    git(dir, "clone", "-q", clone, other);
+    const read = async (path: string) => {
+      asked.length = 0;
+      await defaultBranchRef(path);
+      await getWorktreeGitInfo(path, "origin/main");
+      await lastFetchAt(path);
+      await originRemoteUrl(path);
+      return asked.map(([first, second]) => (first.startsWith("--") ? second : first)).toSorted();
+    };
+    expect(await read(clone)).toHaveLength(6);
+    await lastFetchAt(other);
+    expect(await read(clone)).toEqual([]);
 
-  it("re-fetches repo state after invalidation while sparing config-driven and other-repo caches", async () => {
-    mockGit(handler);
-    statMock.mockResolvedValue({ mtimeMs: 1_752_800_000_000 });
+    invalidateRepoStateCaches(clone);
 
-    await defaultBranchRef("/wt");
-    await getWorktreeGitInfo("/wt", "origin/main");
-    await lastFetchAt("/repo");
-    await lastFetchAt("/other");
-    await originRemoteUrl("/repo");
-    execFileMock.mockClear();
+    // Not `remote get-url`: that is in the config.
+    expect(await read(clone)).toEqual(["rev-list", "rev-parse", "show", "status", "symbolic-ref"]);
+    // Another repository did not change, and what is kept per folder can't be told apart by repository.
+    asked.length = 0;
+    await lastFetchAt(other);
+    expect(asked).toEqual([]);
+  });
 
-    invalidateRepoStateCaches("/repo");
-
-    // Repo-state lookups miss their caches and hit git again…
-    await defaultBranchRef("/wt");
-    await getWorktreeGitInfo("/wt", "origin/main");
-    await lastFetchAt("/repo");
-    expect(gitCalls().length).toBeGreaterThan(0);
-    // …while the other repo's fetch timestamp and the config-driven remote URL stay cached.
-    execFileMock.mockClear();
-    await lastFetchAt("/other");
-    await originRemoteUrl("/repo");
-    expect(execFileMock).not.toHaveBeenCalled();
+  it("forgets which branch there was to compare with too", async () => {
+    git(repo, "branch", "-m", "main", "master");
+    await getWorktreeGitInfo(repo);
+    git(repo, "branch", "main");
+    commit(repo, "two");
+    invalidateRepoStateCaches(repo);
+    expect(await getWorktreeGitInfo(repo)).toMatchObject({ ahead: 1 });
   });
 });
