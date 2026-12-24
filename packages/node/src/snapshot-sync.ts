@@ -66,6 +66,10 @@ export const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
   FROM pg_control_system() s, pg_database d WHERE d.datname = current_database()`;
 
+/** A schema dump names an extension without its version. Not the one that every database has, so that most have nothing here. */
+const EXTENSIONS_SQL = `SELECT coalesce(string_agg(extname || ' ' || extversion, E'\\n' ORDER BY extname), '') AS versions
+  FROM pg_extension WHERE extname <> 'plpgsql'`;
+
 const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
 
@@ -371,7 +375,11 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
       await client.end();
     }
   }
-  const readSchema = async (db: string): Promise<string> => schemaHash(await dumpSchema(db));
+  /** `client` is connected to `db`. */
+  async function readSchema(db: string, client: Client): Promise<string> {
+    const { versions } = await queryRow<{ versions: string }>(client, EXTENSIONS_SQL);
+    return schemaHash((await dumpSchema(db)) + versions);
+  }
   /** `compare` base with the snapshot, on open connections to both. Tried again when base was busy. */
   async function withBoth<T>(
     fromDb: string,
@@ -383,7 +391,7 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
     for (let attempt = 1; ; attempt++) {
       try {
         return await withDatabase(fromDb, (base) =>
-          withDatabase(toDb, (snapshot) => compare(base, snapshot, since, () => readSchema(fromDb)))
+          withDatabase(toDb, (snapshot) => compare(base, snapshot, since, () => readSchema(fromDb, base)))
         );
       } catch (error) {
         if (attempt === ATTEMPTS || !isBusy(error)) {
@@ -394,10 +402,11 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
   }
 
   return {
-    readPoint: async (db) => {
-      const { database, xid } = await withDatabase(db, (client) => queryRow<{ database: string; xid: string }>(client, POINT_SQL));
-      return formatPoint({ database, schema: await readSchema(db), xid: BigInt(xid) });
-    },
+    readPoint: (db) =>
+      withDatabase(db, async (client) => {
+        const { database, xid } = await queryRow<{ database: string; xid: string }>(client, POINT_SQL);
+        return formatPoint({ database, schema: await readSchema(db, client), xid: BigInt(xid) });
+      }),
     // Transaction ids are the server's, so any database can tell.
     readStartPoint: () =>
       withDatabase("postgres", async (client) => {

@@ -341,6 +341,14 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     60_000
   );
 
+  it("refuses after an update of an extension, which the dump of a schema does not tell", async () => {
+    await run(BASE, "CREATE EXTENSION pg_stat_statements VERSION '1.8'");
+    point = await sync().readPoint(BASE);
+    expect(await sync().readPoint(BASE)).toBe(point);
+    await run(BASE, "ALTER EXTENSION pg_stat_statements UPDATE TO '1.9'");
+    await expect(update()).rejects.toThrow("base's schema changed");
+  }, 60_000);
+
   it("refuses when base was dropped and created again", async () => {
     await run("postgres", `DROP DATABASE ${BASE} WITH (FORCE)`);
     await run("postgres", `CREATE DATABASE ${BASE}`);
