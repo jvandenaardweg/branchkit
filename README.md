@@ -89,6 +89,7 @@ Or leave the whole setup to your agent. Paste this:
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
 ```
 
 ## Desktop app (beta)
