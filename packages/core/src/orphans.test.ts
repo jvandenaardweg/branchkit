@@ -72,6 +72,31 @@ describe("judgeOrphans", () => {
     expect(judge([detached], { worktrees: [main, worktree(null, { path: "/code/feat" })] })).toEqual({ orphans: [], skipped: [] });
   });
 
+  it("drops what a deleted branch left, also when a branch makes its name, but not while its worktree is there on another branch", () => {
+    const left = { ...db("a", "a"), branchDeleted: true };
+    const next = worktree("next", { token: token("a") });
+    expect(judge([left], { worktrees: [main, worktree("A")] })).toEqual({ orphans: [left.name], skipped: [] });
+    for (const worktrees of [[next], [next, worktree("A")]]) {
+      expect(judge([left], { worktrees: [main, ...worktrees] })).toEqual({ orphans: [], skipped: ["shop_dev_a switched /code/next"] });
+    }
+    // What nothing may drop is said first.
+    const inUse = { connected: new Set([left.name]), worktrees: [main, next] };
+    expect(judge([left], inUse).skipped).toEqual(["shop_dev_a in-use"]);
+    // Not while the branch was made again, nor on no branch, which goes on with it: also when it has more of them.
+    const none = { orphans: [], skipped: [] };
+    expect(judge([left], { worktrees: [main, worktree("a", { token: token("a") })] })).toEqual(none);
+    expect(judge([left], { worktrees: [main, worktree("a")] })).toEqual(none);
+    const detached = worktree(null, { path: "/code/x", token: token("a") });
+    expect(judge([left, { ...db("b", "a"), branchDeleted: true }], { worktrees: [main, detached] })).toEqual(none);
+    // A worktree whose folder can't be seen now: nobody knows.
+    expect(judge([left], { worktrees: [main, { ...next, folder: "absent" }] }).skipped).toEqual(["shop_dev_a absent /code/next"]);
+  });
+
+  it("mentions one that another clone uses, also when a branch here makes its name", () => {
+    const theirs = { ...db("a", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" }), usedElsewhere: true };
+    expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });
+  });
+
   it("never takes the base, the snapshot, a backup or a shadow for one", () => {
     // With this base, the names of its backups start with the prefix of its branches.
     const own = defaultNamingForBase("shop_dev");
@@ -207,7 +232,7 @@ describe("judgeOrphans", () => {
 
 describe("skipMessage", () => {
   it("says why, and where", () => {
-    for (const reason of ["absent", "clone", "primary", "project", "unpruned", "unreadable"] as const) {
+    for (const reason of ["absent", "clone", "primary", "project", "switched", "unpruned", "unreadable"] as const) {
       expect(skipMessage(reason, "/code/old"), reason).toMatch(/\/code\/old\b/);
     }
     expect(skipMessage("clone", null)).toBe("another clone of the repo may use it too");

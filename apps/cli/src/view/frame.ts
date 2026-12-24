@@ -194,6 +194,7 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
  * Lines of a frame for a terminal `height` rows tall; returns the scroll offset that keeps the selection in view.
  * No line is wider than the terminal: a wrapped one would push the header off the top. The shortcuts, the
  * progress and the prompt fold onto further lines instead (all of each has to stay readable), the rest is cut.
+ * Nor are there more lines than the terminal has: the selected row, its shortcuts and the question are the last to go.
  */
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = painter(frame.color);
@@ -275,7 +276,14 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     "",
     ...status,
   ];
-  return { lines: lines.map((line) => clip(line, width)), top };
+  // Too many only when a single row and the panel's title are left. What goes, first to last: the blank lines, the rules,
+  // the names of the columns, the title, the header and the view's own keys.
+  const below = 3 + visible.length + empty.length;
+  const moveAt = lines.length - status.length - 2;
+  const spare = [moveAt + 1, 1, below, below + 1 + panel.length, 2, below + 1, 0, moveAt];
+  const gone = new Set(spare.slice(0, Math.max(0, lines.length - height)));
+  const shown = lines.filter((_, index) => !gone.has(index)).slice(-height);
+  return { lines: shown.map((line) => clip(line, width)), top };
 }
 
 const INPUT_HELP = "enter save  ctrl+u clear  esc cancel";

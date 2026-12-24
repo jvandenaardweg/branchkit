@@ -6,6 +6,8 @@ export const RANDOM_SCHEMA = `
   CREATE SCHEMA billing;
   CREATE TYPE status AS ENUM ('new', 'paid', 'shipped');
   CREATE SEQUENCE down INCREMENT -1;
+  CREATE SEQUENCE slips;
+  CREATE SEQUENCE lanes INCREMENT -1;
   CREATE TABLE countries (code text PRIMARY KEY, name text NOT NULL);
   CREATE TABLE teams (id serial PRIMARY KEY, name text NOT NULL UNIQUE, owner_id int, plan text DEFAULT 'free');
   CREATE TABLE users (id serial PRIMARY KEY, email text NOT NULL UNIQUE, name text, team_id int REFERENCES teams ON DELETE SET NULL,
@@ -19,8 +21,8 @@ export const RANDOM_SCHEMA = `
   CREATE TABLE order_items (order_id bigint REFERENCES orders ON DELETE CASCADE, product_id uuid REFERENCES products ON DELETE RESTRICT, qty int,
     PRIMARY KEY (order_id, product_id));
   CREATE TABLE comments (id serial PRIMARY KEY, parent_id int REFERENCES comments ON DELETE CASCADE, order_id bigint REFERENCES orders, body text);
-  CREATE TABLE billing.refunds (id serial PRIMARY KEY, order_id bigint REFERENCES orders ON DELETE CASCADE, why text);
-  CREATE TABLE parcels (id uuid PRIMARY KEY, refund_id int NOT NULL REFERENCES billing.refunds ON DELETE CASCADE, at text);
+  CREATE TABLE billing.refunds (id serial PRIMARY KEY, order_id bigint REFERENCES orders ON DELETE CASCADE, why text, slip text DEFAULT 'S-' || nextval('slips'));
+  CREATE TABLE parcels (id uuid PRIMARY KEY, refund_id int NOT NULL REFERENCES billing.refunds ON DELETE CASCADE, at text, lane int DEFAULT nextval('lanes'), place serial);
   CREATE TABLE tickets (id uuid PRIMARY KEY, number serial UNIQUE, title text);
   CREATE TABLE ticket_notes (id int PRIMARY KEY DEFAULT nextval('down'), number int REFERENCES tickets (number) ON DELETE CASCADE, note text);
   CREATE TABLE labels (name citext PRIMARY KEY, color text);
@@ -107,8 +109,20 @@ export const ORACLE_SCHEMA: OracleSchema = {
     { columns: ["id", "user_id", "status", "total", "note"], counted: counted("orders"), key: ["id"], name: "orders" },
     { columns: ["order_id", "product_id", "qty"], key: ["order_id", "product_id"], name: "order_items" },
     { columns: ["id", "parent_id", "order_id", "body"], counted: counted("comments"), key: ["id"], name: "comments" },
-    { columns: ["id", "order_id", "why"], counted: counted("billing.refunds"), key: ["id"], name: "refunds", schema: "billing" },
-    { columns: ["id", "refund_id", "at"], key: ["id"], name: "parcels" },
+    {
+      columns: ["id", "order_id", "why", "slip"],
+      counted: counted("billing.refunds"),
+      counters: [{ sequence: "slips" }],
+      key: ["id"],
+      name: "refunds",
+      schema: "billing",
+    },
+    {
+      columns: ["id", "refund_id", "at", "lane", "place"],
+      counters: [{ down: true, sequence: "lanes" }, { sequence: "parcels_place_seq" }],
+      key: ["id"],
+      name: "parcels",
+    },
     { columns: ["id", "number", "title"], counted: counted("tickets", "number"), key: ["id"], name: "tickets", uniques: [["number"]] },
     { columns: ["id", "number", "note"], counted: { column: "id", down: true, sequence: "down" }, key: ["id"], name: "ticket_notes" },
     { columns: ["name", "color"], folded: ["name"], key: ["name"], name: "labels" },

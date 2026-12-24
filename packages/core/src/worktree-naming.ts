@@ -2,15 +2,14 @@
  * Single source of truth for per-worktree database naming.
  *
  * Both the standalone CLI and the desktop app derive database names from
- * these constants and helpers. Keep all naming logic here so the app can never
+ * these helpers. Keep all naming logic here so the app can never
  * predict a different name than the operations actually create.
  *
  * This module depends only on the equally dependency-free `./errors` and `./branch-id`, so it is safe
  * to import from the tsx CLI and from the app's renderer alike.
  *
  * Every naming helper takes the project's {@link NamingConfig} explicitly — there is
- * no silent fallback to {@link DEFAULT_NAMING}, so a caller can never derive another
- * project's (or the generic `app_development`) names by omission.
+ * no default, so a caller can never derive another project's names by omission.
  */
 
 import { branchById, branchOfPrimary, type LocalBranches } from "./branch-id";
@@ -29,24 +28,12 @@ export interface NamingConfig {
   snapshotDbName: string;
 }
 
-// `process` is guarded so this module stays loadable in the app's sandboxed renderer.
-export const BASE_DB = (typeof process === "undefined" ? undefined : process.env.BASE_DB) ?? "app_development";
-export const SNAPSHOT_DB = "app_snapshot";
-export const DEV_DB_PREFIX = "app_dev_";
 export const BACKUP_INFIX = "_bak_";
 export const MAX_IDENTIFIER_LENGTH = 63;
 /** Fixed width of the `YYYYMMDDHHMMSS` stamp appended to a backup db name. */
 export const BACKUP_TIMESTAMP_LENGTH = 14;
 /** Max devDbPrefix length enforced by assertNamingSafe (worktree-ops). */
 export const MAX_DEV_DB_PREFIX_LENGTH = 40;
-
-/** The generic defaults used when no config is supplied. */
-export const DEFAULT_NAMING: NamingConfig = {
-  baseDbName: BASE_DB,
-  snapshotDbName: SNAPSHOT_DB,
-  devDbPrefix: DEV_DB_PREFIX,
-  backupInfix: BACKUP_INFIX,
-};
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
 
@@ -140,12 +127,16 @@ export function defaultNamingForBase(baseDbName: string): NamingConfig {
   return { backupInfix: BACKUP_INFIX, baseDbName, devDbPrefix, snapshotDbName };
 }
 
-export function slugifyBranch(branch: string, devDbPrefix: string = DEV_DB_PREFIX): string {
-  const slug = branch
+/** `name` in lower case, with one underscore for whatever is between its letters and digits ("" when it has none). */
+function slugify(name: string): string {
+  return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return slug.slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
+}
+
+export function slugifyBranch(branch: string, devDbPrefix: string): string {
+  return slugify(branch).slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
 export function devDbNameForBranch(branch: string, cfg: NamingConfig): string {
@@ -186,12 +177,7 @@ export const CHECKPOINT_DB_PREFIX = "ckpt_";
 export const MAX_CHECKPOINT_NAME_LENGTH = 24;
 
 /** Normalize a user-typed checkpoint label to an identifier-safe slug ("" when nothing usable is left). */
-export function slugifyCheckpointName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
+export const slugifyCheckpointName = slugify;
 
 /**
  * Database name of checkpoint `slug` (from {@link slugifyCheckpointName}) of the

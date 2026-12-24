@@ -3,12 +3,11 @@
  * queries are proven. Docker required; the suite is skipped without it.
  */
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { PgConnector } from "./pg-ports";
 import { computeSchemaDiff, type SchemaDiffResult, type TableSchemaDiff } from "./schema-diff";
-import { hasDocker, startPostgres } from "./testing/postgres-container";
+import { hasDocker, serverIn, startPostgres } from "./testing/postgres-container";
 
 const BASE = "itest_sd_base";
 const BRANCH = "itest_sd_branch";
@@ -26,19 +25,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
   beforeAll(async () => {
     // The newest major: from 18 on, Postgres also lists every NOT NULL as a constraint.
     container = await startPostgres(18);
-    connector = {
-      async withClient(database, fn) {
-        const url = new URL(container.getConnectionUri());
-        url.pathname = `/${database}`;
-        const client = new Client({ connectionString: url.toString() });
-        await client.connect();
-        try {
-          return await fn({ query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> });
-        } finally {
-          await client.end();
-        }
-      },
-    };
+    ({ connector } = serverIn(container));
     const postgres = new URL(container.getConnectionUri()).pathname.slice(1);
     for (const db of [BASE, BRANCH]) {
       await run(postgres, `CREATE DATABASE "${db}"`);

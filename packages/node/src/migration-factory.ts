@@ -7,14 +7,16 @@ import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { Prisma8MigrationAdapter } from "@branchkit/core/adapters/prisma-8";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 
-/** Build the migration adapter a project's config asks for. */
-export function buildMigrationAdapter(migration: MigrationSettings): MigrationAdapter {
+/** Build the migration adapter a project's config asks for, to read databases that are reached with `connectionString`. */
+export function buildMigrationAdapter(migration: MigrationSettings, connectionString?: string): MigrationAdapter {
   switch (migration.type) {
-    case "prisma":
+    case "prisma": {
+      const schema = (connectionString && new URL(connectionString).searchParams.get("schema")) || undefined;
       if (migration.version === 8) {
-        return new Prisma8MigrationAdapter(migration.migrationsPath, migration.prisma7MigrationsPath);
+        return new Prisma8MigrationAdapter(migration.migrationsPath, migration.prisma7MigrationsPath, schema);
       }
-      return new PrismaMigrationAdapter(migration.migrationsPath, migration.migrateStrategy);
+      return new PrismaMigrationAdapter(migration.migrationsPath, migration.migrateStrategy, schema);
+    }
     case "drizzle":
       return new DrizzleMigrationAdapter(migration.migrationsPath, migration.migrateStrategy);
     case "none":

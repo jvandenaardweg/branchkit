@@ -35,7 +35,7 @@ interface Point {
 }
 
 export interface Table {
-  /** Its columns were altered since the point. That can change old rows without a new `xmin`. */
+  /** It, its columns or its schema were altered since the point: it can have other rows now, by a rename too, without a new `xmin`. */
   altered: boolean;
   /** Quoted. Generated columns are left out: they can't be written. */
   columns: string[];
@@ -65,6 +65,10 @@ const XIDS = 2n ** 32n;
 export const POINT_SQL = `SELECT s.system_identifier || '/' || d.oid AS database, pg_snapshot_xmin(pg_current_snapshot())::text AS xid,
   pg_snapshot_xmax(pg_current_snapshot())::text AS next
   FROM pg_control_system() s, pg_database d WHERE d.datname = current_database()`;
+
+/** A schema dump names an extension without its version. Not the one that every database has, so that most have nothing here. */
+const EXTENSIONS_SQL = `SELECT coalesce(string_agg(extname || ' ' || extversion, E'\\n' ORDER BY extname), '') AS versions
+  FROM pg_extension WHERE extname <> 'plpgsql'`;
 
 const START_POINT_SQL =
   "SELECT system_identifier::text AS server, pg_snapshot_xmin(pg_current_snapshot())::text AS xid FROM pg_control_system()";
@@ -123,7 +127,8 @@ function tablesSql(isFresh: (xmin: string) => string): string {
       WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY a.attnum) AS columns,
     ARRAY(SELECT quote_ident(a.attname) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY ((i.indkey::int2[])[0:i.indnkeyatts - 1])
       WHERE i.indrelid = c.oid AND i.indisprimary AND i.indisvalid ORDER BY a.attnum) AS key,
-    EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${isFresh("a.xmin")}) AS altered,
+    ${isFresh("c.xmin")} OR ${isFresh("n.xmin")}
+      OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${isFresh("a.xmin")}) AS altered,
     EXISTS (SELECT FROM pg_constraint f WHERE f.contype = 'f' AND f.confrelid = c.oid) AS referenced,
     EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgenabled IN ('A', 'R')) AS triggers
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -370,7 +375,11 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
       await client.end();
     }
   }
-  const readSchema = async (db: string): Promise<string> => schemaHash(await dumpSchema(db));
+  /** `client` is connected to `db`. */
+  async function readSchema(db: string, client: Client): Promise<string> {
+    const { versions } = await queryRow<{ versions: string }>(client, EXTENSIONS_SQL);
+    return schemaHash((await dumpSchema(db)) + versions);
+  }
   /** `compare` base with the snapshot, on open connections to both. Tried again when base was busy. */
   async function withBoth<T>(
     fromDb: string,
@@ -382,7 +391,7 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
     for (let attempt = 1; ; attempt++) {
       try {
         return await withDatabase(fromDb, (base) =>
-          withDatabase(toDb, (snapshot) => compare(base, snapshot, since, () => readSchema(fromDb)))
+          withDatabase(toDb, (snapshot) => compare(base, snapshot, since, () => readSchema(fromDb, base)))
         );
       } catch (error) {
         if (attempt === ATTEMPTS || !isBusy(error)) {
@@ -393,10 +402,11 @@ export function createSnapshotSync(connectionString: string, dumpSchema: (db: st
   }
 
   return {
-    readPoint: async (db) => {
-      const { database, xid } = await withDatabase(db, (client) => queryRow<{ database: string; xid: string }>(client, POINT_SQL));
-      return formatPoint({ database, schema: await readSchema(db), xid: BigInt(xid) });
-    },
+    readPoint: (db) =>
+      withDatabase(db, async (client) => {
+        const { database, xid } = await queryRow<{ database: string; xid: string }>(client, POINT_SQL);
+        return formatPoint({ database, schema: await readSchema(db, client), xid: BigInt(xid) });
+      }),
     // Transaction ids are the server's, so any database can tell.
     readStartPoint: () =>
       withDatabase("postgres", async (client) => {

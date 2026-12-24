@@ -139,6 +139,9 @@ checkout that were deleted, with their checkpoints and without a backup, also th
 3. `branchkit prune <name>... --yes --json` with exactly the names they agreed to: without names it also drops what
    became an orphan since. Then report `dropped` and `failed`. `skipped` says why the others were left alone.
 
+`switched` in `skipped`: the branch was deleted, but its worktree goes on with another one, and the app there may still use the
+database. Only a `prune` with its name drops it: tell the user the path when you ask.
+
 ## Other commands
 
 To start from a sibling branch's data instead of the base: `branchkit new --from <branch>`
@@ -178,9 +181,10 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   - `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
     already there; `left` has the settings in files that could not be changed, and the file that overrides each.
   - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
-  - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, checkpoints: [{name, savedAt}], settings, apps}`:
+  - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, apps}`:
     `state` is `own`, `base` (the user chose the shared one), `undecided` (ask; `database` is null) or `primary` (the primary
-    checkout, on the base); `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+    checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of
+    those `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
   - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
     worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
   - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
@@ -201,7 +205,8 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
   - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
     `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
-    gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+    gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may (`reason: "switched"`: its branch was deleted, its worktree is
+    still there); never say of one with a doubt that it can go.
   - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
     that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
     `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
@@ -238,6 +243,14 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   ask the user which one to use.
 - **"is the database of the branch Y, which was called X before"**: this branch has the old name of a renamed one,
   whose data it must not get. Ask the user for another name, and rename this branch with `git branch -m <name>`.
+- **"is left over from Y, a branch that was deleted"**: this worktree was on Y before, and its database does not go to the
+  branch it is on now. When the user still needs that data here, `branchkit new --from <database>` copies it; plain
+  `branchkit new` starts from the base. Never prune it without asking. Rename a branch with `git branch -m`, which keeps its database.
+- **"it is left over from the branch Y, which was deleted — prune it, or rename this branch"**: both branches make the same
+  database name. Ask the user: `branchkit prune <database>` drops the old data, and `git branch -m <name>` leaves it there.
+- **"nothing records that Branchkit made it"**: a database that is not Branchkit's has the name this branch would get.
+  Never drop or rename that one yourself: ask the user for another branch name (`git branch -m <name>`), or work on the
+  base with `branchkit use-base`.
 - **The first `new` in a project is slow**: it builds the clone template with
   `pg_dump | pg_restore`, of the server's major version or a newer one. Later ones
   copy only what changed.
@@ -252,5 +265,3 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   `--allow-remote` is the user's call, for a host they say is their own dev server.
 - **A detached HEAD works too**: its database is named after the worktree's directory
   (`<prefix>wt_<dir>`) instead of a branch.
-- **A failed `checkpoint restore` can leave the database missing.** The checkpoint is
-  intact: run the restore again.

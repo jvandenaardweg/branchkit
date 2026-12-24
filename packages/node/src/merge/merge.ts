@@ -33,7 +33,7 @@ import {
   readReplaced,
   writePoints,
 } from "./state";
-import { createOwnIds, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
+import { createOwnIds, followCounters, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
 import { moveStart } from "./undo";
 import { keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
 
@@ -98,12 +98,12 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   if (since === null || isOutdated(since, now.database, next)) {
     return { catalog, isFresh: () => null, now };
   }
-  // Altering a table can change its rows without saying so in them.
+  // Altering a table can change its rows without saying so in them, and so can giving it or its schema another's name.
   const fresh = (xmin: string): string => freshSql(xmin, since.xid, next);
   const altered = await queryRows<{ name: string; schema: string }>(
     source,
     `SELECT n.nspname AS schema, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE ${fresh("c.xmin")} OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${fresh("a.xmin")})`
+      WHERE ${fresh("c.xmin")} OR ${fresh("n.xmin")} OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${fresh("a.xmin")})`
   );
   const unsure = new Set(altered.map(({ name, schema }) => qualified(schema, name)));
   return { catalog, isFresh: (table) => (unsure.has(table) || catalog.tables.get(table)?.partitioned ? null : fresh("t.xmin")), now };
@@ -249,8 +249,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     ];
 
     const counters = await readCounters(source);
-    const given = (table: string): string | null =>
-      counters.find(({ name }) => name === view.catalog.tables.get(table)?.counted?.sequence)?.last ?? null;
+    const given = (table: string, column: string): string | null => {
+      const filled = view.catalog.tables.get(table)?.counters.find((counter) => counter.column === column);
+      return counters.find(({ name }) => name === filled?.sequence)?.last ?? null;
+    };
     // Nothing more to read there: its tables are not kept locked while somebody thinks about the plan.
     await source.query("COMMIT");
 
@@ -307,6 +309,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             return { ...plan, merged: true };
           }
 
+          await followCounters(target, catalog, changes.values(), given);
           for (const change of changes.values()) {
             await writeRows(target, change);
           }

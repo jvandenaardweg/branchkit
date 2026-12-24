@@ -1,7 +1,7 @@
 # The Branchkit CLI
 
 Database branching for local Postgres with **no desktop app**: no account, no required
-config, no bundled binaries. This is the main way to use Branchkit, by hand and with AI
+config, one program with its own `pg_dump` and `pg_restore` inside. This is the main way to use Branchkit, by hand and with AI
 agents. It shares only `@branchkit/core` and `@branchkit/node` with the desktop app (beta),
 so both derive the same database names.
 
@@ -307,7 +307,8 @@ products 1042 compared with base
 - `only in base` can be a row the branch deleted, or one the base got after the branch was made.
 - A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
   default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
-- Views, functions and triggers are not compared.
+- Views, functions, triggers, sequences, partitions, collations and row level security are not compared, nor are the
+  order of an enum's values and a second index that is the same as another.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
@@ -383,6 +384,9 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
   the main checkout's: one that is not merged yet, one of main's that is missing here, one that is
   not applied, or one that is on origin but not pulled. Without Prisma or Drizzle there is nothing
   to check, and it says so.
+- **It needs a single migration folder.** Branchkit can check only one, so in a repo with several it refuses and
+  names them. Folders that git ignores don't count, nor do those for another database than Postgres, such as SQLite. Merge the branch's code, run its migrations on the base and
+  bring its rows over with `merge` instead.
 - **The old base is kept**, as `shop_dev_bak_<timestamp>`. To go back to it, select it in
   `branchkit` and press `r`; `d` drops it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
@@ -391,6 +395,10 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
   before that changes nothing. What they write while the copy is made is in the backup only. Once the
   base is being replaced, `ctrl+c` first waits for the snapshot to match it; pressing it again quits
   at once.
+- What is in both keeps the owner and the permissions (`GRANT`) it has in the base, and what this branch granted since it was
+  made is added. So does the database itself. What only a superuser can set is named in a warning, and the promote goes on.
+  A `REVOKE` or a change of owner that you made in the branch does not come along: run it again on the base afterwards.
+  Foreign servers, languages and large objects belong to the role that promotes, without the permissions they had.
 - This worktree keeps its database, and the snapshot is replaced too, so the next `new` starts from the
   new base. Other branch databases stay as they are.
 - The `Data` line names the tables whose rows were not counted, and every column that only the base
@@ -413,9 +421,11 @@ Left alone:
 This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
 ```
 
-- It only drops a database that was made for a worktree of this clone, which git no longer has. It leaves alone,
+- It only drops a database that was made for a worktree of this clone, when git no longer has that. It leaves alone,
   and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
   the main checkout is on now. One that was [made in the primary checkout](#branches-without-worktrees) goes only once its branch is deleted.
+- When you deleted the branch while its worktree goes on with another one, it says where that is, and drops the database only
+  by name: the app in that worktree can still work on it.
 - One that was made before Branchkit recorded the clone is left alone too. `new` in its worktree records it.
   After you move the repo, run `new` in its worktrees again: a copy at another place counts as another clone.
 - When the branch was renamed, it says so: "branch feature/login still exists (it was called feature/a)". A branch
@@ -453,7 +463,7 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 
 `tree` uses the same migration verdicts as the desktop app. A fork whose source was
 dropped moves up under the snapshot, marked `forked from …`. An `orphan` is a database whose worktree or branch is
-gone for certain, as `prune` judges it. One that no worktree here uses, but that may still be in use, says `other clone`
+gone for certain, as `prune` judges it. When its branch was deleted while its worktree goes on with another, it says `left over`. One that no worktree here uses, but that may still be in use, says `other clone`
 or `unclear`: in `branchkit` its details say why, and so does the question before a drop. Colour is for terminals
 only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
 
@@ -480,14 +490,23 @@ keeps the database (`new` says so: "its branch was renamed from …"), while swi
 worktree to another branch that still exists gives that branch its own database; removing the worktree
 deletes the token, which is how `tree` and `prune` know the database is an orphan. Databases made before
 links existed, and what a removed worktree on the same branch left, are picked up by their
-branch-derived name and linked by the next command that uses them.
+branch-derived name and linked by the next command that uses them. A database with such a name that Branchkit has no
+record on is never taken: it can be yours, like a test database `app_dev_test` beside a branch `test`. Commands on that branch
+then refuse until you rename the branch or that database; `use-base` works. They refuse one that a worktree of another
+clone or project still uses in the same way. Once that clone is deleted or moved, or the worktree is removed, the branch gets it.
+
+After you delete a branch, no other branch gets its database: not the one its worktree goes on with, nor one whose name
+makes the same database name. `status`, `run` and `new` say where it is. `branchkit new --from <database>` copies it for the
+branch you are on, and `branchkit prune <database>` drops it. When you make the same branch again, that goes on with it. So rename a
+branch with `git branch -m`: a new branch and a delete of the old one look like a deleted branch.
 
 The branch has an id too, once it has a database: `branch.<name>.branchkitid` in the clone's git config, and the
 same id in the database's provenance, with the clone's path, since a copied repository has the same config. Git moves it along when you rename the branch and removes it when you delete
 the branch. In the primary checkout, which has no link, the branch finds its database by that id, and
 `branch.<name>.branchkitdb` beside it has the names of the database and of the branch it was recorded for, for the git hook. So when the worktree is gone, the database still goes with the renamed branch to the next worktree. A new
-branch with the old name never gets it: Branchkit then refuses, and asks you to rename that branch. A database from
-before these ids gets one from the next command that uses it. Where the git config can't be written, the
+branch with the old name does not get it: Branchkit then refuses, and asks you to rename that branch. A rename counts once
+a command such as `run` or `env` ran on the renamed branch: if you delete that branch before one did, a new branch with the old
+name does get the database. A database from before these ids gets one from the next command that uses it. Where the git config can't be written, the
 database is found by its link and its name only.
 
 A worktree on a detached HEAD (`grok -w`, `git worktree add --detach`) gets `<prefix>wt_<dir>`,
@@ -636,7 +655,8 @@ anything. `BRANCHKIT_NO_UPDATE_CHECK=1` turns all of this off.
 ### Uninstall
 
 Drop what Branchkit made first: `branchkit rm` in each worktree, then `branchkit prune`, and what
-that leaves alone from the interactive view. Then, with your own names, remove the snapshot and the files:
+that leaves alone from the interactive view. In each repo where you ran `branchkit hook install`, also run `branchkit hook remove`,
+or git prints an error at every switch. Then, with your own names, remove the snapshot and the files:
 
 ```bash
 psql -d postgres -c 'DROP DATABASE shop_snapshot'
@@ -771,7 +791,7 @@ match main, and checks which database your running app really uses.
 |---|---|---|---|
 | Shows whether a branch's migrations match main | ⚠️ often a schema diff instead | ⚠️ rarely | ✓ for Prisma and Drizzle |
 | Checks which database a running app uses | ⚠️ rarely | ⚠️ some check the env file, not the app | ✓ `branchkit check`, within its [limits](#known-limits) |
-| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of the last snapshot, or the latest with `--fresh` |
+| A branch starts with your real data | ⚠️ many copy it, others start empty or from a seed | ⚠️ many copy it, others start from a seed | ✓ as of now |
 | A live database per branch, all at once | ✓ | ⚠️ many do, others swap one in at a time | ✓ one per worktree |
 | Your ORM's own migrations run unchanged | ✓ | ✓ with most | ✓ |
 | Fast and small with a large database | ✓ often copy-on-write | ⚠️ depends on the tool and file system | ⚠️ on Postgres 18 and later with APFS, XFS or Btrfs; elsewhere a full copy per branch, so time and disk use grow with it |
@@ -820,9 +840,8 @@ to `dist/`.
 - **Checkpoints and forks disconnect the source database's clients** for the instant of
   the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
   reconnects mid-copy makes Postgres refuse; nothing changes, retry.
-- **A failed restore can leave the database missing.** Restore drops the database, then
-  copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
-  intact, only the database's provenance (`clonedFrom`) is lost.
+- **A reset or a restore needs room for both copies for a moment.** The new copy is finished before
+  the old database goes, so when it fails, the database is still as it was. Copies that share files take no room.
 - **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app
   started in another way keeps its connections to the database of the branch you left.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog

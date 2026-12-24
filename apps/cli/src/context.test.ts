@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -91,6 +91,17 @@ describe("detectMigration", () => {
       expect(await detectMigration(root)).toEqual({ type: "none" });
       writeFileSync(join(root, "db", "drizzle", "meta", "_journal.json"), "{}");
       expect(await detectMigration(root)).toEqual({ migrationsPath: "db/drizzle", type: "drizzle" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  it("goes by a journal that can't be read, which does not say that it is for another database", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      mkdirSync(join(root, "drizzle", "meta"), { recursive: true });
+      symlinkSync("nowhere", join(root, "drizzle", "meta", "_journal.json"));
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "drizzle", type: "drizzle" });
     } finally {
       rmSync(root, { recursive: true });
     }
@@ -200,5 +211,6 @@ describe("the local-only guard", () => {
 it("serverAddress: the server as people write it, null for what is no postgres URL", () => {
   expect(serverAddress("postgres://me:pw@localhost/app")).toBe("localhost:5432");
   expect(serverAddress("postgres://%2Fvar%2Frun:6000/app")).toBe("/var/run:6000");
+  expect(serverAddress("postgres://[::1]:6000/app")).toBe("[::1]:6000");
   expect(serverAddress("not a url")).toBeNull();
 });

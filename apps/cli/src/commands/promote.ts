@@ -4,9 +4,9 @@
 import { RefusalError } from "@branchkit/core/errors";
 
 import { planPromote, promoteBranchDb } from "../actions/promote";
-import { confirmed, type Globals, type Io, print } from "../io";
+import { type Globals, type Io, print } from "../io";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
-import { ownDb, withTarget } from "./target";
+import { askAbout, ownDb, withTarget } from "./target";
 
 /**
  * `promote` — destructive: replace the base (and the snapshot) with a copy of this worktree's database.
@@ -21,12 +21,14 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
       throw new RefusalError(issue.message);
     }
     const { naming, worktreePath } = target;
+    // Before the comparison: that is what the answer goes by.
+    const ask = await askAbout(target, globals, io, [dbName]);
     const { diff, notes, question } = await planPromote(target, dbName, worktreePath);
     const shown = diff === null ? [] : [...overviewLines(diff, io.color, io.columns), "", lostDataLine(diff, io.color)];
     for (const line of [...shown, ...notes]) {
       io.err(line);
     }
-    if (!(await confirmed(globals, io, question))) {
+    if (!(await ask(question))) {
       return;
     }
     const backup = await promoteBranchDb(target, dbName, worktreePath);

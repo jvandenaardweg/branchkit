@@ -148,7 +148,7 @@ export function registerIpc(): void {
     }
     const mainWorktreePath = await getMainWorktreeRoot(project.repoDir);
     return backupBehindMain(
-      buildMigrationAdapter(project.migration),
+      buildMigrationAdapter(project.migration, project.baseConnectionString),
       createConnector(project.baseConnectionString),
       dbName,
       mainWorktreePath
@@ -164,7 +164,7 @@ export function registerIpc(): void {
     }
     return worktreeMigrationDiff(
       {
-        adapter: buildMigrationAdapter(project.migration),
+        adapter: buildMigrationAdapter(project.migration, project.baseConnectionString),
         connector: createConnector(project.baseConnectionString),
         getMainWorktreeRoot: () => getMainWorktreeRoot(project.repoDir),
         listWorktrees: () => listWorktreesWithTokens(project.repoDir),

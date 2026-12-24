@@ -125,6 +125,13 @@ describe("the git hook", () => {
     expect(existsSync(file())).toBe(false);
   });
 
+  it("makes the folder for it in a repository that was made without one", async () => {
+    gitThatIs("2.47.3");
+    rmSync(dirname(file()), { force: true, recursive: true });
+    expect(await installHook(repo)).toContain("added a git hook");
+    expect(await hasHook(repo)).toBe(true);
+  });
+
   it("sees the line in a file of the user's, also Husky's, and leaves taking it out to them", async () => {
     git("config", "core.hooksPath", ".husky/_");
     mkdirSync(join(repo, ".husky", "_"), { recursive: true });

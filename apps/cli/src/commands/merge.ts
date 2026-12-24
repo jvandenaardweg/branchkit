@@ -22,7 +22,7 @@ import { confirmed, type Globals, type Io, print } from "../io";
 import { changedTables, mergeLines, type MergeResult } from "../output/merge-lines";
 import { formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { type MergeSettings, readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
+import { type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -119,11 +119,9 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
       `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`
     );
   }
-  const { dbName, exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
+  const { exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
   if (!exists) {
-    throw new RefusalError(
-      `branch "${name}" has no database to merge (${dbName} does not exist)\nHere, ${fromBase} brings in the changes of ${baseDbName}`
-    );
+    throw new RefusalError(`branch "${name}" has no database to merge\nHere, ${fromBase} brings in the changes of ${baseDbName}`);
   }
   throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${await intoBase(name)}, then ${fromBase} here`);
 }
@@ -132,23 +130,26 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
   const migrations = await compareMigrations(context, branchDb, journals);
+  if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
+    return;
+  }
+  const { onlyInBase, onlyInBranch } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
-  const run = ctx.migrations.migrateCommand === null ? "run them" : `run \`${ctx.migrations.migrateCommand}\``;
+  // Without `run`, the shell or an env file can lead it to another branch's database.
+  const run = `run \`branchkit run -- ${ctx.migrations.migrateCommand}\``;
   const lines = [
-    ...(migrations?.onlyInBranch.length
+    ...(onlyInBranch.length > 0
       ? [
-          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${migrations.onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
+          `${naming.baseDbName} lacks migrations that ${branchDb} has: ${onlyInBranch.join(", ")}\nMerge the code first and ${run} in ${mainFolder}, then merge the data`,
         ]
       : []),
-    ...(migrations?.onlyInBase.length
+    ...(onlyInBase.length > 0
       ? [
-          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${migrations.onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
+          `${branchDb} lacks migrations that ${naming.baseDbName} has: ${onlyInBase.join(", ")}\nMerge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`,
         ]
       : []),
   ];
-  if (lines.length > 0) {
-    throw new RefusalError(lines.join("\n"));
-  }
+  throw new RefusalError(lines.join("\n"));
 }
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
@@ -213,35 +214,33 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
   }
 }
 
-const shownSettings = (path: string, { inPrimary, mainWorktreeRoot }: CliContext): string =>
-  tilde(shownSettingsPath(path, mainWorktreeRoot, inPrimary), homedir());
+const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
+  tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
 /** Remembers `refs` and `skip` in the saved setup, and says so. */
-async function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): Promise<void> {
+function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): void {
   if (Object.keys(refs).length + skip.length === 0) {
     return;
   }
-  const path = await settingsPath(context.mainWorktreeRoot);
-  const saved = readSettings(path);
+  const saved = readSettings(context.settingsFile);
   if (saved === null) {
     io.err("note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it");
     return;
   }
   const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
-  writeSettings(path, { ...saved, merge });
-  io.err(`note: --skip and --ref are remembered in ${shownSettings(path, context)}`);
+  writeSettings(context.settingsFile, { ...saved, merge });
+  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}`);
 }
 
 /** What earlier merges remembered. It is said every time: nobody typed it now. */
-async function recall(context: CliContext, io: Io): Promise<MergeSettings | undefined> {
-  const path = await settingsPath(context.mainWorktreeRoot);
-  const merge = readSettings(path)?.merge;
+function recall(context: CliContext, io: Io): MergeSettings | undefined {
+  const merge = readSettings(context.settingsFile)?.merge;
   const flags = [
     ...(merge?.skip ?? []).map((table) => `--skip ${quoted(table)}`),
     ...Object.entries(merge?.refs ?? {}).map(([column, table]) => `--ref ${quoted(`${column}=${table}`)}`),
   ];
   if (flags.length > 0) {
-    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(path, context)}`);
+    io.err(`note: with ${flags.join(" ")}, as remembered in ${shownSettings(context)}`);
   }
   return merge;
 }
@@ -278,7 +277,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         base,
         branch,
       });
-      const remembered = await recall(context, io);
+      const remembered = recall(context, io);
       const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
       ctx.onEvent({ ...finding, type: "step:start" });
       return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
@@ -318,7 +317,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
-        await remember(context, { refs, skip }, io);
+        remember(context, { refs, skip }, io);
         show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}`, result);
         return 0;
       });

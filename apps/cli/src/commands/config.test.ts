@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -112,6 +112,30 @@ describe("config", () => {
     });
     return { code, out: out.join("\n") };
   };
+
+  it("lists what is there without a connection string, and says how to give one", async () => {
+    const bare = join(repo, "bare");
+    execFileSync("git", ["init", "-q", "-b", "main", bare]);
+    const migration = join(bare, "prisma", "migrations", "20260101000000_init");
+    mkdirSync(migration, { recursive: true });
+    writeFileSync(join(migration, "migration.sql"), "");
+    try {
+      const { code, out } = await run("config", "--worktree", bare);
+      expect(code).toBe(0);
+      expect(out).toMatch(/Base database +not found +run `branchkit init`/);
+      expect(JSON.parse((await run("config", "--json", "--worktree", bare)).out)).toMatchObject({
+        base: null,
+        branchDatabases: null,
+        envFile: { source: "detected", value: ".env.local" },
+        ignoredEnv: null,
+        migrations: { path: "prisma/migrations", source: "detected", value: "Prisma" },
+        refused: null,
+        server: null,
+      });
+    } finally {
+      rmSync(bare, { recursive: true });
+    }
+  });
 
   it("does not contact a host the commands refuse", async () => {
     // A resolvable name would be looked up and connected to; the guard has to stop that first.

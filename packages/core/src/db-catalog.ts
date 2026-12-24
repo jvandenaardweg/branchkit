@@ -38,7 +38,7 @@ export async function listWorktreeDbs(connector: PgConnector, naming: NamingConf
 function listDbsWithMetaByPrefix(connector: PgConnector, prefix: string): Promise<Array<{ meta: DbMeta; name: string }>> {
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string }>(
-      `SELECT d.datname AS name, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+      `SELECT d.datname AS name, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
        WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
       [`${escapeLikePrefix(prefix)}%`]
     );
@@ -134,7 +134,7 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
   const startCopies = await listStartCopies(connector, naming);
   const managed = await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; datname: string }>(
-      `SELECT datname, shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
+      `SELECT datname, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
        WHERE datname <> $1 AND (datname = ANY($2) OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
       [naming.baseDbName, [naming.snapshotDbName, ...Object.values(stagingDbNames(naming))], devPattern, backupPattern]
     );

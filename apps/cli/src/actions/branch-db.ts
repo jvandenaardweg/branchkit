@@ -7,17 +7,11 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
+import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import {
-  dropCheckpointsOf,
-  dropWorktreeDb,
-  forkWorktreeDb,
-  listWorktreeDbsWithMeta,
-  readDbMetas,
-  refreshSnapshot,
-} from "@branchkit/core/worktree-ops";
+import { dropCheckpointsOf, dropWorktreeDb, forkWorktreeDb, readDbMetas, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
+import { type Checkout, listBranchDbs, readCheckout, settleCheckout } from "@branchkit/node/checkout";
 import {
   forgetBaseChoice,
   forgetBranchDb,
@@ -33,7 +27,7 @@ import { type CliContext, mainBranch } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
-import { readSettings, settingsPath, shownSettingsPath, writeSettings } from "../settings";
+import { readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { assertEnvWritable, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
@@ -81,14 +75,23 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
 }
 
 /**
+ * What ties `dbName` to the checkout of `place`. Refuses when that is on another branch by now, and when another worktree made
+ * the database after this one was given its name.
+ */
+async function claimDb(context: CliContext, dbName: string, place: Place): Promise<{ isPrimary: boolean; link?: WorktreeLink }> {
+  const dbs = await listBranchDbs(context.ctx.connector, context.naming, place.path);
+  const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
+  await readCheckout(context.ctx, place.path);
+  return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
+}
+
+/**
  * Clone (or with `destructive`, re-clone) `dbName` for the branch of `place`, and point the env files there to it. Callers
  * check that these can be written before they do anything.
  */
 async function provisionAt(context: CliContext, dbName: string, place: Place, destructive: boolean): Promise<Provisioned> {
   const { path } = place;
-  const dbs = await listWorktreeDbsWithMeta(context.ctx.connector, context.naming);
-  const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
-  const link = (await worktreeLinkAt(path, dbs, dbName)) ?? undefined;
+  const { isPrimary, link } = await claimDb(context, dbName, place);
   const { connectionString: url } = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
@@ -121,7 +124,7 @@ async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): P
  * the base has. Returns that branch.
  */
 async function claimBranch(context: CliContext): Promise<string> {
-  const { ctx, mainWorktreeRoot, naming } = context;
+  const { ctx, mainWorktreeRoot, naming, settingsFile } = context;
   const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
   const main = await mainBranch(context);
   if (branch === null || branch === main) {
@@ -133,15 +136,14 @@ async function claimBranch(context: CliContext): Promise<string> {
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
-  const settings = await settingsPath(mainWorktreeRoot);
-  if (readSettings(settings) === null) {
+  if (readSettings(settingsFile) === null) {
     // The env file that changes now can be the only one that names the base.
     const url = context.connectionStringForDb(naming.baseDbName);
-    writeSettings(settings, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
-    const shown = tilde(shownSettingsPath(settings, mainWorktreeRoot, true), homedir());
+    writeSettings(settingsFile, { allowRemote: context.allowRemote || undefined, injection: context.injection, url });
+    const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, true), homedir());
     ctx.onEvent({ data: `note: saved the setup in ${shown}: the env file here goes with the branch from now on`, type: "log" });
   }
-  const dbs = await listWorktreeDbsWithMeta(ctx.connector, naming);
+  const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
   await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
   return branch;
 }
@@ -165,6 +167,9 @@ export async function createBranchDb(
   opts: { fresh?: boolean; from?: string } = {}
 ): Promise<Created> {
   const { path } = checkout.identity;
+  if ("refusal" in checkout) {
+    throw checkout.refusal;
+  }
   if (checkout.state !== "primary") {
     return { ...(await makeDb(context, checkout.dbName, checkout.identity, opts)), needsHook: false };
   }
@@ -192,7 +197,7 @@ async function makeDb(
   assertEnvWritable(context, place.path);
   const existing = from === undefined ? (await readDbMetas(ctx.connector, [dbName])).get(dbName) : undefined;
   if (from !== undefined) {
-    await forkWorktreeDb(ctx, from, dbName);
+    await forkWorktreeDb(ctx, from, dbName, (await claimDb(context, dbName, place)).link);
     await assertNotSwitched(place, madeAlready(dbName));
   } else if (fresh) {
     if (existing) {
@@ -239,6 +244,9 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   }
   return checkpoints;
 }
+
+/** `identity` as if its worktree had chosen the base already: what is in the way of a database of its own is none for that. */
+export const onBaseAnyhow = (identity: WorktreeIdentityInfo): WorktreeIdentityInfo => ({ ...identity, choseBase: true });
 
 /** Keep `checkout` on the base: remember that, and point its env files there. */
 export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult> {

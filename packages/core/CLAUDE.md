@@ -18,6 +18,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   A promote or restore makes both copies (`<snapshot>_next`, `<snapshot>_next_base`) while base stays
   in use, then `swapInBase` renames base to the backup and the copy to base. Keep that ONE query
   string: Postgres runs it as one transaction, so a failure or a kill can never leave no base.
+  A branch or checkpoint is made the same way: `installCopy` finishes its copy in `<snapshot>_next` and renames it into place
+  together with its record. Never copy straight into the name of a branch.
   Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
   advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
   the unlocked functions (`refreshSnapshotLocked`), never the exported ones. What copies or
@@ -39,6 +41,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   parse/sanitize/read/write, shared by the app's topology and the CLI.
 - `db-catalog.ts` — read-only catalog enumeration (`listWorktreeDbs`,
   `listWorktreeDbsWithMeta`, `listManagedDbs`, `listStartCopies`) with LIKE-escaped prefixes.
+- `db-grants.ts` — what a promote keeps of the base it replaces: owners and privileges, also those of the database itself.
+  What the branch was granted beyond what it began with stays. What the role may not set becomes one warning. `cloneViaDump` uses it too.
 - `db-settings.ts` — `copyDbSettings`, what `ALTER DATABASE … SET` put on a database. Neither TEMPLATE nor a dump copies
   it, so whatever makes a branch, checkpoint, backup or new base in `worktree-ops.ts` calls it too.
 - `snapshot-freshness.ts` — whether base has rows written since the snapshot was taken:
@@ -55,7 +59,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   worktree's git admin dir (`git rev-parse --git-path branchkit-id`) matched against the
   `worktreeToken` in the database's provenance, so a branch rename or `git worktree move`
   keeps the database; a branch *switch* does not (a link is followed only while its
-  recorded branch is current, gone, or HEAD is detached). `matchWorktreeDb` (linked → adopt the derived name → new; detached
+  recorded branch is current, renamed, gone without a word on which of the two, or HEAD is detached; after a delete it is no
+  other branch's, see `branchDeleted`, which `seenFromClone` in node sets). `matchWorktreeDb` (linked → adopt the derived name, if its record says Branchkit made it → new; detached
   worktrees get `<prefix>wt_<dir>`) and `assignWorktreeDbs` (listings) are the only rules —
   never map a worktree to a database by `devDbNameForBranch` alone.
 - `branch-id.ts` — what the branch recorded on a database is called now (`branchNow`, `branchById`): the branch's id in
@@ -68,7 +73,7 @@ promote-safety verdict that differs from what the actual DB operations do.
   In doubt it skips one, with the reason. Never sweep on `findOrphanDbNames` alone in new code.
 - `errors.ts` — `RefusalError`/`isRefusalError`, the typed guard-refusal contract:
   guards throw it, the CLI maps it to exit 2 by type (never by message text).
-- `worktree-naming.ts` — the naming contract: `BASE_DB`, `SNAPSHOT_DB`, `DEV_DB_PREFIX`,
+- `worktree-naming.ts` — the naming contract: `NamingConfig`, `defaultNamingForBase`,
   `slugifyBranch`, `devDbNameForBranch`, backup naming, slug-collision detection.
 - `worktree-migrations.ts` — drift assessment, pure but for `readMigrationStatus` (`assessMigrationStatus`,
   `missingFrom`, `basePendingMigrations`, `mainCheckoutDrift`) that decides
@@ -87,6 +92,8 @@ promote-safety verdict that differs from what the actual DB operations do.
 - `migration-runner.ts` — spawns the project's migrate command with streamed output.
 - `process-tree.ts` — `killProcessGroup`, the whole-tree SIGKILL both shell runners
   (migrate + injection command) use on cancel/timeout.
+- `git-env.ts` — `gitEnv`, the environment for every git command we run: without the variables by which git tells a hook
+  which repository it is in, as those go before `-C`. In node and the apps, use `execGit` or `askGit` from `packages/node`, which have it.
 - `worktree-provision.ts` — `provisionWorktreeDb`, the single ensure-or-create +
   optional-shadow + always-inject-env orchestrator. **Every provisioning surface (app
   actions, CLI, hooks) must go through it** so none can provision differently.

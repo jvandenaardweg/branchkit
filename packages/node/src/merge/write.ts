@@ -126,7 +126,7 @@ export async function keepQuiet(...clients: Client[]): Promise<void> {
 export async function readNotes(client: Client): Promise<DbMeta | null> {
   const { comment } = await queryRow<{ comment: string | null }>(
     client,
-    "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = current_database()"
+    "SELECT pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = current_database()"
   );
   return comment === null || comment.startsWith("{") ? parseDbMeta(comment) : null;
 }

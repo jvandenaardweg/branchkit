@@ -12,12 +12,13 @@ import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-n
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 
-import { pointWorktreeAt } from "../../actions/env-files";
+import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import {
   assertBaseUrl,
   type CliContext,
   connectionCandidates,
   detectMigration,
+  isDerivedDb,
   locateRepo,
   mainBranch,
   migrationToolName,
@@ -268,9 +269,10 @@ export class Setup {
     if (base === null || base.problem !== null) {
       return null;
     }
-    const refs = findEnvRefs(this.mainWorktreeRoot, familyOf(base.url, defaultNamingForBase(base.name))).filter(
-      (ref) => ref.key !== envKey
-    );
+    // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
+    const others = new Set(this.server.databases.flatMap(({ meta, name }) => (name === base.name || isDerivedDb(meta) ? [] : [name])));
+    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others };
+    const refs = findEnvRefs(this.mainWorktreeRoot, family).filter((ref) => ref.key !== envKey);
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
@@ -331,16 +333,17 @@ export class Setup {
     try {
       return await this.withSaved(async (context) => {
         const { baseDbName } = context.naming;
-        const family = familyOf(context.connectionStringForDb(baseDbName), context.naming);
         const { mainWorktreeRoot } = context;
-        return (await loadTree(context)).worktrees.flatMap(({ database, path, usesBase }) => {
+        const old: OldLine[] = [];
+        for (const { database, path, usesBase } of (await loadTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
           const line = { from: envSpot(path, before), to: envSpot(path, now) };
           // A worktree that has not chosen was never written to: a line there is its user's.
-          return worksOn !== null && isLeftover({ ...line, family, mainWorktreeRoot, root: path })
-            ? [{ ...line, database: worksOn, path }]
-            : [];
-        });
+          if (worksOn !== null && isLeftover({ ...line, family: await familyAt(context, worksOn, path), mainWorktreeRoot, root: path })) {
+            old.push({ ...line, database: worksOn, path });
+          }
+        }
+        return old;
       });
     } catch {
       return [];
@@ -353,12 +356,11 @@ export class Setup {
    */
   moveEnvLines(lines: OldLine[]): Promise<number> {
     return this.withSaved(async (context) => {
-      const family = familyOf(context.connectionStringForDb(context.naming.baseDbName), context.naming);
       let moved = 0;
       for (const { database, from, path, to } of lines) {
         try {
           await pointWorktreeAt(context, database, path);
-          moved += removeLeftover(path, from, to, family) ? 1 : 0;
+          moved += removeLeftover(path, from, to, await familyAt(context, database, path)) ? 1 : 0;
         } catch {
           // Refused, e.g. git tracks the new file in this worktree: the old line stays, and is counted as not moved.
         }

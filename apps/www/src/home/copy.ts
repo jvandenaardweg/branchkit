@@ -2,13 +2,12 @@ import { INSTALL, PROMPT } from "./commands";
 import { $ } from "./stage";
 import type { Stage } from "./stage";
 
+/** One sentence on one line. A narrow panel leaves out the end of it, see home.css. */
+const sentence = (start: string, more: string, most: string) =>
+  `${start}<span class="more">${more}<span class="most">${most}</span></span>.`;
 const COPIES = {
-  prompt: { text: PROMPT, title: "Prompt copied.", next: "Paste it into your coding agent." },
-  install: {
-    text: INSTALL,
-    title: "Install command copied.",
-    next: "Run it in your terminal, then <code>branchkit init</code> in your project.",
-  },
+  prompt: { text: PROMPT, next: sentence("Prompt copied", ", ready to paste", " into your coding agent") },
+  install: { text: INSTALL, next: sentence("Command copied", ", ready to run", " in your terminal") },
 };
 export type CopyKind = keyof typeof COPIES;
 
@@ -47,95 +46,21 @@ function count({ copy, place }: DOMStringMap) {
   });
 }
 
-/** The ordered 16 by 16 pattern the panel is printed in, 0 to 255. */
-function threshold(i: number, j: number) {
-  let value = 0;
-  for (let bit = 0; bit < 4; bit++) {
-    value = value * 4 + [0, 2, 3, 1][((j >> bit) & 1) * 2 + ((i >> bit) & 1)];
-  }
-  return value;
-}
-
-type Cell = [x: number, y: number, at: number, shown: string | null];
-const CELL = 4;
-
-/** Paints a canvas of cells over `el` for `length` ms. `at` says when a cell changes, `colour` what it shows. */
-function play(
-  el: HTMLElement,
-  [w, h]: [number, number],
-  length: number,
-  at: (x: number, y: number, order: number) => number,
-  colour: (t: number, at: number) => string | null,
-  done?: () => void
-) {
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    done?.();
-    return;
-  }
-  const dpr = Math.min(3, devicePixelRatio);
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  ctx.scale(dpr, dpr);
-  el.append(canvas);
-  const cells: Cell[] = [];
-  for (let j = 0; j * CELL < h; j++) {
-    for (let i = 0; i * CELL < w; i++) {
-      cells.push([i * CELL, j * CELL, at(i * CELL, j * CELL, threshold(i, j) / 256), null]);
-    }
-  }
-  const begin = performance.now();
-  const frame = (now: number) => {
-    const t = now - begin;
-    for (const cell of cells) {
-      const [x, y, when, shown] = cell;
-      const fill = colour(t, when);
-      if (fill !== shown) {
-        cell[3] = fill;
-        ctx.clearRect(x, y, CELL, CELL);
-        if (fill) {
-          ctx.fillStyle = fill;
-          ctx.fillRect(x, y, CELL, CELL);
-        }
-      }
-    }
-    if (t < length && el.isConnected) {
-      requestAnimationFrame(frame);
-    } else {
-      canvas.remove();
-      done?.();
-    }
-  };
-  frame(begin);
-}
-
-/** The panel is covered in cells that fall away in a printed pattern, starting at the button. */
-function uncover(el: HTMLElement, from: number) {
-  const [w, h] = [el.offsetWidth, el.offsetHeight];
-  const far = Math.max(from, w - from) + h;
-  play(
-    el,
-    [w, h],
-    840,
-    (x, y, order) => ((Math.abs(x - from) + y) / far) * 420 + order * 300,
-    (t, at) => (t >= at + 110 ? null : t < at ? "#0f0f0e" : "#2fbf7d")
+/** A line leaves the button and draws the outline of the panel, both ways at once. home.css has the motion. */
+function trace(panel: HTMLElement, button: HTMLElement) {
+  const { left, top, width: w, height: h } = panel.getBoundingClientRect();
+  const from = button.getBoundingClientRect();
+  const x = Math.min(w - 12, Math.max(12, from.left + from.width / 2 - left));
+  // On a phone, the other button can be in between. The line starts under that one then.
+  const start = Math.max(from.bottom - top, -16);
+  const side = (edge: number, turn: number) =>
+    `<path pathLength="1" d="M${x} .5H${edge - turn}Q${edge} .5 ${edge} 3V${h - 3}Q${edge} ${h - 0.5} ${edge - turn} ${h - 0.5}H${x}"/>`;
+  panel.insertAdjacentHTML(
+    "beforeend",
+    `<svg class="trace" aria-hidden="true"><path pathLength="1" d="M${x} ${start}V0"/>${side(0.5, -2.5)}${side(w - 0.5, 2.5)}</svg>`
   );
-}
-
-/** The bar behind the title is printed in the same dots, starting at the check mark, once the words can be read. */
-function printBar(head: HTMLElement, ok: boolean) {
-  const [w, h] = [head.offsetWidth + 2, head.offsetHeight + 2];
-  const [fresh, dry] = ok ? ["#2fbf7d", "#007d48"] : ["#ffb3a8", "#ef6a5a"];
-  head.classList.add("printing");
-  play(
-    head,
-    [w, h],
-    1320,
-    (x, _y, order) => 550 + (Math.abs(x - 32) / w) * 380 + order * 260,
-    (t, at) => (t <= at ? null : t < at + 110 ? fresh : dry),
-    () => head.classList.remove("printing")
-  );
+  const svg = $(".trace", panel);
+  svg.addEventListener("animationend", ({ animationName }) => animationName === "settle" && svg.remove());
 }
 
 /** The exact text that was copied. A long address breaks after a slash, and a flag such as --yes stays in one piece. */
@@ -197,12 +122,12 @@ export function startCopy({ reduced, signal }: Stage) {
 
   const copy = async (button: HTMLElement, host: HTMLElement) => {
     const kind = button.dataset.copy as CopyKind;
-    const { text, title: done, next: then } = COPIES[kind];
+    const { text, next } = COPIES[kind];
     const ok = await copyText(text);
     if (signal.aborted) {
       return;
     }
-    const [title, next] = ok ? [done, then] : ["Copying did not work.", "Select this text and copy it."];
+    const title = ok ? next : sentence("Copying failed", ", so copy this", " text yourself");
     button.focus({ preventScroll: true });
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
@@ -221,9 +146,9 @@ export function startCopy({ reduced, signal }: Stage) {
     panel = said;
     opener = button;
     said.className = ok ? "said" : "said failed";
-    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="${
-      ok ? "m5 12.500 4.500 4.500L19 7.500" : "M12 6v7M12 17.500v.01"
-    }"/></svg><b>${title}</b><span>${next}</span></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
+    said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 2.500a9.500 9.500 0 1 1 0 19 9.500 9.500 0 1 1 0-19"/><path pathLength="1" d="${
+      ok ? "m7.800 12.400 2.900 2.900 5.500-6" : "M12 7.200v5.800M12 16.500v.01"
+    }"/></svg><b>${title}</b></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
@@ -232,16 +157,14 @@ export function startCopy({ reduced, signal }: Stage) {
       said.scrollIntoView({ block: "nearest" });
     }
     if (!reduced) {
-      const at = button.getBoundingClientRect();
-      uncover(said, at.left + at.width / 2 - said.getBoundingClientRect().left);
-      printBar($(".said-head", said), ok);
+      trace(said, button);
     }
     if (!ok) {
       getSelection()?.selectAllChildren(code);
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = `${title} ${next.replaceAll(/<\/?code>/g, "")}`;
+      live.textContent = $(".said-head b", said).textContent;
     }, 60);
     linger();
   };

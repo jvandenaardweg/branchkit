@@ -268,6 +268,16 @@ describe("a project upgraded from Prisma 7", () => {
     expect(assessMigrationStatus({ applied, mainOnDisk, worktreeOnDisk: mainOnDisk }).ahead).toEqual(["20250202000000_mine"]);
   });
 
+  it("tells the two apart in one directory, also a Prisma 7 baseline", async () => {
+    const root = await repo(edges);
+    await mkdir(join(root, "migrations/0_init"));
+    const both = new Prisma8MigrationAdapter("migrations/app", "migrations");
+    const onDisk = await both.listOnDiskMigrations(root);
+    expect(onDisk).toEqual(["0_init", INIT, COUPON]);
+    const applied = await both.listAppliedMigrations(connect({ prisma7: ["0_init"], signature: "h2" }), "db", [root]);
+    expect(assessMigrationStatus({ applied, mainOnDisk: onDisk, worktreeOnDisk: onDisk }).state).toBe("in_sync");
+  });
+
   it("counts the Prisma 7 migrations as applied in a database Prisma 8 built", async () => {
     const main = await repo(edges, [OLD]);
     expect(await upgraded.listAppliedMigrations(connect({ signature: "h2" }), "db", [main])).toEqual([OLD, INIT, COUPON]);

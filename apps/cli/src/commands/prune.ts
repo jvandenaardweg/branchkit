@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
-import { skipMessage, type SkipReason } from "@branchkit/core/orphans";
+import { type SkippedDb, skipMessage, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
   type CheckpointInfo,
@@ -58,12 +58,14 @@ interface Found {
   names: Set<string>;
   orphans: DbWithMeta[];
   skipped: Skipped[];
+  /** Where the worktrees are that went on with another branch, by the name of the database in `orphans` that was made for them. */
+  switched: ReadonlyMap<string, string>;
 }
 
 const inUseMessage = (clients: string[]): string => `${plural(clients.length, "open connection")} (${[...new Set(clients)].join(", ")})`;
 
-/** The state of things right now. The databases are read before the worktrees: one that is made meanwhile then has its worktree too. */
-async function look(context: CliContext): Promise<Found> {
+/** The state of things right now. One whose worktree is still there is only among the orphans when it is in `names`. The databases are read before the worktrees: one that is made meanwhile then has its worktree too. */
+async function look(context: CliContext, names: string[]): Promise<Found> {
   const { connector } = context.ctx;
   const [dbs, checkpoints, backends] = await Promise.all([
     listWorktreeDbsWithMeta(connector, context.naming),
@@ -82,19 +84,24 @@ async function look(context: CliContext): Promise<Found> {
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
   const { localBranches, orphans, skipped } = await judgeBranchDbs(context.mainWorktreeRoot, context.naming, dbs, new Set(clients.keys()));
+  const isAsked = ({ db, reason }: SkippedDb): boolean => reason === "switched" && names.includes(db.name);
+  const switched = skipped.filter(isAsked);
   return {
     checkpoints,
     localBranches,
     names: new Set(dbs.map((db) => db.name)),
-    orphans,
-    skipped: skipped.map(({ db, detail, reason }) => ({
-      message:
-        reason === "in-use"
-          ? inUseMessage(clients.get(db.name) as string[])
-          : skipMessage(reason, detail === null ? null : tilde(detail, homedir())),
-      name: db.name,
-      reason,
-    })),
+    orphans: [...orphans, ...switched.map(({ db }) => db)],
+    skipped: skipped
+      .filter((skip) => !isAsked(skip))
+      .map(({ db, detail, reason }) => ({
+        message:
+          reason === "in-use"
+            ? inUseMessage(clients.get(db.name) as string[])
+            : `${skipMessage(reason, detail === null ? null : tilde(detail, homedir()))}${reason === "switched" ? `. \`branchkit prune ${db.name}\` drops it` : ""}`,
+        name: db.name,
+        reason,
+      })),
+    switched: new Map(switched.map(({ db, detail }) => [db.name, detail as string])),
   };
 }
 
@@ -145,27 +152,38 @@ function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orpha
   return { branch, branchExists: isGone ? false : null, renamedFrom };
 }
 
-function branchFact({ branch, branchExists, renamedFrom, worktreePath }: Orphan): string | null {
+/** `isThere`: its worktree is, on another branch. */
+function branchFact({ branch, branchExists, renamedFrom, worktreePath }: Orphan, isThere: boolean): string | null {
   if (branch === null) {
     return null;
   }
   const state =
-    branchExists === null ? "was deleted or renamed" : branchExists ? "still exists" : worktreePath === null ? "is gone" : "is gone too";
+    branchExists === null
+      ? "was deleted or renamed"
+      : branchExists
+        ? "still exists"
+        : worktreePath === null || isThere
+          ? "is gone"
+          : "is gone too";
   return `branch ${escaped(branch)} ${state}${renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`}`;
 }
 
-const describeOrphans = (orphans: Orphan[], home: string, now: number): string[] =>
+const describeOrphans = (orphans: Orphan[], { switched }: Found, home: string, now: number): string[] =>
   orphans.flatMap((orphan) => {
     const { checkpoints, clonedAt, name, sizeBytes, worktreePath } = orphan;
     const facts = [
       sizeBytes === null ? null : formatSize(sizeBytes),
       clonedAt === null ? null : `created ${formatAge(clonedAt, now)}`,
-      branchFact(orphan),
+      branchFact(orphan, switched.has(name)),
     ];
     return [
       `  ${escaped(name)}`,
       `    ${facts.filter((fact) => fact !== null).join(" · ")}`,
-      ...(worktreePath === null ? [] : [`    worktree was ${escaped(tilde(worktreePath, home))}`]),
+      ...(worktreePath === null
+        ? []
+        : [
+            `    ${switched.has(name) ? "its worktree is still there, on another branch:" : "worktree was"} ${escaped(tilde(worktreePath, home))}`,
+          ]),
       ...(checkpoints.length === 0 ? [] : [`    with its ${plural(checkpoints.length, "checkpoint")}: ${escaped(checkpoints.join(", "))}`]),
     ];
   });
@@ -186,7 +204,7 @@ function count(dbs: Array<{ checkpoints: string[] }>): string {
 export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryRun?: boolean } = {}): Promise<number> {
   return withContext(globals, progress(io), async (context) => {
     const { ctx } = context;
-    const found = onlyNamed(await look(context), names);
+    const found = onlyNamed(await look(context, names), names);
     const orphans = await Promise.all(
       found.orphans.map(async ({ meta, name }): Promise<Orphan> => ({
         ...branchOf(meta, found.localBranches),
@@ -195,7 +213,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         name,
         sizeBytes: await databaseSizeBytes(ctx.connector, name),
         // One without a path is never taken for an orphan.
-        worktreePath: isOfPrimary(meta) ? null : (meta.worktreePath as string),
+        worktreePath: isOfPrimary(meta) ? null : (found.switched.get(name) ?? (meta.worktreePath as string)),
       }))
     );
     const listing = [
@@ -204,7 +222,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
         : [
             `${plural(orphans.length, "database")} whose worktree or branch is gone:`,
             "",
-            ...describeOrphans(orphans, homedir(), Date.now()),
+            ...describeOrphans(orphans, found, homedir(), Date.now()),
           ]),
       ...describeSkipped(found.skipped),
     ];
@@ -229,7 +247,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     for (const [index, db] of found.orphans.entries()) {
       current = `${index + 1} of ${orphans.length}: ${escaped(db.name)}`;
       try {
-        const change = changedSince(found, db, await look(context));
+        const change = changedSince(found, db, await look(context, names));
         if (change !== null) {
           late.push(change);
           continue;

@@ -285,6 +285,19 @@ describe("layoutFrame on a narrow terminal", () => {
     }
   });
 
+  it("keeps the row, its shortcuts and the question on a screen that is too small for all of it", () => {
+    const small = { ...frame, actions: actions.slice(0, 2), prompt: { kind: "confirm" as const, question: "Drop it?" }, width: 80 };
+    const [row, shortcuts, question] = ["❯   row 5", " ACTIONS  [c] copy URL  [w] write to env file", "Drop it? [y/N]"];
+    const [header, title, move] = [expect.stringContaining("(6/12)"), expect.stringMatching(/^ shop_dev/), expect.stringMatching(/^ MOVE/)];
+    const rule = "─".repeat(79);
+    expect(layoutFrame(small, 10).lines).toEqual([header, "", "    DATABASE", row, rule, title, rule, shortcuts, move, question]);
+    expect(layoutFrame(small, 5).lines).toEqual([header, row, shortcuts, move, question]);
+    expect(layoutFrame(small, 3).lines).toEqual([row, shortcuts, question]);
+    // The question goes last of all.
+    expect(layoutFrame(small, 1).lines).toEqual([question]);
+    expect(layoutFrame({ ...frame, width: 38 }, 14).lines).toHaveLength(14);
+  });
+
   it("folds the shortcuts and the question instead of cutting them", () => {
     const { lines } = layoutFrame(frame, 30);
     const text = lines.join("\n");

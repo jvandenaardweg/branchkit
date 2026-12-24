@@ -3,8 +3,12 @@
  */
 import { homedir } from "node:os";
 
+import { refusalAt } from "@branchkit/node/checkout";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
+
 import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
+import { escaped } from "../output/text";
 import { renderTree } from "../output/tree-lines";
 import { loadTree } from "../project-tree";
 
@@ -25,9 +29,11 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
     const here = databases.find((db) => db.current);
     const { baseDbName } = context.naming;
     const missing = here?.role === "worktree";
+    const refusal = missing && (await refusalAt(context.ctx, await readWorktreeIdentity(context.worktreePath)));
+    const keep = `\`branchkit use-base\` keeps the shared ${baseDbName}.`;
     const note = here?.usesBase
       ? `This worktree uses the shared ${baseDbName}. \`branchkit new\` gives it a database of its own.`
-      : `This worktree has no database of its own — \`branchkit new\` creates one, \`branchkit use-base\` keeps the shared ${baseDbName}.`;
+      : `This worktree has no database of its own — ${refusal ? `${keep} It can't get its own: ${escaped(refusal.message)}` : `\`branchkit new\` creates one, ${keep}`}`;
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases.filter((db) => db.role !== "worktree").map(({ usesBase: _, ...db }) => db);
     print(globals, io, { databases: listed, startCopies, worktrees }, missing ? `${human}\n\n${note}` : human);

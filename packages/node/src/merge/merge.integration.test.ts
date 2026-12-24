@@ -412,6 +412,28 @@ suite("a merge on a real Postgres", () => {
     expect((await db.merge("branch")).stayed).toEqual([{ key: ["900"], reason: "its number is taken", table: "customers" }]);
   });
 
+  it("moves the counters of other columns than the id too, so that an app can go on adding rows", async () => {
+    const db = await shop(`CREATE SEQUENCE invoice_seq; CREATE SEQUENCE debt_seq INCREMENT -1; CREATE SEQUENCE shared;
+      CREATE TABLE invoices (id serial PRIMARY KEY, order_no serial UNIQUE, name text DEFAULT 'INV-' || nextval('invoice_seq') UNIQUE,
+        debt int DEFAULT nextval('debt_seq') UNIQUE, unused serial);
+      INSERT INTO invoices (unused) VALUES (0), (0);
+      CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text); CREATE TABLE notes (id serial PRIMARY KEY, place int DEFAULT nextval('shared'));`);
+    const add = "INSERT INTO invoices (unused) VALUES (0) RETURNING id, order_no, name, debt";
+    await db.run("branch", add);
+    await db.run("branch", add);
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ inserted: 2, table: "invoices" }] });
+    expect(await db.run("base", add)).toEqual([{ debt: -5, id: 5, name: "INV-5", order_no: 5 }]);
+    expect(await db.run("base", "SELECT nextval('invoices_unused_seq')::int AS next")).toEqual([{ next: 1 }]);
+    // One that is further on stays where it is.
+    await db.run("branch", "UPDATE invoices SET unused = 1 WHERE id = 1");
+    await db.merge("branch");
+    expect(await db.run("base", add)).toEqual([{ debt: -6, id: 6, name: "INV-6", order_no: 6 }]);
+    // And one that also numbers rows says which of those can come over, so it only moves for them.
+    await db.run("branch", "INSERT INTO tasks (what) VALUES ('mine'); INSERT INTO notes DEFAULT VALUES");
+    await db.merge("branch", { skip: ["tasks"] });
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "tasks" }] });
+  });
+
   it("knows which numbers are free when two tables share a counter", async () => {
     const db = await shop(`CREATE SEQUENCE shared; CREATE TABLE tasks (id int PRIMARY KEY DEFAULT nextval('shared'), what text);
       CREATE TABLE bugs (id int PRIMARY KEY DEFAULT nextval('shared'), what text);`);
@@ -748,6 +770,17 @@ suite("a merge on a real Postgres", () => {
     await db.run("base", "ALTER TABLE products DROP price; ALTER TABLE products ADD price numeric DEFAULT 5");
     await db.merge("base");
     expect(await db.run("branch", "SELECT DISTINCT price::int FROM products")).toEqual([{ price: 5 }]);
+  });
+
+  it("finds what changed when two schemas swapped names, which no table tells", async () => {
+    const db = await shop(`CREATE SCHEMA live; CREATE SCHEMA stage; CREATE TABLE live.pages (id int PRIMARY KEY, what text);
+      CREATE TABLE stage.pages (id int PRIMARY KEY, what text); INSERT INTO live.pages VALUES (1, 'old'); INSERT INTO stage.pages VALUES (1, 'new');`);
+    await db.run("branch", "ALTER SCHEMA live RENAME TO was; ALTER SCHEMA stage RENAME TO live; ALTER SCHEMA was RENAME TO stage");
+    expect((await db.merge("branch")).tables).toEqual([
+      { deleted: 0, inserted: 0, table: "live.pages", updated: 1 },
+      { deleted: 0, inserted: 0, table: "stage.pages", updated: 1 },
+    ]);
+    expect(await db.run("base", "SELECT what FROM live.pages")).toEqual([{ what: "new" }]);
   });
 
   it("stops when a conflict appears that was not shown", async () => {
@@ -1576,6 +1609,38 @@ suite("a merge on a real Postgres", () => {
       );
       await db.run("branch", "UPDATE stays SET guest = 'Di' WHERE room = 2");
       await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has a foreign key over a period");
+    });
+
+    it("does not ask for what a foreign key that is NOT ENFORCED points at", async (context) => {
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+      if (Number(version) < 180_000) {
+        context.skip();
+      }
+      const db = await shop("CREATE TABLE visits (id serial PRIMARY KEY, customer_id int REFERENCES customers NOT ENFORCED);");
+      await db.run("branch", "INSERT INTO visits (customer_id) VALUES (99)");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [{ inserted: 1, table: "visits" }] });
+      // What it points at is followed as before: number 11 is another customer in base.
+      await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO visits (customer_id) VALUES (11)");
+      await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
+      expect((await db.merge("branch")).stayed).toMatchObject([
+        { key: ["11"], table: "customers" },
+        { key: ["2"], table: "visits" },
+      ]);
+    });
+
+    it("stops at a key WITHOUT OVERLAPS that is deferrable, which nothing checks while it writes", async (context) => {
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+      if (Number(version) < 180_000) {
+        context.skip();
+      }
+      const db = await shop(`CREATE EXTENSION btree_gist;
+        CREATE TABLE stays (room int, during daterange, PRIMARY KEY (room, during WITHOUT OVERLAPS) DEFERRABLE);
+        CREATE TABLE places (id int PRIMARY KEY DEFERRABLE, name text);`);
+      await db.run("branch", "INSERT INTO places VALUES (1, 'one')");
+      expect((await db.merge("branch")).tables).toMatchObject([{ inserted: 1, table: "places" }]);
+      await db.run("branch", "INSERT INTO stays VALUES (1, '[2026-01-01,2026-01-10)')");
+      await db.run("base", "INSERT INTO stays VALUES (1, '[2026-01-05,2026-01-12)')");
+      await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has an exclusion constraint that is deferrable");
     });
 
     it("refuses a change that needs a row that stays behind to make sense", async () => {

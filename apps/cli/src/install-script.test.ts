@@ -11,6 +11,7 @@ import {
   readlinkSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -215,6 +216,19 @@ Get started, in your project:
     expect(read(".zshrc")).toBe(`\n# branchkit\nexport PATH="${home}/.local/bin:$PATH"\n`);
   });
 
+  it("goes on when the agent skill can't be added, and says how to try again", () => {
+    publish(`#!/usr/bin/env node
+if (process.argv[2] === "skill") { console.error("error: no room"); process.exit(1); }`);
+    const { code, err, out } = install();
+    expect({ code, err }).toEqual({
+      code: 0,
+      err: "error: no room\nAdding the skill for your AI agents failed. To try again, run `branchkit skill install`.\n",
+    });
+    expect(out).toContain("is added to PATH");
+    expect(out).toContain("Get started");
+    expect(read(".zshrc")).toContain(".local/bin");
+  });
+
   it("only installs the command with --cli-only, and says what is left to do", () => {
     const { code, out } = install({ args: ["--cli-only"] });
     expect(code).toBe(0);
@@ -253,6 +267,35 @@ Get started, in your project:
     expect(inHome().filter((name) => !lstatSync(join(home, name)).isDirectory())).toEqual([]);
   });
 
+  it("removes what a killed install or update left, once it is over a day old, and nothing else", () => {
+    install();
+    const leave = (name: string, inside: string[], days: number): void => {
+      const folder = join(home, FOLDER, name);
+      mkdirSync(folder);
+      for (const file of inside) {
+        writeFileSync(join(folder, file), "");
+      }
+      const then = new Date(Date.now() - days * 24 * 60 * 60_000);
+      utimesSync(folder, then, then);
+    };
+    leave("new-aB3dE6", ["branchkit-darwin-arm64.tar.gz", "branchkit", "LICENSES.txt"], 3);
+    leave("new.aB3dE6", [], 3);
+    leave("new.bUsy00", ["branchkit"], 0.5);
+    leave("new-design", ["branchkit", "mine.txt"], 3);
+    leave("new-ideas-of-mine", [], 3);
+    writeFileSync(join(home, FOLDER, "new-a_file"), "");
+    utimesSync(join(home, FOLDER, "new-a_file"), 0, 0);
+
+    expect(install()).toMatchObject({ code: 0, err: "" });
+    expect(readdirSync(join(home, FOLDER)).toSorted()).toEqual([
+      "branchkit.cjs",
+      "new-a_file",
+      "new-design",
+      "new-ideas-of-mine",
+      "new.bUsy00",
+    ]);
+  });
+
   it("keeps the installed one when a download is not the file it should be", () => {
     install();
     const before = inHome();
@@ -283,9 +326,24 @@ Get started, in your project:
     expect(existsSync(join(home, FILE))).toBe(false);
   });
 
+  // Root can write anywhere.
+  it.skipIf(process.getuid?.() === 0)("downloads nothing when the command's folder can't be written", () => {
+    const bin = join(home, "bin");
+    mkdirSync(bin, { mode: 0o555 });
+    expect(install({ env: { BRANCHKIT_BIN_DIR: bin } })).toEqual({
+      code: 1,
+      err: `branchkit install: ${bin} can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR.\n`,
+      out: "",
+    });
+  });
+
   it("runs nothing of a script that was cut off", () => {
     const { code, out } = install({ script: SCRIPT.slice(0, SCRIPT.lastIndexOf("main ")) });
     expect({ code, home: inHome(), out }).toEqual({ code: 0, home: [], out: "" });
+  });
+
+  it("finds the Node there is, also with colors forced", () => {
+    expect(install({ env: { FORCE_COLOR: "1" } })).toMatchObject({ code: 0, err: "" });
   });
 
   it("says that Postgres' tools are missing", () => {
@@ -344,6 +402,14 @@ describe("the startup file that install.sh adds its folder to", () => {
     expect(existsSync(join(home, ".profile"))).toBe(false);
   });
 
+  it("is .bash_login on a Mac that has that one, as bash then reads no .profile either", () => {
+    writeFileSync(join(home, ".bash_login"), "");
+    writeFileSync(join(home, ".profile"), "");
+    install({ env: { SHELL: "/bin/bash" }, programs: { uname: "echo Darwin" } });
+    expect(read(".bash_login")).toContain(line());
+    expect(read(".profile")).toBe("");
+  });
+
   it("is fish's own file, in fish's own words", () => {
     install({ env: { SHELL: "/usr/bin/fish" } });
     expect(read(".config/fish/config.fish")).toBe(`\n# branchkit\nfish_add_path "${home}/.local/bin"\n`);
@@ -351,9 +417,34 @@ describe("the startup file that install.sh adds its folder to", () => {
     expect(existsSync(join(home, "config/fish/config.fish"))).toBe(true);
   });
 
+  it.each([
+    ["it can't be written", ".zshrc", {}],
+    ["its folder can't be made", "taken", { ZDOTDIR: "taken/zsh" }],
+  ])("is left to the user when %s", (_case, inTheWay, env: Record<string, string>) => {
+    if (inTheWay === ".zshrc") {
+      mkdirSync(join(home, inTheWay));
+    } else {
+      writeFileSync(join(home, inTheWay), "");
+    }
+    const folder = env.ZDOTDIR ? join(home, env.ZDOTDIR) : home;
+    const { code, err, out } = install({ env: { ZDOTDIR: folder } });
+    expect({ code, err }).toEqual({
+      code: 0,
+      err: `${folder}/.zshrc can't be changed, so ${home}/.local/bin is not on your PATH yet. Add this line to your shell's startup file:\n  ${line()}\n`,
+    });
+    expect(out).not.toContain("is added to PATH");
+    expect(out).toContain("Get started");
+  });
+
   it("is where $ZDOTDIR says for zsh", () => {
     install({ env: { ZDOTDIR: join(home, "zsh") } });
     expect(read("zsh/.zshrc")).toContain(line());
+  });
+
+  it("gets the line when it only has it as a comment", () => {
+    writeFileSync(join(home, ".zshrc"), `# ${line()}\n`);
+    install();
+    expect(read(".zshrc")).toBe(`# ${line()}\n\n# branchkit\n${line()}\n`);
   });
 
   it("is left alone when the folder is on PATH", () => {

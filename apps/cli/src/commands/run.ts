@@ -12,6 +12,7 @@ import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, 
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
 import { envFor, type Family, familyOf, isLibpqTool } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
+import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
 import { decidedDb, envWarnings, pointBack, reportRedirect, withTarget } from "./target";
 
@@ -24,17 +25,17 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: s
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
     database: dbName,
     environment: process.env,
-    family: family ?? (await familyAt(target)),
+    family: family ?? (await familyAt(target, dbName)),
     key: target.injection.key,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
     worktreePath,
   });
   for (const { file, key } of overridden) {
-    io.err(`warning: ${key} in ${file} names another database, but this command gets ${dbName}`);
+    io.err(escaped(`warning: ${key} in ${file} names another database, but this command gets ${dbName}`));
   }
   if (kept !== null) {
-    io.err(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${dbName}`);
+    io.err(escaped(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${dbName}`));
   }
   return env;
 }
@@ -64,7 +65,7 @@ async function leftBehind(
     return null;
   }
   // What starts Postgres has to start without it.
-  const family = await withContext(globals, progress(io), familyAt).catch(() => familyAt(saved));
+  const family = await withContext(globals, progress(io), (context) => familyAt(context)).catch(() => familyAt(saved));
   const left = strays(saved.worktreePath, family).at(0);
   if (left === undefined) {
     return null;
@@ -95,7 +96,7 @@ async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command:
   if (left === null) {
     return process.env;
   }
-  io.err(`warning: ${left.warning}`);
+  io.err(escaped(`warning: ${left.warning}`));
   io.err(`${command[0]} runs with ${databaseKeys(left.env)} set to the base`);
   return commandEnv(left.env, left.base, command[0]);
 }
@@ -136,7 +137,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
       const answer = await io.choose<"base" | "later" | "own">(
         "Which database should this worktree use?",
-        ["It has none of its own yet.", ...(await envWarnings(target, checkout.dbName))],
+        ["It has none of its own yet.", ...(await envWarnings(target, checkout.dbName)).map(escaped)],
         [
           { label: "Its own database", note: "a copy for this worktree only", value: "own" },
           { label: `The shared ${baseDbName}`, note: "from now on", value: "base" },
@@ -160,7 +161,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       dbName = await decidedDb(target, io);
       const { here, onBase, settings } = await otherSettings(target, dbName);
       for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
-        io.err(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, baseDbName)}`);
+        io.err(escaped(`warning: ${line}. Apps started without \`branchkit run\` use that one: ${pointBack(dbName, baseDbName)}`));
       }
     }
     const own = await branchEnv(target, dbName, io, command[0]);
