@@ -78,7 +78,7 @@ export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { con
       connector,
       tools,
       naming: opts.naming,
-      migrations: buildMigrationAdapter(opts.migration),
+      migrations: buildMigrationAdapter(opts.migration, opts.connectionString),
       onEvent: opts.onEvent,
       onSnapshotRebuildStart: opts.onSnapshotRebuildStart,
       snapshotSync: opts.snapshotSync?.(opts.connectionString, tools.dumpSchema),

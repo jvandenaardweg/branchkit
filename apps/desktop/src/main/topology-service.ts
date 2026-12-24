@@ -391,7 +391,7 @@ export function withCachedApplied(adapter: MigrationAdapter, connectionString: s
 function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
-  const adapter = withCachedApplied(buildMigrationAdapter(project.migration), connectionString);
+  const adapter = withCachedApplied(buildMigrationAdapter(project.migration, connectionString), connectionString);
   return {
     naming: project.naming,
     adapter,

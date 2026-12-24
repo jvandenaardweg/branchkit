@@ -16,10 +16,12 @@ import {
 
 export type { ListDirEntries };
 
-/** Prisma's migration bookkeeping table (in the default schema). */
+/** Prisma's migration bookkeeping table. */
 export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
 
-const PRISMA_APPLIED_QUERY = `SELECT migration_name FROM ${PRISMA_MIGRATIONS_TABLE} WHERE finished_at IS NOT NULL ORDER BY migration_name;`;
+/** The table in `schema`, the one that Prisma is told in `?schema=`; without one, where the search_path finds it. */
+const migrationsTable = (schema: string | undefined): string =>
+  schema ? `"${schema.replaceAll('"', '""')}"."${PRISMA_MIGRATIONS_TABLE}"` : PRISMA_MIGRATIONS_TABLE;
 
 // Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
 export { DEFAULT_PRISMA_MIGRATIONS_PATH };
@@ -66,14 +68,14 @@ export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEnt
 
 /**
  * True if the database has a `_prisma_migrations` table (i.e. Prisma manages it).
- * Resolved via the connection's search_path, same as the adapter's own queries.
+ * Looked for in `schema`, or else via the connection's search_path, same as the adapter's own queries.
  * Distinct from {@link PrismaMigrationAdapter.listAppliedMigrations}, which returns
  * `[]` for both "table absent" and "table empty". Errors other than a missing
  * relation (unreachable server, bad role, …) are rethrown.
  */
-export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
+export async function detectPrismaMigrations(connector: PgConnector, dbName: string, schema?: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${PRISMA_MIGRATIONS_TABLE} LIMIT 1;`));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${migrationsTable(schema)} LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
@@ -111,8 +113,16 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
 
-  constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH, migrateStrategy: PrismaMigrateStrategy = "migrate-deploy") {
+  private readonly schema: string | undefined;
+
+  /** `schema`: the one that the connection string names, where Prisma then keeps its table. */
+  constructor(
+    migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH,
+    migrateStrategy: PrismaMigrateStrategy = "migrate-deploy",
+    schema?: string
+  ) {
     this.migrationsRelativePath = migrationsPath;
+    this.schema = schema;
     this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
   }
 
@@ -154,7 +164,9 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
   async listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null> {
     try {
       return await connector.withClient(dbName, async (client) => {
-        const { rows } = await client.query<{ migration_name: string }>(PRISMA_APPLIED_QUERY);
+        const { rows } = await client.query<{ migration_name: string }>(
+          `SELECT migration_name FROM ${migrationsTable(this.schema)} WHERE finished_at IS NOT NULL ORDER BY migration_name;`
+        );
         return rows.map((row) => row.migration_name);
       });
     } catch (error) {
