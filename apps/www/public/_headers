@@ -7,3 +7,6 @@
   Link: <https://branchkit.dev/>; rel="canonical"
 /llms.txt
   Link: <https://branchkit.dev/>; rel="canonical"
+# File names in here change whenever their content does, so a browser can keep them.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

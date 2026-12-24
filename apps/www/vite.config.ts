@@ -14,6 +14,8 @@ export default defineConfig({
     // as HTML at build time, then served from Workers static assets. The Worker (server
     // entry) stays as the fallback for anything not prerendered.
     tanstackStart({
+      // The styles are part of the page, so the browser can draw it without waiting for another file.
+      server: { build: { inlineCss: true } },
       prerender: {
         enabled: true,
         crawlLinks: true,
