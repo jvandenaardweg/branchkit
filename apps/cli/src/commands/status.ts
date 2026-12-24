@@ -69,19 +69,14 @@ export function statusLines(
   const paint = painter(color);
   const uses = status.database ?? base;
   const holder = inPrimary ? "This branch" : "This worktree";
-  const cannot = `${holder} can't get its own database: ${escaped(refusal ?? "")}`;
+  const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
   const [title, next] = {
-    base: [
-      `This worktree uses the shared database: ${paint("bold", base)}`,
-      refusal === null ? "Give it its own database: branchkit new" : cannot,
-    ],
+    base: [`This worktree uses the shared database: ${paint("bold", base)}`, orWhyNot("Give it its own database: branchkit new")],
     own: [`${holder} has its own database: ${paint("bold", uses)}`, "See what changed: branchkit diff"],
     primary: [
       `This is the primary checkout, which works on the base database: ${paint("bold", base)}`,
       status.branch !== null && !isMainBranch
-        ? refusal === null
-          ? "Give this branch its own database: branchkit new"
-          : cannot
+        ? orWhyNot("Give this branch its own database: branchkit new")
         : branchDbs > 0
           ? "See them all: branchkit tree"
           : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it",
