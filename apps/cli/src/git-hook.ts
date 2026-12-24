@@ -48,8 +48,8 @@ async function hooksDir(repoDir: string): Promise<{ dir: string; isSet: boolean 
 }
 
 /** Whether git runs hooks from its config: since 2.54. */
-export function hasConfigHooks(version: string): boolean {
-  const [major = 0, minor = 0] = (version.match(/\d+/g) ?? []).map(Number);
+export function hasConfigHooks(version: string | null): boolean {
+  const [major = 0, minor = 0] = (version?.match(/\d+/g) ?? []).map(Number);
   return major > 2 || (major === 2 && minor >= 54);
 }
 
@@ -75,7 +75,7 @@ export async function installHook(repoDir: string): Promise<string> {
   if (await hasHook(repoDir)) {
     return "the git hook is there already";
   }
-  if (hasConfigHooks((await askGit(repoDir, "version")) ?? "")) {
+  if (hasConfigHooks(await askGit(repoDir, "version"))) {
     const isAdded =
       (await writeConfig(repoDir, [`${NAME}.command`, command])) && (await writeConfig(repoDir, [`${NAME}.event`, "post-checkout"]));
     if (!isAdded) {

@@ -1,16 +1,35 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { RefusalError } from "@branchkit/core/errors";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { assertBaseUrl, connectionCandidates, connectionTargets, detectMigration, isLocalTargets, migrationToolName } from "./context";
+import {
+  assertBaseUrl,
+  buildContext,
+  connectionCandidates,
+  connectionTargets,
+  detectMigration,
+  isBranchNameOf,
+  migrationToolName,
+  serverAddress,
+} from "./context";
+import { DEFAULT_ENV, writeSettings } from "./settings";
 
-/** What buildContext accepts without --allow-remote: one server, and it is this machine. */
-const accepted = (url: string, env: Record<string, string | undefined> = {}): boolean => {
-  const targets = connectionTargets(url, env);
-  return targets !== null && targets.sameServer && isLocalTargets(targets);
+/** Why a base URL is refused, without and with --allow-remote; null when it is not. */
+const refusal = (url: string, allowRemote = false): string | null => {
+  try {
+    assertBaseUrl(url, allowRemote);
+    return null;
+  } catch (error) {
+    expect(error).toBeInstanceOf(RefusalError);
+    return (error as Error).message;
+  }
 };
+const REMOTE = /^the connection string points at a remote host/;
+const AMBIGUOUS = /^the connection string is ambiguous/;
 
 describe("the base's connection string", () => {
   it.each([
@@ -30,6 +49,23 @@ describe("the base's connection string", () => {
 
   it("is refused when no database names can be derived from it", () => {
     expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+    for (const url of ["not a url", "mysql://localhost/app", "postgres://localhost", "postgres://localhost/"]) {
+      expect(refusal(url)).toMatch(/^connection string must be a postgres:\/\/ URL that includes a database name/);
+    }
+    expect(assertBaseUrl("postgres://localhost/app?sslmode=disable", false)).toBe("app");
+  });
+});
+
+describe("isBranchNameOf", () => {
+  it.each([
+    ["shop_dev_a", "postgres://localhost/shop", true],
+    ["shop", "postgres://localhost/shop", false],
+    ["other_dev_a", "postgres://localhost/shop", false],
+    // No names can be derived from these, so none is one of their branches.
+    ["_dev_a", "postgres://localhost", false],
+    ["my_app_dev_a", "postgres://localhost/my-app", false],
+  ])("%s, of the base in %s: %s", (name, url, isBranch) => {
+    expect(isBranchNameOf(name, url)).toBe(isBranch);
   });
 });
 
@@ -48,6 +84,18 @@ describe("detectMigration", () => {
   const PRISMA_7 = "prisma/migrations/20260101000000_init";
   const PRISMA_8 = "migrations/app/20260102T0900_init";
 
+  it("finds Drizzle by its journal, and nothing in a repo without either", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    try {
+      mkdirSync(join(root, "db", "drizzle", "meta"), { recursive: true });
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+      writeFileSync(join(root, "db", "drizzle", "meta", "_journal.json"), "{}");
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "db/drizzle", type: "drizzle" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
@@ -59,6 +107,13 @@ describe("detectMigration", () => {
 });
 
 describe("the local-only guard", () => {
+  // A developer's own settings are no part of this.
+  beforeEach(() => {
+    vi.stubEnv("PGHOST", undefined);
+    vi.stubEnv("PGPORT", undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
   it.each([
     "postgres://localhost/app",
     "postgres://user:pw@LOCALHOST:5432/app",
@@ -67,7 +122,7 @@ describe("the local-only guard", () => {
     "postgres://%2Fvar%2Frun%2Fpostgresql/app",
     "postgres:///app",
   ])("accepts %s", (url) => {
-    expect(accepted(url)).toBe(true);
+    expect(refusal(url)).toBeNull();
   });
 
   it.each([
@@ -75,9 +130,9 @@ describe("the local-only guard", () => {
     "postgres://db.example.com,localhost/app",
     "postgres://localhost,db.example.com/app",
     "postgres://localhost/app?hostaddr=10.0.0.9",
-    "not a url",
   ])("refuses %s", (url) => {
-    expect(accepted(url)).toBe(false);
+    expect(refusal(url)).toMatch(REMOTE);
+    expect(refusal(url, true)).toBeNull();
   });
 
   // The driver dials the host/port PARAMETER, the pg tools the URL's own authority.
@@ -88,26 +143,62 @@ describe("the local-only guard", () => {
     ["a socket for SQL but TCP for the tools", "postgres:///app?host=/var/run/postgresql"],
   ])("refuses a string its two consumers read differently: %s", (_case, url) => {
     expect(connectionTargets(url, {})?.sameServer).toBe(false);
-    expect(accepted(url)).toBe(false);
+    expect(refusal(url)).toMatch(AMBIGUOUS);
+    // Nor is --allow-remote a way around it.
+    expect(refusal(url, true)).toMatch(AMBIGUOUS);
   });
 
   it("refuses when $PGHOST or $PGPORT would redirect only the driver", () => {
-    expect(accepted("postgres:///app", { PGHOST: "db.example.com" })).toBe(false);
-    expect(accepted("postgres://localhost/app", { PGPORT: "6000" })).toBe(false);
-    expect(accepted("postgres://localhost:6000/app", { PGPORT: "6000" })).toBe(true);
+    vi.stubEnv("PGHOST", "db.example.com");
+    expect(refusal("postgres:///app")).toMatch(AMBIGUOUS);
+    vi.stubEnv("PGHOST", undefined);
+    vi.stubEnv("PGPORT", "6000");
+    expect(refusal("postgres://localhost/app")).toMatch(AMBIGUOUS);
+    expect(refusal("postgres://localhost:6000/app")).toBeNull();
+  });
+
+  it("says what is wrong with a % that is not written as %25", () => {
+    expect(refusal("postgres://me:50%off@localhost/app")).toMatch(/can't be read .*%25$/);
+    expect(refusal("postgres://me:50%25off@localhost/app")).toBeNull();
   });
 
   it("does not depend on the encryption settings, and has nothing to warn about", () => {
     const warn = vi.spyOn(process, "emitWarning").mockReturnValue();
     for (const params of ["sslmode=require", "sslmode=verify-ca", "sslmode=require&sslrootcert=/no/such/file"]) {
-      expect(accepted(`postgres://localhost/app?${params}`)).toBe(true);
-      expect(accepted(`postgres://localhost/app?${params}&host=db.example.com`)).toBe(false);
+      expect(refusal(`postgres://localhost/app?${params}`)).toBeNull();
+      expect(refusal(`postgres://localhost/app?${params}&host=db.example.com`)).toMatch(AMBIGUOUS);
     }
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
+  it("goes by the saved yes for the saved connection string alone", async () => {
+    // No such name can exist, so nothing is contacted.
+    const url = "postgres://db.invalid/app";
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+    const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
+      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, injection: DEFAULT_ENV });
+      const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
+      expect(error).toBeInstanceOf(Error);
+      return REMOTE.test((error as Error).message);
+    };
+    try {
+      execFileSync("git", ["init", "-q", root]);
+      expect(await refused({ url })).toBe(true);
+      expect(await refused({ allowRemote: true, url })).toBe(false);
+      expect(await refused({ allowRemote: true, url: "postgres://localhost:1/app" }, url)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("still reports every reachable host when the caller allows remote ones", () => {
     expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
   });
+});
+
+it("serverAddress: the server as people write it, null for what is no postgres URL", () => {
+  expect(serverAddress("postgres://me:pw@localhost/app")).toBe("localhost:5432");
+  expect(serverAddress("postgres://%2Fvar%2Frun:6000/app")).toBe("/var/run:6000");
+  expect(serverAddress("not a url")).toBeNull();
 });

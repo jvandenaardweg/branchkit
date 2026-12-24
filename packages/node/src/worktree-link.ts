@@ -35,7 +35,7 @@ import {
   worktreeLinkFor,
 } from "@branchkit/core/worktree-link";
 
-import { gitCommonDir, listWorktrees, type WorktreeInfo } from "./git";
+import { listWorktrees, readCommonDir, type WorktreeInfo } from "./git";
 
 const execFileAsync = promisify(execFile);
 
@@ -296,10 +296,10 @@ async function readBranchRecords(repoDir: string, knownCommonDir?: string): Prom
   try {
     const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
     const [commonDir, { stdout }] = await Promise.all([
-      knownCommonDir ?? gitCommonDir(repoDir),
+      knownCommonDir ?? readCommonDir(repoDir),
       execFileAsync("git", ["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]),
     ]);
-    const clone = await realpath(commonDir ?? "");
+    const clone = await realpath(commonDir);
     for (const entry of stdout.split("\0").slice(0, -1)) {
       const [key = "", value = ""] = entry.split("\n");
       const variable = key.slice(key.lastIndexOf(".") + 1);
@@ -332,18 +332,19 @@ export async function recordedBranchDbs(repoDir: string): Promise<Map<string, st
   return new Map([...records].flatMap(([branch, { dbName }]) => (dbName === null ? [] : [[branch, dbName] as const])));
 }
 
-/** The repo's local branches with what the config has on them; undefined when git can't say. */
+/** The repo's local branches with what the config has on them. Throws when git can't say. */
+export async function readLocalBranches(repoDir: string): Promise<LocalBranches> {
+  const [{ stdout }, records] = await Promise.all([
+    execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
+    readBranchRecords(repoDir),
+  ]);
+  const names = stdout.split("\n").filter((line) => line !== "");
+  return new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD]));
+}
+
+/** {@link readLocalBranches}, undefined when git can't say. */
 export async function listLocalBranches(repoDir: string): Promise<LocalBranches | undefined> {
-  try {
-    const [{ stdout }, records] = await Promise.all([
-      execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
-      readBranchRecords(repoDir),
-    ]);
-    const names = stdout.split("\n").filter((line) => line !== "");
-    return new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD]));
-  } catch {
-    return undefined;
-  }
+  return await readLocalBranches(repoDir).catch(() => undefined);
 }
 
 /** How long to wait for another process that writes to the config. A lock can also be left behind, and then this delays every command. */

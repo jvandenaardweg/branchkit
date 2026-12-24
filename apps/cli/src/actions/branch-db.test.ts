@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { NoneAdapter } from "@branchkit/core/adapters/none";
-import { DEFAULT_INJECTION } from "@branchkit/core/env-injection";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { type Checkout, readCheckout } from "@branchkit/node/checkout";
@@ -12,6 +11,7 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { CliContext } from "../context";
+import { DEFAULT_ENV, readSettings } from "../settings";
 import { chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./branch-db";
 import { envFileFor } from "./env-files";
 import { promoteBranchDb } from "./promote";
@@ -53,7 +53,7 @@ beforeEach(() => {
     connectionStringForDb: urlOf,
     ctx: { connector: pg, migrations: new NoneAdapter(), naming, onEvent: ({ data }) => events.push(data), tools: pg },
     dispose: () => Promise.resolve(),
-    injection: DEFAULT_INJECTION,
+    injection: DEFAULT_ENV,
     inPrimary: true,
     mainWorktreeRoot: repo,
     naming,
@@ -112,6 +112,15 @@ describe("createBranchDb", () => {
       expect(await envFileFor(context)).toBe(expected);
     }
   );
+
+  it.each([
+    [false, undefined],
+    [true, true],
+  ])("saves that remote servers are allowed only when they are (%s)", async (allowRemote, saved) => {
+    git("switch", "-q", "-c", "feat");
+    await createBranchDb({ ...context, allowRemote }, await here());
+    expect(readSettings(join(repo, ".git", "branchkit.json"))).toMatchObject({ allowRemote: saved, url: urlOf("shop_development") });
+  });
 
   it("leaves a branch in the primary checkout on the base when it fails", async () => {
     git("switch", "-q", "-c", "feat");

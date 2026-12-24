@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { Globals } from "../io";
-import { runCli } from "../program";
+import { defaultIo, runCli } from "../program";
+import { fakeTty } from "../testing/fake-tty";
 import { browserOpener, buildIssue, holdsSecret, openBrowser, runFeedback } from "./feedback";
 
 const globals: Globals = { json: false, yes: false };
@@ -35,6 +36,7 @@ const params = (url: string) => Object.fromEntries(new URL(url).searchParams);
 describe("holdsSecret", () => {
   it.each([
     "fails on postgres://localhost:5432/shop today",
+    "fails on postgresql+asyncpg://localhost/shop",
     "DATABASE_URL='postgresql://me:it's@localhost/shop'",
     "prisma+postgres://localhost/?api_key=abc",
     "postgres://me:my pass@localhost/shop",
@@ -44,9 +46,13 @@ describe("holdsSecret", () => {
     "me:s3cret@localhost:5432/shop",
     "host=localhost password=s3cret",
     "DB_PASS=s3cret",
+    "host=localhost password = s3cret",
+    "pwd:s3cret",
+    "'passwd' :  's3cret'",
     "password => 's3cret'",
     '{"password": "s3cret"}',
     "tool --password s3cret",
+    "tool --password   s3cret",
   ])("finds it in %s", (text) => {
     expect(holdsSecret(text)).toBe(true);
   });
@@ -67,6 +73,16 @@ describe("buildIssue", () => {
 
     expect(title).toBe("diff is slow");
     expect(body).toMatch(/^diff is slow\non a big table\n\n---\n- Branchkit dev\n- Node \d+\.\d+\.\d+\S*\n- \w+ \S+\n- Postgres 16$/);
+  });
+
+  it("says Bun in a one-file build, which runs on it and calls itself a Node too", () => {
+    const own = Object.getOwnPropertyDescriptor(process, "versions") as PropertyDescriptor;
+    Object.defineProperty(process, "versions", { ...own, value: { ...process.versions, bun: "1.3.0" } });
+    try {
+      expect(buildIssue("x", null).body).toMatch(/- Branchkit dev\n- Bun 1\.3\.0\n- \w+ \S+$/);
+    } finally {
+      Object.defineProperty(process, "versions", own);
+    }
   });
 
   it("leaves Postgres out when its version is unknown", () => {
@@ -93,6 +109,10 @@ describe("buildIssue", () => {
   // GitHub's sign-in page holds the link encoded once more, and loses it above some 7,400 characters.
   it("keeps a text that is too long out of the link, not out of the body", () => {
     expect(buildIssue("a".repeat(6000), 16).urlHasText).toBe(true);
+    // Up to and with the longest that fits.
+    const fits = (length: number): boolean => buildIssue(`a\n${"b".repeat(length)}`, 16).urlHasText;
+    const longest = 7000 - encodeURIComponent(buildIssue("a\n", 16).url).length;
+    expect([fits(longest), fits(longest + 1)]).toEqual([true, false]);
     expect(buildIssue("д".repeat(750), 16).urlHasText).toBe(false);
 
     const { body, url, urlHasText } = buildIssue("🐘".repeat(600), 16);
@@ -151,6 +171,24 @@ describe("runFeedback on a terminal", () => {
     expect(asked).toEqual([]);
     expect(open).toHaveBeenCalledOnce();
   });
+});
+
+it("takes a paste of several lines as one text, none of which answers the next question", async () => {
+  const tty = fakeTty();
+  try {
+    const [open, out] = [vi.fn(async () => true), vi.fn()];
+    const io = { ...defaultIo(), out };
+    const done = runFeedback({ json: false, yes: false }, io, undefined, { open, postgres: async () => 16 });
+    await vi.waitFor(() => expect(tty.written()).toContain("Your feedback (or press Enter to write it on GitHub): "));
+    tty.type("diff is slow\ryes\ron big tables");
+    await vi.waitFor(() => expect(tty.written()).toContain("Open it in your browser? [y/N] "));
+    expect(open).not.toHaveBeenCalled();
+    tty.type("y\r");
+    await done;
+    expect(open).toHaveBeenCalledExactlyOnceWith(buildIssue("diff is slow\nyes\non big tables", 16).url);
+  } finally {
+    tty.restore();
+  }
 });
 
 describe("runFeedback without a terminal", () => {
@@ -217,6 +255,7 @@ describe("opening the browser", () => {
   it("picks the system's own opener, and none without a display", () => {
     expect(browserOpener("darwin", {})).toEqual(["open"]);
     expect(browserOpener("win32", { SystemRoot: "D:\\Win" })).toEqual(["D:\\Win\\System32\\rundll32.exe", "url.dll,FileProtocolHandler"]);
+    expect(browserOpener("win32", {})?.[0]).toBe("C:\\Windows\\System32\\rundll32.exe");
     expect(browserOpener("linux", { DISPLAY: ":0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", { WAYLAND_DISPLAY: "wayland-0" })).toEqual(["xdg-open"]);
     expect(browserOpener("linux", {})).toBeNull();
@@ -232,5 +271,11 @@ describe("opening the browser", () => {
     expect(await openBrowser(url, node("process.exit(1)"))).toBe(false);
     expect(await openBrowser(url, ["branchkit-no-such-opener"])).toBe(false);
     expect(await openBrowser(url, null)).toBe(false);
+  });
+
+  it("waits three seconds at most for an opener that stays for as long as the browser", async () => {
+    const from = performance.now();
+    expect(await openBrowser("https://example.com", [process.execPath, "-e", "setTimeout(() => {}, 4500)", "--"])).toBe(true);
+    expect(performance.now() - from).toBeLessThan(4000);
   });
 });

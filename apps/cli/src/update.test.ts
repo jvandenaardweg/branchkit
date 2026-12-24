@@ -6,11 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChangelog } from "./changelog";
 import { changeLines } from "./output/changelog-lines";
 import { installSkill, skillInstalled, skillPath } from "./skill";
+import { pretendPlatform } from "./testing/on-path";
 import { cliFile, programFile, type Releases, startReleases } from "./testing/releases";
 import { canBecomeProgram, fetchLatest, installRelease, isNewer, mayCheck, parseRelease, systemName } from "./update";
 
 vi.mock("./version", () => ({ VERSION: "0.3.1" }));
 const cpuModel = vi.hoisted(() => ({ name: "" }));
+/** The one file in /lib and /lib64, where Linux has its loaders; null for what this machine has. */
+const loader = vi.hoisted(() => ({ file: null as string | null }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const exists: typeof fs.existsSync = (path) =>
+    loader.file !== null && String(path).startsWith("/lib") ? path === loader.file : fs.existsSync(path);
+  return { ...fs, existsSync: exists };
+});
 vi.mock("node:os", async (importOriginal) => {
   const os = await importOriginal<typeof import("node:os")>();
   return { ...os, cpus: () => (cpuModel.name === "" ? os.cpus() : [{ model: cpuModel.name }]) };
@@ -40,6 +49,11 @@ describe("parseRelease", () => {
     expect(version).toBe("1.2.3");
     expect(item).toMatch(/hi$/);
     expect(item).not.toMatch(/\p{Cc}/u);
+  });
+
+  it("takes a release without a changelog", () => {
+    const [sha256, version] = ["a".repeat(64), "1.2.3"];
+    expect(parseRelease(JSON.stringify({ sha256, version }))).toEqual({ changelog: "", programs: {}, sha256, version });
   });
 
   it.each([
@@ -103,7 +117,19 @@ describe("installRelease", () => {
     await expect(installRelease({ ...release, version: "0.5.0" })).rejects.toThrow("answered 404");
 
     releases.publish("0.4.0", "", 'throw new Error("needs a newer Node")');
-    await expect(installRelease(await fetchLatest())).rejects.toThrow("does not start with Node");
+    await expect(installRelease(await fetchLatest())).rejects.toThrow(
+      /does not start with Node v\S+ \(Node.js v\S+\) — nothing was changed$/
+    );
+    // It runs, and is another version than the release says.
+    releases.publish("0.4.0", "", cliFile("0.3.9"));
+    await expect(installRelease(await fetchLatest())).rejects.toThrow(
+      `branchkit 0.4.0 does not start with Node ${process.version} (it does not say its version) — nothing was changed`
+    );
+    releases.publish("0.4.0", "");
+    const [good, node] = [await fetchLatest(), process.execPath];
+    process.execPath = join(releases.home, "gone");
+    await expect(installRelease(good)).rejects.toThrow("does not start with Node");
+    process.execPath = node;
     expect(readFileSync(releases.installed, "utf8")).toBe(cliFile("0.3.1"));
     expect(files()).toEqual(["branchkit.cjs"]);
   });
@@ -125,6 +151,12 @@ describe("installRelease", () => {
     expect(readFileSync(mark, "utf8")).toBe("installed by 0.4.0");
 
     rmSync(mark);
+    installSkill(releases.home, {});
+    vi.stubEnv("MARK", join(releases.home, "no", "folder"));
+    expect((await installRelease(await fetchLatest())).notes).toEqual([
+      "the agent skill could not be updated — run `branchkit skill install`",
+    ]);
+
     writeFileSync(skillPath(releases.home), "my own version");
     expect((await installRelease(await fetchLatest())).notes.join("")).toContain("left alone");
     expect(existsSync(mark)).toBe(false);
@@ -215,8 +247,9 @@ describe("installRelease, with a program for this system", () => {
     exit.mockRestore();
   });
 
-  it.runIf(process.platform === "darwin")("is the one for ARM on a Mac that has it, also from a Node for Intel", () => {
+  it("is the one for ARM on a Mac that has it, also from a Node for Intel", () => {
     const { arch } = process;
+    const restore = pretendPlatform("darwin");
     try {
       Object.defineProperty(process, "arch", { value: "x64" });
       // What a Mac calls its processor in Rosetta.
@@ -225,8 +258,31 @@ describe("installRelease, with a program for this system", () => {
       cpuModel.name = "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz";
       expect(systemName()).toBe("darwin-x64");
     } finally {
+      restore();
       Object.defineProperty(process, "arch", { value: arch });
       cpuModel.name = "";
+    }
+  });
+
+  it.each([
+    ["x64", "/lib64/ld-linux-x86-64.so.2"],
+    ["arm64", "/lib/ld-linux-aarch64.so.1"],
+  ])("is only for a Linux with glibc: on %s that has %s", async (arch, file) => {
+    releases.publish("0.3.1", "");
+    releases.addProgram("", `linux-${arch}`);
+    const release = await fetchLatest();
+    const own = process.arch;
+    const restore = pretendPlatform("linux");
+    try {
+      Object.defineProperty(process, "arch", { value: arch });
+      loader.file = "/lib/ld-musl.so.1";
+      expect(canBecomeProgram(release)).toBe(false);
+      loader.file = file;
+      expect(canBecomeProgram(release)).toBe(true);
+    } finally {
+      loader.file = null;
+      Object.defineProperty(process, "arch", { value: own });
+      restore();
     }
   });
 
@@ -264,4 +320,35 @@ describe("installRelease, with a program for this system", () => {
 it("a build from source refuses to update, in words", async () => {
   vi.stubEnv("BRANCHKIT_INSTALL_URL", undefined);
   await expect(fetchLatest()).rejects.toThrow("built from source");
+});
+
+it("says which server it could not reach", async () => {
+  vi.stubEnv("BRANCHKIT_INSTALL_URL", "http://127.0.0.1:1");
+  await expect(fetchLatest()).rejects.toThrow("could not reach 127.0.0.1:1 — nothing was changed");
+});
+
+it("a released build knows its version, its skill, its changelog and where new ones come from", async () => {
+  const released = async (...argv: string[]): Promise<string> => {
+    vi.resetModules();
+    const { invoke } = await import("./testing/documented-cli");
+    return (await invoke(argv)).out;
+  };
+  vi.doUnmock("./version");
+  // As scripts/bundle.mjs puts them in.
+  vi.stubGlobal("__BRANCHKIT_CHANGELOG__", "## 0.3.1\n\n### Bug Fixes\n\n* what the bundle says");
+  vi.stubGlobal("__BRANCHKIT_RELEASES_URL__", process.env.BRANCHKIT_INSTALL_URL);
+  vi.stubGlobal("__BRANCHKIT_SKILL__", "the skill in the bundle");
+  vi.stubGlobal("__BRANCHKIT_VERSION__", "0.3.1");
+  vi.stubEnv("BRANCHKIT_INSTALL_URL", undefined);
+  try {
+    expect(await released("--version")).toBe("0.3.1");
+    expect(await released("skill")).toBe("the skill in the bundle");
+    expect(await released("changelog")).toContain("- what the bundle says");
+    expect(await released("update", "--check")).toContain("branchkit 0.4.0 is available, this is 0.3.1");
+    // Another address wins from the one inside.
+    vi.stubEnv("BRANCHKIT_INSTALL_URL", "http://127.0.0.1:1");
+    await expect(fetchLatest()).rejects.toThrow("could not reach 127.0.0.1:1");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

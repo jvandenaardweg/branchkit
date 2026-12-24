@@ -7,7 +7,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
 import { judge, listBackends, listClientSockets, type Verdict } from "../connections";
-import { type CliContext, connectionTargets, isLocalTargets } from "../context";
+import { type CliContext, type ConnectionTargets, connectionTargets, isLocalTargets } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
@@ -19,9 +19,9 @@ import { decidedDb, pointBack, withTarget } from "./target";
 export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
   const { ctx, naming, worktreePath } = context;
   const baseUrl = context.connectionStringForDb(naming.baseDbName);
-  const targets = connectionTargets(baseUrl);
+  const targets = connectionTargets(baseUrl) as ConnectionTargets;
   const [sockets, backends] = await Promise.all([
-    listClientSockets(pgConnectionParams(baseUrl).port, targets !== null && isLocalTargets(targets)),
+    listClientSockets(pgConnectionParams(baseUrl).port, isLocalTargets(targets)),
     listBackends(ctx.connector),
   ]);
   return judge({
@@ -36,6 +36,21 @@ export async function lookAtApps(context: CliContext, expected: string, checkout
 
 const CHECK_INTERVAL_MS = 250;
 
+/** What `look` sees once an app has connected, or at `deadline`. */
+export async function waitForApp(look: () => Promise<Verdict>, deadline: number): Promise<Verdict> {
+  let seen = await look();
+  while (seen.state === "none" && Date.now() < deadline) {
+    await sleep(CHECK_INTERVAL_MS);
+    seen = await look();
+  }
+  if (seen.state === "unknown" || seen.state === "wrong") {
+    // It can be connecting right now, and only after that the server says to what.
+    await sleep(CHECK_INTERVAL_MS);
+    seen = await look();
+  }
+  return seen;
+}
+
 /**
  * `check` — ask the server which database the processes of this worktree really have
  * open. Resolves to the exit code: 1 unless they are on the one this worktree uses; `wait` (seconds) gives
@@ -48,16 +63,10 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
     const expected = await decidedDb(target, io);
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
     const look = (): Promise<Verdict> => lookAtApps(target, expected, checkouts);
-    const waitForApp = async (): Promise<Verdict> => {
-      let seen = await look();
-      while (seen.state === "none" && Date.now() < deadline) {
-        await sleep(CHECK_INTERVAL_MS);
-        seen = await look();
-      }
-      return seen;
-    };
     const verdict = opts.wait
-      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, waitForApp)
+      ? await whileLoading(io, `waiting up to ${opts.wait}s for an app in ${worktree} to connect — start it now`, () =>
+          waitForApp(look, deadline)
+        )
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
     const { here, settings } = await otherSettings(target, expected);

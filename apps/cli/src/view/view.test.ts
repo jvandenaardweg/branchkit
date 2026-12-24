@@ -113,6 +113,10 @@ describe("confirmationFor", () => {
     expect(confirmationFor("drop", byName("shop_dev_theirs"), dbs, naming.baseDbName)).toBe(
       "Drop shop_dev_theirs? It may still be in use: made for a worktree of another clone: ~/x. Its data is lost."
     );
+    const another: TreeDb = { ...byName("ckpt_shop_dev_feature_before"), name: "ckpt_shop_dev_feature_after" };
+    expect(confirmationFor("drop", byName("shop_dev_feature"), [...dbs, another], naming.baseDbName)).toBe(
+      "Drop shop_dev_feature and its 2 checkpoints? Its data is lost."
+    );
     expect(confirmationFor("reset", byName("shop_dev_feature"), dbs, naming.baseDbName)).toContain("fresh clone");
     expect(confirmationFor("restore", byName("shop_development_bak_20261213120000"), dbs, naming.baseDbName)).toContain(
       "over shop_development"
@@ -302,6 +306,10 @@ describe("layoutFrame on a narrow terminal", () => {
     // No "3 checkpoint" that reads as a typo: a fact stays whole or goes.
     expect(head(80)).toBe("shop · localhost:5432 · PostgreSQL 18 · 6 databases, 3 checkpoints  (6/12)");
     expect(head(60)).toBe("shop · localhost:5432 · PostgreSQL 18  (6/12)");
+    // To the last column but one.
+    expect(head(46)).toBe("shop · localhost:5432 · PostgreSQL 18  (6/12)");
+    expect(head(45)).toBe("shop · localhost:5432  (6/12)");
+    expect(head(13)).toBe("shop  (6/12)");
     expect(layoutFrame({ ...frame, header: ["a-very-long-project-name"], width: 20 }, 24).lines[0]).toBe("a-very-lon…  (6/12)");
   });
 
@@ -345,6 +353,40 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(move(58)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
     expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
     expect(move(30)).toBe(" MOVE     [?] help  [q] quit");
+  });
+
+  it("offers a newer version there, the last to go but for the help and quit", () => {
+    const move = (width: number): string | undefined =>
+      layoutFrame({ ...frame, update: "0.4.0", width }, 30).lines.find((line) => line.startsWith(" MOVE"));
+    expect(move(80)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit  [v] update to 0.4.0");
+    expect(move(50)).toBe(" MOVE     [?] help  [q] quit  [v] update to 0.4.0");
+    expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
+  });
+
+  it("folds an error that is longer than a line, and not one that just fits", () => {
+    const words = (length: number): string => "word ".repeat(length / 5).slice(0, -1);
+    const tail = (text: string): string[] => layoutFrame({ ...frame, prompt: { kind: "status", text, tone: "error" } }, 30).lines.slice(-2);
+    // One less than the terminal's 40, which the last column leaves free.
+    expect(tail(words(40))).toEqual(["", words(40)]);
+    expect(tail(words(45))).toEqual([words(40), "word"]);
+  });
+
+  it("says how to end the typing on the same line where that fits", () => {
+    const last = (value: string, width: number): string | undefined =>
+      layoutFrame({ ...frame, prompt: { kind: "input", label: "Name", value }, width }, 30).lines.at(-1);
+    const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
+    expect(last("abc", all.length + 1)).toBe(all);
+    expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
+  });
+
+  it("says which row of how many it is only when there are more than fit", () => {
+    const wide = { ...frame, actions: actions.slice(0, 1), prompt: null, width: 100 };
+    const first = (rows: number, height: number): string => {
+      const { lines } = layoutFrame({ ...wide, rows: wide.rows.slice(0, rows) }, height);
+      expect(lines).toHaveLength(height);
+      return lines[0].replace(/^.*MB/, "");
+    };
+    expect([first(12, 29), first(12, 28), first(11, 28)]).toEqual(["", "  (6/12)", ""]);
   });
 
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
@@ -437,6 +479,10 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
+    const unused: TreeDb = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
+    expect(text(unused)).toEqual(expect.arrayContaining(["Worktree|none: feature is not checked out", "Origin|unknown", "Size|not found"]));
+    expect(text({ ...unused, branch: null, path: "/code/detached" })).toContain("Worktree|~/detached");
+    expect(text({ ...unused, branch: null })).toContain("Worktree|—");
   });
 });
 
@@ -461,6 +507,7 @@ describe("touchedBy", () => {
     expect(touchedBy("new", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new", "shop_snapshot"]);
     expect(touchedBy("use-base", undecidedRow, dbs, provisioned, naming)).toEqual(["worktree:/code/new"]);
     expect(touchedBy("new", byName("shop_dev_feature"), dbs, fresh, naming)).toEqual(["shop_dev_new", "shop_snapshot"]);
+    expect(touchedBy("new", byName("shop_dev_feature"), dbs, { ...fresh, currentDb: null }, naming)).toEqual(["shop_snapshot"]);
   });
 
   it("holds this worktree's own row while a clone fills it, so it can't be put on the base meanwhile", () => {

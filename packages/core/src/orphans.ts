@@ -140,7 +140,6 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     worktrees.filter((worktree) => worktree.folder === "there" && !(worktree.isMain && worktree.token === null)),
     input
   );
-  const unrecorded = unclaimed(dbs, worktrees, input);
   // Git still has a record of a worktree with this link, or on this branch.
   const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
     worktrees.find((worktree) => worktree.token !== null && worktree.token === db.meta.worktreeToken) ??
@@ -161,10 +160,9 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     if (worktreeRepo !== repo) {
       return { detail: worktreeRepo === SEVERAL_REPOS ? null : worktreePath, reason: "clone" };
     }
-    if (!unrecorded.has(db.name)) {
-      const holder = holderOf(db);
-      const reason = holder?.isMain ? "primary" : holder?.folder === "absent" ? "absent" : "unpruned";
-      return { detail: holder?.path ?? worktreePath, reason };
+    const holder = holderOf(db);
+    if (holder !== undefined) {
+      return { detail: holder.path, reason: holder.isMain ? "primary" : holder.folder === "absent" ? "absent" : "unpruned" };
     }
     const folder = folders.get(db.name);
     if (folder !== undefined) {

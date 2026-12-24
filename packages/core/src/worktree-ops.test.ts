@@ -1,6 +1,11 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MigrationAdapter } from "./adapters/adapter";
+import { DrizzleMigrationAdapter } from "./adapters/drizzle";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
@@ -884,7 +889,7 @@ describe("refreshSnapshot", () => {
     ctx.onSnapshotRebuildStart = () => {
       started = true;
     };
-    await expect(refreshSnapshot(ctx)).rejects.toThrow();
+    await expect(refreshSnapshot(ctx)).rejects.toThrow(/does not exist/);
     expect(started).toBe(false);
   });
 
@@ -1273,6 +1278,17 @@ describe("backupBehindMain", () => {
     expect(await backupBehindMain(adapter, new FakePg(), BACKUP, "/main")).toEqual(["m2"]);
   });
 
+  it("knows the names of Drizzle's migrations, which are only in the main checkout", async () => {
+    const main = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await mkdir(join(main, "drizzle/meta"), { recursive: true });
+    const entries = ["0000_init", "0001_more"].map((tag, idx) => ({ idx, tag, when: idx }));
+    await writeFile(join(main, "drizzle/meta/_journal.json"), JSON.stringify({ entries }));
+    const pg = new FakePg();
+    pg.dbs.add(BACKUP);
+    pg.drizzleApplied.set(BACKUP, [{ created_at: "0", hash: "h" }]);
+    expect(await backupBehindMain(new DrizzleMigrationAdapter(), pg, BACKUP, main)).toEqual(["0001_more"]);
+  });
+
   it("returns null when the adapter does not guard or the history is unknown", async () => {
     expect(await backupBehindMain(new NoneAdapter(), new FakePg(), BACKUP, "/main")).toBeNull();
     const unknownHistory = new FakeAdapter({ "/main": ["m1"] }, { [BACKUP]: null });
@@ -1370,6 +1386,9 @@ describe("promoteWorktreeDb — guard", () => {
     const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m2"] };
 
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/already on origin\/main.*Pull main first/s);
+    // Not knowing which branch the main checkout is on, it is the checkout that has to pull.
+    const pulled = { ...opts, mainBranch: { migrations: ["m1"], name: "trunk" } };
+    await expect(promoteWorktreeDb(ctx, pulled)).rejects.toThrow(/already on origin\/main/);
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
   });
 

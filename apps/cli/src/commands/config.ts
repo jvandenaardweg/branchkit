@@ -4,11 +4,10 @@
  * setup, and never prints the connection string, which carries a password.
  */
 import { homedir } from "node:os";
-import { basename, resolve } from "node:path";
+import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { messageOf } from "@branchkit/core/errors";
-import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { tlsOptions } from "@branchkit/node/pg-tls";
@@ -26,29 +25,37 @@ import {
   serverAddress,
 } from "../context";
 import { envSpot } from "../env-refs";
-import type { Globals, Io } from "../io";
+import { folderOf, type Globals, type Io } from "../io";
 import { tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
-import { type CliSettings, readSettings, shownSettingsPath } from "../settings";
+import { type CliSettings, DEFAULT_ENV, readSettings, shownSettingsPath } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
 
-interface Value<T> {
+interface Value<T, Source extends string = string> {
   /** Where the value comes from, as a word a script can match. */
-  source: string;
+  source: Source;
   value: T;
 }
 
+const REMOTE_NOTES = { default: "default", flag: "from --allow-remote", saved: "saved" };
+const TOOLS_NOTES = {
+  env: "from $BRANCHKIT_PG_DIR",
+  found: "found on this machine",
+  own: "inside Branchkit",
+  saved: "with the folder saved by init",
+};
+
 export interface Config {
-  allowRemote: Value<boolean>;
+  allowRemote: Value<boolean, keyof typeof REMOTE_NOTES>;
   /** Null when no connection string was found anywhere. */
-  base: Value<string> | null;
+  base: Value<string, ConnectionCandidate["source"]> | null;
   /** e.g. `shop_dev_<branch>`; null without a base. */
   branchDatabases: string | null;
   /** The main checkout: where the base's env files are read. */
   checkout: string;
-  envFile: Value<string>;
+  envFile: Value<string, "detected" | "saved">;
   envKey: Value<string>;
   /** The saved setup's file, whether or not it exists. */
   file: string;
@@ -56,7 +63,7 @@ export interface Config {
   ignoredEnv: string | null;
   migrations: (Value<string> & { path: string }) | null;
   /** The majors of the installed pg_dump/pg_restore. */
-  pgTools: Value<number[]>;
+  pgTools: Value<number[], keyof typeof TOOLS_NOTES>;
   project: string;
   /** Why the saved setup can't be read; null when it can, or when there is none. */
   problem: string | null;
@@ -74,7 +81,7 @@ const serverMajor = (url: string): Promise<number | null> =>
   Promise.race([serverMajorVersion(createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS })), sleep(SERVER_WAIT_MS, null, { ref: false })]);
 
 export async function readConfig(globals: Globals): Promise<Config> {
-  const dir = resolve(globals.worktree ?? process.cwd());
+  const dir = folderOf(globals);
   const { mainWorktreeRoot, settingsFile: file, worktreePath } = await locateRepo(dir);
   let saved: CliSettings | null = null;
   let problem: string | null = null;
@@ -91,7 +98,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
   const base = candidate ? dbNameFromConnectionString(candidate.url) : null;
   // Null when it is not a postgres:// URL: the commands refuse it, and say why.
   const address = serverAddress(candidate?.url ?? "");
-  const injection = saved?.injection ?? DEFAULT_INJECTION;
+  const injection = saved?.injection ?? DEFAULT_ENV;
   const naming = base === null ? null : namingFor(base);
   const spot = envSpot(worktreePath, injection);
   // A file that the setup names is shown as saved: it is where every worktree has it.
@@ -136,7 +143,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
     migrations:
-      migration.type === "none" ? null : { path: migration.migrationsPath ?? "", source: "detected", value: migrationToolName(migration) },
+      migration.type === "none" ? null : { path: migration.migrationsPath, source: "detected", value: migrationToolName(migration) },
     pgTools: {
       source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : hasOwnTools(url) ? "own" : "found",
       value: installedToolMajors({ dir: saved?.pgBinDir, serverMajor: version, url }),
@@ -153,7 +160,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
 export function configLines(config: Config, color: boolean, home: string, inPrimary = true): string[] {
   const paint = painter(color);
   // The line above the table already says where the saved setup is.
-  const from = (source: string): string => (source === "saved" ? "saved" : (SOURCE_LABELS[source as keyof typeof SOURCE_LABELS] ?? source));
+  const from = (source: ConnectionCandidate["source"]): string => (source === "saved" ? "saved" : SOURCE_LABELS[source]);
   const { base, server } = config;
   const rows: Array<[label: string, value: string, note: string]> = [
     base
@@ -171,18 +178,8 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     ["Env file", config.envFile.value, config.envFile.source === "saved" ? "saved, in each worktree" : "detected in this worktree"],
     ["Variable", config.envKey.value, config.envKey.source],
     config.migrations ? ["Migrations", config.migrations.value, `found in ${config.migrations.path}`] : ["Migrations", "none found", ""],
-    [
-      "pg tools",
-      config.pgTools.value.join(", ") || paint("yellow", "none found"),
-      { env: "from $BRANCHKIT_PG_DIR", found: "found on this machine", own: "inside Branchkit", saved: "with the folder saved by init" }[
-        config.pgTools.source
-      ] ?? "",
-    ],
-    [
-      "Remote hosts",
-      config.allowRemote.value ? "allowed" : "refused",
-      { flag: "from --allow-remote" }[config.allowRemote.source] ?? config.allowRemote.source,
-    ],
+    ["pg tools", config.pgTools.value.join(", ") || paint("yellow", "none found"), TOOLS_NOTES[config.pgTools.source]],
+    ["Remote hosts", config.allowRemote.value ? "allowed" : "refused", REMOTE_NOTES[config.allowRemote.source]],
     ...(config.branchDatabases
       ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
       : []),
@@ -213,6 +210,6 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
 export async function runConfig(globals: Globals, io: Io): Promise<void> {
   const config = await readConfig(globals);
-  const inPrimary = globals.json || (await locateRepo(globals.worktree ?? process.cwd())).inPrimary;
+  const inPrimary = globals.json || (await locateRepo(folderOf(globals))).inPrimary;
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), inPrimary).join("\n"));
 }

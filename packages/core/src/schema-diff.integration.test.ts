@@ -2,24 +2,13 @@
  * {@link ./schema-diff} against a REAL Postgres server via testcontainers: that is where the catalog
  * queries are proven. Docker required; the suite is skipped without it.
  */
-import { execFileSync } from "node:child_process";
-
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { PgConnector } from "./pg-ports";
 import { computeSchemaDiff, type SchemaDiffResult, type TableSchemaDiff } from "./schema-diff";
-import { startPostgres } from "./testing/postgres-container";
-
-function hasDocker(): boolean {
-  try {
-    execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { hasDocker, startPostgres } from "./testing/postgres-container";
 
 const BASE = "itest_sd_base";
 const BRANCH = "itest_sd_branch";

@@ -171,9 +171,10 @@ export async function injectConnection(
   connectionString: string,
   shadowConnectionString?: string
 ): Promise<InjectionOutcome> {
-  if (injection.mode === "command" && injection.command?.trim()) {
-    await runInjectionCommand(injection, worktreePath, connectionString, shadowConnectionString);
-    return { connectionString, shadowConnectionString, ranCommand: injection.command };
+  const { command } = injection;
+  if (injection.mode === "command" && command?.trim()) {
+    await runInjectionCommand(command, injection.key, worktreePath, connectionString, shadowConnectionString);
+    return { connectionString, shadowConnectionString, ranCommand: command };
   }
   if (injection.mode === "file" && injection.key) {
     // When auto-detecting, the file+format come from the worktree's actual env
@@ -222,13 +223,14 @@ const INJECTION_COMMAND_TIMEOUT_MS = 60_000;
  * hanging, and a timeout kills a command that otherwise never exits. A non-zero
  * exit, a spawn error, or the timeout rejects.
  *
- * SECURITY-SENSITIVE: `injection.command` is executed as a shell command (`sh -c`),
+ * SECURITY-SENSITIVE: `command` is executed as a shell command (`sh -c`),
  * so its source config (the project settings / cli-projects.json) is trusted input —
  * not a channel for untrusted branch or hook data. Branch/DB/worktree values reach
  * the command only as BRANCHKIT_* env vars, never interpolated into the command string.
  */
 function runInjectionCommand(
-  injection: InjectionSettings,
+  command: string,
+  key: string | undefined,
   worktreePath: string,
   connectionString: string,
   shadowConnectionString?: string
@@ -236,13 +238,12 @@ function runInjectionCommand(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     BRANCHKIT_DATABASE_URL: connectionString,
-    BRANCHKIT_ENV_KEY: injection.key ?? "DATABASE_URL",
+    BRANCHKIT_ENV_KEY: key ?? "DATABASE_URL",
     BRANCHKIT_WORKTREE_PATH: resolve(worktreePath),
   };
   if (shadowConnectionString) {
     env.BRANCHKIT_SHADOW_DATABASE_URL = shadowConnectionString;
   }
-  const command = injection.command ?? "";
   return new Promise<void>((resolvePromise, reject) => {
     // The child's stdout goes to OUR stderr (fd 2): CLI stdout is data-only (--json,
     // and claude-create's single worktree-path line), so a chatty command must not

@@ -222,8 +222,8 @@ async function loadByPoint(loader: Loader, change: Change, isFresh: string): Pro
  */
 export async function loadChange(loader: Loader, change: Change, isFresh: string | null): Promise<boolean> {
   const { after, before, table } = change;
-  const loaded = isFresh === null || table.key.length === 0 ? await loadByHash(loader, change) : await loadByPoint(loader, change, isFresh);
-  if (!loaded) {
+  const loading = isFresh === null || table.key.length === 0 ? loadByHash(loader, change) : loadByPoint(loader, change, isFresh);
+  if (!(await loading)) {
     return false;
   }
   await loader.target.query(`ANALYZE ${before}`);

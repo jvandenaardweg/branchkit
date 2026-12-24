@@ -14,7 +14,8 @@
       "dependsOn": ["^dependencies"]
     },
     "test": {
-      "dependsOn": ["dependencies"]
+      "dependsOn": ["dependencies"],
+      "env": ["TEST_POSTGRES"]
     },
     "test:coverage": {
       "dependsOn": ["dependencies"],

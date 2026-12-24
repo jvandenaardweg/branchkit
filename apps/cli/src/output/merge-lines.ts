@@ -61,10 +61,12 @@ function listed<T extends { key: string[]; table: string }>(rows: T[], title: st
 /** What happened to a row on both sides, or which rule it would break. */
 function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): string {
   const [from, into] = fromBranch ? ["the branch", "the base"] : ["the base", "the branch"];
-  const columns = escaped(because?.columns.join(", ") ?? "");
+  // Only the kinds that break a rule of the tables have a `because`, and only a check has a name for it.
+  const { rule = "", table: child, ...broken } = because ?? { columns: [], table: "" };
+  const columns = escaped(broken.columns.join(", "));
   switch (kind) {
     case "broken-check":
-      return `merged with what ${into} has, it breaks the rule ${escaped(because?.rule ?? "")}`;
+      return `merged with what ${into} has, it breaks the rule ${escaped(rule)}`;
     case "both-added":
       return "both added it, with different values";
     case "both-changed":
@@ -82,7 +84,7 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
     case "replaced-deleted":
       return "the base was replaced, and does not have it";
     default:
-      return `${from} deleted it, or changed its key, and ${escaped(because?.table ?? "")}.${columns} still points at it in ${into}`;
+      return `${from} deleted it, or changed its key, and ${escaped(child)}.${columns} still points at it in ${into}`;
   }
 }
 
@@ -149,7 +151,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
     ),
     listed(
       heldBack,
-      `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points" : "point"} where it did: the new row stays behind`,
+      `${plural(heldBack.length, "row")} in ${into} still ${heldBack.length === 1 ? "points where it" : "point where they"} did: the new row stays behind`,
       ({ columns }) => escaped(columns.join(", "))
     ),
     warnings.map((warning) => paint("yellow", `warning: ${escaped(warning)}`)),

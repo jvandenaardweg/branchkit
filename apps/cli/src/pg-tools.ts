@@ -27,7 +27,7 @@ import { inToolsCache, putInPlace } from "./tools-cache";
 
 function onPath(tool: string): string | null {
   try {
-    return execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim() || null;
+    return execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim();
   } catch {
     return null;
   }

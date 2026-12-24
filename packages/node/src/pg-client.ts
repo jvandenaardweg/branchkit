@@ -143,9 +143,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       } catch (error) {
         rethrowFriendlyUnreachable(error, connectionString, database);
       } finally {
-        await client.end().catch(() => {
-          // ignore teardown errors (e.g. connect never succeeded)
-        });
+        await client.end();
       }
     },
   };
@@ -174,9 +172,7 @@ export function createDbLock(connectionString: string): DbLock {
       }
       return await fn();
     } finally {
-      await client.end().catch(() => {
-        // ignore teardown errors (e.g. connect never succeeded)
-      });
+      await client.end();
     }
   };
 }
@@ -257,10 +253,10 @@ export function createPooledConnector(connectionString: string, options: PooledC
   };
 }
 
-/** The server's `server_version_num` (e.g. 160002); NaN when the server returns none. */
+/** The server's `server_version_num` (e.g. 160002). */
 async function queryServerVersionNum(client: SqlClient): Promise<number> {
   const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
-  return Number(rows[0]?.server_version_num);
+  return Number(rows[0].server_version_num);
 }
 
 /**
@@ -270,11 +266,7 @@ async function queryServerVersionNum(client: SqlClient): Promise<number> {
  */
 export async function serverMajorVersion(connector: PgConnector): Promise<number | null> {
   try {
-    return await connector.withClient("postgres", async (client) => {
-      const versionNum = await queryServerVersionNum(client);
-      // No version row reads as a failed probe (null), not a NaN major.
-      return Number.isNaN(versionNum) ? null : majorFromVersionNum(versionNum);
-    });
+    return await connector.withClient("postgres", async (client) => majorFromVersionNum(await queryServerVersionNum(client)));
   } catch {
     return null;
   }

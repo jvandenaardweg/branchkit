@@ -5,16 +5,13 @@
  * snapshot is built so the first `new` is instant. Off a terminal (or with --json or
  * --yes) it takes the same values from flags and detection, and refuses what it can't use.
  */
-import { resolve } from "node:path";
-
 import { messageOf, RefusalError } from "@branchkit/core/errors";
-import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 
-import { type Globals, type Io, progress } from "../../io";
+import { folderOf, type Globals, type Io, progress } from "../../io";
 import { plural } from "../../output/text";
 import { readSettings, settingsPath } from "../../settings";
 import { processTerminal, type Terminal } from "../../terminal";
-import { movedText, summaryLines } from "./init-view";
+import { movedText, nextStep, summaryLines } from "./init-view";
 import { type AgentSetup, offerAgentSetup, offerIgnore, offerMove } from "./offers";
 import { Screen, withProgress } from "./screen";
 import { Setup } from "./setup";
@@ -133,7 +130,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     }
   }
   const result = {
-    base: setup.draft.base?.name ?? null,
+    base: setup.baseName,
     envFile: setup.draft.envFile,
     envKey: setup.draft.envKey,
     file: setup.path,
@@ -143,18 +140,14 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     // The guided setup has drawn where it was saved.
     ...(guided ? [] : [`Saved for this repo in ${setup.path}`]),
     ...(built ? [`Built the first snapshot, ${setup.snapshotName()}`] : []),
-    ...(left
-      ? [
-          `Left behind, of ${dbNameFromConnectionString(setup.savedUrl ?? "")}: ${left}. They stay on the server, but Branchkit no longer lists them.`,
-        ]
-      : []),
+    ...(left ? [`Left behind, of ${setup.savedBase}: ${left}. They stay on the server, but Branchkit no longer lists them.`] : []),
     ...(agents?.skill ? [`Installed the agent skill, ${agents.skill}`] : []),
     ...(agents?.allowedIn ? [`Claude Code may run the safe branchkit commands without asking, by rules in ${agents.allowedIn}`] : []),
     ...(agents?.noteIn.length ? [`Added the database note to ${agents.noteIn.join(" and ")} — commit it to share it with your team`] : []),
     ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
     ...(moved && moved.moved > 0 ? [`Moved the database URL of ${plural(moved.moved, "worktree")} to ${moved.to}`] : []),
     ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
-    "Next: run `branchkit new` in a worktree that needs its own database",
+    nextStep(await setup.newTarget()),
   ];
   io.out(globals.json ? JSON.stringify(result) : lines.join("\n"));
   return "saved";
@@ -162,5 +155,5 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
 
 /** Whether bare `branchkit` should start with the setup: nothing is saved, and neither --url nor --yes asks it to just go on. */
 export async function needsInit(globals: Globals): Promise<boolean> {
-  return !(globals.url || globals.yes) && readSettings(await settingsPath(resolve(globals.worktree ?? process.cwd()))) === null;
+  return !(globals.url || globals.yes) && readSettings(await settingsPath(folderOf(globals))) === null;
 }

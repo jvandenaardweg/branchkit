@@ -1,131 +1,129 @@
-import type { MigrationAdapter, RefTreeReader } from "@branchkit/core/adapters/adapter";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
-const gitMocks = vi.hoisted(() => ({
-  defaultBranchRef: vi.fn(),
-  findMainBranch: vi.fn(),
-  lastFetchAt: vi.fn(),
-  listTreeDirectories: vi.fn(),
-  readTreeFile: vi.fn(),
-}));
-vi.mock("./git", () => gitMocks);
-const identity = vi.hoisted(() => ({ readWorktreeIdentity: vi.fn() }));
-vi.mock("./worktree-link", () => identity);
+import { NoneAdapter } from "@branchkit/core/adapters/none";
+import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { promoteRequest, resolveOriginMigrations } from "./origin-migrations";
+import { recordBranchDb } from "./worktree-link";
 
-function adapter(overrides: Partial<MigrationAdapter> = {}): MigrationAdapter {
-  return {
-    guardsPromote: true,
-    migrateCommand: null,
-    migrationsRelativePath: null,
-    listAppliedMigrations: () => Promise.resolve(null),
-    listMigrationsOnRef: () => Promise.resolve([]),
-    listOnDiskMigrations: () => Promise.resolve([]),
-    hasMigrationsSource: () => Promise.resolve(true),
-    migrationsDir: () => null,
-    readMigrationSql: () => Promise.resolve(null),
-    ...overrides,
-  };
+const prisma = new PrismaMigrationAdapter();
+const ON_ORIGIN = ["20260101000000_init", "20260102000000_año"];
+let dir: string;
+let main: string;
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" });
+
+/** Commit a Prisma migration called `name` in `repo`. */
+function migrate(repo: string, name: string): void {
+  mkdirSync(join(repo, "prisma/migrations", name), { recursive: true });
+  writeFileSync(join(repo, "prisma/migrations", name, "migration.sql"), "SELECT 1;");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", name);
 }
 
 beforeEach(() => {
-  gitMocks.defaultBranchRef.mockReset();
-  gitMocks.lastFetchAt.mockReset();
-  gitMocks.findMainBranch.mockReset();
-  identity.readWorktreeIdentity.mockReset().mockResolvedValue({ token: null });
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "bk-origin-")));
+  const origin = join(dir, "origin");
+  main = join(dir, "main");
+  execFileSync("git", ["init", "-q", "-b", "trunk", origin]);
+  migrate(origin, "20260101000000_init");
+  git(dir, "clone", "-q", origin, main);
+  migrate(origin, "20260102000000_año");
+  git(main, "fetch", "-q");
+});
+
+afterEach(() => {
+  rmSync(dir, { force: true, recursive: true });
 });
 
 describe("resolveOriginMigrations", () => {
-  it("reads the default branch's migrations through the adapter with git's own readers", async () => {
-    gitMocks.defaultBranchRef.mockResolvedValue("origin/main");
-    gitMocks.lastFetchAt.mockResolvedValue(1_752_800_000_000);
-    const listMigrationsOnRef = vi.fn((_reader: RefTreeReader, _repoDir: string, _ref: string) =>
-      Promise.resolve(["20260101_init", "20260630_feature"])
-    );
+  it("reads the migrations of origin's default branch as last fetched, not those of the files here", async () => {
+    migrate(main, "20260103000000_local");
 
-    const result = await resolveOriginMigrations(adapter({ listMigrationsOnRef }), "/main");
-
-    expect(result).toEqual({
-      defaultBranch: "origin/main",
-      lastFetchedAt: 1_752_800_000_000,
-      migrations: ["20260101_init", "20260630_feature"],
+    expect(await resolveOriginMigrations(prisma, main)).toEqual({
+      defaultBranch: "origin/trunk",
+      lastFetchedAt: expect.any(Number),
+      mainBranch: undefined,
+      migrations: ON_ORIGIN,
     });
-    expect(listMigrationsOnRef).toHaveBeenCalledWith(
-      { listTreeDirectories: gitMocks.listTreeDirectories, readTreeFile: gitMocks.readTreeFile },
-      "/main",
-      "origin/main"
-    );
   });
 
   it("reads the main branch too while the primary checkout is on a branch with a database of its own", async () => {
-    gitMocks.defaultBranchRef.mockResolvedValue("origin/main");
-    gitMocks.findMainBranch.mockResolvedValue({ name: "main", ref: "refs/heads/main" });
-    const listMigrationsOnRef = (_reader: RefTreeReader, _repoDir: string, ref: string): Promise<string[]> =>
-      Promise.resolve(ref === "refs/heads/main" ? ["m1"] : ["m1", "m2"]);
-    identity.readWorktreeIdentity.mockResolvedValue({ token: "br_a" });
+    git(main, "switch", "-q", "-c", "feature");
+    migrate(main, "20260103000000_feature");
+    // On a branch without one, its files are still what the base goes by.
+    expect((await resolveOriginMigrations(prisma, main)).mainBranch).toBeUndefined();
+    await recordBranchDb(main, "feature", [], "app_dev_feature");
 
-    expect(await resolveOriginMigrations(adapter({ listMigrationsOnRef }), "/main")).toMatchObject({
-      mainBranch: { migrations: ["m1"], name: "main" },
-      migrations: ["m1", "m2"],
+    expect(await resolveOriginMigrations(prisma, main)).toMatchObject({
+      mainBranch: { migrations: ["20260101000000_init"], name: "trunk" },
+      migrations: ON_ORIGIN,
     });
-    // Not known, or not to be read: then nothing counts as merged.
-    gitMocks.findMainBranch.mockResolvedValue(null);
-    expect(await resolveOriginMigrations(adapter({ listMigrationsOnRef }), "/main")).toMatchObject({
+  });
+
+  it("counts nothing as merged when the main branch is not known, or its migrations can't be read", async () => {
+    const lonely = join(dir, "lonely");
+    execFileSync("git", ["init", "-q", "-b", "feature", lonely]);
+    migrate(lonely, "20260101000000_init");
+    await recordBranchDb(lonely, "feature", [], "app_dev_feature");
+    expect(await resolveOriginMigrations(prisma, lonely)).toEqual({
+      defaultBranch: null,
+      lastFetchedAt: null,
       mainBranch: { migrations: [], name: "main" },
+      migrations: null,
     });
-    gitMocks.findMainBranch.mockResolvedValue({ name: "trunk", ref: "refs/heads/trunk" });
-    const failing = adapter({ listMigrationsOnRef: () => Promise.reject(new Error("git exploded")) });
-    expect(await resolveOriginMigrations(failing, "/main")).toMatchObject({
+
+    git(main, "switch", "-q", "-c", "feature");
+    await recordBranchDb(main, "feature", [], "app_dev_feature");
+    const failing = Object.assign(new PrismaMigrationAdapter(), { listMigrationsOnRef: () => Promise.reject(new Error("git exploded")) });
+    expect(await resolveOriginMigrations(failing, main)).toEqual({
+      defaultBranch: null,
+      lastFetchedAt: null,
       mainBranch: { migrations: [], name: "trunk" },
       migrations: null,
     });
   });
 
-  it("skips git entirely for an adapter that does not guard promote", async () => {
-    const result = await resolveOriginMigrations(adapter({ guardsPromote: false }), "/main");
-
-    expect(result).toEqual({ defaultBranch: null, lastFetchedAt: null, migrations: null });
-    expect(gitMocks.defaultBranchRef).not.toHaveBeenCalled();
+  it("does not ask git anything for an adapter that does not guard promote", async () => {
+    expect(await resolveOriginMigrations(new NoneAdapter(), main)).toEqual({ defaultBranch: null, lastFetchedAt: null, migrations: null });
   });
 
-  it("keeps the fetch age but no migrations when origin/HEAD is unresolvable", async () => {
-    gitMocks.defaultBranchRef.mockResolvedValue(null);
-    gitMocks.lastFetchAt.mockResolvedValue(1_752_800_000_000);
+  it("keeps the time of the last fetch when origin has no default branch", async () => {
+    git(main, "remote", "set-head", "origin", "--delete");
 
-    expect(await resolveOriginMigrations(adapter(), "/main")).toEqual({
+    expect(await resolveOriginMigrations(prisma, main)).toEqual({
       defaultBranch: null,
-      lastFetchedAt: 1_752_800_000_000,
+      lastFetchedAt: expect.any(Number),
+      mainBranch: undefined,
       migrations: null,
     });
   });
 
-  it("degrades to all-null on any failure instead of throwing", async () => {
-    gitMocks.defaultBranchRef.mockResolvedValue("origin/main");
-    gitMocks.lastFetchAt.mockResolvedValue(null);
-
-    const result = await resolveOriginMigrations(
-      adapter({ listMigrationsOnRef: () => Promise.reject(new Error("git exploded")) }),
-      "/main"
-    );
-
-    expect(result).toEqual({ defaultBranch: null, lastFetchedAt: null, migrations: null });
+  it("knows nothing outside a repository, and does not throw", async () => {
+    expect(await resolveOriginMigrations(prisma, dir)).toEqual({
+      defaultBranch: null,
+      lastFetchedAt: null,
+      mainBranch: undefined,
+      migrations: null,
+    });
   });
 });
 
-it("gives the promote guard all there is to judge by", async () => {
-  const mainBranch = { migrations: ["m1"], name: "main" };
-  const resolve = () => Promise.resolve({ defaultBranch: "origin/main", lastFetchedAt: 1, mainBranch, migrations: ["m1", "m2"] });
+it("promoteRequest gives the promote guard all there is to judge by", async () => {
+  git(main, "switch", "-q", "-c", "feature");
+  await recordBranchDb(main, "feature", [], "app_dev_feature");
 
-  expect(await promoteRequest(adapter(), "/main", { source: "app_dev_a", worktreePath: "/wt" }, resolve)).toEqual({
-    defaultBranch: "origin/main",
-    mainBranch,
-    mainWorktreePath: "/main",
-    originMigrations: ["m1", "m2"],
+  expect(await promoteRequest(prisma, main, { source: "app_dev_a", worktreePath: "/wt" })).toEqual({
+    defaultBranch: "origin/trunk",
+    mainBranch: { migrations: ["20260101000000_init"], name: "trunk" },
+    mainWorktreePath: main,
+    originMigrations: ON_ORIGIN,
     source: "app_dev_a",
     worktreePath: "/wt",
   });
-  gitMocks.defaultBranchRef.mockResolvedValue(null);
-  gitMocks.lastFetchAt.mockResolvedValue(null);
-  expect(await promoteRequest(adapter(), "/main", { source: "app_dev_a", worktreePath: "/wt" })).toMatchObject({ originMigrations: null });
 });

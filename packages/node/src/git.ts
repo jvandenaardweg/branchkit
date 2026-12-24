@@ -2,9 +2,11 @@
 // "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
+
+import { messageOf } from "@branchkit/core/errors";
 
 /**
  * A worktree git reports as prunable — its recorded directory no longer exists — i.e.
@@ -70,9 +72,9 @@ interface CacheEntry<T> {
   value: T;
 }
 
-/** A value valid for one commit SHA: overwritten when the ref moves, so old-SHA entries never accumulate. */
+/** A value valid for one commit SHA (null: the ref is not there): overwritten when the ref moves, so old-SHA entries never accumulate. */
 interface ShaCacheEntry<T> {
-  sha: string;
+  sha: string | null;
   value: T;
 }
 
@@ -189,16 +191,6 @@ export function buildFetchEnv(base: NodeJS.ProcessEnv, userSshCommandConfigured:
   return env;
 }
 
-async function hasUserSshCommand(repoDir: string): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "config", "--get", "core.sshCommand"]);
-    return stdout.trim().length > 0;
-  } catch {
-    // `git config --get` exits non-zero when the key is unset.
-    return false;
-  }
-}
-
 /**
  * `git fetch origin` (full fetch, no prune) for the managed repo, resolving with the
  * ref updates git reported so callers can surface the outcome. Rejects with git's
@@ -226,7 +218,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   const options: { env?: NodeJS.ProcessEnv; timeout?: number } = {};
   if (opts.nonInteractive) {
     args.push("-c", "credential.interactive=false");
-    options.env = buildFetchEnv(process.env, await hasUserSshCommand(repoDir));
+    options.env = buildFetchEnv(process.env, Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")));
   }
   args.push("fetch", "origin");
   if (opts.timeoutMs !== undefined) {
@@ -234,10 +226,10 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   }
   let fetchOutput: string;
   try {
-    fetchOutput = (await execFileAsync("git", args, options)).stderr ?? "";
+    fetchOutput = (await execFileAsync("git", args, options)).stderr;
   } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr?.trim();
-    const detail = stderr || (error instanceof Error ? error.message : String(error));
+    // Git says nothing when the timeout ended it.
+    const detail = (error as { stderr: string }).stderr.trim() || messageOf(error);
     throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
   }
   lastFetchAtCache.delete(repoDir);
@@ -260,12 +252,13 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
  * long-lived watchers from the result.
  */
 export async function gitCommonDir(repoDir: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
-    return resolve(repoDir, stdout.trim());
-  } catch {
-    return null;
-  }
+  return await readCommonDir(repoDir).catch(() => null);
+}
+
+/** {@link gitCommonDir}, which throws when `repoDir` isn't in a repo. */
+export async function readCommonDir(repoDir: string): Promise<string> {
+  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+  return resolve(repoDir, stdout.trim());
 }
 
 /**
@@ -279,14 +272,14 @@ export async function lastFetchAt(repoDir: string): Promise<number | null> {
     return cached.value;
   }
   let value: number | null = null;
-  // --git-common-dir: FETCH_HEAD lives in the shared gitdir, not a worktree's private one.
   const commonDir = await gitCommonDir(repoDir);
   if (commonDir !== null) {
-    try {
-      const { mtimeMs } = await stat(resolve(commonDir, "FETCH_HEAD"));
-      value = Math.floor(mtimeMs);
-    } catch {
-      // never fetched
+    // The refs are shared, but a fetch in a linked worktree writes the FETCH_HEAD of that one.
+    const linked = join(commonDir, "worktrees");
+    const names = await readdir(linked).catch(() => []);
+    for (const gitDir of [commonDir, ...names.map((name) => join(linked, name))]) {
+      const fetched = await stat(join(gitDir, "FETCH_HEAD")).catch(() => null);
+      value = fetched === null ? value : Math.max(value ?? 0, Math.floor(fetched.mtimeMs));
     }
   }
   lastFetchAtCache.set(repoDir, { at: Date.now(), value });
@@ -299,13 +292,7 @@ export async function originRemoteUrl(repoDir: string): Promise<string | null> {
   if (cached) {
     return cached.value;
   }
-  let value: string | null;
-  try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "remote", "get-url", "origin"]);
-    value = stdout.trim() || null;
-  } catch {
-    value = null;
-  }
+  const value = await askGit(repoDir, "remote", "get-url", "origin");
   originRemoteUrlCache.set(repoDir, { at: Date.now(), value });
   return value;
 }
@@ -358,13 +345,8 @@ async function primaryFolder(path: string): Promise<string> {
 
 /** Absolute path of the primary worktree of the managed repository. */
 export async function getMainWorktreeRoot(repoDir: string): Promise<string> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
-  const first = stdout.split("\n").find((line) => line.startsWith("worktree "));
-  if (first) {
-    return primaryFolder(first.slice("worktree ".length).trim());
-  }
-  const top = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--show-toplevel"]);
-  return top.stdout.trim();
+  const [primary] = await readPorcelainWorktrees(repoDir);
+  return primary.path;
 }
 
 /** One `git worktree list --porcelain` record, prunable ones included. */
@@ -397,8 +379,6 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
       current.head = line.slice("HEAD ".length);
     } else if (line.startsWith("branch ") && current) {
       current.branch = line.slice("branch ".length).replace("refs/heads/", "");
-    } else if (line === "detached" && current) {
-      current.branch = null;
     } else if (line.startsWith("prunable") && current) {
       current.prunable = true;
       current.reason = line.slice("prunable".length).trim();
@@ -414,10 +394,9 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
 export async function readPorcelainWorktrees(repoDir: string): Promise<PorcelainWorktree[]> {
   const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "list", "--porcelain"]);
   const records = parsePorcelainWorktrees(stdout);
+  // There is always a primary one: outside a repository git fails.
   const [primary] = records;
-  if (primary) {
-    primary.path = await primaryFolder(primary.path);
-  }
+  primary.path = await primaryFolder(primary.path);
   return records;
 }
 
@@ -438,10 +417,7 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   try {
     const { stdout } = await execFileAsync("git", ["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
     const [timestamp, subject] = stdout.trim().split("\0");
-    value = {
-      lastCommitAt: timestamp ? Number(timestamp) : null,
-      lastCommitSubject: subject || null,
-    };
+    value = { lastCommitAt: Number(timestamp), lastCommitSubject: subject || null };
   } catch {
     value = { lastCommitAt: null, lastCommitSubject: null };
   }
@@ -459,13 +435,8 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
   if (cached) {
     return cached.value;
   }
-  let value: string | null;
-  try {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
-    value = stdout.trim().replace("refs/remotes/", "") || null;
-  } catch {
-    value = null;
-  }
+  const ref = await askGit(worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD");
+  const value = ref && ref.replace("refs/remotes/", "");
   defaultBranchRefCache.set(worktreePath, { at: Date.now(), value });
   return value;
 }
@@ -482,11 +453,12 @@ export async function findMainBranch(repoDir: string): Promise<{ name: string; r
     const ref = `refs/heads/${name}`;
     return { name, ref: (await isThere(ref)) ? ref : origin };
   }
-  const [bareHead, configured] = await Promise.all([
-    askGit(repoDir, "rev-parse", "--is-bare-repository", "--abbrev-ref", "HEAD"),
+  const [isBare, head, configured] = await Promise.all([
+    askGit(repoDir, "rev-parse", "--is-bare-repository"),
+    getBranchForPath(repoDir).catch(() => null),
     askGit(repoDir, "config", "init.defaultBranch"),
   ]);
-  for (const name of [bareHead?.match(/^true\n(.+)/)?.[1], configured, "main", "master"]) {
+  for (const name of [isBare === "true" ? head : null, configured, "main", "master"]) {
     const ref = `refs/heads/${name}`;
     if (name && (await isThere(ref))) {
       return { name, ref };
@@ -500,51 +472,39 @@ export async function findMainBranch(repoDir: string): Promise<{ name: string; r
  * this IS the change detector for the ref-tree caches below — one cheap rev-parse per
  * poll tick replaces an ls-tree/show whose output only changes when the ref moves.
  */
-async function resolveRefSha(repoDir: string, ref: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "rev-parse", "--verify", `${ref}^{commit}`]);
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
-}
+const resolveRefSha = (repoDir: string, ref: string): Promise<string | null> => askGit(repoDir, "rev-parse", "--verify", `${ref}^{commit}`);
 
 /**
  * List directory entry basenames inside `treePath` on a specific git ref, without
  * requiring that ref to be checked out. Used to read migration directories from the
  * default branch regardless of what the working tree has checked out. Cached per
- * resolved commit SHA (a tree at a SHA is immutable); when the ref doesn't resolve,
- * the call falls through uncached to the historical failure handling.
+ * resolved commit SHA (a tree at a SHA is immutable).
  *
  * `git ls-tree --name-only` emits full repo-relative paths (e.g.
  * `prisma/migrations/2024…_init`), so entries are reduced to their basename to match
- * the applied/on-disk migration names callers compare against. A non-existent path
+ * the applied/on-disk migration names callers compare against. Without `-z` it quotes
+ * the ones with other letters than ASCII, which then match nothing. A non-existent path
  * yields empty output with a zero exit (no throw); a genuine git failure (bad ref,
  * repo lock, corrupt index) throws and is logged rather than silently masked.
  */
 export async function listTreeDirectories(repoDir: string, ref: string, treePath: string): Promise<string[]> {
   const sha = await resolveRefSha(repoDir, ref);
   const key = `${repoDir}\0${treePath}`;
-  if (sha !== null) {
-    const cached = treeDirectoriesCache.get(key);
-    if (cached?.sha === sha) {
-      return cached.value;
-    }
+  const cached = treeDirectoriesCache.get(key);
+  if (cached?.sha === sha) {
+    return cached.value;
   }
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
-    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "--name-only", "-d", ref, "--", path]);
+    const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "ls-tree", "-z", "--name-only", "-d", ref, "--", path]);
     const entries = stdout
-      .trim()
-      .split("\n")
+      .split("\0")
       .filter(Boolean)
-      .map((entry) => entry.split("/").pop() ?? entry);
-    if (sha !== null) {
-      treeDirectoriesCache.set(key, { sha, value: entries });
-    }
+      .map((entry) => basename(entry));
+    treeDirectoriesCache.set(key, { sha, value: entries });
     return entries;
   } catch (error) {
-    console.error(`git ls-tree failed for ${ref}:${treePath}:`, error instanceof Error ? error.message : error);
+    console.error(`git ls-tree failed for ${ref}:${treePath}:`, messageOf(error));
     return [];
   }
 }
@@ -555,17 +515,14 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
  * A missing path on the ref is an expected case (not every ref has every file), so —
  * unlike {@link listTreeDirectories} — this returns null on ANY error without logging.
  * Cached per resolved commit SHA like {@link listTreeDirectories} (missing-path nulls
- * included — a path absent at a SHA stays absent); an unresolvable ref falls through
- * uncached.
+ * included — a path absent at a SHA stays absent).
  */
 export async function readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null> {
   const sha = await resolveRefSha(repoDir, ref);
   const key = `${repoDir}\0${filePath}`;
-  if (sha !== null) {
-    const cached = treeFileCache.get(key);
-    if (cached?.sha === sha) {
-      return cached.value;
-    }
+  const cached = treeFileCache.get(key);
+  if (cached?.sha === sha) {
+    return cached.value;
   }
   let value: string | null;
   try {
@@ -574,16 +531,14 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
   } catch {
     value = null;
   }
-  if (sha !== null) {
-    treeFileCache.set(key, { sha, value });
-  }
+  treeFileCache.set(key, { sha, value });
   return value;
 }
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
-  const [behind, ahead] = stdout.trim().split(/\s+/).map(Number);
-  return { ahead: Number.isNaN(ahead) ? null : ahead, behind: Number.isNaN(behind) ? null : behind };
+  const [behind, ahead] = stdout.split("\t").map(Number);
+  return { ahead, behind };
 }
 
 async function aheadBehind(worktreePath: string, baseRef: string | null): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
@@ -666,16 +621,16 @@ export async function getWorktreeGitInfo(worktreePath: string, baseRef: string |
 
 /** Current branch of an arbitrary worktree directory; null when HEAD is detached (like {@link WorktreeInfo.branch}). */
 export async function getBranchForPath(worktreePath: string): Promise<string | null> {
-  const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-parse", "--abbrev-ref", "HEAD"]);
-  const branch = stdout.trim();
-  // `--abbrev-ref HEAD` prints the literal "HEAD" for a detached checkout.
-  return branch === "HEAD" ? null : branch;
+  // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
+  const { stdout } = await execFileAsync("git", ["-C", worktreePath, "branch", "--show-current"]);
+  return stdout.trim() || null;
 }
 
 /** Prune git's records for worktrees whose directory no longer exists. */
 export async function pruneWorktrees(repoDir: string): Promise<string[]> {
-  const { stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "prune", "--verbose"]);
-  return stdout
+  const { stderr, stdout } = await execFileAsync("git", [...repoArgs(repoDir), "worktree", "prune", "--verbose"]);
+  // Newer versions of git say it on stderr, older ones on stdout.
+  return `${stdout}${stderr}`
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);

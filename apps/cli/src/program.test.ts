@@ -1,12 +1,13 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Command } from "commander";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildProgram, nearestVerb, runCli } from "./program";
+import { buildProgram, defaultIo, nearestVerb, runCli } from "./program";
+import { type FakeTty, fakeTty } from "./testing/fake-tty";
 
 const io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined };
 
@@ -129,7 +130,11 @@ describe("help", () => {
     for (const verb of ["use-base", "env", "status", "check", "reset", "promote", "rm"]) {
       expect(await cli(verb, "feature/x", "--yes")).toMatchObject({
         code: 2,
-        err: expect.stringMatching(/\nIt acts on the worktree it runs in: .* or pass --worktree <path>/),
+        err: expect.stringMatching(
+          verb === "rm"
+            ? /\nIt acts on .* --worktree <path>\. When that worktree is gone, `branchkit prune` drops its database$/
+            : /\nIt acts on the worktree it runs in: .* or pass --worktree <path>$/
+        ),
       });
     }
     expect((await cli("ls", "feature/x")).err).toBe("error: too many arguments for 'ls'. Expected 0 arguments but got 1: feature/x.");
@@ -137,16 +142,21 @@ describe("help", () => {
     expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
   });
 
-  it("only names verbs that exist in what it says instead of another word", async () => {
-    const named = new Set<string>();
-    for (const word of ["add", "list", "drop", "save", "undo", "pull", "push", "clean", "fork"]) {
-      for (const [, verb] of (await cli(word)).err.matchAll(/`branchkit ([a-z-]+)/g)) {
-        named.add(verb);
-      }
+  it.each([
+    ["add branch checkout clone create switch fork", ["new"]],
+    ["branches list log", ["ls", "tree"]],
+    ["commit save snapshot stash", ["checkpoint"]],
+    ["restore revert undo", ["checkpoint", "merge"]],
+    ["fetch pull rebase sync push", ["merge"]],
+    ["delete drop remove", ["rm", "prune"]],
+    ["clean cleanup gc", ["prune"]],
+  ])("names a verb that exists instead of %s", async (words, instead) => {
+    for (const word of words.split(" ")) {
+      const [, advice] = (await cli(word)).err.split("\n");
+      expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
-    const verbs = new Set(buildProgram(io).commands.map((command) => command.name()));
-    expect([...named].filter((verb) => !verbs.has(verb))).toEqual([]);
-    expect(named.size).toBeGreaterThan(5);
+    const verbs = buildProgram(io).commands.map((command) => command.name());
+    expect(verbs).toEqual(expect.arrayContaining(instead));
   });
 
   it("only suggests a verb that is close", () => {
@@ -155,9 +165,153 @@ describe("help", () => {
     expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
     expect(nearestVerb("usebase", verbs)).toBe("use-base");
     expect(nearestVerb("rest", verbs)).toBe("reset");
+    expect(nearestVerb("ld", verbs)).toBe("ls");
     expect(nearestVerb("stash", verbs)).toBeNull();
     expect(nearestVerb("db", verbs)).toBeNull();
     expect(nearestVerb("x", [])).toBeNull();
+  });
+});
+
+describe("on the terminal that it is started from", () => {
+  let tty: FakeTty;
+  afterEach(() => {
+    tty.restore();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["y\r", true],
+    ["YES\r", true],
+    [" yes \r", true],
+    ["\r", false],
+    ["n\r", false],
+    ["yeah\r", false],
+    ["yes please\r", false],
+  ])("takes only a yes for a yes: %j", async (typed, agreed) => {
+    tty = fakeTty();
+    const answer = defaultIo().confirm("This DROPS it.");
+    await vi.waitFor(() => expect(tty.written()).toContain("This DROPS it. Continue? [y/N] "));
+    tty.type(typed);
+    expect(await answer).toBe(agreed);
+  });
+
+  it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
+    tty = fakeTty();
+    const answer = defaultIo().confirm("Public.", "Open it?");
+    await vi.waitFor(() => expect(tty.written()).toContain("Public. Open it? [y/N] "));
+    tty.type("y\r");
+    expect(await answer).toBe(true);
+    tty.restore();
+
+    tty = fakeTty({ terminals: ["stdout", "stderr"] });
+    await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow(
+      "refusing to proceed without confirmation in a non-interactive shell"
+    );
+    expect(tty.written()).toBe("");
+  });
+
+  it("moves, colours and takes the screen over only where that ends up on a terminal", () => {
+    const seen = (terminals?: Array<"stderr" | "stdin" | "stdout">): object => {
+      tty = fakeTty({ columns: 120, terminals });
+      const { color, columns, interactive, loading } = defaultIo();
+      tty.restore();
+      return { color: Boolean(color), columns, interactive, moves: loading !== undefined };
+    };
+    const plain = { color: false, columns: undefined, interactive: false, moves: false };
+    vi.stubEnv("NO_COLOR", undefined);
+    expect(seen()).toEqual({ color: true, columns: 120, interactive: true, moves: true });
+    expect(seen(["stdin", "stderr"])).toEqual(plain); // branchkit tree | less
+    expect(seen(["stdin", "stdout"])).toEqual({ color: true, columns: 120, interactive: true, moves: false }); // 2> log
+    expect(seen(["stdout", "stderr"])).toEqual({ color: true, columns: 120, interactive: false, moves: true }); // < /dev/null
+    vi.stubEnv("NO_COLOR", "1");
+    expect(seen()).toEqual({ color: false, columns: 120, interactive: true, moves: true });
+  });
+
+  it("picks one of a few with the arrow keys, below what is there already", async () => {
+    tty = fakeTty();
+    const choices = [
+      { label: "One", value: 1 },
+      { label: "Two", note: "the second", value: 2 },
+    ];
+    const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
+    await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
+    tty.type("\u001B[B\r");
+    expect(await picked).toBe(2);
+    expect(tty.isRaw()).toBe(false);
+    expect(tty.written()).not.toContain("\u001B[?1049h");
+
+    const backedOut = defaultIo().choose?.("Which one?", [], choices, 1);
+    tty.type("\u001B");
+    expect(await backedOut).toBeNull();
+    expect(tty.isRaw()).toBe(false);
+  });
+
+  it("puts what it prints on the right stream, one line each", async () => {
+    tty = fakeTty({ terminals: [] });
+    const [out, err] = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write")];
+    expect(await runCli(["tre"])).toBe(2);
+    expect(await runCli(["--version"])).toBe(0);
+    expect(out.mock.calls).toEqual([["dev\n"]]);
+    expect(err.mock.calls).toEqual([["error: unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)\n"]]);
+  });
+});
+
+describe("the verbs that are about this computer", () => {
+  let dir: string;
+  const inRepo = (...argv: string[]) => cli("--worktree", dir, ...argv);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  const folder = (): string => realpathSync(mkdtempSync(join(tmpdir(), "branchkit-program-")));
+
+  it("`hook` adds the git hook to a repository and takes it out", async () => {
+    dir = folder();
+    execFileSync("git", ["init", "-q", dir]);
+    mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+    expect(await inRepo("hook", "install")).toMatchObject({ code: 0, err: "", out: expect.stringContaining("added a git hook") });
+    expect(await inRepo("hook", "install", "--json")).toEqual({ code: 0, err: "", out: '{"message":"the git hook is there already"}' });
+    expect(await inRepo("hook", "remove")).toEqual({ code: 0, err: "", out: "removed the git hook" });
+    // Git runs it for a file that is taken from another branch too.
+    expect(await inRepo("hook", "post-checkout", "a", "a", "0")).toEqual({ code: 0, err: "", out: "" });
+    // What git runs must not fail git, whatever goes wrong.
+    writeFileSync(join(dir, ".git", "branchkit.json"), "{");
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    const { code, err } = await inRepo("hook", "post-checkout", "a", "b", "1");
+    expect({ code, err }).toEqual({
+      code: 0,
+      err: expect.stringMatching(/^branchkit: could not point the env file to this branch's database: the saved setup/),
+    });
+  });
+
+  it("`skill install` says what it wrote, linked and left alone", async () => {
+    dir = folder();
+    vi.stubEnv("HOME", dir);
+    vi.stubEnv("CODEX_HOME", undefined);
+    mkdirSync(join(dir, ".codex", "skills", "branchkit"), { recursive: true });
+    const [path, shared, own] = [".claude/skills/branchkit/SKILL.md", ".agents/skills/branchkit", ".codex/skills/branchkit"].map((at) =>
+      join(dir, at)
+    );
+    expect((await cli("skill", "install")).out).toBe(`installed ${path}\nlinked ${shared}\nskipped ${own} (not a link)`);
+    expect(existsSync(join(shared, "SKILL.md"))).toBe(true);
+    expect(JSON.parse((await cli("skill", "install", "--json")).out)).toEqual({ linked: [shared], path, skipped: [own] });
+  });
+
+  it("`check --wait` takes a number of seconds only", async () => {
+    dir = folder();
+    for (const wait of ["soon", "0", "-5"]) {
+      expect(await inRepo("check", `--wait=${wait}`)).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("give a number of seconds, e.g. 30"),
+      });
+    }
+    expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
+  });
+
+  it("`changelog` takes a whole version only, with or without a v", async () => {
+    for (const version of ["1.2", "v1.2.3.4", "x1.2.3", "1.2.3-beta"]) {
+      expect(await cli("changelog", version)).toMatchObject({ code: 2, err: expect.stringContaining("give a version, e.g. 0.1.1") });
+    }
   });
 });
 
@@ -174,6 +328,8 @@ describe("run without -- before the command", () => {
     for (const argv of [
       ["run", "--worktree", "/nowhere", "--", "true"],
       ["new", "--from", "run", "--worktree", "/nowhere"],
+      ["--worktree", "run", "ls", "npm"],
+      ["--url", "run", "ls", "npm"],
     ]) {
       expect((await cli(...argv)).err).not.toContain("put --");
     }

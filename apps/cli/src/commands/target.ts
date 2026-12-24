@@ -2,7 +2,6 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
-import { resolve } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } from "@branchkit/node/checkout";
@@ -12,7 +11,7 @@ import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
 import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
-import { type Globals, type Io, progress } from "../io";
+import { folderOf, type Globals, type Io, progress } from "../io";
 import { quoted } from "../output/text";
 
 export interface Target extends CliContext {
@@ -22,7 +21,7 @@ export interface Target extends CliContext {
 
 /** Run `fn` on what this checkout uses. */
 export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>): Promise<T> {
-  const place = globals.place ?? (await locateRepo(resolve(globals.worktree ?? process.cwd())));
+  const place = globals.place ?? (await locateRepo(folderOf(globals)));
   return withContext({ ...globals, place }, progress(io), async (context) => {
     const checkout = await settleCheckout(context.ctx, context.worktreePath, place.identity);
     if (checkout.state === "own" && checkout.renamedFrom !== null) {
@@ -58,15 +57,15 @@ export const pointBack = (expected: string, baseDbName: string): string =>
 
 /** The database this checkout uses. While that is undecided it refuses with the question: off a terminal the reader is an agent, which puts it to its user, if there is one. */
 export async function decidedDb(target: Target, io: Io): Promise<string> {
-  const used = usedDb(target.checkout, target.naming);
-  if (used !== null) {
-    return used;
+  const { checkout, naming } = target;
+  if (checkout.state !== "undecided") {
+    return usedDb(checkout, naming) as string;
   }
-  const options = `\`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${target.naming.baseDbName}`;
+  const options = `\`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${naming.baseDbName}`;
   const question = `this worktree has no database of its own${
     io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
   }`;
-  throw new RefusalError([...(await envWarnings(target, target.checkout.dbName ?? "")), question].join("\n"));
+  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
 }
 
 /** Say which settings were changed and which could not be. */

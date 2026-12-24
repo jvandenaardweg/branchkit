@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { fieldText } from "../../field";
 import { clip, wrap } from "../../output/text";
 import type { Paint } from "../../output/text-width";
-import { choiceLines, inputLines, leftBehindText, type Summary, summaryLines } from "./init-view";
+import { choiceLines, inputLines, leftBehindText, type MovedLine, movedText, type Summary, summaryLines } from "./init-view";
 
 const base: NonNullable<Summary["base"]> = {
   name: "shop_development",
@@ -57,6 +57,13 @@ describe("the summary", () => {
     expect(text({ base: broken })).toMatch(/✗ Could not connect[\s\S]*\[Enter\] try again/);
     expect(text({ base: null })).toMatch(/not found[\s\S]*Which database do branches start from\?/);
     expect(text({ envFileProblem: ".env is tracked by git" })).toMatch(/env file needs another choice/);
+  });
+
+  it("names the other settings that lead to the base", () => {
+    const alsoRedirected = { files: [".env", "apps/web/.env"], keys: ["DIRECT_URL", "SHADOW_URL"] };
+    expect(text({ alsoRedirected })).toMatch(
+      /\n {2}Variable +DATABASE_URL\n +\+ DIRECT_URL, SHADOW_URL +also lead to the base, in \.env, apps\/web\/\.env\n/
+    );
   });
 
   it("announces missing pg tools before the step that fixes them", () => {
@@ -113,9 +120,9 @@ describe("a first run, a saved setup and an accepted one", () => {
     expect(lines.slice(1, 6)).toEqual([
       "shop  first-time setup",
       "",
-      "  Branchkit gives each git worktree its own copy of your dev database.",
-      "  A worktree gets its copy when you run `branchkit new` in it. This setup only prepares a snapshot",
-      "  to copy from.",
+      "  Branchkit gives any git branch or worktree its own copy of your dev database.",
+      "  It gets its copy when you run `branchkit new` there. This setup only prepares a snapshot to copy",
+      "  from.",
     ]);
   });
 
@@ -125,7 +132,7 @@ describe("a first run, a saved setup and an accepted one", () => {
     expect(shown).toContain("shop  current setup, saved in ~/code/shop/.git/branchkit.json");
     expect(shown).toContain("? Keep this setup?");
     expect(text({ currentIn: ".git/branchkit.json", savedIn: ".git/branchkit.json" })).toContain("✓ Keep this setup?  yes");
-    expect(shown).not.toContain("Branchkit gives each git worktree");
+    expect(shown).not.toContain("Branchkit gives any git branch");
   });
 
   it("keeps the answer and where it was saved on screen once accepted", () => {
@@ -149,6 +156,14 @@ describe("leftBehindText", () => {
 
   it("is null when nothing is left", () => {
     expect(leftBehindText(nothing)).toBeNull();
+  });
+});
+
+describe("movedText", () => {
+  it("names the file while the worktrees share it", () => {
+    const line = (from: string): MovedLine => ({ from: { file: from, key: "DATABASE_URL" }, to: { file: ".env.mine", key: "DB_URL" } });
+    expect(movedText([line(".env"), line(".env")])).toEqual({ from: "DATABASE_URL in .env", to: "DB_URL in .env.mine" });
+    expect(movedText([line(".env"), line(".env.local")]).from).toBe("DATABASE_URL in their env file");
   });
 });
 

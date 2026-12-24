@@ -11,7 +11,7 @@ import { checkoutOf, runTag } from "../connections";
 import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
 import { envFor, type Family, familyOf, isLibpqTool } from "../env-refs";
-import { type Globals, type Io, print, progress } from "../io";
+import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { runCommand, runInPrimary } from "../run-command";
 import { decidedDb, envWarnings, pointBack, reportRedirect, withTarget } from "./target";
 
@@ -25,7 +25,7 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: s
     database: dbName,
     environment: process.env,
     family: family ?? (await familyAt(target)),
-    key: target.injection.key ?? "DATABASE_URL",
+    key: target.injection.key,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
     worktreePath,
@@ -109,7 +109,7 @@ async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, command:
  * Resolves to the command's own exit code.
  */
 export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
-  const dir = globals.worktree ?? process.cwd();
+  const dir = folderOf(globals);
   const place = await locateRepo(dir);
   if (!place.inPrimary) {
     return runCommand(command, await ownEnv({ ...globals, place }, io, command));
@@ -178,7 +178,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
     const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
     print(globals, io, { database, env }, lines.join("\n"));
   };
-  const place = await locateRepo(globals.worktree ?? process.cwd());
+  const place = await locateRepo(folderOf(globals));
   if (place.worksOnBase) {
     show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
     return;

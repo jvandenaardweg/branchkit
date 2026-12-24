@@ -23,17 +23,20 @@ import { promoteBranchDb } from "../actions/promote";
 import type { CliContext } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { tilde } from "../output/text";
-import { type LoadedTree, rowLabel, type TreeDb } from "../project-tree";
+import { isCheckpoint, type LoadedTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import type { Terminal } from "../terminal";
-import type { Action } from "./actions";
+import type { ActionId } from "./actions";
 
 /** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
 const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
   dbName === null ? identity.branch === tree.branchWithoutDb : dbName === tree.currentDb;
 
+/** What a key does here; for the others the view has pages of its own. */
+export type Executed = Exclude<ActionId, "diff" | "install-tools">;
+
 /** Run one action against the selected database; returns the line to show when it succeeds. */
 export async function execute(
-  action: Action,
+  action: Executed,
   db: TreeDb,
   context: CliContext,
   tree: LoadedTree,
@@ -42,34 +45,34 @@ export async function execute(
 ): Promise<string> {
   const { ctx } = context;
   const home = homedir();
-  const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
+  const envNote = (file: string): string => ` — ${context.injection.key} written to ${tilde(file, home)}`;
   const leftNote = ({ left }: RedirectResult): string =>
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   // A worktree's row is no database: what it copies or writes is the base it shares.
   const worksOn = db.role === "worktree" ? context.naming.baseDbName : db.name;
-  switch (action.id) {
+  switch (action) {
     case "copy": {
       const how = await terminal.copy(context.connectionStringForDb(worksOn));
       return `copied the connection string of ${worksOn}${how === "terminal" ? " (through the terminal)" : ""}`;
     }
     case "env": {
       if (db.role === "branch") {
-        await assertStillOn(context, db.path ?? "", db.name);
+        await assertStillOn(context, worktreeOf(db), db.name);
       }
-      const result = await pointWorktreeAt(context, worksOn, db.path ?? "");
-      return result.envFile ? `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}` : "nothing written";
+      const result = await pointWorktreeAt(context, worksOn, worktreeOf(db));
+      return `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}`;
     }
     case "use-base": {
-      const kept = leftNote(await chooseBase(context, await settleCheckout(ctx, db.path ?? "")));
+      const kept = leftNote(await chooseBase(context, await settleCheckout(ctx, worktreeOf(db))));
       return `${rowLabel(db)} now uses the shared ${context.naming.baseDbName}${kept}`;
     }
     case "new":
     case "fork": {
-      const checkout = await settleCheckout(ctx, db.role === "worktree" ? (db.path ?? "") : context.worktreePath);
+      const checkout = await settleCheckout(ctx, db.role === "worktree" ? worktreeOf(db) : context.worktreePath);
       if (db.role !== "worktree" && !isStillHere(checkout, tree)) {
         throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`);
       }
-      const result = await createBranchDb(context, checkout, { from: action.id === "fork" ? db.name : undefined });
+      const result = await createBranchDb(context, checkout, { from: action === "fork" ? db.name : undefined });
       const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";
       return `${result.database} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
     }
@@ -78,20 +81,20 @@ export async function execute(
       return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
-      const result = await resetBranchDb(context, db.name, db.path ?? "");
+      const result = await resetBranchDb(context, db.name, worktreeOf(db));
       return `${result.database} reset${envNote(result.envFile)}${leftNote(result)}`;
     }
     case "promote": {
-      const backup = await promoteBranchDb(context, db.name, db.path ?? "");
+      const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
       return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}`}`;
     }
     case "restore":
-      if (db.role === "backup") {
-        await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
-        return `restored ${db.name} over ${context.naming.baseDbName}`;
+      if (isCheckpoint(db)) {
+        await restoreCheckpoint(ctx, db.from, db.checkpoint);
+        return `rolled ${db.from} back to checkpoint "${db.checkpoint}"`;
       }
-      await restoreCheckpoint(ctx, db.from ?? "", db.checkpoint ?? "");
-      return `rolled ${db.from} back to checkpoint "${db.checkpoint}"`;
+      await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
+      return `restored ${db.name} over ${context.naming.baseDbName}`;
     case "refresh":
       await refreshSnapshot(ctx);
       return `refreshed ${db.name} from ${context.naming.baseDbName}`;
@@ -101,15 +104,14 @@ export async function execute(
       await setWorktreeDbProtected(ctx.connector, context.naming, db.name, !db.pinned);
       return `${db.pinned ? "unpinned" : "pinned"} ${db.name}`;
     case "drop":
-      if (db.role === "backup") {
+      if (isCheckpoint(db)) {
+        await dropCheckpoint(ctx, db.from, db.checkpoint);
+      } else if (db.role === "backup") {
         await dropBackupDb(ctx, db.name);
-      } else if (db.role === "checkpoint") {
-        await dropCheckpoint(ctx, db.from ?? "", db.checkpoint ?? "");
       } else {
         await dropBranchDb(context, db.name);
       }
       return `dropped ${db.checkpoint ? `checkpoint "${db.checkpoint}"` : db.name}`;
-    default:
-      return "";
+    // no default
   }
 }

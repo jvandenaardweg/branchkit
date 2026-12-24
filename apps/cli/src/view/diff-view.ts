@@ -158,7 +158,7 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
   const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
     entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
   });
-  const loading: Section = { entries: [{ lines: [`  ${paint("cyan", reading ?? "")}`] }] };
+  const loading: Section = { entries: [{ lines: [`  ${paint("cyan", String(reading))}`] }] };
   if (table === null) {
     const items = tableItems(diff);
     const others = otherLines(diff, color);
@@ -205,7 +205,7 @@ function crumbsLine(view: DiffView, paint: Paint, width: number): string {
   while (parts.length > 1 && textWidth(parts.join(separator) + suffix) > width) {
     parts.shift();
   }
-  const last = shorten(parts.pop() ?? "", Math.max(1, width - suffix.length));
+  const last = shorten(parts.splice(-1)[0], Math.max(1, width - suffix.length));
   return `${paint("dim", parts.map((part) => part + separator).join(""))}${paint("bold", last)}${paint(STYLE[change], suffix)}`;
 }
 

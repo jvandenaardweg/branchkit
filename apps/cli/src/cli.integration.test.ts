@@ -22,7 +22,6 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
-import { runInit } from "./commands/init/init";
 import { buildContext, type CliContext } from "./context";
 import type { Io } from "./io";
 import type { TreeDb } from "./project-tree";
@@ -30,6 +29,7 @@ import { injectionFor, readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
+import { clear, guided, key, type } from "./testing/guided";
 import { PROGRAM } from "./testing/one-file";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
@@ -99,8 +99,6 @@ suite("standalone CLI against a real Postgres", () => {
     const code = await runCli([...argv, "--json"], io);
     return { code, err, json: out.length === 1 ? (JSON.parse(out[0]) as Record<string, unknown>) : {}, out };
   }
-
-  const key = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
 
   beforeAll(async () => {
     container = await startPostgres(major as number);
@@ -422,13 +420,14 @@ suite("standalone CLI against a real Postgres", () => {
     it("run on a terminal: asks until an answer is given, and remembers only that", async () => {
       const asked = join(tmp, "asked");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "asked", asked]);
-      const answers = [null, "later", "base", "own"];
+      const answers = ["", "Not now", "The shared e2e_app", "Its own database"];
       const prompts: Array<{ initial: string; title: string }> = [];
       const errors: string[] = [];
       const io: Io = {
         choose: (title, _notes, choices, initial = 0) => {
-          prompts.push({ initial: String(choices[initial].value), title });
-          return Promise.resolve((answers.shift() ?? null) as never);
+          prompts.push({ initial: choices[initial].label, title });
+          const answer = answers.shift();
+          return Promise.resolve(choices.find(({ label }) => label === answer)?.value ?? null);
         },
         color: false,
         confirm: () => Promise.reject(new Error("not asked this way")),
@@ -445,7 +444,7 @@ suite("standalone CLI against a real Postgres", () => {
       // Backing out runs nothing. "Not now" runs on the base and settles nothing, so the next run asks
       // again. "Shared" is remembered: the last run asks nothing.
       expect([await run(), await run(), await run(), await run()]).toEqual([2, 0, 0, 0]);
-      expect(prompts).toEqual(Array.from({ length: 3 }, () => ({ initial: "later", title: "Which database should this worktree use?" })));
+      expect(prompts).toEqual(Array.from({ length: 3 }, () => ({ initial: "Not now", title: "Which database should this worktree use?" })));
       expect(errors.filter((line) => line.includes("remembered for this worktree"))).toHaveLength(1);
       expect(errors.join("\n")).toContain("no database chosen");
       expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}asked`);
@@ -510,6 +509,8 @@ suite("standalone CLI against a real Postgres", () => {
     const result = await cli("new", "--from", "feature", "--worktree", hotfix);
 
     expect(result.code, result.err.join("\n")).toBe(0);
+    // It has nothing to do with how old the copy of the base is.
+    expect(result.json).toMatchObject({ created: true, from: FEATURE_DB, snapshot: null });
     expect(await widgets(HOTFIX_DB)).toBe(4);
     expect(await comment(HOTFIX_DB)).toMatchObject({ clonedFrom: FEATURE_DB });
     expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(uriFor(HOTFIX_DB));
@@ -1959,7 +1960,9 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       await sql(branchDb, "UPDATE item SET stock = 7 WHERE id = 3");
       const refused = await mergeIn(main, "prices", "--yes");
       expect(refused.code).toBe(2);
-      expect(refused.err.join("\n")).toContain(`${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run`);
+      expect(refused.err.join("\n")).toContain(
+        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`npx prisma migrate`
+      );
 
       await migrate(name, statement, [main]);
       const merged = await mergeIn(main, "prices", "--take", "base", "--yes");
@@ -2122,37 +2125,6 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     expect(await cli("checkpoint", "ls", "--worktree", primary)).toMatchObject({ code: 0, json: { checkpoints: [] } });
   }, 60_000);
 
-  /** Answer the guided setup with `keys`; the frames it drew and what it printed come back. */
-  async function guided(
-    keys: Key[],
-    globals: { worktree: string; url?: string },
-    opts: { envPath?: string } = {}
-  ): Promise<{ frames: string[]; out: string[]; saved: boolean }> {
-    const frames: string[] = [];
-    const out: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 140,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: () => Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" }),
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
-    clearGitCaches();
-    const io: Io = {
-      color: false,
-      confirm: () => Promise.resolve(false),
-      err: () => undefined,
-      interactive: true,
-      out: (line) => out.push(line),
-    };
-    const outcome = await runInit({ json: false, yes: false, ...globals }, io, opts, terminal);
-    return { frames, out, saved: outcome === "saved" };
-  }
-  const type = (text: string): Key[] => [...text].map((sequence) => ({ name: sequence, sequence }));
-  const clear: Key = { ctrl: true, name: "u" };
   const settingsFile = (): string => join(tmp, "repo", ".git", "branchkit.json");
 
   it("init: cancelling saves nothing", async () => {

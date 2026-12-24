@@ -5,7 +5,10 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { setOwnTools } from "../own-tools";
 import { runCli } from "../program";
+import { injectionFor, writeSettings } from "../settings";
+import { fakeTools } from "../testing/fake-tools";
 import { type Config, configLines } from "./config";
 
 const config: Config = {
@@ -62,6 +65,9 @@ describe("configLines", () => {
       "/Users/me"
     );
     const detected = configLines({ ...config, base: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
+    // Rows without a value are left out, not shown empty.
+    const names = detected.slice(2, -2).map((line) => line.trim().split(/ {2,}/)[0]);
+    expect(names).toEqual(["Base database", "Env file", "Variable", "Migrations", "pg tools", "Remote hosts"]);
 
     expect(lines).toContain("  Server            localhost:5432     not reachable right now");
     expect(lines).toContain("  Migrations        none found");
@@ -71,6 +77,9 @@ describe("configLines", () => {
       "  pg tools          19                 inside Branchkit"
     );
     expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
+    // The source that wins is named as the table names it.
+    const byFlag = configLines({ ...config, base: { source: "flag", value: "shop" }, ignoredEnv: "shop_test" }, false, "/Users/me");
+    expect(byFlag).toContain("! $DATABASE_URL names shop_test: ignored, --url wins");
     expect(detected[0]).toBe("shop  no setup saved: this is what the commands detect");
     expect(detected).toContain("  Base database     not found     run `branchkit init`");
     expect(detected.at(-1)).toBe("Save and change these with: branchkit init");
@@ -115,6 +124,106 @@ describe("config", () => {
     expect(out).not.toContain("s3cret");
   });
 
+  it("says of each value whether it is saved, asked for now, or found", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const url = "postgres://db.example.com:1/shop_development";
+    const json = async (...argv: string[]): Promise<Config> => JSON.parse((await run("config", "--json", ...argv)).out) as Config;
+    const sources = ({ allowRemote, base, envFile, envKey, pgTools }: Config): unknown[] =>
+      [allowRemote, base, envFile, envKey, pgTools].map((value) => value?.source);
+    vi.stubEnv("BRANCHKIT_PG_DIR", "/opt/pg");
+    try {
+      writeSettings(file, { allowRemote: true, injection: injectionFor(".env.mine", "DB_URL"), pgBinDir: "/opt/tools", url });
+      const asSaved = await json();
+      expect(sources(asSaved)).toEqual(["saved", "saved", "saved", "saved", "env"]);
+      expect(asSaved).toMatchObject({
+        allowRemote: { value: true },
+        envFile: { value: ".env.mine" },
+        envKey: { value: "DB_URL" },
+        refused: null,
+      });
+      vi.stubEnv("BRANCHKIT_PG_DIR", "");
+      expect(sources(await json("--allow-remote", "--url", url))).toEqual(["flag", "flag", "saved", "saved", "saved"]);
+      // That the saved server may be on another machine says nothing of the one that is asked for now.
+      const other = await json("--url", url);
+      expect([other.allowRemote, other.refused]).toEqual([{ source: "default", value: false }, expect.stringContaining("remote host")]);
+      const { out } = await run("config");
+      expect(out).toMatch(/Remote hosts +allowed +saved/);
+      expect(out).toMatch(/Env file +\.env\.mine +saved, in each worktree/);
+    } finally {
+      rmSync(file);
+      vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
+    }
+  });
+
+  it("says that the Postgres tools are the ones inside Branchkit, unless others were chosen", async () => {
+    const pgTools = async (url: string): Promise<unknown> =>
+      (JSON.parse((await run("config", "--json", "--url", url)).out) as Config).pgTools;
+    vi.stubEnv("XDG_CACHE_HOME", join(repo, "cache"));
+    const inside = fakeTools(join(repo, "inside"), 98);
+    setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
+    try {
+      expect(await pgTools("postgres://localhost:1/shop")).toEqual({ source: "own", value: [98] });
+      // Those can't encrypt.
+      expect(await pgTools("postgres://localhost:1/shop?sslmode=require")).toMatchObject({ source: "found" });
+      vi.stubEnv("BRANCHKIT_PG_DIR", "/opt/pg");
+      expect(await pgTools("postgres://localhost:1/shop")).toMatchObject({ source: "env" });
+    } finally {
+      setOwnTools(null);
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([
+    ["mysql://localhost:1/shop", "must be a postgres:// URL"],
+    ["postgres://%zz@localhost:1/shop", "write a % in its user, password or parameters as %25"],
+  ])("shows the rest of the setup too when it can't use %s, and says why", async (url, why) => {
+    const { code, out } = await run("config", "--json", "--url", url);
+    expect(code).toBe(0);
+    expect(JSON.parse(out)).toMatchObject({
+      envFile: { source: "detected", value: ".env.local" },
+      refused: expect.stringContaining(why),
+    });
+  });
+
+  it("names the database of a $DATABASE_URL that the saved setup overrules, only when that is another one", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    const ignored = async (database: string): Promise<unknown> => {
+      vi.stubEnv("DATABASE_URL", `postgres://localhost:1/${database}`);
+      return (JSON.parse((await run("config", "--json")).out) as Config).ignoredEnv;
+    };
+    try {
+      writeSettings(file, { injection: injectionFor(".env", "DATABASE_URL"), url: "postgres://localhost:1/shop_development" });
+      expect([await ignored("other"), await ignored("shop_development")]).toEqual(["other", null]);
+      expect((await run("config")).out).toContain("  setup saved in .git/branchkit.json\n");
+    } finally {
+      rmSync(file);
+      vi.stubEnv("DATABASE_URL", "");
+    }
+  });
+
+  it("says why a saved setup can't be read, and what is used without it", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    writeFileSync(file, "{");
+    try {
+      const { code, out } = await run("config");
+      expect(code).toBe(0);
+      expect(out).toContain("the saved setup can't be read");
+      expect(out).toContain(`✗ the saved setup in ${file} is not valid (not JSON)`);
+      expect(out).toMatch(/Base database +shop_development +from your env file/);
+    } finally {
+      rmSync(file);
+    }
+  });
+
+  it("looks no further when $DATABASE_URL, which is asked whose it is, can't be reached", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://localhost:1/other");
+    try {
+      expect(JSON.parse((await run("config", "--json")).out)).toMatchObject({ base: { source: "env", value: "other" }, ignoredEnv: null });
+    } finally {
+      vi.stubEnv("DATABASE_URL", "");
+    }
+  });
+
   it("answers with the server down and nothing saved, and never prints the password", async () => {
     const human = await run("config");
     const json = await run("config", "--json");
@@ -123,6 +232,8 @@ describe("config", () => {
     expect(human.out).toContain("no setup saved: this is what the commands detect");
     expect(human.out).toMatch(/Base database +shop_development +from your env file/);
     expect(human.out).toMatch(/Server +localhost:1 +not reachable right now/);
+    expect(human.out).toMatch(/Env file +\.env +detected in this worktree/);
+    expect(human.out).toMatch(/Migrations +none found/);
     expect(JSON.parse(json.out)).toMatchObject({
       base: { source: "dotenv", value: "shop_development" },
       branchDatabases: "shop_dev_<branch>",
@@ -130,6 +241,7 @@ describe("config", () => {
       envFile: { source: "detected", value: ".env" },
       envKey: { source: "default", value: "DATABASE_URL" },
       file: join(repo, ".git", "branchkit.json"),
+      migrations: null,
       saved: false,
       server: { value: "localhost:1", version: null },
     });

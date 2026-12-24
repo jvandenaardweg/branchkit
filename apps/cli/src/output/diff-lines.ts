@@ -83,7 +83,7 @@ export function tableItems({ data, schema }: Pick<BranchDiff, "data" | "schema">
 function rowCounts({ counts, rowCount: { base }, status }: TableDataDiff): TableRowCounts | null {
   // Core counts neither: all rows of a table only the base has are the base's alone, and an identical one has none to show.
   return status === "dropped" || status === "identical"
-    ? { added: 0, changed: 0, removed: status === "dropped" ? (base ?? 0) : 0 }
+    ? { added: 0, changed: 0, removed: status === "dropped" ? Number(base) : 0 }
     : counts;
 }
 
@@ -115,8 +115,8 @@ function rowsCell(data: TableDataDiff | undefined, paint: Paint): string {
   }
   const counts = rowCounts(data);
   if (counts === null) {
-    const { base, worktree } = data.rowCount;
-    return paint("yellow", base === worktree ? `some of ${count(base ?? 0)}` : `${count(worktree ?? 0)} instead of ${count(base ?? 0)}`);
+    const [base, worktree] = [data.rowCount.base, data.rowCount.worktree].map(Number);
+    return paint("yellow", base === worktree ? `some of ${count(base)}` : `${count(worktree)} instead of ${count(base)}`);
   }
   const parts = KINDS.filter((kind) => counts[kind] > 0).map((kind) => paint(STYLE[kind], `${count(counts[kind])} ${WORD[kind]}`));
   return parts.join(paint("dim", " · ")) || paint("dim", data.status === "new" || data.status === "dropped" ? "none" : "same");
@@ -217,13 +217,12 @@ function differing(text: string, other: string): [from: number, end: number] {
   return [from, text.length - same];
 }
 
-/** `text` in lines of at most `width` columns, broken after a space or a comma where there is one. */
+/** `text` in lines of at most `width` columns, two at least, broken after a space or a comma where there is one. */
 function broken(text: string, width: number): string[] {
   const lines: string[] = [];
   let rest = text;
   while (textWidth(rest) > width) {
-    // At least one character, also when it is wider than the line.
-    const fits = takeStart(rest, width) || [...rest][0];
+    const fits = takeStart(rest, width);
     const line = rest[fits.length] === " " ? `${fits} ` : (/^.*[ ,]/.exec(fits)?.[0] ?? fits);
     lines.push(line);
     rest = rest.slice(line.length);
@@ -232,7 +231,7 @@ function broken(text: string, width: number): string[] {
 }
 
 /** `index`, or the one before it when that would split a character in two. */
-const between = (text: string, index: number): number => (/[\uDC00-\uDFFF]/.test(text[index] ?? "") ? index - 1 : index);
+const between = (text: string, index: number): number => (/[\uDC00-\uDFFF]/.test(text.charAt(index)) ? index - 1 : index);
 
 /** One side's text in a column of `width`: what differs from the other side in `style`. Of a long one only that, and `lead` characters before it. */
 function cell(
@@ -340,7 +339,7 @@ const expressionText = (sql: string): string =>
 
 /** A constraint as its kind and the rest, e.g. `check` and `(total > 0)`. */
 function constraintText(definition: string): [kind: string, text: string] {
-  const [, kind, rest] = /^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|EXCLUDE) ?(.*)$/s.exec(definition) ?? ["", "constraint", definition];
+  const [, kind, rest] = /^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|EXCLUDE) ?(.*)$/s.exec(definition) as RegExpExecArray;
   const text = rest.replaceAll(/\b(?:REFERENCES|ON (?:UPDATE|DELETE) (?:CASCADE|RESTRICT|SET NULL|SET DEFAULT))\b/g, (keywords) =>
     keywords.toLowerCase()
   );
