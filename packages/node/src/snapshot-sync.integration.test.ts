@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSnapshotSync } from "./snapshot-sync";
 
@@ -247,6 +247,22 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await migration.end();
     await updating;
     await expectSame();
+  }, 60_000);
+
+  it("refuses when a table was made while it waited", async () => {
+    const app = await connect(BASE);
+    await app.query("BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE; CREATE TABLE extra AS SELECT 1 AS n");
+    const refused = expect(sync().update(BASE, SNAPSHOT, point)).rejects.toThrow("base's schema changed");
+    await vi.waitFor(
+      async () => {
+        const waits = `SELECT FROM pg_stat_activity WHERE datname = '${BASE}' AND wait_event_type = 'Lock'`;
+        expect(await run("postgres", waits)).toHaveLength(1);
+      },
+      { interval: 50, timeout: 10_000 }
+    );
+    await app.query("COMMIT");
+    await refused;
+    await app.end();
   }, 60_000);
 
   it.each([
