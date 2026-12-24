@@ -156,6 +156,24 @@ suite("the start of a branch, and migrations", () => {
     await db.run("base", "UPDATE customers SET plan = 'team' WHERE id = 3");
     expect(await db.merge("base")).toMatchObject({ conflicts: [], tables: [{ inserted: 0, updated: 1 }] });
     expect(((await ids("branch")) as unknown[])[10]).toEqual(after[10]);
+    // Also of a row that both changed before: base's value is what the branch began with now.
+    await db.run("branch", "UPDATE customers SET plan = 'free' WHERE id = 1");
+    expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ inserted: 0, updated: 1 }] });
+    expect(await ids("base")).toEqual(after);
+  });
+
+  it("settles only once who filled in a new column", async () => {
+    const db = await create();
+    await migrate(db, ["base", "branch"], "20260203000000_theme", "ALTER TABLE customers ADD COLUMN theme text DEFAULT 'light'");
+    await bringAlong(db);
+    // By now most values differ between all three, and people wrote each of them.
+    await db.run("branch", "UPDATE customers SET theme = 'branch ' || id");
+    await db.run("base", "UPDATE customers SET theme = 'base ' || id");
+    await bringAlong(db);
+    expect(await db.plan("branch")).toMatchObject({
+      conflicts: Array.from({ length: 10 }, () => ({ kind: "both-changed" })),
+      warnings: [],
+    });
   });
 
   it("does not take a new column that people filled in for one that a migration did", async () => {
@@ -551,24 +569,66 @@ suite("the start of a branch, and migrations", () => {
       expect(await db.run("start", "SELECT role_id FROM notes")).toEqual([{ role_id: 99 }]);
     });
 
-    it("does not mix up the rows of migrations that one command ran", async () => {
+    it.each([
+      ["ran", ""],
+      ["ran before it failed", " && exit 3"],
+    ])("does not mix up the rows of migrations that one command %s", async (_title, end) => {
       const db = await withRoles();
       const prisma = new PrismaMigrationAdapter();
-      const names = ["20260210000000_auditor", "20260211000000_viewer"];
-      const [auditor, viewer] = ["auditor", "viewer"].map((name) => `INSERT INTO roles (name) VALUES ('${name}')`);
-      await migrate(db, ["base", "branch"], names[0], auditor);
+      const names = ["20260210000000_auditors", "20260211000000_viewer"];
+      const [auditors, viewer] = ["('auditor'), ('controller')", "('viewer')"].map((values) => `INSERT INTO roles (name) VALUES ${values}`);
+      await migrate(db, ["base", "branch"], names[0], auditors);
       await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
       await migrate(db, ["base", "branch"], names[1], viewer);
+      const command = runs(
+        [auditors, viewer, ...names.map((name) => `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`)].join("; ")
+      );
       const adapter = Object.assign(Object.create(prisma) as MigrationAdapter, {
         listAppliedMigrations: prisma.listAppliedMigrations.bind(prisma),
-        migrateCommand: runs(
-          [auditor, viewer, ...names.map((name) => `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`)].join("; ")
-        ),
+        migrateCommand: command + end,
         migrationsDir: () => null,
       });
-      await bringAlong(db, adapter);
-      expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["4"], table: "roles" }]);
-      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor, 4 viewer, 5 viewer");
+      if (end !== "") {
+        await expect(bringAlong(db, adapter)).rejects.toThrow(/exited with code 3/);
+      }
+      expect(await bringAlong(db, adapter)).toMatchObject({ dbName: db.names.start });
+      // Most of what the command added has the same number everywhere, and still number 5 is another row in the branch.
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["5"], table: "roles" }] });
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor, 4 controller, 5 viewer, 6 viewer");
+    });
+
+    it("tells the numbers of one table from those of another", async () => {
+      const db = await create(`${ROLES} CREATE TABLE teams (id serial PRIMARY KEY, name text);`);
+      await db.run("branch", "UPDATE roles SET name = 'boss' WHERE id = 1");
+      const sql = "INSERT INTO teams (name) VALUES ('everybody'); INSERT INTO roles (name) VALUES ('auditor')";
+      await migrate(db, ["base", "branch"], "20260210000000_teams", sql);
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [{ inserted: 0, table: "roles", updated: 1 }] });
+      expect(await roles(db, "base")).toBe("1 boss, 2 reader, 3 auditor");
+    });
+
+    it("follows a random id to what points at it through another table", async () => {
+      // By name, the ones that point come before what they point at.
+      const db = await create(`CREATE TABLE people (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text);
+        CREATE TABLE members (person uuid PRIMARY KEY REFERENCES people, since int);
+        CREATE TABLE jobs (name text PRIMARY KEY, member uuid REFERENCES members);`);
+      const sql = `WITH p AS (INSERT INTO people (name) VALUES ('robot') RETURNING id), m AS (INSERT INTO members SELECT id, 2026 FROM p RETURNING person)
+        INSERT INTO jobs SELECT 'backup', person FROM m`;
+      await migrate(db, ["base", "branch"], "20260210000000_robot", sql);
+      await bringAlong(db);
+      expect((await db.plan("branch")).conflicts).toEqual([]);
+    });
+
+    it("asks about a time in one row that a migration wrote and both changed", async () => {
+      const db = await create();
+      const sql = "CREATE TABLE jobs (name text PRIMARY KEY, runs_at timestamptz); INSERT INTO jobs VALUES ('backup', '2026-01-01')";
+      await migrate(db, ["base", "branch"], "20260210000000_jobs", sql);
+      await db.run("branch", "UPDATE jobs SET runs_at = '2026-02-01'");
+      await db.run("base", "UPDATE jobs SET runs_at = '2026-03-01'");
+      await bringAlong(db);
+      expect((await db.plan("branch")).conflicts).toMatchObject([
+        { key: ["backup"], kind: "both-changed", values: [{ start: "2026-01-01 00:00:00+00" }] },
+      ]);
     });
 
     it("notes what a command did that failed halfway", async () => {
