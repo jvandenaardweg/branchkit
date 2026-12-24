@@ -3,6 +3,7 @@
  */
 import { userInfo } from "node:os";
 
+import { messageOf } from "@branchkit/core/errors";
 import { dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
@@ -109,7 +110,7 @@ export async function checkBase(url: string, source: Base["source"], allowRemote
       base.problem = `"${base.name}" is a snapshot or backup that Branchkit made, not your base.`;
     }
   } catch (error) {
-    base.problem = error instanceof Error && error.message ? error.message : String(error);
+    base.problem = messageOf(error);
   }
   return base;
 }
