@@ -98,6 +98,56 @@ suite("the commands when something is off", () => {
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
   }, 60_000);
 
+  describe("a database that took the name of the one it asked about", () => {
+    const checkpoint = `ckpt_${own}_before`;
+    const told = (name: string): string => `error: ${name} was dropped or replaced meanwhile — nothing done`;
+    /** Another one with the same name, that still belongs to the worktree. */
+    const replace = async (name: string): Promise<void> => {
+      const meta = JSON.stringify(await editMeta(name));
+      await sql("postgres", `DROP DATABASE "${name}"`);
+      await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE shop`);
+      await sql("postgres", `COMMENT ON DATABASE "${name}" IS '${meta}'`);
+      await sql(name, "INSERT INTO item VALUES (7)");
+    };
+    /** Say yes to `argv`, but only after `meanwhile`. */
+    const agree = (argv: string[], meanwhile: () => Promise<unknown>): ReturnType<typeof cli> =>
+      cli([...argv, "--worktree", project.feature], true, {
+        confirm: async () => {
+          await meanwhile();
+          return true;
+        },
+      });
+
+    it.each([
+      [["rm"], own],
+      [["reset"], own],
+      [["promote"], own],
+      [["checkpoint", "restore", "before"], own],
+      [["checkpoint", "restore", "before"], checkpoint],
+      [["checkpoint", "rm", "before"], checkpoint],
+    ])(
+      "is left alone by %j when that is %s",
+      async (argv, replaced) => {
+        await ok("checkpoint", "save", "before", "--worktree", project.feature);
+        const before = await dbNames();
+        const { code, err, out } = await agree(argv, () => replace(replaced));
+        expect({ code, out }).toEqual({ code: 2, out: "" });
+        expect(err).toContain(told(replaced));
+        expect(await dbNames()).toEqual(before);
+        expect([await items(replaced), await items("shop")]).toEqual([3, 2]);
+      },
+      60_000
+    );
+
+    it("is left alone by rm too when there was none, only its checkpoints", async () => {
+      await ok("checkpoint", "save", "before", "--worktree", project.feature);
+      await sql("postgres", `DROP DATABASE "${own}"`);
+      const { code, err } = await agree(["rm"], () => ok("new", "--worktree", project.feature));
+      expect({ code, err }).toEqual({ code: 2, err: expect.stringContaining(told(own)) });
+      expect(await dbNames()).toEqual([checkpoint, "shop", own, "shop_snapshot"]);
+    }, 60_000);
+  });
+
   it("shows what it knows of a database that does not say when it was made", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await editMeta(own, { clonedAt: undefined });

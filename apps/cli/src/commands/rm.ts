@@ -4,8 +4,8 @@
 import { listCheckpoints } from "@branchkit/core/worktree-ops";
 
 import { dropBranchDb } from "../actions/branch-db";
-import { confirmed, type Globals, type Io, print } from "../io";
-import { withTarget } from "./target";
+import { type Globals, type Io, print } from "../io";
+import { askAbout, withTarget } from "./target";
 
 /** `rm` — destructive: drop this worktree's database and its checkpoints. */
 export function runRm(globals: Globals, io: Io): Promise<void> {
@@ -22,7 +22,8 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
       print(globals, io, { checkpoints: [], database: null, dropped: false }, `nothing to drop — ${why}`);
       return;
     }
-    if (!(await confirmed(globals, io, `This DROPS database "${dbName}" and its checkpoints.`))) {
+    const ask = await askAbout(target, globals, io, [dbName]);
+    if (!(await ask(`This DROPS database "${dbName}" and its checkpoints.`))) {
       return;
     }
     const checkpoints = await dropBranchDb(target, dbName);

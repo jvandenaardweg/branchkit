@@ -2,13 +2,13 @@
  * `branchkit checkpoint`: save points of this checkout's database.
  */
 import { RefusalError } from "@branchkit/core/errors";
-import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
+import { checkpointDbName, type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import { dropCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
 
-import { confirmed, type Globals, type Io, print } from "../io";
+import { type Globals, type Io, print } from "../io";
 import { formatAge } from "../output/text";
 import { table } from "../output/text-width";
-import { ownDb, type Target, withTarget } from "./target";
+import { askAbout, ownDb, type Target, withTarget } from "./target";
 
 const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
   `the primary checkout works on the base database ${baseDbName}, which has no checkpoints — they belong to a branch's own database`;
@@ -38,7 +38,8 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
     const prompt = `This ROLLS BACK database "${dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
-    if (!(await confirmed(globals, io, prompt))) {
+    const ask = await askAbout(target, globals, io, [dbName, checkpointDbName(dbName, checkpoint)]);
+    if (!(await ask(prompt))) {
       return;
     }
     await restoreCheckpoint(target.ctx, dbName, name);
@@ -69,7 +70,8 @@ export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise
   return withTarget(globals, io, async (target) => {
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
-    if (!(await confirmed(globals, io, `This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
+    const ask = await askAbout(target, globals, io, [checkpointDbName(dbName, checkpoint)]);
+    if (!(await ask(`This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
       return;
     }
     await dropCheckpoint(target.ctx, dbName, name);

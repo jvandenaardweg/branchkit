@@ -11,6 +11,7 @@ import { messageOf } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { planPromote } from "../actions/promote";
+import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
 import { buildContext, type CliContext } from "../context";
 import { compareWithBase } from "../diff";
@@ -32,7 +33,7 @@ import { VERSION } from "../version";
 import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
-import { assertSameDbs, type DbIds, execute, type Executed, readDbIds } from "./execute";
+import { execute, type Executed } from "./execute";
 import {
   emptyHint,
   foldActions,
@@ -308,7 +309,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const touched = touchedBy(id, db, tree.databases, tree, context.naming);
     // The base and the snapshot are meant by their role: which database has it now makes no difference.
     const { baseDbName, snapshotDbName } = context.naming;
-    const meant = touched.filter((name) => name !== baseDbName && name !== snapshotDbName);
+    // One that was not there yet is about to be made.
+    const meant = touched.filter((name) => name !== baseDbName && name !== snapshotDbName && shown.has(name));
     background(
       `${label}: ${rowLabel(db)}`,
       { touched, usesTools: needsPgTools(id) && id !== "promote" },

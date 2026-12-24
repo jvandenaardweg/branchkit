@@ -8,10 +8,11 @@ import { type BranchDb, type Checkout, findBranchDb, settleCheckout, usedDb } fr
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, worksOnBaseError } from "../actions/branch-db";
+import { assertSameDbs, readDbIds } from "../actions/same-db";
 import { type CliContext, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
-import { folderOf, type Globals, type Io, progress } from "../io";
+import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
 import { escaped, quoted } from "../output/text";
 
 export interface Target extends CliContext {
@@ -29,6 +30,24 @@ export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Targe
     }
     return fn({ ...context, checkout });
   });
+}
+
+/**
+ * What asks before something is done to the databases called `names`, as they are now, and resolves to whether to go on.
+ * Refuses when one of them was replaced while the question was open; with `--yes` there is none.
+ */
+export async function askAbout(target: Target, globals: Globals, io: Io, names: string[]): Promise<(question: string) => Promise<boolean>> {
+  if (globals.yes) {
+    return (question) => confirmed(globals, io, question);
+  }
+  const shown = await readDbIds(target.ctx.connector);
+  return async (question) => {
+    const agreed = await confirmed(globals, io, question);
+    if (agreed) {
+      await assertSameDbs(target, names, shown);
+    }
+    return agreed;
+  };
 }
 
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */
