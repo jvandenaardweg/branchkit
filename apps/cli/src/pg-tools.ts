@@ -9,8 +9,8 @@
  * PATH next to a keg-only `postgresql@18` must therefore still copy a v18 server.
  *
  * The runner (in the node package) addresses tools as `<root>/<major>/bin/<tool>`, so the
- * found tools are bridged with symlinks in a per-user cache directory (never a shared
- * tmp dir: the links are executed).
+ * found tools are bridged with symlinks in a per-user cache directory, or in a new temporary
+ * one where that can't be written (never a shared tmp dir: the links are executed).
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
@@ -178,13 +178,7 @@ export function localToolsIssue(serverMajor: number | null, extraDir?: string): 
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
-  let installed: number[] = [];
-  try {
-    installed = availablePgMajorsAt(pgToolsRoot(extraDir));
-  } catch {
-    // No tools at all: reported as an issue with nothing installed.
-  }
-  return toolsIssue(installed, serverMajor, onPath("brew") !== null);
+  return toolsIssue(installedToolMajors(extraDir), serverMajor, onPath("brew") !== null);
 }
 
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */

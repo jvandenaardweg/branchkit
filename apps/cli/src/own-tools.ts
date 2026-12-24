@@ -55,7 +55,10 @@ export function toolsCache(env: Record<string, string | undefined> = process.env
     // Only a real write tells what a sandbox does.
     rmdirSync(mkdtempSync(join(dir, "try-")));
     return dir;
-  } catch {
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS"].includes(String((error as { code?: unknown }).code))) {
+      throw error;
+    }
     if (ownCache === null) {
       const made = mkdtempSync(join(tmpdir(), "branchkit-"));
       process.once("exit", () => rmSync(made, { force: true, recursive: true }));
