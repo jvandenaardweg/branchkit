@@ -14,7 +14,6 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
@@ -22,7 +21,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { pickPgMajor } from "@branchkit/node/pg-major";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 
-import { hasOwnTools, ownToolsDir, withoutOwnTools } from "./own-tools";
+import { hasOwnTools, ownToolsDir, toolsCache, withoutOwnTools } from "./own-tools";
 
 function onPath(tool: string): string | null {
   try {
@@ -120,7 +119,7 @@ export function pgToolsRoot(extraDir?: string, env: Record<string, string | unde
   }
   // Links to our own are kept apart: another process may need tools that can encrypt, at the same time.
   const links = hasOwnTools() ? "pg-tools-own" : "pg-tools";
-  const root = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", links);
+  const root = join(toolsCache(env), links);
   // Re-link every run so an upgraded, removed or relocated install is picked up. Links
   // are replaced one by one (never the whole root) so another branchkit process that is
   // mid-restore keeps its tools.

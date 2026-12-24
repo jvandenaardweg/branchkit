@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { dropOwnToolsForTls, hasOwnTools, ownToolsDir, setOwnTools } from "./own-tools";
+import { dropOwnToolsForTls, hasOwnTools, ownToolsDir, setOwnTools, toolsCache } from "./own-tools";
 import { installedToolMajors, localToolsIssue, pgToolsRoot } from "./pg-tools";
 
 let root: string;
@@ -38,6 +38,26 @@ beforeEach(() => {
 afterEach(() => {
   setOwnTools(null);
   vi.unstubAllEnvs();
+});
+
+describe("toolsCache", () => {
+  it("is a folder for this process alone where the cache can't be written", () => {
+    expect(toolsCache()).toBe(join(root, "cache", "branchkit"));
+    expect(readdirSync(toolsCache())).toEqual([]);
+
+    chmodSync(toolsCache(), 0o500);
+    try {
+      bring("a", 98);
+      const other = toolsCache();
+      expect(other).not.toContain(root);
+      expect(toolsCache()).toBe(other);
+      expect(statSync(other).mode & 0o777).toBe(0o700);
+      expect(realpathSync(join(pgToolsRoot(), "98", "bin", "pg_dump"))).toBe(realpathSync(join(other, "own-tools", "a", "pg_dump")));
+      expect(localToolsIssue(98)).toBeNull();
+    } finally {
+      chmodSync(join(root, "cache", "branchkit"), 0o700);
+    }
+  });
 });
 
 describe("ownToolsDir", () => {

@@ -2,10 +2,11 @@
  * The pg_dump and pg_restore inside Branchkit itself. Only the one-file builds have them, and say so when they start
  * (scripts/one-file.mjs). Every other build uses the tools on the machine: see pg-tools.ts.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { tlsOptions } from "@branchkit/node/pg-tls";
 import { Client } from "pg";
 
 export interface OwnTools {
@@ -30,10 +31,9 @@ export const hasOwnTools = (): boolean => own !== null;
  * it is about a connection that has to be encrypted, by its URL or by $PGSSLMODE.
  */
 export function dropOwnToolsForTls(connectionString: string): void {
-  const params = new URL(connectionString).searchParams;
-  // These two modes are fine with plain text. What the URL says goes before $PGSSLMODE.
-  const isOptional = !params.has("ssl") && ["allow", "prefer"].includes(params.getAll("sslmode").at(-1) ?? process.env.PGSSLMODE ?? "");
-  if (own !== null && !isOptional && new Client({ connectionString }).ssl) {
+  // For a string that says nothing the driver looks at $PGSSLMODE, where it takes `prefer` for more than it is.
+  const asked = tlsOptions(connectionString) ?? (process.env.PGSSLMODE !== "prefer" && new Client({}).ssl);
+  if (own !== null && asked) {
     own = null;
     lacksTls = true;
   }
@@ -42,12 +42,35 @@ export function dropOwnToolsForTls(connectionString: string): void {
 /** Why our own tools are not used, for a message about tools that are missing; empty when that is not the reason. */
 export const withoutOwnTools = (): string => (lacksTls ? " (the ones inside Branchkit can't encrypt, which this connection asks for)" : "");
 
+let ownCache: string | null = null;
+
+/**
+ * Where tools are made ready to be started: the cache folder, or a folder for this process alone where that one is closed,
+ * as it is in an agent's sandbox.
+ */
+export function toolsCache(env: Record<string, string | undefined> = process.env): string {
+  const dir = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit");
+  try {
+    mkdirSync(dir, { recursive: true });
+    // Only a real write tells what a sandbox does.
+    rmdirSync(mkdtempSync(join(dir, "try-")));
+    return dir;
+  } catch {
+    if (ownCache === null) {
+      const made = mkdtempSync(join(tmpdir(), "branchkit-"));
+      process.once("exit", () => rmSync(made, { force: true, recursive: true }));
+      ownCache = made;
+    }
+    return ownCache;
+  }
+}
+
 /** The folder with our own tools, or null without any. They are written there first: nothing can be started from inside a file. */
 export function ownToolsDir(): string | null {
   if (own === null) {
     return null;
   }
-  const dir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit", "own-tools", own.id);
+  const dir = join(toolsCache(), "own-tools", own.id);
   for (const name of ["pg_dump", "pg_restore"] as const) {
     const file = join(dir, name);
     if (!existsSync(file)) {
