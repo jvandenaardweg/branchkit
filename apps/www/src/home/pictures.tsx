@@ -210,10 +210,10 @@ export function DatabasePerBranch() {
   );
 }
 
-/** The branch that the pictures below are about. The word after it tells it from the table. */
+/** The branch that the pictures below are about. */
 const BranchName = ({ x, y, at }: { x: number; y: number; at?: number }) => (
-  <Label x={x} y={y} at={at}>
-    <tspan className="w">add-sale</tspan> branch
+  <Label x={x} y={y} ink="w" at={at}>
+    add-sale
   </Label>
 );
 
@@ -289,7 +289,7 @@ export function CheckPicture() {
       </Label>
       <BranchName x={330} y={118} at={0.9} />
       <Label x={330} y={234}>
-        main branch
+        main
       </Label>
     </Picture>
   );
@@ -406,14 +406,9 @@ export function MergePicture() {
       </g>
       <Dot x={172} y={110} ink="g" at={0.55} />
       <Dot x={172} y={142} ink="g" at={1.35} />
-      <Label x={66} y={186} ink="w">
-        add-sale
-      </Label>
-      <Label x={66} y={206}>
-        branch
-      </Label>
-      <Label x={282} y={224}>
-        <tspan className="w">main</tspan> branch
+      <BranchName x={66} y={186} />
+      <Label x={282} y={224} ink="w">
+        main
       </Label>
     </Picture>
   );

@@ -10,8 +10,8 @@ other branches or tables. `src/home/pictures.tsx` and `src/home/demo.tsx` have i
 
 The project is a shop in `~/code/shop`, with the database `shop_dev` and the table `products`
 (Pencil, Notebook, Stapler, Tape). A branch is work that someone is doing, a table is something the
-shop stores. Where a picture could mix them up, it says which is which: "add-sale branch",
-"products table".
+shop stores. In pictures, a database has only the name of its branch ("add-sale", "main"), and a
+table says that it is one ("products table").
 
 | Branch | What it does |
 |---|---|
