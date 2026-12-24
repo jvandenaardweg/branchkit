@@ -155,7 +155,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .close .needs + .needs { margin-top: 10px; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
-.foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
@@ -294,6 +294,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { height: 100%; border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
+@media (max-width: 800px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 @media (min-width: 761px) { .install wbr { display: none; } } @media (min-width: 761px) and (max-width: 999px) { .demo { --rows: 1; } }
 @media (max-width: 760px) {
   .top .docs { display: none; }
@@ -315,12 +316,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
   .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
-  .foot { padding: 0 20px; gap: 6px 14px; }
+  .foot { padding-inline: 20px; gap: 0 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
   .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
-@media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */
-  .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
+@media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */ }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
 @media (max-width: 389px) { .window { font-size: 12.5px; } .demo { --rows: 3; } } @media (max-width: 370px) { .window { font-size: 12px; } }
 @media (max-width: 359px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s var(--at) both; } }
