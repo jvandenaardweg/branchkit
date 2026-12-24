@@ -297,6 +297,17 @@ describe("the variables for a command", () => {
     expect(envIn(root).env.DIRECT_URL).toBe(`postgres://me:pw@localhost:5432/${BRANCH}?sslmode=disable`);
   });
 
+  it("goes by the last line of a file that sets a variable twice, as loaders do", () => {
+    const files = {
+      ".env": `DATABASE_URL=${BASE}?schema=old\nDATABASE_URL=${BASE}?schema=new\nAPI_DB=${BASE}\nAPI_DB=postgres://localhost:5432/other\n`,
+      "api/.env": `QUEUE_DB=${BASE}\nQUEUE_DB=postgres://localhost:5432/queue\n`,
+    };
+    const { env } = envIn(checkout(files));
+    expect(env.DATABASE_URL).toBe(`${url}?schema=new`);
+    expect(env).not.toHaveProperty("API_DB");
+    expect(env).not.toHaveProperty("QUEUE_DB");
+  });
+
   it("from the root, a name packages disagree on is left to their own files", () => {
     const agree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": `URL=${BASE}\n` });
     const disagree = checkout({ "a/.env": `URL=${BASE}\n`, "b/.env": "URL=postgres://localhost:5432/analytics\n" });

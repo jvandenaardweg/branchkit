@@ -506,6 +506,10 @@ export function envFor(opts: {
       scans.set(file, scan);
     }
   }
+  // Of several lines that set a variable the last one counts, in every loader.
+  for (const [file, { keys, refs }] of scans) {
+    scans.set(file, { keys, refs: refs.filter((ref) => ref.value === keys.get(ref.key)) });
+  }
   // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
   const [credentials] = opts.url.match(/\/\/([^/?#]*@)?/) as RegExpMatchArray;
   const leadTo = (value: string): string => {
