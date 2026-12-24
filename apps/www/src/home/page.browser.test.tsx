@@ -143,7 +143,7 @@ describe("the copy buttons", () => {
     expect(said.classList).toContain("failed");
     expect(button("hero").textContent).toBe("Copy failed");
     expect(getSelection()?.toString()).toBe(PROMPT);
-    await expect.poll(() => $("#live").textContent).toBe("Copying did not work, so copy this text yourself.");
+    await expect.poll(() => $("#live").textContent).toBe("Copying failed, so copy this text yourself.");
     expect(document.querySelector("textarea")).toBeNull();
   });
 
@@ -201,6 +201,21 @@ describe("the copy buttons", () => {
 });
 
 describe("the panel with what was copied", () => {
+  it.each([280, 320, 360, 375, 390, 430, 768, 1280])("has its sentence on one line on a screen of %i px", async (width) => {
+    await page.viewport(width, 800);
+    await open({ reduced: true });
+    for (const one of $$("[data-copy]")) {
+      $("#live").textContent = "";
+      one.click();
+      // Whatever is left out there, screen readers get the whole sentence.
+      await expect.poll(() => $("#live").textContent).toMatch(/^(Prompt|Command) copied, ready to .* your .*\.$/);
+      const sentence = $(".said-head b");
+      expect(sentence.offsetHeight).toBeLessThan(30);
+      expect(sentence.getBoundingClientRect().right).toBeLessThan($(".said-x svg").getBoundingClientRect().left);
+    }
+    await page.viewport(1280, 800);
+  });
+
   it("closes with escape, and gives the focus back to its button when that was in it", async () => {
     await open();
     const said = await copy();

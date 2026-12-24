@@ -257,7 +257,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .hero:has(.said:not(.leaving)) .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
 .body:has(.said) { z-index: 4; }   /* over the footer, when the panel reaches it */
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; box-shadow: 0 6px 14px rgb(0 0 0 / .5), 0 36px 56px -6px rgb(0 0 0 / .85); text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
-.top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(510px, 100vw - 2 * var(--gutter)); }
+.top .said { top: 76px; left: auto; right: 20px; translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(520px, 100vw - 2 * var(--gutter)); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 /* The line from the button takes 1.4 seconds: it draws the outline in green, and leaves the gray edge behind. The text follows when the outline is almost closed. */
 .trace { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; fill: none; stroke: var(--leaf); stroke-width: 1.5; stroke-dasharray: 1; }
@@ -268,10 +268,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes bare { from { border-color: transparent; } }
 @keyframes surface { from { background-color: transparent; box-shadow: none; } }
 .said:has(.trace) .said-head { animation: bare .3s .7s ease-out backwards; }
-.said:has(.trace) :is(.said-head span, .said-x, .said-body) { animation: fade .3s .7s ease-out backwards; }
+.said:has(.trace) :is(.said-head b, .said-x, .said-body) { animation: fade .3s .7s ease-out backwards; }
 /* The circle, and then the check mark in it. */
 .said:has(.trace) .said-head path { stroke-dasharray: 1; animation: draw .4s .7s ease-in-out backwards; } .said:has(.trace) .said-head path + path { animation: draw .25s 1.05s ease-out backwards; }
-.said-head { display: flex; gap: 10px; padding: 12px 55px 12px 20px; border-bottom: 1px solid var(--edge); }
+.said-head { container-type: inline-size; display: flex; gap: 10px; padding: 12px 42px 12px 20px; border-bottom: 1px solid var(--edge); }
+.said-head b { font-weight: 400; white-space: nowrap; }
+/* Always on one line, so a narrow panel shows less of the sentence. Screen readers get all of it. */
+@container (max-width: 449px) { .most { display: none; } } @container (max-width: 299px) { .said-head b { font-size: 15px; } } @container (max-width: 251px) { .more { display: none; } } @container (max-width: 179px) { .said-head b { font-size: 14px; } }
 .said-head svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--leaf); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
