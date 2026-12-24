@@ -162,6 +162,20 @@ suite("the start of a branch, and migrations", () => {
     expect(await ids("base")).toEqual(after);
   });
 
+  it("keeps the target's own value of such a column, also where the branch began with the same one", async () => {
+    const db = await create(
+      "CREATE TABLE notes (id serial PRIMARY KEY, what text); INSERT INTO notes SELECT FROM generate_series(1, 200);"
+    );
+    const sql = "ALTER TABLE notes ADD COLUMN lot int NOT NULL DEFAULT floor(random() * 4)";
+    await migrate(db, ["base", "branch"], "20260203000000_lots", sql);
+    await db.run("branch", "UPDATE notes SET what = 'read'");
+    const lots = (): Promise<unknown> => db.run("base", "SELECT id, lot FROM notes ORDER BY id");
+    const before = await lots();
+    await bringAlong(db);
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "notes", updated: 200 }]);
+    expect(await lots()).toEqual(before);
+  });
+
   it("settles only once who filled in a new column", async () => {
     const db = await create();
     await migrate(db, ["base", "branch"], "20260203000000_theme", "ALTER TABLE customers ADD COLUMN theme text DEFAULT 'light'");
@@ -399,10 +413,10 @@ suite("the start of a branch, and migrations", () => {
       const db = await withRoles();
       await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
       await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
-      await db.run("base", "ALTER TABLE customers ADD COLUMN phone text");
+      await db.run("base", "ALTER TABLE roles RENAME COLUMN name TO title");
       await bringAlong(db);
-      await expect(db.plan("branch")).rejects.toThrow("customers.phone is only in");
-      await db.run("base", "ALTER TABLE customers DROP COLUMN phone");
+      await expect(db.plan("branch")).rejects.toThrow("roles.name is only in");
+      await db.run("base", "ALTER TABLE roles RENAME COLUMN title TO name");
       await bringAlong(db);
       expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["3"], table: "roles" }]);
     });
@@ -556,6 +570,26 @@ suite("the start of a branch, and migrations", () => {
         tables: [{ inserted: 0, table: "teams", updated: 1 }],
         warnings: [],
       });
+    });
+
+    it("takes out what points at a row that is gone, and what points at that", async () => {
+      const grants = `CREATE TABLE grants (role_id int, what text, who text, PRIMARY KEY (role_id, what, who),
+        FOREIGN KEY (role_id, what) REFERENCES rights (role_id, what));`;
+      const db = await create(ROLES + grants);
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      const sql = `${ADD_AUDITOR}; INSERT INTO grants SELECT role_id, what, 'ann' FROM rights`;
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", sql);
+      await bringAlong(db);
+      expect(await db.run("start", "SELECT r.id FROM roles r JOIN grants g ON g.role_id = r.id WHERE r.name = 'auditor'")).toEqual([]);
+      expect(await db.run("start", "SELECT FROM grants g WHERE NOT EXISTS (SELECT FROM rights r WHERE r.role_id = g.role_id)")).toEqual([]);
+    });
+
+    it("fills a table that never had a row, next to one that still has none", async () => {
+      const db = await create("CREATE TABLE drafts (id serial PRIMARY KEY, what text); CREATE TABLE ideas (id serial PRIMARY KEY);");
+      await migrate(db, ["base", "branch"], "20260210000000_draft", "INSERT INTO drafts (what) VALUES ('first')");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [], warnings: [] });
+      expect(await db.run("start", "SELECT * FROM drafts")).toEqual([{ id: 1, what: "first" }]);
     });
 
     it("keeps a row that points at nothing when it takes out what others point at", async () => {
