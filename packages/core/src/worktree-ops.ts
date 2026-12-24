@@ -1380,16 +1380,15 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   await syncSnapshotBeforeClone(ctx);
   const clone = () =>
     step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
-      const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
       await installCopy(ctx, snapshotDbName, dbName, {
         kind: "branch",
-        meta: { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink },
+        meta: { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink },
         // Base's as they are now: the snapshot only follows its schema and rows.
         settingsOf: ctx.naming.baseDbName,
         finish: async (staging) => {
           await ctx.shareCounters?.(staging);
-          // That alters tables. Nobody else knows the copy yet, so it still has the snapshot's rows.
-          return ctx.shareCounters ? { startPoint: await readStartPoint(ctx) } : {};
+          // After it, as that writes to the copy. Nobody else knows the copy yet, so it still has the snapshot's rows.
+          return startAtSnapshot(ctx, await readStartPoint(ctx));
         },
       });
     });

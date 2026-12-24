@@ -873,7 +873,7 @@ suite("the commands when something is off", () => {
     it("warns of an id in a text without a flag to follow it, as no column says what it is", async () => {
       await begin("CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
       await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
-      await sql(own, "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')");
+      await sql(own, "INSERT INTO topic VALUES (1, 'of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')");
       const { out } = await merge(project.repo, ["feature", "--dry-run"]);
       expect(out).toMatch(
         /warning: note\.body seems to hold the id of a row of topic that stays behind.* In shop that is another row, or none$/m
@@ -885,7 +885,7 @@ suite("the commands when something is off", () => {
         `CREATE TABLE person (id serial PRIMARY KEY, name text); CREATE TABLE team (id serial PRIMARY KEY, name text);
          CREATE TABLE post (id uuid PRIMARY KEY, author_id int)`
       );
-      const add = (name: string): string => `INSERT INTO person (name) VALUES ('${name}'); INSERT INTO team (name) VALUES ('${name}')`;
+      const add = (name: string): string => `INSERT INTO person VALUES (1, '${name}'); INSERT INTO team VALUES (1, '${name}')`;
       await sql("shop", add("base"));
       await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
       const warning =
