@@ -107,10 +107,9 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
+  /** The one that the connection string names, where Prisma then keeps its table. */
+  readonly schema: string | undefined;
 
-  private readonly schema: string | undefined;
-
-  /** `schema`: the one that the connection string names, where Prisma then keeps its table. */
   constructor(
     migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH,
     migrateStrategy: PrismaMigrateStrategy = "migrate-deploy",
