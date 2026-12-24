@@ -221,6 +221,9 @@ and `branchkit use-base` to the shared one.
 A **checkpoint** rolls one database back; a **fork** starts a new one from a sibling;
 **reset** goes back to the snapshot of base.
 
+A branch also has the settings of base (`ALTER DATABASE … SET`, such as a `search_path`), but not what `GRANT` gave on
+the database itself. Postgres copies neither, and one that your role may not set is named in a warning.
+
 The snapshot is a cache of base, and every `new` and `reset` brings it up to date first, so a
 branch database has base's rows as they are at that moment. Only the rows that changed are
 copied, while your app stays connected to base and keeps writing. On a 5 GB database `new`

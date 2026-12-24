@@ -17,6 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
 import { type DbKind, type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
+import { copyDbSettings } from "./db-settings";
 import { messageOf, RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
@@ -100,6 +101,9 @@ function log(ctx: WorktreeOpsContext, message: string): void {
 function warn(ctx: WorktreeOpsContext, message: string): void {
   ctx.onEvent({ type: "log", data: `warning: ${message}` });
 }
+
+const copySettings = (ctx: WorktreeOpsContext, fromDb: string, toDb: string): Promise<void> =>
+  copyDbSettings(ctx.connector, fromDb, toDb, (message) => warn(ctx, message));
 
 /**
  * Bracket a phase of a multi-step operation with step:start/step:done events so
@@ -793,7 +797,10 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
     throw new Error(`base database "${baseDbName}" does not exist — nothing to back up`);
   }
   const name = await freeBackupDbName(ctx);
-  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, () => cloneViaDump(ctx, baseDbName, name));
+  await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, async () => {
+    await cloneViaDump(ctx, baseDbName, name);
+    await copySettings(ctx, baseDbName, name);
+  });
   log(ctx, `backup ready: ${name}`);
   return name;
 }
@@ -943,6 +950,9 @@ async function replaceBaseAndSnapshot(
       // Reading it connected to the copy: wait until that is gone here, not in the swap.
       await ctx.connector.withClient("postgres", (client) => hasClients(client, next.base));
     }
+    // Base keeps the settings it has, also when `source` is from before branches had them, and gets those of `source`.
+    await copySettings(ctx, baseDbName, next.base);
+    await copySettings(ctx, source, next.base);
 
     if (await databaseExists(ctx.connector, baseDbName)) {
       backup = await freeBackupDbName(ctx);
@@ -1212,6 +1222,8 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   await step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
     const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
     await cloneViaTemplate(ctx, snapshotDbName, dbName);
+    // Base's as they are now: the snapshot only follows its schema and rows.
+    await copySettings(ctx, ctx.naming.baseDbName, dbName);
     await setDbComment(ctx.connector, dbName, "branch", { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink });
   });
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
@@ -1546,6 +1558,7 @@ async function saveCheckpointLocked(
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
     const { start, startPoint } = await readDbMeta(ctx.connector, dbName);
     await cloneViaTemplate(ctx, dbName, checkpointDb);
+    await copySettings(ctx, dbName, checkpointDb);
     await setDbComment(ctx.connector, checkpointDb, "checkpoint", {
       checkpointName: slug,
       checkpointOf: dbName,
@@ -1575,6 +1588,7 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   const { start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await cloneViaTemplate(ctx, checkpointDb, dbName);
+    await copySettings(ctx, checkpointDb, dbName);
     await setDbComment(ctx.connector, dbName, "branch", { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint });
   });
 }
@@ -1632,6 +1646,7 @@ async function forkWorktreeDbLocked(ctx: WorktreeOpsContext, sourceDbName: strin
   await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
     const { start, startPoint } = await readDbMeta(ctx.connector, sourceDbName);
     await cloneViaTemplate(ctx, sourceDbName, dbName);
+    await copySettings(ctx, sourceDbName, dbName);
     await setDbComment(ctx.connector, dbName, "branch", { clonedAt: nowIso(), clonedFrom: sourceDbName, start, startPoint, ...link });
   });
 }
