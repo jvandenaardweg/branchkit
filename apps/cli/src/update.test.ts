@@ -18,6 +18,7 @@ import {
   mayCheck,
   parseRelease,
   plainNotes,
+  releasesUrl,
   updateNotice,
 } from "./update";
 
@@ -155,8 +156,39 @@ describe("the daily check", () => {
     expect(requests).toEqual(["/latest/download/latest.json"]);
   });
 
+  it("looks on a process of its own, which outlives the command", async () => {
+    const [argv, out] = [process.argv, join(home, "started")];
+    const script = join(home, "branchkit.cjs");
+    writeFileSync(script, `require("node:fs").writeFileSync(${JSON.stringify(out)}, process.argv.slice(2).join(" "))`);
+    process.argv = [argv[0], script, "new"];
+    try {
+      expect(updateNotice(env, home, "0.3.1")).toBeNull();
+      await vi.waitFor(() => expect(existsSync(out) && readFileSync(out, "utf8")).toBe("check-for-update"), { timeout: 5000 });
+    } finally {
+      process.argv = argv;
+    }
+  });
+
+  it("does no harm when that process can't be started", async () => {
+    const node = process.execPath;
+    process.execPath = join(home, "gone");
+    try {
+      expect(updateNotice(env, home, "0.3.1")).toBeNull();
+      // An error that nobody hears ends the process, a moment later.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 100);
+      });
+    } finally {
+      process.execPath = node;
+    }
+  });
+
   it("a cache that is damaged or can't be written changes nothing", async () => {
     mkdirSync(join(home, ".cache", "branchkit"), { recursive: true });
+    writeFileSync(join(home, ".cache", "branchkit", "update.json"), '{"checkedAt": "today", "release": null}');
+    const start = vi.fn();
+    expect(updateNotice(env, home, "0.3.1", start)).toBeNull();
+    expect(start).toHaveBeenCalledTimes(1);
     writeFileSync(join(home, ".cache", "branchkit", "update.json"), "{");
     expect(updateNotice(env, home, "0.3.1", () => undefined)).toBeNull();
 
@@ -196,6 +228,18 @@ describe("installRelease", () => {
     publish("0.4.0", 'throw new Error("needs a newer Node")');
     await expect(installRelease(await fetchLatest(env), { env, home, running: file })).rejects.toThrow("does not start with Node");
 
+    // It runs, and is another version than the release says.
+    publish("0.4.0", cliFile("0.3.9"));
+    await expect(installRelease(await fetchLatest(env), { env, home, running: file })).rejects.toThrow(
+      `branchkit 0.4.0 does not start with Node ${process.version} — nothing was changed`
+    );
+    const node = process.execPath;
+    publish("0.4.0");
+    const good = await fetchLatest(env);
+    process.execPath = join(home, "gone");
+    await expect(installRelease(good, { env, home, running: file })).rejects.toThrow("does not start with Node");
+    process.execPath = node;
+
     files = {};
     await expect(installRelease(release, { env, home, running: file })).rejects.toThrow("answered 404");
     expect(readFileSync(file, "utf8")).toBe(cliFile("0.3.1"));
@@ -218,6 +262,12 @@ describe("installRelease", () => {
     expect(readFileSync(join(home, "mark"), "utf8")).toBe("installed by 0.4.0");
 
     rmSync(join(home, "mark"));
+    installSkill(home, {});
+    vi.stubEnv("MARK", join(home, "no", "folder"));
+    expect(await installRelease(await fetchLatest(env), { env, home, running: file })).toEqual([
+      "the agent skill could not be updated — run `branchkit skill install`",
+    ]);
+
     writeFileSync(skillPath(home), "my own version");
     expect((await installRelease(await fetchLatest(env), { env, home, running: file })).join("")).toContain("left alone");
     expect(existsSync(join(home, "mark"))).toBe(false);
@@ -226,4 +276,96 @@ describe("installRelease", () => {
 
 it("a build from source refuses to update, in words", async () => {
   await expect(fetchLatest({})).rejects.toThrow("built from source");
+});
+
+it("says which server it could not reach", async () => {
+  await expect(fetchLatest({ BRANCHKIT_INSTALL_URL: "http://127.0.0.1:1" })).rejects.toThrow(
+    "could not reach 127.0.0.1:1 — nothing was changed"
+  );
+});
+
+describe("a released build", () => {
+  const argv = [...process.argv];
+  let file: string;
+  /** The CLI as the bundle has it: its version and where it was downloaded from are part of it. */
+  async function released(...args: string[]): Promise<{ code: number; err: string; out: string }> {
+    vi.resetModules();
+    const { runCli } = await import("./program");
+    const [err, out]: [string[], string[]] = [[], []];
+    const io = {
+      color: false,
+      confirm: () => Promise.resolve(false),
+      err: (line: string) => err.push(line),
+      out: (line: string) => out.push(line),
+    };
+    return { code: await runCli(args, io), err: err.join("\n"), out: out.join("\n") };
+  }
+
+  beforeEach(() => {
+    file = managedFile({}, home);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, cliFile("0.3.1"));
+    process.argv = [argv[0], file];
+    for (const [name, value] of Object.entries({
+      BRANCHKIT_INSTALL_URL: undefined,
+      HOME: home,
+      XDG_CACHE_HOME: undefined,
+      XDG_DATA_HOME: undefined,
+    })) {
+      vi.stubEnv(name, value);
+    }
+    vi.stubGlobal("__BRANCHKIT_RELEASES_URL__", env.BRANCHKIT_INSTALL_URL);
+    vi.stubGlobal("__BRANCHKIT_VERSION__", "0.3.1");
+    vi.stubGlobal("__BRANCHKIT_SKILL__", "the skill in the bundle");
+  });
+  afterEach(() => {
+    process.argv = argv;
+    vi.unstubAllGlobals();
+  });
+
+  it("knows its version, its skill and where new ones come from, unless told otherwise", async () => {
+    expect((await released("--version")).out).toBe("0.3.1");
+    expect((await released("skill")).out).toBe("the skill in the bundle");
+    expect(releasesUrl({})).toBe(env.BRANCHKIT_INSTALL_URL);
+    expect(releasesUrl({ BRANCHKIT_INSTALL_URL: "https://x.test" })).toBe("https://x.test");
+  });
+
+  it("`update` installs the newest version and shows what changed, and then says that it is the newest", async () => {
+    publish("0.4.0");
+    expect(await released("update")).toEqual({
+      code: 0,
+      err: "→ download branchkit 0.4.0",
+      out: "updated branchkit 0.3.1 to 0.4.0\n  Features\n  - one",
+    });
+    expect(readFileSync(file, "utf8")).toBe(cliFile("0.4.0"));
+    vi.stubGlobal("__BRANCHKIT_VERSION__", "0.4.0");
+    expect(await released("update")).toEqual({ code: 0, err: "", out: "branchkit 0.4.0 is the newest version" });
+    expect(requests).toHaveLength(3);
+  });
+
+  it("`update --json` says the same in one object", async () => {
+    publish("0.4.0");
+    installSkill(home, {});
+    writeFileSync(skillPath(home), "the skill in the bundle");
+    vi.stubEnv("MARK", join(home, "mark"));
+    const { out } = await released("update", "--json");
+    expect(JSON.parse(out)).toEqual({ from: "0.3.1", notes: ["updated the agent skill too"], to: "0.4.0", updated: true });
+    vi.stubGlobal("__BRANCHKIT_VERSION__", "0.5.0");
+    expect(JSON.parse((await released("update", "--json")).out)).toEqual({ from: "0.5.0", notes: [], to: "0.5.0", updated: false });
+  });
+
+  it("fails an update that can't be done, and leaves the installed version", async () => {
+    expect(await released("update")).toEqual({
+      code: 1,
+      err: `error: ${env.BRANCHKIT_INSTALL_URL}/latest/download/latest.json answered 404 — nothing was changed`,
+      out: "",
+    });
+    expect(readFileSync(file, "utf8")).toBe(cliFile("0.3.1"));
+  });
+
+  it("remembers what the check in the background found", async () => {
+    publish("0.4.0");
+    expect(await released("check-for-update")).toEqual({ code: 0, err: "", out: "" });
+    expect(updateNotice(env, home, "0.3.1", () => expect.fail("it was just checked"))).toContain("Branchkit 0.4.0 is available");
+  });
 });
