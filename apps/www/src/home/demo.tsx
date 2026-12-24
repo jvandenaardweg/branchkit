@@ -1,76 +1,195 @@
 import type { CSSProperties, ReactNode } from "react";
 
-const time = (at: number) => ({ "--at": `${at}s` }) as CSSProperties;
+/** One thing in the terminal: a command that you type, a question that you answer with y, or what a command prints. */
+type Line = { type: string; wait?: number } | { ask: string } | { print: ReactNode };
 
-/** What you type. The letters appear one by one, `at` seconds after the moment starts. */
-const Command = ({ at = 0, children }: { at?: number; children: string }) => (
-  <p className="cmd" style={time(at)}>
-    <span className="sigil">$ </span>
-    <span className="typed" style={{ "--n": children.length } as CSSProperties}>
-      {children}
-    </span>
-  </p>
-);
+/** In seconds. A letter takes as long in home.css. */
+const TIME = { before: 0.35, letter: 0.034, after: 0.3, line: 0.07, next: 0.7, answer: 0.9, read: 2 };
 
-/** What the terminal answers. */
-const Output = ({ at, done, children }: { at: number; done?: boolean; children: ReactNode }) => (
-  <p className="out" style={time(at)}>
-    {done && <span className="g">✓ </span>}
-    {children}
-  </p>
-);
+const at = (seconds: number) => ({ "--at": `${seconds.toFixed(2)}s` }) as CSSProperties;
 
-/** `plays` is how many seconds a moment is shown before the next one starts. */
-const MOMENTS = [
+/** Gives every line its moment. `takes` is how long the step is shown before the next one starts. */
+function play(lines: Line[]) {
+  let now = 0;
+  const terminal = lines.map((line, i) => {
+    if ("type" in line) {
+      now += i ? (line.wait ?? TIME.next) : 0;
+      const start = now;
+      now += TIME.before + line.type.length * TIME.letter + TIME.after;
+      return (
+        <p key={line.type} className={line.type.startsWith("branchkit") ? "cmd" : "cmd yours"} style={at(start)}>
+          <span className="sigil">$ </span>
+          <span className="typed" style={{ "--n": line.type.length } as CSSProperties}>
+            {line.type}
+          </span>
+        </p>
+      );
+    }
+    const start = now;
+    if ("ask" in line) {
+      now += TIME.answer + 0.4;
+      return (
+        <p key={line.ask} className="out" style={at(start)}>
+          {line.ask}{" "}
+          <span className="yes" style={at(start + TIME.answer)}>
+            y
+          </span>
+        </p>
+      );
+    }
+    now += TIME.line;
+    return (
+      <p key={start} className="out" style={at(start)}>
+        {line.print}
+      </p>
+    );
+  });
+  return { terminal, takes: now + TIME.read };
+}
+
+const Faint = ({ children }: { children: string }) => <span className="faint">{children}</span>;
+
+/** The same rows in the comparison and in the merge. */
+const CHANGED: Line[] = [
+  { print: <Faint>{"  TABLE     ROWS"}</Faint> },
   {
-    title: "Go back when it breaks",
-    text: "Save a checkpoint before a migration, and return to it.",
-    plays: 6.2,
-    terminal: (
+    print: (
       <>
-        <Command>branchkit checkpoint save before</Command>
-        <Output at={1.8} done>
-          saved
-        </Output>
-        <Command at={2.4}>branchkit checkpoint restore before</Command>
-        <Output at={4.3} done>
-          back to before
-        </Output>
+        {"  coupons   "}
+        <span className="g">3 new</span>
       </>
     ),
   },
   {
-    title: "Clean up when it’s done",
-    text: "Drops the branch’s database. Your dev database stays as it is.",
-    plays: 3.6,
-    terminal: (
+    print: (
       <>
-        <Command>branchkit rm</Command>
-        <Output at={1}>Drop shop_dev_search? [y/N] y</Output>
-        <Output at={1.8} done>
-          dropped
-        </Output>
+        {"  shipping  "}
+        <span className="a">1 changed</span>
       </>
     ),
   },
 ];
+const CONTINUE: Line = { ask: "Continue? [y/N]" };
 
-/** The text on the right picks what the terminal shows. start.ts plays both once. */
+/**
+ * One branch, from create to clean up. The commands are real and work one after the other. What they print is shorter than in
+ * the CLI: without its progress, hints and longer questions. `on` is the branch in the title bar.
+ */
+const STEPS: { title: string; text: string; on: string; lines: Line[] }[] = [
+  {
+    title: "Start with your data",
+    text: "The branch gets its own copy of your dev database, and your app runs on it.",
+    on: "payments",
+    lines: [
+      { type: "git checkout -b payments" },
+      { type: "branchkit new" },
+      { print: "created shop_dev_payments" },
+      { print: <Faint>{"  a copy of shop as of just now"}</Faint> },
+      { type: "branchkit run -- npm run dev" },
+      { print: "npm runs on shop_dev_payments" },
+    ],
+  },
+  {
+    title: "Go back when it goes wrong",
+    text: "Save a checkpoint before you or your agent try something risky.",
+    on: "payments",
+    lines: [
+      { type: "branchkit checkpoint save coupons" },
+      { print: 'saved checkpoint "coupons"' },
+      { type: "npm run expire-coupons" },
+      {
+        print: (
+          <>
+            240 coupons expired <span className="r">← should be 12</span>
+          </>
+        ),
+      },
+      { type: "branchkit checkpoint restore coupons", wait: 1.3 },
+      { print: 'restored to checkpoint "coupons"' },
+    ],
+  },
+  {
+    title: "See what changed",
+    text: "Every row that differs from your dev database, with the old and the new value.",
+    on: "payments",
+    lines: [
+      { type: "branchkit diff" },
+      ...CHANGED,
+      { type: "branchkit diff shipping express" },
+      { print: <Faint>{"  COLUMN  BASE   THIS BRANCH"}</Faint> },
+      {
+        print: (
+          <>
+            {"  price   "}
+            <span className="r">12.00</span>
+            {"  "}
+            <span className="g">9.00</span>
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: "Merge only what changed",
+    text: "Git merges the code, Branchkit the rows. The rest of your dev database stays.",
+    on: "main",
+    lines: [
+      { type: "git merge payments" },
+      { type: "branchkit merge payments" },
+      ...CHANGED,
+      CONTINUE,
+      { print: "merged shop_dev_payments into shop" },
+    ],
+  },
+  {
+    title: "Clean up when it’s done",
+    text: "Finds the databases of branches and worktrees you removed, and drops them.",
+    on: "main",
+    lines: [
+      { type: "git branch -d payments" },
+      { type: "branchkit prune" },
+      { print: "1 database whose branch is gone:" },
+      { print: "  shop_dev_payments" },
+      CONTINUE,
+      { print: "dropped 1 database" },
+    ],
+  },
+];
+const PLAYED = STEPS.map((step) => ({ ...step, ...play(step.lines) }));
+
+/** The steps on the right pick what the terminal shows. start.ts plays all of them once. */
 export const Demo = () => (
   <div className="demo" id="demo">
     <div className="cell panel">
       <div className="window">
-        {MOMENTS.map(({ title, terminal }, i) => (
+        {PLAYED.map(({ title, on, terminal }, i) => (
           <div key={title} className={i ? "shot" : "shot on"}>
+            <p className="folder">
+              ~/code/shop (<span className="w">{on}</span>)
+            </p>
             {terminal}
           </div>
         ))}
+        <button className="hold" type="button" aria-label="Pause" />
       </div>
     </div>
-    {MOMENTS.map(({ title, text, plays }, i) => (
-      <button key={title} className="cell moment" type="button" aria-pressed={!i} style={{ "--plays": `${plays}s` } as CSSProperties}>
-        <b>{title}</b> <span>{text}</span>
-      </button>
-    ))}
+    <div className="moments">
+      {PLAYED.map(({ title, text, takes }, i) => (
+        <button
+          key={title}
+          className="cell moment"
+          type="button"
+          aria-pressed={!i}
+          style={{ "--plays": `${takes.toFixed(1)}s` } as CSSProperties}
+        >
+          <b>{title}</b>
+          <span className="fold">
+            <span>
+              <span>{text}</span>
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
   </div>
 );

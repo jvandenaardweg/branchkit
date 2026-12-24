@@ -60,13 +60,19 @@ export function startPictures({ reduced, signal }: Stage) {
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
-/** The demo goes through its moments once, until the visitor picks one. The green edge of a moment is its clock. */
+/** The demo goes through its steps once, until the visitor picks one. The green edge of a step is its clock, so pausing the motion pauses all of it. */
 function startDemo({ reduced, signal }: Stage) {
   const demo = $("#demo");
   const shots = $$(".shot", demo);
   const moments = $$(".moment", demo);
-  const terminal = $(".panel", demo);
+  const terminal = $(".window", demo);
+  const hold = $(".hold", demo);
+  const pause = (paused: boolean) => {
+    demo.classList.toggle("paused", paused);
+    hold.setAttribute("aria-label", paused ? "Play" : "Pause");
+  };
   const show = (picked: number) => {
+    pause(false);
     for (const [i, moment] of moments.entries()) {
       moment.setAttribute("aria-pressed", String(i === picked));
       shots[i].classList.toggle("on", i === picked);
@@ -76,8 +82,11 @@ function startDemo({ reduced, signal }: Stage) {
     const pick = () => {
       demo.classList.add("in");
       demo.classList.remove("auto");
+      // The same step again plays it again.
+      shots[i].classList.remove("on");
+      void demo.offsetWidth;
       show(i);
-      // On a phone it is above the moments, and often off the screen.
+      // On a phone it is above the steps, and often off the screen.
       terminal.scrollIntoView({ block: "nearest" });
     };
     moment.addEventListener("click", pick, { signal });
@@ -85,6 +94,7 @@ function startDemo({ reduced, signal }: Stage) {
   if (reduced) {
     return;
   }
+  hold.addEventListener("click", () => pause(!demo.classList.contains("paused")), { signal });
   demo.addEventListener(
     "animationend",
     ({ animationName, target }) => {
@@ -92,10 +102,11 @@ function startDemo({ reduced, signal }: Stage) {
         return;
       }
       const next = moments.indexOf(target as HTMLElement) + 1;
-      if (next === moments.length) {
+      if (next < moments.length) {
+        show(next);
+      } else {
         demo.classList.remove("auto");
       }
-      show(next % moments.length);
     },
     { signal }
   );
