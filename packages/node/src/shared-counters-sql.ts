@@ -66,7 +66,7 @@ export const PASSWORD_SQL = `coalesce((SELECT ' password=' || split_part(c, '=',
   WHERE s.setrole = pg_catalog.to_regrole('${ROLE}') AND s.setdatabase = 0 AND c LIKE 'branchkit.password=%'), '')`;
 
 /**
- * What a branch can ask the base about the counter that is called one of `names`: whether it is `here`, its `last` number, the `next` one
+ * What a branch can ask the base about the counter that is called one of `names`: whether this is server `n`, its `last` number, the `next` one
  * when it is past `n`, and to go `past` `n`. It draws the numbers up to there. With setval() the counter would go
  * back when somebody drew one just before it, which can't happen over a large distance.
  */
@@ -80,7 +80,9 @@ BEGIN
   IF session_user <> '${ROLE}' THEN RAISE insufficient_privilege; END IF;
   SELECT pg_sequence_last_value(seqrelid), seqincrement, seqstart INTO last, step, first FROM pg_sequence WHERE seqrelid = counter;
   CASE what
-    WHEN 'here' THEN RETURN 1;
+    WHEN 'here' THEN
+      IF n <> (SELECT system_identifier FROM pg_control_system()) THEN RAISE 'at its own address the server finds another one'; END IF;
+      RETURN n;
     WHEN 'last' THEN RETURN last;
     WHEN 'next' THEN
       IF n IS NULL OR (last <> n AND (last > n) = (step > 0)) THEN RETURN nextval(counter); END IF;
@@ -165,7 +167,7 @@ const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
 BEGIN
   ${ids
     .map(
-      (id) => `IF has_table_privilege(${id}, 'SELECT') THEN
+      (id) => `IF EXISTS (SELECT FROM pg_class WHERE oid = ${id} AND relkind = 'r' AND has_table_privilege(oid, 'SELECT')) THEN
     EXECUTE format('SELECT EXISTS (SELECT FROM ONLY %s WHERE finished_at IS NULL AND rolled_back_at IS NULL)', ${id}::regclass) INTO unfinished;
     IF unfinished THEN RETURN true; END IF;
   END IF;`
@@ -208,8 +210,8 @@ END`
 
 /**
  * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
- * They run with the rights of whoever adds the row. That role may not be allowed to read or move the counter itself, so one
- * function does that for them.
+ * They run with the rights of whoever adds the row, as they read tables that can be somebody else's. That role may not be allowed to
+ * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, but no more than that.
  */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;

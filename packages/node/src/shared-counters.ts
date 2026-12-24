@@ -15,7 +15,7 @@
  * the number is taken, if it is, as it does without all this.
  */
 import { messageOf } from "@branchkit/core/errors";
-import { Client } from "pg";
+import { Client, type DatabaseError } from "pg";
 
 import { clientConfigFor } from "./pg-client";
 import {
@@ -77,21 +77,19 @@ async function findRoute(client: Client, base: string): Promise<string> {
     await client.query("SAVEPOINT route");
     try {
       await client.query(`SELECT pg_catalog.branchkit_connect('branchkit_try', $1 || ${PASSWORD_SQL})`, [target]);
-      const { rows } = await client.query<{ server: string }>(
-        `SELECT server FROM pg_catalog.branchkit_ask('branchkit_try',
-          'SELECT system_identifier FROM pg_control_system() WHERE pg_catalog.branchkit_count(''here'', NULL, NULL) = 1') AS t(server text)`
+      await client.query(
+        `SELECT * FROM pg_catalog.branchkit_ask('branchkit_try', 'SELECT pg_catalog.branchkit_count(''here'', NULL, ${server})') AS t(n bigint)`
       );
       await client.query("SELECT pg_catalog.branchkit_disconnect('branchkit_try')");
-      if (rows[0].server === server) {
-        return target;
-      }
-      reason = new Error("the server reaches another one at its own address");
+      return target;
     } catch (error) {
-      reason = error;
+      reason ??= error;
       await client.query("ROLLBACK TO route");
     }
   }
-  throw reason;
+  // The first way is the likely one. Of a connection that fails, the detail says why.
+  const { detail, message } = reason as DatabaseError;
+  throw new Error([message, detail].filter(Boolean).join(": "));
 }
 
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
