@@ -150,15 +150,16 @@ export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key)
 const ORIGIN = ["clonedAt", "clonedFrom", "restoredFrom", "start"] as const;
 
 /**
- * `meta` without a branch's record that has no origin. Branchkit up to 0.3.0 pinned a database that it did not make, and
- * linked one to the worktree whose branch had its name: only the pin is the user's word, and the database stays theirs.
+ * `meta` without the link to a worktree when it has no origin. Branchkit up to 0.3.0 pinned a database that it did not make,
+ * and linked one to the worktree whose branch had its name: the database stays the user's.
  */
 function withoutForeignLink(meta: DbMeta): DbMeta {
   const kind = kindOf(meta);
   if ((kind !== undefined && kind !== "branch") || ORIGIN.some((key) => meta[key] !== undefined)) {
     return meta;
   }
-  return meta.protectedAt === undefined ? {} : { protectedAt: meta.protectedAt };
+  const isLink = (key: string): boolean => key === "kind" || key === "lastPromotedAt" || key.startsWith("worktree");
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => !isLink(key)));
 }
 
 /** Copy only the fields a database of this kind has, and those only when they are strings. Provenance is read back as
