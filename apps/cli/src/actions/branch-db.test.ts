@@ -280,6 +280,16 @@ describe("in a repository that was moved, after the branch of a database was ren
     context = { ...context, mainWorktreeRoot: repo, worktreePath: repo };
   };
 
+  it("says what the branch is called now whose database an env file leads to", async () => {
+    git("branch", "-D", "copy");
+    move();
+    const path = worktree("next");
+    writeFileSync(join(path, ".env.local"), `DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
+    expect((await otherSettings({ ...context, worktreePath: path }, "shop_dev_next")).settings).toMatchObject([
+      { branch: "login", database: "shop_dev_feat" },
+    ]);
+  });
+
   // Nothing tells which of the two was renamed: that must stay so when one of them gets a database.
   it.each(["a worktree", "the primary checkout"])("does not give it to a copy of that branch when that gets one in %s", async (where) => {
     move();

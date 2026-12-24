@@ -5,7 +5,7 @@
 import { dirname } from "node:path";
 
 import { branchNow } from "@branchkit/core/branch-id";
-import { listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
+import { listBranchDbs } from "@branchkit/node/checkout";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { familyAt } from "./actions/env-files";
@@ -47,7 +47,7 @@ export async function otherSettings(context: CliContext, expected: string): Prom
   if (refs.some((ref) => ref.database !== naming.baseDbName)) {
     const [identity, dbs, localBranches] = await Promise.all([
       readWorktreeIdentity(worktreePath),
-      listWorktreeDbsWithMeta(ctx.connector, naming),
+      listBranchDbs(ctx.connector, naming, worktreePath),
       listLocalBranches(worktreePath),
     ]);
     here = identity.branch;
