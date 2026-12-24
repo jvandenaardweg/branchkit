@@ -361,8 +361,8 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
 - **A column that holds an id without a foreign key** is only a number to Postgres. When it seems to hold the id of a row
   that stays behind, a warning says so before anything is written, and the merge goes on. It goes by names: `product_id`,
   `entity_id` next to an `entity` or `entity_type` that says `product`, or `ownerId` and `created_by`, where it lists each
-  table that the id can be of. `--ref activity.product_id=products` tells `merge` what a column is, and then the rows
-  that point at a row that stays behind stay there with it.
+  table that the id can be of. `--ref activity.product_id=products` tells `merge` what a column is. New rows that point at
+  one whose number is taken then stay behind with it. For a row that you left out with `--take`, there is only the warning.
 - `--skip audit,sessions` leaves tables alone. Rows that point at a new row in them stay behind too.
   `--skip` and `--ref` are remembered in the saved setup (see [Setup](#setup)): `config` shows them, and
   `config --forget audit` or `config --forget activity.product_id` ends that.
@@ -371,7 +371,7 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
   of yours. A row that a migration added is the same row when it got the same number in both databases. Otherwise
   it is new in both, and a warning says when one of them can have it twice.
 - **`drizzle-kit migrate` leaves out a migration that is older than the newest one a database has**, like that of a branch
-  whose code you merge second. It doesn't say so. `merge` does, and gives you a command that runs it.
+  whose code you merge second. It doesn't say so. `merge` does, and gives you a command that runs it, for which you need `psql`.
 - **When the base was replaced** after the branch was merged into it, by a promote of another branch or by a backup,
   `merge main` does not take over just like that what the base lacks or has other values for: that can be work
   of this branch. Each of those rows is a conflict then, and so is a row that this branch deleted and the base has again.

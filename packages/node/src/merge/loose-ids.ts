@@ -79,8 +79,17 @@ function typeColumnOf(table: Table, column: string): string | undefined {
   );
 }
 
-/** How to tell of which tables a number in `column` can be, by the row it is in. `direct`: as in {@link LooseId}. */
-function readerOf(table: Table, column: string, { refs, stayed, words }: Search): { direct: boolean; tablesIn(row: Row): Stayed[] } {
+/** How to tell of which tables a number in a column can be. */
+interface Reader {
+  /** As in {@link LooseId}. */
+  direct: boolean;
+  /** By the row that it is in. */
+  tablesIn(row: Row): Stayed[];
+  /** What `tablesIn` reads in that. */
+  typeColumn?: string;
+}
+
+function readerOf(table: Table, column: string, { refs, stayed, words }: Search): Reader {
   const parent = refs.get(column);
   if (parent !== undefined) {
     return { direct: false, tablesIn: () => stayed.filter(({ name }) => name === parent) };
@@ -99,6 +108,7 @@ function readerOf(table: Table, column: string, { refs, stayed, words }: Search)
         const type = flat(row[typeColumn]?.match(/\w+$/)?.[0] ?? "");
         return stayed.filter(({ names }) => names.some((name) => flat(name) === type));
       },
+      typeColumn,
     };
   }
   return { direct: true, tablesIn: () => (VAGUE_ID.test(column) ? stayed : []) };
@@ -152,11 +162,10 @@ export async function findLooseIds(
       continue;
     }
     const readers = columns.map((column) => ({ column: plain(column), ...readerOf(table, plain(column), { refs, stayed, words }) }));
-    // All of them, as the one that says which table it is can have any type.
-    const found = await queryRows<Row>(
-      target,
-      `SELECT ${table.columns.map((column) => `${column}::text AS ${column}`).join(", ")} FROM ${after}`
-    );
+    const types = new Set(readers.map(({ typeColumn }) => typeColumn));
+    // The one that says which table it is can have any type.
+    const read = table.columns.filter((column) => columns.includes(column) || types.has(plain(column)));
+    const found = await queryRows<Row>(target, `SELECT ${read.map((column) => `${column}::text AS ${column}`).join(", ")} FROM ${after}`);
     for (const row of found) {
       for (const { column, direct, tablesIn } of readers) {
         const value = row[column];
