@@ -70,15 +70,6 @@ export function Gone({ at, children }: { at: number; children: ReactNode }) {
   );
 }
 
-/** It starts somewhere else, that far to the right and down. */
-export function Move({ at, from: [x, y], children }: { at: number; from: [number, number]; children: ReactNode }) {
-  return (
-    <g className="move" style={{ ...time(at), "--from": `translate(${x}px, ${y}px)` } as CSSProperties}>
-      {children}
-    </g>
-  );
-}
-
 /** The dashed lines of the grid behind everything. */
 export const Dash = ({ d }: { d: string }) => <path className="q dash" d={d} />;
 
@@ -291,7 +282,7 @@ export function Halo({ x, y, ink, at, r = 17 }: { x: number; y: number; ink: "g"
 interface LabelProps {
   x: number;
   y: number;
-  children: string;
+  children: ReactNode;
   /** Without an ink it is quiet, but lighter than a quiet line. */
   ink?: Exclude<Ink, "q">;
   big?: boolean;
@@ -319,46 +310,63 @@ interface Inside {
   w: number;
   h: number;
 }
+const Button = ({ x, y, w, h }: Inside) => (
+  <rect className="button" x={round(x + w * 0.62)} y={round(y + h * 0.76)} width={round(w * 0.38)} height={round(h * 0.24)} rx={4} />
+);
 const APPS = {
-  "new-prices": ({ x, y, w, h }: Inside) => (
+  /** A few products, each with a picture and a price. */
+  "add-sale": ({ x, y, w, h }: Inside) => {
+    const [width, height] = [(w - 16) / 3, (h - 10) / 2];
+    return [0, 1].flatMap((row) =>
+      [0.5, 0.75, 0.6].map((part, column) => {
+        const [left, top] = [x + column * (width + 8), y + row * (height + 10)];
+        return (
+          <g key={`${row} ${part}`}>
+            <Box x={left} y={top} width={width} height={height - 12} />
+            <Bar x={left} y={top + height - 6} width={width * part} />
+          </g>
+        );
+      })
+    );
+  },
+  "new-cart": ({ x, y, w, h }: Inside) => (
+    <>
+      {[0.5, 0.36].map((part, i) => {
+        const middle = y + h * (0.13 + i * 0.33);
+        return (
+          <g key={part}>
+            <Box x={x} y={middle - 9} width={18} height={18} r={3} />
+            <Bar x={x + 28} y={middle - 3} width={w * part} />
+            <Bar x={x + w - 20} y={middle - 3} width={20} />
+          </g>
+        );
+      })}
+      <Button x={x} y={y} w={w} h={h} />
+    </>
+  ),
+  /** Prices under each other, and a total. */
+  "fix-tax": ({ x, y, w, h }: Inside) => (
+    <>
+      {[0.42, 0.3, 0.36].map((part, i) => {
+        const top = y + h * (0.08 + i * 0.22) - 3;
+        return (
+          <g key={part}>
+            <Bar x={x} y={top} width={w * part} />
+            <Bar x={x + w * 0.82} y={top} width={w * 0.18} />
+          </g>
+        );
+      })}
+      <path d={`M${x} ${round(y + h * 0.72)}h${w}`} />
+      <Bar x={x + w * 0.7} y={y + h * 0.9 - 3} width={w * 0.3} />
+    </>
+  ),
+  "add-login": ({ x, y, w, h }: Inside) => (
     <>
       <Box x={x} y={y} width={w} height={h * 0.26} />
       <Bar x={x + 10} y={y + h * 0.13 - 3} width={w * 0.34} />
       <Box x={x} y={y + h * 0.36} width={w} height={h * 0.26} />
       <Bar x={x + 10} y={y + h * 0.49 - 3} width={w * 0.5} />
-      <rect className="button" x={round(x + w * 0.62)} y={round(y + h * 0.76)} width={round(w * 0.38)} height={round(h * 0.24)} rx={4} />
-    </>
-  ),
-  search: ({ x, y, w, h }: Inside) => (
-    <>
-      <Box x={x} y={y} width={w} height={h * 0.28} r={round(h * 0.14)} />
-      <Bar x={x + 14} y={y + h * 0.14 - 3} width={w * 0.42} />
-      <circle cx={x + w - 17} cy={round(y + h * 0.14 - 1)} r={4.5} />
-      <path d={`M${x + w - 13.5} ${round(y + h * 0.14 + 2.5)}l4 4`} />
-      {[0.8, 0.94, 0.62].map((part, i) => (
-        <Bar key={part} x={x + w * (1 - part)} y={y + h * (0.5 + i * 0.21)} width={w * part} />
-      ))}
-    </>
-  ),
-  emails: ({ x, y, w, h }: Inside) =>
-    [0.72, 0.5, 0.62].map((part, i) => {
-      const middle = round(y + h * (0.13 + i * 0.37));
-      return (
-        <g key={part}>
-          <circle cx={x + 9} cy={middle} r={8} />
-          <Bar x={x + 28} y={middle - 7} width={w * part * 0.6} />
-          <Bar x={x + 28} y={middle + 4} width={w * part} />
-        </g>
-      );
-    }),
-  invoices: ({ x, y, w, h }: Inside) => (
-    <>
-      <Box x={x} y={y} width={w} height={h} />
-      <path d={[1, 2, 3].map((i) => `M${x} ${round(y + (h * i) / 4)}h${w}`).join("")} />
-      <path d={[0.44, 0.74].map((part) => `M${round(x + w * part)} ${y}v${h}`).join("")} />
-      {[0.22, 0.3, 0.26, 0.34].map((part, i) => (
-        <Bar key={part} x={x + 9} y={y + h * (0.125 + i / 4) - 3} width={w * part} />
-      ))}
+      <Button x={x} y={y} w={w} h={h} />
     </>
   ),
 };

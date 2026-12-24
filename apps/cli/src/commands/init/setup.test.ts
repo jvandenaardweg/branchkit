@@ -37,8 +37,8 @@ describe("the next step at the end of the setup", () => {
   });
 
   it("is `new` for the branch you are on", async () => {
-    git("checkout", "-q", "-b", "new-prices");
-    expect(await next("repo")).toBe("Next: run `branchkit new` to give new-prices its own database");
+    git("checkout", "-q", "-b", "add-sale");
+    expect(await next("repo")).toBe("Next: run `branchkit new` to give add-sale its own database");
   });
 
   it("is `new` for the worktree you are in", async () => {
