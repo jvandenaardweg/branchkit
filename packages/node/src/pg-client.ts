@@ -49,10 +49,26 @@ export interface CatalogDb {
 /** Connection-level error codes meaning "Postgres isn't reachable" (vs a query problem). */
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "EHOSTUNREACH", "EAI_AGAIN"]);
 
+/** And those meaning that this computer does not let us try: AI agents run commands in a sandbox without network access. */
+const BLOCKED_CODES = new Set(["EPERM", "EACCES"]);
+
 function isUnreachableError(error: unknown): boolean {
   return Boolean(
     error && typeof error === "object" && "code" in error && UNREACHABLE_CODES.has(String((error as { code?: unknown }).code))
   );
+}
+
+function isBlockedError(error: unknown): boolean {
+  // Node tries every address of a host, and then has an error for each. Only from connecting: a file can be off limits too.
+  const { code, syscall } = ((error instanceof AggregateError ? error.errors[0] : error) ?? {}) as { code?: unknown; syscall?: unknown };
+  return syscall === "connect" && BLOCKED_CODES.has(String(code));
+}
+
+function blockedMessage(address: string, inCodex: boolean): string {
+  const fix = inCodex
+    ? "Run this command outside Codex's sandbox, or give the sandbox network access: `network_access = true` under `[sandbox_workspace_write]` in ~/.codex/config.toml"
+    : "Run this command outside the sandbox, or let the sandbox connect to that address";
+  return `Not allowed to connect to Postgres at ${address}: a sandbox or a firewall blocks it. ${fix}`;
 }
 
 export function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
@@ -96,9 +112,15 @@ export interface PooledConnectorOptions extends ConnectorOptions {
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
 function rethrowFriendlyUnreachable(error: unknown, connectionString: string, database: string): never {
+  const { host, port } = clientConfigFor(connectionString, database);
+  const address = `${host}:${port}`;
+  // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
+  const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
+  if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
+    throw new Error(blockedMessage(address, inCodex));
+  }
   if (isUnreachableError(error)) {
-    const config = clientConfigFor(connectionString, database);
-    throw new Error(`Could not connect to Postgres at ${config.host}:${config.port} — is the database running?`);
+    throw new Error(`Could not connect to Postgres at ${address} — is the database running?`);
   }
   throw error;
 }

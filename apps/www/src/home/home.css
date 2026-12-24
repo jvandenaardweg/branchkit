@@ -6,6 +6,7 @@
   --raised: #161615;
   --ink: #f1f0ea;
   --quiet: #9c9b94;         /* 6.9:1 on the ground */
+  --faint: #7d7c76;         /* 4.6:1 */
   --line: #2a2a28;
   --edge: #3a3a37;
   --wire: #5a5953;          /* quiet lines in the pictures */
@@ -85,7 +86,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .card code { letter-spacing: -.03em; }
 .card p { margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
 /* Only in the stylesheet, so a title is just the command. The second one has no words for screen readers. */
-.card h3 code::before { content: "$ "; content: "$ " / ""; color: #7d7c76; }
+.card h3 code::before { content: "$ "; content: "$ " / ""; color: var(--faint); }
 
 /* ---------- The problem and the solution: three cards next to each other ---------- */
 .lead { padding-inline: 44px; text-align: left; }
@@ -118,16 +119,28 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .term li { display: grid; grid-template-columns: 1fr 1.3fr 7em; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
 .term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
 
-/* ---------- The demo: a terminal, and two moments to pick from ---------- */
+/* ---------- The demo: a terminal, and five steps to pick from ---------- */
 .demo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); padding-right: 1px; }
-.demo .panel { grid-row: 1 / 3; display: grid; place-items: center; padding: 56px 64px; }
-/* Both moments are on top of each other, so the window has room for the longest. */
-.window { position: relative; display: grid; width: 100%; max-width: 620px; padding: 64px 24px 24px; border: 1px solid #4b4b47; border-radius: 9px; outline: 1px dashed #45453f; outline-offset: 6px; background: var(--ground); font: 16.5px/1.6 var(--mono); letter-spacing: -.03em; }
+.demo .panel { display: grid; place-items: center; padding: 56px 64px; }
+/* The steps are on top of each other, so the window has room for the longest. */
+.window { position: relative; display: grid; width: 100%; max-width: 620px; padding: 60px 24px 24px; border: 1px solid #4b4b47; border-radius: 9px; background: var(--ground); font: 16px/1.6 var(--mono); font-feature-settings: "liga" 0, "calt" 0; letter-spacing: -.03em; }
 .window::before { content: ""; position: absolute; top: 17px; left: 14px; width: 7px; height: 7px; border-radius: 50%; background: #4b4b47; box-shadow: 13px 0 #4b4b47, 26px 0 #4b4b47; } .window::after { content: ""; position: absolute; inset: 40px 0 auto; border-top: 1px solid var(--line); }
+.folder { position: absolute; top: 0; left: 64px; right: 64px; font-size: 14px; line-height: 41px; text-align: center; white-space: nowrap; color: var(--quiet); }
 .shot { grid-area: 1 / 1; min-width: 0; } .shot:not(.on) { visibility: hidden; }
-.cmd { display: flex; } .cmd .sigil { color: #7d7c76; white-space: pre; user-select: none; } .typed { position: relative; color: var(--leaf); } .typed::after { content: ""; position: absolute; inset: 12% auto 12% 0; width: calc(100% / var(--n)); background: var(--quiet); opacity: 0; } .out { color: var(--quiet); } .cmd + .out, .out + .cmd { margin-top: 6px; }
-.moment { margin: 0 -1px; padding: 30px 30px 34px; border-radius: 0; background: none; text-align: left; } .moment + .moment { margin-top: -1px; }
-.moment b { display: block; font-size: 19px; font-weight: 480; line-height: 1.3; letter-spacing: -.015em; color: var(--quiet); transition: color .2s; } .moment span { display: block; margin-top: 8px; color: var(--quiet); text-wrap: pretty; }
+.cmd { display: flex; } .cmd .sigil { color: var(--faint); white-space: pre; user-select: none; } .typed { position: relative; } .typed::after { content: ""; position: absolute; inset: 12% auto 12% 0; width: calc(100% / var(--n)); background: var(--quiet); opacity: 0; }
+.out { color: var(--quiet); white-space: pre-wrap; overflow-wrap: anywhere; } .faint { color: var(--faint); }
+.cmd ~ .cmd { margin-top: 14px; } .cmd + .cmd { margin-top: 6px; } .cmd + .out { margin-top: 4px; }
+/* Pauses the steps while they play by themselves. */
+.hold { position: absolute; top: 0; right: 0; width: 44px; height: 40px; padding: 0; border: 0; background: none; visibility: hidden; } .auto .hold { visibility: visible; } .hold:focus-visible { outline-offset: -5px; }
+.hold::before { content: ""; position: absolute; top: 15px; right: 16px; width: 9px; height: 10px; border: solid var(--quiet); border-width: 0 3px; }
+.paused .hold::before { width: 0; height: 0; border-width: 5px 0 5px 9px; border-color: transparent transparent transparent var(--quiet); }
+.moments { display: flex; flex-direction: column; margin: 0 -1px; }
+.moment { flex: 1 0 auto; padding: 20px 30px; border-radius: 0; background: none; text-align: left; } .moment + .moment { margin-top: -1px; }
+.moment b { display: block; font-size: 19px; font-weight: 480; line-height: 1.3; letter-spacing: -.015em; color: var(--quiet); transition: color .2s; }
+/* Only the picked step shows its text. Every text takes as many lines as the longest one, so the page below doesn't move. */
+.demo { --rows: 2; } .fold { display: grid; grid-template-rows: 0fr; visibility: hidden; color: var(--quiet); text-wrap: pretty; }
+.fold > span { overflow: hidden; } .fold > span > span { display: block; margin-top: 8px; min-height: calc(var(--rows) * 1lh); }
+.moment[aria-pressed=true] .fold { grid-template-rows: 1fr; visibility: visible; } @media (scripting: none) { .fold { grid-template-rows: 1fr; visibility: visible; } }
 .moment[aria-pressed=true] { background: var(--panel); } .moment[aria-pressed=true] b { color: var(--ink); } .moment:focus-visible { outline-offset: -5px; }
 .moment[aria-pressed=true]::before { content: ""; position: absolute; z-index: 2; inset: 0 auto 0 -1px; width: 2px; background: var(--leaf); transform-origin: top; }
 @media (hover: hover) { .moment:hover b { color: var(--ink); } }
@@ -139,6 +152,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .sigil { color: var(--quiet); user-select: none; }
 .install .btn { flex: none; min-width: 196px; }
 .close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
+.close .needs + .needs { margin-top: 10px; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
@@ -200,9 +214,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   /* The terminal waits with only its cursor. The cursor lies on the letter that comes next. */
   .plays .demo:not(.in) .shot :is(.out, .cmd ~ .cmd) { visibility: hidden; }
   .plays .demo:not(.in) .typed { clip-path: inset(0 calc(100% - 100% / var(--n)) 0 0); } .plays .demo:not(.in) .typed::after { opacity: 1; }
-  .demo.in .on .typed { animation: type calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .35s) both; }
-  .demo.in .on .typed::after { animation: cursor calc(var(--n) * 42ms) steps(var(--n)) calc(var(--at) + .35s) both; }
-  .demo.in .on :is(.out, .cmd ~ .cmd) { animation: fade .25s var(--at) both; }
+  .demo.in .on .typed { animation: type var(--l) steps(var(--n)) var(--at) both; }
+  .demo.in .on .typed::after { animation: cursor var(--l) steps(var(--n)) var(--at) both; }
+  .demo.in .on :is(.out, .cmd ~ .cmd, .yes) { animation: fade .25s var(--at) both; }
+  .paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
+  .fold { transition: grid-template-rows .3s, visibility .3s; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
   /* Nobody has answered yet when it comes into view. A moment later, "Its own copy" is picked. */
   .plays #agents:not(.answered) .pic:not(.in) + fieldset { opacity: .5; } #agents:not(.answered) .pic.in + fieldset { animation: wake .45s both; }
@@ -270,20 +286,21 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (forced-colors: active) { .btn { border: 1px solid; } .pic, .panel, .ask fieldset, .agent-line ul, .moment::before { forced-color-adjust: none; } .agent-line ul { padding: 8px; background: var(--ground); } }
 
 /* ---------- Smaller screens ---------- */
-@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .moment { padding: 24px 22px 26px; } .card > div, .row, .beside > :first-child { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 24px; } }
+@media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .demo { --rows: 3; } .moment { padding-inline: 22px; } .card > div, .row, .beside > :first-child { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 24px; } }
 @media (max-width: 999px) {
   .cards { grid-template-columns: minmax(0, 1fr); padding: 0; } .card { margin: 0; } .card + .card { margin-top: -1px; }
-  .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { grid-row: auto; padding: 52px 40px; } .moment, .moment + .moment { margin: -1px 0 0; }
+  .demo { grid-template-columns: minmax(0, 1fr); padding: 0; } .demo .panel { padding: 52px 40px; } .moments { margin: -1px 0 0; }
   .beside { grid-template-columns: minmax(0, 1fr); } .beside > div { padding: 34px 30px 28px; } .beside .orms { padding-top: 24px; } .beside .panel { margin: -1px 0 0; } .beside .term { padding-inline: 30px; }
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { height: 100%; border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
-@media (min-width: 761px) { .install wbr { display: none; } }
+@media (min-width: 761px) { .install wbr { display: none; } } @media (min-width: 761px) and (max-width: 999px) { .demo { --rows: 1; } }
 @media (max-width: 760px) {
+  .top .docs { display: none; }
   body { font-size: 16.5px; }
   .hero-in { padding-block: 52px; } .lede { margin-top: 18px; font-size: 17px; }
   .sec-head { padding: 70px 8px; } .sec-head p { margin-top: 12px; padding-inline: 12px; font-size: 17px; } .lead { padding-inline: 20px; } .lead p { margin-top: 18px; padding: 0; } .lead .over { margin: 0 0 12px; font-size: 14px; }
-  .demo .panel { padding: 34px 16px; } .window { padding: 56px 14px 18px; font-size: 13.5px; } .moment { padding: 22px 20px 24px; }
+  .demo .panel { padding: 34px 16px; } .window { padding: 54px 14px 18px; font-size: 13.5px; } .folder { font-size: 13px; } .moment { padding: 17px 20px; } .moment b { font-size: 18px; }
   .beside { margin-top: -1px; padding-top: 0; } .beside > div { padding: 28px 20px 24px; } .beside > div:first-child { padding: 70px 20px 36px; } .beside h2 { font-size: 29px; } .beside h2 + p { margin-top: 12px; font-size: 17px; }
   .beside .term { padding: 22px 20px 12px; font-size: 16px; } .term p { padding-bottom: 16px; }
   .term li { grid-template-columns: 1fr auto; padding: 14px 0; min-height: 0; } .term i { grid-area: 1 / 2; } .term li span { grid-row: 2; font-size: 14.5px; }
@@ -305,8 +322,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */
   .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
-@media (max-width: 384px) { .window { font-size: 13px; } }
-@media (max-width: 370px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s calc(var(--at) + .35s) both; } }
+@media (max-width: 389px) { .window { font-size: 12.5px; } .demo { --rows: 3; } } @media (max-width: 370px) { .window { font-size: 12px; } }
+@media (max-width: 359px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s var(--at) both; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
 @media (max-width: 330px) {
   .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; }

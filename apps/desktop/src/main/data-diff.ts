@@ -248,6 +248,7 @@ export async function worktreeDataDiffRows(
   }
   return fetchRows(deps.connector, deps.naming.baseDbName, dbName, {
     bucket,
+    newColumns: [...detail.newColumns.keys()],
     pkColumns: detail.pkColumns,
     pks,
     ref: detail.ref,

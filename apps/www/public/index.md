@@ -25,7 +25,7 @@ The script downloads one program for your system, checks its sha256, and puts `b
 
 ```bash
 branchkit init                  # once per repo: finds the dev database, makes an idle copy to clone from
-branchkit new                   # in a git worktree or on a branch: gives it its own database, writes DATABASE_URL to .env.local
+branchkit new                   # in a git worktree or on a branch: gives it its own database, points its env files to it
 branchkit run -- npm run dev    # starts the app on that database
 ```
 
@@ -39,6 +39,8 @@ Whether a worktree or branch gets its own database is the user's choice. Before 
 
 - Branched: `branchkit new`
 - Shared: `branchkit use-base`
+
+When nobody can answer, take the branched one, and say so in your report.
 
 After installing, run `branchkit skill` and follow it. It prints the full instructions for the installed version. `branchkit skill install` saves them as a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot.
 

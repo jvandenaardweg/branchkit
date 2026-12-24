@@ -242,6 +242,38 @@ suite("sslmode, against real servers", () => {
       expect(await works("ls")).toContain("shop_dev_feature");
     }, 60_000);
 
+    it("run: psql encrypts as the connection string says, whatever the shell has", async () => {
+      const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("ca.crt")}`, { db: "shop_development" });
+      expect((await cli("new", "--url", url)).code).toBe(0);
+
+      const query = "SELECT current_database(), ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()";
+      const psql = ["psql", "-XAtq", "-o", file("seen"), "-c", query];
+      vi.stubEnv("PGSSLMODE", "disable");
+      const { code, err } = await cli("run", "--worktree", file("feature"), "--url", url, "--", ...psql);
+      vi.stubEnv("PGSSLMODE", undefined);
+      expect(code, err).toBe(0);
+      expect(readFileSync(file("seen"), "utf8").trim()).toBe("shop_dev_feature|t");
+
+      const { env } = JSON.parse((await cli("env", "--json", "--url", url)).out) as { env: Record<string, string> };
+      expect(env).toMatchObject({ PGDATABASE: "shop_dev_feature", PGSSLMODE: "verify-full", PGSSLROOTCERT: file("ca.crt") });
+    }, 60_000);
+
+    it("run: a driver without settings still connects to a server that can't encrypt, where that is fine", async () => {
+      const worktree = file("fine");
+      execFileSync("git", ["-C", file("repo"), "worktree", "add", "-q", "-b", "fine", worktree], { stdio: "pipe" });
+      const url = urlOf(plain, "sslmode=prefer", { db: "test" });
+      expect((await cli("new", "--worktree", worktree, "--url", url)).code).toBe(0);
+
+      const app = `const c = new (require("pg").Client)(); c.connect().then(() => c.query("SELECT current_database() AS db")).then(({ rows }) => { require("fs").writeFileSync(process.env.SEEN, rows[0].db); return c.end(); });`;
+      vi.stubEnv("NODE_PATH", join(import.meta.dirname, "..", "node_modules"));
+      vi.stubEnv("SEEN", file("seen"));
+      const { code, err } = await cli("run", "--worktree", worktree, "--url", url, "--", process.execPath, "-e", app);
+      vi.stubEnv("NODE_PATH", undefined);
+      vi.stubEnv("SEEN", undefined);
+      expect(code, err).toBe(0);
+      expect(readFileSync(file("seen"), "utf8")).toBe("test_dev_fine");
+    }, 60_000);
+
     it("says that it does not trust the server", async () => {
       const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("other-ca.crt")}`, { db: "shop_development" });
       expect(await cli("ls", "--url", url)).toMatchObject({ code: 1, err: expect.stringContaining("certificate") });
