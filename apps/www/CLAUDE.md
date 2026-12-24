@@ -1,0 +1,34 @@
+# apps/www
+
+The website. How it is built and deployed is in [README.md](README.md). The words for the databases
+are in the root `CLAUDE.md`, under "Words in docs and on the website".
+
+## The example: a shop
+
+Every section, picture and guide tells the same story. Use it for anything new, and don't make up
+other branches or tables. `src/home/pictures.tsx` and `src/home/demo.tsx` have it in full.
+
+The project is a shop in `~/code/shop`, with the database `shop_dev` and the table `products`
+(Pencil, Notebook, Stapler, Tape). A branch is work that someone is doing, a table is something the
+shop stores. Where a picture could mix them up, it says which is which: "add-sale branch",
+"products table".
+
+| Branch | What it does |
+|---|---|
+| `add-sale` | The main example, for a section that needs one branch. Lowers two prices: Notebook 15.00 to 12.00, Stapler 8.00 to 6.00. Its database is `shop_dev_add_sale`. |
+| `fix-tax` | Renames the column `price` to `net_price` (migration `0005_rename_price`). |
+| `new-cart` | Adds up prices, so it reads `price`. In the migrations section it is the one that misses a migration, `0004_add_stock`. |
+| `add-login` | The fourth, where a picture has room for it. |
+
+- **The clash is why Branchkit exists.** On one shared database, the rename by `fix-tax` breaks
+  `add-sale` and `new-cart`, which still ask for `price`. With Branchkit only the database of
+  `fix-tax` has `net_price`.
+- In the agents section, `fix-tax` is the one that fails and goes back to its checkpoint. The others
+  don't notice.
+- A new price is on the same row as the old one, which is crossed out in red.
+- Never name a branch after a git command (`checkout`) or after something that sounds like a table
+  (`payments`, `pricing`). Write `git checkout -b`, not `git switch`.
+- In the picture at the top, a branch name has room for 8 characters on phones.
+
+The pictures on `/library` (`src/home/blocks.tsx`) are older and use other names. Change those to
+the shop when you put one on the page.
