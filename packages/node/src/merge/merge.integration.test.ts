@@ -1,9 +1,16 @@
 /** Runs {@link ./merge} on a real Postgres, on a small shop. Skipped without Docker. */
+import { parseDbMeta } from "@branchkit/core/db-meta";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { connect, hasServer, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
+import { findTable, readCatalog } from "./catalog";
+import { changeOf, createRows } from "./changes";
+import { assertReferences } from "./checks";
+import { NUMBER } from "./classify";
+import { known } from "./merge";
 import type { MergeSide } from "./state";
-import { assertCanMerge } from "./write";
+import { hasMerge, undoMerge } from "./undo";
+import { assertCanMerge, keepQuiet, writeRows } from "./write";
 
 const SHOP = `
   CREATE TABLE customers (id serial PRIMARY KEY, email text UNIQUE NOT NULL, name text, plan text DEFAULT 'free', updated_at timestamptz DEFAULT now());
@@ -27,6 +34,16 @@ suite("a merge on a real Postgres", () => {
     made.push(databases);
     return databases;
   }
+
+  /** Resolves once somebody waits for a lock in `which`. */
+  const waiting = (db: MergeDatabases, which: Which): Promise<unknown> =>
+    vi.waitFor(
+      async () => {
+        const waits = `SELECT FROM pg_stat_activity WHERE datname = '${db.names[which]}' AND wait_event_type = 'Lock'`;
+        expect(await admin(waits)).toHaveLength(1);
+      },
+      { interval: 50, timeout: 10_000 }
+    );
 
   async function admin(sql: string): Promise<Row[]> {
     const client = await connect(server.url, "postgres");
@@ -78,6 +95,11 @@ suite("a merge on a real Postgres", () => {
     ]);
     // The next one has nothing left to do.
     expect(await db.merge("branch")).toEqual({ ...nothing, merged: true, tables: [] });
+  });
+
+  it("has nothing to do in databases without tables", async () => {
+    const db = await shop("DROP TABLE orders, customers, products;");
+    expect(await db.merge("branch")).toEqual({ conflicts: [], held: [], loose: [], merged: true, stayed: [], tables: [], warnings: [] });
   });
 
   const ORDER_LINES = `
@@ -742,6 +764,67 @@ suite("a merge on a real Postgres", () => {
     expect(await db.run("base", "SELECT status FROM orders WHERE id = 1")).toEqual([{ status: "paid" }]);
   });
 
+  it("undoes a merge in every copy that has it, and forgets from when on the others that began with one can differ", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    const before = await db.start();
+    await db.merge("branch");
+    const { base, branch, start } = db.names;
+    const mergedAt = String((await db.meta("base")).mergedAt);
+    // What a fork and a checkpoint leave: they began with what the branch began with, the fork in a copy of its own.
+    const [copy, fork, checkpoint] = ["copy", "fork", "checkpoint"].map((name) => `${start}_${name}`);
+    const { startPoint } = await db.meta("branch");
+    const comments = {
+      [checkpoint]: { checkpointOf: branch, start: "s", startPoint },
+      [copy]: await db.meta("start"),
+      [fork]: { kind: "branch", start: "copy", startPoint },
+    };
+    const request = { branch, connectionString: server.url, mergedAt, target: base };
+    const total = async (database: string): Promise<unknown> => {
+      const client = await connect(server.url, database);
+      const { rows } = await client.query("SELECT total::int FROM orders WHERE id = 1");
+      await client.end();
+      return rows;
+    };
+    const has = (database: string, merge = { mergedAt, target: base }): Promise<boolean> => hasMerge(server.url, database, merge);
+    try {
+      for (const [name, meta] of Object.entries(comments)) {
+        await admin(`CREATE DATABASE ${name} TEMPLATE ${name === copy ? start : branch}`);
+        await admin(`COMMENT ON DATABASE ${name} IS '${JSON.stringify(meta)}'`);
+      }
+      expect([await has(start), await has(copy), await has(fork)]).toEqual([true, true, false]);
+      expect(await has(start, { mergedAt: "2026-01-01T00:00:00.000Z", target: base })).toBe(false);
+      expect(await has(start, { mergedAt, target: branch })).toBe(false);
+
+      // The copy of another branch doesn't say what this one began with.
+      const others = [{ dbName: copy, usedBy: [fork] }];
+      for (const starts of [[], others]) {
+        await expect(undoMerge({ ...request, starts })).rejects.toThrow(`the last merge into ${base} can't be undone any more`);
+      }
+      expect([await total(base), await total(copy)]).toEqual([[{ total: 0 }], [{ total: 0 }]]);
+
+      const undone = await undoMerge({ ...request, starts: [...others, { dbName: start, usedBy: [branch, checkpoint] }] });
+      expect(undone).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+      for (const database of [base, start, copy]) {
+        expect(await total(database)).toEqual([{ total: 10 }]);
+      }
+      expect([await has(start), await has(copy)]).toEqual([false, false]);
+      const said = await admin(
+        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname IN ('${checkpoint}', '${fork}') ORDER BY datname`
+      );
+      expect(said.map(({ comment }) => parseDbMeta(String(comment)))).toEqual([
+        { checkpointOf: branch, kind: "checkpoint", start: "s" },
+        { kind: "branch", start: "copy" },
+      ]);
+      // Without the hash of the schema, which only says something about the snapshot.
+      expect(await db.start()).toEqual({ ...before, basePoint: before.basePoint?.replace("/schema", "") });
+    } finally {
+      for (const name of Object.keys(comments)) {
+        await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      }
+    }
+  });
+
   it("does not undo a merge when that would lose what was written since", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')");
@@ -1066,6 +1149,63 @@ suite("a merge on a real Postgres", () => {
       await db.run("base", "ALTER TABLE orders DROP COLUMN phone");
       const refer = "ALTER TABLE products ADD COLUMN order_id int REFERENCES orders; ALTER TABLE products DROP COLUMN order_id";
       expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(true);
+      await db.run("branch", "UPDATE orders SET total = 1 WHERE id = 1");
+      await expect(db.merge("branch", { meanwhile: () => db.run("base", "DROP TABLE orders") })).rejects.toThrow(
+        'relation "public.orders" does not exist'
+      );
+    });
+
+    it("stops when a table is made while it looks at what is there", async () => {
+      const db = await shop();
+      const create = "CREATE TABLE extra (id int PRIMARY KEY)";
+      await db.run("base", create);
+      const app = await db.connect("branch");
+      await app.query(`BEGIN; LOCK TABLE products IN ACCESS EXCLUSIVE MODE; ${create}`);
+      const refused = expect(db.plan("branch")).rejects.toThrow("tables were created or dropped just now. Try again");
+      await waiting(db, "branch");
+      await app.query("COMMIT");
+      await refused;
+      await app.end();
+    });
+
+    it("checks its own work, as nothing else does while it writes", async () => {
+      const db = await shop();
+      const target = await db.connect("base");
+      try {
+        await keepQuiet(target);
+        const catalog = await readCatalog(target);
+        const change = changeOf(findTable(catalog, "orders"), 0);
+        const { added, gone, table } = change;
+        await createRows(target, table, [gone, added]);
+        await target.query(`ALTER TABLE ${gone} ADD COLUMN ${NUMBER} serial; ALTER TABLE ${added} ADD COLUMN ${NUMBER} serial`);
+        const check = { catalog, changes: new Map([[table.name, change]]), target };
+
+        await target.query(`INSERT INTO ${gone} (id, customer_id) VALUES (1, 2), (999, 1)`);
+        await expect(writeRows(target, change)).rejects.toThrow(
+          "orders: took out 1 rows and put in 0, instead of 2 and 0. Nothing was changed"
+        );
+        await target.query(`TRUNCATE ${gone}; INSERT INTO ${added} (id, customer_id) VALUES (999, 1)`);
+        await writeRows(target, change);
+        await assertReferences(check);
+        await target.query("DELETE FROM customers WHERE id = 1");
+        await expect(assertReferences(check)).rejects.toThrow("the merge would leave 1 rows that point at nothing. Nothing was changed");
+      } finally {
+        await target.end();
+      }
+    });
+
+    it("passes on an error that it has no words for", async () => {
+      const db = await shop();
+      await db.run("start", "CREATE INDEX ON orders ((100 / (total - 5)))");
+      await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 1");
+      await expect(db.merge("branch")).rejects.toThrow(/^division by zero$/);
+      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 10 }]);
+      const bug = new TypeError("a mistake");
+      expect(() =>
+        known(["orders"], () => {
+          throw bug;
+        })
+      ).toThrow(bug);
     });
 
     it("says so when it wrote the changes, but not what the next merge needs to know", async () => {

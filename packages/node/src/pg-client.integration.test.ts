@@ -29,12 +29,13 @@ const NAMING: NamingConfig = {
 
 const suite = hasDocker() ? describe : describe.skip;
 
-suite("pg-client against a real Postgres (testcontainers)", () => {
+// The oldest Postgres that Branchkit works with, and the newest: some of what is read here is not there before 15.
+suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (major) => {
   let container: StartedPostgreSqlContainer;
   let baseUri: string;
 
   beforeAll(async () => {
-    container = await startPostgres(16);
+    container = await startPostgres(major);
     baseUri = container.getConnectionUri();
 
     // Seed the project's namespace plus one unrelated DB the filter must ignore.
@@ -98,12 +99,49 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
   );
 
   it(
+    "the pooled connector survives the server closing a connection that nobody uses",
+    async () => {
+      const connector = createPooledConnector(baseUri);
+      const readPid = (): Promise<number> =>
+        connector.withClient(
+          "postgres",
+          async (client) => (await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0].pid
+        );
+      try {
+        const pid = await readPid();
+        expect(await readPid()).toBe(pid);
+        await createConnector(baseUri).withClient("postgres", (client) => client.query(`SELECT pg_terminate_backend(${pid})`));
+        expect(await readPid()).not.toBe(pid);
+      } finally {
+        await connector.end();
+      }
+    },
+    TIMEOUT
+  );
+
+  it(
     "testConnection reports a reachable, CREATE-DATABASE-capable base DB",
     async () => {
-      const result = await testConnection(baseUri, [16]);
-      expect(result.ok).toBe(true);
-      expect(result.canCreateDatabase).toBe(true);
-      expect(result.serverVersion).toMatch(/^16\./);
+      const result = await testConnection(baseUri, [major]);
+      expect(result).toMatchObject({ canCreateDatabase: true, ok: true });
+      expect(result.serverVersion).toMatch(new RegExp(`^${major}\\.`));
+    },
+    TIMEOUT
+  );
+
+  it(
+    "testConnection refuses a role that can't create databases",
+    async () => {
+      await createConnector(baseUri).withClient("postgres", (client) => client.query("CREATE ROLE plain LOGIN PASSWORD 'plain'"));
+      const url = new URL(baseUri);
+      url.username = "plain";
+      url.password = "plain";
+      expect(await testConnection(url.toString(), [major])).toMatchObject({
+        canCreateDatabase: false,
+        error: "role cannot CREATE DATABASE — grant it or use a superuser role",
+        isSuperuser: false,
+        ok: false,
+      });
     },
     TIMEOUT
   );
@@ -163,7 +201,7 @@ suite("pg-client against a real Postgres (testcontainers)", () => {
   it(
     "serverMajorVersion reports the container's major",
     async () => {
-      expect(await serverMajorVersion(createConnector(baseUri))).toBe(16);
+      expect(await serverMajorVersion(createConnector(baseUri))).toBe(major);
     },
     TIMEOUT
   );

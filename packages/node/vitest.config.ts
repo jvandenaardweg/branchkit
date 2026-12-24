@@ -12,6 +12,8 @@ export default defineConfig({
         "src/**/*.test.ts",
         // Test-only infrastructure (platform-override helper), not shipped code.
         "src/testing/**",
+        // Types, and a file name that only the desktop app uses.
+        "src/cli-projects.ts",
       ],
       // No html report in CI — nothing uploads it; the text summary + thresholds are what CI consumes.
       reporter: process.env.CI ? ["text"] : ["text", "html"],

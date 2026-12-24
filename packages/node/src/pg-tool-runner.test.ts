@@ -202,9 +202,11 @@ describe("createPgToolRunnerAt", () => {
   });
 
   it("stops the one that still runs when the other fails", async () => {
-    bundleMajor(16, { dump: "trap 'touch $0.stopped; exit 1' TERM; exec >&-; sleep 5 & wait", restore: "exit 2" });
+    // Not before the other one can be told to stop.
+    const failing = 'until [ -e "$(dirname "$0")/pg_dump.started" ]; do sleep 0.01; done; exit 2';
+    bundleMajor(16, { dump: "trap 'touch $0.stopped; exit 1' TERM; touch $0.started; exec >&-; sleep 5 & wait", restore: failing });
     await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
-    await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped"))).toBe(true);
+    await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped")), { timeout: 10_000 }).toBe(true);
     bundleMajor(16, { dump: "exit 3", restore: "trap 'touch $0.stopped; exit 0' TERM; sleep 5 & wait" });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
   });
@@ -230,10 +232,10 @@ describe("createPgToolRunnerAt", () => {
     const there = (what: string) => ["pg_dump", "pg_restore"].every((tool) => existsSync(join(root, "16/bin", `${tool}.${what}`)));
     const controller = new AbortController();
     const running = copy({ signal: controller.signal });
-    await expect.poll(() => there("started")).toBe(true);
+    await expect.poll(() => there("started"), { timeout: 10_000 }).toBe(true);
     controller.abort();
     await expect(running).rejects.toThrow("action cancelled");
-    await expect.poll(() => there("stopped")).toBe(true);
+    await expect.poll(() => there("stopped"), { timeout: 10_000 }).toBe(true);
 
     await expect(copy({ signal: AbortSignal.abort() })).rejects.toThrow("action cancelled");
   });
