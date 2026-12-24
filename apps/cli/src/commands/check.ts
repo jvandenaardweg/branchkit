@@ -27,7 +27,7 @@ export async function lookAtApps(context: CliContext, expected: string, checkout
   ]);
   const isBranchName = (database: string): boolean =>
     database !== expected && database !== naming.baseDbName && isProjectDb(naming, database);
-  const others = await othersOf(context, [...new Set(backends.map(({ database }) => database).filter(isBranchName))]);
+  const others = await othersOf(context, backends.map(({ database }) => database).filter(isBranchName));
   return judge({
     backends,
     checkouts: [worktreePath, ...checkouts],

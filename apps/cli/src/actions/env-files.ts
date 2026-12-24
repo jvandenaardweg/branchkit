@@ -52,13 +52,11 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   const { mainWorktreeRoot, naming } = context;
   const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
   const named = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family).map(({ database }) => database));
-  return {
-    ...family,
-    others: await othersOf(
-      context,
-      [...new Set(named)].filter((name) => name !== uses)
-    ),
-  };
+  const others = await othersOf(
+    context,
+    named.filter((name) => name !== uses)
+  );
+  return { ...family, others };
 }
 
 /** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. `family`: when known. */
