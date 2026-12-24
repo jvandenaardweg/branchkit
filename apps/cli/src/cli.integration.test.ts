@@ -1516,7 +1516,8 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await backups()).toEqual([]);
     }, 60_000);
 
-    it("refuses a base whose backup could not be restored, before it compares or asks", async () => {
+    // Postgres records that version since 15.
+    it.skipIf((major as number) < 15)("refuses a base whose backup could not be restored, before it compares or asks", async () => {
       const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
       const [{ v }] = await sql("postgres", recorded);
       const setVersion = (version: unknown) =>

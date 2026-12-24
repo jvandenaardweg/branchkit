@@ -68,7 +68,7 @@ jobs:
   # One runner per package: the suites start their own Postgres servers, and on one
   # runner they take about twice as long because they wait for each other.
   test:
-    name: test (${{ matrix.package }})
+    name: test (${{ matrix.package }}${{ matrix.postgres && format(', Postgres {0}', matrix.postgres) || '' }})
     # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
     # present on ubuntu runners and absent on the macOS ones.
     runs-on: ubuntu-latest
@@ -77,12 +77,14 @@ jobs:
       fail-fast: false
       matrix:
         # test:coverage enforces the thresholds declared in each package's vitest config.
-        # The CLI has none, so it runs plain `test`.
+        # `postgres`: the oldest version that Branchkit works with. The other suites start one that they choose.
         include:
           - { package: core, task: "test:coverage" }
           - { package: node, task: "test:coverage" }
           - { package: desktop, task: "test:coverage" }
-          - { package: cli, task: "test" }
+          - { package: cli, task: "test:coverage" }
+          - { package: node, task: "test", postgres: 13 }
+          - { package: cli, task: "test", postgres: 13 }
     steps:
       - uses: actions/checkout@v7
 
@@ -101,8 +103,20 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-test-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-test-${{ matrix.package }}-${{ runner.os }}-
+          key: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-
+
+      # The CLI's suites start a server of the version that these tools have.
+      - name: Install the tools of Postgres ${{ matrix.postgres }}
+        if: matrix.postgres
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-${{ matrix.postgres }}
+          echo "/usr/lib/postgresql/${{ matrix.postgres }}/bin" >> "$GITHUB_PATH"
+          echo "TEST_POSTGRES=${{ matrix.postgres }}" >> "$GITHUB_ENV"
 
       # The end-to-end suites skip themselves without pg_dump, which must not pass for a
       # green run here.
