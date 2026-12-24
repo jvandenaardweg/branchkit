@@ -92,7 +92,8 @@ function OverviewNarrow() {
       ))}
       <DatabaseTile x={179} y={92} size={124} ink="w" />
       <Dot x={179} y={154} ink="w" />
-      <Label x={256} y={98} ink="w" anchor="start">
+      {/* The middle of its letters, without the dot on the i, is at the height of the lines. */}
+      <Label x={256} y={95.5} ink="w" anchor="start">
         main
       </Label>
     </Picture>
