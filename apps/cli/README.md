@@ -12,19 +12,19 @@ so both derive the same database names.
 
 ```bash
 branchkit init                   # optional: guided setup, once per repo
-cd ~/code/shop-checkout          # any git worktree of your repo
+cd ~/code/shop-payments          # any git worktree of your repo
 branchkit new                    # when it needs one: its own database, and its env files point to it
 branchkit hook install           # no worktrees? then the env file follows when you switch branches
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
-branchkit new --from feature/checkout   # in another worktree: fork that branch's data
+branchkit new --from feature/payments   # in another worktree: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit diff                   # which tables differ from the base; then: diff orders, diff orders 1042
-branchkit diff feature/checkout  # in the primary checkout: the same for that branch
+branchkit diff feature/payments  # in the primary checkout: the same for that branch
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
-branchkit merge feature/checkout # in the primary checkout: bring what that branch changed into the base
+branchkit merge feature/payments # in the primary checkout: bring what that branch changed into the base
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -443,7 +443,7 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 ● shop_development                        412 MB  base · main · ~/code/shop
 ├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago
 └─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago
-   ├─ ● shop_dev_feature_checkout         428 MB  feature/checkout · ~/code/shop-checkout  ✓ in sync
+   ├─ ● shop_dev_feature_payments         428 MB  feature/payments · ~/code/shop-payments  ✓ in sync
    │  ├─ ◆ before_migration               428 MB  checkpoint · 14m ago
    │  └─ ● shop_dev_hotfix                428 MB  hotfix · ~/code/shop-hotfix              ▲ 1 not on main  ← here
    └─ ○ shop_dev_old_search               398 MB  no worktree · created 21d ago            orphan
@@ -677,6 +677,7 @@ Or hand the whole setup to your agent:
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
 ```
 
 ## How it works
