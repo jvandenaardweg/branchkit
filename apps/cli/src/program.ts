@@ -98,6 +98,10 @@ function withAdvice(program: Command, error: string): string {
   return `${error}It acts on the worktree it runs in: run it in the one of that branch, or pass --worktree <path>${gone}`;
 }
 
+/** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
+const refuseToAsk = (prompt: string): Promise<never> =>
+  Promise.reject(new RefusalError(`${prompt} Nothing is done yet: pass --yes once the user has agreed to this`));
+
 const EXAMPLES = `
 Examples:
   branchkit                      browse this project's databases and act on them
@@ -115,7 +119,7 @@ export function defaultIo(): Io {
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
     async confirm(prompt, question = "Continue?") {
       if (!process.stdin.isTTY) {
-        throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+        return refuseToAsk(prompt);
       }
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
@@ -506,9 +510,6 @@ function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<v
     }
   };
 }
-
-const refuseToAsk = (): Promise<never> =>
-  Promise.reject(new RefusalError("refusing to proceed without confirmation, which --json does not ask for: pass --yes"));
 
 /** Whether `argv` asks for JSON, also when the rest of it makes no sense. What comes after `--` is for the command that `run` starts. */
 function wantsJson(argv: string[]): boolean {

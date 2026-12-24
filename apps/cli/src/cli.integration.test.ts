@@ -91,7 +91,7 @@ suite("standalone CLI against a real Postgres", () => {
     const err: string[] = [];
     const io: Io = {
       color: false,
-      confirm: () => Promise.reject(new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes")),
+      confirm: () => Promise.reject(new RefusalError("pass --yes")),
       err: (line) => err.push(line),
       out: (line) => out.push(line),
     };
@@ -1550,7 +1550,7 @@ suite("standalone CLI against a real Postgres", () => {
       const err = result.err.join("\n");
       expect(err).toContain("Migration  20260101000000_coupons is new");
       expect(err).toContain("1 new · 1 changed · 1 only in base");
-      expect(err).toMatch(/1 base row will be lost\nerror: refusing to proceed without confirmation/);
+      expect(err).toMatch(/1 base row will be lost\nerror: .*pass --yes/);
       expect(await names("e2e_promote")).toBe("1a 2b 9z");
       expect(await backups()).toEqual([]);
     }, 60_000);
@@ -2074,14 +2074,20 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
     });
   });
 
-  it("--json never asks: without --yes, what loses data only says that it refuses", async () => {
+  it("--json never asks: without --yes, what loses data only says what it would do", async () => {
     const before = await dbNames();
-    const lossy = [["rm"], ["reset"], ["promote"], ["checkpoint", "restore", "before"], ["checkpoint", "rm", "before"]];
-    for (const command of lossy) {
+    const lossy = [
+      ["This DROPS database", "rm"],
+      ["This REPLACES database", "reset"],
+      ["This REPLACES", "promote"],
+      ["This ROLLS BACK database", "checkpoint", "restore", "before"],
+      ["This DROPS checkpoint", "checkpoint", "rm", "before"],
+    ];
+    for (const [question, ...command] of lossy) {
       const { code, json, out } = await cli(...command, "--worktree", feature);
       expect({ code, json, objects: out.length }, command.join(" ")).toEqual({
         code: 2,
-        json: { error: expect.stringContaining("pass --yes"), refused: true },
+        json: { error: expect.stringMatching(new RegExp(`^${question}.* pass --yes`)), refused: true },
         objects: 1,
       });
     }
