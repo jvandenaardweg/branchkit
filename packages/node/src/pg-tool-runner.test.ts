@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   availablePgMajorsAt,
@@ -49,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(root, { force: true, recursive: true });
 });
 
@@ -136,6 +137,7 @@ describe("createPgToolRunnerAt", () => {
       "5433",
       "-U",
       "myuser",
+      "--no-password",
       "-Fc",
       "--compress=0",
       "src_db",
@@ -147,6 +149,7 @@ describe("createPgToolRunnerAt", () => {
       "5433",
       "-U",
       "myuser",
+      "--no-password",
       "--no-owner",
       "--no-privileges",
       "-d",
@@ -172,11 +175,22 @@ describe("createPgToolRunnerAt", () => {
       "5432",
       "-U",
       "postgres",
+      "--no-password",
       "-Fc",
       "--compress=0",
       "a",
     ]);
     expect(events[0]).toEqual({ data: "using bundled pg tools v17", type: "log" });
+  });
+
+  it("leaves $PGPASSWORD to the tools when the URL has no password, as the driver does", async () => {
+    vi.stubEnv("PGPASSWORD", "from the shell");
+    bundleMajor(16);
+    const runner = createPgToolRunnerAt(root, "postgresql://myuser@myhost/db");
+    await runner.dumpRestore("a", "b", () => undefined);
+    expect([written("pg_dump.password"), written("pg_restore.password")]).toEqual(["from the shell\n", "from the shell\n"]);
+    await copy();
+    expect(written("pg_dump.password")).toBe("p@ss\n");
   });
 
   it("lets the tools find the libraries they come with", async () => {
@@ -347,6 +361,7 @@ describe("dumpSchema", () => {
       "5433",
       "-U",
       "myuser",
+      "--no-password",
       "--schema-only",
       "--no-owner",
       "--no-privileges",
