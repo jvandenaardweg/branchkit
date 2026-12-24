@@ -164,7 +164,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
     live.textContent = "";
     setTimeout(() => {
-      live.textContent = title.replaceAll(/<[^>]*>/g, "");
+      live.textContent = $(".said-head b", said).textContent;
     }, 60);
     linger();
   };
