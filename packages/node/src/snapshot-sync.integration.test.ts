@@ -236,6 +236,42 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await expectSame();
   }, 60_000);
 
+  describe("when two things with the same definition swapped their names", () => {
+    /** Starts over with these in base, and a snapshot of it. */
+    async function startWith(sql: string): Promise<void> {
+      await run(BASE, sql);
+      await run(SNAPSHOT, sql);
+      point = await sync().readPoint(BASE);
+    }
+
+    it.each([
+      [
+        "schemas",
+        `CREATE SCHEMA live; CREATE TABLE live.prices (id int, price text, CONSTRAINT prices_id PRIMARY KEY (id));
+         CREATE SCHEMA stage; CREATE TABLE stage.prices (id int, price text, CONSTRAINT prices_id PRIMARY KEY (id));
+         INSERT INTO live.prices SELECT g, 'old' || g FROM generate_series(1, 100) g;
+         INSERT INTO stage.prices SELECT g, 'new' || g FROM generate_series(1, 100) g`,
+        "ALTER SCHEMA live RENAME TO x; ALTER SCHEMA stage RENAME TO live; ALTER SCHEMA x RENAME TO stage",
+      ],
+      [
+        "tables",
+        `CREATE TABLE live (id int, price text); CREATE TABLE stage (id int, price text);
+         INSERT INTO live SELECT g, 'old' || g FROM generate_series(1, 100) g;
+         INSERT INTO stage SELECT g, 'new' || g FROM generate_series(1, 100) g`,
+        "ALTER TABLE live RENAME TO x; ALTER TABLE stage RENAME TO live; ALTER TABLE x RENAME TO stage",
+      ],
+    ])(
+      "copies the rows of %s that changed places, though none was written",
+      async (_what, before, swap) => {
+        await startWith(before);
+        await run(BASE, swap);
+        await update();
+        await expectSame();
+      },
+      60_000
+    );
+  });
+
   it("repairs a snapshot that someone changed", async () => {
     await run(
       SNAPSHOT,

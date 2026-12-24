@@ -35,7 +35,7 @@ interface Point {
 }
 
 export interface Table {
-  /** Its columns were altered since the point. That can change old rows without a new `xmin`. */
+  /** It, its columns or its schema were altered since the point: it can have other rows now, by a rename too, without a new `xmin`. */
   altered: boolean;
   /** Quoted. Generated columns are left out: they can't be written. */
   columns: string[];
@@ -123,7 +123,8 @@ function tablesSql(isFresh: (xmin: string) => string): string {
       WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY a.attnum) AS columns,
     ARRAY(SELECT quote_ident(a.attname) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY ((i.indkey::int2[])[0:i.indnkeyatts - 1])
       WHERE i.indrelid = c.oid AND i.indisprimary AND i.indisvalid ORDER BY a.attnum) AS key,
-    EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${isFresh("a.xmin")}) AS altered,
+    ${isFresh("c.xmin")} OR ${isFresh("n.xmin")}
+      OR EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND ${isFresh("a.xmin")}) AS altered,
     EXISTS (SELECT FROM pg_constraint f WHERE f.contype = 'f' AND f.confrelid = c.oid) AS referenced,
     EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgenabled IN ('A', 'R')) AS triggers
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
