@@ -135,6 +135,20 @@ in the new worktree. `branchkit status --json` says how this checkout's database
 exists: `branchkit ls --json`, or `branchkit tree --json` for sizes, worktree paths and each branch's
 migration state.
 
+## Updating Branchkit
+
+Only when the user asks for it: every project and agent on this machine shares one Branchkit.
+
+1. **Look**: `branchkit update --check --json` installs nothing. `changes` has every version since the installed one,
+   newest first, and `breaking` in it is what no longer works as it did.
+2. **Ask**: tell the user what they get, what breaks first, and ask whether to install it.
+3. **Update**: on a yes, `branchkit update --yes --json`. Then read this skill again with `branchkit skill`: what is here
+   is about the old version.
+4. **Fix what broke**: look for what `breaking` names in the scripts, CI and agent instructions of this repo, and show the
+   user what to change.
+
+`branchkit changelog <version> --json` gives the changes since a version later on, without a connection.
+
 ## Feedback about Branchkit
 
 When Branchkit itself has a bug or lacks something, offer to report it. Ask the user before you run
@@ -174,6 +188,9 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
   - `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
     `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
     gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may; never call that one left over.
+  - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
+    that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
+    `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, or null.
   - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
     `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a

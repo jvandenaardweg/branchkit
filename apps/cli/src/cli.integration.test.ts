@@ -33,6 +33,9 @@ import { documented, runCli, seen as seenCommands } from "./testing/documented-c
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
+// From source it is "dev", which no release is newer than.
+vi.mock("./version", () => ({ VERSION: "0.2.0" }));
+
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
 
@@ -868,7 +871,9 @@ suite("standalone CLI against a real Postgres", () => {
       rows: () => 40,
       write: (text) => frames.push(text),
     };
-    const release = { notes: "### Features\n\n* one new thing", sha256: "", version: "9.0.0" };
+    // Longer than the screen.
+    const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
+    const release = { changelog, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
@@ -883,7 +888,9 @@ suite("standalone CLI against a real Postgres", () => {
     }
 
     expect(keys).toEqual([]);
-    expect(frames.some((frame) => frame.includes("- one new thing") && frame.includes("Install it now? [y/N]"))).toBe(true);
+    const offer = frames.find((frame) => frame.includes("Install it now? [y/N]"));
+    expect(offer).toContain("- one thing is gone");
+    expect(offer).toContain("- one new thing");
     expect(frames.some((frame) => frame.includes("not updated"))).toBe(true);
     // A failed update is offered again.
     expect(frames.some((frame) => frame.includes("error: no connection") && frame.includes("update to 9.0.0"))).toBe(true);
@@ -2489,7 +2496,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
   }, 60_000);
 
   it("has run every command that the skill gives the JSON of", () => {
-    // `prune` has a test file of its own.
-    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune"]);
+    // These have a test file of their own.
+    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune", "update", "changelog"]);
   });
 });
