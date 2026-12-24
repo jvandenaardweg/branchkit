@@ -825,9 +825,8 @@ to `dist/`.
 - **Checkpoints and forks disconnect the source database's clients** for the instant of
   the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). A client that
   reconnects mid-copy makes Postgres refuse; nothing changes, retry.
-- **A failed restore can leave the database missing.** Restore drops the database, then
-  copies the checkpoint over it; if the copy fails, rerun the restore — the checkpoint is
-  intact, only the database's provenance (`clonedFrom`) is lost.
+- **A reset or a restore needs room for both copies for a moment.** The new copy is finished before
+  the old database goes, so when it fails, the database is still as it was. Copies that share files take no room.
 - **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app
   started in another way keeps its connections to the database of the branch you left.
 - **The desktop app does not know about checkpoints.** They sit outside its catalog

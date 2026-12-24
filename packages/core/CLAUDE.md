@@ -18,6 +18,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   A promote or restore makes both copies (`<snapshot>_next`, `<snapshot>_next_base`) while base stays
   in use, then `swapInBase` renames base to the backup and the copy to base. Keep that ONE query
   string: Postgres runs it as one transaction, so a failure or a kill can never leave no base.
+  A branch or checkpoint is made the same way: `installCopy` finishes its copy in `<snapshot>_next` and renames it into place
+  together with its record. Never copy straight into the name of a branch.
   Whatever builds, replaces or clones the snapshot runs inside `withSnapshotLock` (a Postgres
   advisory lock, so parallel agents take turns); it is not reentrant, so code inside calls
   the unlocked functions (`refreshSnapshotLocked`), never the exported ones. What copies or

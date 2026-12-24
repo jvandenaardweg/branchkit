@@ -88,7 +88,7 @@ describe("provisionWorktreeDb", () => {
 
     await provisionWorktreeDb(ctx, "app_dev_wt_x", request(dir, { destructive: true }));
 
-    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_dev_wt_x" TEMPLATE "app_snap"'))).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap_next" TEMPLATE "app_snap"'))).toBe(true);
   });
 
   it("provisions the shadow and injects SHADOW_DATABASE_URL only when enabled", async () => {

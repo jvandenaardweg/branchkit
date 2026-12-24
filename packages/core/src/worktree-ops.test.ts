@@ -144,7 +144,7 @@ describe("createWorktreeDb", () => {
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
-    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_dev_wt_x" TEMPLATE "app_snap"'))).toBe(true);
+    expect(pg.sqlLog.some((s) => s.includes('CREATE DATABASE "app_snap_next" TEMPLATE "app_snap"'))).toBe(true);
     expect(pg.comments.get("app_dev_wt_x")).toMatchObject({ clonedFrom: "app_snap" });
     expect(pg.applied.get("app_dev_wt_x")).toEqual(["m1"]);
     // base and snapshot in sync -> no refresh dump.
@@ -1727,7 +1727,7 @@ describe("a clone with a snapshotSync", () => {
   });
 
   it("shares the files from Postgres 18 on, and copies them where the file system can't", async () => {
-    const copy = 'CREATE DATABASE "app_dev_wt_x" TEMPLATE "app_snap" STRATEGY FILE_COPY;';
+    const copy = 'CREATE DATABASE "app_snap_next" TEMPLATE "app_snap" STRATEGY FILE_COPY;';
     const disconnect = expect.stringMatching(/^SELECT pg_terminate_backend.*'app_snap'/);
     const last = (pg: FakePg): string[] =>
       pg.sqlLog.slice(pg.sqlLog.indexOf("SET file_copy_method = 'clone';"), pg.sqlLog.lastIndexOf(copy) + 1);

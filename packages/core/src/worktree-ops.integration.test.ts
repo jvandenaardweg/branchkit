@@ -426,6 +426,38 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     TIMEOUT
   );
 
+  it(
+    "a branch is replaced once its copy is there: a checkpoint Postgres won't copy leaves it alone, and such a snapshot is made again",
+    async () => {
+      const { ctx } = makeCtx();
+      await createWorktreeDb(ctx, "itest_dev_a");
+      await saveCheckpoint(ctx, "itest_dev_a", "before");
+      await run("itest_dev_a", "INSERT INTO widget VALUES (4)");
+      // As after an update of the server's image. Postgres reads it when it copies.
+      const outdated = (db: string) => run("postgres", "UPDATE pg_database SET datcollversion = '0.1' WHERE datname = $1", [db]);
+      const app = new Client({ connectionString: uriFor("itest_dev_a") });
+      app.on("error", () => {});
+      await app.connect();
+
+      await outdated("ckpt_itest_dev_a_before");
+      await expect(restoreCheckpoint(ctx, "itest_dev_a", "before")).rejects.toThrow(/collation version mismatch/);
+      expect(await widgetCount("itest_dev_a")).toBe(4);
+      expect((await app.query("SELECT 1")).rows).toHaveLength(1);
+
+      await outdated("itest_snap");
+      await createWorktreeDb(ctx, "itest_dev_a");
+      expect(await widgetCount("itest_dev_a")).toBe(3);
+      await expect(app.query("SELECT 1")).rejects.toThrow();
+      const names = (await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'itest%' ORDER BY 1")).map(
+        (row) => row.datname
+      );
+      expect(names).toEqual(["itest_base", "itest_dev_a", "itest_snap"]);
+      expect(await readDbMeta(connector, "itest_dev_a")).toMatchObject({ clonedFrom: "itest_snap", kind: "branch" });
+      await dropCheckpointsOf(ctx, "itest_dev_a");
+    },
+    TIMEOUT
+  );
+
   describe("the settings of a database (ALTER DATABASE … SET)", () => {
     const OWN = String.raw`it's \x "q" = 1`;
 

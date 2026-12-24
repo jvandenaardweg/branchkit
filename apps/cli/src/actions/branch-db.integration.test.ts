@@ -85,8 +85,8 @@ suite("a branch's database, when something changes meanwhile", () => {
     }, 60_000);
 
     it.each([
-      ["a clone", 'CREATE DATABASE "shop_dev_a"', {}],
-      ["a fork", 'CREATE DATABASE "shop_dev_a"', { from: "shop_dev_feature" }],
+      ["a clone", 'TEMPLATE "shop_snapshot"', {}],
+      ["a fork", 'TEMPLATE "shop_dev_feature"', { from: "shop_dev_feature" }],
     ])(
       "while %s is made: it is there for the branch it was for, once that is back",
       async (_what, text, opts) => {
