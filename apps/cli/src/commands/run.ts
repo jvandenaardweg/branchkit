@@ -24,7 +24,7 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, family?: Fa
     database: dbName,
     environment: process.env,
     family: family ?? (await familyAt(target)),
-    key: target.injection.key ?? "DATABASE_URL",
+    key: target.injection.key,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
     worktreePath,

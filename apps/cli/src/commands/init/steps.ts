@@ -7,7 +7,6 @@ import { join, resolve } from "node:path";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
-import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl } from "../../context";
@@ -25,7 +24,7 @@ import { checkEnvFile, type Setup } from "./setup";
 async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boolean> {
   const left = await setup.leftBy(next);
   if (left !== null) {
-    const old = dbNameFromConnectionString(setup.savedUrl ?? "");
+    const old = setup.savedBase;
     const go = await screen.choose(
       `This leaves the databases of ${old} behind`,
       [left, "They stay on the server, but Branchkit no longer lists them.", `To come back to them, choose ${old} as the base again.`],

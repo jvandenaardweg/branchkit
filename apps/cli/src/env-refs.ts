@@ -10,9 +10,10 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync 
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
-import type { InjectionSettings } from "@branchkit/core/injection-settings";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+
+import type { EnvSettings } from "./settings";
 
 /** One `KEY=value` line of an env file. */
 interface Entry {
@@ -219,7 +220,7 @@ export function findVariables(environment: Record<string, string | undefined>, f
 export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
 
 /** Where a setting that can't be changed in place is overridden: the configured file at the root, `.env.local` in a package. */
-function overrideFile(root: string, dir: string, injection: InjectionSettings): { format: "dotenv" | "shell"; targetFile: string } {
+function overrideFile(root: string, dir: string, injection: EnvSettings): { format: "dotenv" | "shell"; targetFile: string } {
   if (dir === ".") {
     return injection.autoDetect || !injection.targetFile
       ? detectInjectionTarget(root)
@@ -235,8 +236,8 @@ export interface EnvSpot {
 }
 
 /** Where `injection` puts a worktree's connection string. */
-export function envSpot(root: string, injection: InjectionSettings): EnvSpot {
-  return { file: overrideFile(root, ".", injection).targetFile, key: injection.key ?? "DATABASE_URL" };
+export function envSpot(root: string, injection: EnvSettings): EnvSpot {
+  return { file: overrideFile(root, ".", injection).targetFile, key: injection.key };
 }
 
 /** Why the connection string can't be written to `file`, or null when it can. */
@@ -336,7 +337,7 @@ export interface RedirectResult {
 export function redirectEnvFiles(opts: {
   database: string;
   family: Family;
-  injection: InjectionSettings;
+  injection: EnvSettings;
   mainWorktreeRoot: string;
   worktreePath: string;
 }): RedirectResult {
@@ -450,7 +451,7 @@ export function envFor(opts: {
     }
   }
   // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
-  const credentials = opts.url.match(/\/\/([^/?#]*@)?/)?.[0] ?? "//";
+  const [credentials] = opts.url.match(/\/\/([^/?#]*@)?/) as RegExpMatchArray;
   const leadTo = (value: string): string => {
     const url = redirected(value, database);
     return PG_URL.test(value) ? url.replace(/\/\/[^/?#]*\$\{[^/?#]*@/, () => credentials) : url;
@@ -461,14 +462,14 @@ export function envFor(opts: {
   const overridden: RunEnv["overridden"] = [];
   let kept: RunEnv["kept"] = null;
   for (const file of near) {
-    const scan = scans.get(file);
-    for (const key of scan?.keys.keys() ?? []) {
-      const ref = scan?.refs.find((entry) => entry.key === key);
+    const { keys, refs } = scans.get(file) as FileScan;
+    for (const [key, value] of keys) {
+      const ref = refs.find((entry) => entry.key === key);
       if (!decided.has(key) && ref) {
         env.set(key, leadTo(ref.value));
-      } else if (!(decided.has(key) || ref) && key === opts.key && PG_URL.test(scan?.keys.get(key) ?? "")) {
+      } else if (!(decided.has(key) || ref) && key === opts.key && PG_URL.test(value)) {
         // The checkout's own env file is where the setup belongs, so only a package's counts as a choice.
-        if (dirname(file) !== "." && namesDatabase(scan?.keys.get(key) ?? "")) {
+        if (dirname(file) !== "." && namesDatabase(value)) {
           kept = { file, key };
         } else {
           overridden.push({ file, key });

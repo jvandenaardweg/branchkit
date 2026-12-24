@@ -7,7 +7,7 @@ import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 import type { EnvState } from "../env-state";
 import { formatAge, tilde } from "../output/text";
 import { snapshotSync } from "../output/tree-lines";
-import { checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
+import { baseOf, checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
 export const hasUrl = (db: TreeDb): boolean => db.role === "base" || db.role === "branch";
@@ -34,7 +34,6 @@ export const NO_VALUE = "—";
 export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = db.migrations && migrationPillLabel(db.migrations);
-  const baseName = dbs.find((other) => other.role === "base")?.name ?? "";
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     Checkpoints:
@@ -58,7 +57,7 @@ export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Arra
       checkpoint: `saved from ${db.parent === db.from ? db.from : `${db.from} (dropped)`}${age ? ` · ${age}` : ""}`,
       snapshot: ["copy of base, cloned by new", age && `refreshed ${age}`, snapshotSync(db)?.summary].filter(Boolean).join(" · "),
       worktree: db.usesBase
-        ? `works on ${baseName}, shared with the main checkout`
+        ? `works on ${baseOf(dbs).name}, shared with the main checkout`
         : "not chosen yet: n for its own database, u for the base",
     }[db.role],
     Size: db.role !== "worktree" && (db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes)),

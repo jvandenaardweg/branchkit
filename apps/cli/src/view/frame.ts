@@ -7,7 +7,7 @@ import { clip, keycap, shorten, wrap } from "../output/text";
 import { cut, type Paint, painter, textWidth } from "../output/text-width";
 import { headerLine } from "../output/tree-lines";
 import type { ToolsIssue } from "../pg-tools";
-import type { TreeDb } from "../project-tree";
+import { baseOf, type TreeDb } from "../project-tree";
 import type { Action, Scope } from "./actions";
 import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 
@@ -37,7 +37,7 @@ export function emptyHint(dbs: TreeDb[], { branchWithoutDb }: Pick<Scope, "branc
     : [
         "No branch databases yet.",
         "Any branch but the main one can have its own: run `branchkit new` on it.",
-        `This checkout keeps using ${dbs.find((db) => db.role === "base")?.name ?? "the base"}.`,
+        `This checkout keeps using ${baseOf(dbs).name}.`,
       ];
 }
 
@@ -188,9 +188,7 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
   while (count > 1 && textWidth(facts.slice(0, count).join(" · ")) > width) {
     count -= 1;
   }
-  return count > 1 || textWidth(facts[0] ?? "") <= width
-    ? headerLine(facts.slice(0, count), paint, " · ")
-    : paint("bold", cut(facts[0] ?? "", width));
+  return count > 1 || textWidth(facts[0]) <= width ? headerLine(facts.slice(0, count), paint, " · ") : paint("bold", cut(facts[0], width));
 }
 
 /**

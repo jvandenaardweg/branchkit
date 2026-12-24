@@ -8,7 +8,6 @@ import { basename } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { messageOf } from "@branchkit/core/errors";
-import { DEFAULT_INJECTION } from "@branchkit/core/injection-settings";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 
@@ -28,7 +27,7 @@ import { folderOf, type Globals, type Io } from "../io";
 import { tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { installedToolMajors } from "../pg-tools";
-import { type CliSettings, readSettings, shownSettingsPath } from "../settings";
+import { type CliSettings, DEFAULT_ENV, readSettings, shownSettingsPath } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
 
 interface Value<T> {
@@ -88,7 +87,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
   const base = candidate ? dbNameFromConnectionString(candidate.url) : null;
   // Null when it is not a postgres:// URL: the commands refuse it, and say why.
   const address = serverAddress(candidate?.url ?? "");
-  const injection = saved?.injection ?? DEFAULT_INJECTION;
+  const injection = saved?.injection ?? DEFAULT_ENV;
   const spot = envSpot(worktreePath, injection);
   const migration = await detectMigration(mainWorktreeRoot);
   const envUrl = candidates.find((other) => other.source === "env" && other !== candidate);
@@ -117,7 +116,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
     migrations:
-      migration.type === "none" ? null : { path: migration.migrationsPath ?? "", source: "detected", value: migrationToolName(migration) },
+      migration.type === "none" ? null : { path: migration.migrationsPath, source: "detected", value: migrationToolName(migration) },
     pgTools: {
       source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : "found",
       value: installedToolMajors(saved?.pgBinDir),

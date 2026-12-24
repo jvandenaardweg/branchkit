@@ -76,6 +76,9 @@ type CheckpointRow = TreeDb & { checkpoint: string; from: string };
 /** Whether a row is a checkpoint, which always has a name and the database it is of. */
 export const isCheckpoint = (db: TreeDb): db is CheckpointRow => db.role === "checkpoint";
 
+/** The row of the base, which every tree has. */
+export const baseOf = (dbs: TreeDb[]): TreeDb => dbs.find((db) => db.role === "base") as TreeDb;
+
 /** The directory a row is used in, for what can only be done there: never the one this command happens to run in. */
 export function worktreeOf({ name, path }: TreeDb): string {
   if (path === null) {
@@ -131,10 +134,10 @@ function resolveParents(branches: TreeDb[], root: string): void {
   }
   for (const db of branches) {
     const seen = new Set([db.name]);
-    let parent = byName.get(db.parent ?? root);
+    let parent = byName.get(String(db.parent));
     while (parent && !seen.has(parent.name)) {
       seen.add(parent.name);
-      parent = byName.get(parent.parent ?? root);
+      parent = byName.get(String(parent.parent));
     }
     if (parent?.name === db.name) {
       db.parent = root;

@@ -8,7 +8,7 @@ import { listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { dbNameFromConnectionString, defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
+import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 
@@ -22,6 +22,7 @@ import {
   migrationToolName,
   namingFor,
   type RepoPlace,
+  savedBaseName,
   withContext,
 } from "../../context";
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
@@ -107,6 +108,16 @@ export class Setup {
   /** The base's connection string as saved before this run; null when nothing was. */
   get savedUrl(): string | null {
     return this.saved?.url ?? null;
+  }
+
+  /** The name of the base as saved before this run; null when nothing was. */
+  get savedBase(): string | null {
+    return this.saved && savedBaseName(this.saved.url);
+  }
+
+  /** The name of the base that is chosen: what is done with it is done once there is one. */
+  get baseName(): string {
+    return (this.draft.base as Base).name;
   }
 
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
@@ -199,7 +210,7 @@ export class Setup {
       !this.changed &&
       base?.source === "saved" &&
       envFile === savedEnvFile(saved) &&
-      envKey === (saved.injection.key ?? "DATABASE_URL") &&
+      envKey === saved.injection.key &&
       pgBinDir === saved.pgBinDir;
     return same ? this.shownPath() : undefined;
   }
@@ -213,7 +224,7 @@ export class Setup {
   }
 
   snapshotName(): string {
-    return defaultNamingForBase(this.draft.base?.name ?? "").snapshotDbName;
+    return defaultNamingForBase(this.baseName).snapshotDbName;
   }
 
   /** Whether the snapshot is there, and of this base: another one can derive the same name (`shop`, `shop_development`). */
@@ -224,7 +235,7 @@ export class Setup {
       return false;
     }
     // One from before snapshots recorded their base was taken of the base saved then.
-    const saved = this.savedUrl === null ? null : dbNameFromConnectionString(this.savedUrl);
+    const saved = this.savedBase;
     const savedShares = saved !== null && namingFor(saved)?.snapshotDbName === snapshot.name;
     return (snapshot.meta.clonedFrom ?? (savedShares ? saved : base.name)) === base.name;
   }
@@ -265,7 +276,7 @@ export class Setup {
       envFileProblem: checked.problem,
       envKey,
       firstTime: !this.hasSaved,
-      migrations: migration.type === "none" ? null : { path: migration.migrationsPath ?? "", tool: migrationToolName(migration) },
+      migrations: migration.type === "none" ? null : { path: migration.migrationsPath, tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
     };

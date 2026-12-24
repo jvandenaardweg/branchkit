@@ -12,7 +12,6 @@ import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { RefusalError } from "@branchkit/core/errors";
-import { DEFAULT_INJECTION, type InjectionSettings } from "@branchkit/core/injection-settings";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -28,7 +27,7 @@ import { parse } from "pg-connection-string";
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
+import { type CliSettings, DEFAULT_ENV, type EnvSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -40,7 +39,7 @@ export interface CliContext {
   /** Installed pg_dump/pg_restore that can't serve this server (re-checked on each call), or null. */
   toolsIssue(): ToolsIssue | null;
   /** How a worktree database's URL reaches its worktree: saved by `init`, else the zero-config default. */
-  injection: InjectionSettings;
+  injection: EnvSettings;
   /** True in the repo's primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
@@ -147,6 +146,9 @@ export async function locateRepo(dir: string): Promise<RepoPlace> {
   return placeOf(identity);
 }
 
+/** The base that a saved connection string names. One without a database is never saved, nor read back. */
+export const savedBaseName = (url: string): string => dbNameFromConnectionString(url) as string;
+
 /** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
 export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
   const saved = readSettings(settingsFile);
@@ -155,13 +157,16 @@ export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }
       connectionStringForDb: (dbName) => connectionStringForDb(saved.url, dbName),
       injection: saved.injection,
       mainWorktreeRoot,
-      naming: defaultNamingForBase(dbNameFromConnectionString(saved.url) ?? ""),
+      naming: defaultNamingForBase(savedBaseName(saved.url)),
       worktreePath,
     }
   );
 }
 
-export async function detectMigration(repoDir: string): Promise<MigrationSettings> {
+/** The migration tool of a repo, with the folder that gave it away. */
+export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
+
+export async function detectMigration(repoDir: string): Promise<FoundMigrations> {
   const memo = memoizeListDirEntries(readDirEntries);
   const [prisma8, prisma, drizzle] = await Promise.all([
     findPrisma8MigrationsPath(repoDir, memo),
@@ -351,7 +356,7 @@ export async function buildContext(
     ctx,
     toolsIssue: () => localToolsIssue(serverMajor, saved?.pgBinDir),
     dispose: () => connector.end(),
-    injection: saved?.injection ?? DEFAULT_INJECTION,
+    injection: saved?.injection ?? DEFAULT_ENV,
     inPrimary,
     mainWorktreeRoot,
     naming,

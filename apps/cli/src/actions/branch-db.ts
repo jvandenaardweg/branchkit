@@ -58,7 +58,7 @@ export async function assertStillOn({ ctx }: CliContext, path: string, expected:
 /** What was provisioned, and which settings now lead to it. */
 export interface Provisioned extends RedirectResult {
   database: string;
-  envFile: string | null;
+  envFile: string;
   url: string;
 }
 
@@ -93,7 +93,7 @@ async function provisionAt(context: CliContext, dbName: string, worktreePath: st
   }
   const redirect = await redirectWorktree(context, dbName, worktreePath);
   await forgetBaseChoice(worktreePath);
-  return { database: dbName, envFile: outcome.wroteFile ?? null, url: outcome.connectionString, ...redirect };
+  return { database: dbName, envFile: outcome.wroteFile as string, url: outcome.connectionString, ...redirect };
 }
 
 /**
@@ -225,7 +225,7 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
   await releaseBranchDb(mainWorktreeRoot, dbName);
   if (branchDb === dbName) {
-    await pointPrimaryAt(context, naming.baseDbName);
+    await redirectWorktree(context, naming.baseDbName, mainWorktreeRoot);
   }
   return checkpoints;
 }
@@ -239,9 +239,11 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   }
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.
   if (isPrimary) {
-    await forgetBranchDb(path, branch ?? "");
-    return pointPrimaryAt(context, baseDbName);
+    if (branch !== null) {
+      await forgetBranchDb(path, branch);
+    }
+  } else {
+    await recordBaseChoice(path);
   }
-  await recordBaseChoice(path);
   return redirectWorktree(context, baseDbName, path);
 }

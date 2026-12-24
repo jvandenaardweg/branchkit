@@ -5,7 +5,7 @@
 import { holdersOf } from "@branchkit/core/branch-id";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { pointPrimaryAt } from "../actions/env-files";
+import { pointPrimaryAt, redirectWorktree } from "../actions/env-files";
 import { placeOf, savedEnvContext } from "../context";
 import type { Io } from "../io";
 import { reportRedirect } from "./target";
@@ -30,7 +30,8 @@ export async function followSwitch(io: Io, dir: string, isBranchSwitch: boolean)
       `branchkit: ${holders.join(" and ")} have the record of the same database, ${dbName}. Run \`branchkit new\` on the one that it belongs to`
     );
   }
-  const result = await pointPrimaryAt(context, dbName);
+  const result =
+    branchDb === null ? await redirectWorktree(context, dbName, context.mainWorktreeRoot) : await pointPrimaryAt(context, dbName);
   if (result.changed.length === 0 && result.left.every(({ overriddenIn }) => overriddenIn !== null)) {
     return;
   }

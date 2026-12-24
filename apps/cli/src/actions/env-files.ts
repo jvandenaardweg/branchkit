@@ -71,32 +71,29 @@ export function assertEnvWritable(context: EnvContext, worktreePath: string): vo
   }
 }
 
-/** Point the env files of the worktree at `worktreePath` to `dbName`, which exists. `envFile`: the one written, if any. */
+/** Point the env files of the worktree at `worktreePath` to `dbName`, which exists. `envFile`: the one with the URL. */
 export async function pointWorktreeAt(
   context: CliContext,
   dbName: string,
   worktreePath: string
-): Promise<RedirectResult & { envFile: string | null }> {
+): Promise<RedirectResult & { envFile: string }> {
   assertEnvWritable(context, worktreePath);
   if (worktreePath === context.mainWorktreeRoot) {
     return pointPrimaryAt(context, dbName);
   }
   const { wroteFile } = await injectConnection(context.injection, worktreePath, context.connectionStringForDb(dbName));
-  return { envFile: wroteFile ?? null, ...(await redirectWorktree(context, dbName, worktreePath)) };
+  return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath)) };
 }
 
 /**
  * Point the env files of the primary checkout to `dbName`. Only the database's name changes in what is there, so that
- * going back to the base gives the user's own settings back. `envFile`: the one with the URL; null for the base, which
- * gets no line of its own.
+ * going back to the base gives the user's own settings back: for that, {@link redirectWorktree} is all there is to do, as
+ * the base gets no line of its own. `envFile`: the one with the URL.
  */
-export async function pointPrimaryAt(context: EnvContext, dbName: string): Promise<RedirectResult & { envFile: string | null }> {
-  const { injection, mainWorktreeRoot, naming } = context;
+export async function pointPrimaryAt(context: EnvContext, dbName: string): Promise<RedirectResult & { envFile: string }> {
+  const { injection, mainWorktreeRoot } = context;
   const family = await familyAt(context, mainWorktreeRoot);
   const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
-  if (dbName === naming.baseDbName) {
-    return { envFile: null, ...redirect };
-  }
   const { file, key } = envSpot(mainWorktreeRoot, injection);
   const beside = findEnvRefs(mainWorktreeRoot, family).filter(
     (ref) => ref.key === key && ref.database === dbName && dirname(ref.file) === dirname(file)

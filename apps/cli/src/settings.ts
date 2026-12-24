@@ -17,10 +17,15 @@ export interface MergeSettings {
   skip: string[];
 }
 
+/** Where a worktree's connection string goes. The CLI only ever writes it to an env file, so there always is a variable for it. */
+export interface EnvSettings extends InjectionSettings {
+  key: string;
+}
+
 export interface CliSettings {
   /** Set when setup was run with --allow-remote for this very connection string. */
   allowRemote?: boolean;
-  injection: InjectionSettings;
+  injection: EnvSettings;
   /** What `merge` was told once: tables to leave alone, and columns that point at a table without a foreign key. */
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
@@ -85,7 +90,7 @@ export function readSettings(path: string): CliSettings | null {
   }
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
-    injection: injection.data,
+    injection: injection.data as EnvSettings,
     merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
     url: url.data,
@@ -105,7 +110,7 @@ export function writeSettings(path: string, settings: CliSettings): void {
 }
 
 /** Injection settings for an env file and variable; `file` null means "whichever env file the worktree has". */
-export function injectionFor(file: string | null, key: string): InjectionSettings {
+export function injectionFor(file: string | null, key: string): EnvSettings {
   return file === null
     ? { ...DEFAULT_INJECTION, key }
     : {
@@ -116,6 +121,9 @@ export function injectionFor(file: string | null, key: string): InjectionSetting
         targetFile: file && posix.normalize(file),
       };
 }
+
+/** Without a saved setup: `DATABASE_URL`, in whichever env file the worktree has. */
+export const DEFAULT_ENV = injectionFor(null, "DATABASE_URL");
 
 /** Why `file`/`key` can't be used, or null when they can. */
 export function injectionProblem(file: string | null, key: string): string | null {

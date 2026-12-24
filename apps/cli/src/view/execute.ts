@@ -45,7 +45,7 @@ export async function execute(
 ): Promise<string> {
   const { ctx } = context;
   const home = homedir();
-  const envNote = (file: string | null): string => (file ? ` — ${context.injection.key} written to ${tilde(file, home)}` : "");
+  const envNote = (file: string): string => ` — ${context.injection.key} written to ${tilde(file, home)}`;
   const leftNote = ({ left }: RedirectResult): string =>
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   // A worktree's row is no database: what it copies or writes is the base it shares.
@@ -60,7 +60,7 @@ export async function execute(
         await assertStillOn(context, worktreeOf(db), db.name);
       }
       const result = await pointWorktreeAt(context, worksOn, worktreeOf(db));
-      return result.envFile ? `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}` : "nothing written";
+      return `wrote ${context.injection.key} to ${tilde(result.envFile, home)}${leftNote(result)}`;
     }
     case "use-base": {
       const kept = leftNote(await chooseBase(context, await settleCheckout(ctx, worktreeOf(db))));
