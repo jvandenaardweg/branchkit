@@ -73,6 +73,10 @@ suite("the commands when something is off", () => {
     expect(JSON.parse(out).body).toMatch(new RegExp(String.raw`^it is slow\n\n---\n- Branchkit dev\n- .+\n- .+\n- Postgres ${major}$`));
   });
 
+  it("says that a database has no checkpoints", async () => {
+    expect((await ok("checkpoint", "ls", "--worktree", project.feature)).out).toBe(`no checkpoints of ${own}`);
+  });
+
   it("changes nothing on a no", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql(own, "DELETE FROM item");
