@@ -40,6 +40,7 @@ runtime dependency; this package is where pg-composing infra lives.
   removed. `merge-random.integration.test.ts` compares random merges with
   `testing/merge-oracle.ts`, a second merge that shares no code with this one: a new rule goes into both. It runs on
   Postgres 13, the oldest version there is support for.
+  `changes.integration.test.ts` counts how many rows a merge reads, as reading too many changes nothing else.
   `MERGE_RANDOM_SECONDS` makes it run longer, and `MERGE_TEST_URL` on a server of your own.
 - `pg-connection-url.ts` — `pgConnectionParams`: host/port/user/password from a
   postgres URL with the libpq defaults, shared by `pg-client` and `pg-tool-runner`.
