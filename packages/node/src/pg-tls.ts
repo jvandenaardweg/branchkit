@@ -87,7 +87,7 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
     options.ca = read("sslrootcert", rootCert);
     // For an empty file the driver would trust every usual CA instead.
     if (!options.ca.includes("CERTIFICATE-----")) {
-      throw new RefusalError(`the sslrootcert of the connection string, ${resolve(rootCert)}, has no certificate in it`);
+      throw new RefusalError(`${resolve(rootCert)}, the sslrootcert to trust, has no certificate in it`);
     }
   }
   if (mode !== "verify-full") {

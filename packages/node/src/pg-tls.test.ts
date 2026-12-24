@@ -82,6 +82,9 @@ describe("the encryption that a connection string asks for", () => {
     expect(tlsEnv(url("sslmode=verify-full"))).toEqual({ PGSSLMODE: "verify-full", PGSSLROOTCERT: ca });
     expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${join(dir, "ca")}`))).toEqual({ ca: CA });
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
+
+    writeFileSync(ca, "");
+    expect(() => tlsOptions(url("sslmode=require"))).toThrow(new RefusalError(`${ca}, the sslrootcert to trust, has no certificate in it`));
   });
 
   it("does not trust the usual CAs without the host name", () => {
@@ -116,7 +119,7 @@ describe("the encryption that a connection string asks for", () => {
     for (const text of ["", "\n", "the ca", "-----BEGIN PRIVATE KEY-----"]) {
       writeFileSync(file, text);
       expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=${file}`))).toThrow(
-        new RefusalError(`the sslrootcert of the connection string, ${file}, has no certificate in it`)
+        new RefusalError(`${file}, the sslrootcert to trust, has no certificate in it`)
       );
     }
   });
