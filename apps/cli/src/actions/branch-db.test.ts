@@ -278,7 +278,7 @@ describe("in a repository that was moved, after the branch of a database was ren
   const move = (): void => {
     renameSync(repo, join(dir, "repo-2"));
     repo = join(dir, "repo-2");
-    context = { ...context, mainWorktreeRoot: repo, worktreePath: repo };
+    context = { ...context, mainWorktreeRoot: repo, settingsFile: join(repo, ".git", "branchkit.json"), worktreePath: repo };
   };
 
   it("says what the branch is called now whose database an env file leads to", async () => {
