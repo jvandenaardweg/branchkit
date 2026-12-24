@@ -92,8 +92,12 @@ export async function ownDb(target: Target, what: string): Promise<string> {
       isMain ? OTHER_BRANCH : (refusal?.message ?? `\`branchkit new\` gives ${branch} a database of its own`)
     );
   }
+  const wayOn =
+    checkout.state === "base"
+      ? `: it stays on the shared ${target.naming.baseDbName}, as was chosen. \`branchkit new\` would change that choice`
+      : " — `branchkit new` creates one";
   throw new RefusalError(
-    `this worktree has no database of its own to ${what}${refusal === null ? " — `branchkit new` creates one" : `, and can't get one: ${refusal.message}`}`
+    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`
   );
 }
 

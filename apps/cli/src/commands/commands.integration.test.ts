@@ -88,6 +88,16 @@ suite("the commands when something is off", () => {
     }
   }, 60_000);
 
+  it("says that `new` would change the choice for the base, where a database of its own is needed", async () => {
+    const save = ["checkpoint", "save", "before", "--worktree", project.hotfix];
+    expect((await cli(save)).err).toMatch(/has no database of its own to checkpoint — `branchkit new` creates one$/);
+    await ok("use-base", "--worktree", project.hotfix);
+    expect(await cli(save)).toMatchObject({
+      code: 2,
+      err: expect.stringMatching(/to checkpoint: it stays on the shared shop, as was chosen\. `branchkit new` would change that choice$/),
+    });
+  }, 60_000);
+
   it("changes nothing on a no", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql(own, "DELETE FROM item");
