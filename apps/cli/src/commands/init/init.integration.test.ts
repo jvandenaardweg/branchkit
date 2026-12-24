@@ -22,15 +22,9 @@ import { needsInit } from "./init";
 import { Setup } from "./setup";
 
 const machine = vi.hoisted(() => ({ hasTools: true, port: "1" }));
-/** The versioned installs of the tools on this machine, which are found without PATH. */
 vi.mock("node:fs", async (original) => {
-  const fs = await original<typeof import("node:fs")>();
-  const isHidden = (path: unknown): boolean => !machine.hasTools && /^\/(?:opt\/homebrew|usr|Applications)\//.test(String(path));
-  return {
-    ...fs,
-    existsSync: (path: string) => !isHidden(path) && fs.existsSync(path),
-    readdirSync: (path: string) => (isHidden(path) ? [] : fs.readdirSync(path)),
-  };
+  const { withoutInstalls } = await import("../../testing/on-path");
+  return withoutInstalls(await original(), () => !machine.hasTools);
 });
 /** The server on the usual port of this machine is the one of this test. */
 vi.mock("@branchkit/node/pg-client", async (original) => {

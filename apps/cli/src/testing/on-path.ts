@@ -13,6 +13,19 @@ export function programsIn(dir: string, programs: Record<string, string>): strin
   return dir;
 }
 
+/**
+ * `node:fs` for `vi.mock`, without the Postgres tools that this machine has in the usual places, while `isHidden()`: they are
+ * found there whatever `PATH` says.
+ */
+export function withoutInstalls(fs: typeof import("node:fs"), isHidden: () => boolean): typeof import("node:fs") {
+  const hides = (path: unknown): boolean => isHidden() && /^\/(?:opt\/homebrew|usr|Applications)\//.test(String(path));
+  return {
+    ...fs,
+    existsSync: (path) => !hides(path) && fs.existsSync(path),
+    readdirSync: ((...args: Parameters<typeof fs.readdirSync>) => (hides(args[0]) ? [] : fs.readdirSync(...args))) as typeof fs.readdirSync,
+  };
+}
+
 /** Have `process.platform` say `platform` until what this returns is called. */
 export function pretendPlatform(platform: NodeJS.Platform): () => void {
   const own = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
