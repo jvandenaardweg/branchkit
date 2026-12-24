@@ -338,6 +338,21 @@ describe("the pictures", () => {
     expect(new Set(shown("#agents .either .if-own"))).toEqual(new Set(["hidden"]));
   });
 
+  it("play again for the same answer, and for a tap on the question", async () => {
+    await open();
+    scrollTo("#agents .pic");
+    const played = (): number => $$("#agents .pic.in").length;
+    await expect.poll(played).toBe(3);
+    for (const part of ["[value=own]", "legend"]) {
+      $(`#agents ${part}`).click();
+      expect(played()).toBe(0);
+      // The question stays as it is, with its answer.
+      expect($("#agents").classList).toContain("answered");
+      expect($("#agents :checked").getAttribute("value")).toBe("own");
+      await expect.poll(played).toBe(3);
+    }
+  });
+
   it("play again after a tap, a whole row at once when they are next to each other", async () => {
     await open();
     const row = $$("#keep .pic");

@@ -94,6 +94,20 @@ export function startPictures({ reduced, signal }: Stage) {
     },
     { signal }
   );
+  // The same answer again, or the question itself: the pictures play again too. The question lies on top of the first one.
+  let answer = document.querySelector("#agents :checked");
+  const sameAgain = () => {
+    // Another answer is for the listener above, which hears of it after this one.
+    const before = answer;
+    answer = document.querySelector("#agents :checked");
+    if (answer === before && isTap()) {
+      replay(rowOf($("#agents .pic")));
+      agents?.classList.add("answered");
+    }
+  };
+  for (const part of $$("#agents :is(legend, input)")) {
+    part.addEventListener("click", sameAgain, { signal });
+  }
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
