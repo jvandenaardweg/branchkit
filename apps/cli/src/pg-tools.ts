@@ -1,9 +1,8 @@
 /**
- * Locate pg_dump/pg_restore for the standalone CLI. There is no app bundle to lean
- * on, so it uses the tools already on the machine: `$BRANCHKIT_PG_DIR` (a directory
- * of `<major>/bin` bundles) wins, else every client-tools install it can find — the
- * pg_dump/pg_restore on PATH plus versioned installs (Homebrew `postgresql@N`,
- * Postgres.app, Debian/RHEL layouts).
+ * Locate pg_dump/pg_restore for the standalone CLI: `$BRANCHKIT_PG_DIR` (a directory
+ * of `<major>/bin` bundles) wins, else those inside Branchkit itself where it has them
+ * (own-tools.ts), else every client-tools install it can find — the pg_dump/pg_restore on
+ * PATH plus versioned installs (Homebrew `postgresql@N`, Postgres.app, Debian/RHEL layouts).
  *
  * Collecting every major matters: the shared runner picks the smallest tools major
  * >= the server's, because pg_dump refuses servers newer than itself. A `pg_dump` 16 on
@@ -22,6 +21,8 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { pickPgMajor } from "@branchkit/node/pg-major";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
+
+import { ownToolsDir, withoutOwnTools } from "./own-tools";
 
 function onPath(tool: string): string | null {
   try {
@@ -82,12 +83,24 @@ export function majorOfTool(pgDump: string): number | null {
   }
 }
 
-/** The directory of each installed major's tools: `extraDir` first, then PATH, then the usual versioned installs. */
+/** The directory of each major's tools: `extraDir` first, then our own, then PATH, then the usual versioned installs. */
 function installedToolDirs(extraDir?: string): Map<number, string> {
+  const own = ownToolsDir();
+  const byMajor = toolDirsByMajor(
+    [extraDir, own].filter((dir) => dir != null),
+    majorOfTool
+  );
+  // Ours copy every server up to their own version: of the machine's, only newer ones add something.
+  const covered = own === null ? 0 : Math.max(0, ...byMajor.keys());
   const found = onPath("pg_dump");
   // Debian's wrapper says the version of the default cluster but runs the newest tools: its versioned folders are found anyway.
   const pathDump = found !== null && basename(realpathSync(found)) !== "pg_wrapper" ? found : null;
-  return toolDirsByMajor([...(extraDir ? [extraDir] : []), ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
+  for (const [major, dir] of toolDirsByMajor([...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool)) {
+    if (major > covered && !byMajor.has(major)) {
+      byMajor.set(major, dir);
+    }
+  }
+  return byMajor;
 }
 
 /** The majors of the client tools the commands would find, without preparing them for use. */
@@ -153,7 +166,7 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   return {
     install,
     installed,
-    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing — ${found}, and a copy needs that version or a newer one. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
+    message: `Postgres ${serverMajor} client tools (pg_dump/pg_restore) missing${withoutOwnTools()} — ${found}, and a copy needs that version or a newer one. Install them ${install ? `with \`${install}\`` : `(on Debian and Ubuntu: \`postgresql-client-${serverMajor}\`)`}, or set BRANCHKIT_PG_DIR`,
     serverMajor,
   };
 }

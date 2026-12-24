@@ -26,6 +26,7 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
+import { dropOwnToolsForTls } from "./own-tools";
 import { localToolsIssue, pgToolsRoot, type ToolsIssue } from "./pg-tools";
 import { type CliSettings, readSettings, settingsIn, settingsPath } from "./settings";
 
@@ -308,6 +309,7 @@ export async function buildContext(
   const connectionString = candidate.url;
   const allowRemote = Boolean(opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote));
   const baseDbName = assertBaseUrl(connectionString, allowRemote);
+  dropOwnToolsForTls(connectionString);
   const naming = defaultNamingForBase(baseDbName);
   // Probed once the connector exists, below; tools are only resolved after that.
   let serverMajor: number | null = null;

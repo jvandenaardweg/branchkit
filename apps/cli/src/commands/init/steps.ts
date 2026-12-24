@@ -12,6 +12,7 @@ import { connectionStringForDb } from "@branchkit/node/pg-client";
 
 import { assertBaseUrl } from "../../context";
 import { plural, tilde } from "../../output/text";
+import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
 import { injectionProblem } from "../../settings";
 import { isEnter, type Terminal } from "../../terminal";
@@ -191,7 +192,11 @@ async function chooseTools(setup: Setup, screen: Screen): Promise<boolean> {
     "Which pg_dump and pg_restore?",
     serverMajor === null ? [] : [`Snapshots need version ${serverMajor}, the server's, or a newer one.`],
     [
-      { label: "The ones on this machine", note: found.length > 0 ? `version ${found.join(", ")}` : "none found", value: "found" },
+      {
+        label: hasOwnTools() ? "The ones inside Branchkit" : "The ones on this machine",
+        note: found.length > 0 ? `version ${found.join(", ")}` : "none found",
+        value: "found",
+      },
       { label: "Tools from another folder", note: setup.draft.pgBinDir, value: "folder" },
     ],
     setup.draft.pgBinDir ? 1 : 0

@@ -196,7 +196,7 @@ the text and a link: give the user both. They submit it on GitHub, so never subm
     `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
     before the last update, or null when that is not known: `changes` then has the installed version only.
   - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-    `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+    `own`, `default`); it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - **Exit 0** done. **Exit 1** the operation failed; the message says why. **Exit 2** a
   guard *refused*: read the message and fix the cause. A refusal is deliberate, so
   repeating the same command gets the same refusal.

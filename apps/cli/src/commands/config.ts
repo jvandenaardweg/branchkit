@@ -27,6 +27,7 @@ import { envSpot } from "../env-refs";
 import type { Globals, Io } from "../io";
 import { tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
+import { dropOwnToolsForTls, hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
 import { type CliSettings, readSettings, shownSettingsPath } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
@@ -99,6 +100,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
   try {
     if (candidate) {
       assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
+      dropOwnToolsForTls(candidate.url);
     }
   } catch (error) {
     refused = messageOf(error);
@@ -119,7 +121,7 @@ export async function readConfig(globals: Globals): Promise<Config> {
     migrations:
       migration.type === "none" ? null : { path: migration.migrationsPath ?? "", source: "detected", value: migrationToolName(migration) },
     pgTools: {
-      source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : "found",
+      source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : hasOwnTools() ? "own" : "found",
       value: installedToolMajors(saved?.pgBinDir),
     },
     problem,
@@ -158,8 +160,9 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     [
       "pg tools",
       config.pgTools.value.join(", ") || paint("yellow", "none found"),
-      { env: "from $BRANCHKIT_PG_DIR", found: "found on this machine", saved: "with the folder saved by init" }[config.pgTools.source] ??
-        "",
+      { env: "from $BRANCHKIT_PG_DIR", found: "found on this machine", own: "inside Branchkit", saved: "with the folder saved by init" }[
+        config.pgTools.source
+      ] ?? "",
     ],
     [
       "Remote hosts",

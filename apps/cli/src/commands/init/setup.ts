@@ -27,6 +27,7 @@ import {
 import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
 import type { Globals } from "../../io";
 import { tilde } from "../../output/text";
+import { dropOwnToolsForTls } from "../../own-tools";
 import { localToolsIssue, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
 import { type CliSettings, injectionFor, injectionProblem, readSettings, shownSettingsPath, writeSettings } from "../../settings";
@@ -209,6 +210,9 @@ export class Setup {
   }
 
   toolsIssue(): ToolsIssue | null {
+    if (this.draft.base?.server) {
+      dropOwnToolsForTls(this.draft.base.url);
+    }
     return localToolsIssue(this.draft.base?.server?.major ?? null, this.draft.pgBinDir);
   }
 
