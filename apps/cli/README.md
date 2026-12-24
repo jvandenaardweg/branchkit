@@ -541,12 +541,13 @@ Ids are what they would be if everybody worked in one database, and none is rese
 `serial` and identity column that the base has too, in any app or tool, and needs nothing in your code.
 
 - **What it adds.** Two triggers on each of those tables, only in branch databases. One function in the base, and one role on the
-  server, `branchkit_counter`, which can call that function and do nothing else. None of it is in a schema dump or in a
-  migration that Prisma or Drizzle makes, and the triggers are not in the list of `\d`. An insert takes a fraction of a
-  millisecond longer, as Postgres asks the base for each number.
+  server, `branchkit_counter`, which can call that function and do nothing else. Its password is random and kept in its settings,
+  which every role on the server can read: with it somebody can use up numbers, but not see or change your data. None of this is in
+  a schema dump or in a migration that Prisma or Drizzle makes, and the triggers are not in the list of `\d`. An insert takes a
+  fraction of a millisecond longer, as Postgres asks the base for each number.
 - **Rows that a migration adds are the exception.** The same migration gives them the same id in every database, as long as
-  nobody added other rows to that table there. That goes for Prisma and Drizzle, and for any tool that changes the schema in the same transaction. A
-  migration of another tool that only adds rows is not recognized.
+  nobody added other rows to that table there. That goes for Prisma and Drizzle, and for any tool that changes the schema in the
+  same transaction. A migration of another tool that only adds rows is not recognized.
 - **Numbers can be left out**, as with any counter in Postgres: those of a branch that you drop are not used again.
 - **An insert never fails over this.** When the base can't be asked, the branch gives out its own number. That is also what a table
   does that only the branch has, or that was made again, as `prisma migrate reset` does.
