@@ -12,6 +12,7 @@ import {
   envFor,
   envSpotProblem,
   familyOf,
+  findBeside,
   isLeftover,
   redirected,
   redirectEnvFiles,
@@ -64,7 +65,9 @@ describe("which settings lead to the project", () => {
     ["SOCKET", "postgres://localhost/shop?host=/tmp"],
     ["TWO_SERVERS", "postgres://localhost:5432,db.example.com:5432/shop"],
     ["REDIS_URL", "redis://localhost:5432/shop"],
+    ["PRISMA_DEV", "prisma+postgres://localhost:5432/shop"],
     ["APP_NAME", "shop"],
+    ["DB_NAME_SUFFIX", "shop"],
     ["EXPANDED", "postgres://localhost:5432/$DB_NAME"],
   ])("%s=%s does not", (key, value) => {
     expect(of(key, value)).toBeNull();
@@ -74,6 +77,7 @@ describe("which settings lead to the project", () => {
     expect(of("DB_NAME", "shop", { DB_HOST: "localhost", DB_PORT: "5432" })).toBe("shop");
     expect(of("DB_NAME", "shop", { DB_HOST: "db.example.com" })).toBeNull();
     expect(of("DB_NAME", "shop", { DB_PORT: "6543" })).toBeNull();
+    expect(of("app_db_name", "shop", { APP_DB_HOST: "db.example.com", DB_HOST: "localhost" })).toBeNull();
     expect(of("DB_NAME", "shop", { CACHE_DB_HOST: "elsewhere", DB_HOST_SUFFIX: ".example.com" })).toBe("shop");
   });
 
@@ -102,6 +106,15 @@ describe("which settings lead to the project", () => {
     writeFileSync(join(root, "nested", ".git"), "gitdir: elsewhere\n");
     expect(envFiles(root)).toEqual([".env", ".envrc", "apps/web/.env", "a/b/c/d/.env"]);
   });
+});
+
+it("finds a setting in the file of the setup, else in another one beside it", () => {
+  const spot = { file: ".env.local", key: "URL" };
+  const inFile = (files: Record<string, string>): string | undefined => findBeside(checkout(files), spot, family, () => true)?.file;
+  const text = `URL=${BASE}\n`;
+  expect(inFile({ ".env": text, ".env.local": text })).toBe(".env.local");
+  expect(inFile({ ".env": text, ".env.local": "URL=1\n" })).toBe(".env");
+  expect(inFile({ ".env": `DIRECT_URL=${BASE}\n`, "apps/web/.env.local": text })).toBeUndefined();
 });
 
 describe("redirecting a worktree's env files", () => {
@@ -153,6 +166,12 @@ describe("redirecting a worktree's env files", () => {
     expect(read(root, ".env.development")).toBe(`URL=${BASE}\n`);
     expect(read(root, ".env.local")).toContain(`/${BRANCH}`);
     expect(redirect(root)).toEqual({ changed: [], left });
+  });
+
+  it("writes no tracked file to override another one either", () => {
+    const root = checkout({ ".env": `URL=${BASE}\n`, "apps/web/.env": `URL=${BASE}\n`, "apps/web/.env.local": "A=1\n" }, "apps/web");
+    expect(redirect(root).left).toEqual([expect.objectContaining({ file: "apps/web/.env", overriddenIn: null })]);
+    expect(read(root, "apps/web/.env.local")).toBe("A=1\n");
   });
 
   it("keeps an override of the user's that names another database, and fills in an empty one", () => {
@@ -321,7 +340,7 @@ describe("the variables for a command", () => {
   });
 
   it("says which test database it overrides", () => {
-    const root = checkout({ ".env.test": "DATABASE_URL=postgres://localhost:5432/shop_test\n" });
+    const root = checkout({ ".env.test": `DATABASE_URL=postgres://localhost:5432/shop_test\nDIRECT_URL=${BASE}\n` });
     expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);
     // One of this project's own is led to the branch, as every other setting is.
     expect(envIn(checkout({ ".env.test": `DATABASE_URL=${BASE}_dev_test\nCI_URL=1\n` })).overridden).toEqual([]);
@@ -456,6 +475,7 @@ describe("the line a switch of env file or variable leaves", () => {
   it("after a switch of variable, is an override while another file still sets the old one", () => {
     const worktree = checkout({ ".env.local": `DATABASE_URL=${URL}\n` });
 
+    writeFileSync(join(worktree, ".env"), `DIRECT_URL=${BASE}\n`);
     expect(left(worktree, otherKey, checkout({ ".env": `DB_URL=${BASE}\n` }))).toBe(true);
     expect(left(worktree, otherKey, checkout({ ".env": `DATABASE_URL=${BASE}\n` }))).toBe(false);
     // Whichever of the two has it, and whatever else they set.
