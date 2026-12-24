@@ -107,6 +107,7 @@ suite("the interactive view against a real Postgres", () => {
       ...type("before"),
       ...key("return"),
     ]);
+    expect(saved.frames[0]).not.toContain("has no database yet");
     expect(saved.frames.filter((frame) => frame.includes("cancelled"))).not.toHaveLength(0);
     expect(saved.last).toContain('saved checkpoint "before" of shop_dev_feature');
     expect(await dbNames()).toEqual(["ckpt_shop_dev_feature_before", "shop", "shop_dev_feature", "shop_snapshot"]);
@@ -462,6 +463,9 @@ suite("the interactive view against a real Postgres", () => {
       releases.publish("0.4.0", "## 0.4.0\n### Features\n* one new thing");
       const { frames, last } = await view(project.feature, [
         (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("update to 0.4.0")),
+        // Another key is not about the update.
+        ...key("x", "y"),
+        (shown) => expect(shown.join("")).not.toContain("- one new thing"),
         ...key("v", "y"),
         (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("updated to 0.4.0")),
       ]);

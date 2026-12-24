@@ -1957,7 +1957,9 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       await sql(branchDb, "UPDATE item SET stock = 7 WHERE id = 3");
       const refused = await mergeIn(main, "prices", "--yes");
       expect(refused.code).toBe(2);
-      expect(refused.err.join("\n")).toContain(`${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run`);
+      expect(refused.err.join("\n")).toContain(
+        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`npx prisma migrate`
+      );
 
       await migrate(name, statement, [main]);
       const merged = await mergeIn(main, "prices", "--take", "base", "--yes");

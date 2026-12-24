@@ -166,6 +166,19 @@ suite("the setup against a real Postgres", () => {
       expect(settings()).toMatchObject({ url: "postgres://postgres@localhost:5432/shop" });
     });
 
+    it("asks for a URL when that server has no database to pick yet", async () => {
+      machine.port = new URL(container.getConnectionUri()).port;
+      vi.stubEnv("PGPASSWORD", container.getPassword());
+      await sql("postgres", "ALTER DATABASE shop ALLOW_CONNECTIONS false");
+      try {
+        const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
+        expect(frames.join("")).not.toContain("Which database do your branches start from?");
+        expect(frames.find((frame) => frame.includes("Base database URL"))).toMatch(/postgres:\/\/\w+@localhost:5432\//);
+      } finally {
+        await sql("postgres", "ALTER DATABASE shop ALLOW_CONNECTIONS true");
+      }
+    });
+
     it("asks for a URL when there is none there either, and says what is wrong with each until one works", async () => {
       const { frames, saved } = await guided(
         [
@@ -515,6 +528,8 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       expect(tools).not.toContain("Snapshots need version");
       expect(menus.at(-1)).toMatch(new RegExp(`pg tools +version ${major}, with .*pg/bin`));
       expect(menus.at(-1)).toMatch(/Remote hosts +allowed/);
+      const remote = lastWith(all, "May the base database be on another machine?");
+      expect(remote).toContain("Allow it only for a server whose data you can lose.");
       expect(all.saved).toBe(false);
     });
   });
@@ -578,14 +593,14 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
     it("may be on another machine when that was saved, and only that one", async () => {
       const url = "postgres://db.invalid/shop";
-      const save = (fields: object): void =>
+      const saveUrl = (fields: object): void =>
         writeFileSync(
           settingsFile(),
           JSON.stringify({ injection: { autoDetect: true, key: "DATABASE_URL", mode: "file" }, url, ...fields })
         );
-      save({});
+      saveUrl({});
       expect((await opened())?.problem).toContain("remote host");
-      save({ allowRemote: true });
+      saveUrl({ allowRemote: true });
       expect((await opened())?.problem).not.toContain("remote host");
       expect((await opened(url))?.problem).toContain("remote host");
     });
