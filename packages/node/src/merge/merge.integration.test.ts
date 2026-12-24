@@ -750,6 +750,17 @@ suite("a merge on a real Postgres", () => {
     expect(await db.run("branch", "SELECT DISTINCT price::int FROM products")).toEqual([{ price: 5 }]);
   });
 
+  it("finds what changed when two schemas swapped names, which no table tells", async () => {
+    const db = await shop(`CREATE SCHEMA live; CREATE SCHEMA stage; CREATE TABLE live.pages (id int PRIMARY KEY, what text);
+      CREATE TABLE stage.pages (id int PRIMARY KEY, what text); INSERT INTO live.pages VALUES (1, 'old'); INSERT INTO stage.pages VALUES (1, 'new');`);
+    await db.run("branch", "ALTER SCHEMA live RENAME TO was; ALTER SCHEMA stage RENAME TO live; ALTER SCHEMA was RENAME TO stage");
+    expect((await db.merge("branch")).tables).toEqual([
+      { deleted: 0, inserted: 0, table: "live.pages", updated: 1 },
+      { deleted: 0, inserted: 0, table: "stage.pages", updated: 1 },
+    ]);
+    expect(await db.run("base", "SELECT what FROM live.pages")).toEqual([{ what: "new" }]);
+  });
+
   it("stops when a conflict appears that was not shown", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET status = 'shipped' WHERE id = 1");
