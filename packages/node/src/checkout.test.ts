@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +9,7 @@ import type { DbMeta } from "@branchkit/core/db-meta";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeOpsContext } from "@branchkit/core/worktree-ops";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   type Checkout,
@@ -169,6 +169,26 @@ describe("a linked worktree", () => {
     await give(worktree("a", "-b", "feat/x"), "app_dev_feat_x");
     const refusal = expect.objectContaining({ message: expect.stringContaining("it belongs to the worktree at") });
     expect(await settled(other)).toEqual({ dbName: null, refusal, state: "base" });
+  });
+});
+
+describe("run by git, in a hook of a worktree", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("goes by the folder and not by the worktree of the hook, which its own folder still gives", async () => {
+    const [here, other] = [worktree("here"), worktree("other")];
+    await give(here, "app_dev_here");
+    await give(other, "app_dev_other");
+    const gitDir = git(here, "rev-parse", "--absolute-git-dir");
+    vi.stubEnv("GIT_DIR", gitDir);
+    vi.stubEnv("GIT_INDEX_FILE", join(gitDir, "index"));
+    vi.stubEnv("GIT_PREFIX", "sub/");
+    expect(await settleCheckout(ctx, other)).toMatchObject({ dbName: "app_dev_other", identity: { branch: "other", path: other } });
+    expect(await settleCheckout(ctx, repo)).toMatchObject({ identity: { branch: "main", path: repo }, state: "primary" });
+    mkdirSync(join(here, "sub"));
+    for (const folder of [here, join(here, "sub")]) {
+      expect(await settleCheckout(ctx, folder)).toMatchObject({ dbName: "app_dev_here", identity: { branch: "here", path: here } });
+    }
   });
 });
 

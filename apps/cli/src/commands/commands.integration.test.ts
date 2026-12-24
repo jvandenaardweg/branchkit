@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -158,6 +158,30 @@ suite("the commands when something is off", () => {
     expect(status).toMatch(/Copied from +shop\n/);
     expect(status).toMatch(/Checkpoints +before\n/);
     expect((await inFeature(["new"])).out).toMatch(new RegExp(`^${own} is already there\\n`));
+  }, 60_000);
+
+  it("in a git hook acts on the worktree it is told, and leaves git's own settings to what `run` starts", async () => {
+    await ok("new", "--worktree", project.hotfix);
+    const gitDir = git("-C", project.feature, "rev-parse", "--absolute-git-dir").trim();
+    const sub = join(project.feature, "sub");
+    mkdirSync(sub);
+    vi.stubEnv("GIT_DIR", gitDir);
+    vi.stubEnv("GIT_INDEX_FILE", join(gitDir, "index"));
+    vi.stubEnv("GIT_PREFIX", "");
+    try {
+      const file = join(project.tmp, "seen");
+      await ok("--worktree", sub, "run", "--", "sh", "-c", `echo "$GIT_DIR $PGDATABASE" > ${file}`);
+      expect(readFileSync(file, "utf8")).toBe(`${gitDir} ${own}\n`);
+      expect((await ok("rm", "--yes", "--worktree", project.hotfix)).out).toContain("dropped shop_dev_hotfix");
+      await ok("rm", "--yes", "--worktree", sub);
+      await ok("new", "--worktree", sub);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await dbNames()).toContain(own);
+    expect(await dbNames()).not.toContain("shop_dev_hotfix");
+    expect(readFileSync(join(project.feature, ".env.local"), "utf8")).toContain(own);
+    expect(existsSync(join(sub, ".env.local"))).toBe(false);
   }, 60_000);
 
   it("lists the worktrees while no branch has a database", async () => {

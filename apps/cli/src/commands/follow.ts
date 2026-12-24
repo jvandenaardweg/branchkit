@@ -15,8 +15,6 @@ export async function followSwitch(io: Io, dir: string, isBranchSwitch: boolean)
   if (!isBranchSwitch) {
     return;
   }
-  // Git sets it for a hook, and then every git command here would go by it and not by the folder.
-  delete process.env.GIT_DIR;
   const identity = await readWorktreeIdentity(dir);
   const { branch, branchDb, isPrimary, records } = identity;
   const context = isPrimary && branch !== null ? savedEnvContext(await placeOf(identity)) : null;

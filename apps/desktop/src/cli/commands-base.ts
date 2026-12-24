@@ -5,16 +5,15 @@
  * Command bodies live in ./commands (worktree-targeted), ./commands-server
  * (project-targeted), and ./commands-hooks (agent-hook wrappers).
  */
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { worktreeDbAt, type WorktreeLinkState, worktreeLinkState } from "@branchkit/node/checkout";
+import { execGit } from "@branchkit/node/exec-git";
 import {
   fetchOrigin,
   type FetchOriginResult,
@@ -31,8 +30,6 @@ import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
 import { confirmDestructive } from "./output";
 import { pgRootDirForCli } from "./pg-root";
-
-const execFileAsync = promisify(execFile);
 
 export type Print = (line: string) => void;
 
@@ -89,7 +86,7 @@ export const DEFAULT_DEPS: CommandDeps = {
   fetchOrigin: (repoDir) =>
     process.stdin.isTTY ? fetchOrigin(repoDir) : fetchOrigin(repoDir, { nonInteractive: true, timeoutMs: FETCH_TIMEOUT_MS }),
   getBranchForPath,
-  git: async (args) => (await execFileAsync("git", args)).stdout,
+  git: async (args) => (await execGit(args)).stdout,
   isInteractive: () => Boolean(process.stdin.isTTY),
   leftOver: leftOverDbs,
   linkState: worktreeLinkState,

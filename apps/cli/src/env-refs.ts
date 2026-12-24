@@ -10,6 +10,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
+import { gitEnv } from "@branchkit/core/git-env";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { tlsEnv } from "@branchkit/node/pg-tls";
@@ -334,7 +335,7 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 
 export function isIgnored(root: string, file: string): boolean {
   try {
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { stdio: "ignore" });
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;

@@ -3,13 +3,11 @@
  * the base, the clone's id, and the ids and databases of branches in the git config. What follows from it for a
  * checkout is up to `./checkout`.
  */
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 
 import {
   BRANCH_DB_KEY,
@@ -35,9 +33,8 @@ import {
   worktreeLinkFor,
 } from "@branchkit/core/worktree-link";
 
+import { execGit } from "./exec-git";
 import { listWorktrees, readCommonDir, type WorktreeInfo } from "./git";
-
-const execFileAsync = promisify(execFile);
 
 /** An empty file beside a worktree's token, which goes when the worktree does: it uses the base on purpose. */
 const BASE_CHOICE_FILE = "branchkit-use-base";
@@ -54,14 +51,14 @@ interface WorktreeGitLocation {
 
 async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
   const ask = async (...what: string[]): Promise<string[]> => {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
+    const { stdout } = await execGit(["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
     return stdout.trim().split("\n");
   };
   const dirs = ["--git-dir", "--git-common-dir"];
   // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
   const [[gitDir = "", commonDir = "", root = gitDir], head] = await Promise.all([
     ask(...dirs, "--show-toplevel").catch(() => ask(...dirs)),
-    execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]).then(
+    execGit(["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]).then(
       ({ stdout }) => stdout.trim(),
       () => null
     ),
@@ -80,13 +77,13 @@ async function storedBranch(repoDir: string, branch: string): Promise<string> {
   const ref = `refs/heads/${branch}`;
   try {
     const list = ["for-each-ref", "--ignore-case", "--format=%(refname:lstrip=2)", ref];
-    const { stdout } = await execFileAsync("git", ["-C", repoDir, ...list]);
+    const { stdout } = await execGit(["-C", repoDir, ...list]);
     const names = stdout.split("\n").filter((name) => name.toLowerCase() === branch.toLowerCase());
     if (names.length !== 1 || names[0] === branch) {
       return branch;
     }
     // Fails where capitals count: then HEAD names a branch without commits, and the one that is listed is another.
-    await execFileAsync("git", ["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
+    await execGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
     return names[0];
   } catch {
     return branch;
@@ -297,7 +294,7 @@ async function readBranchRecords(repoDir: string, knownCommonDir?: string): Prom
     const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
     const [commonDir, { stdout }] = await Promise.all([
       knownCommonDir ?? readCommonDir(repoDir),
-      execFileAsync("git", ["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]),
+      execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]),
     ]);
     const clone = await realpath(commonDir);
     for (const entry of stdout.split("\0").slice(0, -1)) {
@@ -335,7 +332,7 @@ export async function recordedBranchDbs(repoDir: string): Promise<Map<string, st
 /** The repo's local branches with what the config has on them. Throws when git can't say. */
 export async function readLocalBranches(repoDir: string): Promise<LocalBranches> {
   const [{ stdout }, records] = await Promise.all([
-    execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
+    execGit(["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
     readBranchRecords(repoDir),
   ]);
   const names = stdout.split("\n").filter((line) => line !== "");
@@ -355,7 +352,7 @@ export async function writeConfig(repoDir: string, args: string[]): Promise<bool
   const deadline = Date.now() + CONFIG_WAIT_MS;
   while (Date.now() < deadline) {
     try {
-      await execFileAsync("git", ["-C", repoDir, "config", "--local", ...args], { env: { ...process.env, LC_ALL: "C" } });
+      await execGit(["-C", repoDir, "config", "--local", ...args], { env: { ...process.env, LC_ALL: "C" } });
       return true;
     } catch (error) {
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {

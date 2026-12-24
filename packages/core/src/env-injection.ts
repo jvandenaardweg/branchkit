@@ -12,6 +12,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileS
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
+import { gitEnv } from "./git-env";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 import { killProcessGroup } from "./process-tree";
 
@@ -96,7 +97,7 @@ export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat }
 /** True when git tracks `targetFile`; false outside a repo, or without git. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   try {
-    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { stdio: "ignore" });
+    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
