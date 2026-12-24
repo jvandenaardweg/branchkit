@@ -16,7 +16,7 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
     // Checkpoints can outlive their database (the desktop app drops only the database): those are still dropped.
     if (dbName === null || (!exists && (await listCheckpoints(ctx.connector, naming, dbName)).length === 0)) {
       const why =
-        dbName === null
+        checkout.state === "primary"
           ? `the primary checkout works on the base database ${naming.baseDbName}, which is never dropped`
           : "this worktree has no database of its own";
       print(globals, io, { checkpoints: [], database: null, dropped: false }, `nothing to drop — ${why}`);

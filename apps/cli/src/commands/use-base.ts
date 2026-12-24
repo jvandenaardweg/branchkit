@@ -1,13 +1,15 @@
 /**
  * `branchkit use-base`: this worktree stays on the base.
  */
-import { chooseBase } from "../actions/branch-db";
-import { type Globals, type Io, print } from "../io";
+import { chooseBase, onBaseAnyhow } from "../actions/branch-db";
+import { locateRepo } from "../context";
+import { folderOf, type Globals, type Io, print } from "../io";
 import { reportRedirect, withTarget } from "./target";
 
 /** `use-base` — keep this worktree on the shared base database, and remember that so nothing asks again. */
-export function runUseBase(globals: Globals, io: Io): Promise<void> {
-  return withTarget(globals, io, async (target) => {
+export async function runUseBase(globals: Globals, io: Io): Promise<void> {
+  const place = await locateRepo(folderOf(globals));
+  await withTarget({ ...globals, place: { ...place, identity: onBaseAnyhow(place.identity) } }, io, async (target) => {
     const { checkout, naming } = target;
     const { baseDbName } = naming;
     const redirect = await chooseBase(target, checkout);

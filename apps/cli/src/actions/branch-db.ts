@@ -175,6 +175,9 @@ export async function createBranchDb(
   opts: { fresh?: boolean; from?: string } = {}
 ): Promise<Created> {
   const { path } = checkout.identity;
+  if ("refusal" in checkout) {
+    throw checkout.refusal;
+  }
   if (checkout.state !== "primary") {
     return { ...(await makeDb(context, checkout.dbName, checkout.identity, opts)), needsHook: false };
   }
@@ -249,6 +252,9 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   }
   return checkpoints;
 }
+
+/** `identity` as if its worktree had chosen the base already: what is in the way of a database of its own is none for that. */
+export const onBaseAnyhow = (identity: WorktreeIdentityInfo): WorktreeIdentityInfo => ({ ...identity, choseBase: true });
 
 /** Keep `checkout` on the base: remember that, and point its env files there. */
 export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult> {

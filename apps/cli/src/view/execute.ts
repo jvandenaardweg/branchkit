@@ -16,8 +16,9 @@ import {
   setWorktreeDbProtected,
 } from "@branchkit/core/worktree-ops";
 import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "../actions/branch-db";
+import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, onBaseAnyhow, resetBranchDb } from "../actions/branch-db";
 import { pointWorktreeAt } from "../actions/env-files";
 import { promoteBranchDb } from "../actions/promote";
 import type { CliContext } from "../context";
@@ -63,7 +64,9 @@ export async function execute(
       return `wrote ${context.injection.key} to ${escaped(tilde(result.envFile, home))}${leftNote(result)}`;
     }
     case "use-base": {
-      const kept = leftNote(await chooseBase(context, await settleCheckout(ctx, worktreeOf(db))));
+      const path = worktreeOf(db);
+      const checkout = await settleCheckout(ctx, path, onBaseAnyhow(await readWorktreeIdentity(path)));
+      const kept = leftNote(await chooseBase(context, checkout));
       return `${rowLabel(db)} now uses the shared ${context.naming.baseDbName}${kept}`;
     }
     case "new":

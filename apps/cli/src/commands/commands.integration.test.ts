@@ -412,6 +412,28 @@ suite("the commands when something is off", () => {
       expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toContain(`DIRECT_URL=${uriFor("shop_dev_hotfix")}\n`);
     }, 60_000);
 
+    it("goes on with the base when its branch makes the name of another one's database, and touches nothing of that", async () => {
+      const other = join(project.tmp, "other");
+      git("worktree", "add", "-q", "-b", "Feature!", other);
+      await ok("checkpoint", "save", "before", "--worktree", project.feature);
+      const before = await dbNames();
+      const inOther = (...argv: string[]): ReturnType<typeof cli> => cli(["--worktree", other, ...argv]);
+      const refusal = `refusing to use "${own}"`;
+      expect(await inOther("run", "--", "true")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+
+      expect(await inOther("use-base")).toMatchObject({ code: 0, out: expect.stringContaining("this worktree uses the shared shop") });
+      expect(await inOther("run", "--", "true")).toMatchObject({ code: 0, err: expect.stringContaining("true runs on shop") });
+      expect((await inOther("status")).out).toContain("This worktree uses the shared database: shop");
+      expect(await inOther("env")).toMatchObject({ code: 0, out: expect.stringContaining("/shop'") });
+      expect((await inOther("ls")).code).toBe(0);
+      expect((await inOther("rm", "--yes")).out).toBe("nothing to drop — this worktree has no database of its own");
+      expect((await inOther("checkpoint", "ls")).out).toBe("no checkpoints of this worktree, which has no database of its own");
+      for (const argv of [["new"], ["checkpoint", "restore", "before", "--yes"], ["checkpoint", "rm", "before", "--yes"]]) {
+        expect(await inOther(...argv), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
+      }
+      expect(await dbNames()).toEqual(before);
+    }, 60_000);
+
     it("needs a connection string to begin with", async () => {
       rmSync(join(project.repo, ".env"));
       rmSync(join(project.repo, ".git", "branchkit.json"), { force: true });

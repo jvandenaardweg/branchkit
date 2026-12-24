@@ -5,6 +5,7 @@
  */
 import { branchById, branchOfPrimary, ownBranchId } from "@branchkit/core/branch-id";
 import { listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
+import type { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import {
   assignWorktreeDbs,
@@ -38,6 +39,8 @@ export type CheckoutDb =
   | { dbName: string; renamedFrom: string | null; state: "own" }
   /** The base, as `use-base` chose for this worktree. `dbName`: what a database of its own would be called. */
   | { dbName: string; state: "base" }
+  /** The base as well, where no database can be made: the name it would get is not free, or can't be told, as `refusal` says. */
+  | { dbName: null; refusal: RefusalError; state: "base" }
   /** Nothing yet: a question for the user. */
   | { dbName: string; state: "undecided" }
   /** The base: this is the primary checkout, and `new` gave its branch no database there. */
@@ -52,7 +55,22 @@ export interface CheckoutCatalog {
   naming: NamingConfig;
 }
 
-const matched = (identity: WorktreeIdentityInfo, match: WorktreeDbMatch): Checkout => {
+/** What `matchWorktreeDb` finds for the checkout with this identity. A refusal is an answer where the base was chosen: that is used whatever has the name. */
+function matchOf(identity: WorktreeIdentityInfo, { dbs, links, naming }: CheckoutCatalog): RefusalError | WorktreeDbMatch {
+  try {
+    return matchWorktreeDb(identity, dbs, links, naming);
+  } catch (error) {
+    if (identity.choseBase) {
+      return error as RefusalError;
+    }
+    throw error;
+  }
+}
+
+const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch): Checkout => {
+  if (match instanceof Error) {
+    return { dbName: null, identity, refusal: match, state: "base" };
+  }
   const { dbName } = match;
   if (match.kind !== "new") {
     return { dbName, identity, renamedFrom: match.renamedFrom ?? null, state: "own" };
@@ -62,12 +80,10 @@ const matched = (identity: WorktreeIdentityInfo, match: WorktreeDbMatch): Checko
 
 /**
  * What the checkout with this identity uses, without writing anything. Refuses, as {@link settleCheckout} does, when it
- * can't be told which database is its own, or when the name it would get is another branch's.
+ * can't be told which database is its own, or when the name it would get is another branch's, unless it chose the base.
  */
-export function judgeCheckout(identity: WorktreeIdentityInfo, { dbs, links, naming }: CheckoutCatalog): Checkout {
-  return identity.worksOnBase
-    ? { dbName: null, identity, state: "primary" }
-    : matched(identity, matchWorktreeDb(identity, dbs, links, naming));
+export function judgeCheckout(identity: WorktreeIdentityInfo, catalog: CheckoutCatalog): Checkout {
+  return identity.worksOnBase ? { dbName: null, identity, state: "primary" } : matched(identity, matchOf(identity, catalog));
 }
 
 /**
@@ -107,9 +123,9 @@ export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: stri
   }
   const { branch, isPrimary, path, token } = identity;
   const [dbs, links] = await Promise.all([listWorktreeDbsWithMeta(connector, naming), linkContextAt(path)]);
-  const match = matchWorktreeDb(identity, dbs, links, naming);
+  const match = matchOf(identity, { dbs, links, naming });
   // Without a token, as in a sandbox that can't write to the git dir, there is nothing to record.
-  if (token !== null && match.kind !== "new") {
+  if (token !== null && !(match instanceof Error) && match.kind !== "new") {
     if (isPrimary && branch !== null) {
       await settleBranchDb(identity, branch, match.dbName);
     }

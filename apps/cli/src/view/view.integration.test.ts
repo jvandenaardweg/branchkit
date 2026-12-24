@@ -376,6 +376,14 @@ suite("the interactive view against a real Postgres", () => {
     expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
   }, 60_000);
 
+  it("gives a worktree the shared database when its branch makes the name of another one's", async () => {
+    const other = join(project.tmp, "other");
+    project.git("worktree", "add", "-q", "-b", "Feature!", other);
+    const { last } = await view(project.repo, [at("other"), ...key("u")]);
+    expect(last).toContain("now uses the shared shop");
+    expect(await dbNames()).toContain("shop_dev_feature");
+  }, 60_000);
+
   it("forks a database for the branch of the primary checkout", async () => {
     project.git("switch", "-q", "-c", "prices");
     await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");

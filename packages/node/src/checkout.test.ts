@@ -150,6 +150,14 @@ describe("a linked worktree", () => {
     await expect(settleCheckout(ctx, other)).rejects.toThrow("it belongs to the worktree at");
     await expect(judged(other)).rejects.toThrow("it belongs to the worktree at");
   });
+
+  it("works on the base it chose, also when another worktree has the name its branch makes", async () => {
+    const other = worktree("b", "-b", "feat-x");
+    await recordBaseChoice(other);
+    await give(worktree("a", "-b", "feat/x"), "app_dev_feat_x");
+    const refusal = expect.objectContaining({ message: expect.stringContaining("it belongs to the worktree at") });
+    expect(await settled(other)).toEqual({ dbName: null, refusal, state: "base" });
+  });
 });
 
 describe("the primary checkout", () => {
