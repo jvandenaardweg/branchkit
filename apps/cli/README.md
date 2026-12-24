@@ -377,7 +377,7 @@ rows that only the base has are gone from it afterwards, and so are its versions
 shows the tables that differ first, what is lost, and asks:
 
 ```text
-Data: 5 tables differ · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
+Data: 5 tables differ · 3 base rows will be overwritten · 5 base rows will be lost · base columns lost: products.legacy_sku · not counted: rows of events
 This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects its clients. …
 ```
 
