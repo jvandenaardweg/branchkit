@@ -13,6 +13,7 @@
  */
 import { z } from "zod";
 
+import { messageOf } from "./errors";
 import { assertNamingSafe, dbNameFromConnectionString } from "./worktree-naming";
 
 // ---------------------------------------------------------------------------
@@ -36,7 +37,7 @@ export const namingSchema = z
     try {
       assertNamingSafe(naming);
     } catch (error) {
-      ctx.addIssue({ code: "custom", message: error instanceof Error ? error.message : String(error) });
+      ctx.addIssue({ code: "custom", message: messageOf(error) });
     }
   });
 

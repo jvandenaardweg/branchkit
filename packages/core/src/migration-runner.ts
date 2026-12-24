@@ -44,9 +44,6 @@ export function runMigrateCommand(opts: {
     // streams and their readline interfaces are required: a broken pipe (e.g. after the
     // SIGKILL above) emits 'error', which with no listener would crash the main process.
     for (const stream of [child.stdout, child.stderr]) {
-      if (!stream) {
-        continue;
-      }
       stream.on("error", () => {});
       const rl = createInterface({ input: stream });
       rl.on("line", (line) => onEvent({ type: "log", data: line }));

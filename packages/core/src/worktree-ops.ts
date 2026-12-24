@@ -17,7 +17,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { MigrationAdapter } from "./adapters/adapter";
 import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
 import { type DbKind, type DbMeta, dbCommentSql, kindOf, type MetaOf, readDbMeta, readDbMetas, setDbComment } from "./db-meta";
-import { RefusalError } from "./errors";
+import { messageOf, RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
@@ -153,10 +153,6 @@ async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: 
       ctx.onEvent({ type: "step:start", ...waiting });
     }
   );
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function nowIso(): string {
@@ -364,7 +360,7 @@ async function cloneViaTemplateIfIdle(ctx: WorktreeOpsContext, fromDb: string, t
       return true;
     } catch (error) {
       // A client connected just now, the role does not own `fromDb`, its collation version changed, …
-      log(ctx, `could not copy the files of ${fromDb}: ${errorText(error)}`);
+      log(ctx, `could not copy the files of ${fromDb}: ${messageOf(error)}`);
       return false;
     }
   });
@@ -617,7 +613,7 @@ async function dropUnusedStarts(ctx: WorktreeOpsContext): Promise<void> {
       }
     });
   } catch (error) {
-    warn(ctx, `could not drop the starting copies that are no longer used: ${errorText(error)}`);
+    warn(ctx, `could not drop the starting copies that are no longer used: ${messageOf(error)}`);
   }
 }
 
@@ -748,7 +744,7 @@ async function dropReplicationSlots(ctx: WorktreeOpsContext, dbName: string): Pr
       client.query("SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE database = $1", [dbName])
     );
   } catch (error) {
-    warn(ctx, `could not drop the replication slots of "${dbName}": ${error instanceof Error ? error.message : error}`);
+    warn(ctx, `could not drop the replication slots of "${dbName}": ${messageOf(error)}`);
   }
 }
 
@@ -1095,7 +1091,7 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
             });
             return null;
           } catch (error) {
-            return errorText(error).split("\n")[0];
+            return messageOf(error).split("\n")[0];
           }
         });
   if (why === null) {
@@ -1106,7 +1102,7 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
   } catch (error) {
     warn(
       ctx,
-      `could not update ${snapshotDbName}, so it is used as it is, with ${baseDbName}'s data from ${meta.snapshotAt ?? "an unknown time"}: ${errorText(error)}`
+      `could not update ${snapshotDbName}, so it is used as it is, with ${baseDbName}'s data from ${meta.snapshotAt ?? "an unknown time"}: ${messageOf(error)}`
     );
   }
 }
@@ -1429,7 +1425,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
       const start = await startAtSnapshot(ctx, startPoint);
       await setDbComment(ctx.connector, source, "branch", { ...sourceMeta, lastPromotedAt: nowIso(), ...start });
     } catch (error) {
-      warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${error instanceof Error ? error.message : error}`);
+      warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${messageOf(error)}`);
     }
     return backup;
   };

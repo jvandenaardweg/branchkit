@@ -393,8 +393,8 @@ export async function listShapes(client: SqlClient): Promise<{ columnsByTable: M
 }
 
 async function fingerprint(client: SqlClient, ref: DataDiffTableRef, values: string[]): Promise<{ count: number; fp: string }> {
-  const { rows } = await client.query<{ fp: string; n: string }>(fingerprintSql(ref, values));
-  return { count: Number(rows[0]?.n ?? 0), fp: rows[0]?.fp ?? "0" };
+  const [{ fp, n }] = (await client.query<{ fp: string; n: string }>(fingerprintSql(ref, values))).rows;
+  return { count: Number(n), fp };
 }
 
 /** Scan one side's PK texts + row hashes into a map (insertion order = PK order). */
