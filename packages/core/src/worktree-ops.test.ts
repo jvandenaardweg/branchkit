@@ -1,6 +1,11 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MigrationAdapter } from "./adapters/adapter";
+import { DrizzleMigrationAdapter } from "./adapters/drizzle";
 import { NoneAdapter } from "./adapters/none";
 import { PrismaMigrationAdapter } from "./adapters/prisma";
 import { isRefusalError } from "./errors";
@@ -1231,6 +1236,17 @@ describe("backupBehindMain", () => {
   it("lists the main-checkout migrations missing from the backup", async () => {
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { [BACKUP]: ["m1"] });
     expect(await backupBehindMain(adapter, new FakePg(), BACKUP, "/main")).toEqual(["m2"]);
+  });
+
+  it("knows the names of Drizzle's migrations, which are only in the main checkout", async () => {
+    const main = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await mkdir(join(main, "drizzle/meta"), { recursive: true });
+    const entries = ["0000_init", "0001_more"].map((tag, idx) => ({ idx, tag, when: idx }));
+    await writeFile(join(main, "drizzle/meta/_journal.json"), JSON.stringify({ entries }));
+    const pg = new FakePg();
+    pg.dbs.add(BACKUP);
+    pg.drizzleApplied.set(BACKUP, [{ created_at: "0", hash: "h" }]);
+    expect(await backupBehindMain(new DrizzleMigrationAdapter(), pg, BACKUP, main)).toEqual(["0001_more"]);
   });
 
   it("returns null when the adapter does not guard or the history is unknown", async () => {

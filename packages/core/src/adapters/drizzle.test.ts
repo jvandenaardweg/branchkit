@@ -109,6 +109,10 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     expect(await adapter.listAppliedMigrations(fake, "db", [dirA, dirB])).toEqual(["0000_from_a"]);
   });
 
+  it("guards a promote", () => {
+    expect(new DrizzleMigrationAdapter().guardsPromote).toBe(true);
+  });
+
   it("takes no notice of a checkout without a journal", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1 }]);

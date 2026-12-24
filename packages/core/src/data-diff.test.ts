@@ -314,6 +314,7 @@ describe("dataDiffSummaryLine", () => {
     const tables = [
       table("events", { ref: { schema: "log", table: "events" }, status: "differs" }),
       table("visits", { status: "differs" }),
+      table("users", { counts: { added: 1, changed: 0, removed: 0 }, status: "differs" }),
     ];
     expect(dataDiffSummaryLine({ ...diff(2, 0), tables })).toEqual({
       text: "Data: 2 tables differ · not counted: rows of log.events, visits",

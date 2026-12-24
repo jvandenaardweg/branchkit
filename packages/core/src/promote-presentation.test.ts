@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  aheadIsFullyMergedUpstream,
   blockingMigrationCount,
   collationStatus,
   detectCollationMismatch,
@@ -220,6 +221,7 @@ describe("snapshotDriftStatus", () => {
 
   it("is unknown for null drift", () => {
     expect(snapshotDriftStatus(null)).toMatchObject({ known: false, inSync: false, tone: "muted" });
+    expect(snapshotDriftStatus({ ahead: 0, behind: 0 })).toMatchObject({ known: true });
   });
 
   it("is in sync at zero drift", () => {
@@ -492,6 +494,14 @@ describe("mainCheckoutDriftStatus", () => {
       label: "main checkout matches origin",
       tone: "green",
     });
+  });
+});
+
+describe("aheadIsFullyMergedUpstream", () => {
+  it("is only when there are some, and all of them are on origin", () => {
+    expect(aheadIsFullyMergedUpstream(status({}))).toBe(false);
+    expect(aheadIsFullyMergedUpstream(status({ ahead: ["a", "b"], aheadMergedUpstream: ["a"] }))).toBe(false);
+    expect(aheadIsFullyMergedUpstream(status({ ahead: ["a"], aheadMergedUpstream: ["a"] }))).toBe(true);
   });
 });
 

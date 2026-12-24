@@ -156,8 +156,17 @@ describe("scanMigrationSql classification", () => {
     expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) NOT NULL DEFAULT 0")).toBe("other");
     expect(kind("ALTER TABLE t ADD COLUMN a numeric(f(1, 2), 2) NOT NULL DEFAULT 0")).toBe("other");
     expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) DEFAULT 0, ADD COLUMN b int NOT NULL")).toBe("add_column_not_null");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) NOT NULL")).toBe("add_column_not_null");
+    expect(kind("ALTER TABLE t ADD COLUMN a numeric(f(1, 2), 2) NOT NULL")).toBe("add_column_not_null");
     // One parenthesis too many does not hide what follows.
     expect(kind("ALTER TABLE t ADD COLUMN a int) DEFAULT 0, ADD COLUMN b int NOT NULL")).toBe("add_column_not_null");
+  });
+
+  it("sees a change of a column whose name has no quotes", () => {
+    const kind = (sql: string) => scanMigrationSql(sql).statements[0].kind;
+    expect(kind("ALTER TABLE t ALTER COLUMN email SET NOT NULL")).toBe("set_not_null");
+    expect(kind("ALTER TABLE t ALTER COLUMN email TYPE text")).toBe("alter_column_type");
+    expect(kind("ALTER TABLE t ALTER COLUMN email SET DATA TYPE text")).toBe("alter_column_type");
   });
 
   it("names the first of several clauses that are as bad", () => {
@@ -195,8 +204,8 @@ describe("scanMigrationSql classification", () => {
   });
 
   it("rolls up counts across statements", () => {
-    const { counts } = scanMigrationSql('DROP TABLE "a"; DROP INDEX "i"; CREATE INDEX "j" ON "a" ("x");');
-    expect(counts).toEqual({ destructive: 1, total: 3, warn: 1 });
+    const { counts } = scanMigrationSql('DROP TABLE "a"; DROP INDEX "i"; CREATE INDEX "j" ON "a" ("x"); SELECT 1; SELECT 2;');
+    expect(counts).toEqual({ destructive: 1, total: 5, warn: 1 });
   });
 });
 

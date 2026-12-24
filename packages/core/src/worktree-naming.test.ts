@@ -148,6 +148,11 @@ describe("isBackupDbName", () => {
 });
 
 describe("isWorktreeCloneDbName", () => {
+  it("never takes the base or the snapshot for one, not even when they are called like one", () => {
+    const cfg = { ...CUSTOM, baseDbName: "myapp_wt_main", snapshotDbName: "myapp_wt_snapshot" };
+    expect(["myapp_wt_main", "myapp_wt_snapshot", "myapp_wt_x"].filter((name) => isWorktreeCloneDbName(name, cfg))).toEqual(["myapp_wt_x"]);
+  });
+
   it("accepts dev-prefixed clones and shadows, never base, snapshot or a backup sharing the prefix", () => {
     const naming = defaultNamingForBase("myapp_dev"); // backups (myapp_dev_bak_*) share the dev prefix
     expect(isWorktreeCloneDbName("myapp_dev_feature", naming)).toBe(true);

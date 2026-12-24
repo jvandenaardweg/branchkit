@@ -384,6 +384,16 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("A=1\n");
   });
 
+  it("writes a tracked file that was chosen explicitly, and one that is not in a repository", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", ".env"]);
+    for (const path of [dir, await tmp()]) {
+      expect((await injectConnection(fixed, path, "postgres://x/db")).wroteFile).toBe(join(path, ".env"));
+    }
+    expect(await readFile(join(dir, ".env"), "utf8")).toContain("A=1\nDATABASE_URL=");
+  });
+
   it("never writes through a link to another checkout's file, existing or not", async () => {
     const [main, dir] = [await repo(), await repo()];
     await writeFile(join(main, ".env"), "DATABASE_URL=base\n");
