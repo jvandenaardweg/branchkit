@@ -38,6 +38,8 @@ vi.mock("./version", () => ({ VERSION: "0.2.0" }));
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
+/** Before 15, Postgres does not record the version of a collation. */
+const itSince15 = it.skipIf((major ?? 0) < 15);
 
 const TSX = import.meta.resolve("tsx");
 const OTHER_CLIENTS =
@@ -1525,20 +1527,24 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await backups()).toEqual([]);
     }, 60_000);
 
-    it("refuses a base whose backup could not be restored, before it compares or asks", async () => {
-      const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
-      const [{ v }] = await sql("postgres", recorded);
-      const setVersion = (version: unknown) =>
-        sql("postgres", `UPDATE pg_database SET datcollversion = '${version}' WHERE datname = 'e2e_promote'`);
-      await setVersion("0.1");
-      const result = await promote("--yes");
-      await setVersion(v);
+    itSince15(
+      "refuses a base whose backup could not be restored, before it compares or asks",
+      async () => {
+        const recorded = "SELECT datcollversion AS v FROM pg_database WHERE datname = 'e2e_promote'";
+        const [{ v }] = await sql("postgres", recorded);
+        const setVersion = (version: unknown) =>
+          sql("postgres", `UPDATE pg_database SET datcollversion = '${version}' WHERE datname = 'e2e_promote'`);
+        await setVersion("0.1");
+        const result = await promote("--yes");
+        await setVersion(v);
 
-      expect(result.code).toBe(2);
-      expect(result.err.join("\n")).toMatch(
-        /^error: refusing to promote: the server's collation library changed[^]*REFRESH COLLATION VERSION;$/
-      );
-    }, 60_000);
+        expect(result.code).toBe(2);
+        expect(result.err.join("\n")).toMatch(
+          /^error: refusing to promote: the server's collation library changed[^]*REFRESH COLLATION VERSION;$/
+        );
+      },
+      60_000
+    );
 
     it("replaces the base and the snapshot, keeps the old base as a backup, and leaves the branch in use", async () => {
       const app = new Client({ connectionString: uriFor(branchDb) });
