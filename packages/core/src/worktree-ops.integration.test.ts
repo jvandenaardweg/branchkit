@@ -17,7 +17,7 @@ import { NoneAdapter } from "./adapters/none";
 import type { OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient, WorktreeOpEvent } from "./pg-ports";
 import { readDbWriteCount, readSnapshotDataFreshness } from "./snapshot-freshness";
 import { interceptQueries } from "./testing/fake-pg";
-import { hasDocker, startPostgres } from "./testing/postgres-container";
+import { hasDocker, serverIn, startPostgres } from "./testing/postgres-container";
 import { defaultNamingForBase, type NamingConfig, shadowDbNameFor } from "./worktree-naming";
 import {
   backupBase,
@@ -55,41 +55,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
 
   beforeAll(async () => {
     container = await startPostgres(16);
-    const baseUri = container.getConnectionUri();
-    uriFor = (db) => {
-      const url = new URL(baseUri);
-      url.pathname = `/${db}`;
-      return url.toString();
-    };
-
-    connector = {
-      async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-        const client = new Client({ connectionString: uriFor(database) });
-        await client.connect();
-        try {
-          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
-          return await fn(sql);
-        } finally {
-          await client.end();
-        }
-      },
-    };
-
-    // pg_dump | pg_restore executed INSIDE the container (its own binaries match the
-    // server), reaching Postgres over TCP with the container's credentials.
-    tools = {
-      async dumpRestore(fromDb: string, toDb: string, onEvent: OnEvent): Promise<void> {
-        onEvent({ data: `pg_dump ${fromDb} | pg_restore ${toDb}`, type: "log" });
-        const user = container.getUsername();
-        const pass = container.getPassword();
-        const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc --no-owner --no-privileges -d ${fromDb}`;
-        const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
-        const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
-        if (result.exitCode !== 0) {
-          throw new Error(`dumpRestore(${fromDb} -> ${toDb}) failed (exit ${result.exitCode}): ${result.output}`);
-        }
-      },
-    };
+    ({ connector, tools, uriFor } = serverIn(container));
   }, 120_000);
 
   afterAll(async () => {
@@ -422,6 +388,38 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       await dropWorktreeDb(ctx, "itest_dev_b");
       expect(await listStartCopies(connector, NAMING)).toEqual([]);
       await looking.end();
+    },
+    TIMEOUT
+  );
+
+  it(
+    "a branch is replaced once its copy is there: a checkpoint Postgres won't copy leaves it alone, and such a snapshot is made again",
+    async () => {
+      const { ctx } = makeCtx();
+      await createWorktreeDb(ctx, "itest_dev_a");
+      await saveCheckpoint(ctx, "itest_dev_a", "before");
+      await run("itest_dev_a", "INSERT INTO widget VALUES (4)");
+      // As after an update of the server's image. Postgres reads it when it copies.
+      const outdated = (db: string) => run("postgres", "UPDATE pg_database SET datcollversion = '0.1' WHERE datname = $1", [db]);
+      const app = new Client({ connectionString: uriFor("itest_dev_a") });
+      app.on("error", () => {});
+      await app.connect();
+
+      await outdated("ckpt_itest_dev_a_before");
+      await expect(restoreCheckpoint(ctx, "itest_dev_a", "before")).rejects.toThrow(/collation version mismatch/);
+      expect(await widgetCount("itest_dev_a")).toBe(4);
+      expect((await app.query("SELECT 1")).rows).toHaveLength(1);
+
+      await outdated("itest_snap");
+      await createWorktreeDb(ctx, "itest_dev_a");
+      expect(await widgetCount("itest_dev_a")).toBe(3);
+      await expect(app.query("SELECT 1")).rejects.toThrow();
+      const names = (await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'itest%' ORDER BY 1")).map(
+        (row) => row.datname
+      );
+      expect(names).toEqual(["itest_base", "itest_dev_a", "itest_snap"]);
+      expect(await readDbMeta(connector, "itest_dev_a")).toMatchObject({ clonedFrom: "itest_snap", kind: "branch" });
+      await dropCheckpointsOf(ctx, "itest_dev_a");
     },
     TIMEOUT
   );

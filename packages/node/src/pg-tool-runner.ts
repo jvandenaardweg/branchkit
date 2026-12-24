@@ -155,12 +155,13 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
     throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
   }
   const params = pgConnectionParams(connectionString);
-  const { host, user } = params;
-  const port = String(params.port);
+  // A password that is missing is an error: nobody sees the question for it.
+  const server = ["-h", params.host, "-p", String(params.port), "-U", params.user, "--no-password"];
   const libDir = join(pgRootDir, String(major), "lib");
   const env = {
     ...process.env,
-    PGPASSWORD: params.password,
+    // Without one, the tools look where the driver does: in $PGPASSWORD and the password file.
+    ...(params.password && { PGPASSWORD: params.password }),
     ...tlsEnv(connectionString),
     ...loaderEnv(existsSync(libDir) ? libDir : null),
   };
@@ -169,7 +170,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
 
   return {
     dumpSchema(db: string): Promise<string> {
-      const args = ["-h", host, "-p", port, "-U", user, "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", db];
+      const args = [...server, "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", db];
       return new Promise((resolve, reject) => {
         execFile(toolPath(pgRootDir, "pg_dump", major), args, { env, maxBuffer: 1 << 28, signal }, (error, stdout, stderr) => {
           if (error) {
@@ -195,8 +196,8 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
       void sizeProbe;
       return new Promise<void>((resolve, reject) => {
         // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
-        const dumpArgs = ["-h", host, "-p", port, "-U", user, "-Fc", "--compress=0", fromDb];
-        const restoreArgs = ["-h", host, "-p", port, "-U", user, "--no-owner", "--no-privileges", "-d", toDb];
+        const dumpArgs = [...server, "-Fc", "--compress=0", fromDb];
+        const restoreArgs = [...server, "--no-owner", "--no-privileges", "-d", toDb];
         const dump = spawn(toolPath(pgRootDir, "pg_dump", major), dumpArgs, { env, stdio: ["ignore", "pipe", "pipe"] });
         const restore = spawn(toolPath(pgRootDir, "pg_restore", major), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
 

@@ -12,9 +12,9 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { computeDataDiff, type DataDiffResult, fetchRowDiffPage, pinSession, tableKey } from "./data-diff";
-import type { PgConnector, SqlClient } from "./pg-ports";
+import type { PgConnector } from "./pg-ports";
 import { listDifferingRows, readRow } from "./table-rows";
-import { hasDocker, startPostgres } from "./testing/postgres-container";
+import { hasDocker, serverIn, startPostgres } from "./testing/postgres-container";
 
 const TIMEOUT = 60_000;
 const BASE = "itest_dd_base";
@@ -33,24 +33,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
 
   beforeAll(async () => {
     container = await startPostgres(16);
-    const baseUri = container.getConnectionUri();
-    const uriFor = (db: string): string => {
-      const url = new URL(baseUri);
-      url.pathname = `/${db}`;
-      return url.toString();
-    };
-    connector = {
-      async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
-        const client = new Client({ connectionString: uriFor(database) });
-        await client.connect();
-        try {
-          const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
-          return await fn(sql);
-        } finally {
-          await client.end();
-        }
-      },
-    };
+    ({ connector } = serverIn(container));
 
     // Shared shape on both sides; content diverges below.
     const schema = `

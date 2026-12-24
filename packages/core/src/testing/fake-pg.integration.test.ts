@@ -18,7 +18,7 @@ const EXISTS = "SELECT 1 FROM pg_database WHERE datname = $1";
 const DISCONNECT = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${A}' AND pid <> pg_backend_pid();`;
 const IN_USE = "SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' LIMIT 1";
 const COMMENT = `COMMENT ON DATABASE "${A}" IS E'{"note":"it''s a \\\\\\\\path"}';`;
-const READ_COMMENT = "SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = $1";
+const READ_COMMENT = "SELECT pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1";
 const COLLATION =
   "SELECT datcollversion AS recorded, pg_database_collation_actual_version(oid) AS actual FROM pg_database WHERE datname = $1";
 

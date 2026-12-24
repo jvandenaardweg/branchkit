@@ -143,7 +143,8 @@ Everything else has one home, and the other places link to it:
   as last fetched — has migrations missing everywhere locally; the fix is pulling the main
   checkout), or has `pending` on-disk-but-unapplied migrations. Promote-safety is compared
   against the **primary worktree**, not the process's cwd, and while that is on a branch with its own database, against
-  what is committed on the main branch; origin state is resolved best-effort
+  what is committed on the main branch. The CLI also refuses in a repo with several migration folders, since it checks
+  only one; origin state is resolved best-effort
   by callers (`@branchkit/node/origin-migrations`) and its absence degrades to today's
   local-only behavior. The tool never fetches **implicitly** — origin state refreshes only via
   the per-project opt-in background fetch (configurable cadence), the manual Fetch now action, or the CLI's

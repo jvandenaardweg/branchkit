@@ -118,7 +118,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
 /** Seed base + snapshot so ensure can TEMPLATE-clone without a dump/restore. */
 export function seedServer(pg: FakePg): void {
   pg.dbs.add("app_dev");
-  pg.dbs.add("app_snap");
+  pg.addSnapshot("app_snap");
 }
 
 /** A worktree DB with cloned-by-us provenance. */

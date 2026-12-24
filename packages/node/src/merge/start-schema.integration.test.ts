@@ -705,6 +705,89 @@ suite("the start of a branch, and migrations", () => {
     });
   });
 
+  describe("and values that both sides changed in a row that a migration wrote", () => {
+    const SETTINGS = `CREATE TABLE settings (id int PRIMARY KEY, api_token uuid DEFAULT gen_random_uuid(), next_run timestamptz DEFAULT now(), n int);
+      INSERT INTO settings (id) SELECT generate_series(1, 6);`;
+    const THEME = "ALTER TABLE settings ADD COLUMN theme text; UPDATE settings SET theme = 'dark'";
+    const columnsOf = ({ conflicts }: Awaited<ReturnType<MergeDatabases["plan"]>>): unknown =>
+      conflicts.map(({ key, kind, values }) => [kind, key, values.map(({ column }) => column)]);
+
+    it.each([1, 6])("asks about each when the migration left them alone, in a table of %i rows", async (rows) => {
+      const db = await create(`${SETTINGS} DELETE FROM settings WHERE id > ${rows};`);
+      await db.run("branch", "UPDATE settings SET api_token = '00000000-0000-0000-0000-00000000000b', next_run = '2030-01-01'");
+      await db.run("base", "UPDATE settings SET api_token = '00000000-0000-0000-0000-00000000000a', next_run = '2031-01-01'");
+      await migrate(db, ["base", "branch"], "20260210000000_theme", THEME);
+      await bringAlong(db);
+      const wanted = Array.from({ length: rows }, (_, i) => ["both-changed", [String(i + 1)], ["api_token", "next_run"]]);
+      expect(columnsOf(await db.plan("branch"))).toEqual(wanted);
+      expect(columnsOf(await db.plan("base"))).toEqual(wanted);
+    });
+
+    it("asks when the migration wrote them in too few rows to tell", async () => {
+      const db = await create(`${SETTINGS} DELETE FROM settings WHERE id > 1;`);
+      await migrate(db, ["base", "branch"], "20260210000000_next", "UPDATE settings SET next_run = '2027-01-01'");
+      await db.run("branch", "UPDATE settings SET next_run = '2030-01-01'");
+      await db.run("base", "UPDATE settings SET next_run = '2031-01-01'");
+      await bringAlong(db);
+      expect(columnsOf(await db.plan("branch"))).toEqual([["both-changed", ["1"], ["next_run"]]]);
+    });
+
+    it("asks about nothing that the migration made: a new column, new rows, and a time in many rows", async () => {
+      const db = await create(`${SETTINGS} CREATE TABLE plans (name text PRIMARY KEY, made_at timestamptz DEFAULT clock_timestamp());
+        INSERT INTO plans VALUES ('free'), ('pro');`);
+      await db.run("all", "DELETE FROM plans WHERE name = 'pro'");
+      const sql = `ALTER TABLE plans ADD COLUMN public_id uuid DEFAULT gen_random_uuid(); INSERT INTO plans VALUES ('team');
+        UPDATE settings SET next_run = clock_timestamp()`;
+      await migrate(db, ["base", "branch"], "20260210000000_plans", sql);
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [], warnings: [] });
+    });
+
+    it("knows the rows again after migrations gave the table and its key other names", async () => {
+      const db = await create(`${SETTINGS} DELETE FROM settings WHERE id > 1;`);
+      await db.run("branch", "UPDATE settings SET next_run = '2030-01-01'");
+      await db.run("base", "UPDATE settings SET next_run = '2031-01-01'");
+      await migrate(db, ["base", "branch"], "20260210000000_theme", THEME);
+      await migrate(
+        db,
+        ["base", "branch"],
+        "20260211000000_names",
+        "ALTER TABLE settings RENAME COLUMN id TO number; ALTER TABLE settings RENAME COLUMN next_run TO runs_at; ALTER TABLE settings RENAME TO options; UPDATE options SET n = 1"
+      );
+      await bringAlong(db);
+      expect(columnsOf(await db.plan("branch"))).toEqual([["both-changed", ["1"], ["runs_at"]]]);
+    });
+
+    it("goes by how the rows were before the migrations that it still has to look at, not before older ones", async () => {
+      const db = await create(`${SETTINGS} DELETE FROM settings WHERE id > 1;`);
+      await db.run("branch", "UPDATE settings SET next_run = '2030-01-01'");
+      await migrate(db, ["base", "branch"], "20260210000000_theme", THEME);
+      await bringAlong(db);
+      await db.merge("branch");
+      await db.run("branch", "UPDATE settings SET next_run = '2032-01-01'");
+      await db.run("base", "UPDATE settings SET next_run = '2033-01-01'");
+      await migrate(db, ["base", "branch"], "20260211000000_n", "UPDATE settings SET n = 1");
+      // While the tables differ, the rows are not looked at, and another migration can follow.
+      await db.run("base", "ALTER TABLE settings RENAME COLUMN n TO m");
+      await bringAlong(db);
+      await db.run("base", "ALTER TABLE settings RENAME COLUMN m TO n");
+      await migrate(db, ["base", "branch"], "20260212000000_n", "UPDATE settings SET n = 2");
+      await bringAlong(db);
+      const plan = await db.plan("branch");
+      expect(columnsOf(plan)).toEqual([["both-changed", ["1"], ["next_run"]]]);
+      expect(plan.conflicts[0].values[0].start).toContain("2030-01-01");
+    });
+
+    it("takes a table whose key a migration replaced for a new one", async () => {
+      const db = await create(`${SETTINGS} DELETE FROM settings WHERE id > 1;`);
+      const sql =
+        "ALTER TABLE settings ADD COLUMN name text; UPDATE settings SET name = 'one'; ALTER TABLE settings DROP COLUMN id, ADD PRIMARY KEY (name)";
+      await migrate(db, ["base", "branch"], "20260210000000_key", sql);
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [] });
+    });
+  });
+
   it("says so when a migration can't be found, or fails", async () => {
     const db = await create();
     for (const which of ["base", "branch"] as const) {
@@ -731,7 +814,11 @@ suite("the start of a branch, and migrations", () => {
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);
     // It would run this one too, which neither database has.
     await migrate(db, [], "20260299000000_later", "SELECT 1");
-    await expect(bringAlong(db, adapter(runs(sql)))).rejects.toThrow(`${db.names.branch} lacks 20260299000000_later, which is in ${dir}`);
+    await expect(bringAlong(db, adapter(runs(sql)))).rejects.toThrow(
+      new RegExp(
+        `^${db.names.branch} lacks 20260299000000_later, which is in ${dir}, .*\\. Run \`branchkit run -- .*\` in its checkout first$`
+      )
+    );
     await rm(join(dir, "prisma/migrations/20260299000000_later"), { recursive: true });
     await bringAlong(db, adapter(runs(sql)));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });

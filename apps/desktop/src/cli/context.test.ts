@@ -116,7 +116,7 @@ describe("buildCliContext", () => {
     expect(mocks.createPooledConnector).toHaveBeenCalledWith(CONNECTION, { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
     expect(result.ctx.naming).toBe(EXPORTED_ENTRY.naming);
     expect(result.ctx.migrations).toEqual({ adapter: true });
-    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(EXPORTED_ENTRY.migration);
+    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(EXPORTED_ENTRY.migration, CONNECTION);
     expect(result.ctx.onEvent).toBe(onEvent);
 
     // No exported-entry miss → no note written to stderr.
@@ -137,7 +137,7 @@ describe("buildCliContext", () => {
     expect(mocks.fallbackEntry).toHaveBeenCalledWith("/repo", CONNECTION);
     expect(result.entry).toBe(FALLBACK_ENTRY);
     expect(result.ctx.naming).toBe(FALLBACK_ENTRY.naming);
-    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(FALLBACK_ENTRY.migration);
+    expect(mocks.buildMigrationAdapter).toHaveBeenCalledWith(FALLBACK_ENTRY.migration, CONNECTION);
 
     expect(stderrSpy).toHaveBeenCalledTimes(1);
     const note = stderrSpy.mock.calls[0][0] as string;

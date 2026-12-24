@@ -26,6 +26,7 @@ const own: Status = {
   },
   settings: [],
   state: "own",
+  uncheckedMigrations: [],
   worktree: "/code/shop-add-sale",
 };
 /** A worktree without a database of its own has nothing to say about one. */
@@ -40,15 +41,23 @@ const none: Status = {
   state: "undecided",
 };
 
-const lines = (status: Status, branchDbs = 1, inPrimary = false, onBase: Status["settings"] = []): string[] =>
+const lines = (
+  status: Status,
+  branchDbs = 1,
+  inPrimary = false,
+  onBase: Status["settings"] = [],
+  refusal: string | null = null
+): string[] =>
   statusLines(status, {
     branchDbs,
     color: false,
     inPrimary,
     isMainBranch: status.branch === "main",
+    leftOver: [],
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
     onBase,
+    refusal,
   });
 /** What it says of the apps. */
 const app = (apps: Status["apps"]): string | undefined =>
@@ -70,6 +79,16 @@ describe("statusLines", () => {
       "See what changed: branchkit diff",
     ]);
     expect(lines({ ...own, from: "shop_dev_api" }).join("\n")).toContain("Copied from  shop_dev_api, 2h ago");
+  });
+
+  it("says which migrations its verdict is not about", () => {
+    const uncheckedMigrations = ["packages/auth/drizzle", "packages/shop/prisma/migrations"];
+    expect(lines({ ...own, uncheckedMigrations }).slice(-4)).toEqual([
+      "",
+      "! not checked: the migrations in packages/auth/drizzle, packages/shop/prisma/migrations. Branchkit can check only one folder, so promote refuses",
+      "",
+      "See what changed: branchkit diff",
+    ]);
   });
 
   it("says which settings lead to the database of another branch, and what points them back", () => {
@@ -95,6 +114,16 @@ describe("statusLines", () => {
     expect(lines({ ...own, settings: onBase }, 1, false, onBase)).toContain(
       `! DATABASE_URL in .env.local leads to the shared shop_development — \`branchkit new\` points this worktree to ${own.database}`
     );
+  });
+
+  it("shows no control character of a file, a branch or a program as it is", () => {
+    const setting = { branch: "b", database: "shop_dev_b", file: ".env.\u001B[2Ax", key: "DATABASE_URL" };
+    const clients = [{ command: "no\u001B[2Ade", connections: 1, databases: [DB], pid: 1 }];
+    const text = lines({ ...own, apps: { clients, state: "ok", wrong: [] }, branch: "a\u009B2A", settings: [setting] }).join("\n");
+    expect(text).toContain(String.raw`DATABASE_URL in .env.\x1b[2Ax leads to`);
+    expect(text).toContain(String.raw`✓ no\x1b[2Ade (pid 1) uses`);
+    expect(text).toContain(String.raw`Branch       a\x9b2A`);
+    expect(text).not.toMatch(/[^\P{Cc}\n]/u);
   });
 
   it("says what to run without a database of its own", () => {
@@ -131,6 +160,14 @@ describe("statusLines", () => {
     expect(lines(primary, 0).join("\n")).not.toContain("Branches");
     expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new on it");
     expect(lines({ ...primary, branch: "feature/search" }, 3).at(-1)).toBe("Give this branch its own database: branchkit new");
+  });
+
+  it("does not offer a database where `new` refuses, and says why", () => {
+    const refusal = 'refusing to use "shop_dev_test": it is a\u001B[2A test';
+    const shown = String.raw`refusing to use "shop_dev_test": it is a\x1b[2A test`;
+    const base: Status = { ...none, branch: "test", database: "shop_development", state: "base" };
+    expect(lines(base, 1, false, [], refusal).at(-1)).toBe(`This worktree can't get its own database: ${shown}`);
+    expect(lines({ ...base, state: "primary" }, 1, true, [], refusal).at(-1)).toBe(`This branch can't get its own database: ${shown}`);
   });
 
   it("speaks of the branch in the primary checkout, where the database goes with that", () => {

@@ -1,31 +1,18 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { runMigrateCommand } from "./migration-runner";
 import type { WorktreeOpEvent } from "./pg-ports";
+import { isRunning } from "./testing/is-running";
 
 vi.mock("node:child_process", async (original) => {
   const child = await original<typeof import("node:child_process")>();
   return { ...child, spawn: vi.fn(child.spawn) };
 });
-
-const execFileAsync = promisify(execFile);
-
-/** Whether `pid` is still a live (non-zombie) process; false once it's gone or reaped. */
-async function isRunning(pid: number): Promise<boolean> {
-  try {
-    const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
-    const stat = stdout.trim();
-    return stat !== "" && !stat.startsWith("Z");
-  } catch {
-    return false;
-  }
-}
 
 /** Collect emitted events so assertions can inspect streamed log lines. */
 function recorder() {

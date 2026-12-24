@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isSafeMigrationName } from "../migration-sql";
@@ -16,27 +16,36 @@ import {
 
 export type { ListDirEntries };
 
-/** Prisma's migration bookkeeping table (in the default schema). */
+/** Prisma's migration bookkeeping table. */
 export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
 
-const PRISMA_APPLIED_QUERY = `SELECT migration_name FROM ${PRISMA_MIGRATIONS_TABLE} WHERE finished_at IS NOT NULL ORDER BY migration_name;`;
+/** The table in `schema`, the one that Prisma is told in `?schema=`; without one, where the search_path finds it. */
+const migrationsTable = (schema: string | undefined): string =>
+  schema ? `"${schema.replaceAll('"', '""')}"."${PRISMA_MIGRATIONS_TABLE}"` : PRISMA_MIGRATIONS_TABLE;
 
 // Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
 export { DEFAULT_PRISMA_MIGRATIONS_PATH };
 
 // Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
 // optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.
-export const PRISMA_MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
+const DATED_MIGRATION_DIR_PATTERN = /^\d{14}(_|$)/;
+
+/**
+ * Those, and the names that sort before every date: Prisma's guides have people make `0_init` as a
+ * baseline and `000000000000_squashed_migrations`.
+ */
+export const PRISMA_MIGRATION_DIR_PATTERN = /^(\d{14}|0\d*)(_|$)/;
 
 /**
  * A Prisma migrations dir carries a committed `migration_lock.toml`; a dir named
- * `migrations` holding timestamped entries counts too (lock file gitignored).
+ * `migrations` holding timestamped entries counts too (lock file gitignored). Not one
+ * with only `0_init` or `0001_init`: other tools number theirs like that.
  */
 function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
-  return name === "migrations" && entries.some((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name));
+  return name === "migrations" && entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name));
 }
 
 /**
@@ -59,14 +68,14 @@ export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEnt
 
 /**
  * True if the database has a `_prisma_migrations` table (i.e. Prisma manages it).
- * Resolved via the connection's search_path, same as the adapter's own queries.
+ * Looked for in `schema`, or else via the connection's search_path, same as the adapter's own queries.
  * Distinct from {@link PrismaMigrationAdapter.listAppliedMigrations}, which returns
  * `[]` for both "table absent" and "table empty". Errors other than a missing
  * relation (unreachable server, bad role, …) are rethrown.
  */
-export async function detectPrismaMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
+export async function detectPrismaMigrations(connector: PgConnector, dbName: string, schema?: string): Promise<boolean> {
   try {
-    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${PRISMA_MIGRATIONS_TABLE} LIMIT 1;`));
+    await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${migrationsTable(schema)} LIMIT 1;`));
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
@@ -88,24 +97,26 @@ export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
  * `"prisma/migrations"`) — the desktop app points this at any repo's migrations dir.
  */
 export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
-  try {
-    const entries = await readdir(join(worktreePath, migrationsRelativePath), { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isDirectory() && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    return [];
-  }
+  return (await readDirEntries(join(worktreePath, migrationsRelativePath)))
+    .filter((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
+    .map((entry) => entry.name)
+    .sort();
 }
 
 export class PrismaMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
+  /** The one that the connection string names, where Prisma then keeps its table. */
+  readonly schema: string | undefined;
 
-  constructor(migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH, migrateStrategy: PrismaMigrateStrategy = "migrate-deploy") {
+  constructor(
+    migrationsPath: string = DEFAULT_PRISMA_MIGRATIONS_PATH,
+    migrateStrategy: PrismaMigrateStrategy = "migrate-deploy",
+    schema?: string
+  ) {
     this.migrationsRelativePath = migrationsPath;
+    this.schema = schema;
     this.migrateCommand = PRISMA_COMMANDS[migrateStrategy];
   }
 
@@ -147,7 +158,9 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
   async listAppliedMigrations(connector: PgConnector, dbName: string): Promise<string[] | null> {
     try {
       return await connector.withClient(dbName, async (client) => {
-        const { rows } = await client.query<{ migration_name: string }>(PRISMA_APPLIED_QUERY);
+        const { rows } = await client.query<{ migration_name: string }>(
+          `SELECT migration_name FROM ${migrationsTable(this.schema)} WHERE finished_at IS NOT NULL ORDER BY migration_name;`
+        );
         return rows.map((row) => row.migration_name);
       });
     } catch (error) {

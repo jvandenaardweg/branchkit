@@ -25,6 +25,8 @@ export interface Releases {
   /** Add a program to what was published last, for this system unless another is named. */
   addProgram(script: string, system?: string): void;
   close(): Promise<void>;
+  /** End every connection from here on halfway the answer. */
+  cutOff(): void;
   /** Leave every request without an answer, or no longer. */
   hang(hangs: boolean): void;
   home: string;
@@ -44,12 +46,17 @@ export async function startReleases(version: string): Promise<Releases> {
   const LATEST = "/latest/download/latest.json";
   const requests: string[] = [];
   let hangs = false;
+  let cutsOff = false;
   const server = createServer((request, response) => {
     requests.push(String(request.url));
     if (hangs) {
       return;
     }
     const body = files.get(request.url);
+    if (cutsOff) {
+      response.writeHead(200, { "content-length": 1000 }).write("half of it", () => response.destroy());
+      return;
+    }
     response.writeHead(body === undefined ? 404 : 200).end(body);
   });
   await new Promise<void>((resolve) => {
@@ -86,6 +93,9 @@ export async function startReleases(version: string): Promise<Releases> {
         server.close(resolve);
       });
       rmSync(home, { force: true, recursive: true });
+    },
+    cutOff() {
+      cutsOff = true;
     },
     hang(value) {
       hangs = value;

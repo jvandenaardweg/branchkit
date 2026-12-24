@@ -17,6 +17,18 @@ interface Session {
   fileCopyMethod: string;
 }
 
+/** Connector whose single database returns a fixed query result (or throws). */
+export function fakeConnector(handler: (text: string) => Promise<{ rows: Record<string, unknown>[] }>): PgConnector {
+  return {
+    withClient<T>(_database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+      const client: SqlClient = {
+        query: <R extends Record<string, unknown>>(text: string) => handler(text) as unknown as Promise<{ rows: R[] }>,
+      };
+      return fn(client);
+    },
+  };
+}
+
 /** `connector` with `query` in place of every client's own, which it gets as `run`. */
 export function interceptQueries(
   connector: PgConnector,
@@ -83,6 +95,12 @@ export class FakePg implements PgConnector, PgToolRunner {
     return fn(client);
   }
 
+  /** A snapshot, with the least that every version of Branchkit recorded on one. */
+  addSnapshot(name: string): void {
+    this.dbs.add(name);
+    this.comments.set(name, { snapshotAt: "2026-01-01T00:00:00.000Z" });
+  }
+
   private assertExists(name: string): void {
     if (!this.dbs.has(name)) {
       throw pgError("3D000", `database "${name}" does not exist`);
@@ -122,7 +140,7 @@ export class FakePg implements PgConnector, PgToolRunner {
 
     // readDbMetas (batch of names) / listWorktreeDbsWithMeta (dev prefix):
     // comments for many databases in one query.
-    if (text.startsWith("SELECT d.datname AS name, shobj_description")) {
+    if (text.startsWith("SELECT d.datname AS name, pg_catalog.shobj_description")) {
       const names = text.includes("LIKE $1")
         ? [...this.dbs].filter((n) => n.startsWith(unescapeLikePrefix(String(values?.[0])))).sort()
         : ((values?.[0] as string[]) ?? []).filter((n) => this.dbs.has(n));
@@ -134,7 +152,7 @@ export class FakePg implements PgConnector, PgToolRunner {
       };
     }
 
-    if (text.startsWith("SELECT shobj_description")) {
+    if (text.startsWith("SELECT pg_catalog.shobj_description")) {
       const name = String(values?.[0]);
       if (!this.dbs.has(name)) {
         return { rows: [] };
@@ -150,7 +168,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     // listManagedDbs: everything but base — snapshot, dev-prefix clones, backups.
-    if (text.startsWith("SELECT datname, shobj_description")) {
+    if (text.startsWith("SELECT datname, pg_catalog.shobj_description")) {
       const [base, snapshots] = [String(values?.[0]), (values?.[1] as string[]) ?? []];
       const devPrefix = unescapeLikePrefix(String(values?.[2]));
       const backupPrefix = unescapeLikePrefix(String(values?.[3]));
@@ -211,7 +229,17 @@ export class FakePg implements PgConnector, PgToolRunner {
       return { rows: this.clients.delete(name) ? [{ pg_terminate_backend: true }] : [] };
     }
 
-    if (text.includes("TEMPLATE")) {
+    // createDatabaseLike: every database has the same locale here.
+    if (text.startsWith("SELECT pg_encoding_to_char")) {
+      const locale = {
+        datcollate: "en_US.utf8",
+        datctype: "en_US.utf8",
+        ...(this.serverVersionNum < 150_000 ? {} : { datlocprovider: "c" }),
+      };
+      return { rows: this.dbs.has(String(values?.[0])) ? [{ db: locale, encoding: "UTF8" }] : [] };
+    }
+
+    if (text.includes('TEMPLATE "')) {
       const match = text.match(/^CREATE DATABASE "([^"]+)" TEMPLATE "([^"]+)"( STRATEGY FILE_COPY)?;$/);
       if (!match) {
         throw new Error(`fake: unparseable TEMPLATE statement: ${text}`);
@@ -240,7 +268,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     }
 
     if (text.startsWith("CREATE DATABASE")) {
-      const name = text.match(/^CREATE DATABASE "([^"]+)";$/)?.[1];
+      const name = text.match(/^CREATE DATABASE "([^"]+)"(?: TEMPLATE template0(?: [A-Z_]+ E'[^']+')+ ALLOW_CONNECTIONS false)?;$/)?.[1];
       if (!name) {
         throw new Error(`fake: unparseable CREATE DATABASE statement: ${text}`);
       }
@@ -331,6 +359,17 @@ export class FakePg implements PgConnector, PgToolRunner {
       }
       const name = String(values?.[0]);
       return { rows: this.dbs.has(name) ? [this.collations.get(name) ?? { actual: null, recorded: null }] : [] };
+    }
+
+    if (
+      /^(?:(?:GRANT|REVOKE) CONNECT, TEMPORARY ON|ALTER) DATABASE "[^"]+" (?:TO PUBLIC|FROM PUBLIC|ALLOW_CONNECTIONS true);$/.test(text)
+    ) {
+      return { rows: [] };
+    }
+
+    // db-grants.ts: nothing in these databases has an owner or privileges.
+    if (/^(?:SET (?:search_path|session_replication_role) = |WITH mine AS |SELECT 'DATABASE')/.test(text)) {
+      return { rows: [] };
     }
 
     // copyDbSettings: these databases have none.

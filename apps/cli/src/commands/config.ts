@@ -22,6 +22,7 @@ import {
   migrationToolName,
   namingFor,
   pickConnection,
+  type RepoPlace,
   serverAddress,
 } from "../context";
 import { envSpot } from "../env-refs";
@@ -80,9 +81,9 @@ const SERVER_WAIT_MS = 2000;
 const serverMajor = (url: string): Promise<number | null> =>
   Promise.race([serverMajorVersion(createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS })), sleep(SERVER_WAIT_MS, null, { ref: false })]);
 
-export async function readConfig(globals: Globals): Promise<Config> {
-  const dir = folderOf(globals);
-  const { mainWorktreeRoot, settingsFile: file, worktreePath } = await locateRepo(dir);
+/** `place`: where the command runs, when the caller knows. */
+export async function readConfig(globals: Globals, place?: RepoPlace): Promise<Config> {
+  const { mainWorktreeRoot, settingsFile: file, worktreePath } = place ?? (await locateRepo(folderOf(globals)));
   let saved: CliSettings | null = null;
   let problem: string | null = null;
   try {
@@ -209,7 +210,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
 
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
 export async function runConfig(globals: Globals, io: Io): Promise<void> {
-  const config = await readConfig(globals);
-  const inPrimary = globals.json || (await locateRepo(folderOf(globals))).inPrimary;
-  io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), inPrimary).join("\n"));
+  const place = await locateRepo(folderOf(globals));
+  const config = await readConfig(globals, place);
+  io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), place.inPrimary).join("\n"));
 }

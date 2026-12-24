@@ -28,7 +28,7 @@ export async function readServer(url: string): Promise<Server> {
   const connector = createConnector(url, { queryTimeoutMs: 10_000 });
   const databases = await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string; size: string | null }>(
-      `SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment,
+      `SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment,
               CASE WHEN has_database_privilege(oid, 'CONNECT') THEN pg_database_size(oid) END AS size
          FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname`
     );
@@ -154,7 +154,7 @@ export async function findLocalServer(): Promise<{ server: Server; url: string }
 /** The server of a usable connection string, however this machine is called in it. */
 export function serverKey(url: string): string {
   const { host, port } = pgConnectionParams(url);
-  return `${normalHost(decodeURIComponent(host))}:${port}`;
+  return `${normalHost(host)}:${port}`;
 }
 
 /** Server and database of a connection string: two that share it name the same family of databases. */

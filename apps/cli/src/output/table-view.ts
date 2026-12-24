@@ -4,7 +4,7 @@
 import { formatSize } from "@branchkit/core/format-size";
 
 import { rowLabel, type TreeDb } from "../project-tree";
-import { formatAge, shorten, tilde } from "./text";
+import { escaped, formatAge, shorten, tilde } from "./text";
 import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
@@ -34,7 +34,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
       prefix,
       size: db.sizeBytes === null ? "–" : formatSize(db.sizeBytes),
       status: [pill?.text, marks].filter(Boolean).join("  "),
-      worktree: db.path === null ? "–" : tilde(db.path, options.home),
+      worktree: db.path === null ? "–" : escaped(tilde(db.path, options.home)),
     };
   });
   const width = options.columns;

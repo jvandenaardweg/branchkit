@@ -115,6 +115,9 @@ beforeEach(() => {
   clearMigrationScanCache();
 });
 
+/** The record of a branch database. */
+const MADE = JSON.stringify({ clonedFrom: "app_snap" });
+
 describe("buildTopology", () => {
   it("follows a worktree's link to its database after a branch rename, and orphans a dead link", async () => {
     const row = (name: string, comment: Record<string, string> | null): CatalogDb => ({
@@ -128,8 +131,13 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       row("app_dev", null),
       row("app_snap", null),
-      row("app_dev_wt_jordy_abc", { worktreeBranch: "jordy/abc", worktreePath: "/repo/wt-a", worktreeToken: "wt_aaaaaaaaaaaa" }),
-      row("app_dev_wt_gone", { worktreeToken: "wt_deaddeaddead" }),
+      row("app_dev_wt_jordy_abc", {
+        clonedFrom: "app_snap",
+        worktreeBranch: "jordy/abc",
+        worktreePath: "/repo/wt-a",
+        worktreeToken: "wt_aaaaaaaaaaaa",
+      }),
+      row("app_dev_wt_gone", { clonedFrom: "app_snap", worktreeToken: "wt_deaddeaddead" }),
     ];
     const worktrees = [
       { branch: "main", head: "aaa", isMain: true, path: "/repo", token: null },
@@ -154,7 +162,7 @@ describe("buildTopology", () => {
     const databases = [
       row("app_dev", null),
       row("app_snap", null),
-      row("app_dev_wt_feat_x", { worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
+      row("app_dev_wt_feat_x", { clonedFrom: "app_snap", worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
     ];
     const worktrees = [
       { branch: "feat/x", head: "a", isMain: false, path: "/repo/a", token: "wt_aaaaaaaaaaaa" },
@@ -244,7 +252,7 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
 
@@ -303,7 +311,7 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
       {
         name: "app_dev_wt_gone",
         sizeBytes: 2048,
@@ -338,7 +346,7 @@ describe("buildTopology", () => {
   it("lists a database that may still be in use apart, and none that a worktree here has or git can't judge", async () => {
     const row = (name: string): CatalogDb => ({
       actualCollversion: null,
-      comment: null,
+      comment: MADE,
       connections: 0,
       name,
       recordedCollversion: null,
@@ -368,7 +376,7 @@ describe("buildTopology", () => {
 
   it("does not ask git about the databases while each has a worktree", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const leftOver = (): never => {
       throw new Error("asked");
@@ -410,7 +418,7 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
 
@@ -473,7 +481,7 @@ describe("buildTopology", () => {
   it("computes mainCheckoutStatus: drift of the main checkout vs origin's default branch", async () => {
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     // Origin has a migration the main checkout's disk lacks (stale checkout) and the
     // checkout has one origin lacks (unpushed).
@@ -505,7 +513,7 @@ describe("buildTopology", () => {
 
   it("leaves mainCheckoutStatus null and worktrees origin-unaware when origin/HEAD is unresolvable", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const adapter = new FakeAdapter(
       { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init"] },
@@ -525,7 +533,7 @@ describe("buildTopology", () => {
 
   it("marks a worktree's ahead migrations as merged upstream when origin already has them", async () => {
     const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const adapter = new FakeAdapter(
       { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init", "20260630000000_feature"] },
@@ -593,7 +601,7 @@ describe("buildTopology migrationDiffCounts", () => {
   const DBS: CatalogDb[] = [
     { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-    { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+    { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
   ];
 
   it("populates counts from the worktree's pending migration SQL", async () => {
@@ -732,7 +740,7 @@ describe("buildTopology edge branches", () => {
     // No main worktree → mainDir resolves to null, so the behind-scan dir is skipped and
     // every applied migration is 'ahead' (nothing on main to compare against).
     const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
+      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
     const worktrees: WorktreeInfo[] = [{ path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" }];
     const adapter = new FakeAdapter({ "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] }, true, {
@@ -760,6 +768,26 @@ describe("buildTopology edge branches", () => {
   });
 });
 
+it("gives a worktree no database that another clone of the repo still uses", async () => {
+  const row = (name: string): CatalogDb => ({
+    actualCollversion: null,
+    comment: MADE,
+    connections: 0,
+    name,
+    recordedCollversion: null,
+    sizeBytes: 1,
+  });
+  const graph = await buildTopology(
+    deps({
+      adapter: new FakeAdapter({}, {}),
+      databases: ["app_dev", "app_snap", "app_dev_wt_feature"].map(row),
+      seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, usedElsewhere: true }))),
+      worktrees: WORKTREES,
+    })
+  );
+  expect(graph.worktrees.map((wt) => wt.dbExists)).toEqual([false]);
+});
+
 describe("while the primary checkout is on a branch with a database of its own", () => {
   const row = (name: string, comment: Record<string, string> | null = null): CatalogDb => ({
     actualCollversion: null,
@@ -769,7 +797,7 @@ describe("while the primary checkout is on a branch with a database of its own",
     recordedCollversion: null,
     sizeBytes: 1,
   });
-  const databases = [row("app_dev"), row("app_snap"), row("app_dev_wt_feature")];
+  const databases = [row("app_dev"), row("app_snap"), row("app_dev_wt_feature", { clonedFrom: "app_snap" })];
   // Its files are that branch's: they have m2, which is not on the main branch.
   const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
   const statesOf = async (token: string | null, asked: string[] = []): Promise<string[]> => {

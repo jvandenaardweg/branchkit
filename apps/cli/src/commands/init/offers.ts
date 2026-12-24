@@ -1,10 +1,10 @@
 /**
  * What `init` offers once the setup is there: the agent skill, a line in .gitignore, and moving old URLs out of the way.
  */
-import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, posix } from "node:path";
-import { promisify } from "node:util";
+
+import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "../../agents";
 import { plural } from "../../output/text";
@@ -104,7 +104,7 @@ export async function offerIgnore(setup: Setup, screen: Screen): Promise<string 
     return null;
   }
   const git = ["-C", setup.worktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
-  const path = (await promisify(execFile)("git", git)).stdout.trim();
+  const path = (await execGit(git)).stdout.trim();
   const rule = `/${posix.normalize(file)}`;
   mkdirSync(dirname(path), { recursive: true });
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";

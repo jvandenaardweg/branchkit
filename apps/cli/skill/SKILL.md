@@ -60,8 +60,8 @@ your own work, pass `--yes`.
 ## The rest
 
 `branchkit --help` lists all commands, `branchkit <command> --help` their flags. Exit 2 is a refusal: do what the message says, as
-the same command gets the same answer. Ask first when that means another database than the user chose, a new name for a branch, or
-`--allow-remote`.
+the same command gets the same answer. Ask first when that drops or renames something, gives another database than the user chose,
+or takes `--allow-remote`.
 
 - "Branchkit … is available": don't install it. Mention it at the end of your report.
 - "Branchkit was updated from …": this text can be out of date, so read `branchkit skill`.

@@ -2,13 +2,13 @@
  * `branchkit checkpoint`: save points of this checkout's database.
  */
 import { RefusalError } from "@branchkit/core/errors";
-import { type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
+import { checkpointDbName, type NamingConfig, slugifyCheckpointName } from "@branchkit/core/worktree-naming";
 import { dropCheckpoint, listCheckpoints, restoreCheckpoint, saveCheckpoint } from "@branchkit/core/worktree-ops";
 
-import { confirmed, type Globals, type Io, print } from "../io";
+import { type Globals, type Io, print } from "../io";
 import { formatAge } from "../output/text";
 import { table } from "../output/text-width";
-import { ownDb, type Target, withTarget } from "./target";
+import { askAbout, ownDb, type Target, withTarget } from "./target";
 
 const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
   `the primary checkout works on the base database ${baseDbName}, which has no checkpoints — they belong to a branch's own database`;
@@ -17,6 +17,9 @@ const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
 function checkpointedDb({ checkout, naming }: Target): string {
   if (checkout.state === "primary") {
     throw new RefusalError(noCheckpoints(naming));
+  }
+  if (checkout.dbName === null) {
+    throw checkout.refusal;
   }
   return checkout.dbName;
 }
@@ -38,7 +41,8 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
     const prompt = `This ROLLS BACK database "${dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
-    if (!(await confirmed(globals, io, prompt))) {
+    const ask = await askAbout(target, globals, io, [dbName, checkpointDbName(dbName, checkpoint)]);
+    if (!(await ask(prompt))) {
       return;
     }
     await restoreCheckpoint(target.ctx, dbName, name);
@@ -55,9 +59,9 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
     const human =
       checkpoints.length > 0
         ? table([["NAME", "SAVED"], ...checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"])])
-        : dbName === null
+        : checkout.state === "primary"
           ? noCheckpoints(naming)
-          : `no checkpoints of ${dbName}`;
+          : `no checkpoints of ${dbName ?? "this worktree, which has no database of its own"}`;
     // A name that a database of its own would get is not that of a database.
     const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;
     print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database }, human);
@@ -69,7 +73,8 @@ export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise
   return withTarget(globals, io, async (target) => {
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
-    if (!(await confirmed(globals, io, `This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
+    const ask = await askAbout(target, globals, io, [checkpointDbName(dbName, checkpoint)]);
+    if (!(await ask(`This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
       return;
     }
     await dropCheckpoint(target.ctx, dbName, name);

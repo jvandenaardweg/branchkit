@@ -12,7 +12,7 @@
  * means "can't tell", and the row count is approximate either way.
  */
 import type { DbMeta } from "./db-meta";
-import { readDbMeta } from "./db-meta";
+import { readDbMetas } from "./db-meta";
 import type { PgConnector } from "./pg-ports";
 import type { NamingConfig } from "./worktree-naming";
 
@@ -63,15 +63,10 @@ export function snapshotDataFreshness(snapshotMeta: DbMeta, baseWrites: string |
 
 /** {@link snapshotDataFreshness} for the project's snapshot, read from the server. Null when there is no snapshot yet. */
 export async function readSnapshotDataFreshness(connector: PgConnector, naming: NamingConfig): Promise<SnapshotDataFreshness | null> {
-  const [exists, baseWrites] = await Promise.all([
-    connector.withClient("postgres", async (client) => {
-      const { rows } = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [naming.snapshotDbName]);
-      return rows.length > 0;
-    }),
+  const [metas, baseWrites] = await Promise.all([
+    readDbMetas(connector, [naming.snapshotDbName]),
     readDbWriteCount(connector, naming.baseDbName),
   ]);
-  if (!exists) {
-    return null;
-  }
-  return snapshotDataFreshness(await readDbMeta(connector, naming.snapshotDbName), baseWrites);
+  const meta = metas.get(naming.snapshotDbName);
+  return meta === undefined ? null : snapshotDataFreshness(meta, baseWrites);
 }

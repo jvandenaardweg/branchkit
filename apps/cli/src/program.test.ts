@@ -65,7 +65,7 @@ describe("--json", () => {
     const out: string[] = [];
     const asked = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("asked"));
     const terminal = { ...io, choose: asked, confirm: asked, interactive: true, out: (line: string) => out.push(line) };
-    expect(await runCli(["feedback", "diff is slow", "--json"], terminal)).toBe(0);
+    expect(await runCli(["--worktree", "/nowhere", "feedback", "diff is slow", "--json"], terminal)).toBe(0);
     expect(JSON.parse(out.join("\n"))).toMatchObject({ body: expect.stringContaining("diff is slow") });
     expect(asked).not.toHaveBeenCalled();
   });

@@ -1,10 +1,13 @@
-import { mkdtemp, readFile, realpath, symlink } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, realpath, rename, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { NO_RECORD } from "@branchkit/core/branch-id";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { worktreeLinkState } from "@branchkit/node/checkout";
+import { worktreeLinkAt } from "@branchkit/node/worktree-link";
 import { describe, expect, it } from "vitest";
 
 import { runCreate, runDrop, runEnsure, runList, runPromote, runRemoved, runStatus } from "./commands";
@@ -70,6 +73,7 @@ describe("runEnsure", () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     const wt = await tmpWorktree();
 
     await runEnsure({ fresh: true, json: false, worktree: wt }, deps, () => {});
@@ -289,6 +293,38 @@ describe("runRemoved", () => {
         expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
       }
     }
+  });
+
+  it("does not drop the database of another branch when the repo was moved after a rename", async () => {
+    const dir = await realpath(await tmpWorktree());
+    const git = (repo: string, ...args: string[]): string => execFileSync("git", ["-C", join(dir, repo), ...args], { encoding: "utf8" });
+    execFileSync("git", ["init", "-q", "-b", "main", join(dir, "repo")]);
+    git("repo", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+    const wt = join(dir, "wt");
+    git("repo", "worktree", "add", "-q", "-b", "one", wt);
+    const { deps, pg } = fakeDeps({
+      branch: "renamed",
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      paths: [wt],
+    });
+    deps.linkState = worktreeLinkState;
+    const link = async (name: string): Promise<void> => {
+      pg.dbs.add(name);
+      pg.comments.set(name, { ...(await worktreeLinkAt(wt, [], name)), clonedAt: "x" } as Record<string, string>);
+    };
+    // One worktree that had a database on each of two branches.
+    git("wt", "switch", "-q", "-c", "two");
+    await link("app_wt_two");
+    git("wt", "branch", "-m", "renamed");
+    await rename(join(dir, "repo"), join(dir, "repo-2"));
+    git("repo-2", "worktree", "repair", wt);
+    git("wt", "switch", "-q", "one");
+    await link("app_wt_one");
+    git("wt", "switch", "-q", "renamed");
+
+    await runRemoved({ worktree: wt }, deps);
+
+    expect([...pg.dbs].toSorted()).toEqual(["app_wt_one", "app_wt_two"]);
   });
 
   it("does not count the removed worktree's own record as a survivor when reached via a symlink", async () => {
@@ -553,6 +589,7 @@ describe("runCreate", () => {
     const { deps, pg, calls } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     pg.applied.set("app_wt_feature_foo", ["local_only_data"]);
     const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
@@ -569,6 +606,7 @@ describe("runCreate", () => {
     const { deps, pg } = fakeDeps({ confirmAnswer: false });
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
     pg.applied.set("app_wt_feature_foo", ["precious"]);
     const { print, lines } = collectPrint();
 
@@ -592,7 +630,7 @@ describe("runCreate", () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
 
     await expect(runCreate({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
@@ -633,7 +671,7 @@ describe("runDrop", () => {
   it("refuses a pinned database (core guard)", async () => {
     const { deps, pg } = fakeDeps();
     pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
     await expect(runDrop({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
   });
 });
@@ -676,6 +714,7 @@ describe("runPromote", () => {
     });
     seedServer(pg);
     pg.dbs.add("app_wt_other");
+    pg.comments.set("app_wt_other", { clonedFrom: "app_snap" });
 
     // /wt-other has m2 on disk but unapplied: pending — invisible if judged against /wt.
     await expect(runPromote({ branch: "other", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
@@ -691,6 +730,7 @@ describe("runPromote", () => {
     });
     seedServer(pg);
     pg.dbs.add("app_wt_detached_work");
+    pg.comments.set("app_wt_detached_work", { clonedFrom: "app_snap" });
     pg.applied.set("app_dev", ["m1"]);
 
     await runPromote({ branch: "detached-work", json: false, worktree: "/wt", yes: true }, deps, () => {});

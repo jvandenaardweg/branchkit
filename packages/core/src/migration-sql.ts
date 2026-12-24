@@ -93,6 +93,33 @@ function matchDollarTag(sql: string, i: number): string | null {
   return sql[j] === "$" ? sql.slice(i, j + 1) : null;
 }
 
+/**
+ * Where the quoted text that opens at `sql[i]` ends: a string, a quoted identifier (a doubled quote is an escape) or a
+ * dollar-quoted body. `i` itself when none opens there.
+ */
+function quotedEnd(sql: string, i: number): number {
+  const c = sql[i];
+  if (c === "'" || c === '"') {
+    let end = i + 1;
+    while (end < sql.length) {
+      if (sql[end] !== c) {
+        end += 1;
+      } else if (sql[end + 1] === c) {
+        end += 2;
+      } else {
+        return end + 1;
+      }
+    }
+    return end;
+  }
+  const tag = c === "$" ? matchDollarTag(sql, i) : null;
+  if (tag === null) {
+    return i;
+  }
+  const close = sql.indexOf(tag, i + tag.length);
+  return close === -1 ? sql.length : close + tag.length;
+}
+
 function isWhitespace(c: string): boolean {
   return c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
 }
@@ -154,38 +181,13 @@ export function splitSqlStatements(sql: string): string[] {
       continue;
     }
 
-    // Single-quoted string or double-quoted identifier (doubled quote = escape).
-    if (c === "'" || c === '"') {
-      const start = i;
-      i += 1;
-      while (i < n) {
-        if (sql[i] === c && sql[i + 1] === c) {
-          i += 2;
-          continue;
-        }
-        if (sql[i] === c) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      buf += sql.slice(start, i);
+    // A string, a quoted identifier or a dollar-quoted body: taken whole.
+    const end = quotedEnd(sql, i);
+    if (end > i) {
+      buf += sql.slice(i, end);
       sawContent = true;
+      i = end;
       continue;
-    }
-
-    // Dollar-quoted string body.
-    if (c === "$") {
-      const tag = matchDollarTag(sql, i);
-      if (tag) {
-        const start = i;
-        i += tag.length;
-        const close = sql.indexOf(tag, i);
-        i = close === -1 ? n : close + tag.length;
-        buf += sql.slice(start, i);
-        sawContent = true;
-        continue;
-      }
     }
 
     if (c === ";") {
@@ -212,38 +214,10 @@ export function splitSqlStatements(sql: string): string[] {
 function maskLiterals(sql: string): string {
   let out = "";
   let i = 0;
-  const n = sql.length;
-  while (i < n) {
-    const c = sql[i];
-    if (c === "'" || c === '"') {
-      const start = i;
-      i += 1;
-      while (i < n) {
-        if (sql[i] === c && sql[i + 1] === c) {
-          i += 2;
-          continue;
-        }
-        if (sql[i] === c) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      out += " ".repeat(i - start);
-      continue;
-    }
-    if (c === "$") {
-      const tag = matchDollarTag(sql, i);
-      if (tag) {
-        const start = i;
-        const close = sql.indexOf(tag, i + tag.length);
-        i = close === -1 ? n : close + tag.length;
-        out += " ".repeat(i - start);
-        continue;
-      }
-    }
-    out += c;
-    i += 1;
+  while (i < sql.length) {
+    const end = quotedEnd(sql, i);
+    out += end > i ? " ".repeat(end - i) : sql[i];
+    i = Math.max(end, i + 1);
   }
   return out;
 }

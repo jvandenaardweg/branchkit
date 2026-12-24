@@ -12,12 +12,10 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
 import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { clearGitCaches } from "@branchkit/node/git";
 import { createConnector } from "@branchkit/node/pg-client";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -31,6 +29,7 @@ import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
 import { clear, guided, key, type } from "./testing/guided";
 import { PROGRAM } from "./testing/one-file";
+import { useServer } from "./testing/server";
 import { systemPgMajor } from "./testing/system-pg";
 import { interact, runInteractive } from "./view/view";
 
@@ -56,26 +55,10 @@ const CHECKPOINT_DB = `ckpt_${FEATURE_DB}_before`;
 const isLoading = (frame: string | undefined): boolean => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u.test(frame ?? "");
 
 suite("standalone CLI against a real Postgres", () => {
-  let container: StartedPostgreSqlContainer;
+  const { sql, uriFor } = useServer(major as number);
   let tmp: string;
   let feature: string;
   let hotfix: string;
-
-  function uriFor(db: string): string {
-    const url = new URL(container.getConnectionUri());
-    url.pathname = `/${db}`;
-    return url.toString();
-  }
-
-  async function sql(db: string, text: string): Promise<Record<string, unknown>[]> {
-    const client = new Client({ connectionString: uriFor(db) });
-    await client.connect();
-    try {
-      return (await client.query(text)).rows as Record<string, unknown>[];
-    } finally {
-      await client.end();
-    }
-  }
 
   const widgets = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS c FROM widget"))[0].c);
   const dbNames = async (): Promise<string[]> =>
@@ -101,7 +84,6 @@ suite("standalone CLI against a real Postgres", () => {
   }
 
   beforeAll(async () => {
-    container = await startPostgres(major as number);
     await sql("postgres", 'CREATE DATABASE "e2e_app"');
     // Another project's, with a name Branchkit can't work with: it must not get in the way of anything.
     await sql("postgres", 'CREATE DATABASE "other-app"');
@@ -132,10 +114,9 @@ suite("standalone CLI against a real Postgres", () => {
     allowCommands();
   }, 180_000);
 
-  afterAll(async () => {
+  afterAll(() => {
     vi.unstubAllEnvs();
     rmSync(tmp, { force: true, recursive: true });
-    await container?.stop();
   });
 
   it("refuses to provision in the primary checkout, which works on the base database", async () => {
@@ -525,7 +506,7 @@ suite("standalone CLI against a real Postgres", () => {
       "error: main is the primary checkout's branch, which works on the base database e2e_app — plain `branchkit new` clones the base"
     );
     expect(unknown.err.join("\n")).toMatch(
-      /^error: branch "nope" has no database to fork \(e2e_app_dev_nope does not exist\)\nBranches that have one: feature\. Plain `branchkit new` clones the base, e2e_app$/
+      /^error: branch "nope" has no database to fork\nBranches that have one: feature\. Plain `branchkit new` clones the base, e2e_app$/
     );
   });
 
@@ -565,6 +546,7 @@ suite("standalone CLI against a real Postgres", () => {
       migrations: null,
       settings: [],
       state: "own",
+      uncheckedMigrations: [],
       worktree: feature,
     });
     expect((await cli("status", "--worktree", join(tmp, "repo"))).json).toMatchObject({
@@ -1067,13 +1049,24 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}two"`);
   }, 60_000);
 
-  it("status: says so in both worktrees when their branches make the name of the same database", async () => {
+  it("status: says so in both worktrees when their branches make the name of the same database, unless something else made that", async () => {
     const [one, two] = [join(tmp, "same-one"), join(tmp, "same-two")];
     const git = (...args: string[]): Buffer => execFileSync("git", ["-C", join(tmp, "repo"), ...args]);
     git("worktree", "add", "-q", "-b", "same/name", one);
     git("worktree", "add", "-q", "-b", "same-name", two);
-    // Made by hand, so that it belongs to neither.
     await sql("postgres", `CREATE DATABASE "${NAMING.devDbPrefix}same_name"`);
+    for (const path of [one, two]) {
+      const { code, json } = await cli("status", "--worktree", path);
+      expect({ code, json }).toEqual({
+        code: 2,
+        json: { error: expect.stringContaining("nothing records that Branchkit made it"), refused: true },
+      });
+    }
+    // A record without a link, so that it belongs to neither.
+    await sql(
+      "postgres",
+      `COMMENT ON DATABASE "${NAMING.devDbPrefix}same_name" IS '${JSON.stringify({ clonedFrom: NAMING.snapshotDbName })}'`
+    );
     for (const [path, branch] of [
       [one, "same/name"],
       [two, "same-name"],
@@ -1464,9 +1457,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       const others = "Branches that have a database: coupons";
       expect(await refusal(...inRepo)).toBe(`error: say which branch to compare with e2e_promote: \`branchkit diff <branch>\`\n${others}`);
-      expect(await refusal(...inRepo, "item")).toBe(
-        `error: branch "item" has no database to compare (${naming.devDbPrefix}item does not exist)\n${others}`
-      );
+      expect(await refusal(...inRepo, "item")).toBe(`error: branch "item" has no database to compare\n${others}`);
       expect(await refusal(...inRepo, "main")).toContain("this checkout works on e2e_promote itself. Name the branch");
       expect(await refusal(...inRepo, "coupons", "nope")).toBe(`error: neither e2e_promote nor ${branchDb} has a table nope`);
       expect(await refusal(...inRepo, "coupons", "item", "1", "2")).toContain("found by its id: branchkit diff coupons item <id>");
@@ -1961,7 +1952,7 @@ warning: note.item_id seems to hold the id of a row of item that stays behind, i
       const refused = await mergeIn(main, "prices", "--yes");
       expect(refused.code).toBe(2);
       expect(refused.err.join("\n")).toContain(
-        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`npx prisma migrate`
+        `${BASE} lacks migrations that ${branchDb} has: ${name}\nMerge the code first and run \`branchkit run -- npx prisma migrate deploy\` in ${main}, then merge the data`
       );
 
       await migrate(name, statement, [main]);

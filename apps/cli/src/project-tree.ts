@@ -17,11 +17,12 @@ import { type Checkout, type CheckoutCatalog, judgeCheckout } from "@branchkit/n
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { type LinkedWorktreeInfo, listLocalBranches, listWorktreesWithTokens, readWorktreeIdentity } from "@branchkit/node/worktree-link";
+import { seenFromClone } from "@branchkit/node/worktree-records";
 
 import { type CliContext, mainBranch } from "./context";
-import { tilde } from "./output/text";
+import { escaped, tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
 export interface WorktreeUse {
@@ -37,7 +38,7 @@ export interface WorktreeUse {
 export const worktreeRowName = (path: string): string => `worktree:${path}`;
 
 /** What a row is called on screen: a checkpoint's label, a worktree's branch, else the database's name. */
-export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? (db.branch ?? "(detached)") : db.name);
+export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? escaped(db.branch ?? "(detached)") : db.name);
 
 export interface TreeDb {
   /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */
@@ -349,7 +350,10 @@ export async function placeTree(
   ]);
   const { naming, worktreePath } = context;
   const sharing = onSharedBase(worktrees);
-  const rows = catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes }));
+  const rows = await seenFromClone(
+    catalog.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name, sizeBytes: db.sizeBytes, writes: db.writes })),
+    context.mainWorktreeRoot
+  );
   const [checkout, main, leftOver] = await Promise.all([
     listedCheckout(worktreePath, { dbs: rows, links: linkContextOf(worktrees, localBranches), naming }),
     mainBranch(context),
@@ -394,14 +398,14 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     assessBranches(context, databases),
     assessSnapshot(context, databases),
   ]);
-  const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+  const address = serverAddressOf(pgConnectionParams(context.connectionStringForDb("postgres")));
   return {
     ...placed,
     project: basename(context.mainWorktreeRoot),
     startCopies: await Promise.all(
       starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
     ),
-    server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
+    server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
 }
 

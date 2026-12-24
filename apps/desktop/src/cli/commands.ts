@@ -25,7 +25,7 @@ import {
   refreshSnapshot,
 } from "@branchkit/core/worktree-ops";
 import { type ProvisionOutcome, provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import type { WorktreeLinkState } from "@branchkit/node/checkout";
+import { listBranchDbs, type WorktreeLinkState } from "@branchkit/node/checkout";
 import { fetchOutcomeLabel } from "@branchkit/node/git";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
 import { resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
@@ -409,7 +409,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   const canonical = safeRealpath(worktree);
   const isTarget = (r: WorktreeRecord): boolean => safeRealpath(r.path) === canonical;
   // A database linked to this worktree is its database whatever the branch is now called.
-  const [dbs, state] = await Promise.all([listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming), deps.linkState(startDir)]);
+  const [dbs, state] = await Promise.all([listBranchDbs(cli.ctx.connector, cli.entry.naming, startDir), deps.linkState(startDir)]);
   const linked = linkedRemovedDb(dbs, state, worktree, worktreeExists);
   const usedElsewhere = (name: string): boolean => {
     const repo = dbs.find((db) => db.name === name)?.meta.worktreeRepo;

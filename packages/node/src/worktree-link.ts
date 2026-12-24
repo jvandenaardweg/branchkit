@@ -3,13 +3,11 @@
  * the base, the clone's id, and the ids and databases of branches in the git config. What follows from it for a
  * checkout is up to `./checkout`.
  */
-import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 
 import {
   BRANCH_DB_KEY,
@@ -35,9 +33,8 @@ import {
   worktreeLinkFor,
 } from "@branchkit/core/worktree-link";
 
+import { execGit } from "./exec-git";
 import { listWorktrees, readCommonDir, type WorktreeInfo } from "./git";
-
-const execFileAsync = promisify(execFile);
 
 /** An empty file beside a worktree's token, which goes when the worktree does: it uses the base on purpose. */
 const BASE_CHOICE_FILE = "branchkit-use-base";
@@ -54,14 +51,14 @@ interface WorktreeGitLocation {
 
 async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
   const ask = async (...what: string[]): Promise<string[]> => {
-    const { stdout } = await execFileAsync("git", ["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
+    const { stdout } = await execGit(["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
     return stdout.trim().split("\n");
   };
   const dirs = ["--git-dir", "--git-common-dir"];
   // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
   const [[gitDir = "", commonDir = "", root = gitDir], head] = await Promise.all([
     ask(...dirs, "--show-toplevel").catch(() => ask(...dirs)),
-    execFileAsync("git", ["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]).then(
+    execGit(["-C", worktreePath, "symbolic-ref", "-q", "HEAD"]).then(
       ({ stdout }) => stdout.trim(),
       () => null
     ),
@@ -80,13 +77,13 @@ async function storedBranch(repoDir: string, branch: string): Promise<string> {
   const ref = `refs/heads/${branch}`;
   try {
     const list = ["for-each-ref", "--ignore-case", "--format=%(refname:lstrip=2)", ref];
-    const { stdout } = await execFileAsync("git", ["-C", repoDir, ...list]);
+    const { stdout } = await execGit(["-C", repoDir, ...list]);
     const names = stdout.split("\n").filter((name) => name.toLowerCase() === branch.toLowerCase());
     if (names.length !== 1 || names[0] === branch) {
       return branch;
     }
     // Fails where capitals count: then HEAD names a branch without commits, and the one that is listed is another.
-    await execFileAsync("git", ["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
+    await execGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
     return names[0];
   } catch {
     return branch;
@@ -236,9 +233,21 @@ interface LiveWorktree {
   token: string | null;
 }
 
+/** The branch of the worktree at `root`, by what is in the HEAD file of its admin dir. */
+async function branchOfHead(head: string, adminDir: string, root: string): Promise<string | null> {
+  if (head === "ref: refs/heads/.invalid") {
+    // With reftable that is always in the file, and only git can read the real one.
+    return await gitLocation(root).then(
+      ({ branch }) => branch,
+      () => null
+    );
+  }
+  return head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
+}
+
 /**
  * The repo's live linked worktrees, read straight from `<common>/worktrees/*` without
- * spawning git per worktree. A worktree whose directory is gone (prunable) does not
+ * spawning git per worktree, unless the repo has reftable. A worktree whose directory is gone (prunable) does not
  * count, so its database reads as an orphan before `git worktree prune` runs.
  */
 async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
@@ -272,11 +281,11 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
       if (!existsSync(gitdir)) {
         return null;
       }
-      const branch = head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
+      const root = dirname(gitdir);
       return {
-        branch,
+        branch: await branchOfHead(head, adminDir, root),
         choseBase: existsSync(join(adminDir, BASE_CHOICE_FILE)),
-        root: dirname(gitdir),
+        root,
         token: await readToken(join(adminDir, WORKTREE_TOKEN_FILE)),
       };
     })
@@ -284,39 +293,42 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   return found.filter((worktree): worktree is LiveWorktree => worktree !== null);
 }
 
-/** Tokens of the repo's live linked worktrees, by worktree root. */
-export async function liveWorktreeTokens(repoDir: string): Promise<Map<string, string>> {
-  const live = await scanLiveWorktrees(repoDir);
-  return new Map(live.flatMap((worktree) => (worktree.token === null ? [] : [[worktree.root, worktree.token] as const])));
-}
-
-/** The records in the clone's git config, by branch: also of branches that are gone. None when it can't be read. */
-async function readBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
-  const records = new Map<string, BranchRecord>();
-  try {
-    const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
-    const [commonDir, { stdout }] = await Promise.all([
-      knownCommonDir ?? readCommonDir(repoDir),
-      execFileAsync("git", ["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]),
-    ]);
-    const clone = await realpath(commonDir);
-    for (const entry of stdout.split("\0").slice(0, -1)) {
-      const [key = "", value = ""] = entry.split("\n");
-      const variable = key.slice(key.lastIndexOf(".") + 1);
-      const branch = key.slice("branch.".length, -`.${variable}`.length);
-      const record = records.get(branch) ?? NO_RECORD;
-      if (variable === BRANCH_DB_KEY) {
-        const [dbName = null, recordedAs = null] = value.split(" ");
-        records.set(branch, { ...record, dbName, recordedAs });
-      } else if (isBranchId(value)) {
-        records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
+/** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
+async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
+  const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
+  const [commonDir, stdout] = await Promise.all([
+    knownCommonDir ?? readCommonDir(repoDir),
+    execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]).then(
+      (result) => result.stdout,
+      (error: { code?: unknown }) => {
+        // How git says that there are none.
+        if (error.code === 1) {
+          return "";
+        }
+        throw error;
       }
+    ),
+  ]);
+  const clone = await realpath(commonDir);
+  const records = new Map<string, BranchRecord>();
+  for (const entry of stdout.split("\0").slice(0, -1)) {
+    const [key = "", value = ""] = entry.split("\n");
+    const variable = key.slice(key.lastIndexOf(".") + 1);
+    const branch = key.slice("branch.".length, -`.${variable}`.length);
+    const record = records.get(branch) ?? NO_RECORD;
+    if (variable === BRANCH_DB_KEY) {
+      const [dbName = null, recordedAs = null] = value.split(" ");
+      records.set(branch, { ...record, dbName, recordedAs });
+    } else if (isBranchId(value)) {
+      records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
     }
-  } catch {
-    // Also how git says that there are none.
   }
   return records;
 }
+
+/** {@link readAllBranchRecords}, none when it can't be read. */
+const readBranchRecords = (repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> =>
+  readAllBranchRecords(repoDir, knownCommonDir).catch(() => new Map());
 
 /** The link of `branch` in the primary checkout: its id in the place of a token, and its database. Null while it works on the base. */
 function ownInPrimary(records: LocalBranches, branch: string): { dbName: string; token: string } | null {
@@ -332,15 +344,18 @@ export async function recordedBranchDbs(repoDir: string): Promise<Map<string, st
   return new Map([...records].flatMap(([branch, { dbName }]) => (dbName === null ? [] : [[branch, dbName] as const])));
 }
 
-/** The repo's local branches with what the config has on them. Throws when git can't say. */
-export async function readLocalBranches(repoDir: string): Promise<LocalBranches> {
+/** The repo's local branches with what the config has on them, and all `records` in that. Throws when git can't say. */
+export async function readBranches(repoDir: string): Promise<{ localBranches: LocalBranches; records: LocalBranches }> {
   const [{ stdout }, records] = await Promise.all([
-    execFileAsync("git", ["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
-    readBranchRecords(repoDir),
+    execGit(["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
+    readAllBranchRecords(repoDir),
   ]);
   const names = stdout.split("\n").filter((line) => line !== "");
-  return new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD]));
+  return { localBranches: new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD])), records };
 }
+
+/** The repo's local branches with what the config has on them. Throws when git can't say. */
+export const readLocalBranches = async (repoDir: string): Promise<LocalBranches> => (await readBranches(repoDir)).localBranches;
 
 /** {@link readLocalBranches}, undefined when git can't say. */
 export async function listLocalBranches(repoDir: string): Promise<LocalBranches | undefined> {
@@ -355,7 +370,7 @@ export async function writeConfig(repoDir: string, args: string[]): Promise<bool
   const deadline = Date.now() + CONFIG_WAIT_MS;
   while (Date.now() < deadline) {
     try {
-      await execFileAsync("git", ["-C", repoDir, "config", "--local", ...args], { env: { ...process.env, LC_ALL: "C" } });
+      await execGit(["-C", repoDir, "config", "--local", ...args], { env: { ...process.env, LC_ALL: "C" } });
       return true;
     } catch (error) {
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {

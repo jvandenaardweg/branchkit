@@ -36,7 +36,8 @@ export interface RowId {
  * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of. `migrated`
  * and `numbers`: since when migrations added rows, and the numbers they gave out, until it is known which of those
  * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows. `halfway`: what was there
- * before the tool's own command ran, until it is noted what that did. `merged`: per table, the database that is base, as
+ * before the tool's own command ran, until it is noted what that did. `old_` and a table's oid: what its rows were
+ * like before the migrations in `migrated`. `merged`: per table, the database that is base, as
  * long as the start has what the branch brought there.
  */
 export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
@@ -74,7 +75,7 @@ export async function writePoints(
   const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
-    "SELECT datname AS name, shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
+    "SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
     [[start, ...users]]
   );
   const statements = comments.map(({ comment, name }) => {

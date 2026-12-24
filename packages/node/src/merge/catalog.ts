@@ -42,6 +42,8 @@ export interface Table {
   compared: string[];
   /** The counted column that says which row this is. */
   counted: Counted | null;
+  /** All columns that a sequence fills, also as a part of a text. */
+  counters: Counted[];
   /** The name to read and delete from: without the tables that inherit from it, but with its partitions. */
   from: string;
   /** The columns that Postgres computes from the others. */
@@ -74,6 +76,8 @@ export interface Link {
 }
 
 export interface ForeignKey extends Link {
+  /** False for one that is NOT ENFORCED: its rows may point at nothing. */
+  enforced: boolean;
   /** Either all of its columns are empty or none. */
   full: boolean;
   /** One per column, for `parent <parentEquals> parent`. */
@@ -92,7 +96,8 @@ const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = '
   CASE WHEN EXISTS (SELECT FROM pg_trigger t WHERE t.tgenabled IN ('A', 'R')
         AND (t.tgrelid = c.oid OR t.tgrelid IN (SELECT relid FROM pg_partition_tree(c.oid)))) THEN 'has a trigger that always fires'
     WHEN EXISTS (SELECT FROM pg_rewrite r WHERE r.ev_class = c.oid AND r.ev_enabled IN ('A', 'R')) THEN 'has a rule that always fires'
-    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.contype = 'x' AND x.condeferrable)
+    WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.conrelid = c.oid AND x.condeferrable
+        AND (x.contype = 'x' OR (x.contype IN ('p', 'u') AND to_jsonb(x) ->> 'conperiod' = 'true')))
       THEN 'has an exclusion constraint that is deferrable'
     WHEN EXISTS (SELECT FROM pg_constraint x WHERE x.contype = 'f' AND c.oid IN (x.conrelid, x.confrelid) AND to_jsonb(x) ->> 'conperiod' = 'true')
       THEN 'has a foreign key over a period'
@@ -106,7 +111,8 @@ const TABLES_SQL = `SELECT n.nspname AS schema, c.relname AS name, c.relkind = '
 // A sequence is the column's through its default (serial, or written by hand), or as its identity.
 const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name, format_type(a.atttypid, a.atttypmod)
     || coalesce((SELECT ' (' || string_agg(e.enumlabel, ', ' ORDER BY e.enumlabel) || ')' FROM pg_enum e WHERE e.enumtypid IN (a.atttypid, y.typelem, y.typbasetype)), '') AS type,
-  a.attgenerated <> '' AS generated, s.name AS sequence, coalesce(s.down, false) AS down
+  a.attgenerated <> '' AS generated, s.name AS sequence, coalesce(s.down, false) AS down,
+  coalesce(nullif(y.typbasetype, 0), a.atttypid) IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AS whole
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type y ON y.oid = a.atttypid
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   LEFT JOIN LATERAL (
@@ -114,9 +120,8 @@ const COLUMNS_SQL = `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS 
     FROM pg_depend d
     JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
     JOIN pg_class sc ON sc.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace
-    WHERE coalesce(nullif(y.typbasetype, 0), a.atttypid) IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype) AND (
-      (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
-      OR (d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum AND d.deptype = 'i'))
+    WHERE (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
+      OR (d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum AND d.deptype = 'i')
     LIMIT 1
   ) s ON true
   WHERE ${USER_TABLE} AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.oid, a.attnum`;
@@ -138,7 +143,8 @@ const UNIQUES_SQL = `WITH equalities AS MATERIALIZED (SELECT p.oid AS class, for
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
 
-const FOREIGN_KEYS_SQL = `SELECT f.confmatchtype = 'f' AS full, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
+const FOREIGN_KEYS_SQL = `SELECT f.confmatchtype = 'f' AS full, bool_and(to_jsonb(f) ->> 'conenforced' IS DISTINCT FROM 'false') AS enforced,
+  cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
   json_agg(json_build_object('child', ca.attname, 'parent', pa.attname, 'equals', format('OPERATOR(%I.%s)', op.nspname, o.oprname),
     'parentEquals', format('OPERATOR(%I.%s)', sp.nspname, s.oprname)) ORDER BY k.position) AS columns
   FROM pg_constraint f
@@ -167,6 +173,8 @@ interface ColumnRow {
   sequence: string | null;
   tbl: string;
   type: string;
+  /** It holds whole numbers. */
+  whole: boolean;
 }
 
 interface UniqueRow {
@@ -179,6 +187,7 @@ interface ForeignKeyRow {
   child: string;
   child_schema: string;
   columns: { child: string; equals: string; parent: string; parentEquals: string }[];
+  enforced: boolean;
   full: boolean;
   parent: string;
   parent_schema: string;
@@ -198,15 +207,16 @@ const group = <T extends { schema: string; tbl: string }>(rows: T[]): Map<string
   return groups;
 };
 
+const countersOf = (columns: ColumnRow[]): Counted[] =>
+  columns.flatMap(({ down, name, sequence }) => (sequence === null ? [] : [{ column: quoteIdent(name), down, sequence }]));
+
 /**
  * The counted column that says which row this is: the one in the key, else one that is unique by
  * itself, like an order number next to a uuid. Any other counted column is a value like the rest, and
  * one that refers to another table (in `references`) holds the number of a row of that one.
  */
 function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColumn[][], references: Set<string>): Counted | null {
-  const found = columns
-    .filter(({ name, sequence }) => sequence !== null && !references.has(name))
-    .map(({ down, name, sequence }) => ({ column: quoteIdent(name), down, sequence: sequence as string }));
+  const found = countersOf(columns.filter(({ name, whole }) => whole && !references.has(name)));
   return (
     found.find(({ column }) => key.some(({ name }) => name === column)) ??
     found.find(({ column }) => uniques.some((unique) => unique.length === 1 && unique[0].name === column)) ??
@@ -248,6 +258,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       columns: writable.map((column) => quoteIdent(column.name)),
       compared: writable.map((column) => quoteIdent(column.name)).filter((column) => !own.get(name)?.includes(column)),
       counted: countedColumn(all, key, uniques, new Set(references.map(({ child }) => child))),
+      counters: countersOf(all),
       from: partitioned ? name : `ONLY ${name}`,
       generated: all.filter(({ generated }) => generated).map((column) => quoteIdent(column.name)),
       key,
@@ -266,6 +277,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
     .map((row) => ({
       child: qualified(row.child_schema, row.child),
       childColumns: row.columns.map(({ child }) => quoteIdent(child)),
+      enforced: row.enforced,
       equals: row.columns.map(({ equals }) => equals),
       full: row.full,
       parent: qualified(row.parent_schema, row.parent),

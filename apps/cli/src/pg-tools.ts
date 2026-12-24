@@ -117,11 +117,19 @@ export function installedToolMajors(tools: ToolsFor, env: Record<string, string 
   return majors.toSorted((a, b) => a - b);
 }
 
+/**
+ * The folder the runner gets the tools from. Those that can't serve the server are refused, with the fix in the
+ * message, before anything is copied: instead of a bare "pg_restore exited with code 1" at the end.
+ */
 export function pgToolsRoot(tools: ToolsFor, env: Record<string, string | undefined> = process.env): string {
   if (env.BRANCHKIT_PG_DIR) {
     return env.BRANCHKIT_PG_DIR;
   }
   const byMajor = installedToolDirs(tools);
+  const issue = issueWith(byMajor, tools);
+  if (issue) {
+    throw new RefusalError(issue.message);
+  }
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
   }
@@ -177,13 +185,19 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   };
 }
 
+/** The {@link toolsIssue} of the tools found in `byMajor`. */
+function issueWith(byMajor: Map<number, string>, { serverMajor, url }: ToolsFor): ToolsIssue | null {
+  const majors = [...byMajor.keys()].toSorted((a, b) => a - b);
+  return toolsIssue(majors, serverMajor, onPath("brew") !== null, ownToolsLackTls(url));
+}
+
 /** The tools issue on this machine (see {@link toolsIssue}). */
 export function localToolsIssue(tools: ToolsFor): ToolsIssue | null {
   if (tools.serverMajor === null || process.env.BRANCHKIT_PG_DIR) {
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
-  return toolsIssue(installedToolMajors(tools), tools.serverMajor, onPath("brew") !== null, ownToolsLackTls(tools.url));
+  return issueWith(installedToolDirs(tools), tools);
 }
 
 /** Run `command` (a Homebrew install) through the shell, its latest output line as progress. */

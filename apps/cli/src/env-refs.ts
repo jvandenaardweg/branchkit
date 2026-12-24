@@ -6,10 +6,11 @@
  * another database (`shop_test`) or another server is never touched.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
+import { gitEnv } from "@branchkit/core/git-env";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { tlsEnv } from "@branchkit/node/pg-tls";
@@ -44,13 +45,13 @@ export interface Family {
 
 export function familyOf(connectionString: string, naming: NamingConfig): Family {
   const { host, port } = pgConnectionParams(connectionString);
-  return { host: normalHost(decodeURIComponent(host)), naming, port };
+  return { host: normalHost(host), naming, port };
 }
 
 export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
-/** One spelling for this machine; a URL that names no host means it too. */
+/** One spelling for this machine; a URL that names no host means it too. An IPv6 address has brackets only in a URL. */
 export const normalHost = (host: string): string =>
-  host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase();
+  host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase().replace(/^\[(.+)\]$/, "$1");
 
 /** The base, or any branch database: a copied or older env file can name another branch's. */
 export const isProjectDb = (naming: NamingConfig, database: string): boolean =>
@@ -131,6 +132,15 @@ function parseEntries(text: string): Entry[] {
   return entries;
 }
 
+/** Whether `path` is a regular file, or a link to one. Reading a named pipe waits until something writes to it. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "out", "target", "vendor", "venv", "coverage"]);
 const MAX_DEPTH = 4;
 
@@ -155,7 +165,11 @@ export function envFiles(root: string): string[] {
           if (!(entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name))) {
             next.push(join(dir, entry.name));
           }
-        } else if (/^\.env(?:rc|\..+)?$/.test(entry.name) && !/\.(?:example|sample|template|dist|defaults?|bak|vault)$/.test(entry.name)) {
+        } else if (
+          /^\.env(?:rc|\..+)?$/.test(entry.name) &&
+          !/\.(?:example|sample|template|dist|defaults?|bak|vault)$/.test(entry.name) &&
+          isFile(join(dir, entry.name))
+        ) {
           files.push(relative(root, join(dir, entry.name)));
         }
       }
@@ -167,7 +181,7 @@ export function envFiles(root: string): string[] {
 
 function readText(path: string): string {
   try {
-    return readFileSync(path, "utf8");
+    return isFile(path) ? readFileSync(path, "utf8") : "";
   } catch {
     return "";
   }
@@ -293,7 +307,7 @@ export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRo
 
 /**
  * Take the line that sets `spot` to one of the project's databases out of its file; every other
- * byte stays, and a file with nothing else in it is removed. Only once `keep` leads there too, so the worktree never ends up without one. Returns
+ * byte stays, and a file with nothing else in it is removed, unless it is a link. Only once `keep` leads there too, so the worktree never ends up without one. Returns
  * whether a line was removed.
  */
 export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, family: Family): boolean {
@@ -311,7 +325,7 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
     .filter((_line, index) => !gone.has(index))
     .join("\n");
   // A file that held nothing else goes with its line: left empty, it would still be picked as the worktree's env file.
-  if (rest.trim() === "") {
+  if (rest.trim() === "" && !lstatSync(path).isSymbolicLink()) {
     rmSync(path);
   } else {
     writeFileSync(path, rest);
@@ -321,7 +335,7 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 
 export function isIgnored(root: string, file: string): boolean {
   try {
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { stdio: "ignore" });
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -505,6 +519,10 @@ export function envFor(opts: {
     if (!scans.has(file)) {
       scans.set(file, scan);
     }
+  }
+  // Of several lines that set a variable the last one counts, in every loader.
+  for (const [file, { keys, refs }] of scans) {
+    scans.set(file, { keys, refs: refs.filter((ref) => ref.value === keys.get(ref.key)) });
   }
   // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
   const [credentials] = opts.url.match(/\/\/([^/?#]*@)?/) as RegExpMatchArray;

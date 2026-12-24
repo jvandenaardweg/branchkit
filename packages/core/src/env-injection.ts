@@ -8,10 +8,11 @@
  * fs) — unlike worktree-naming this must not be imported from the renderer.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
+import { gitEnv } from "./git-env";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 import { killProcessGroup } from "./process-tree";
 
@@ -96,7 +97,7 @@ export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat }
 /** True when git tracks `targetFile`; false outside a repo, or without git. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   try {
-    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { stdio: "ignore" });
+    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -122,12 +123,23 @@ function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   }
 }
 
-/** Why a connection string (password included) must not be written into `targetFile`, or null when it may. */
+/** Why a connection string (password included) must not, or can't, be written into `targetFile`, or null when it may. */
 export function envFileProblem(worktreePath: string, targetFile: string): string | null {
   if (leavesWorktree(worktreePath, targetFile)) {
     return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
   }
-  return isGitTracked(worktreePath, targetFile) ? `${targetFile} is tracked by git, so the database password would be committed` : null;
+  // What is written through a link ends up in the file it leads to.
+  const base = realpathSync(worktreePath);
+  const filePath = resolve(base, targetFile);
+  if (existsSync(filePath) && !statSync(filePath).isFile()) {
+    return `${targetFile} is not a regular file`;
+  }
+  const written = existsSync(filePath) ? relative(base, realpathSync(filePath)) : targetFile;
+  if (!isGitTracked(base, written)) {
+    return null;
+  }
+  const what = resolve(base, written) === filePath ? targetFile : `${targetFile} is a link to ${written}, which`;
+  return `${what} is tracked by git, so the database password would be committed`;
 }
 
 /**

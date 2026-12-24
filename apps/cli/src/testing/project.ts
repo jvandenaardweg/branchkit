@@ -7,15 +7,13 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { clearGitCaches } from "@branchkit/node/git";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
 import type { CliContext } from "../context";
 import type { Io } from "../io";
 import { runCli } from "../program";
+import { type Server, useServer } from "./server";
 
 export interface Ran {
   code: number;
@@ -23,7 +21,7 @@ export interface Ran {
   out: string;
 }
 
-export interface Project {
+export interface Project extends Server {
   /** What a database says of itself, with `fields` changed in it: undefined takes one out. */
   editMeta(name: string, fields?: Record<string, string | undefined>): Promise<Record<string, string>>;
   /** Run the CLI as someone at a terminal reads it, who gives `answer` to every question. */
@@ -35,16 +33,14 @@ export interface Project {
   /** Run the CLI, which has to succeed. */
   ok(...argv: string[]): Promise<Ran>;
   repo: string;
-  sql(db: string, text: string): Promise<Record<string, unknown>[]>;
   /** The folder that all of it is in. */
   tmp: string;
-  uriFor(db: string): string;
 }
 
 /** The project, for all tests of a suite. */
 export function useProject(major: number): Project {
-  let container: StartedPostgreSqlContainer;
   const project: Project = {
+    ...useServer(major),
     async cli(argv, answer = false, more = {}) {
       const [err, out]: [string[], string[]] = [[], []];
       const io: Io = {
@@ -82,28 +78,8 @@ export function useProject(major: number): Project {
       return ran;
     },
     repo: "",
-    async sql(db, text) {
-      const client = new Client({ connectionString: project.uriFor(db) });
-      await client.connect();
-      try {
-        return (await client.query(text)).rows as Record<string, unknown>[];
-      } finally {
-        await client.end();
-      }
-    },
     tmp: "",
-    uriFor(db) {
-      const url = new URL(container.getConnectionUri());
-      url.pathname = `/${db}`;
-      return url.toString();
-    },
   };
-  beforeAll(async () => {
-    container = await startPostgres(major);
-  }, 180_000);
-  afterAll(async () => {
-    await container?.stop();
-  });
 
   beforeEach(async () => {
     const { git, sql } = project;
