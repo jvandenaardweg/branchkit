@@ -1736,9 +1736,14 @@ suite("standalone CLI against a real Postgres", () => {
         "postgres",
         "CREATE ROLE e2e_ids_dev LOGIN CREATEDB PASSWORD 'secret'; DO $$ BEGIN EXECUTE format('GRANT %I TO e2e_ids_dev', current_user); END $$"
       );
-      const url = new URL(uriFor(BASE));
-      [url.username, url.password] = ["e2e_ids_dev", "secret"];
-      const { code, err } = await cli("promote", "--yes", "--worktree", pathOf(one), "--url", url.toString());
+      const { code, err } = await cli(
+        "promote",
+        "--yes",
+        "--worktree",
+        pathOf(one),
+        "--url",
+        uriFor(BASE, { name: "e2e_ids_dev", password: "secret" })
+      );
       expect({ code, err: err.join("\n") }).toEqual({
         code: 0,
         err: expect.stringContaining(
