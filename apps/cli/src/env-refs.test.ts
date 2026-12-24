@@ -58,6 +58,18 @@ describe("which settings lead to the project", () => {
     expect(of(key, value)).not.toBeNull();
   });
 
+  it("finds the server at an IPv6 address, however it is written", () => {
+    const at = familyOf("postgres://me@[fd00::1]:5432/shop", defaultNamingForBase("shop"));
+    const settings = new Map([
+      ["URL", "postgres://me@[fd00::1]:5432/shop"],
+      ["PGHOST", "fd00::1"],
+      ["PGDATABASE", "shop"],
+    ]);
+    for (const key of ["URL", "PGDATABASE"]) {
+      expect(databaseOf(key, settings.get(key) as string, settings, at)).toBe("shop");
+    }
+  });
+
   it.each([
     ["TEST_URL", "postgres://localhost:5432/shop_test"],
     ["SNAPSHOT", "postgres://localhost:5432/shop_snapshot"],

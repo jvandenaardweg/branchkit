@@ -8,7 +8,7 @@ import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { Client, type ClientBase, type ClientConfig, Pool } from "pg";
 
-import { pgConnectionParams } from "./pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "./pg-connection-url";
 import { majorFromVersionNum, toolsCompatibilityWarning } from "./pg-major";
 import { tlsOptions } from "./pg-tls";
 
@@ -53,9 +53,9 @@ const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "EH
 const BLOCKED_CODES = new Set(["EPERM", "EACCES"]);
 
 function isUnreachableError(error: unknown): boolean {
-  return Boolean(
-    error && typeof error === "object" && "code" in error && UNREACHABLE_CODES.has(String((error as { code?: unknown }).code))
-  );
+  const { code, syscall } = { ...(error as { code?: unknown; syscall?: unknown } | null) };
+  // Without a server there is no file for its socket. A file that is missing elsewhere says nothing about the server.
+  return UNREACHABLE_CODES.has(String(code)) || (code === "ENOENT" && syscall === "connect");
 }
 
 function isBlockedError(error: unknown): boolean {
@@ -111,9 +111,8 @@ export interface PooledConnectorOptions extends ConnectorOptions {
 }
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
-function rethrowFriendlyUnreachable(error: unknown, connectionString: string, database: string): never {
-  const { host, port } = clientConfigFor(connectionString, database);
-  const address = `${host}:${port}`;
+function rethrowFriendlyUnreachable(error: unknown, connectionString: string): never {
+  const address = serverAddressOf(pgConnectionParams(connectionString));
   // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
   const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
   if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
@@ -163,7 +162,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
         }
         return await fn(client as unknown as SqlClient);
       } catch (error) {
-        rethrowFriendlyUnreachable(error, connectionString, database);
+        rethrowFriendlyUnreachable(error, connectionString);
       } finally {
         await client.end();
       }
@@ -191,7 +190,7 @@ export function createDbLock(connectionString: string): DbLock {
           await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
         }
       } catch (error) {
-        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+        rethrowFriendlyUnreachable(error, connectionString);
       }
       return await fn();
     } finally {
@@ -268,9 +267,9 @@ export function createPooledConnector(connectionString: string, options: PooledC
         return await runOnPool(fn);
       } catch (error) {
         if (isConnectionDropped(error)) {
-          return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString, "postgres"));
+          return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString));
         }
-        rethrowFriendlyUnreachable(error, connectionString, "postgres");
+        rethrowFriendlyUnreachable(error, connectionString);
       }
     },
     end: () => pool.end(),

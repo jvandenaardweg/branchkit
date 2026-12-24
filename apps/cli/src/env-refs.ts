@@ -48,9 +48,9 @@ export function familyOf(connectionString: string, naming: NamingConfig): Family
 }
 
 export const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
-/** One spelling for this machine; a URL that names no host means it too. */
+/** One spelling for this machine; a URL that names no host means it too. An IPv6 address has brackets only in a URL. */
 export const normalHost = (host: string): string =>
-  host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase();
+  host === "" || LOOPBACK_HOSTS.has(host.toLowerCase()) ? "localhost" : host.toLowerCase().replace(/^\[(.+)\]$/, "$1");
 
 /** The base, or any branch database: a copied or older env file can name another branch's. */
 export const isProjectDb = (naming: NamingConfig, database: string): boolean =>

@@ -17,7 +17,7 @@ import { type Checkout, type CheckoutCatalog, judgeCheckout } from "@branchkit/n
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { type LinkedWorktreeInfo, listLocalBranches, listWorktreesWithTokens, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { type CliContext, mainBranch } from "./context";
@@ -394,14 +394,14 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     assessBranches(context, databases),
     assessSnapshot(context, databases),
   ]);
-  const { host, port } = pgConnectionParams(context.connectionStringForDb("postgres"));
+  const address = serverAddressOf(pgConnectionParams(context.connectionStringForDb("postgres")));
   return {
     ...placed,
     project: basename(context.mainWorktreeRoot),
     startCopies: await Promise.all(
       starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
     ),
-    server: `${decodeURIComponent(host)}:${port}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
+    server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
 }
 

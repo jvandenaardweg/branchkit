@@ -18,7 +18,7 @@ import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } f
 import { type DbMeta, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
+import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
@@ -86,11 +86,9 @@ export function connectionTargets(
     const tools = pgConnectionParams(connectionString);
     const driverHost = String(driver.host || env.PGHOST || "localhost");
     const driverPort = Number(driver.port) || Number(env.PGPORT) || 5432;
-    // The driver reports an IPv6 host without the brackets a URL puts around it.
-    const toolsHost = decodeURIComponent(tools.host).replace(/^\[(.+)\]$/, "$1");
     return {
-      hosts: [driverHost, toolsHost, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
-      sameServer: driverHost.toLowerCase() === toolsHost.toLowerCase() && driverPort === tools.port,
+      hosts: [driverHost, tools.host, ...(driver.hostaddr ? [String(driver.hostaddr)] : [])],
+      sameServer: driverHost.toLowerCase() === tools.host.toLowerCase() && driverPort === tools.port,
     };
   } catch {
     return null;
@@ -100,8 +98,7 @@ export function connectionTargets(
 /** `host:port` of a connection string; null when it is not a postgres:// URL. */
 export function serverAddress(url: string): string | null {
   try {
-    const { host, port } = pgConnectionParams(url);
-    return `${decodeURIComponent(host)}:${port}`;
+    return serverAddressOf(pgConnectionParams(url));
   } catch {
     return null;
   }
