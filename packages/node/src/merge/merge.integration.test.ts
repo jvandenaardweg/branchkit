@@ -1589,6 +1589,23 @@ suite("a merge on a real Postgres", () => {
       await expect(db.merge("branch")).rejects.toThrow("stays has changes, but it has a foreign key over a period");
     });
 
+    it("does not ask for what a foreign key that is NOT ENFORCED points at", async (context) => {
+      const [{ version }] = await admin("SELECT current_setting('server_version_num')::int AS version");
+      if (Number(version) < 180_000) {
+        context.skip();
+      }
+      const db = await shop("CREATE TABLE visits (id serial PRIMARY KEY, customer_id int REFERENCES customers NOT ENFORCED);");
+      await db.run("branch", "INSERT INTO visits (customer_id) VALUES (99)");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [{ inserted: 1, table: "visits" }] });
+      // What it points at is followed as before: number 11 is another customer in base.
+      await db.run("branch", "INSERT INTO customers (email) VALUES ('branch@x.dev'); INSERT INTO visits (customer_id) VALUES (11)");
+      await db.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
+      expect((await db.merge("branch")).stayed).toMatchObject([
+        { key: ["11"], table: "customers" },
+        { key: ["2"], table: "visits" },
+      ]);
+    });
+
     it("refuses a change that needs a row that stays behind to make sense", async () => {
       const db = await shop(`
         CREATE TABLE profiles (id serial PRIMARY KEY, customer_id int UNIQUE REFERENCES customers);

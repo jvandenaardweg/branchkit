@@ -74,6 +74,8 @@ export interface Link {
 }
 
 export interface ForeignKey extends Link {
+  /** False for one that is NOT ENFORCED: its rows may point at nothing. */
+  enforced: boolean;
   /** Either all of its columns are empty or none. */
   full: boolean;
   /** One per column, for `parent <parentEquals> parent`. */
@@ -138,7 +140,8 @@ const UNIQUES_SQL = `WITH equalities AS MATERIALIZED (SELECT p.oid AS class, for
   GROUP BY n.nspname, c.relname, c.oid, i.indexrelid, i.indisprimary
   ORDER BY c.oid, i.indisprimary DESC, count(*), string_agg(a.attname, ',' ORDER BY k.position)`;
 
-const FOREIGN_KEYS_SQL = `SELECT f.confmatchtype = 'f' AS full, cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
+const FOREIGN_KEYS_SQL = `SELECT f.confmatchtype = 'f' AS full, bool_and(to_jsonb(f) ->> 'conenforced' IS DISTINCT FROM 'false') AS enforced,
+  cn.nspname AS child_schema, c.relname AS child, pn.nspname AS parent_schema, p.relname AS parent,
   json_agg(json_build_object('child', ca.attname, 'parent', pa.attname, 'equals', format('OPERATOR(%I.%s)', op.nspname, o.oprname),
     'parentEquals', format('OPERATOR(%I.%s)', sp.nspname, s.oprname)) ORDER BY k.position) AS columns
   FROM pg_constraint f
@@ -179,6 +182,7 @@ interface ForeignKeyRow {
   child: string;
   child_schema: string;
   columns: { child: string; equals: string; parent: string; parentEquals: string }[];
+  enforced: boolean;
   full: boolean;
   parent: string;
   parent_schema: string;
@@ -266,6 +270,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
     .map((row) => ({
       child: qualified(row.child_schema, row.child),
       childColumns: row.columns.map(({ child }) => quoteIdent(child)),
+      enforced: row.enforced,
       equals: row.columns.map(({ equals }) => equals),
       full: row.full,
       parent: qualified(row.parent_schema, row.parent),

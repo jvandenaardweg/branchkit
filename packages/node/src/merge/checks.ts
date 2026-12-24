@@ -79,7 +79,7 @@ async function brokenForeignKey(check: Check, foreignKey: ForeignKey): Promise<F
 /** The changes that leave a row pointing at nothing. */
 export async function brokenReferences(check: Check): Promise<Found[]> {
   const broken: Found[][] = [];
-  for (const foreignKey of check.catalog.foreignKeys) {
+  for (const foreignKey of check.catalog.foreignKeys.filter(({ enforced }) => enforced)) {
     broken.push(await brokenForeignKey(check, foreignKey));
   }
   return broken.flat();
