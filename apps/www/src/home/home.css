@@ -262,13 +262,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .top .said, .row .said, .close .said { box-shadow: 0 0 0 6px var(--ground); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 .said canvas { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; }
-.said-head { position: relative; isolation: isolate; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 12px 55px 12px 20px; box-shadow: 0 1px var(--edge); color: #fff; }
+.said-head { position: relative; isolation: isolate; display: flex; gap: 10px; padding: 12px 55px 12px 20px; box-shadow: 0 1px var(--edge); color: #fff; }
 .said-head::before { content: ""; position: absolute; z-index: -1; inset: -1px; background: var(--green); border-radius: 3px 3px 0 0; }
-.said-head.printing::before { opacity: 0; } .said-head canvas { z-index: -1; }
-.said-head b { font-weight: 500; }
 .said-head svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.said-head svg path { stroke-dasharray: 1; animation: tick .35s .12s ease-out both; }
-@keyframes tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-text::selection, .said-text *::selection { background: var(--green); color: #fff; }
@@ -277,7 +273,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said-x:focus-visible { outline-color: #fff; outline-offset: -6px; }
 .said.failed .said-head::before { background: var(--coral); }
 .said.failed .said-head, .said.failed .said-x { color: #0f0f0e; } .said.failed .said-head svg { stroke: #0f0f0e; }
-.said.failed .said-head, .said.failed .said-x, .said.failed .said-head svg { animation: dark .3s .8s both; } @keyframes dark { from { color: #fff; stroke: #fff; } }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
 .install .said code { padding: 0; text-indent: 0; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line { transition: none; } }
@@ -321,7 +316,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
   .foot { padding-inline: 20px; gap: 0 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
-  .said-head span { flex: 0 0 100%; padding-left: 32px; }   /* the second line starts under the title, not under the tick */
 }
 @media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */ }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
