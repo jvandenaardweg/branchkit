@@ -250,6 +250,24 @@ suite("the commands when something is off", () => {
     expect(await dbNames()).toEqual(["shop", "shop_snapshot"]);
   }, 60_000);
 
+  it("rm: says which env files still lead to the database that is gone", async () => {
+    const { feature, repo } = project;
+    writeFileSync(join(feature, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+    await inFeature(["new"]);
+    const { err, out } = await ok("rm", "--yes", "--json", "--worktree", feature);
+    expect(err).toContain(
+      `warning: DATABASE_URL in .env and DATABASE_URL in .env.local lead to ${own}, which is gone. \`branchkit use-base\` points this worktree to shop, \`branchkit new\` makes a new copy`
+    );
+    expect(JSON.parse(out)).toEqual({ checkpoints: [], database: own, dropped: true });
+    await ok("use-base", "--worktree", feature);
+    expect(readFileSync(join(feature, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
+    expect(readFileSync(join(feature, ".env.local"), "utf8")).not.toContain(own);
+
+    git("switch", "-q", "-c", "prices");
+    await ok("new", "--worktree", repo);
+    expect((await ok("rm", "--yes", "--worktree", repo)).err).not.toContain("which is gone");
+  }, 60_000);
+
   it("tree: says what a worktree on the shared database can do", async () => {
     await ok("use-base", "--worktree", project.hotfix);
     expect((await cli(["tree", "--worktree", project.hotfix])).out).toContain(

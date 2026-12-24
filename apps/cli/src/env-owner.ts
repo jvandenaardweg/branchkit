@@ -76,6 +76,12 @@ export function onBaseLines(onBase: OtherSetting[]): string[] {
   return onBase.length === 0 ? [] : [`${placesOf(onBase)} to the shared ${onBase[0].database}`];
 }
 
+/** What to say of the settings that lead to `dbName`, which was dropped: one line, or none. */
+export function goneLines(settings: OtherSetting[], dbName: string): string[] {
+  const refs = settings.filter(({ database }) => database === dbName);
+  return refs.length === 0 ? [] : [`${placesOf(refs)} to ${dbName}, which is gone`];
+}
+
 /** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. */
 export function otherBranchLines(here: string | null, settings: OtherSetting[]): string[] {
   const others = settings.filter(({ branch }) => branch !== null);
