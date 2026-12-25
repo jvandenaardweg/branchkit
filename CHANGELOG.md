@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0](https://github.com/jvandenaardweg/branchkit/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### Features
+
+* **cli:** give every error in --json a fixed code ([#118](https://github.com/jvandenaardweg/branchkit/issues/118)) ([c630932](https://github.com/jvandenaardweg/branchkit/commit/c630932588e2c2593aac82e0842594c9a0e76185))
+* **cli:** let a project share its settings with the team in a committed branchkit.json, which config --share writes ([565f16a](https://github.com/jvandenaardweg/branchkit/commit/565f16a8755f6b9b7af6192d0e3778fdb0ee51e1))
+* **cli:** list the merges that can be undone, and undo an older one ([#120](https://github.com/jvandenaardweg/branchkit/issues/120)) ([3286e81](https://github.com/jvandenaardweg/branchkit/commit/3286e81a92b0cea8388bd8dc62e7dcbc8f86793c))
+* **cli:** remove merge --ref, and have its warning point to --skip or a real foreign key ([565f16a](https://github.com/jvandenaardweg/branchkit/commit/565f16a8755f6b9b7af6192d0e3778fdb0ee51e1))
+* **cli:** undo a merge without losing what was changed since ([#119](https://github.com/jvandenaardweg/branchkit/issues/119)) ([057b6b2](https://github.com/jvandenaardweg/branchkit/commit/057b6b248d46416a2ed4a16a0b51b0b9b0499673))
+
+
+### Bug Fixes
+
+* **cli:** don't take a container's health check for an app ([#123](https://github.com/jvandenaardweg/branchkit/issues/123)) ([a25d2b7](https://github.com/jvandenaardweg/branchkit/commit/a25d2b778307104811918bc779b84026254e446e))
+* **cli:** don't take Branchkit's own connections for an app's ([#124](https://github.com/jvandenaardweg/branchkit/issues/124)) ([5ba19d0](https://github.com/jvandenaardweg/branchkit/commit/5ba19d0d6e081a58a765db488c8b2cbf31c1d880))
+* **cli:** keep a database that is protected during a reset or drop ([#125](https://github.com/jvandenaardweg/branchkit/issues/125)) ([13b999b](https://github.com/jvandenaardweg/branchkit/commit/13b999bb56989a9944e98e1b43509e81c58a9e79))
+* **cli:** merge very many rows on Postgres 13 without waiting for minutes ([057b6b2](https://github.com/jvandenaardweg/branchkit/commit/057b6b248d46416a2ed4a16a0b51b0b9b0499673))
+* **cli:** refuse to write the connection string into git's own files, such as .git/config ([565f16a](https://github.com/jvandenaardweg/branchkit/commit/565f16a8755f6b9b7af6192d0e3778fdb0ee51e1))
+* **cli:** say in config that a branch database can't be the base ([#131](https://github.com/jvandenaardweg/branchkit/issues/131)) ([a3369c9](https://github.com/jvandenaardweg/branchkit/commit/a3369c9dc280036fdf7f0b6072dd9edc820c6e91))
+* **cli:** say in the AGENTS.md note where to get Branchkit ([#113](https://github.com/jvandenaardweg/branchkit/issues/113)) ([d0c1390](https://github.com/jvandenaardweg/branchkit/commit/d0c1390cda4f3d893681b89eba73d447ad8fd199))
+* **cli:** show the env file that has the setting in the interactive view ([#132](https://github.com/jvandenaardweg/branchkit/issues/132)) ([9836d6f](https://github.com/jvandenaardweg/branchkit/commit/9836d6f51b38cd76869c3fdb23d1cb90f4aae374))
+* **cli:** stop a merge that would do something else than what was shown ([#114](https://github.com/jvandenaardweg/branchkit/issues/114)) ([5d885c3](https://github.com/jvandenaardweg/branchkit/commit/5d885c390b570855dd1c8e03ec706a92fdb58bb9))
+* **cli:** warn in the interactive view before the only copy of rows is lost ([#130](https://github.com/jvandenaardweg/branchkit/issues/130)) ([0765b15](https://github.com/jvandenaardweg/branchkit/commit/0765b1582022bbd71c8f9101870d9c1dac1eb7c1))
+
 ## [0.5.0](https://github.com/jvandenaardweg/branchkit/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
