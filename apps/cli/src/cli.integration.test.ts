@@ -2364,7 +2364,7 @@ warning: ${stayBehind}`,
     const agentsFile = join(feature, "AGENTS.md");
     const committed = readFileSync(agentsFile, "utf8");
     try {
-      const skipped = await guided(key("return", "down", "down", "return"), { worktree: feature });
+      const skipped = await guided(key("return", "return", "down", "down", "return"), { worktree: feature });
       expect([skipped.saved, skillInstalled(), commandsAllowed()]).toEqual([true, false, false]);
 
       rmSync(agentsFile);

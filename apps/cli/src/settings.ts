@@ -25,6 +25,8 @@ export interface EnvSettings extends InjectionSettings {
 export interface CliSettings {
   /** Set when setup was run with --allow-remote for this very connection string. */
   allowRemote?: boolean;
+  /** Whether `new` drops what has been left over for a while. Undefined while nobody answered that, and then it doesn't. */
+  autoPrune?: boolean;
   injection: EnvSettings;
   /** What `merge` was told once: tables to leave alone, and columns that point at a table without a foreign key. */
   merge?: MergeSettings;
@@ -93,6 +95,7 @@ export function readSettings(path: string): CliSettings | null {
   }
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
+    autoPrune: typeof parsed.autoPrune === "boolean" ? parsed.autoPrune : undefined,
     injection: injection.data as EnvSettings,
     merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,

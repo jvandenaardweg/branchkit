@@ -36,7 +36,7 @@ import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../
 export interface WorktreeOps {
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
-  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<unknown>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<unknown>;

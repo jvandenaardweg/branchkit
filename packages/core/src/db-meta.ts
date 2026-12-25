@@ -32,6 +32,8 @@ export interface DbMeta {
   lastPromotedAt?: string;
   /** On a worktree DB: how many of its rows the last merge into base left behind, which are nowhere else. Not there without any. */
   leftBehind?: string;
+  /** On a worktree DB: when `branchkit new` first saw that its worktree or branch is gone. It drops such a one after a while, where that is turned on. */
+  leftOverSince?: string;
   /** When the last merge into this database was. */
   mergedAt?: string;
   /** The database whose changes that merge brought. */
@@ -88,6 +90,7 @@ const FIELDS = {
     "clonedFrom",
     "lastPromotedAt",
     "leftBehind",
+    "leftOverSince",
     "mergedAt",
     "mergedFrom",
     "protectedAt",

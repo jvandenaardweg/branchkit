@@ -1,16 +1,18 @@
 /**
  * `branchkit new`: a database for this checkout.
  */
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { findBranchDb } from "@branchkit/node/checkout";
 
 import { createBranchDb } from "../actions/branch-db";
+import { DAYS_KEPT, type Swept, sweepLeftOver } from "../actions/left-over";
 import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
-import { escaped, formatAge, tilde } from "../output/text";
+import { escaped, formatAge, plural, tilde } from "../output/text";
 import { closingClients, rememberUrl, reportMade, withTarget } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
@@ -45,6 +47,47 @@ async function offerHook({ mainWorktreeRoot }: CliContext, io: Io): Promise<void
   io.err(isWanted ? await installHook(mainWorktreeRoot).catch(messageOf) : HOOK_HINT);
 }
 
+/** What to say of the left-over databases. */
+function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { autoPrune, settingsFile }: CliContext): string[] {
+  const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
+  const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
+  // Without a saved setup there is nothing for `config` to keep it in.
+  const turnOn = existsSync(settingsFile) ? "branchkit config --auto-prune on" : "branchkit init";
+  return [
+    ...dropped.map(
+      ({ checkpoints, name }) =>
+        `dropped ${name}${checkpoints.length === 0 ? "" : ` with its ${plural(checkpoints.length, "checkpoint")}`}: its worktree or branch has been gone for ${DAYS_KEPT} days`
+    ),
+    ...noticed.map(
+      (name) =>
+        `the worktree or branch of ${name} is gone, so \`branchkit new\` drops it after ${DAYS_KEPT} days. To keep it: \`branchkit protect ${name}\``
+    ),
+    ...unpruned.map(({ message, name }) => `${name} is not dropped: ${message}`),
+    ...failed.map(({ error, name }) => `could not clean up ${name}: ${error}`),
+    ...(staying === 0
+      ? []
+      : [
+          `${plural(staying, "database")} left over: ${their} worktree or branch is gone. \`branchkit prune\` shows and drops ${them}${
+            autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run \`${turnOn}\`` : ""
+          }`,
+        ]),
+  ].map((line) => escaped(`note: ${line}`));
+}
+
+/** Look after the left-over databases. The database that was asked for is there, whatever comes of this. */
+async function sweep(context: CliContext, io: Io): Promise<Pick<Swept, "dropped" | "leftOver">> {
+  try {
+    const swept = await sweepLeftOver(context);
+    for (const line of sweptLines(swept, context)) {
+      io.err(line);
+    }
+    return { dropped: swept.dropped, leftOver: swept.leftOver };
+  } catch (error) {
+    io.err(escaped(`note: could not look for left-over databases: ${messageOf(error)}`));
+    return { dropped: [], leftOver: [] };
+  }
+}
+
 /**
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
@@ -75,7 +118,8 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
           `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run -- <command>",
         ];
-    print(globals, io, { ...made, created: !existing, from: from ?? null, snapshot }, human.join("\n"));
+    const { dropped, leftOver } = await sweep(target, io);
+    print(globals, io, { ...made, created: !existing, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
     if (needsHook) {
       await offerHook(target, io);
     }

@@ -34,7 +34,7 @@ import { messageOf, RefusalError } from "./errors";
 import type { DbLock, OnEvent, PgConnector, PgToolRunner, SnapshotSync, SqlClient } from "./pg-ports";
 import { detectCollationMismatch } from "./promote-presentation";
 import { readDbWriteCount } from "./snapshot-freshness";
-import { assertNotTaken, hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
+import { assertNotTaken, type DbWithMeta, hasWorktreeLink, recordedLink, type WorktreeLink } from "./worktree-link";
 import { firstPromoteBlocker, type MigrationReference, missingFrom, readMigrationStatus } from "./worktree-migrations";
 import {
   assertNamingSafe,
@@ -1477,7 +1477,7 @@ export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string, 
 
 /**
  * Write (or refresh) the link from an existing worktree database to its worktree,
- * keeping the rest of its provenance. Clears `worktreeRemovedAt`: a live worktree holds
+ * keeping the rest of its provenance. Clears `worktreeRemovedAt` and `leftOverSince`: a live worktree holds
  * it again. No-op when the link is already current.
  */
 export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link: WorktreeLink): Promise<void> {
@@ -1485,10 +1485,10 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   assertNotReservedDb(ctx.naming, dbName);
   const meta = await readDbMeta(ctx.connector, dbName);
   assertKind(dbName, meta, BRANCH_KINDS);
-  if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined) {
+  if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined && meta.leftOverSince === undefined) {
     return;
   }
-  const { worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
+  const { leftOverSince: _since, worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
   await setDbComment(ctx.connector, dbName, "branch", { ...rest, ...recordedLink(meta, link) });
 }
 
@@ -1501,8 +1501,25 @@ export async function noteLeftBehind(ctx: WorktreeOpsContext, dbName: string, ro
   }
 }
 
-/** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
-export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
+/**
+ * Record since when a worktree database is left over, or with null that it is not. Only while it still says what it did when
+ * that was judged, `meta`: a worktree that took it since then keeps its link. Resolves to whether it did.
+ */
+export async function noteLeftOver(ctx: WorktreeOpsContext, { meta, name }: DbWithMeta, since: string | null): Promise<boolean> {
+  assertSafeIdentifier("database name", name);
+  assertNotReservedDb(ctx.naming, name);
+  if (JSON.stringify(await readDbMeta(ctx.connector, name)) !== JSON.stringify(meta)) {
+    return false;
+  }
+  await setDbComment(ctx.connector, name, "branch", { ...meta, leftOverSince: since ?? undefined });
+  return true;
+}
+
+/**
+ * Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any.
+ * Resolves to whether the database was still there: another Branchkit can have dropped it just now.
+ */
+export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<boolean> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
@@ -1520,9 +1537,14 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
       await dropDatabase(ctx.connector, shadowName, opts.force);
     }
   }
-  await withBranchLock(ctx, dbName, () => dropDatabase(ctx.connector, dbName, opts.force));
+  const wasThere = await withBranchLock(ctx, dbName, async () => {
+    const exists = await databaseExists(ctx.connector, dbName);
+    await dropDatabase(ctx.connector, dbName, opts.force);
+    return exists;
+  });
   log(ctx, `dropped ${dbName} (if it existed)`);
   await dropUnusedStarts(ctx);
+  return wasThere;
 }
 
 /**

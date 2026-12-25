@@ -34,6 +34,8 @@ import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSe
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
   allowRemote: boolean;
+  /** Whether `new` drops what has been left over for a while; undefined while nobody said. */
+  autoPrune?: boolean;
   connectionStringForDb(dbName: string): string;
   ctx: WorktreeOpsContext;
   /** Close the pooled maintenance connection. */
@@ -400,6 +402,7 @@ export async function buildContext(
   tools.serverMajor = await serverMajorVersion(connector);
   return {
     allowRemote,
+    autoPrune: saved?.autoPrune,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
     toolsIssue: () => localToolsIssue(tools),

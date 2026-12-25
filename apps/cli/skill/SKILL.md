@@ -54,6 +54,10 @@ your own work, pass `--yes`.
 
 - **For a `prune`**, ask about the whole list, also about what looks safe to drop. Then pass the names they agreed to:
   `branchkit prune <name>… --yes`. Without names it also drops what came since.
+- **Before you remove a worktree or delete a branch that has a database of its own**, ask whether its database can go too. On a
+  yes, run `branchkit rm --yes` there first.
+- **`branchkit config --auto-prune on`** has `branchkit new` drop databases 7 days after their worktree or branch is gone: only on
+  a yes. Pass on what `new` says that it dropped, or will drop.
 - **Data goes to the base only when the user asks for it**, with `branchkit merge <branch> --worktree <primary checkout>` and never
   with SQL of your own. It brings over what the branch changed, and is experimental. `promote` replaces the whole base with the
   branch's database, which is simpler when no other branch has data to keep: wait for a yes to the rows that this loses, also when

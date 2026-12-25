@@ -10,12 +10,13 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { Client } from "pg";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { Skipped } from "../actions/left-over";
 import type { Io } from "../io";
 import type { TreeDb } from "../project-tree";
 import { runCli } from "../testing/documented-cli";
 import { useShop } from "../testing/shop";
 import { systemPgMajor } from "../testing/system-pg";
-import type { Orphan, Skipped } from "./prune";
+import type { Orphan } from "./prune";
 
 interface Result {
   dropped: Array<{ checkpoints: string[]; name: string }>;
