@@ -346,7 +346,8 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 
 export function isIgnored(root: string, file: string): boolean {
   try {
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { env: gitEnv(), stdio: "ignore" });
+    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", `./${file}`], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;

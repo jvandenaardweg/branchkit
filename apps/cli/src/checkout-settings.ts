@@ -3,9 +3,10 @@
  * by these. What the project's own `branchkit.json` says wins over what is saved for this clone. `init` always saved an env
  * file and a variable, also when nobody chose them, so the other way round the project's file would do nothing.
  */
-import { readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { RefusalError } from "@branchkit/core/errors";
 import { askGit, findMainBranch } from "@branchkit/node/git";
 
 import type { RepoPlace } from "./context";
@@ -75,11 +76,17 @@ function resolve(saved: SavedSettings | null, project: ProjectFile | null): Chec
   };
 }
 
-/** The project's file in the checkout at `root`. The saved setup of a bare repository is where that would be. */
+/**
+ * The project's file in the checkout at `root`. The saved setup of a bare repository is where that would be. A link is refused:
+ * a branch can have one to the saved setup, and `config --share` would write what is in there to a file to commit.
+ */
 function readProjectFile(root: string, settingsFile: string): ProjectFile | null {
   const path = join(root, SETTINGS_FILENAME);
-  const isThere = path !== settingsFile && statSync(path, { throwIfNoEntry: false })?.isFile();
-  return isThere ? parseProjectFile(readFileSync(path, "utf8"), path) : null;
+  const found = path === settingsFile ? undefined : lstatSync(path, { throwIfNoEntry: false });
+  if (found?.isSymbolicLink()) {
+    throw new RefusalError(`${path} is a link: it has to be a file of the project itself`);
+  }
+  return found?.isFile() ? parseProjectFile(readFileSync(path, "utf8"), path) : null;
 }
 
 /**

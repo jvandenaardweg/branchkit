@@ -97,9 +97,9 @@ describe("the settings of a checkout", () => {
 
     // Also with that branch in the primary checkout.
     git("switch", "-q", "-c", "theirs");
-    project({ envKey: "THEIRS" });
+    project({ envKey: "THEIR_URL" });
     const switched = await load();
-    expect([switched.main.envKey.value, switched.at(repo).envKey.value]).toEqual(["POSTGRES_URL", "THEIRS"]);
+    expect([switched.main.envKey.value, switched.at(repo).envKey.value]).toEqual(["POSTGRES_URL", "THEIR_URL"]);
   });
 
   it("are as they are in the primary checkout while that is on the main branch, committed or not", async () => {

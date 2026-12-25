@@ -149,7 +149,8 @@ to commit. What is there already stays.
   else's branch decides which database is your base.
 - **It only has facts about the code.** The connection string, `--allow-remote`, `--auto-prune`, `--shared-ids` and the folder of
   the pg tools are your own: in this file they do nothing, and a warning says so. So does a setting that your version does not know.
-  A value that can't be used is refused, such as an env file outside the project or in `.git`, or `PATH` as the variable.
+  A value that can't be used is refused, such as an env file outside the project or in `.git`, or a variable
+  without a word such as `URL` or `DATABASE` in its name.
 - After the file starts to name another variable or env file, run `branchkit new` again in the worktrees that you have.
   Versions up to 0.5.0 don't read the file, and neither does the desktop app.
 

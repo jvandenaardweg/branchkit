@@ -103,6 +103,11 @@ suite("a project with settings of its own", () => {
       const { code, err } = await cli(["new", "--worktree", hotfix]);
       expect([code, err]).toEqual([2, expect.stringContaining(why)]);
     }
+    // To git, `:/safe.env` is a pattern for the file `safe.env`, which it does ignore.
+    mkdirSync(join(hotfix, ":"));
+    writeFileSync(join(hotfix, ".gitignore"), ".env*\n/safe.env\n");
+    commit({ envFile: ":/safe.env", envKey: "POSTGRES_URL" });
+    expect((await cli(["new", "--worktree", hotfix])).err).toContain("git does not ignore :/safe.env");
     expect(existsSync(join(hotfix, "config.env"))).toBe(false);
     expect(await dbNames()).not.toContain("shop_dev_hotfix");
 

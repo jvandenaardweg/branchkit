@@ -341,7 +341,7 @@ async function share(place: RepoPlace): Promise<Shared> {
   // What somebody can set for themselves is not always right for everyone.
   parseProjectFile(JSON.stringify(own), SETTINGS_FILENAME);
   writeProjectFile(path, project?.content ?? {}, own);
-  const rule = own.envFile && (await askGit(worktreePath, "check-ignore", "--verbose", "--", own.envFile));
+  const rule = own.envFile && (await askGit(worktreePath, "check-ignore", "--verbose", "--", `./${own.envFile}`));
   return { ignoredHere: own.envFile && !/^(?:[^/:][^:]*\/)?\.gitignore:/.test(rule ?? "") ? own.envFile : null, names };
 }
 

@@ -197,18 +197,20 @@ const pathProblem = (value: unknown): string | null =>
   isPlainText(value) && injectionProblem(value, DEFAULT_ENV_KEY) === null ? null : "is not a path inside the project";
 
 /**
- * Variables that a shell, a program or the network goes by. As the project's variable, one would lead what `run` starts astray:
- * a connection string in PATH has it look for programs in a folder of the project.
+ * A word that says a variable is for a connection string. Other ones can steer what `run` starts: a connection string in PATH
+ * or PSQLRC is read as a path in the project, where a branch can have put a program or a script.
  */
-const STEERS_PROGRAMS =
-  /PATH$|_PROXY$|_OPTIONS$|^(?:BASH_|DYLD_|GIT_|LD_|NPM_CONFIG_|PERL5|PYTHON[A-Z]|RUBY[A-Z])|^(?:EDITOR|ENV|HOME|IFS|PAGER|PROMPT_COMMAND|SHELL|TMPDIR|VISUAL|ZDOTDIR)$/i;
+const SAYS_CONNECTION = /^(?:CONN|CONNECTION|DATABASE|DSN|POSTGRES|POSTGRESQL|URI|URL|(?:DATABASE|DB|PG|POSTGRES)(?:DSN|URI|URL))$/i;
 
 /** Why the project can't have `value` as its variable, or null when it can. */
 function envKeyProblem(value: unknown): string | null {
   if (!isPlainText(value) || injectionProblem(null, value) !== null) {
     return "is not a valid variable name";
   }
-  return STEERS_PROGRAMS.test(value) ? `is ${value}, which other programs go by` : null;
+  // The words of DATABASE_URL and of databaseUrl.
+  return value.split(/_|(?<=[a-z\d])(?=[A-Z])/).some((word) => SAYS_CONNECTION.test(word))
+    ? null
+    : `is ${value}, which has no word such as URL or DATABASE in it. Everyone can set such a variable for themselves, with \`branchkit init --env-key\``;
 }
 
 /** What can be in the project's file, each with why a value of it can't be used, or null when it can. */

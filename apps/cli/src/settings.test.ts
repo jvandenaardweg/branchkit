@@ -181,10 +181,17 @@ describe("the project's file", () => {
     expect(() => parse(content)).toThrow(why);
   });
 
-  it.each(["PATH", "Path", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "https_proxy", "PYTHONSTARTUP", "HOME"])(
-    "is refused with %s as the variable, which would lead what `run` starts astray",
+  it.each(["PATH", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "PSQLRC", "PSQL_PAGER", "PG_CONFIG", "PGSERVICEFILE", "CURL_HOME"])(
+    "is refused with %s as the variable, which could steer what `run` starts",
     (envKey) => {
-      expect(() => parse({ envKey })).toThrow(`envKey in branchkit.json is ${envKey}, which other programs go by`);
+      expect(() => parse({ envKey })).toThrow(`envKey in branchkit.json is ${envKey}, which has no word such as URL or DATABASE in it`);
+    }
+  );
+
+  it.each(["DATABASE_URL", "databaseUrl", "PGURL", "POSTGRES_URL_NON_POOLING", "SHOP_DB_DSN", "PRIMARY_DATABASE", "DB_CONNECTION_STRING"])(
+    "can have %s as the variable",
+    (envKey) => {
+      expect(parse({ envKey }).settings.envKey).toBe(envKey);
     }
   );
 

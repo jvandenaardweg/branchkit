@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -422,10 +422,19 @@ describe("config", () => {
       expect(await run("config", "--share")).toEqual(nothing);
 
       writeSettings(saved, { envKey: "NODE_OPTIONS", url });
-      expect((await run("config", "--share")).out).toBe("error: envKey in branchkit.json is NODE_OPTIONS, which other programs go by");
+      expect((await run("config", "--share")).out).toContain("error: envKey in branchkit.json is NODE_OPTIONS, which has no word");
       expect(existsSync(file)).toBe(false);
 
+      // Through a link, the password in the saved setup would end up in a file to commit.
+      symlinkSync(join(".git", "branchkit.json"), file);
       writeSettings(saved, own);
+      expect(await run("config", "--share")).toEqual({
+        code: 2,
+        out: `error: ${file} is a link: it has to be a file of the project itself`,
+      });
+      expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      rmSync(file);
+
       const before = readFileSync(saved, "utf8");
       const first = await run("config", "--share");
       expect(first.code).toBe(0);
