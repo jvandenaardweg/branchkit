@@ -370,7 +370,8 @@ export async function buildContext(
   });
   ctx.keepCounters = async (from, to) => {
     const reason = await keepCounters(connectionString, from, to);
-    if (reason !== null) {
+    // Asked again after the swap, from the backup. It was said then.
+    if (reason !== null && from === baseDbName) {
       onEvent({ data: `note: from now on, the branch databases that exist give out ids by themselves: ${reason}`, type: "log" });
     }
   };

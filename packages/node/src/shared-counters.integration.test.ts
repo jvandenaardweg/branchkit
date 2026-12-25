@@ -2,7 +2,7 @@
 import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { canShare, isSharing, keepCounters, readShared, shareCounters } from "./shared-counters";
 import { PASSWORD_SQL } from "./shared-counters-sql";
@@ -30,7 +30,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
   afterEach(async () => {
     await Promise.all(open.splice(0).map((client) => client.end()));
     await admin(
-      "DROP DATABASE IF EXISTS a WITH (FORCE); DROP DATABASE IF EXISTS b WITH (FORCE); DROP DATABASE IF EXISTS base WITH (FORCE)"
+      "DROP DATABASE IF EXISTS a WITH (FORCE); DROP DATABASE IF EXISTS b WITH (FORCE); DROP DATABASE IF EXISTS base WITH (FORCE); DROP DATABASE IF EXISTS gone WITH (FORCE)"
     );
   });
 
@@ -136,12 +136,14 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     expect((await a.query("SELECT * FROM t")).rows).toEqual([{ dropped: 1, id: 1, other: 1, stays: 1 }]);
   });
 
-  it("does not share a counter that fills two columns of a table", async () => {
-    const { a, base } =
-      await setUp(`CREATE SEQUENCE both_seq; CREATE TABLE t (id int DEFAULT nextval('both_seq'), place int DEFAULT nextval('both_seq'));
-      CREATE TABLE one (id int DEFAULT nextval('both_seq'))`);
-    expect([...(await readShared(a)).keys()]).toEqual(['"public"."one"."id"']);
-    expect(await ids(a, "INSERT INTO t DEFAULT VALUES RETURNING id")).toEqual([1]);
+  it("does not share a counter that also fills a column that can't have a trigger", async () => {
+    const { a, base } = await setUp(`CREATE SEQUENCE both_seq; CREATE SEQUENCE code_seq;
+      CREATE TABLE pairs (id int PRIMARY KEY DEFAULT nextval('both_seq'), place int DEFAULT nextval('both_seq')); CREATE TABLE one (id int DEFAULT nextval('both_seq'));
+      CREATE TABLE codes (code text PRIMARY KEY DEFAULT 'c' || nextval('code_seq')); CREATE TABLE two (id int DEFAULT nextval('code_seq'))`);
+    expect(await readShared(a)).toEqual(new Map());
+    for (const table of ["pairs", "pairs", "one", "one", "pairs", "codes", "two", "codes"]) {
+      await a.query(`INSERT INTO ${table} DEFAULT VALUES`);
+    }
     expect((await base.query("SELECT pg_sequence_last_value('both_seq') AS last")).rows).toEqual([{ last: null }]);
   });
 
@@ -166,30 +168,20 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
   });
 
   it("never moves the base's counter back, also when two branches move it at once", async () => {
-    const { base } = await setUp(USERS);
+    const { a, base } = await setUp(USERS);
     const [{ password }] = (await base.query<{ password: string }>(`SELECT split_part(${PASSWORD_SQL}, '=', 2) AS password`)).rows;
-    const branches = [await connect("base", "branchkit_counter", password), await connect("base", "branchkit_counter", password)];
+    const [one, two] = [await connect("base", "branchkit_counter", password), await connect("base", "branchkit_counter", password)];
+    const past = "SELECT pg_catalog.branchkit_count('past', '{public.users_id_seq}', $1)";
+    const waiting = "SELECT FROM pg_stat_activity WHERE datname = 'base' AND wait_event_type = 'Lock'";
     for (let round = 0; round < 12; round++) {
       await base.query("SELECT setval('users_id_seq', 40)");
       await base.query("BEGIN; ALTER SEQUENCE users_id_seq OWNED BY NONE");
-      const moves = branches.map((client, i) =>
-        client.query("SELECT pg_catalog.branchkit_count('past', '{public.users_id_seq}', $1)", [[1_000_000_000, 200_000][i]])
-      );
-      await base.query("SELECT pg_sleep(0.02); ROLLBACK");
+      const moves = [one.query(past, [1_000_000_000]), two.query(past, [200_000])];
+      await vi.waitFor(async () => expect((await a.query(waiting)).rowCount).toBe(2), { interval: 5, timeout: 900 });
+      await base.query("ROLLBACK");
       await Promise.all(moves);
       expect((await base.query("SELECT last_value::int AS last FROM users_id_seq")).rows).toEqual([{ last: 1_000_000_000 }]);
     }
-  });
-
-  it("does not let a role put a counter back to where the branch began", async () => {
-    await admin("CREATE ROLE reader LOGIN PASSWORD 'secret'");
-    const { a, base } = await setUp(USERS);
-    expect(await ids(a)).toEqual([41]);
-    const reader = await connect("a", "reader");
-    const { rows } = await a.query<{ name: string }>("SELECT proname AS name FROM pg_proc WHERE proname LIKE 'branchkit_own_%'");
-    expect((await reader.query(`SELECT pg_catalog.${rows[0].name}('move', 40) AS moved`)).rows).toEqual([{ moved: null }]);
-    expect(await ids(base)).toEqual([42]);
-    expect(await ids(a)).toEqual([43]);
   });
 
   it("works for a role that may only add rows", async () => {
@@ -278,6 +270,20 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     // It was started again, and is moved past the numbers that this branch has.
     const later = await connect("a");
     expect(await ids(later)).toEqual([46]);
+  });
+
+  it("asks the new base when the old one is replaced during an insert", async () => {
+    const { a, base } = await setUp(USERS);
+    expect(await ids(a)).toEqual([41]);
+    await base.end();
+    await admin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'base'; CREATE DATABASE next TEMPLATE base");
+    const server = await connect("postgres");
+    await server.query("BEGIN; ALTER DATABASE base RENAME TO gone; ALTER DATABASE next RENAME TO base");
+    const added = ids(a);
+    await vi.waitFor(async () => expect((await server.query("SELECT FROM pg_locks WHERE NOT granted")).rowCount).toBe(1), { interval: 5 });
+    await server.query("COMMIT");
+    expect(await added).toEqual([42]);
+    expect(await ids(await connect("base"))).toEqual([43]);
   });
 
   it("leaves nothing in a schema dump, and can be set up again in a copy of a branch", async () => {
