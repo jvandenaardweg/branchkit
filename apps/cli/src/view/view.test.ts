@@ -1,7 +1,8 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { buildTree, type TreeDb } from "../project-tree";
+import type { TreeDb } from "../project-tree";
+import { treeOf } from "../testing/tree";
 import { actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
 import { DETAIL_HEIGHT, DETAIL_LABELS, detailLines } from "./details";
 import { emptyHint, foldActions, type Frame, helpLines, layoutFrame, promoteLines, toolsIssueText, updateLines } from "./frame";
@@ -9,7 +10,7 @@ import { emptyHint, foldActions, type Frame, helpLines, layoutFrame, promoteLine
 const naming = defaultNamingForBase("shop_development");
 const meta = (fields: Record<string, string> = {}) => fields;
 
-const dbs: TreeDb[] = buildTree({
+const dbs: TreeDb[] = treeOf({
   catalog: [
     { meta: {}, name: "shop_development", sizeBytes: 1 },
     { meta: meta({ snapshotAt: "2026-12-15T10:00:00Z" }), name: "shop_snapshot", sizeBytes: 1 },
@@ -156,14 +157,14 @@ describe("layoutFrame", () => {
   });
 
   it("says how to get a first branch database under the rows, only while there is room and none exists", () => {
-    const none = buildTree({
+    const none = treeOf({
       catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
       checkpoints: [],
       currentDb: "shop_development",
       naming,
       worktrees: [{ branch: "main", isMain: true, path: "/code/shop" }],
     });
-    const withWorktree = buildTree({
+    const withWorktree = treeOf({
       catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
       checkpoints: [],
       currentDb: "shop_development",
