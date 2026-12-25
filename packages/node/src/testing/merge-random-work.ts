@@ -160,6 +160,14 @@ const uuid = (n: number): string => `'00000000-0000-0000-0000-0000000000${10 + n
 const newest = (table: string, r: Random, among = 8): string =>
   `(SELECT id FROM ${table} ORDER BY id DESC OFFSET ${r.below(among)} LIMIT 1)`;
 
+/** What an app does in a table without a key. */
+export const LOG_WORK: ((r: Random) => string)[] = [
+  (r) => `INSERT INTO log_lines VALUES ('2026-01-0${1 + r.below(2)}', 'line ${r.below(4)}')`,
+  (r) => `DELETE FROM log_lines WHERE ctid = (SELECT ctid FROM log_lines ORDER BY line, ctid OFFSET ${r.below(6)} LIMIT 1)`,
+  (r) =>
+    `UPDATE log_lines SET line = 'line ${r.below(4)}' WHERE ctid = (SELECT ctid FROM log_lines ORDER BY line, ctid OFFSET ${r.below(6)} LIMIT 1)`,
+];
+
 /** What an app does. The values are few, so that both sides run into each other; what breaks a rule just fails. */
 export const RANDOM_WORK: ((r: Random) => string)[] = [
   (r) => `INSERT INTO billing.refunds (order_id, why) VALUES (${newest("orders", r)}, 'r${r.below(3)}')`,
@@ -235,8 +243,7 @@ export const RANDOM_WORK: ((r: Random) => string)[] = [
   (r) => `UPDATE "Weird Table" SET "Mixed Key" = 'Key ${r.below(9)}' WHERE "Mixed Key" = 'Key ${r.below(9)}'`,
   (r) => `UPDATE countries SET code = '${r.pick(["NL", "DE", "FR", "BE", "AT"])}' WHERE code = '${r.pick(["NL", "DE", "FR", "US"])}'`,
   (r) => `INSERT INTO countries VALUES ('${r.pick(["BE", "AT", "ES"])}', '${r.pick(["one", "two"])}')`,
-  (r) => `INSERT INTO log_lines VALUES ('2026-01-0${1 + r.below(2)}', 'line ${r.below(4)}')`,
-  (r) => `DELETE FROM log_lines WHERE ctid = (SELECT ctid FROM log_lines ORDER BY line, ctid OFFSET ${r.below(6)} LIMIT 1)`,
+  ...LOG_WORK,
   (r) => `INSERT INTO events (day, kind) VALUES (date '2026-05-01' + ${r.below(200)}, 'e${r.below(3)}')`,
   (r) => `UPDATE events SET day = day + 60 WHERE id = ${1 + r.below(8)} AND day < '2026-10-01'`,
   (r) => `UPDATE events SET kind = 'k${r.below(3)}' WHERE id = ${1 + r.below(8)}`,

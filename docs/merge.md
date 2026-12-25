@@ -218,6 +218,9 @@ When a value that the merge wrote changed again, it changes nothing and says whi
 error: what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)
 ```
 
+In a table without a primary key, Branchkit can't tell which row became which. There it stops as soon
+as there are more or fewer of a row than the merge left, also when you put one back yourself.
+
 It also stops when something new needs a row that would go, such as an order of a customer that the
 merge added.
 
