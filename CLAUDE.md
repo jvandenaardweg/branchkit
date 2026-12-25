@@ -70,6 +70,11 @@ is one program per system, with Bun and its own pg tools in it (`node apps/cli/s
 and the same CLI as one file for Node (`bundle`), which must run on Node 22 (CI checks that).
 Both carry the licenses of the npm packages in them, so a dependency without a license fails the build.
 
+**Waiting for something slow**: start a command that can take longer than about 30 seconds, such as a whole test suite or a
+build, in the background, and go on with work that doesn't need it. You are told when it ends, so don't look at its log in a
+loop with `sleep`. The same goes for the checks of a pull request: when nothing else reports them to you, start one
+`gh pr checks <number> --watch --fail-fast` in the background instead of asking again and again.
+
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
 not via the turbo `build` task.
 
