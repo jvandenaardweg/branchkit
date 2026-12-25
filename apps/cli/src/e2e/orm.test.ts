@@ -195,7 +195,8 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
   it.concurrent.each(ORM_TOOLS.filter(({ oldestPostgres = 0 }) => (major as number) >= oldestPostgres))(
     "$name: says what another worktree left on the base that both use",
     async (tool) => {
-      const base = `${tool.name.toLowerCase().replace(" ", "")}_both`;
+      // Without the name of the tool: by that, the test above finds what it left on the server.
+      const base = `both_${ORM_TOOLS.indexOf(tool)}`;
       const dir = join(tmp, base);
       const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
       const computer = computerIn(dir);
