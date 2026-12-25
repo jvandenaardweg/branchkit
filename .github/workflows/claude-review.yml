@@ -2,13 +2,13 @@ name: Claude review
 
 # Claude reads a new pull request and comments on the bugs it finds. It can't push, approve or merge, and nothing waits for it.
 #
-# Once per pull request, when it is opened, drafts included: ours are marked ready right before the merge, which is too
+# Once per pull request, when it is opened or reopened, drafts included: ours are marked ready right before the merge, which is too
 # late. For another review, of the latest commit, use "Re-run all jobs" on the run.
 #
 # Requires the secret CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`: a review counts as use of that subscription.
 on:
   pull_request:
-    types: [opened]
+    types: [opened, reopened]
 
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
