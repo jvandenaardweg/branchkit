@@ -51,8 +51,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     seat.type(DOWN + DOWN + ENTER);
     await seat.sees("✓ setup saved in .git/branchkit.json");
     seat.type("n");
-    // It is done once the list shows it: until then q waits.
-    await seat.sees("promote to base");
+    await seat.sees("desk_dev_add_sale ready");
     seat.type("q");
 
     const { out } = await seat.ended;
@@ -81,7 +80,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     seat.type("s");
     await seat.sees("heckpoint name");
     seat.type(`${BACKSPACE.repeat(40)}sofaz${BACKSPACE}${ENTER}`);
-    await seat.sees("◆ sofa");
+    await seat.sees('saved checkpoint "sofa"');
     seat.type("r");
     await seat.sees("[y/N]");
     seat.type("y");
@@ -114,7 +113,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     };
     await resetWith(`n${ENTER}`);
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
-    expect(await resetWith(CTRL_C)).not.toBe("0");
+    expect(await resetWith(CTRL_C)).toBe("130");
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
     expect(await resetWith(`y${ENTER}`)).toBe("0");
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
