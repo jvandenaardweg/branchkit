@@ -22,9 +22,8 @@ import {
 } from "../actions/left-over";
 import { withContext } from "../context";
 import { confirmed, type Globals, type Io, print, progress } from "../io";
-import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
+import { escaped, formatAge, leftBehindText, plural, quoted, tilde } from "../output/text";
 import { table } from "../output/text-width";
-import { leftBehindText } from "./target";
 
 /** A database to drop, as it is shown and as `--json` has it. */
 export interface Orphan {

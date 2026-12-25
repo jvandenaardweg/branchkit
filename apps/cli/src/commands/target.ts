@@ -4,19 +4,19 @@
  */
 import { relative } from "node:path";
 
-import { type DbMeta, readDbMeta } from "@branchkit/core/db-meta";
+import { readDbMeta } from "@branchkit/core/db-meta";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
+import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { isApp, listBackends } from "../connections";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
-import { escaped, plural, quoted } from "../output/text";
+import { escaped, leftBehindText, quoted } from "../output/text";
 
 export interface Target extends CliContext {
   /** What this checkout used when the command started. */
@@ -74,15 +74,6 @@ export async function askAbout(target: Target, globals: Globals, io: Io, names: 
     }
     return agreed;
   };
-}
-
-/** That rows of `dbName`, which has `meta`, are nowhere else; null when the last merge into the base left none behind. */
-export function leftBehindText(dbName: string, { leftBehind }: Pick<DbMeta, "leftBehind">, base: string): string | null {
-  if (leftBehind === undefined) {
-    return null;
-  }
-  const isOne = leftBehind === "1";
-  return `${leftBehind} ${isOne ? "row is" : "rows are"} only in ${dbName}: the last merge into ${base} left ${isOne ? "it" : "them"} behind`;
 }
 
 /** Warns about those before `dbName` is dropped or replaced, also when nobody is asked. */
@@ -145,13 +136,9 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
 
 /** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
 export async function closingClients<T>({ ctx }: Target, dbName: string, io: Io, fn: () => Promise<T>): Promise<T> {
-  // Only for what it says afterwards: nothing is left undone because this can't be seen.
-  const open = (await listBackends(ctx.connector).catch(() => [])).filter(
-    (backend) => backend.database === dbName && isApp(backend)
-  ).length;
-  const result = await fn();
-  if (open > 0) {
-    io.err(`note: closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`);
+  const { closed, result } = await countingClosed(ctx.connector, dbName, fn);
+  if (closed !== null) {
+    io.err(`note: ${closed}`);
   }
   return result;
 }

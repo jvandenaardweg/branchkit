@@ -7,7 +7,8 @@
 import { homedir } from "node:os";
 
 import { tableKey } from "@branchkit/core/data-diff";
-import { messageOf } from "@branchkit/core/errors";
+import { readDbMeta } from "@branchkit/core/db-meta";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { envFileFor } from "../actions/env-files";
@@ -24,6 +25,7 @@ import { changeLines } from "../output/changelog-lines";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
+import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
@@ -31,7 +33,16 @@ import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
 import { VERSION } from "../version";
-import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
+import {
+  type Action,
+  type ActionId,
+  actionsFor,
+  canProvisionHere,
+  confirmationFor,
+  defaultCheckpointName,
+  needsPgTools,
+  touchedBy,
+} from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { execute, type Executed } from "./execute";
@@ -215,6 +226,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     terminal.write(`\u001B[H${layout.lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
   };
 
+  /** What to ask before `id`, as the commands do: also when the database has the only copy of rows. Null when it needs no question. */
+  const questionFor = (id: ActionId, db: TreeDb): string | null => {
+    const { baseDbName } = context.naming;
+    const question = confirmationFor(id, db, tree.databases, baseDbName);
+    const only = leftBehindText(db.name, db, baseDbName);
+    return question === null || only === null ? question : `${only}. ${question}`;
+  };
+
   const ask = async (question: string): Promise<boolean> => {
     prompt = { kind: "confirm", question };
     let key: Key;
@@ -335,6 +354,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       async (own) => {
         if (meant.length > 0) {
           await assertSameDbs(own, meant, shown);
+        }
+        if (db.role === "branch" && (id === "drop" || id === "reset")) {
+          // A merge can have left them since the question was asked, or since the tree was read for it.
+          const meta = await readDbMeta(own.ctx.connector, db.name);
+          const only = leftBehindText(db.name, meta, baseDbName);
+          if (only !== null && meta.leftBehind !== db.leftBehind) {
+            throw new RefusalError(`${only} — nothing done`, { code: "CHANGED_MEANWHILE" });
+          }
         }
         return execute(id, db, own, tree, terminal, input);
       },
@@ -584,7 +611,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const shown = ids;
-    const question = confirmationFor(id, db, tree.databases, context.naming.baseDbName);
+    const question = questionFor(id, db);
     const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
       prompt = hint("cancelled");

@@ -35,7 +35,7 @@ export function runTree(globals: Globals, io: Io): Promise<void> {
       ? `This worktree uses the shared ${baseDbName}. \`branchkit new\` gives it a database of its own.`
       : `This worktree has no database of its own — ${refusal ? `${keep} It can't get its own: ${escaped(refusal.message)}` : `\`branchkit new\` creates one, ${keep}`}`;
     // `databases` stays what it says: worktrees without one are listed beside it.
-    const listed = databases.filter((db) => db.role !== "worktree").map(({ usesBase: _, ...db }) => db);
+    const listed = databases.filter((db) => db.role !== "worktree").map(({ leftBehind: _, usesBase: __, ...db }) => db);
     print(globals, io, { databases: listed, startCopies, worktrees }, missing ? `${human}\n\n${note}` : human);
   });
 }

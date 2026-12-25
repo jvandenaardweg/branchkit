@@ -1,6 +1,8 @@
 /**
  * What everything printed has in common: how an age, a path and a name from a database are written, and where a line breaks.
  */
+import type { DbMeta } from "@branchkit/core/db-meta";
+
 import { painter, takeEnd, takeStart, textWidth } from "./text-width";
 
 /** A path under the home directory, as a person writes it. */
@@ -92,3 +94,12 @@ export function clip(line: string, width: number): string {
 
 /** What goes after the name of a database that `branchkit protect` keeps. */
 export const lock = (isProtected: boolean): string => (isProtected ? " 🔒" : "");
+
+/** That rows of `dbName`, which has `meta`, are nowhere else; null when the last merge into the base left none behind. */
+export function leftBehindText(dbName: string, { leftBehind }: Pick<DbMeta, "leftBehind">, base: string): string | null {
+  if (leftBehind === undefined) {
+    return null;
+  }
+  const isOne = leftBehind === "1";
+  return `${leftBehind} ${isOne ? "row is" : "rows are"} only in ${dbName}: the last merge into ${base} left ${isOne ? "it" : "them"} behind`;
+}
