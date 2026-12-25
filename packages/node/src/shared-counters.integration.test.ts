@@ -110,6 +110,34 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     }
   });
 
+  it("knows where the branch began for each column, whatever that is called", async () => {
+    const { a } = await setUp(
+      String.raw`CREATE TABLE t ("número" serial, "n\" serial, "n\0005" serial); INSERT INTO t SELECT g, g, g FROM generate_series(1, 3) g;
+        SELECT setval('"t_número_seq"', 7), setval('"t_n\_seq"', 8), setval('"t_n\0005_seq"', 9)`
+    );
+    expect(await readShared(a)).toEqual(
+      new Map([
+        ['"public"."t"."número"', "7"],
+        [String.raw`"public"."t"."n\"`, "8"],
+        [String.raw`"public"."t"."n\0005"`, "9"],
+      ])
+    );
+    // Not that this can happen: it goes into SQL, so anything but a number is left out.
+    await a.query(String.raw`UPDATE pg_trigger SET tgargs = 'número\000no number\000' WHERE tgname = ' branchkit take 1'`);
+    expect([...(await readShared(a)).values()]).toEqual(["8", "9"]);
+  });
+
+  it("does not let a role put a counter back to where the branch began", async () => {
+    await admin("CREATE ROLE reader LOGIN PASSWORD 'secret'");
+    const { a, base } = await setUp(USERS);
+    expect(await ids(a)).toEqual([41]);
+    const reader = await connect("a", "reader");
+    const { rows } = await a.query<{ name: string }>("SELECT proname AS name FROM pg_proc WHERE proname LIKE 'branchkit_own_%'");
+    expect((await reader.query(`SELECT pg_catalog.${rows[0].name}('move', 40) AS moved`)).rows).toEqual([{ moved: null }]);
+    expect(await ids(base)).toEqual([42]);
+    expect(await ids(a)).toEqual([43]);
+  });
+
   it("works for a role that may only add rows", async () => {
     await admin("CREATE ROLE writer LOGIN PASSWORD 'secret'");
     const { a, b } = await setUp(
@@ -212,7 +240,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     expect(await shareCounters(url, "base", "a")).toBeNull();
     const again = await connect("a");
     expect([...(await ids(again)), ...(await ids(base)), ...(await ids(again))]).toEqual([42, 43, 44]);
-    expect(await readShared(again)).toEqual(new Map([['"public"."users"', { column: '"id"', start: "41" }]]));
+    expect(await readShared(again)).toEqual(new Map([['"public"."users"."id"', "41"]]));
   });
 
   it("has nothing to do without counted columns", async () => {

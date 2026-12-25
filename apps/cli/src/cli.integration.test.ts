@@ -1691,7 +1691,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     beforeAll(async () => {
       await sql("postgres", `CREATE DATABASE "${BASE}"`);
-      await sql(BASE, "CREATE TABLE sale (id serial PRIMARY KEY, note text); INSERT INTO sale (note) VALUES ('a'), ('b')");
+      await sql(BASE, "CREATE TABLE sale (id serial PRIMARY KEY, place serial, note text); INSERT INTO sale (note) VALUES ('a'), ('b')");
       for (const branch of [one, two]) {
         execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch.name, pathOf(branch)]);
       }

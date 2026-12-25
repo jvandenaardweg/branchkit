@@ -150,9 +150,9 @@ database has too.
 
 **What it adds to your server:**
 
-- a role called `branchkit_counter`, which can only ask for the next number. Its password is random,
-  but every role on your server can read it. Somebody who does can use up numbers, and can't see or
-  change data.
+- a role called `branchkit_counter`, which can only move the counters of your dev database forward.
+  Its password is random, but every role on your server can read it. Somebody who uses it can use up
+  numbers, even all of them, but can't see or change data.
 - one function in your dev database
 - two triggers in each branch database, on each table that counts its ids
 

@@ -133,11 +133,18 @@ export async function shareCounters(connectionString: string, base: string, bran
   });
 }
 
-/** Per table with a shared counter: the last number from before `client`'s database, a branch, began. Past it no two databases give out the same. */
-export async function readShared(client: Client): Promise<Map<string, { column: string; start: string }>> {
-  const { rows } = await client.query<{ args: string[]; schema: string; table: string }>(SHARED_SQL);
+/**
+ * Per column with a shared counter, as `"schema"."table"."column"`: the last number from before `client`'s database, a branch, began.
+ * Past it no two databases give out the same.
+ */
+export async function readShared(client: Client): Promise<Map<string, string>> {
+  const { rows } = await client.query<{ args: Buffer; schema: string; table: string }>(SHARED_SQL);
   return new Map(
-    rows.map(({ args: [column, start], schema, table }) => [`${ident(schema)}.${ident(table)}`, { column: ident(column), start }])
+    rows.flatMap(({ args, schema, table }) => {
+      const [column, start] = args.toString().split("\0");
+      // It goes into SQL as it is.
+      return /^-?\d+$/.test(start) ? [[[schema, table, column].map(ident).join("."), start]] : [];
+    })
   );
 }
 

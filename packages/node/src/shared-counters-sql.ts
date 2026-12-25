@@ -46,8 +46,9 @@ export const QUIET_SQL =
 
 /**
  * The role that branches connect to the base with. It has no rights, and one function there counts for it. The password is
- * for a server that asks for one. Every role can read it, but all it gives is a turn at the base's counters. The settings close a connection that is not used, so
- * that it is not in the way when the base is dropped, and keep it out of the server's log.
+ * for a server that asks for one. Every role can read it, but all it gives is a turn at the base's counters: it can use up numbers, also
+ * all of them, and never put a counter back. A branch gives every role that adds rows the same. The settings close a connection that is not
+ * used, so that it is not in the way when the base is dropped, and keep it out of the server's log.
  */
 const ROLE_SQL = `DO $$ DECLARE secret text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''); setting text; BEGIN
   IF to_regrole('${ROLE}') IS NULL THEN
@@ -211,7 +212,8 @@ END`
 /**
  * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
  * They run with the rights of whoever adds the row, as they read tables that can be somebody else's. That role may not be allowed to
- * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, but no more than that.
+ * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers or have this database count by
+ * itself for a while. It can't put the counter back to where the branch began: from there on, numbers would not be asked of the base.
  */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
@@ -230,7 +232,7 @@ function counterSql({ attnum, before, column, down, last, sequence, sequenceId, 
   CASE what
     WHEN 'drawn' THEN RETURN currval(${sequenceId});
     WHEN 'last' THEN RETURN pg_sequence_last_value(${sequenceId});
-    WHEN 'move' THEN RETURN setval(${sequenceId}, n);
+    WHEN 'move' THEN RETURN CASE WHEN n ${past} ${start} THEN setval(${sequenceId}, n) END;
     WHEN 'wait' THEN EXECUTE format('COMMENT ON FUNCTION branchkit_own_${id}(text, bigint) IS %L', coalesce(pg_sequence_last_value(${sequenceId}), ${before})); RETURN n;
   END CASE;
 EXCEPTION WHEN object_not_in_prerequisite_state THEN RETURN NULL; -- This session drew none yet.
@@ -312,7 +314,7 @@ export const branchSql = (target: string, ledgers: Ledgers, counters: CounterRow
   `UPDATE pg_trigger SET tgisinternal = true WHERE tgname LIKE '${TRIGGER} %'`,
 ];
 
-/** Per table with a shared counter: the arguments of its trigger, the column and the last number from before the branch began. */
-export const SHARED_SQL = `SELECT n.nspname AS schema, c.relname AS table, string_to_array(encode(t.tgargs, 'escape'), '\\000') AS args
+/** Per shared counter: its table and the arguments of its trigger, the column and the last number from before the branch began, each with a zero byte after it. */
+export const SHARED_SQL = `SELECT n.nspname AS schema, c.relname AS table, t.tgargs AS args
   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE t.tgname LIKE '${TRIGGER} take %' AND t.tgisinternal AND t.tgparentid = 0`;
