@@ -14,6 +14,7 @@ A command works on the database of the branch or worktree you're in. The
 - [Bring the data back](#bring-the-data-back)
 - [Clean up](#clean-up)
 - [Switch branches in one folder](#switch-branches-in-one-folder)
+- [Share settings with your team](#share-settings-with-your-team)
 
 ## See all your databases
 
@@ -161,3 +162,24 @@ branchkit hook install
 ```
 
 [Branches without worktrees](../apps/cli/README.md#branches-without-worktrees) has the details.
+
+## Share settings with your team
+
+Most projects need no settings: Branchkit finds `DATABASE_URL` in your env file. If your app reads
+another variable, put its name in a file called `branchkit.json` and commit it. Then Branchkit works
+for everyone who clones the project:
+
+```json
+{
+  "envKey": "POSTGRES_URL"
+}
+```
+
+If you already set Branchkit up for yourself, it can write the file for you:
+
+```bash
+branchkit config --share
+```
+
+The [reference](../apps/cli/README.md#settings-for-your-team) lists what else can be in the file.
+Your connection string never goes in there.

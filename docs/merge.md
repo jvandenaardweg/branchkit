@@ -214,7 +214,7 @@ branchkit merge add-sale --skip sessions,audit
 
 New rows that point at a new row in one of those tables stay behind too. Branchkit remembers the
 tables for the next merge. `branchkit config` shows them, and `branchkit config --forget audit` ends
-it for one.
+it for one. To leave them out for your whole team, [share your settings](commands.md#share-settings-with-your-team).
 
 ## Ids without a foreign key
 
