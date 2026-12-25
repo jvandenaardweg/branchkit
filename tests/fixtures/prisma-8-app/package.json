@@ -1,0 +1,12 @@
+{
+  "name": "@branchkit/fixture-prisma-8-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Non-published fixture: Prisma 8, installed. The end-to-end tests of the CLI (apps/cli/src/orm.integration.test.ts) make a project with it.",
+  "type": "module",
+  "devDependencies": {
+    "@prisma/orm-postgres": "8.0.1",
+    "dotenv": "17.4.2",
+    "prisma": "8.0.1"
+  }
+}

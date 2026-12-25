@@ -104,6 +104,11 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      # Prisma and Drizzle, for the tests only: not before the programs are made and uploaded.
+      - name: Install what the tests use
+        if: runner.os == 'Linux'
+        run: pnpm install --frozen-lockfile --filter="@branchkit/cli..." --filter="./tests/fixtures/**"
+
       # The whole suite sends its commands to the program.
       - name: Test
         if: runner.os == 'Linux'
