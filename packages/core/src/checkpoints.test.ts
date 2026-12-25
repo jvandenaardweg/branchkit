@@ -114,6 +114,22 @@ describe("saveCheckpoint", () => {
 });
 
 describe("restoreCheckpoint", () => {
+  it("puts back which merges there were, with the data of them", async () => {
+    const { ctx, pg } = setup();
+    const one = { mergedAt: "2026-01-02T00:00:00.000Z", mergedFrom: "app_dev", merges: "2026-01-02T00:00:00.000Z" };
+    const two = { ...one, mergedAt: "2026-01-03T00:00:00.000Z", merges: `${one.merges} 2026-01-03T00:00:00.000Z` };
+    await saveCheckpoint(ctx, DB, "none");
+    pg.comments.set(DB, one);
+    await saveCheckpoint(ctx, DB, "good");
+    expect(pg.comments.get(CKPT)).toMatchObject(one);
+    pg.comments.set(DB, two);
+    await restoreCheckpoint(ctx, DB, "good");
+    expect(pg.comments.get(DB)).toMatchObject(one);
+    await restoreCheckpoint(ctx, DB, "none");
+    expect(pg.comments.get(DB)).not.toHaveProperty("mergedAt");
+    expect(pg.comments.get(DB)).not.toHaveProperty("merges");
+  });
+
   it("rolls the database back in place and keeps its provenance", async () => {
     const { ctx, pg } = setup();
     pg.comments.set(DB, { clonedAt: "2026-01-01T00:00:00.000Z", clonedFrom: "app_snap" });

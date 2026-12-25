@@ -1882,8 +1882,9 @@ suite("standalone CLI against a real Postgres", () => {
         [main, ["prices", "--take", "item:3=base"], "there is no conflict in item:3"],
         [main, ["prices", "--skip", "nope"], "there is no table nope to merge"],
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
-        [main, ["--undo", "prices"], "leave the name out"],
-        [main, ["--undo", "--dry-run"], "--undo takes back all of the last merge: leave --dry-run out"],
+        [main, ["--undo", "prices"], `there is no merge of ${branchDb} into ${BASE} that can be undone`],
+        [worktree, ["--undo", "main"], "leave the name out"],
+        [main, ["--undo", "--dry-run"], "--undo takes back all of a merge: leave --dry-run out"],
         [main, ["--undo", "--plan", "1a2b3c4d"], "leave --plan out"],
         [main, ["--undo", "--take", "base", "--skip", "item"], "leave --skip, --take out"],
       ];
@@ -1988,6 +1989,11 @@ warning: ${stayBehind}`,
         expect(asked).toEqual([`warning: ${warning}`, expect.stringMatching(/^This (?:DROP|REPLACE)S database/), "aborted"]);
       }
 
+      const taken = [{ deleted: 1, inserted: 0, table: "item", updated: 2 }];
+      expect(await mergeIn(main, "--list")).toMatchObject({
+        code: 0,
+        json: { merges: [{ from: branchDb, into: BASE, mergedAt: expect.any(String), tables: taken }] },
+      });
       expect(await mergeIn(main, "--undo", "--yes")).toMatchObject({
         code: 0,
         json: { from: branchDb, into: BASE, tables: [{ deleted: 0, inserted: 1, table: "item", updated: 2 }], undone: true },

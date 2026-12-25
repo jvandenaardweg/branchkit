@@ -1322,7 +1322,7 @@ suite("a merge on a real Postgres", () => {
       [copy]: await db.meta("start"),
       [fork]: { kind: "branch", start: "copy", startPoint },
     };
-    const request = { branch, connectionString: server.url, mergedAt, target: base };
+    const request = { branch, connectionString: server.url, mergedAt, others: [], target: base };
     const total = async (database: string): Promise<unknown> => {
       const client = await connect(server.url, database);
       const { rows } = await client.query("SELECT total::int FROM orders WHERE id = 1");
@@ -1608,18 +1608,169 @@ suite("a merge on a real Postgres", () => {
     await expect(db.undo("base")).rejects.toThrow(/orders 1 \(total\), .*orders 9 \(total\), orders 10 \(total\)$/);
   });
 
-  it("undoes the merge that was asked about, not one that came in since", async () => {
+  it("undoes the merge that was asked about, also when another branch was merged after it", async () => {
+    const db = await shop();
+    const other = await db.sibling();
+    const { base, branch } = db.names;
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    const [{ mergedAt }] = await db.kept();
+    await other.run("branch", "UPDATE orders SET total = 0 WHERE id = 2; UPDATE orders SET status = 'paid' WHERE id = 1");
+    await other.merge("branch");
+    const last = await db.meta("base");
+    expect(last.mergedFrom).toBe(other.names.branch);
+    // Not the one of this branch, when it is the other one that is asked about.
+    await expect(db.undo("base")).rejects.toMatchObject({
+      code: "UNDO_LOST",
+      message: expect.stringContaining(`the last merge into ${base} can't be undone any more`),
+    });
+    const changed = (updated: number): object => ({ deleted: 0, inserted: 0, table: "orders", updated });
+    const [first, second] = [
+      { from: branch, into: base, mergedAt, tables: [changed(1)] },
+      { from: other.names.branch, into: base, mergedAt: last.mergedAt, tables: [changed(2)] },
+    ];
+    expect(await db.keptOfAll()).toEqual([second, first]);
+    expect(await db.undo("base", mergedAt)).toEqual([changed(1)]);
+    expect(await db.run("base", "SELECT status, total::int FROM orders WHERE id < 3 ORDER BY id")).toEqual([
+      { status: "paid", total: 10 },
+      { status: "new", total: 0 },
+    ]);
+    // Base still has the other one.
+    expect(await db.meta("base")).toEqual({ ...last, merges: last.mergedAt });
+    expect(await db.keptOfAll()).toEqual([second]);
+    await expect(db.undo("base", mergedAt)).rejects.toMatchObject({ code: "UNDO_LOST" });
+    expect(await other.undo("base")).toEqual([changed(2)]);
+    expect(await db.meta("base")).toEqual({ kind: "base" });
+  });
+
+  it("knows the last merge of a branch, for as long as it can be undone", async () => {
+    const db = await shop();
+    const { base, branch } = db.names;
+    const merges = async (users?: string[]): Promise<unknown[]> =>
+      (await db.kept(users)).map(({ from, into, tables }) => [from, into, tables.map(({ table }) => table).join(",")]);
+    expect(await merges()).toEqual([]);
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    expect(await merges()).toEqual([[branch, base, "orders"]]);
+    // A fork of the branch has a copy of the start, and was not merged itself.
+    expect(await merges(["a_fork"])).toEqual([]);
+
+    await db.run("base", "UPDATE customers SET plan = 'pro' WHERE id = 1; UPDATE orders SET total = 1 WHERE id = 2");
+    await db.merge("base");
+    expect(await merges()).toEqual([[base, branch, "customers,orders"]]);
+    // One that finds nothing to bring leaves it. One that only says who wins takes its place, and can be undone.
+    await db.merge("branch");
+    expect(await merges()).toEqual([[base, branch, "customers,orders"]]);
+    await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 4");
+    await db.run("base", "UPDATE orders SET total = 6 WHERE id = 4");
+    await db.merge("branch", { take: take("target") });
+    expect(await merges()).toEqual([[branch, base, ""]]);
+
+    await db.run("branch", "DELETE FROM orders WHERE id = 3");
+    await db.merge("branch");
+    const [{ mergedAt }] = await db.kept();
+    await db.replaceBase();
+    expect(await merges()).toEqual([]);
+    await expect(db.undo("base", mergedAt)).rejects.toMatchObject({
+      code: "UNDO_LOST",
+      message: `${base} was replaced since the merge or got another comment, so that can't be undone any more`,
+    });
+  });
+
+  it("does not undo a merge when nothing says any more what a later one brought", async () => {
+    const db = await shop();
+    const other = await db.sibling();
+    for (const one of [db, other]) {
+      await one.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    }
+    await db.merge("branch");
+    const { mergedAt, mergedFrom } = await db.meta("base");
+    // This one finds nothing to write, so the one before it is still the last that did.
+    await other.merge("branch");
+    expect(await db.meta("base")).toMatchObject({ mergedAt, mergedFrom });
+    const kept = await db.keptOfAll();
+    expect(kept.map(({ from, tables }) => [from, tables.length])).toEqual([
+      [other.names.branch, 0],
+      [db.names.branch, 1],
+    ]);
+    // Bringing base's changes into the branch takes the place of what it kept of that merge.
+    await db.run("base", "UPDATE orders SET total = 7 WHERE id = 2");
+    await other.merge("base");
+    expect((await db.keptOfAll()).map(({ from, into }) => [from, into])).toEqual([[db.names.base, other.names.branch]]);
+    await expect(db.undo("base")).rejects.toMatchObject({
+      code: "UNDO_LOST",
+      message: `a later merge into ${db.names.base} can't be undone any more. Whether it changed the same can't be told, so this one can't be undone either`,
+    });
+    expect(await db.run("base", "SELECT total::int FROM orders WHERE id < 3 ORDER BY id")).toEqual([{ total: 0 }, { total: 7 }]);
+  });
+
+  it("notes the last fifty merges into a database", async () => {
+    const db = await shop();
+    const times = Array.from({ length: 50 }, (_, day) => new Date(Date.UTC(2026, 0, day + 1)).toISOString());
+    await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${JSON.stringify({ kind: "base", merges: times.join(" ") })}'`);
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    const { mergedAt, merges } = await db.meta("base");
+    expect(merges?.split(" ")).toEqual([...times.slice(1), mergedAt]);
+    expect(await db.keptOfAll()).toHaveLength(1);
+    await db.undo("base");
+    expect(await db.meta("base")).toEqual({ kind: "base", merges: times.slice(1).join(" ") });
+  });
+
+  it("does not undo a merge when a later one of another branch changed the same, until that is undone", async () => {
+    const db = await shop(
+      "CREATE TABLE lines (line text); INSERT INTO lines VALUES ('one'), ('two'); CREATE TABLE tags (name text PRIMARY KEY);"
+    );
+    const other = await db.sibling();
+    const last = async (one: MergeDatabases): Promise<string> => String((await one.kept())[0]?.mergedAt);
+    const read = (which: Which = "base"): Promise<Row[]> =>
+      db.run(
+        which,
+        `SELECT 'order ' || id AS id, total::int::text AS value FROM orders WHERE id IN (1, 5, 6) UNION ALL
+          SELECT 'customer ' || id, name FROM customers WHERE id = 3 UNION ALL SELECT 'line', line FROM lines UNION ALL SELECT 'tag', name FROM tags ORDER BY 1, 2`
+      );
+    const began = await read();
+    const same: Array<[both: string, what: string]> = [
+      ["UPDATE orders SET total = 20 WHERE id = 1", "orders 1 (total)"],
+      ["DELETE FROM orders WHERE id = 5", "orders 5 (deleted)"],
+      ["INSERT INTO tags VALUES ('new')", "tags new (added)"],
+      ["INSERT INTO lines VALUES ('three')", "lines (three)"],
+      ["DELETE FROM lines WHERE line = 'two'", "lines (two)"],
+    ];
+    for (const [both, what] of same) {
+      await db.reset();
+      await db.run("branch", `${both}; UPDATE customers SET name = 'Of one' WHERE id = 3`);
+      await other.run("branch", `${both}; UPDATE orders SET total = 61 WHERE id = 6`);
+      await db.merge("branch");
+      const first = await last(db);
+      await other.merge("branch");
+      const merged = await read();
+      await expect(db.undo("base", first), what).rejects.toMatchObject({
+        code: "CHANGED_SINCE_MERGE",
+        message: `${other.names.branch} was merged after it and changed the same, so undoing this merge would lose that: ${what}. Undo that merge first`,
+      });
+      expect(await read(), what).toEqual(merged);
+
+      await other.undo("base", await last(other));
+      await db.undo("base", first);
+      expect(await read(), what).toEqual(began);
+      // Both still have it as a change of their own.
+      await other.merge("branch");
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true });
+      expect(await read(), what).toEqual(merged);
+    }
+  });
+
+  it("lists no merge by a Branchkit that did not note yet where it came from, and still undoes it", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
-    const meta = await db.meta("base");
-    const other = JSON.stringify({ ...meta, mergedAt: new Date().toISOString(), mergedFrom: "another" });
-    await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${other}'`);
-    await expect(db.undo("base", String(meta.mergedAt))).rejects.toThrow(`another merge went into ${db.names.base} meanwhile`);
-    // Not the one of this branch either, when it is the other one that is asked about.
-    await expect(db.undo("base")).rejects.toThrow(`the last merge into ${db.names.base} can't be undone any more`);
-    expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
-    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
+    await db.run("start", "UPDATE branchkit_undo.merge SET record = record - 'source' - 'database'");
+    const { merges: _, ...noted } = await db.meta("base");
+    await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${JSON.stringify(noted)}'`);
+    expect(await db.kept()).toEqual([]);
+    expect(await db.undo("base")).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+    expect(await db.meta("base")).toEqual({ kind: "base" });
   });
 
   describe("when base was replaced since the branch was merged into it", () => {
@@ -2352,6 +2503,13 @@ suite("a merge on a real Postgres", () => {
         `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${db.names.base}'`
       );
       expect(comment).toBe("The good one");
+      expect(await db.keptOfAll()).toEqual([]);
+      const [{ at }] = await db.run("start", "SELECT record->>'mergedAt' AS at FROM branchkit_undo.merge");
+      await expect(db.undo("base", String(at))).rejects.toMatchObject({
+        code: "UNDO_LOST",
+        message: `${db.names.base} was replaced since the merge or got another comment, so that can't be undone any more`,
+      });
+      expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
     });
   });
 

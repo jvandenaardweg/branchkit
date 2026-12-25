@@ -8,7 +8,7 @@ import type { Side, Take } from "../merge/classify";
 import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
 import type { TablePlan } from "../merge/plan";
 import type { MergeSide } from "../merge/state";
-import { undoMerge } from "../merge/undo";
+import { type KeptMerge, keptMerges, undoMerge } from "../merge/undo";
 import { keepCounters, shareCounters } from "../shared-counters";
 import { POINT_SQL } from "../snapshot-sync";
 
@@ -78,13 +78,20 @@ export class MergeDatabases {
   private readonly isShared: boolean;
   readonly names: Record<Which, string>;
   private readonly original: string;
+  /** The other branches of base. */
+  private readonly siblings: MergeDatabases[] = [];
   readonly url: string;
 
-  private constructor(url: string, name: string, isShared: boolean) {
+  private constructor(
+    url: string,
+    name: string,
+    isShared: boolean,
+    { base, original } = { base: `${name}_base`, original: `${name}_original` }
+  ) {
     this.url = url;
     this.isShared = isShared;
-    this.original = `${name}_original`;
-    this.names = { base: `${name}_base`, branch: `${name}_branch`, start: `${name}_start` };
+    this.original = original;
+    this.names = { base, branch: `${name}_branch`, start: `${name}_start` };
   }
 
   /** Makes them the way `branchkit new` does. `isShared`: the branch takes its numbers from the base's counters. */
@@ -97,11 +104,31 @@ export class MergeDatabases {
     return databases;
   }
 
-  /** Makes all three anew, as they were. */
+  /** Makes all three anew, as they were, and the other branches of base. */
   async reset(): Promise<void> {
-    const { base, branch, start } = this.names;
-    await this.dropAll([base, branch, start]);
+    const { base } = this.names;
+    await this.dropAll([base]);
     await this.admin(`CREATE DATABASE ${base} TEMPLATE ${this.original}`);
+    for (const databases of [this, ...this.siblings]) {
+      await databases.makeBranch();
+    }
+  }
+
+  /** Another branch of the same base, which has to be as it was made. */
+  async sibling(): Promise<MergeDatabases> {
+    const { base } = this.names;
+    const sibling = new MergeDatabases(this.url, `${base}_${this.siblings.length + 2}`, this.isShared, { base, original: this.original });
+    for (const one of [this, ...this.siblings]) {
+      sibling.siblings.push(one);
+      one.siblings.push(sibling);
+    }
+    await sibling.makeBranch();
+    return sibling;
+  }
+
+  private async makeBranch(): Promise<void> {
+    const { base, branch, start } = this.names;
+    await this.dropAll([branch, start]);
     const [{ database, xid }] = await this.run("base", POINT_SQL);
     await this.admin(`CREATE DATABASE ${start} TEMPLATE ${this.original}`);
     await this.admin(`CREATE DATABASE ${branch} TEMPLATE ${this.original}`);
@@ -142,7 +169,7 @@ export class MergeDatabases {
   }
 
   drop(): Promise<void> {
-    return this.dropAll([...Object.values(this.names), this.original]);
+    return this.dropAll([...[this, ...this.siblings].flatMap(({ names }) => Object.values(names)), this.original]);
   }
 
   private async dropAll(names: string[]): Promise<void> {
@@ -246,6 +273,21 @@ export class MergeDatabases {
     });
   }
 
+  /** The starts of all branches of base. */
+  private starts(): { dbName: string; usedBy: string[] }[] {
+    return [this, ...this.siblings].map(({ names }) => ({ dbName: names.start, usedBy: [names.branch] }));
+  }
+
+  /** The merges that can be undone, of all branches of base. */
+  keptOfAll(): Promise<KeptMerge[]> {
+    return keptMerges(this.url, this.starts());
+  }
+
+  /** The merges that can be undone. `users`: the databases that began with this start. */
+  async kept(users = [this.names.branch]): Promise<KeptMerge[]> {
+    return keptMerges(this.url, [{ dbName: this.names.start, usedBy: users }]);
+  }
+
   /** `mergedAt`: of the merge to undo, when that is not the last one that `into` says it got. */
   async undo(into: MergeSide, mergedAt?: string): Promise<TablePlan[]> {
     const { branch, start } = this.names;
@@ -254,6 +296,7 @@ export class MergeDatabases {
       branch,
       connectionString: this.url,
       mergedAt: last,
+      others: this.starts(),
       starts: [{ dbName: start, usedBy: [branch] }],
       target: this.names[into],
     });

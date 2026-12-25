@@ -545,6 +545,116 @@ suite.each([
     (SECONDS + 60) * 1000
   );
 
+  /** The values in which `after` is not `before`, by table, row and column, and by content for a table without a key. */
+  function changedValues(before: State, after: State): Set<string> {
+    return new Set(
+      ORACLE_SCHEMA.tables.flatMap((table) => {
+        const [old, now] = [before, after].map((state) => state.get(nameOf(table)) as Rows);
+        return [...new Set([...old.keys(), ...now.keys()])].flatMap((key) => {
+          const [was, is] = [old.get(key), now.get(key)];
+          if (table.key.length === 0) {
+            return was?.count === is?.count ? [] : [JSON.stringify([nameOf(table), key])];
+          }
+          return table.columns
+            .filter((column) => column !== "updated_at" && (!was || !is || was.values[column] !== is.values[column]))
+            .map((column) => JSON.stringify([nameOf(table), key, column]));
+        });
+      })
+    );
+  }
+
+  /** Several branches are merged into base, and one that is not the last is undone. What the later ones brought has to stay. */
+  async function undoOlder(branches: MergeDatabases[], seed: number, stats: Record<"refused" | "undone", number>): Promise<void> {
+    const label = `seed ${seed}`;
+    const random = createRandom(seed);
+    await branches[0].reset();
+    const base = await branches[0].connect("base");
+    const clients = await Promise.all(
+      branches.map(async (one) => ({ branch: await one.connect("branch"), start: await one.connect("start") }))
+    );
+    const read = (client: Client): Promise<State> => readState(client, ORACLE_SCHEMA);
+    try {
+      const merges: { after: State; before: State; brought: Set<string>; mergedAt: string; number: number; start: State }[] = [];
+      for (const [number, one] of branches.entries()) {
+        const { branch, start } = clients[number];
+        await work(branch, random, 1 + random.below(14));
+        await work(branch, random, random.below(3), LOG_WORK);
+        await work(base, random, random.below(4));
+        const [before, began] = [await read(base), await read(start)];
+        await one.merge("branch", { take: take(random.pick(["source", "target"])) });
+        const [last] = await one.keptOfAll();
+        if (last?.from === one.names.branch) {
+          const brought = changedValues(began, await read(start));
+          merges.push({ after: await read(base), before, brought, mergedAt: last.mergedAt, number, start: began });
+        }
+      }
+      if (merges.length < 2) {
+        return;
+      }
+      const listed = async (): Promise<string[]> => (await branches[0].keptOfAll()).map(({ mergedAt }) => mergedAt);
+      const all = merges.map(({ mergedAt }) => mergedAt).toReversed();
+      expect(await listed(), label).toEqual(all);
+
+      const chosen = random.below(merges.length - 1);
+      const { after, before, mergedAt, number, start } = merges[chosen];
+      const target = await read(base);
+      const wrote = changedValues(before, after);
+      const later = merges.slice(chosen + 1).map(({ brought }) => brought);
+      const nothing = { deleted: new Set<string>(), known: new Map<string, string>(), replaced: new Set<string>() };
+      const wanted = mergeStates(ORACLE_SCHEMA, { source: before, start: after, target }, null, nothing);
+      const changedAgain = changedValues(after, target);
+      const isRefused =
+        wanted.conflicts.length > 0 ||
+        later.some((brought) => !wrote.isDisjointFrom(brought)) ||
+        [...wrote].some((value) => !hasKey(JSON.parse(value)[0]) && changedAgain.has(value));
+      const refusal = await branches[number].undo("base", mergedAt).then(
+        () => null,
+        (error: unknown) => error
+      );
+      const undone = await read(base);
+      if (isRefused) {
+        expect(refusal, label).toMatchObject({ code: "CHANGED_SINCE_MERGE" });
+        expect(differences(target, undone), label).toEqual([]);
+      } else {
+        expect(refusal, label).toBeNull();
+        expect(differences(wanted.result, undone), label).toEqual([]);
+        expect(differences(start, await read(clients[number].start)), label).toEqual([]);
+        const taken = changedValues(target, undone);
+        expect(
+          later.flatMap((brought) => [...brought.intersection(taken)]),
+          label
+        ).toEqual([]);
+      }
+      expect(await listed(), label).toEqual(all.filter((time) => isRefused || time !== mergedAt));
+      stats[isRefused ? "refused" : "undone"] += 1;
+    } catch (error) {
+      // As in `runRound`: a rule that the start can't follow.
+      if (!(error instanceof RefusalError && error.message.includes("took over a value"))) {
+        throw error;
+      }
+    } finally {
+      await Promise.all([base, ...clients.flatMap(({ branch, start }) => [branch, start])].map((client) => client.end()));
+    }
+  }
+
+  it(
+    "undoes a merge without anything that a later one of another branch brought",
+    async () => {
+      const one = await MergeDatabases.create(server?.url as string, `several_${process.pid}`, RANDOM_SCHEMA, { isShared });
+      const branches = [one, await one.sibling(), await one.sibling()];
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      const stats = { refused: 0, undone: 0 };
+      for (let seed = FIRST_SEED; Date.now() < until || Math.min(stats.refused, stats.undone) === 0; seed++) {
+        await undoOlder(branches, seed, stats);
+      }
+      if (process.env.MERGE_RANDOM_SECONDS) {
+        console.log(`undone, not the last: ${JSON.stringify(stats)}`);
+      }
+      await one.drop();
+    },
+    (SECONDS + 60) * 1000
+  );
+
   /** Migrations and people add rows to one table, with values so few that they are often alike. */
   async function mixRows(mixed: MergeDatabases, seed: number): Promise<void> {
     const random = createRandom(seed);

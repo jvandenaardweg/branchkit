@@ -993,6 +993,159 @@ suite("the commands when something is off", () => {
       expect((await merge(project.repo, undo)).err).toContain("there is no merge into shop to undo");
     }, 60_000);
 
+    it("--list shows the last merge of every branch, and --undo takes back that of the branch it is given", async () => {
+      const limit =
+        "Only the last merge of a branch can be undone, until a migration changes the tables or its database is gone.\nA merge from before one that can't be undone, can't be either.";
+      const undo = async (...argv: string[]): Promise<Record<string, unknown>> => {
+        const { code, out } = await merge(project.repo, ["--undo", ...argv, "--yes", "--json"]);
+        return { code, json: JSON.parse(out) };
+      };
+      expect(await merge(project.repo, ["--list"])).toEqual({ code: 0, err: "", out: `no merge can be undone\n\n${limit}` });
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [] });
+
+      const other = "shop_dev_hotfix";
+      await ok("new", "--worktree", project.hotfix);
+      await sql(own, "INSERT INTO item VALUES (3), (4); DELETE FROM item WHERE id = 1");
+      await sql(other, "INSERT INTO item VALUES (5)");
+      await ok("merge", "feature", "--yes", "--worktree", project.repo);
+      await ok("merge", "hotfix", "--yes", "--worktree", project.repo);
+      expect((await merge(project.hotfix, ["--list"])).out.split("\n")).toEqual([
+        "  MERGED    FROM              INTO  ROWS",
+        `  just now  ${other}   shop  1 new`,
+        `  just now  ${own}  shop  2 new · 1 deleted`,
+        "",
+        "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
+        ...limit.split("\n"),
+      ]);
+      const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/);
+      const [latest, first] = [
+        { from: other, into: "shop", mergedAt: date, tables: [{ deleted: 0, inserted: 1, table: "item", updated: 0 }] },
+        { from: own, into: "shop", mergedAt: date, tables: [{ deleted: 1, inserted: 2, table: "item", updated: 0 }] },
+      ];
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [latest, first] });
+
+      // The older of the two. The other one stays, and is still the last one into the base.
+      expect(await merge(project.repo, ["--undo", "feature"])).toMatchObject({
+        err: expect.stringMatching(/^This takes what was merged from shop_dev_feature just now out of shop again\.\naborted$/),
+      });
+      const taken = { into: "shop", undone: true };
+      const tables = [{ deleted: 2, inserted: 1, table: "item", updated: 0 }];
+      expect(await undo("feature")).toEqual({ code: 0, json: { ...taken, from: own, tables } });
+      const ids = async (): Promise<unknown[]> => (await sql("shop", "SELECT id FROM item ORDER BY id")).map(({ id }) => id);
+      expect(await ids()).toEqual([1, 2, 5]);
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [latest] });
+
+      const code = "NOTHING_TO_UNDO";
+      const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where one that brought shop into the branch counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
+      const others = "\n`branchkit merge --list` shows those of other branches, which `--undo <branch>` takes back";
+      expect(await undo("feature")).toEqual({ code: 2, json: { code, error: already + others, refused: true } });
+      // By the name that the list has for it, which is the last one now.
+      await ok("merge", "feature", "--yes", "--worktree", project.repo);
+      expect(await undo(own)).toEqual({ code: 0, json: { ...taken, from: own, tables } });
+      await ok("merge", "feature", "--yes", "--worktree", project.repo);
+      // Without a name it is the last one, once.
+      expect(await undo()).toEqual({ code: 0, json: { ...taken, from: own, tables } });
+      const none = "there is no merge into shop to undo";
+      expect(await undo()).toEqual({ code: 2, json: { code, error: none + others, refused: true } });
+
+      // What it needs goes with the database of the branch.
+      await ok("rm", "--yes", "--worktree", project.hotfix);
+      const gone = "What an undo puts back goes when the branch's database does\nBranches that have a database: feature";
+      expect(await undo("hotfix")).toEqual({
+        code: 2,
+        json: { code: "NO_DATABASE", error: `branch "hotfix" has no database to undo a merge of. ${gone}`, refused: true },
+      });
+      expect(await undo()).toEqual({ code: 2, json: { code, error: none, refused: true } });
+      expect(await undo("main")).toMatchObject({ code: 2, json: { code: "PRIMARY_CHECKOUT" } });
+      expect((await merge(project.repo, ["feature", "--list", "--undo", "--skip", "item"])).err).toContain(
+        "--list shows every merge that can be undone: leave feature, --undo, --skip out"
+      );
+
+      // The other way round, it is undone in the worktree.
+      await ok("merge", "main", "--yes", "--worktree", project.feature);
+      const back = {
+        merges: [{ from: "shop", into: own, mergedAt: date, tables: [{ deleted: 0, inserted: 1, table: "item", updated: 0 }] }],
+      };
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual(back);
+      // Also in the database that takes its place when a checkpoint of after the merge is restored.
+      await ok("checkpoint", "save", "merged", "--worktree", project.feature);
+      await ok("checkpoint", "restore", "merged", "--yes", "--worktree", project.feature);
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual(back);
+      await ok("merge", "--undo", "--yes", "--worktree", project.feature);
+      expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [] });
+    }, 90_000);
+
+    describe("--undo accepts what --list shows, and --list shows nothing that can't be undone", () => {
+      const other = "shop_dev_hotfix";
+      const inBase = (...argv: string[]): Promise<unknown> => ok("merge", ...argv, "--yes", "--worktree", project.repo);
+      const onFeature = (...argv: string[]): Promise<unknown> => ok(...(argv as [string]), "--worktree", project.feature);
+      const add = (db: string, id: number): Promise<unknown> => sql(db, `INSERT INTO item VALUES (${id})`);
+      const listed = async (): Promise<string[]> => {
+        const { merges } = JSON.parse((await merge(project.repo, ["--list", "--json"])).out) as { merges: { from: string }[] };
+        return merges.map(({ from }) => from);
+      };
+      const undo = async (name?: string, where = project.repo): Promise<string> => {
+        const { code, out } = await merge(where, ["--undo", ...(name === undefined ? [] : [name]), "--yes", "--json"]);
+        return `${code} ${(JSON.parse(out) as { code?: string }).code ?? "undone"}`;
+      };
+
+      it("after a checkpoint of before the last merge was restored", async () => {
+        await add(own, 3);
+        await inBase("feature");
+        await onFeature("checkpoint", "save", "one");
+        await add(own, 4);
+        await inBase("feature");
+        expect(await listed()).toEqual([own]);
+        // The base still has what that merge brought, and nothing says any more what that was.
+        await onFeature("checkpoint", "restore", "one", "--yes");
+        expect([await listed(), await undo("feature"), await undo()]).toEqual([[], "2 UNDO_LOST", "2 UNDO_LOST"]);
+
+        // In the worktree, the merge of then is the last one again.
+        await onFeature("reset", "--yes");
+        await add("shop", 5);
+        await onFeature("merge", "main", "--yes");
+        await onFeature("checkpoint", "save", "two");
+        await add("shop", 6);
+        await onFeature("merge", "main", "--yes");
+        await onFeature("checkpoint", "restore", "two", "--yes");
+        expect([await listed(), await undo(undefined, project.feature), await listed()]).toEqual([["shop"], "0 undone", []]);
+      }, 60_000);
+
+      it("after a merge that found that both sides changed the same", async () => {
+        await ok("new", "--worktree", project.hotfix);
+        await add(own, 3);
+        await add(other, 3);
+        await inBase("feature");
+        await inBase("hotfix");
+        expect(await listed()).toEqual([other, own]);
+        expect([await undo(), await undo("feature")]).toEqual(["2 CHANGED_SINCE_MERGE", "2 CHANGED_SINCE_MERGE"]);
+        expect([await undo("hotfix"), await listed(), await undo("feature")]).toEqual(["0 undone", [own], "0 undone"]);
+        expect(await items("shop")).toBe(2);
+      }, 60_000);
+
+      it("after the branch of a later merge is gone, or was merged again", async () => {
+        await ok("new", "--worktree", project.hotfix);
+        await add(own, 3);
+        await add(other, 4);
+        await inBase("feature");
+        await inBase("hotfix");
+        await add(other, 5);
+        expect(await listed()).toEqual([other, own]);
+        await inBase("hotfix");
+        expect([await listed(), await undo("feature")]).toEqual([[other], "2 NOTHING_TO_UNDO"]);
+        await ok("rm", "--yes", "--worktree", project.hotfix);
+        expect([await listed(), await undo("feature")]).toEqual([[], "2 NOTHING_TO_UNDO"]);
+      }, 60_000);
+
+      it("after a migration of the base", async () => {
+        await add(own, 3);
+        await inBase("feature");
+        expect(await listed()).toEqual([own]);
+        await sql("shop", "ALTER TABLE item ADD COLUMN note text");
+        expect([await listed(), await undo("feature")]).toEqual([[], "2 TABLES_DIFFER"]);
+      }, 60_000);
+    });
+
     describe("with --plan", () => {
       const SHOP = `CREATE TABLE products (id serial PRIMARY KEY, name text, price int); CREATE TABLE items (id serial PRIMARY KEY, name text);
         INSERT INTO products (name, price) SELECT 'P' || g, 10 FROM generate_series(1, 5) g; INSERT INTO items (name) SELECT 'I' || g FROM generate_series(1, 5) g`;

@@ -172,11 +172,42 @@ export async function readNotes(client: Client): Promise<DbMeta | null> {
   return comment === null || comment.startsWith("{") ? parseDbMeta(comment) : null;
 }
 
-/** Notes on the target, in the transaction that writes to it, what was merged into it last; `null` forgets it. */
-export async function noteMerge(target: Client, database: string, note: { mergedAt: string; mergedFrom: string } | null): Promise<void> {
+/** Changes what the comment of the target says, in the transaction that writes to it. */
+async function changeNotes(target: Client, database: string, change: (meta: DbMeta) => DbMeta): Promise<void> {
+  // Two branches can be merged at the same time, when they changed other tables.
+  await target.query("SELECT pg_advisory_xact_lock(hashtextextended('branchkit notes', 0))");
   const meta = await readNotes(target);
   if (meta !== null) {
-    const kind = kindOf(meta) === "branch" ? "branch" : "base";
-    await target.query(dbCommentSql(database, kind, { ...meta, mergedAt: note?.mergedAt, mergedFrom: note?.mergedFrom }));
+    await target.query(dbCommentSql(database, kindOf(meta) === "branch" ? "branch" : "base", { ...meta, ...change(meta) }));
   }
 }
+
+/** When the merges into a database were that nobody undid, the last one at the end. */
+function mergesIn({ mergedAt, merges }: DbMeta): string[] {
+  const times = merges?.split(" ") ?? [];
+  // An earlier Branchkit notes only the last one, and drops the others.
+  return mergedAt === undefined || times.includes(mergedAt) ? times : [...times, mergedAt];
+}
+
+/** None when the database has a comment that isn't Branchkit's: then nothing is noted. */
+export const readMerges = async (client: Client): Promise<string[]> => mergesIn((await readNotes(client)) ?? {});
+
+/** How many merges the comment of a database names. One from before them can't be undone. */
+const MAX_MERGES = 50;
+
+/** Notes a merge into the target. `mergedFrom` is null when it did nothing there: then the last one that did stays the last. */
+export const noteMerge = (target: Client, database: string, mergedAt: string, mergedFrom: string | null): Promise<void> =>
+  changeNotes(target, database, (meta) => ({
+    ...(mergedFrom === null ? {} : { mergedAt, mergedFrom }),
+    merges: [...mergesIn(meta), mergedAt].slice(-MAX_MERGES).join(" "),
+  }));
+
+/** Takes a merge out of the target's notes. When it was the last one, there is no last one any more. */
+export const forgetMerge = (target: Client, database: string, mergedAt: string): Promise<void> =>
+  changeNotes(target, database, (meta) => ({
+    ...(meta.mergedAt === mergedAt ? { mergedAt: undefined, mergedFrom: undefined } : {}),
+    merges:
+      mergesIn(meta)
+        .filter((time) => time !== mergedAt)
+        .join(" ") || undefined,
+  }));
