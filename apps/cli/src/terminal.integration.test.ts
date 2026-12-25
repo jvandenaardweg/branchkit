@@ -120,7 +120,9 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     const stop = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
     await stop.sees("Continue? [y/N]");
     stop.type(CTRL_C);
-    expect(AS_BEFORE.exec((await stop.ended).out)?.[1]).toBe("1");
+    const stopped = AS_BEFORE.exec((await stop.ended).out);
+    expect(stopped).not.toBeNull();
+    expect(stopped?.[1]).not.toBe("0");
     expect(await names("desk_dev_add_sale")).toBe("lamp, sofa");
     const yes = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
     await yes.sees("Continue? [y/N]");

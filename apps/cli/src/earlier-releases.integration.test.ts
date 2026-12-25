@@ -84,6 +84,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       // merge and a checkpoint. The first one had no branches outside worktrees, and no merge.
       const isFirst = version === "0.1.1";
       const older = `exec ${quote(process.execPath)} ${quote(await fileOf(version, sha256))}`;
+      const own = await ok(main, "branchkit --help");
       const back = install(PROGRAM === null ? older : `PATH=${quote(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);
       await ok(main, "branchkit init");
@@ -107,6 +108,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
 
       // After the update every folder is on the database that it was on.
       back();
+      expect(await ok(main, "branchkit --help")).toBe(own);
       const { databases } = await json(main, "tree");
       expect((databases as { name: string }[]).map(({ name }) => name)).toEqual(
         expect.arrayContaining([base, saleDb, taxDb, `ckpt_${saleDb}_before`, `${base}_snapshot`])
