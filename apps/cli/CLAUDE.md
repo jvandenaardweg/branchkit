@@ -19,7 +19,7 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 - The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
   (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools (`pg-tools.ts`), and so on.
 - `testing/`: what the tests share. Most tests call the commands in their own process. Those in `e2e/` run them as a user does,
-  typed in a shell or in a real terminal, for what only shows there. `test:coverage` leaves them out: `test:e2e` runs them.
+  typed in a shell or in a real terminal, for what only shows there. Only `test:e2e` runs those.
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
   (`own-tools.ts`). `bundle.mjs` makes the file for Node, for systems without a program and for updates from 0.2.0, and lays
   out the release. What only Bun understands stays in `one-file.mjs`, as the tests and the file for Node run on Node.

@@ -2,9 +2,6 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tests/fixtures/**", "!$TURBO_ROOT$/tests/fixtures/**/node_modules/**"]
-    },
     "test:e2e": {
       "dependsOn": ["dependencies"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tests/fixtures/**", "!$TURBO_ROOT$/tests/fixtures/**/node_modules/**"]

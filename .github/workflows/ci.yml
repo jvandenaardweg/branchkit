@@ -76,7 +76,7 @@ jobs:
           - { package: node, task: "test:coverage" }
           - { package: desktop, task: "test:coverage" }
           - { package: cli, task: "test:coverage" }
-          # What test:coverage leaves out, as it takes as long as all the rest.
+          # What the others leave out, as it takes as long as all the rest.
           - { package: cli, task: "test:e2e" }
           - { package: www, task: "test:coverage" }
           - { package: node, task: "test", postgres: 13 }

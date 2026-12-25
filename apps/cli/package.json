@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "tsx src/index.ts",
     "bundle": "node scripts/bundle.mjs",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"src/e2e/**\"",
     "test:coverage": "vitest run --coverage --exclude \"src/e2e/**\"",
     "test:e2e": "vitest run src/e2e",
     "type-check": "tsc --noEmit",
