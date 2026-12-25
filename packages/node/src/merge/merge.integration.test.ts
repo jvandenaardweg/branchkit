@@ -2,12 +2,22 @@
 import { parseDbMeta } from "@branchkit/core/db-meta";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { connect, hasServer, killedAt, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
+import {
+  connect,
+  hasServer,
+  killedAt,
+  MergeDatabases,
+  type Row,
+  startServer,
+  take,
+  takeNothing,
+  type Which,
+} from "../testing/merge-databases";
 import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows } from "./changes";
 import { assertReferences } from "./checks";
 import { NUMBER } from "./classify";
-import { known } from "./merge";
+import { bringsUpMore, known, type MergePlan, withMerge } from "./merge";
 import type { MergeSide } from "./state";
 import { hasMerge, undoMerge } from "./undo";
 import { assertCanMerge, cantMerge, keepQuiet, writeRows } from "./write";
@@ -943,6 +953,59 @@ suite("a merge on a real Postgres", () => {
       await other.run("branch", WORK);
       expect(await digest(one)).not.toBe(await digest(other));
       expect(await digest(one)).not.toBe(await digest(one, "base"));
+    });
+  });
+
+  describe("whether settling the conflicts brings up more", () => {
+    const TAGS =
+      "CREATE TABLE tags (id serial PRIMARY KEY, code text UNIQUE, label text); CREATE TABLE notes (id serial PRIMARY KEY, tag_id int);";
+    /** Both sides call tag 1 something else. The branch gives it a code as well, or adds one that a note is about. */
+    async function clash(ofBranch: string, ofBase: string): Promise<MergeDatabases> {
+      const db = await shop(`${TAGS} INSERT INTO tags (label) VALUES ('one')`);
+      await db.run("branch", `UPDATE tags SET label = 'branch' WHERE id = 1; ${ofBranch}`);
+      await db.run("base", `UPDATE tags SET label = 'base' WHERE id = 1; ${ofBase}`);
+      return db;
+    }
+    /** The same merge with its conflicts open, and settled for the branch. */
+    const plans = async (db: MergeDatabases): Promise<[open: MergePlan, settled: MergePlan]> =>
+      withMerge(await db.request("branch"), (merge) => merge.plan(takeNothing, take("source")));
+    const CODE = "UPDATE tags SET code = 'x' WHERE id = 1";
+    const NOTED = "INSERT INTO tags (id, code) VALUES (70, 'x'); INSERT INTO notes (tag_id) VALUES (70)";
+    const TAKEN = "INSERT INTO tags (id, code) VALUES (50, 'x')";
+
+    it("is so for a conflict that comes up only then", async () => {
+      const [open, settled] = await plans(await clash(CODE, TAKEN));
+      expect(open.conflicts).toMatchObject([{ key: ["1"], kind: "both-changed", taken: null }]);
+      expect(settled.conflicts).toMatchObject([
+        { key: ["1"], kind: "both-changed", taken: "source" },
+        { key: ["1"], kind: "duplicate", taken: "target" },
+      ]);
+      expect(bringsUpMore(open, settled)).toBe(true);
+    });
+
+    it("is so for a warning about ids that comes up only then", async () => {
+      const [open, settled] = await plans(await clash(NOTED, TAKEN));
+      // The new tag stays behind once that is settled, and the note then points at nothing.
+      const kinds = [open, settled].map(({ conflicts }) => conflicts.map(({ kind }) => kind));
+      expect(kinds).toEqual([kinds[1], kinds[1]]);
+      expect([open.loose, settled.loose]).toMatchObject([[], [{ column: "tag_id", example: "70", rows: 1, table: "notes" }]]);
+      expect(bringsUpMore(open, settled)).toBe(true);
+      // Not when the open plan warned of it too, whichever row it gave as the example.
+      const warned = (change: Partial<(typeof settled.loose)[0]>): MergePlan => ({
+        ...open,
+        loose: settled.loose.map((loose) => ({ ...loose, ...change })),
+      });
+      expect(bringsUpMore(warned({ example: "71" }), settled)).toBe(false);
+      expect(bringsUpMore(warned({ rows: 2 }), settled)).toBe(true);
+    });
+
+    it("is not so when the side that wins is all that is new", async () => {
+      const db = await clash(CODE, "");
+      const [open, settled] = await plans(db);
+      expect([open, settled].map(({ conflicts }) => conflicts.map(({ taken }) => taken))).toEqual([[null], ["source"]]);
+      expect(bringsUpMore(open, settled)).toBe(false);
+      // Each of the two is what it would be alone.
+      expect([open, settled]).toEqual([await db.plan("branch"), await db.plan("branch", { take: take("source") })]);
     });
   });
 
