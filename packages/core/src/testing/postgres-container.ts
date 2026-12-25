@@ -3,16 +3,24 @@ import { execFileSync } from "node:child_process";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
+import { Wait } from "testcontainers";
 
 import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 
-/** Nothing in it has to survive a crash, so it keeps its data in memory and never waits for the disk. */
+/**
+ * Nothing in it has to survive a crash, so it keeps its data in memory and never waits for the disk.
+ *
+ * The health check of testcontainers starts a process in every server four times a second, until the server stops. This one
+ * never runs. The image starts a server twice, the first time only to make the database, so the second message counts.
+ */
 export function startPostgres(major: number): Promise<StartedPostgreSqlContainer> {
   // From 18 on, the image has its volume one directory up.
   const volume = major >= 18 ? "/var/lib/postgresql" : "/var/lib/postgresql/data";
   return new PostgreSqlContainer(`postgres:${major}`)
     .withCommand(["postgres", "-c", "fsync=off"])
     .withTmpFs({ [volume]: "rw" })
+    .withHealthCheck({ interval: 24 * 60 * 60 * 1000, test: ["CMD", "true"] })
+    .withWaitStrategy(Wait.forAll([Wait.forLogMessage(/ready to accept connections/, 2), Wait.forListeningPorts()]))
     .start();
 }
 

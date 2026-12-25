@@ -217,10 +217,34 @@ jobs:
     steps:
       - *all-passed
 
+  # Whether a pull request changes anything that pack-smoke packs, or how it does that. Compared with the first parent of
+  # the merge commit, which is `main`.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.diff.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - id: diff
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- apps/desktop packages .github/workflows/ci.yml .nvmrc package.json \
+            pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json turbo.json; then
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
   # script / electron-builder regressions long before a release build.
   pack-smoke:
+    needs: changes
+    # Skipped only when `changes` says so: it runs on `main`, and also when `changes` fails. A skipped job passes as a
+    # required check.
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
