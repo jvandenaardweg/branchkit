@@ -89,3 +89,6 @@ export function clip(line: string, width: number): string {
     })
     .join("");
 }
+
+/** What goes after the name of a database that `branchkit protect` keeps. */
+export const lock = (isProtected: boolean): string => (isProtected ? " 🔒" : "");

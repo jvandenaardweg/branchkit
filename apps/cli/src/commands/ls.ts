@@ -12,7 +12,7 @@ import { seenFromClone } from "@branchkit/node/worktree-records";
 
 import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
-import { escaped, tilde } from "../output/text";
+import { escaped, lock, tilde } from "../output/text";
 import { table } from "../output/text-width";
 import { isBranchDb, listedCheckout, listedDb, onSharedBase, worktreeUses } from "../project-tree";
 
@@ -58,7 +58,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
       return notCheckedOut.has(name) ? `${notCheckedOut.get(name)} (not checked out)` : "(no worktree)";
     };
     const rows = databases.map((db) => [
-      `${db.current ? "*" : " "} ${db.name}`,
+      `${db.current ? "*" : " "} ${db.name}${lock(db.pinned)}`,
       escaped(db.branch ?? holderOf(db.name)),
       db.from ?? "-",
       db.checkpoints.join(", ") || "-",

@@ -1,6 +1,6 @@
 ---
 name: branchkit
-description: Ask the user "a branched database, or the shared one?", or take a branched one when nobody can answer, before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a script or query that writes, also halfway through a conversation. Use it too for questions about a local dev database, such as which one an app uses or what changed in it on this branch, and to start from another branch's data, bring a branch's data to the dev database, undo, reset or clean up databases, with the `branchkit` CLI.
+description: Ask the user "a branched database, or the shared one?", or take a branched one when nobody can answer, before work in a git repo touches its local dev Postgres. Use as soon as a task turns out to need a migration, a schema or model change, a seed, or a script or query that writes, also halfway through a conversation. Use it too for questions about a local dev database, such as which one an app uses or what changed in it on this branch, when an app, test or migration can't connect to it or finds no `DATABASE_URL`, and to start from another branch's data, bring a branch's data to the dev database, undo, reset or clean up databases, with the `branchkit` CLI.
 ---
 
 # branchkit
@@ -19,6 +19,8 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
   `branchkit new --from <branch>` copies another branch's database instead of the base, and cuts the connections to it.
 - **Nobody can answer** (a subagent, a headless or scheduled run): take the branched one. Report its name, and that `<base>` is
   unchanged.
+- **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
+  ignores. `branchkit run -- <command>` sets the URL, once a database is chosen. When Postgres itself is down, tell the user.
 - **"No connection string found"**: ask the user for the URL of the dev database, and save it with `branchkit init --url <url>`.
 
 The **primary checkout** is the folder that was cloned, and the user works in it. A branched database there means:
@@ -58,6 +60,7 @@ your own work, pass `--yes`.
   they asked for it.
 - **`branchkit config --shared-ids on`** has new branches take their ids from the base, so that rows added side by side can all be
   merged. It is experimental and adds a role to the server and a function to the base: only on a yes.
+- **A protected database**: the user wants to keep it. `branchkit unprotect` only on their word, not to get past a refusal.
 - **Both sides changed a row**: show both values, and the user picks. Pass on each warning, and ask when the code doesn't answer it.
 - **The base lacks a migration**: ask whether to merge the code first and run its migrations on the base. On a yes, do both.
 

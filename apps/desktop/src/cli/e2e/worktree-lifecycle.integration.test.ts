@@ -139,7 +139,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
       const res = await cli(["create", "--yes", "--worktree", wt, "--url", url]);
       expect(res.code).toBe(2);
-      expect(res.err.join("")).toContain("protected (pinned)");
+      expect(res.err.join("")).toContain("it is protected");
       // The guard fired before the drop — the branch-local row survived.
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
       expect(Number(widgets[0].c)).toBe(4);

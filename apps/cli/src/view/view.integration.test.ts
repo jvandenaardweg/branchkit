@@ -128,12 +128,12 @@ suite("the interactive view against a real Postgres", () => {
   it("keeps a pinned database, and every checkpoint of it", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     const pinned = await view(project.feature, [at("feature"), ...key("p", "d", "y")]);
-    expect(pinned.frames.join("")).toContain("pinned shop_dev_feature");
-    expect(pinned.last).toMatch(/error: .*shop_dev_feature.* is (?:pinned|protected)/);
+    expect(pinned.frames.join("")).toContain("protected shop_dev_feature");
+    expect(pinned.last).toMatch(/error: .*shop_dev_feature.* is protected/);
     expect(await dbNames()).toEqual(["ckpt_shop_dev_feature_before", "shop", "shop_dev_feature", "shop_snapshot"]);
     expect(await isPinned("shop_dev_feature")).toBe(true);
 
-    expect((await view(project.feature, [at("feature"), ...key("p")])).last).toContain("unpinned shop_dev_feature");
+    expect((await view(project.feature, [at("feature"), ...key("p")])).last).toContain("unprotected shop_dev_feature");
     expect(await isPinned("shop_dev_feature")).toBe(false);
   }, 60_000);
 
@@ -142,8 +142,8 @@ suite("the interactive view against a real Postgres", () => {
     const path = join(project.tmp, "test");
     execFileSync("git", ["-C", project.repo, "worktree", "add", "-q", "-b", "test", path]);
     for (const [did, pinned] of [
-      ["pinned", true],
-      ["unpinned", false],
+      ["protected", true],
+      ["unprotected", false],
     ] as const) {
       expect((await view(project.feature, [at("shop_dev_test"), ...key("p")])).last).toContain(`${did} shop_dev_test`);
       expect(await isPinned("shop_dev_test")).toBe(pinned);
@@ -529,7 +529,7 @@ suite("the interactive view against a real Postgres", () => {
       const refusal = /Postgres 18 client tools missing \(only 12 found\)/;
       expect(frames[0]).toMatch(refusal);
       expect(frames.filter((frame) => refusal.test(frame)).length).toBeGreaterThan(1);
-      expect(last).toContain("pinned shop_dev_feature");
+      expect(last).toContain("protected shop_dev_feature");
       expect((await dbNames()).filter((name) => name.startsWith("shop_bak_"))).toEqual([]);
     }, 60_000);
 
