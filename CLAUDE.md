@@ -54,8 +54,9 @@ pnpm test                 # vitest (core, node, cli, desktop and www), and the e
 Before you call a change done, run `pnpm test:coverage`, which has the coverage limits of CI, and `pnpm turbo run
 test:e2e` when the CLI is affected. Turborepo runs only the packages that the change can affect and replays the last
 passing result of the others, also when that ran in another worktree. So don't start `vitest` in one package after
-another for this: that runs everything each time. `--filter=@branchkit/cli` limits it to one package. `--force` runs
-everything again, when you suspect a test that only passes sometimes.
+another for this: that runs everything each time. `--filter=@branchkit/cli` limits it to one package. Docker has to be
+running: without it the tests on a real Postgres are skipped, and that pass is replayed too. `--force` runs everything
+again, after a run without Docker or when you suspect a test that only passes sometimes.
 
 Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):
 
