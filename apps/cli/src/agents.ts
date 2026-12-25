@@ -83,7 +83,7 @@ migration, schema change, seed or data write, ask the user whether to use a bran
 database for this worktree or the shared one. When nobody can answer, take a branched
 one. \`branchkit status\` shows whether that is already decided, and the branchkit skill
 has the commands. If the \`branchkit\` command is missing, ask the user to install it
-from https://branchkit.dev, not from npm, where the name belongs to another project.
+from https://branchkit.dev.
 ${END}`;
 
 /**
