@@ -14,6 +14,7 @@ import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 import { canShare } from "@branchkit/node/shared-counters";
 
 import { familyAt, pointWorktreeAt } from "../../actions/env-files";
+import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
   type CliContext,
@@ -33,7 +34,7 @@ import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
-import { type CliSettings, injectionFor, injectionProblem, readSettings, shownSettingsPath, writeSettings } from "../../settings";
+import { injectionProblem, readSettings, type SavedSettings, shownSettingsPath, writeSettings } from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
 import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
@@ -71,10 +72,6 @@ interface OldLine extends MovedLine {
   path: string;
 }
 
-/** The env file a saved setup names; null when each worktree's own is detected. */
-const savedEnvFile = (saved: CliSettings | null): string | null =>
-  saved && !saved.injection.autoDetect ? (saved.injection.targetFile as string) : null;
-
 export class Setup {
   readonly draft: Draft;
   readonly mainWorktreeRoot: string;
@@ -90,13 +87,13 @@ export class Setup {
   private readonly globals: Globals;
   private readonly identity: RepoPlace["identity"];
   private readonly inPrimary: boolean;
-  /** The setup as saved before this run; null when nothing was. */
-  private readonly saved: CliSettings | null;
+  /** As they were before this run. */
+  private readonly settings: CloneSettings;
 
   constructor(
     globals: Globals,
     { identity, inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
-    saved: CliSettings | null,
+    settings: CloneSettings,
     draft: Draft
   ) {
     this.draft = draft;
@@ -105,8 +102,13 @@ export class Setup {
     this.inPrimary = inPrimary;
     this.mainWorktreeRoot = mainWorktreeRoot;
     this.path = settingsFile;
-    this.saved = saved;
+    this.settings = settings;
     this.worktreePath = worktreePath;
+  }
+
+  /** The setup as saved before this run; null when nothing was. */
+  private get saved(): SavedSettings | null {
+    return this.settings.saved;
   }
 
   /** Whether a setup was saved for this repo before this run. */
@@ -137,17 +139,19 @@ export class Setup {
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
     const dir = folderOf(globals);
     const place = await locateRepo(dir);
-    let saved: CliSettings | null = null;
+    let saved: SavedSettings | null = null;
     try {
       saved = readSettings(place.settingsFile);
     } catch {
       // A broken file is what running init again is for: start over from detection.
     }
-    const setup = new Setup(globals, place, saved, {
+    const settings = loadSettings(place, saved);
+    const { envFile, envKey } = settings.at(place.worktreePath);
+    const setup = new Setup(globals, place, settings, {
       autoPrune: saved?.autoPrune,
       base: null,
-      envFile: opts.envPath ?? savedEnvFile(saved),
-      envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
+      envFile: opts.envPath ?? envFile.value,
+      envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
       sharedIds: saved?.sharedIds,
     });
@@ -220,13 +224,14 @@ export class Setup {
   private currentIn(): string | undefined {
     const { base, envFile, envKey, pgBinDir } = this.draft;
     const { saved } = this;
+    const before = this.settings.at(this.worktreePath);
     // Against what the file holds: --env-path or --env-key makes the summary differ from it.
     const same =
       saved !== null &&
       !this.changed &&
       base?.source === "saved" &&
-      envFile === savedEnvFile(saved) &&
-      envKey === saved.injection.key &&
+      envFile === before.envFile.value &&
+      envKey === before.envKey.value &&
       pgBinDir === saved.pgBinDir;
     return same ? this.shownPath() : undefined;
   }
@@ -330,7 +335,8 @@ export class Setup {
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
       autoPrune,
-      injection: injectionFor(envFile, envKey),
+      envFile: envFile ?? undefined,
+      envKey,
       merge: this.saved?.merge,
       pgBinDir,
       sharedIds,
@@ -343,9 +349,8 @@ export class Setup {
    * where it was written before, and can go. Best effort, like leftBy: without an answer nothing is offered.
    */
   async oldEnvLines(): Promise<OldLine[]> {
-    const before = this.saved?.injection ?? null;
-    const now = injectionFor(this.draft.envFile, this.draft.envKey);
-    if (before === null || (before.autoDetect === now.autoDetect && before.targetFile === now.targetFile && before.key === now.key)) {
+    const { envFile, envKey } = this.settings.at(this.worktreePath);
+    if (!this.hasSaved || (envFile.value === this.draft.envFile && envKey.value === this.draft.envKey)) {
       return [];
     }
     try {
@@ -355,7 +360,7 @@ export class Setup {
         const old: OldLine[] = [];
         for (const { database, path, usesBase } of (await loadTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
-          const line = { from: envSpot(path, before), to: envSpot(path, now) };
+          const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
           // A worktree that has not chosen was never written to: a line there is its user's.
           if (worksOn !== null && isLeftover({ ...line, family: await familyAt(context, worksOn, path), mainWorktreeRoot, root: path })) {
             old.push({ ...line, database: worksOn, path });

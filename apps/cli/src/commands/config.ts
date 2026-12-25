@@ -14,6 +14,7 @@ import { tlsOptions } from "@branchkit/node/pg-tls";
 
 import { envFileFor } from "../actions/env-files";
 import { DAYS_KEPT } from "../actions/left-over";
+import { loadSettings } from "../checkout-settings";
 import {
   assertBaseUrl,
   type ConnectionCandidate,
@@ -33,7 +34,7 @@ import { quoted, tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
-import { type CliSettings, DEFAULT_ENV, type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
+import { changeSettings, type MergeSettings, readSettings, type SavedSettings, shownSettingsPath } from "../settings";
 import { SOURCE_LABELS } from "./init/init-view";
 
 interface Value<T, Source extends string = string> {
@@ -91,14 +92,16 @@ const serverMajor = (url: string): Promise<number | null> =>
 
 /** `place`: where the command runs, when the caller knows. */
 export async function readConfig(globals: Globals, place?: RepoPlace): Promise<Config> {
-  const { mainWorktreeRoot, settingsFile: file, worktreePath } = place ?? (await locateRepo(folderOf(globals)));
-  let saved: CliSettings | null = null;
+  const here = place ?? (await locateRepo(folderOf(globals)));
+  const { mainWorktreeRoot, settingsFile: file, worktreePath } = here;
+  let saved: SavedSettings | null = null;
   let problem: string | null = null;
   try {
     saved = readSettings(file);
   } catch (error) {
     problem = messageOf(error);
   }
+  const settings = loadSettings(here, saved);
   const candidates = connectionCandidates(globals, mainWorktreeRoot, saved);
   // The same pick as every command; when that takes a server that is down, the first on offer.
   const candidate: ConnectionCandidate | undefined = await pickConnection(candidates, Boolean(globals.allowRemote)).catch(() =>
@@ -107,7 +110,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   const base = candidate ? dbNameFromConnectionString(candidate.url) : null;
   // Null when it is not a postgres:// URL: the commands refuse it, and say why.
   const address = serverAddress(candidate?.url ?? "");
-  const injection = saved?.injection ?? DEFAULT_ENV;
+  const { envKey, injection, merge } = settings.at(worktreePath);
   const naming = base === null ? null : namingFor(base);
   const spot = envSpot(worktreePath, injection);
   // A file that the setup names is shown as saved: it is where every worktree has it.
@@ -115,9 +118,9 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     candidate && address && naming && injection.autoDetect
       ? await envFileFor({
           connectionStringForDb: (dbName) => connectionStringForDb(candidate.url, dbName),
-          injection,
           mainWorktreeRoot,
           naming,
+          settings,
           worktreePath,
         })
       : spot.file;
@@ -154,10 +157,10 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
     envFile: { source: injection.autoDetect ? "detected" : "saved", value: envFile },
-    envKey: { source: saved ? "saved" : "default", value: spot.key },
+    envKey,
     file,
     ignoredEnv: envDb !== null && envDb !== base ? envDb : null,
-    merge: saved?.merge ?? { refs: {}, skip: [] },
+    merge: merge ?? { refs: {}, skip: [] },
     migrations:
       migration.type === "none" ? null : { path: migration.migrationsPath, source: "detected", value: migrationToolName(migration) },
     pgTools: {
@@ -236,11 +239,10 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
 
 /** Takes `names`, tables of `--skip` and columns of `--ref`, out of what `merge` remembers. */
 function forget(file: string, names: string[]): void {
-  const saved = readSettings(file);
-  const { refs = {}, skip = [] } = saved?.merge ?? {};
+  const { refs = {}, skip = [] } = readSettings(file)?.merge ?? {};
   const known = [...skip, ...Object.keys(refs)];
   const unknown = names.filter((name) => !known.includes(name));
-  if (saved === null || unknown.length > 0) {
+  if (unknown.length > 0) {
     throw new RefusalError(
       `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`
     );
@@ -249,16 +251,14 @@ function forget(file: string, names: string[]): void {
     refs: Object.fromEntries(Object.entries(refs).filter(([column]) => !names.includes(column))),
     skip: skip.filter((table) => !names.includes(table)),
   };
-  writeSettings(file, { ...saved, merge });
+  changeSettings(file, () => ({ merge }));
 }
 
 /** Keeps `choice` in the saved setup. */
-function save(file: string, choice: Pick<CliSettings, "autoPrune" | "sharedIds">): void {
-  const saved = readSettings(file);
-  if (saved === null) {
+function save(file: string, choice: Pick<SavedSettings, "autoPrune" | "sharedIds">): void {
+  if (!changeSettings(file, () => choice)) {
     throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first");
   }
-  writeSettings(file, { ...saved, ...choice });
 }
 
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */

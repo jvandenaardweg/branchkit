@@ -30,7 +30,7 @@ import { confirmed, type Globals, type Io, print } from "../io";
 import { aboutStayed, cameOver, changedTables, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
+import { changeSettings, mergedSettings, type MergeSettings, shownSettingsPath } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -273,19 +273,17 @@ function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): v
   if (Object.keys(refs).length + skip.length === 0) {
     return;
   }
-  const saved = readSettings(context.settingsFile);
-  if (saved === null) {
-    io.err("note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it");
-    return;
-  }
-  const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
-  writeSettings(context.settingsFile, { ...saved, merge });
-  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\``);
+  const isSaved = changeSettings(context.settingsFile, ({ merge }) => ({ merge: mergedSettings(merge, { refs, skip }) }));
+  io.err(
+    isSaved
+      ? `note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\``
+      : "note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it"
+  );
 }
 
 /** What earlier merges remembered. It is said every time: nobody typed it now. */
 function recall(context: CliContext, io: Io): MergeSettings | undefined {
-  const merge = readSettings(context.settingsFile)?.merge;
+  const { merge } = context.settings.at(context.worktreePath);
   if (merge !== undefined) {
     const forget = "`branchkit config --forget <table or column>` ends that";
     io.err(`note: with ${mergeFlags(merge).join(" ")}, as remembered in ${shownSettings(context)}. ${forget}`);

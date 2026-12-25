@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { setOwnTools } from "../own-tools";
 import { runCli } from "../program";
-import { injectionFor, readSettings, writeSettings } from "../settings";
+import { readSettings, writeSettings } from "../settings";
 import { fakeTools } from "../testing/fake-tools";
 import { type Config, configLines } from "./config";
 
@@ -181,7 +181,7 @@ describe("config", () => {
     const refusal = (text: string) => ({ code: 2, out: `error: ${text}. Nothing was changed` });
     expect(await run("config", "--forget", "audit")).toEqual(refusal("merge remembers nothing of audit"));
     try {
-      writeSettings(file, { injection: injectionFor(null, "DB_URL"), merge: { refs, skip: ["audit", "sessions"] }, url });
+      writeSettings(file, { envKey: "DB_URL", merge: { refs, skip: ["audit", "sessions"] }, url });
       expect(await run("config", "--forget", "audit,orders", "--forget", "users")).toEqual(
         refusal("merge remembers nothing of orders, users, only of audit, sessions, activity.order_id, note.item_id")
       );
@@ -192,7 +192,7 @@ describe("config", () => {
       });
       expect((await run("config", "--forget", "note.item_id", "--forget", "sessions")).out).not.toContain("Every merge");
       // The rest of the setup stays.
-      expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, merge: undefined, url });
+      expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", merge: undefined, url });
     } finally {
       rmSync(file);
     }
@@ -206,12 +206,12 @@ describe("config", () => {
       out: "error: there is no saved setup to keep this in. Run `branchkit init` first",
     });
     try {
-      writeSettings(file, { injection: injectionFor(null, "DB_URL"), url });
+      writeSettings(file, { envKey: "DB_URL", url });
       expect((await run("config")).out).toMatch(/Ids of new rows +per database +default/);
       const { out } = await run("config", "--shared-ids", "on");
       expect(out).toContain("note: this is experimental, and for the branch databases that you make from now on.");
       expect(out).toMatch(/Ids of new rows +shared \(experimental\) +saved/);
-      expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, sharedIds: true, url });
+      expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", sharedIds: true, url });
       expect((await run("config", "--shared-ids", "off")).out).toMatch(/Ids of new rows +per database +saved/);
       expect(readSettings(file)?.sharedIds).toBe(false);
     } finally {
@@ -223,10 +223,10 @@ describe("config", () => {
     const file = join(repo, ".git", "branchkit.json");
     expect((await run("config", "--auto-prune", "on")).code).toBe(2);
     try {
-      writeSettings(file, { injection: injectionFor(null, "DB_URL"), sharedIds: true, url: "postgres://127.0.0.1:1/shop_development" });
+      writeSettings(file, { envKey: "DB_URL", sharedIds: true, url: "postgres://127.0.0.1:1/shop_development" });
       expect((await run("config")).out).toMatch(/Auto-prune +off +default/);
       expect((await run("config", "--auto-prune", "on")).out).toMatch(/Auto-prune +after 7 days +saved/);
-      expect(readSettings(file)).toMatchObject({ autoPrune: true, injection: { key: "DB_URL" }, sharedIds: true });
+      expect(readSettings(file)).toMatchObject({ autoPrune: true, envKey: "DB_URL", sharedIds: true });
       expect((await run("config", "--auto-prune", "off")).out).toMatch(/Auto-prune +off +saved/);
       expect(readSettings(file)?.autoPrune).toBe(false);
     } finally {
@@ -242,7 +242,7 @@ describe("config", () => {
       [allowRemote, base, envFile, envKey, pgTools].map((value) => value?.source);
     vi.stubEnv("BRANCHKIT_PG_DIR", "/opt/pg");
     try {
-      writeSettings(file, { allowRemote: true, injection: injectionFor(".env.mine", "DB_URL"), pgBinDir: "/opt/tools", url });
+      writeSettings(file, { allowRemote: true, envFile: ".env.mine", envKey: "DB_URL", pgBinDir: "/opt/tools", url });
       const asSaved = await json();
       expect(sources(asSaved)).toEqual(["saved", "saved", "saved", "saved", "env"]);
       expect(asSaved).toMatchObject({
@@ -302,7 +302,7 @@ describe("config", () => {
       return (JSON.parse((await run("config", "--json")).out) as Config).ignoredEnv;
     };
     try {
-      writeSettings(file, { injection: injectionFor(".env", "DATABASE_URL"), url: "postgres://localhost:1/shop_development" });
+      writeSettings(file, { envFile: ".env", envKey: "DATABASE_URL", url: "postgres://localhost:1/shop_development" });
       expect([await ignored("other"), await ignored("shop_development")]).toEqual(["other", null]);
       expect((await run("config")).out).toContain("  setup saved in .git/branchkit.json\n");
     } finally {

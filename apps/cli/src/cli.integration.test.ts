@@ -22,7 +22,7 @@ import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
 import { buildContext, type CliContext } from "./context";
 import type { Io } from "./io";
 import type { TreeDb } from "./project-tree";
-import { injectionFor, readSettings, writeSettings } from "./settings";
+import { readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
@@ -1696,7 +1696,7 @@ suite("standalone CLI against a real Postgres", () => {
         execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch.name, pathOf(branch)]);
       }
       saved = join(tmp, "repo", ".git", "branchkit.json");
-      writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), url: uriFor(BASE) });
+      writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
     }, 60_000);
 
     afterAll(async () => {
@@ -2060,7 +2060,7 @@ warning: ${stayBehind}`,
 
     it("remembers --skip and --ref in the saved setup, and says so", async () => {
       const saved = join(main, ".git", "branchkit.json");
-      writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), url: uriFor(BASE) });
+      writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
       try {
         expect((await mergeText(main, false, "prices", "--take", "branch", "--skip", "note")).code).toBe(0);
         expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();

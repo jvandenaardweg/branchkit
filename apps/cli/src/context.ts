@@ -1,6 +1,6 @@
 /**
  * Everything one invocation needs, resolved with NO required configuration: the repo from
- * git, the connection from `--url` → what `branchkit init` saved (./settings) →
+ * git, the connection from `--url` → what `branchkit init` saved (./checkout-settings) →
  * `$DATABASE_URL` → the primary checkout's `.env`,
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
@@ -26,28 +26,26 @@ import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
+import { type CloneSettings, loadSettings } from "./checkout-settings";
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSettings, settingsIn } from "./settings";
+import { DEFAULT_ENV_KEY, notInRepoError, type SavedSettings, settingsIn } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
   allowRemote: boolean;
-  /** Whether `new` drops what has been left over for a while; undefined while nobody said. */
-  autoPrune?: boolean;
   connectionStringForDb(dbName: string): string;
   ctx: WorktreeOpsContext;
   /** Close the pooled maintenance connection. */
   dispose(): Promise<void>;
   /** Installed pg_dump/pg_restore that can't serve this server (re-checked on each call), or null. */
   toolsIssue(): ToolsIssue | null;
-  /** How a worktree database's URL reaches its worktree: saved by `init`, else the zero-config default. */
-  injection: EnvSettings;
   /** True in the repo's primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
   naming: NamingConfig;
+  settings: CloneSettings;
   /** The setup saved by `init`, whether or not it exists. */
   settingsFile: string;
   /** The top of the checkout, wherever in it the command runs. */
@@ -60,7 +58,7 @@ export async function mainBranch({ mainWorktreeRoot }: Pick<CliContext, "mainWor
 }
 
 /** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
-export type EnvContext = Pick<CliContext, "connectionStringForDb" | "injection" | "mainWorktreeRoot" | "naming" | "worktreePath"> &
+export type EnvContext = Pick<CliContext, "connectionStringForDb" | "mainWorktreeRoot" | "naming" | "settings" | "worktreePath"> &
   Partial<Pick<CliContext, "ctx">>;
 
 export interface ConnectionTargets {
@@ -156,14 +154,16 @@ export async function locateRepo(dir: string): Promise<RepoPlace> {
 export const savedBaseName = (url: string): string => dbNameFromConnectionString(url) as string;
 
 /** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
-export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
-  const saved = readSettings(settingsFile);
+export function savedEnvContext(place: RepoPlace): EnvContext | null {
+  const { mainWorktreeRoot, worktreePath } = place;
+  const settings = loadSettings(place);
+  const { saved } = settings;
   return (
     saved && {
       connectionStringForDb: (dbName) => connectionStringForDb(saved.url, dbName),
-      injection: saved.injection,
       mainWorktreeRoot,
       naming: defaultNamingForBase(savedBaseName(saved.url)),
+      settings,
       worktreePath,
     }
   );
@@ -238,7 +238,7 @@ const BASE_ENV_FILES = [".env", ".env.local", ".env.development.local", ".env.de
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
-  saved: CliSettings | null
+  saved: SavedSettings | null
 ): ConnectionCandidate[] {
   const all: Array<{ source: ConnectionCandidate["source"]; url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
@@ -246,7 +246,7 @@ export function connectionCandidates(
     { source: "env", url: process.env.DATABASE_URL },
     ...BASE_ENV_FILES.map((file) => ({
       source: "dotenv" as const,
-      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? "DATABASE_URL"),
+      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? DEFAULT_ENV_KEY),
     })),
   ];
   return all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
@@ -341,7 +341,8 @@ export async function buildContext(
   const place = opts.place ?? (await locateRepo(folderOf(opts)));
   const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
-  const saved = readSettings(settingsFile);
+  const settings = loadSettings(place);
+  const { saved } = settings;
   const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
   const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
   if (!candidate) {
@@ -402,15 +403,14 @@ export async function buildContext(
   tools.serverMajor = await serverMajorVersion(connector);
   return {
     allowRemote,
-    autoPrune: saved?.autoPrune,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),
     ctx,
     toolsIssue: () => localToolsIssue(tools),
     dispose: () => connector.end(),
-    injection: saved?.injection ?? DEFAULT_ENV,
     inPrimary,
     mainWorktreeRoot,
     naming,
+    settings,
     settingsFile,
     worktreePath,
   };

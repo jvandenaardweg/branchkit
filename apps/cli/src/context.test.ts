@@ -16,7 +16,7 @@ import {
   migrationToolName,
   serverAddress,
 } from "./context";
-import { DEFAULT_ENV, writeSettings } from "./settings";
+import { writeSettings } from "./settings";
 
 /** Why a base URL is refused, without and with --allow-remote; null when it is not. */
 const refusal = (url: string, allowRemote = false): string | null => {
@@ -188,7 +188,7 @@ describe("the local-only guard", () => {
     const url = "postgres://db.invalid/app";
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
-      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, injection: DEFAULT_ENV });
+      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, envKey: "DATABASE_URL" });
       const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
       expect(error).toBeInstanceOf(Error);
       return REMOTE.test((error as Error).message);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
+import { changeSettings, injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
 
 const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), "bk-settings-")));
 const URL = "postgres://me:secret@localhost:5432/shop_development";
@@ -26,13 +26,36 @@ describe("saved settings", () => {
   it("round-trip, readable by the user alone", () => {
     const path = join(tmp(), "branchkit.json");
     expect(readSettings(path)).toBeNull();
-    const settings = { injection: injectionFor("apps/web/.env.local", "POSTGRES_URL"), pgBinDir: "/opt/pg/bin", url: URL };
+    const settings = { envFile: "apps/web/.env.local", envKey: "POSTGRES_URL", pgBinDir: "/opt/pg/bin", url: URL };
     writeFileSync(path, "{}", { mode: 0o644 });
     writeSettings(path, settings);
 
     expect(readSettings(path)).toEqual(settings);
     expect(statSync(path).mode % 0o1000).toBe(0o600);
     expect(readFileSync(path, "utf8")).toContain("POSTGRES_URL");
+  });
+
+  it("keep the format that every version reads and writes", () => {
+    const path = join(tmp(), "branchkit.json");
+    // As 0.5.0 wrote them: `init`, and `init --env-path apps/web/.envrc --env-key PG_URL` with every other setting.
+    const files = [
+      { injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: true }, url: URL },
+      {
+        allowRemote: true,
+        autoPrune: true,
+        injection: { autoDetect: false, format: "shell", key: "PG_URL", mode: "file", targetFile: "apps/web/.envrc" },
+        merge: { refs: { "post.author": "user" }, skip: ["log"] },
+        pgBinDir: "/opt/pg/bin",
+        sharedIds: false,
+        url: URL,
+      },
+    ];
+    for (const file of files) {
+      writeFileSync(path, JSON.stringify(file));
+      expect(changeSettings(path, () => ({}))).toBe(true);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(file);
+    }
+    expect(readSettings(path)).toMatchObject({ envFile: "apps/web/.envrc", envKey: "PG_URL" });
   });
 
   it("are shown by their path in the main checkout where that leads to them, else by the whole one", () => {

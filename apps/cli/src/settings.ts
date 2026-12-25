@@ -1,7 +1,8 @@
 /**
- * What `branchkit init` saves: one file in the repo's SHARED git directory, so every
+ * What can be set, and the file that `branchkit init` saves it in: one in the repo's SHARED git directory, so every
  * worktree reads the same settings and the connection string (password included) can
- * never be committed. Optional — without it everything is resolved as in ./context.
+ * never be committed. Optional: without it everything is found as in ./context. What holds in a checkout is worked out
+ * in ./checkout-settings.
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, posix, relative } from "node:path";
@@ -22,12 +23,15 @@ export interface EnvSettings extends InjectionSettings {
   key: string;
 }
 
-export interface CliSettings {
+export interface SavedSettings {
   /** Set when setup was run with --allow-remote for this very connection string. */
   allowRemote?: boolean;
   /** Whether `new` drops what has been left over for a while. Undefined while nobody answered that, and then it doesn't. */
   autoPrune?: boolean;
-  injection: EnvSettings;
+  /** The env file that takes a worktree's connection string. Undefined: whichever one the worktree has. */
+  envFile?: string;
+  /** The variable for it. */
+  envKey: string;
   /** What `merge` was told once: tables to leave alone, and columns that point at a table without a foreign key. */
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
@@ -37,6 +41,9 @@ export interface CliSettings {
   /** The base database's connection string. */
   url: string;
 }
+
+/** How the file has them: with the env file and the variable as `injection`. */
+type SavedFile = Omit<SavedSettings, "envFile" | "envKey"> & { injection: EnvSettings };
 
 const SETTINGS_FILENAME = "branchkit.json";
 
@@ -71,16 +78,22 @@ function mergeSettings(saved: Partial<MergeSettings> | undefined): MergeSettings
   return refs.length + skip.length > 0 ? { refs: Object.fromEntries(refs), skip } : undefined;
 }
 
+/** Both together: `second` wins where they say something else of the same column. */
+export const mergedSettings = (first: MergeSettings | undefined, second: MergeSettings): MergeSettings => ({
+  refs: { ...first?.refs, ...second.refs },
+  skip: [...new Set([...(first?.skip ?? []), ...second.skip])],
+});
+
 /** The saved settings, or null when setup never ran. A file that no longer validates is refused, never half-used. */
-export function readSettings(path: string): CliSettings | null {
+export function readSettings(path: string): SavedSettings | null {
   if (!existsSync(path)) {
     return null;
   }
   const invalid = (reason: string): RefusalError =>
     new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`);
-  let parsed: Partial<CliSettings>;
+  let parsed: Partial<SavedFile>;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CliSettings>;
+    parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SavedFile>;
   } catch {
     throw invalid("not JSON");
   }
@@ -96,7 +109,8 @@ export function readSettings(path: string): CliSettings | null {
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
     autoPrune: typeof parsed.autoPrune === "boolean" ? parsed.autoPrune : undefined,
-    injection: injection.data as EnvSettings,
+    envFile: injection.data.autoDetect ? undefined : injection.data.targetFile,
+    envKey: injection.data.key as string,
     merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
     sharedIds: typeof parsed.sharedIds === "boolean" ? parsed.sharedIds : undefined,
@@ -105,7 +119,8 @@ export function readSettings(path: string): CliSettings | null {
 }
 
 /** Save atomically, readable by the user alone: the connection string carries a password. */
-export function writeSettings(path: string, settings: CliSettings): void {
+export function writeSettings(path: string, { envFile, envKey, ...rest }: SavedSettings): void {
+  const settings: SavedFile = { ...rest, injection: injectionFor(envFile ?? null, envKey) };
   const staging = `${path}.${process.pid}.tmp`;
   try {
     writeFileSync(staging, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
@@ -114,6 +129,15 @@ export function writeSettings(path: string, settings: CliSettings): void {
   } finally {
     rmSync(staging, { force: true });
   }
+}
+
+/** Saves what `change` makes of the saved settings, which keep the rest. False when nothing was saved to change. */
+export function changeSettings(path: string, change: (saved: SavedSettings) => Partial<SavedSettings>): boolean {
+  const saved = readSettings(path);
+  if (saved !== null) {
+    writeSettings(path, { ...saved, ...change(saved) });
+  }
+  return saved !== null;
 }
 
 /** Injection settings for an env file and variable; `file` null means "whichever env file the worktree has". */
@@ -129,8 +153,8 @@ export function injectionFor(file: string | null, key: string): EnvSettings {
       };
 }
 
-/** Without a saved setup: `DATABASE_URL`, in whichever env file the worktree has. */
-export const DEFAULT_ENV = injectionFor(null, "DATABASE_URL");
+/** The variable that takes the connection string, unless another one is set. */
+export const DEFAULT_ENV_KEY = "DATABASE_URL";
 
 /** Why `file`/`key` can't be used, or null when they can. */
 export function injectionProblem(file: string | null, key: string): string | null {

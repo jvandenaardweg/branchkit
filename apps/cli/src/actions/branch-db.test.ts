@@ -10,9 +10,10 @@ import { type Checkout, readCheckout } from "@branchkit/node/checkout";
 import { clearGitCaches } from "@branchkit/node/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { loadSettings } from "../checkout-settings";
 import type { CliContext } from "../context";
 import { otherSettings } from "../env-owner";
-import { DEFAULT_ENV, readSettings } from "../settings";
+import { readSettings } from "../settings";
 import { chooseBase, createBranchDb, dropBranchDb, resetBranchDb } from "./branch-db";
 import { envFileFor } from "./env-files";
 import { promoteBranchDb } from "./promote";
@@ -54,10 +55,10 @@ beforeEach(() => {
     connectionStringForDb: urlOf,
     ctx: { connector: pg, migrations: new NoneAdapter(), naming, onEvent: ({ data }) => events.push(data), tools: pg },
     dispose: () => Promise.resolve(),
-    injection: DEFAULT_ENV,
     inPrimary: true,
     mainWorktreeRoot: repo,
     naming,
+    settings: loadSettings({ settingsFile: join(repo, ".git", "branchkit.json") }),
     settingsFile: join(repo, ".git", "branchkit.json"),
     toolsIssue: () => null,
     worktreePath: repo,

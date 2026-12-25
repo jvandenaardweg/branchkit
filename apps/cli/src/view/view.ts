@@ -176,7 +176,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: hasEnv && db.path !== null && worksOn !== null ? envState(context.injection, db.path, worksOn, url, context.naming) : null,
+          env:
+            hasEnv && db.path !== null && worksOn !== null
+              ? envState(context.settings.at(db.path).injection, db.path, worksOn, url, context.naming)
+              : null,
           home: homedir(),
           now,
           url,

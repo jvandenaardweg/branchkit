@@ -16,7 +16,8 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
   `view.ts` is the loop. All but `execute.ts` and `view.ts` are pure.
 - `output/`: how things are written, as lines of text. It never reads a database, a file or git.
 - `project-tree.ts`: every database of the project with its worktree and migrations, for `tree`, `status` and the view.
-- The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
+- The other files at the top each know one thing: the connection (`context.ts`), what can be set and how that is saved
+  (`settings.ts`), which settings hold in a checkout (`checkout-settings.ts`), env files
   (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools (`pg-tools.ts`), and so on.
 - `testing/`: what the tests share. Most tests call the commands in their own process. Those in `e2e/` run them as a user does,
   typed in a shell or in a real terminal, for what only shows there. Only `test:e2e` runs those.
