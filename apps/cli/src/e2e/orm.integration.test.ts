@@ -9,10 +9,10 @@ import { dirname, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn } from "./testing/computer";
-import { addColumn, installIn, ORM_TOOLS } from "./testing/orm-tools";
-import { useServer } from "./testing/server";
-import { systemPgMajor } from "./testing/system-pg";
+import { computerIn } from "../testing/computer";
+import { addColumn, installIn, ORM_TOOLS } from "../testing/orm-tools";
+import { useServer } from "../testing/server";
+import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 

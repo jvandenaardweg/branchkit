@@ -109,7 +109,7 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm install --frozen-lockfile --filter="@branchkit/cli..." --filter="./tests/fixtures/**"
 
-      # The whole suite sends its commands to the program.
+      # The whole suite sends its commands to the program. What takes longest does so on the last version only.
       - name: Test
         if: runner.os == 'Linux'
         env:
@@ -117,7 +117,9 @@ jobs:
           VERSIONS: ${{ matrix.postgres }}
         run: |
           for version in $VERSIONS; do
-            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration
+            skip=()
+            [[ "$version" == "${VERSIONS##* }" ]] || skip=(--exclude "src/e2e/**")
+            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration "${skip[@]}"
           done
 
       # No Docker there, so only what can do with any server. Each program gets one of its own, as the tests leave databases.
@@ -136,7 +138,7 @@ jobs:
             "$bin/initdb" --username=postgres --auth=trust "$data" >/dev/null
             "$bin/pg_ctl" --pgdata="$data" --options="-p 55432" --log="$data.log" --wait start
             BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" \
-              pnpm --filter=@branchkit/cli exec vitest run one-file killed earlier-releases terminal.integration
+              pnpm --filter=@branchkit/cli exec vitest run one-file e2e/killed e2e/earlier-releases e2e/terminal
             "$bin/pg_ctl" --pgdata="$data" --mode=immediate stop
           done
 

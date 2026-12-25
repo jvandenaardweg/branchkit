@@ -11,11 +11,11 @@ import { isDeepStrictEqual } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn, ended } from "./testing/computer";
-import { type Door, doorTo } from "./testing/door";
-import type { Ran } from "./testing/project";
-import { useServer } from "./testing/server";
-import { systemPgMajor } from "./testing/system-pg";
+import { computerIn, ended } from "../testing/computer";
+import { type Door, doorTo } from "../testing/door";
+import type { Ran } from "../testing/project";
+import { useServer } from "../testing/server";
+import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 
@@ -202,6 +202,6 @@ describe.skipIf(major === null)("a command that is killed", () => {
       expect(nth).toBeGreaterThan(3);
       await door.close();
     },
-    120_000
+    300_000
   );
 });

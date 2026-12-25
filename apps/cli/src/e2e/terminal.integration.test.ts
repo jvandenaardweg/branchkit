@@ -8,9 +8,9 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { type Computer, computerIn } from "./testing/computer";
-import { useServer } from "./testing/server";
-import { systemPgMajor } from "./testing/system-pg";
+import { type Computer, computerIn } from "../testing/computer";
+import { useServer } from "../testing/server";
+import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 const [UP, DOWN, ENTER, ESCAPE, BACKSPACE, CTRL_C] = ["\u001B[A", "\u001B[B", "\r", "\u001B", "\u007F", "\u0003"];

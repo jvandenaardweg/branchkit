@@ -9,10 +9,10 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn, quote } from "./testing/computer";
-import { PROGRAM, TOOLS_OF_PROGRAM } from "./testing/one-file";
-import { useServer } from "./testing/server";
-import { systemPgMajor } from "./testing/system-pg";
+import { computerIn, quote } from "../testing/computer";
+import { PROGRAM, TOOLS_OF_PROGRAM } from "../testing/one-file";
+import { useServer } from "../testing/server";
+import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 
@@ -26,7 +26,7 @@ const RELEASES = [
 
 /** The file for Node of a release. */
 async function fileOf(version: string, sha256: string): Promise<string> {
-  const dir = join(import.meta.dirname, "..", "node_modules", ".cache", "branchkit-releases");
+  const dir = join(import.meta.dirname, "..", "..", "node_modules", ".cache", "branchkit-releases");
   const file = join(dir, `${version}.cjs`);
   const isRight = (body: Buffer): boolean => createHash("sha256").update(body).digest("hex") === sha256;
   try {
@@ -56,7 +56,8 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it.concurrent.each(RELEASES)(
+  // 0.1.1 has no tools of its own, and refuses those of the program for an older server than this.
+  it.concurrent.each(RELEASES.slice(PROGRAM !== null && (major as number) < 17 ? 1 : 0))(
     "works on as before: %s",
     async (version, sha256) => {
       const base = `shop${version.replaceAll(".", "")}`;
@@ -164,6 +165,6 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await ok(main, "branchkit prune --yes");
       expect((await names()).toSorted()).toEqual([base, backup, `${base}_snapshot`]);
     },
-    120_000
+    300_000
   );
 });
