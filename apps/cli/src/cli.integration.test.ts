@@ -2067,7 +2067,7 @@ warning: ${stayBehind}`,
         const first = await mergeIn(main, "prices", "--take", "branch", "--ref", "note.item_id=item", "--skip", "item", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(first.err).toContain(
-          "note: --skip and --ref are remembered in .git/branchkit.json, until `branchkit config --forget <table or column>`"
+          "note: --skip and --ref are remembered in .git/branchkit.json, until `branchkit config --forget <table or column>`. To give them to your team: `branchkit config --share`"
         );
         const second = await mergeIn(main, "prices", "--yes");
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });

@@ -2,7 +2,7 @@
  * The setup as `init` has it so far: what was found, what was changed, and what is saved in the end.
  */
 import { homedir } from "node:os";
-import { basename } from "node:path";
+import { basename, posix } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
@@ -34,7 +34,15 @@ import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
-import { injectionProblem, readSettings, type SavedSettings, shownSettingsPath, writeSettings } from "../../settings";
+import {
+  DEFAULT_ENV_KEY,
+  injectionProblem,
+  readSettings,
+  type SavedSettings,
+  SETTINGS_FILENAME,
+  shownSettingsPath,
+  writeSettings,
+} from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
 import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
@@ -111,6 +119,16 @@ export class Setup {
     return this.settings.saved;
   }
 
+  /** What the project's file says, for everyone: that is not chosen here. */
+  get fromProject(): Summary["fromProject"] {
+    const { envFile, envKey } = this.settings.at(this.worktreePath);
+    return {
+      envFile: envFile.source === "project",
+      envKey: envKey.source === "project",
+      migrations: this.settings.main.migrations ?? null,
+    };
+  }
+
   /** Whether a setup was saved for this repo before this run. */
   get hasSaved(): boolean {
     return this.saved !== null;
@@ -145,8 +163,21 @@ export class Setup {
     } catch {
       // A broken file is what running init again is for: start over from detection.
     }
-    const settings = loadSettings(place, saved);
+    const settings = await loadSettings(place, saved);
     const { envFile, envKey } = settings.at(place.worktreePath);
+    const flags = [
+      { flag: opts.envPath && posix.normalize(opts.envPath), name: "envFile", setting: envFile },
+      { flag: opts.envKey, name: "envKey", setting: envKey },
+    ];
+    for (const { flag, name, setting } of flags) {
+      if (setting.source === "project" && flag !== undefined && flag !== setting.value) {
+        throw new RefusalError(`${name} is ${setting.value} in the project's ${SETTINGS_FILENAME}. Change it there, for everyone`);
+      }
+    }
+    const { problem } = envFile.source === "project" ? await checkEnvFile(place.worktreePath, String(envFile.value)) : { problem: null };
+    if (problem !== null) {
+      throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`);
+    }
     const setup = new Setup(globals, place, settings, {
       autoPrune: saved?.autoPrune,
       base: null,
@@ -155,7 +186,7 @@ export class Setup {
       pgBinDir: saved?.pgBinDir,
       sharedIds: saved?.sharedIds,
     });
-    const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, place.mainWorktreeRoot, saved);
+    const candidates = connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
@@ -299,7 +330,8 @@ export class Setup {
 
   async summary(): Promise<Omit<Summary, "leave">> {
     const { base, envFile, envKey } = this.draft;
-    const migration = await detectMigration(this.mainWorktreeRoot);
+    const { fromProject } = this;
+    const migration = await detectMigration(this.mainWorktreeRoot, fromProject.migrations ?? undefined);
     const file = this.envFileShown();
     const invalid = injectionProblem(envFile, envKey);
     const checked = invalid === null ? await checkEnvFile(this.worktreePath, file) : { note: null, problem: invalid };
@@ -321,6 +353,7 @@ export class Setup {
       envFileProblem: checked.problem,
       envKey,
       firstTime: !this.hasSaved,
+      fromProject,
       migrations: migration.type === "none" ? null : { path: migration.migrationsPath, tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
@@ -329,15 +362,17 @@ export class Setup {
 
   save(): void {
     const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
+    const { fromProject, saved } = this;
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen");
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
       autoPrune,
-      envFile: envFile ?? undefined,
-      envKey,
-      merge: this.saved?.merge,
+      // A copy of what the project says would stay behind when that changes.
+      envFile: fromProject.envFile ? saved?.envFile : (envFile ?? undefined),
+      envKey: fromProject.envKey ? (saved?.envKey ?? DEFAULT_ENV_KEY) : envKey,
+      merge: saved?.merge,
       pgBinDir,
       sharedIds,
       url: base.url,

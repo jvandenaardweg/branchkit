@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { RefusalError } from "@branchkit/core/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { savedSettingsOnly } from "./checkout-settings";
 import {
   assertBaseUrl,
   buildContext,
@@ -41,7 +42,9 @@ describe("the base's connection string", () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     try {
       writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
-      expect(connectionCandidates({}, dir, null).filter((candidate) => candidate.source === "dotenv")).toEqual([{ source: "dotenv", url }]);
+      expect(connectionCandidates({}, dir, savedSettingsOnly(null)).filter((candidate) => candidate.source === "dotenv")).toEqual([
+        { source: "dotenv", url },
+      ]);
     } finally {
       rmSync(dir, { recursive: true });
     }

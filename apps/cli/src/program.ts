@@ -287,8 +287,12 @@ export function buildProgram(io: Io): Command {
         "whether `new` drops branch databases by itself, once their worktree or branch has been gone for 7 days"
       ).choices(["on", "off"])
     )
+    .option(
+      "--share",
+      "put the variable, the env file and what `merge` remembers in branchkit.json, for you to commit: your team then has the same"
+    )
     .action(
-      run<[{ autoPrune?: "off" | "on"; forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
+      run<[{ autoPrune?: "off" | "on"; forget?: string[]; share?: boolean; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
         await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );

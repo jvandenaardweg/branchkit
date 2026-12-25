@@ -56,7 +56,7 @@ async function leftBehind(
   io: Io,
   command?: string
 ): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
-  const saved = savedEnvContext(globals.place);
+  const saved = await savedEnvContext(globals.place);
   if (saved === null) {
     return null;
   }

@@ -5,7 +5,17 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { changeSettings, injectionFor, injectionProblem, readSettings, settingsPath, shownSettingsPath, writeSettings } from "./settings";
+import {
+  changeSettings,
+  injectionFor,
+  injectionProblem,
+  parseProjectFile,
+  readSettings,
+  settingsPath,
+  shownSettingsPath,
+  writeProjectFile,
+  writeSettings,
+} from "./settings";
 
 const tmp = (): string => realpathSync(mkdtempSync(join(tmpdir(), "bk-settings-")));
 const URL = "postgres://me:secret@localhost:5432/shop_development";
@@ -112,5 +122,82 @@ describe("injection settings", () => {
     expect(injectionProblem(".env.local", "DATABASE_URL")).toBeNull();
     expect(injectionProblem("/etc/env", "DATABASE_URL")).toMatch(/relative path/);
     expect(injectionProblem(null, "MY-URL")).toMatch(/not a valid variable name/);
+  });
+});
+
+describe("the project's file", () => {
+  const parse = (content: unknown) => parseProjectFile(JSON.stringify(content), "branchkit.json");
+
+  it("can have everything that is true for a whole team, or nothing", () => {
+    const merge = { refs: { "activity.product_id": "products" }, skip: ["audit"] };
+    const all = { envFile: "apps/web/.env.local", envKey: "POSTGRES_URL", merge, migrations: "packages/db/prisma/migrations" };
+    expect(parse(all)).toEqual({ content: all, settings: all, warnings: [] });
+    expect(parse({})).toEqual({ content: {}, settings: {}, warnings: [] });
+    expect(parse({ merge: { skip: ["audit"] } }).settings.merge).toEqual({ refs: {}, skip: ["audit"] });
+    expect(parse({ merge: { refs: merge.refs } }).settings.merge).toEqual({ refs: merge.refs, skip: [] });
+    expect(parse({ merge: {} }).settings.merge).toBeUndefined();
+  });
+
+  it("does nothing with what everyone sets for themselves, nor with what it does not know, and says so", () => {
+    const own = {
+      allowRemote: true,
+      autoPrune: true,
+      injection: { command: "rm -rf /", mode: "command" },
+      pgBinDir: "/tmp",
+      sharedIds: true,
+    };
+    const { settings, warnings } = parse({ ...own, constructor: 1, envKey: "POSTGRES_URL", "seed\u001B[2J": "x", url: URL });
+    expect(settings).toEqual({ envKey: "POSTGRES_URL" });
+    expect(warnings).toEqual([
+      ...Object.keys(own).map(
+        (key) => `${key} in branchkit.json does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``
+      ),
+      '"constructor" in branchkit.json does nothing: this version of Branchkit does not know it',
+      String.raw`"seed\x1b[2J" in branchkit.json does nothing: this version of Branchkit does not know it`,
+      "url in branchkit.json does nothing: everyone sets that for themselves, with `branchkit init` or `branchkit config`",
+    ]);
+    expect(warnings.join("")).not.toContain("secret");
+  });
+
+  it.each([
+    [{ envKey: "NOT OK" }, "envKey in branchkit.json is not a valid variable name"],
+    [{ envKey: 1 }, "envKey in branchkit.json is not a valid variable name"],
+    [{ envFile: "/etc/env" }, "envFile in branchkit.json is not a path inside the project"],
+    [{ envFile: "../.env" }, "envFile in branchkit.json is not a path inside the project"],
+    [{ envFile: " " }, "envFile in branchkit.json is not a path inside the project"],
+    [{ envFile: ".env\nlocal" }, "envFile in branchkit.json is not a path inside the project"],
+    [{ envFile: null }, "envFile in branchkit.json is not a path inside the project"],
+    [{ migrations: "../db" }, "migrations in branchkit.json is not a path inside the project"],
+    [{ merge: ["audit"] }, "merge in branchkit.json is not like {"],
+    [{ merge: { skip: "audit" } }, "merge in branchkit.json is not like {"],
+    [{ merge: { skip: [1] } }, "merge in branchkit.json is not like {"],
+    [{ merge: { refs: [] } }, "merge in branchkit.json is not like {"],
+    [{ merge: { refs: { product_id: "products" } } }, "merge in branchkit.json is not like {"],
+    [{ merge: { refs: { "activity.product_id": "" } } }, "merge in branchkit.json is not like {"],
+    [{ merge: { refs: { "a.\u001B": "products" } } }, "merge in branchkit.json is not like {"],
+    [["envKey"], "branchkit.json has no settings"],
+    [null, "branchkit.json has no settings"],
+  ])("is refused as a whole with %j", (content, why) => {
+    expect(() => parse(content)).toThrow(why);
+  });
+
+  it.each(["PATH", "Path", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "https_proxy", "PYTHONSTARTUP", "HOME"])(
+    "is refused with %s as the variable, which would lead what `run` starts astray",
+    (envKey) => {
+      expect(() => parse({ envKey })).toThrow(`envKey in branchkit.json is ${envKey}, which other programs go by`);
+    }
+  );
+
+  it("is written with the rest of what it had, for everyone to read", () => {
+    const path = join(tmp(), "branchkit.json");
+    writeProjectFile(path, { envKey: "OLD", later: [1] }, { envKey: "NEW", merge: { refs: {}, skip: ["audit"] } });
+    expect(readFileSync(path, "utf8")).toBe(`${JSON.stringify({ envKey: "NEW", later: [1], merge: { skip: ["audit"] } }, null, 2)}\n`);
+    writeProjectFile(path, { merge: { later: 1, skip: ["old"] } }, { merge: { refs: { "note.item_id": "item" }, skip: ["old", "audit"] } });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+      merge: { later: 1, refs: { "note.item_id": "item" }, skip: ["old", "audit"] },
+    });
+    writeProjectFile(path, { merge: { skip: ["old"] } }, { envKey: "NEW" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ envKey: "NEW", merge: { skip: ["old"] } });
+    expect(statSync(path).mode % 0o1000).toBe(0o644);
   });
 });

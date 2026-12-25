@@ -24,13 +24,13 @@ import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
-import { type CliContext, mainBranch } from "../context";
+import { type CliContext, mainBranch, migrationsProblem } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
 import { aboutStayed, cameOver, changedTables, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { changeSettings, mergedSettings, type MergeSettings, shownSettingsPath } from "../settings";
+import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -144,6 +144,10 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
 /** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
+  const problem = migrationsProblem(context.migration, context.settings.main);
+  if (problem !== null) {
+    throw new RefusalError(`refusing to merge: ${problem}`);
+  }
   const migrations = await compareMigrations(context, branchDb, journals);
   if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
     return;
@@ -268,27 +272,37 @@ function aboutReplaced({ branchDb, branchPath }: Place, base: string): string {
 const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
   tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
-/** Remembers `refs` and `skip` in the saved setup, and says so. */
-function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): void {
-  if (Object.keys(refs).length + skip.length === 0) {
+/** Remembers those of `typed` in the saved setup that the project's file says nothing of, and says so. */
+function remember(context: CliContext, typed: MergeSettings, io: Io): void {
+  const { project } = context.settings.at(context.worktreePath).merge;
+  const overruled = Object.keys(typed.refs).filter((column) => (project.refs[column] ?? typed.refs[column]) !== typed.refs[column]);
+  if (overruled.length > 0) {
+    io.err(`note: --ref holds for this merge only for ${overruled.join(", ")}: the project's ${SETTINGS_FILENAME} says something else`);
+  }
+  const own = mergeSettingsBeside(typed, project);
+  if (mergeFlags(own).length === 0) {
     return;
   }
-  const isSaved = changeSettings(context.settingsFile, ({ merge }) => ({ merge: mergedSettings(merge, { refs, skip }) }));
+  const isSaved = changeSettings(context.settingsFile, ({ merge }) => ({ merge: mergedSettings(merge, own) }));
   io.err(
     isSaved
-      ? `note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\``
+      ? `note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\`. To give them to your team: \`branchkit config --share\``
       : "note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it"
   );
 }
 
-/** What earlier merges remembered. It is said every time: nobody typed it now. */
-function recall(context: CliContext, io: Io): MergeSettings | undefined {
-  const { merge } = context.settings.at(context.worktreePath);
-  if (merge !== undefined) {
-    const forget = "`branchkit config --forget <table or column>` ends that";
-    io.err(`note: with ${mergeFlags(merge).join(" ")}, as remembered in ${shownSettings(context)}. ${forget}`);
+/** What the project says of merges, and what earlier ones remembered. It is said every time: nobody typed it now. */
+function recall(context: CliContext, io: Io): MergeSettings {
+  const { project, saved } = context.settings.at(context.worktreePath).merge;
+  const [theirs, own] = [project, saved].map((merge) => mergeFlags(merge).join(" "));
+  if (theirs !== "") {
+    io.err(`note: with ${theirs}, from the project's ${SETTINGS_FILENAME}`);
   }
-  return merge;
+  if (own !== "") {
+    const forget = "`branchkit config --forget <table or column>` ends that";
+    io.err(`note: with ${own}, as remembered in ${shownSettings(context)}. ${forget}`);
+  }
+  return mergedSettings(project, saved);
 }
 
 /** `merge <name>`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. */

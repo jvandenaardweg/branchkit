@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,10 +26,12 @@ const config: Config = {
   pgTools: { source: "found", value: [16, 18] },
   problem: null,
   project: "shop",
+  projectMerge: { refs: {}, skip: [] },
   refused: null,
   saved: true,
   server: { source: "saved", value: "localhost:5432", version: 18 },
   sharedIds: { source: "default", value: false },
+  warnings: [],
 };
 
 describe("configLines", () => {
@@ -60,6 +62,41 @@ describe("configLines", () => {
       String.raw`  --skip 'it'\''s'`,
       "  --ref activity.order_id=orders",
       "",
+      "Change any of these with: branchkit init",
+    ]);
+  });
+
+  it("says what is from the project's file, and what in it does nothing", () => {
+    const merge = { refs: { "activity.order_id": "orders" }, skip: ["audit", "sessions"] };
+    const lines = configLines(
+      {
+        ...config,
+        envFile: { source: "project", value: "apps/web/.env" },
+        envKey: { source: "project", value: "POSTGRES_URL" },
+        merge,
+        migrations: { path: "db/migrations", source: "project", value: "Prisma" },
+        projectMerge: { refs: merge.refs, skip: ["audit"] },
+        warnings: ["url in branchkit.json does nothing"],
+      },
+      false,
+      "/Users/me"
+    );
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "  Env file          apps/web/.env      from branchkit.json",
+        "  Variable          POSTGRES_URL       from branchkit.json",
+        "  Migrations        Prisma             in db/migrations, from branchkit.json",
+      ])
+    );
+    expect(lines.slice(-9)).toEqual([
+      "Every merge has these flags, from branchkit.json:",
+      "  --skip audit",
+      "  --ref activity.order_id=orders",
+      "",
+      "Every merge has these flags, until branchkit config --forget <table or column>:",
+      "  --skip sessions",
+      "",
+      "! url in branchkit.json does nothing",
       "Change any of these with: branchkit init",
     ]);
   });
@@ -317,11 +354,139 @@ describe("config", () => {
     try {
       const { code, out } = await run("config");
       expect(code).toBe(0);
-      expect(out).toContain("the saved setup can't be read");
+      expect(out).toContain("the setup can't be read");
       expect(out).toContain(`✗ the saved setup in ${file} is not valid (not JSON)`);
       expect(out).toMatch(/Base database +shop_development +from your env file/);
     } finally {
       rmSync(file);
+    }
+  });
+
+  it("goes by the project's file, and shows the rest when that can't be read", async () => {
+    const file = join(repo, "branchkit.json");
+    const json = async (): Promise<Config> => JSON.parse((await run("config", "--json")).out) as Config;
+    writeFileSync(join(repo, ".env.shared"), "POSTGRES_URL=postgres://me:s3cret@localhost:1/shared\n");
+    try {
+      writeFileSync(
+        file,
+        JSON.stringify({ envFile: ".env.shared", envKey: "POSTGRES_URL", merge: { skip: ["audit"] }, migrations: "db", url: "x" })
+      );
+      expect(await json()).toMatchObject({
+        base: { source: "dotenv", value: "shared" },
+        envFile: { source: "project", value: ".env.shared" },
+        envKey: { source: "project", value: "POSTGRES_URL" },
+        merge: { refs: {}, skip: ["audit"] },
+        migrations: null,
+        problem: null,
+        projectMerge: { refs: {}, skip: ["audit"] },
+        saved: false,
+        warnings: [
+          `url in ${file} does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``,
+          "there are no Prisma or Drizzle migrations for Postgres in db, which branchkit.json names as their folder",
+        ],
+      });
+      mkdirSync(join(repo, "db", "drizzle", "meta"), { recursive: true });
+      writeFileSync(join(repo, "db", "drizzle", "meta", "_journal.json"), "{}");
+      expect((await json()).migrations).toEqual({ path: "db/drizzle", source: "project", value: "Drizzle" });
+
+      writeFileSync(file, "{");
+      const { code, out } = await run("config");
+      expect(code).toBe(0);
+      expect(out).toContain("the setup can't be read");
+      expect(out).toContain(`✗ ${file} is not valid JSON`);
+      expect(out).toMatch(/Base database +shop_development +from your env file/);
+    } finally {
+      rmSync(file);
+      rmSync(join(repo, "db"), { recursive: true });
+      rmSync(join(repo, ".env.shared"));
+    }
+  });
+
+  it("puts what a team can share in the project's file, and leaves the saved setup as it is", async () => {
+    const [file, saved] = [join(repo, "branchkit.json"), join(repo, ".git", "branchkit.json")];
+    const url = "postgres://localhost:1/shop_development";
+    const shared = (): unknown => JSON.parse(readFileSync(file, "utf8"));
+    const nothing = { code: 2, out: expect.stringMatching(/^error: there is nothing to share: your team already has /) };
+    const own = {
+      autoPrune: true,
+      envFile: ".env.mine",
+      envKey: "DB_URL",
+      merge: { refs: { "note.item_id": "item" }, skip: ["audit"] },
+      url,
+    };
+    try {
+      expect((await run("config", "--share")).out).toBe(
+        "error: there is nothing to share yet. Run `branchkit init` first, which saves a setup"
+      );
+      writeSettings(saved, { envKey: "DATABASE_URL", url });
+      expect(await run("config", "--share")).toEqual(nothing);
+
+      writeSettings(saved, { envKey: "NODE_OPTIONS", url });
+      expect((await run("config", "--share")).out).toBe("error: envKey in branchkit.json is NODE_OPTIONS, which other programs go by");
+      expect(existsSync(file)).toBe(false);
+
+      writeSettings(saved, own);
+      const before = readFileSync(saved, "utf8");
+      const first = await run("config", "--share");
+      expect(first.code).toBe(0);
+      expect(first.out).toContain(
+        "note: branchkit.json now has envKey, envFile, merge. Commit it, and everyone who works on this project has the same"
+      );
+      expect(first.out).toContain("note: add .env.mine to .gitignore too.");
+      expect(first.out).toMatch(/Variable +DB_URL +from branchkit\.json/);
+      expect(shared()).toEqual({ envFile: ".env.mine", envKey: "DB_URL", merge: own.merge });
+      expect(readFileSync(saved, "utf8")).toBe(before);
+      expect(await run("config", "--share")).toEqual(nothing);
+
+      // Only what the project does not say yet is added, to what is there.
+      writeFileSync(file, JSON.stringify({ envKey: "TEAM_URL", later: 1, merge: { skip: ["sessions"] } }));
+      writeFileSync(join(repo, ".gitignore"), ".env*\n");
+      const second = await run("config", "--share", "--json");
+      expect(second.out).toContain("note: branchkit.json now has envFile, merge.");
+      expect(second.out).not.toContain(".gitignore");
+      expect(shared()).toEqual({
+        envFile: ".env.mine",
+        envKey: "TEAM_URL",
+        later: 1,
+        merge: { refs: { "note.item_id": "item" }, skip: ["sessions", "audit"] },
+      });
+    } finally {
+      rmSync(file, { force: true });
+      rmSync(saved, { force: true });
+      rmSync(join(repo, ".gitignore"), { force: true });
+    }
+  });
+
+  it("has nowhere to share it in a bare repository", async () => {
+    const bare = join(repo, "bare.git");
+    execFileSync("git", ["init", "-q", "--bare", bare]);
+    try {
+      writeSettings(join(bare, "branchkit.json"), { envKey: "DB_URL", url: "postgres://localhost:1/shop_development" });
+      expect(await run("config", "--share", "--worktree", bare)).toEqual({
+        code: 2,
+        out: "error: a bare repository has no files to commit. Run this in one of its worktrees",
+      });
+    } finally {
+      rmSync(bare, { recursive: true });
+    }
+  });
+
+  it("forgets only what is saved here, and says what the project's file still has", async () => {
+    const [file, saved] = [join(repo, "branchkit.json"), join(repo, ".git", "branchkit.json")];
+    try {
+      writeFileSync(file, JSON.stringify({ merge: { refs: { "note.item_id": "item" }, skip: ["audit"] } }));
+      writeSettings(saved, { envKey: "DB_URL", merge: { refs: {}, skip: ["audit", "log"] }, url: "postgres://localhost:1/shop" });
+      expect(await run("config", "--forget", "log,note.item_id")).toEqual({
+        code: 2,
+        out: "error: note.item_id: that is in the project's branchkit.json. Take it out there, for everyone. Nothing was changed",
+      });
+      const { code, out } = await run("config", "--forget", "audit");
+      expect(code).toBe(0);
+      expect(out).toContain("note: every merge still goes by audit: the project's branchkit.json has it too");
+      expect(readSettings(saved)?.merge).toEqual({ refs: {}, skip: ["log"] });
+    } finally {
+      rmSync(file);
+      rmSync(saved);
     }
   });
 

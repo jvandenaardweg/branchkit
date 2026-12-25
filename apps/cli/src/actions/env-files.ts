@@ -18,12 +18,13 @@ import {
   findBeside,
   findEnvRefs,
   findVariables,
+  isIgnored,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
   type RedirectResult,
 } from "../env-refs";
-import type { EnvSettings } from "../settings";
+import { type EnvSettings, SETTINGS_FILENAME } from "../settings";
 
 /** How the checkout at `worktreePath` gets its connection string. */
 const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
@@ -80,6 +81,7 @@ export async function redirectWorktree(
   return redirectEnvFiles({
     database: dbName,
     family: family ?? (await familyAt(context, dbName, worktreePath)),
+    fromProject: context.settings.at(worktreePath).envFile.source === "project",
     injection: injectionAt(context, worktreePath),
     mainWorktreeRoot: context.mainWorktreeRoot,
     worktreePath,
@@ -98,10 +100,20 @@ export async function envFileFor(context: EnvContext): Promise<string> {
 }
 
 /** Refuse a worktree whose env file can't take the URL. Before anything is cloned: another branch can track the file the setup names, or lack its folder. */
-export function assertEnvWritable(context: EnvContext, worktreePath: string): void {
-  const problem = envSpotProblem(worktreePath, envSpot(worktreePath, injectionAt(context, worktreePath)).file);
+export function assertEnvWritable({ settings }: EnvContext, worktreePath: string): void {
+  const { envFile, injection } = settings.at(worktreePath);
+  const { file } = envSpot(worktreePath, injection);
+  const problem = envSpotProblem(worktreePath, file);
   if (problem !== null) {
-    throw new RefusalError(`refusing to write the connection string: ${problem} — \`branchkit init\` picks another env file`);
+    const fix =
+      envFile.source === "project" ? `the project's ${SETTINGS_FILENAME} names that file` : "`branchkit init` picks another env file";
+    throw new RefusalError(`refusing to write the connection string: ${problem} — ${fix}`);
+  }
+  // Nobody here chose that file, and a commit would take the password along. Whoever did can have git ignore it for everyone.
+  if (envFile.source === "project" && !isIgnored(worktreePath, file)) {
+    throw new RefusalError(
+      `refusing to write the connection string: git does not ignore ${file}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`
+    );
   }
 }
 
@@ -137,6 +149,7 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {
+    assertEnvWritable(context, mainWorktreeRoot);
     await injectConnection(injection, mainWorktreeRoot, context.connectionStringForDb(dbName));
     redirect.changed.push({ file, keys: [key] });
   }

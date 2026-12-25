@@ -15,7 +15,7 @@ import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
 import { buildContext, type CliContext } from "../context";
 import { compareWithBase } from "../diff";
-import { envState } from "../env-state";
+import { type EnvState, envState } from "../env-state";
 import { editField, type Field } from "../field";
 import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
@@ -54,6 +54,15 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
+
+/** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
+function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string): EnvState | null {
+  try {
+    return envState(settings.at(path).injection, path, database, url, naming);
+  } catch {
+    return null;
+  }
+}
 
 /** An action running in the background. */
 interface Job {
@@ -176,10 +185,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env:
-            hasEnv && db.path !== null && worksOn !== null
-              ? envState(context.settings.at(db.path).injection, db.path, worksOn, url, context.naming)
-              : null,
+          env: hasEnv && db.path !== null && worksOn !== null ? envStateAt(context, db.path, worksOn, url) : null,
           home: homedir(),
           now,
           url,

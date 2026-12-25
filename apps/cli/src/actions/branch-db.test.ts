@@ -10,7 +10,7 @@ import { type Checkout, readCheckout } from "@branchkit/node/checkout";
 import { clearGitCaches } from "@branchkit/node/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadSettings } from "../checkout-settings";
+import { savedSettingsOnly } from "../checkout-settings";
 import type { CliContext } from "../context";
 import { otherSettings } from "../env-owner";
 import { readSettings } from "../settings";
@@ -57,8 +57,9 @@ beforeEach(() => {
     dispose: () => Promise.resolve(),
     inPrimary: true,
     mainWorktreeRoot: repo,
+    migration: { type: "none" },
     naming,
-    settings: loadSettings({ settingsFile: join(repo, ".git", "branchkit.json") }),
+    settings: savedSettingsOnly(null),
     settingsFile: join(repo, ".git", "branchkit.json"),
     toolsIssue: () => null,
     worktreePath: repo,
