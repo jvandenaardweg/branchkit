@@ -21,12 +21,12 @@ const config: Config = {
   envKey: { source: "saved", value: "DATABASE_URL" },
   file: "/Users/me/code/shop/.git/branchkit.json",
   ignoredEnv: null,
-  merge: { refs: {}, skip: [] },
+  merge: { skip: [] },
   migrations: { path: "prisma/migrations", source: "detected", value: "Prisma" },
   pgTools: { source: "found", value: [16, 18] },
   problem: null,
   project: "shop",
-  projectMerge: { refs: {}, skip: [] },
+  projectMerge: { skip: [] },
   refused: null,
   saved: true,
   server: { source: "saved", value: "localhost:5432", version: 18 },
@@ -55,27 +55,25 @@ describe("configLines", () => {
   });
 
   it("lists what merge remembers as it was typed, and how to end that", () => {
-    const merge = { refs: { "activity.order_id": "orders" }, skip: ["audit", "it's"] };
-    expect(configLines({ ...config, merge }, false, "/Users/me").slice(-6)).toEqual([
-      "Every merge has these flags, until branchkit config --forget <table or column>:",
+    const merge = { skip: ["audit", "it's"] };
+    expect(configLines({ ...config, merge }, false, "/Users/me").slice(-5)).toEqual([
+      "Every merge has these flags, until branchkit config --forget <table>:",
       "  --skip audit",
       String.raw`  --skip 'it'\''s'`,
-      "  --ref activity.order_id=orders",
       "",
       "Change any of these with: branchkit init",
     ]);
   });
 
   it("says what is from the project's file, and what in it does nothing", () => {
-    const merge = { refs: { "activity.order_id": "orders" }, skip: ["audit", "sessions"] };
     const lines = configLines(
       {
         ...config,
         envFile: { source: "project", value: "apps/web/.env" },
         envKey: { source: "project", value: "POSTGRES_URL" },
-        merge,
+        merge: { skip: ["audit", "sessions"] },
         migrations: { path: "db/migrations", source: "project", value: "Prisma" },
-        projectMerge: { refs: merge.refs, skip: ["audit"] },
+        projectMerge: { skip: ["audit"] },
         warnings: ["url in branchkit.json does nothing"],
       },
       false,
@@ -88,12 +86,11 @@ describe("configLines", () => {
         "  Migrations        Prisma             in db/migrations, from branchkit.json",
       ])
     );
-    expect(lines.slice(-9)).toEqual([
+    expect(lines.slice(-8)).toEqual([
       "Every merge has these flags, from branchkit.json:",
       "  --skip audit",
-      "  --ref activity.order_id=orders",
       "",
-      "Every merge has these flags, until branchkit config --forget <table or column>:",
+      "Every merge has these flags, until branchkit config --forget <table>:",
       "  --skip sessions",
       "",
       "! url in branchkit.json does nothing",
@@ -211,23 +208,22 @@ describe("config", () => {
     expect(out).not.toContain("s3cret");
   });
 
-  it("takes back what merge remembers, by the name of its table or column", async () => {
+  it("takes back what merge remembers, by the name of its table", async () => {
     const file = join(repo, ".git", "branchkit.json");
-    const refs = { "activity.order_id": "orders", "note.item_id": "item" };
     const url = "postgres://localhost:1/shop_development";
     const refusal = (text: string) => ({ code: 2, out: `error: ${text}. Nothing was changed` });
     expect(await run("config", "--forget", "audit")).toEqual(refusal("merge remembers nothing of audit"));
     try {
-      writeSettings(file, { envKey: "DB_URL", merge: { refs, skip: ["audit", "sessions"] }, url });
+      writeSettings(file, { envKey: "DB_URL", merge: { skip: ["audit", "note", "sessions"] }, url });
       expect(await run("config", "--forget", "audit,orders", "--forget", "users")).toEqual(
-        refusal("merge remembers nothing of orders, users, only of audit, sessions, activity.order_id, note.item_id")
+        refusal("merge remembers nothing of orders, users, only of audit, note, sessions")
       );
-      const { code, out } = await run("config", "--json", "--forget", "audit,activity.order_id");
+      const { code, out } = await run("config", "--json", "--forget", "audit,note");
       expect({ code, merge: (JSON.parse(out) as Config).merge }).toEqual({
         code: 0,
-        merge: { refs: { "note.item_id": "item" }, skip: ["sessions"] },
+        merge: { skip: ["sessions"] },
       });
-      expect((await run("config", "--forget", "note.item_id", "--forget", "sessions")).out).not.toContain("Every merge");
+      expect((await run("config", "--forget", "sessions")).out).not.toContain("Every merge");
       // The rest of the setup stays.
       expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", merge: undefined, url });
     } finally {
@@ -375,10 +371,10 @@ describe("config", () => {
         base: { source: "dotenv", value: "shared" },
         envFile: { source: "project", value: ".env.shared" },
         envKey: { source: "project", value: "POSTGRES_URL" },
-        merge: { refs: {}, skip: ["audit"] },
+        merge: { skip: ["audit"] },
         migrations: null,
         problem: null,
-        projectMerge: { refs: {}, skip: ["audit"] },
+        projectMerge: { skip: ["audit"] },
         saved: false,
         warnings: [
           `url in ${file} does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``,
@@ -411,7 +407,7 @@ describe("config", () => {
       autoPrune: true,
       envFile: ".env.mine",
       envKey: "DB_URL",
-      merge: { refs: { "note.item_id": "item" }, skip: ["audit"] },
+      merge: { skip: ["audit"] },
       url,
     };
     try {
@@ -457,7 +453,7 @@ describe("config", () => {
         envFile: ".env.mine",
         envKey: "TEAM_URL",
         later: 1,
-        merge: { refs: { "note.item_id": "item" }, skip: ["sessions", "audit"] },
+        merge: { skip: ["sessions", "audit"] },
       });
     } finally {
       rmSync(file, { force: true });
@@ -483,16 +479,16 @@ describe("config", () => {
   it("forgets only what is saved here, and says what the project's file still has", async () => {
     const [file, saved] = [join(repo, "branchkit.json"), join(repo, ".git", "branchkit.json")];
     try {
-      writeFileSync(file, JSON.stringify({ merge: { refs: { "note.item_id": "item" }, skip: ["audit"] } }));
-      writeSettings(saved, { envKey: "DB_URL", merge: { refs: {}, skip: ["audit", "log"] }, url: "postgres://localhost:1/shop" });
-      expect(await run("config", "--forget", "log,note.item_id")).toEqual({
+      writeFileSync(file, JSON.stringify({ merge: { skip: ["audit", "note"] } }));
+      writeSettings(saved, { envKey: "DB_URL", merge: { skip: ["audit", "log"] }, url: "postgres://localhost:1/shop" });
+      expect(await run("config", "--forget", "log,note")).toEqual({
         code: 2,
-        out: "error: note.item_id: that is in the project's branchkit.json. Take it out there, for everyone. Nothing was changed",
+        out: "error: note: that is in the project's branchkit.json. Take it out there, for everyone. Nothing was changed",
       });
       const { code, out } = await run("config", "--forget", "audit");
       expect(code).toBe(0);
       expect(out).toContain("note: every merge still goes by audit: the project's branchkit.json has it too");
-      expect(readSettings(saved)?.merge).toEqual({ refs: {}, skip: ["log"] });
+      expect(readSettings(saved)?.merge).toEqual({ skip: ["log"] });
     } finally {
       rmSync(file);
       rmSync(saved);

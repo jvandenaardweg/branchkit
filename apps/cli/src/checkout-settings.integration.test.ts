@@ -166,31 +166,25 @@ suite("a project with settings of its own", () => {
     });
   }, 60_000);
 
-  it("has every merge go by it, and what is typed for one hold for that one only", async () => {
+  it("has every merge go by it, and remembers only what it does not say", async () => {
     const { feature, repo } = project;
-    commit({ envKey: "POSTGRES_URL", merge: { refs: { "note.place_id": "place" }, skip: ["audit"] } });
+    commit({ envKey: "POSTGRES_URL", merge: { skip: ["audit"] } });
     await ok("init", "--no-snapshot", "--worktree", repo);
-    await project.sql(
-      "shop",
-      "CREATE TABLE audit (id int PRIMARY KEY); CREATE TABLE place (id serial PRIMARY KEY); CREATE TABLE other (id serial PRIMARY KEY); CREATE TABLE note (id int PRIMARY KEY, place_id int)"
-    );
+    await project.sql("shop", "CREATE TABLE audit (id int PRIMARY KEY); CREATE TABLE other (id int PRIMARY KEY)");
     await ok("reset", "--yes", "--worktree", feature);
-    await project.sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
+    await project.sql("shop_dev_feature", "INSERT INTO item VALUES (3); INSERT INTO audit VALUES (1)");
     const merge = (...flags: string[]) => ok("merge", "feature", "--yes", ...flags, "--worktree", repo);
 
-    const first = await merge("--ref", "note.place_id=other", "--skip", "audit");
-    expect(first.err).toContain("note: with --skip audit --ref note.place_id=place, from the project's branchkit.json");
-    expect(first.err).toContain(
-      "note: --ref holds for this merge only for note.place_id: the project's branchkit.json says something else"
-    );
+    const first = await merge("--skip", "audit");
+    expect(first.err).toContain("note: with --skip audit, from the project's branchkit.json");
     expect(first.err).not.toContain("remembered");
+    expect(await project.sql("shop", "SELECT id FROM audit")).toEqual([]);
     expect(JSON.parse(read(saved()))).not.toHaveProperty("merge");
 
     await project.sql("shop_dev_feature", "INSERT INTO item VALUES (4)");
-    const second = await merge("--ref", "note.place_id=place", "--skip", "other");
-    expect(second.err).not.toContain("this merge only");
-    expect(second.err).toContain("To give them to your team: `branchkit config --share`");
-    expect(JSON.parse(read(saved()))).toMatchObject({ merge: { refs: {}, skip: ["other"] } });
+    const second = await merge("--skip", "other");
+    expect(second.err).toContain("To give it to your team: `branchkit config --share`");
+    expect(JSON.parse(read(saved()))).toMatchObject({ merge: { skip: ["other"] } });
   }, 60_000);
 
   describe("in the setup", () => {

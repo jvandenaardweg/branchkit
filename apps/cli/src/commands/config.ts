@@ -269,7 +269,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     ),
     "",
     ...flags(`Every merge has these flags, ${FROM_PROJECT}:`, shared),
-    ...flags(`Every merge has these flags, until ${paint("dim", "branchkit config --forget <table or column>")}:`, remembered),
+    ...flags(`Every merge has these flags, until ${paint("dim", "branchkit config --forget <table>")}:`, remembered),
     ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${reason}`)] : [])),
     ...(config.ignoredEnv && base
       ? [
@@ -281,15 +281,12 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   ];
 }
 
-const namesIn = ({ refs, skip }: MergeSettings): string[] => [...skip, ...Object.keys(refs)];
-
-/** Takes `names`, tables of `--skip` and columns of `--ref`, out of what `merge` remembers. Returns those that the project's file has too. */
+/** Takes the tables `names` out of what `merge` remembers of `--skip`. Returns those that the project's file has too. */
 async function forget(place: RepoPlace, names: string[]): Promise<string[]> {
   const { settingsFile: file, worktreePath } = place;
-  const { refs, skip } = mergedSettings(readSettings(file)?.merge);
-  const known = namesIn({ refs, skip });
+  const known = readSettings(file)?.merge?.skip ?? [];
   const unknown = names.filter((name) => !known.includes(name));
-  const inProject = namesIn((await loadSettings(place)).at(worktreePath).merge.project).filter((name) => names.includes(name));
+  const inProject = (await loadSettings(place)).at(worktreePath).merge.project.skip.filter((name) => names.includes(name));
   const elsewhere = unknown.filter((name) => inProject.includes(name));
   if (elsewhere.length > 0) {
     throw new RefusalError(
@@ -301,11 +298,7 @@ async function forget(place: RepoPlace, names: string[]): Promise<string[]> {
       `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`
     );
   }
-  const merge = {
-    refs: Object.fromEntries(Object.entries(refs).filter(([column]) => !names.includes(column))),
-    skip: skip.filter((table) => !names.includes(table)),
-  };
-  changeSettings(file, () => ({ merge }));
+  changeSettings(file, () => ({ merge: { skip: known.filter((table) => !names.includes(table)) } }));
   return inProject;
 }
 
@@ -328,14 +321,14 @@ async function share(place: RepoPlace): Promise<Shared> {
   const own: ProjectSettings = {
     ...(envKey.source === "saved" && envKey.value !== DEFAULT_ENV_KEY ? { envKey: envKey.value } : {}),
     ...(envFile.source === "saved" ? { envFile: saved?.envFile } : {}),
-    ...(namesIn(merge.saved).length > 0 ? { merge: mergedSettings(merge.project, merge.saved) } : {}),
+    ...(merge.saved.skip.length > 0 ? { merge: mergedSettings(merge.project, merge.saved) } : {}),
   };
   const names = Object.keys(own);
   if (names.length === 0) {
     throw new RefusalError(
       saved === null
         ? "there is nothing to share yet. Run `branchkit init` first, which saves a setup"
-        : "there is nothing to share: your team already has the same variable, env file, --skip and --ref"
+        : "there is nothing to share: your team already has the same variable, env file and --skip"
     );
   }
   // What somebody can set for themselves is not always right for everyone.

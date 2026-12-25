@@ -70,12 +70,11 @@ describe("the settings of a checkout", () => {
     });
   });
 
-  it("add what is saved for a merge to what the project says, which wins", async () => {
-    project({ merge: { refs: { "note.item_id": "item" }, skip: ["audit"] } });
-    const saved = { refs: { "log.user_id": "users", "note.item_id": "other" }, skip: ["audit", "sessions"] };
-    expect((await load({ envKey: "DATABASE_URL", merge: saved })).at(repo).merge).toEqual({
-      project: { refs: { "note.item_id": "item" }, skip: ["audit"] },
-      saved: { refs: { "log.user_id": "users" }, skip: ["sessions"] },
+  it("add what is saved for a merge to what the project says", async () => {
+    project({ merge: { skip: ["audit"] } });
+    expect((await load({ envKey: "DATABASE_URL", merge: { skip: ["audit", "sessions"] } })).at(repo).merge).toEqual({
+      project: { skip: ["audit"] },
+      saved: { skip: ["sessions"] },
     });
   });
 

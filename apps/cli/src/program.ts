@@ -274,7 +274,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
-    .option("--forget <name>", "a table or column that `merge` remembers from --skip or --ref, e.g. audit or products.supplier", collect)
+    .option("--forget <name>", "a table that `merge` remembers from --skip, e.g. audit", collect)
     .addOption(
       new Option(
         "--shared-ids <on|off>",
@@ -318,7 +318,6 @@ export function buildProgram(io: Io): Command {
     .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
     .option("--undo", "take the last merge into this checkout's database back")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
-    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. products.supplier=suppliers", collect)
     .action(
       run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
         (await import("./commands/merge")).runMerge(globals, io, name, opts)

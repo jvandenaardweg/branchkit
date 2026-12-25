@@ -54,7 +54,7 @@ describe("saved settings", () => {
         allowRemote: true,
         autoPrune: true,
         injection: { autoDetect: false, format: "shell", key: "PG_URL", mode: "file", targetFile: "apps/web/.envrc" },
-        merge: { refs: { "post.author": "user" }, skip: ["log"] },
+        merge: { skip: ["log"] },
         pgBinDir: "/opt/pg/bin",
         sharedIds: false,
         url: URL,
@@ -88,11 +88,11 @@ describe("saved settings", () => {
       writeFileSync(path, JSON.stringify({ ...saved, merge }));
       return readSettings(path)?.merge;
     };
-    expect(mergeIn({ refs: { "post.author": "user", "post.other": 1 }, skip: ["log", null] })).toEqual({
-      refs: { "post.author": "user" },
-      skip: ["log"],
-    });
-    expect(mergeIn({ refs: { "post.other": 1 }, skip: "log" })).toBeUndefined();
+    expect(mergeIn({ skip: ["log", null] })).toEqual({ skip: ["log"] });
+    expect(mergeIn({ skip: "log" })).toBeUndefined();
+    // As 0.5.0 saved what `--ref` said, which is gone.
+    expect(mergeIn({ refs: { "post.author": "user" }, skip: ["log"] })).toEqual({ skip: ["log"] });
+    expect(mergeIn({ refs: { "post.author": "user" }, skip: [] })).toBeUndefined();
   });
 
   it.each([
@@ -129,12 +129,14 @@ describe("the project's file", () => {
   const parse = (content: unknown) => parseProjectFile(JSON.stringify(content), "branchkit.json");
 
   it("can have everything that is true for a whole team, or nothing", () => {
-    const merge = { refs: { "activity.product_id": "products" }, skip: ["audit"] };
-    const all = { envFile: "apps/web/.env.local", envKey: "POSTGRES_URL", merge, migrations: "packages/db/prisma/migrations" };
+    const all = {
+      envFile: "apps/web/.env.local",
+      envKey: "POSTGRES_URL",
+      merge: { skip: ["audit"] },
+      migrations: "packages/db/prisma/migrations",
+    };
     expect(parse(all)).toEqual({ content: all, settings: all, warnings: [] });
     expect(parse({})).toEqual({ content: {}, settings: {}, warnings: [] });
-    expect(parse({ merge: { skip: ["audit"] } }).settings.merge).toEqual({ refs: {}, skip: ["audit"] });
-    expect(parse({ merge: { refs: merge.refs } }).settings.merge).toEqual({ refs: merge.refs, skip: [] });
     expect(parse({ merge: {} }).settings.merge).toBeUndefined();
   });
 
@@ -171,10 +173,7 @@ describe("the project's file", () => {
     [{ merge: ["audit"] }, "merge in branchkit.json is not like {"],
     [{ merge: { skip: "audit" } }, "merge in branchkit.json is not like {"],
     [{ merge: { skip: [1] } }, "merge in branchkit.json is not like {"],
-    [{ merge: { refs: [] } }, "merge in branchkit.json is not like {"],
-    [{ merge: { refs: { product_id: "products" } } }, "merge in branchkit.json is not like {"],
-    [{ merge: { refs: { "activity.product_id": "" } } }, "merge in branchkit.json is not like {"],
-    [{ merge: { refs: { "a.\u001B": "products" } } }, "merge in branchkit.json is not like {"],
+    [{ merge: { skip: ["a\u001B"] } }, "merge in branchkit.json is not like {"],
     [["envKey"], "branchkit.json has no settings"],
     [null, "branchkit.json has no settings"],
   ])("is refused as a whole with %j", (content, why) => {
@@ -197,12 +196,10 @@ describe("the project's file", () => {
 
   it("is written with the rest of what it had, for everyone to read", () => {
     const path = join(tmp(), "branchkit.json");
-    writeProjectFile(path, { envKey: "OLD", later: [1] }, { envKey: "NEW", merge: { refs: {}, skip: ["audit"] } });
+    writeProjectFile(path, { envKey: "OLD", later: [1] }, { envKey: "NEW", merge: { skip: ["audit"] } });
     expect(readFileSync(path, "utf8")).toBe(`${JSON.stringify({ envKey: "NEW", later: [1], merge: { skip: ["audit"] } }, null, 2)}\n`);
-    writeProjectFile(path, { merge: { later: 1, skip: ["old"] } }, { merge: { refs: { "note.item_id": "item" }, skip: ["old", "audit"] } });
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
-      merge: { later: 1, refs: { "note.item_id": "item" }, skip: ["old", "audit"] },
-    });
+    writeProjectFile(path, { merge: { later: 1, skip: ["old"] } }, { merge: { skip: ["old", "audit"] } });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ merge: { later: 1, skip: ["old", "audit"] } });
     writeProjectFile(path, { merge: { skip: ["old"] } }, { envKey: "NEW" });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ envKey: "NEW", merge: { skip: ["old"] } });
     expect(statSync(path).mode % 0o1000).toBe(0o644);

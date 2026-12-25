@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseRefs, parseTake, takeName } from "./merge";
+import { parseTake, takeName } from "./merge";
 
 describe("--take", () => {
   const read = (...typed: string[]): unknown => {
@@ -33,18 +33,5 @@ describe("--take", () => {
 
   it.each(["", "orders", "orders=mine", "=base", "orders:1"])("refuses %j, which names no side or nothing to take", (typed) => {
     expect(() => parseTake([typed])).toThrow(/does not say which side wins/);
-  });
-});
-
-describe("--ref", () => {
-  it("reads which column points at which table", () => {
-    expect(parseRefs(["activity.order_id=orders,crm.notes.customer=crm.customers"])).toEqual({
-      "activity.order_id": "orders",
-      "crm.notes.customer": "crm.customers",
-    });
-  });
-
-  it.each(["", "activity=orders", "activity.order_id", "activity.order_id=", "a.b=c=d"])("refuses %j", (typed) => {
-    expect(() => parseRefs([typed])).toThrow(/does not say what points where/);
   });
 });

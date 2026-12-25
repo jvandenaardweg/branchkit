@@ -15,8 +15,7 @@ import { gitCommonDir } from "@branchkit/node/git";
 import { escaped } from "./output/text";
 
 export interface MergeSettings {
-  /** `orders.customer`: `customers`. */
-  refs: Record<string, string>;
+  /** Tables to leave alone. */
   skip: string[];
 }
 
@@ -34,7 +33,7 @@ export interface SavedSettings {
   envFile?: string;
   /** The variable for it. */
   envKey: string;
-  /** What `merge` was told once: tables to leave alone, and columns that point at a table without a foreign key. */
+  /** What `merge` was told once. */
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;
@@ -86,21 +85,19 @@ export async function settingsPath(repoDir: string): Promise<string> {
 
 const isText = (value: unknown): value is string => typeof value === "string";
 
+/** Versions up to 0.5.0 also saved `refs`, for a flag that is gone: those do nothing. */
 function mergeSettings(saved: Partial<MergeSettings> | undefined): MergeSettings | undefined {
-  const refs = Object.entries(saved?.refs ?? {}).filter(([, table]) => isText(table));
   const skip = Array.isArray(saved?.skip) ? saved.skip.filter(isText) : [];
-  return refs.length + skip.length > 0 ? { refs: Object.fromEntries(refs), skip } : undefined;
+  return skip.length > 0 ? { skip } : undefined;
 }
 
-/** Both together: `second` wins where they say something else of the same column. */
-export const mergedSettings = (first?: MergeSettings, second?: MergeSettings): MergeSettings => ({
-  refs: { ...first?.refs, ...second?.refs },
-  skip: [...new Set([...(first?.skip ?? []), ...(second?.skip ?? [])])],
+/** Both together. */
+export const mergedSettings = (first: MergeSettings | undefined, second: MergeSettings): MergeSettings => ({
+  skip: [...new Set([...(first?.skip ?? []), ...second.skip])],
 });
 
-/** What of `settings` is about a table or column that `other` says nothing of. */
+/** What of `settings` is about a table that `other` says nothing of. */
 export const mergeSettingsBeside = (settings?: MergeSettings, other?: MergeSettings): MergeSettings => ({
-  refs: Object.fromEntries(Object.entries(settings?.refs ?? {}).filter(([column]) => !Object.hasOwn(other?.refs ?? {}, column))),
   skip: (settings?.skip ?? []).filter((table) => !other?.skip.includes(table)),
 });
 
@@ -218,13 +215,8 @@ const PROJECT_SETTINGS: Record<keyof ProjectSettings, (value: unknown) => string
   envFile: pathProblem,
   envKey: envKeyProblem,
   merge: (value) => {
-    const { refs = {}, skip = [] } = isObject(value) ? value : { skip: null };
-    const isUsable =
-      Array.isArray(skip) &&
-      skip.every(isPlainText) &&
-      isObject(refs) &&
-      Object.entries(refs).every(([column, table]) => isPlainText(column) && column.includes(".") && isPlainText(table));
-    return isUsable ? null : 'is not like { "skip": ["audit"], "refs": { "activity.product_id": "products" } }';
+    const { skip = [] } = isObject(value) ? value : { skip: null };
+    return Array.isArray(skip) && skip.every(isPlainText) ? null : 'is not like { "skip": ["audit"] }';
   },
   migrations: pathProblem,
 };
@@ -277,11 +269,5 @@ export function parseProjectFile(text: string, name: string): ProjectFile {
 
 /** Puts `settings` in the project's file at `path`, which keeps the rest of `content`. */
 export function writeProjectFile(path: string, content: Record<string, unknown>, { merge, ...settings }: ProjectSettings): void {
-  // An empty list says nothing, and people read this file.
-  const parts = Object.entries(merge ?? {}).filter(([, value]) => Object.keys(value).length > 0);
-  writeJson(
-    path,
-    { ...content, ...settings, ...(merge && { merge: { ...(content.merge as object), ...Object.fromEntries(parts) } }) },
-    0o644
-  );
+  writeJson(path, { ...content, ...settings, ...(merge && { merge: { ...(content.merge as object), ...merge } }) }, 0o644);
 }

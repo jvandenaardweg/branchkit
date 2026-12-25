@@ -59,7 +59,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--share` puts what a team can share in `branchkit.json`. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
+| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also the tables that `merge` remembers of `--skip`, which `--forget <table>` takes back. `--share` puts what a team can share in `branchkit.json`. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
 
 ### If you know git
 
@@ -77,7 +77,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch`, `git log --graph` | `ls`, `tree` | |
 | `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
+| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
 the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
@@ -125,10 +125,7 @@ when the app reads `DATABASE_URL` from an env file, Branchkit finds that by itse
   "envKey": "POSTGRES_URL",
   "envFile": "apps/web/.env.local",
   "migrations": "packages/db/prisma/migrations",
-  "merge": {
-    "skip": ["audit"],
-    "refs": { "activity.product_id": "products" }
-  }
+  "merge": { "skip": ["audit"] }
 }
 ```
 
@@ -137,13 +134,13 @@ when the app reads `DATABASE_URL` from an env file, Branchkit finds that by itse
 | `envKey` | The variable that the app reads. |
 | `envFile` | The env file that each worktree gets its URL in. Leave it out to have Branchkit find that in each worktree. Git has to ignore the file for everyone, by a line in `.gitignore`: `new` refuses to write a password to it without. |
 | `migrations` | The folder with the migrations that Branchkit compares, in a project where it finds the wrong one. While there are none in it, `promote` and `merge` refuse. In a project with several folders `promote` still refuses, as it can check only one. |
-| `merge` | The tables that every `merge` leaves alone (`skip`), and what columns without a foreign key point at (`refs`). |
+| `merge` | The tables that every `merge` leaves alone (`skip`). |
 
 `branchkit config --share` writes the variable, the env file and what `merge` remembers from your own setup into the file, for you
 to commit. What is there already stays.
 
 - **It wins over your own setup** in `.git/branchkit.json`, which stays as it is: `init` always saved a variable, also when nobody
-  chose one. `init` shows what is from the file and does not offer to change it. The `merge` settings of both are added together.
+  chose one. `init` shows what is from the file and does not offer to change it. The tables for `merge` of both are added together.
 - **A worktree goes by the copy on its own branch**, so a branch that renames the variable works right away. A branch from before the
   file goes by the one on the main branch. The base and the migrations are always looked up with the main branch's copy: nobody
   else's branch decides which database is your base.
@@ -374,15 +371,13 @@ id, what it needs and what it can't do.
 - `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
-  its new code, and exits 2. Pass the same `--skip` and `--ref`. With the code of an open conflict, `--take` settles that conflict.
+  its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
   When this brings up a conflict or a warning that was not shown, it stops as well. A yes on a terminal is also only for what was
   on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
-- `--skip audit,sessions` leaves tables alone, and `--ref activity.product_id=products` says what a column without a foreign
-  key points at. Both are remembered in the saved setup (see [Setup](#setup)): `config` shows them, and
-  `config --forget audit` or `config --forget activity.product_id` ends that. For your whole team, put them in
-  [`branchkit.json`](#settings-for-your-team).
+- `--skip audit,sessions` leaves tables alone. They are remembered in the saved setup (see [Setup](#setup)): `config` shows
+  them, and `config --forget audit` ends that. For your whole team, put them in [`branchkit.json`](#settings-for-your-team).
 
 **`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
 rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
@@ -761,7 +756,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
   before the last update, or null when that is not known: `changes` then has the installed version only.
 - `config` → the setup in use, each value with its `source` (`saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`,
-  `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip, refs}`, what every `merge` goes by, of which `projectMerge` is
+  `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip}`, what every `merge` goes by, of which `projectMerge` is
   from `branchkit.json`. `problem` says why a file can't be read, and `warnings` what in `branchkit.json` does nothing; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 
 ## Agent skill

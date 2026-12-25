@@ -878,7 +878,7 @@ suite("the commands when something is off", () => {
           expect(stopped).toMatchObject({ code: 2, out: "" });
           expect(stopped.err).toContain("  TABLE     ROWS\n  products  1 changed\n  items     5 deleted\n");
           expect(stopped.err).toContain(
-            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --take, --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
+            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --take or --skip is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
           );
           expect(await count("items")).toBe(5);
           expect(await prices()).toEqual([10, 10, 10, 10, 10]);
@@ -1081,13 +1081,13 @@ suite("the commands when something is off", () => {
       });
     }, 60_000);
 
-    it("warns of an id in a text without a flag to follow it, as no column says what it is", async () => {
+    it("warns of an id in a text, which can have no foreign key", async () => {
       await begin("CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
       await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
       await sql(own, "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')");
       const { out } = await merge(project.repo, ["feature", "--dry-run"]);
       expect(out).toMatch(
-        /warning: note\.body seems to hold the id of a row of topic that stays behind.* In shop that is another row, or none$/m
+        /warning: note\.body seems to hold the id of a row of topic that stays behind.* or none\. If it is one, --skip note leaves that table out$/m
       );
     }, 60_000);
 
@@ -1100,7 +1100,7 @@ suite("the commands when something is off", () => {
       await sql("shop", add("base"));
       await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
       const warning =
-        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, merge with --ref 'post.author_id=<table>'";
+        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, --skip post leaves that table out. With a foreign key on the column, only such rows stay behind";
       const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
       expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
       const lines = err.split("\n");
