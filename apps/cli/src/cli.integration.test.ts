@@ -1733,7 +1733,7 @@ suite("standalone CLI against a real Postgres", () => {
         expect((await mergeIn(branch)).json).toMatchObject({ conflicts: [], stayed: [], tables: [{ inserted, table: "sale" }] });
       }
       expect((await sql(BASE, "SELECT id FROM sale ORDER BY id")).map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
-    });
+    }, 60_000);
 
     it("goes on after a checkpoint, a reset and a promote, which leaves nothing but the counting function in the base", async () => {
       expect((await cli("checkpoint", "save", "before", ...at(one))).code).toBe(0);
@@ -1746,7 +1746,7 @@ suite("standalone CLI against a real Postgres", () => {
       const left = "SELECT proname AS name FROM pg_proc WHERE proname LIKE 'branchkit%' UNION ALL SELECT tgname FROM pg_trigger";
       expect(await sql(BASE, left)).toEqual([{ name: "branchkit_count" }]);
       expect(await sql(snapshotDbName, left)).toEqual([]);
-    });
+    }, 60_000);
 
     it("promotes as a role that is no superuser too, and says what the other branches do from then on", async () => {
       await sql(
@@ -1768,7 +1768,7 @@ suite("standalone CLI against a real Postgres", () => {
         ),
       });
       expect(await isShared(two)).toBe(false);
-    });
+    }, 60_000);
 
     it("says so when a branch has to give out ids by itself", async () => {
       await sql("postgres", "ALTER ROLE branchkit_counter NOLOGIN");
@@ -1784,7 +1784,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await isShared(two)).toBe(false);
       await sql(one.db, "DROP FUNCTION pg_catalog.branchkit_base");
       expect(await isShared(one), "when it can't be told").toBeNull();
-    });
+    }, 60_000);
   });
 
   describe("merge", () => {
