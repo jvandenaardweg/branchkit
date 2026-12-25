@@ -47,6 +47,8 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     seat.type(ENTER);
     await seat.sees("Give new rows ids that no other branch uses?");
     seat.type(ENTER);
+    await seat.sees("Drop left-over databases automatically?");
+    seat.type(ENTER);
     await seat.sees("Do you use an AI coding agent?");
     seat.type(DOWN + DOWN + ENTER);
     await seat.sees("✓ setup saved in .git/branchkit.json");

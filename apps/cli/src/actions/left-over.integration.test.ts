@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { Client } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PROGRAM } from "../testing/one-file";
 import { useShop } from "../testing/shop";
 import { systemPgMajor } from "../testing/system-pg";
 import type { Swept } from "./left-over";
@@ -258,16 +259,26 @@ suite("left-over databases, on every `new`", () => {
     expect(await branchDbs()).toEqual(["shop_dev_foreign", "shop_dev_here", "shop_dev_later", "shop_dev_template"]);
   }, 120_000);
 
+  // Only here can something happen halfway: a program is a process of its own.
+  it.skipIf(PROGRAM !== null)(
+    "does not say that it dropped what another one just did",
+    async () => {
+      await autoPrune("on");
+      removeWorktree(await worktree("old"));
+      await age("shop_dev_old", 8);
+      meanwhile.run = () => sql('DROP DATABASE "shop_dev_old"');
+      expect(await again()).toEqual({ dropped: [], leftOver: [], notes: [] });
+      expect(await branchDbs()).toEqual(["shop_dev_here"]);
+    },
+    60_000
+  );
+
   it("works for several worktrees that run `new` at the same time", async () => {
     await autoPrune("on");
     const paths = [here, await worktree("a"), await worktree("b")];
-    for (const branch of ["x", "y", "z"]) {
+    for (const branch of ["x", "y"]) {
       removeWorktree(await worktree(branch));
     }
-    // It was dropped by another one after this one looked.
-    await age("shop_dev_z", 8);
-    meanwhile.run = () => sql('DROP DATABASE "shop_dev_z"');
-    expect(await again()).toMatchObject({ dropped: [], leftOver: [{ name: "shop_dev_x" }, { name: "shop_dev_y" }] });
     await age("shop_dev_x", 8);
     await age("shop_dev_y", 8);
     const all = await Promise.all(paths.map((path) => again(path)));
