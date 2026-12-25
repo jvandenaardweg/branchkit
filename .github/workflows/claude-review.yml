@@ -110,6 +110,11 @@ jobs:
                 ...folded("More details", more),
               ].join("\n\n");
 
+            // GitHub allows one unsent review at a time, and a run that was stopped halfway leaves its own behind.
+            const reviews = await github.paginate(github.rest.pulls.listReviews, pull);
+            const unsent = reviews.find((r) => r.state === "PENDING");
+            if (unsent) await github.rest.pulls.deletePendingReview({ ...pull, review_id: unsent.id });
+
             // Without an event the review waits, unseen, until all its comments are in.
             const { data: review } = await github.rest.pulls.createReview({ ...pull, commit_id });
             const comment = async ({ path, line, ...finding }, subjectType) => {
@@ -147,9 +152,8 @@ jobs:
             await core.summary.addRaw(`Commit ${commit_id}. Problems: ${findings.length}.\n\n${checked}`).write();
 
             // A re-run judges the latest commit again, so fold away the reviews before it: their problems may be fixed.
-            const reviews = await github.paginate(github.rest.pulls.listReviews, pull);
             const comments = await github.paginate(github.rest.pulls.listReviewComments, pull);
-            const old = [...reviews.filter((r) => r.id !== review.id), ...comments.filter((c) => c.pull_request_review_id !== review.id)].filter(
+            const old = [...reviews.filter((r) => r !== unsent), ...comments.filter((c) => c.pull_request_review_id !== review.id)].filter(
               ({ user, body }) => user?.login === "github-actions[bot]" && body.endsWith(signature)
             );
             for (const { node_id } of old) {
