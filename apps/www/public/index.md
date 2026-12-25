@@ -58,10 +58,11 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit tree` | Every database, where it came from, and its migration state |
 | `branchkit reset` | Replace this database with a fresh copy |
 | `branchkit diff` | See what differs between this database and the dev database. In the primary checkout, name the branch: `branchkit diff <branch>` |
-| `branchkit merge <branch>` | In the primary checkout: bring only the rows that branch changed into the dev database. `--dry-run` only shows them, `--undo` takes the last merge back |
-| `branchkit merge main` | In a worktree: bring in what the dev database got in the meantime |
+| `branchkit merge <branch>` | Experimental. In the primary checkout: bring only the rows that branch changed into the dev database. `--dry-run` only shows them, `--undo` takes the last merge back |
+| `branchkit merge main` | Experimental. In a worktree: bring in what the dev database got in the meantime |
 | `branchkit promote` | Replace the dev database with this one. The old one is kept as a backup |
 | `branchkit rm` | Drop this worktree's or branch's database and its checkpoints |
+| `branchkit protect` | Keep this database from being dropped or replaced, until `branchkit unprotect` |
 | `branchkit prune` | Drop the databases of removed worktrees and deleted branches |
 | `branchkit hook install` | Make the env file follow when you switch branches in the primary checkout |
 | `branchkit update` | Install the newest version |

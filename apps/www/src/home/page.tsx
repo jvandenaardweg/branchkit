@@ -225,7 +225,7 @@ function Keep() {
           Shows what the branch changed, down to a single row.
         </Card>
         <Card picture={<MergePicture />} command="branchkit merge add-sale">
-          Brings only the rows the branch changed into your dev database. The rest stays.
+          Experimental. Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
       <div className="cell row">
