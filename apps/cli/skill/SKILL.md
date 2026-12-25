@@ -21,9 +21,9 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
   unchanged.
 - **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
   ignores. `branchkit run -- <command>` sets the URL, once a database is chosen. When Postgres itself is down, tell the user.
-- **"No connection string found"**: when the app reads another variable than `DATABASE_URL`, offer to commit a `branchkit.json` with
-  `{ "envKey": "<variable>" }`, for the whole team. Else ask the user for the URL of the dev database, and save it with
-  `branchkit init --url <url>`.
+- **"No connection string found"**: when the app reads another variable than `DATABASE_URL`, run `branchkit init --env-key <variable>`,
+  and offer to commit what `branchkit config --share` writes, so that nobody else on the project has to. Else ask the user for the URL
+  of the dev database, and save it with `branchkit init --url <url>`.
 
 The **primary checkout** is the folder that was cloned, and the user works in it. A branched database there means:
 

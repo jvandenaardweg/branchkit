@@ -2,7 +2,7 @@
  * A project with a `branchkit.json` of its own, as the people who work on it meet it: against a real Postgres
  * (testcontainers) and real git worktrees. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { clearGitCaches } from "@branchkit/node/git";
@@ -36,6 +36,16 @@ suite("a project with settings of its own", () => {
     const alone = await cli(["new", "--worktree", hotfix]);
     expect(alone).toMatchObject({ code: 2, err: expect.stringContaining(`add a DATABASE_URL line to ${join(repo, ".env")}`) });
 
+    // On a branch it does not say where the base is, and what does help from there works.
+    write(hotfix, { envKey: "POSTGRES_URL" });
+    const early = await cli(["new", "--worktree", hotfix]);
+    expect(early).toMatchObject({ code: 2, err: expect.stringContaining("until then, run `branchkit init --env-key POSTGRES_URL`") });
+    await ok("init", "--no-snapshot", "--env-key", "POSTGRES_URL", "--worktree", hotfix);
+    expect((await ok("status", "--worktree", hotfix)).err).not.toContain("error");
+    for (const file of [saved(), join(hotfix, "branchkit.json")]) {
+      rmSync(file);
+    }
+
     commit({ envKey: "POSTGRES_URL" });
     await ok("new", "--worktree", hotfix);
     expect(existsSync(saved())).toBe(false);
@@ -63,6 +73,8 @@ suite("a project with settings of its own", () => {
     }
     writeFileSync(join(repo, "apps", "web", ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
     commit({ envFile: "apps/web/.env" });
+    // The file of another app, with the same variable.
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("postgres")}\n`);
     await ok("new", "--worktree", hotfix);
     expect(read(hotfix, "apps", "web", ".env")).toContain(`DATABASE_URL=${uriFor("shop_dev_hotfix")}`);
   }, 60_000);

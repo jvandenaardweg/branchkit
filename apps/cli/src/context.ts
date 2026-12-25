@@ -267,18 +267,22 @@ export interface ConnectionCandidate {
 /** The primary checkout's env files that can name the base, in order. */
 const BASE_ENV_FILES = [".env", ".env.local", ".env.development.local", ".env.development", ".envrc"];
 
+/** Those files, after the one that the project names: another app's can have the same variable. */
+const baseEnvFiles = ({ envFile: { source, value } }: CheckoutSettings): string[] => [
+  ...new Set([...(source === "project" && value !== null ? [value] : []), ...BASE_ENV_FILES]),
+];
+
 /** Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. */
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
   { main, saved }: Pick<CloneSettings, "main" | "saved">
 ): ConnectionCandidate[] {
-  const files = new Set([...BASE_ENV_FILES, ...(main.envFile.value === null ? [] : [main.envFile.value])]);
   const all: Array<{ source: ConnectionCandidate["source"]; url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
     { source: "saved", url: saved?.url },
     { source: "env", url: process.env.DATABASE_URL },
-    ...[...files].map((file) => ({
+    ...baseEnvFiles(main).map((file) => ({
       source: "dotenv" as const,
       url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? main.envKey.value),
     })),
@@ -383,8 +387,14 @@ export async function buildContext(
   const candidates = connectionCandidates(opts, mainWorktreeRoot, settings);
   const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
   if (!candidate) {
+    const { envKey } = main;
+    const here = settings.at(worktreePath).envKey;
+    const onlyHere =
+      here.source === "project" && here.value !== envKey.value
+        ? `. The ${here.value} of this branch's ${SETTINGS_FILENAME} only counts here once that is on the main branch: until then, run \`branchkit init --env-key ${here.value}\``
+        : "";
     throw new RefusalError(
-      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a ${main.envKey.value} line to ${join(mainWorktreeRoot, ".env")}`
+      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a ${envKey.value} line to ${join(mainWorktreeRoot, baseEnvFiles(main)[0])}${onlyHere}`
     );
   }
   const connectionString = candidate.url;

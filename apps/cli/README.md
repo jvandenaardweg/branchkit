@@ -884,8 +884,9 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
 ## How it resolves everything
 
 - **Repo** — git, from the worktree.
-- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`, or else its
-  `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
+- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL`, or the variable that `init` saved or
+  [`branchkit.json`](#settings-for-your-team) names, in an env file of the primary checkout: the one that `branchkit.json` names, or else
+  `.env`, `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
   names a branch database is passed over.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_dev` → `shop_snapshot`, `shop_dev_<branch>`).
