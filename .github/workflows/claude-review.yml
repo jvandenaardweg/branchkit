@@ -25,7 +25,7 @@ jobs:
     # that gives the secrets to the code and the text of strangers.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       # The branch itself, so that a re-run sees the commits since then.
       - uses: actions/checkout@v7
@@ -43,12 +43,13 @@ jobs:
           # Anyone can comment on a pull request, so Claude must not read comments, and it gets no command that posts files.
           claude_args: |
             --permission-mode default
-            --model opus
+            --model claude-opus-5-6
+            --effort xhigh
             --allowedTools "Read,Grep,Glob,Bash(gh pr diff ${{ github.event.pull_request.number }}),mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Read(//proc/**)"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
-            --max-turns 60
-            --max-budget-usd 5
+            --max-turns 100
+            --max-budget-usd 10
           prompt: |
             Review pull request ${{ github.event.pull_request.number }} of ${{ github.repository }}. Its branch is checked out here.
 
