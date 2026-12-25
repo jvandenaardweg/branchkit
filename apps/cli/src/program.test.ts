@@ -196,6 +196,23 @@ describe("on the terminal that it is started from", () => {
     expect(await answer).toBe(agreed);
   });
 
+  it.each(["\u0003", "\u0004"])("ends the command without a word when the question is left with %j", async (typed) => {
+    tty = fakeTty();
+    const answer = defaultIo().confirm("This DROPS it.");
+    await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
+    tty.type(typed);
+    await expect(answer).rejects.toThrow("exited with code 130");
+    expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
+  });
+
+  it("says what is wrong when it can't ask", async () => {
+    tty = fakeTty();
+    vi.spyOn(process.stderr, "write").mockImplementation(() => {
+      throw new Error("write EIO");
+    });
+    await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
+  });
+
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");

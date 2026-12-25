@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { clearGitCaches } from "@branchkit/node/git";
 import { Client } from "pg";
@@ -186,6 +187,23 @@ suite("the interactive view against a real Postgres", () => {
     expect(frames.some((frame) => frame.includes("still running — wait for it to finish, or press ctrl+c to quit anyway"))).toBe(true);
     expect(last).toContain("ACTIONS");
     expect(await isPinned("shop_dev_feature")).toBe(true);
+  }, 60_000);
+
+  it("says that an action is done when it no longer keeps anything waiting", async () => {
+    const slow = (context: CliContext): CliContext => {
+      const withClient: typeof context.ctx.connector.withClient = async (db, fn) => {
+        await sleep(100); // Longer than between two frames, so that one is drawn while the list is read again.
+        return context.ctx.connector.withClient(db, fn);
+      };
+      return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
+    };
+    const { frames } = await view(project.feature, [at("feature"), ...key("p")], { change: slow });
+    const [running, done] = ["protect: shop_dev_feature", "protected shop_dev_feature"].map((text) =>
+      frames.filter((frame) => frame.includes(text))
+    );
+    expect(running).not.toHaveLength(0);
+    expect(done).not.toHaveLength(0);
+    expect(done.filter((frame) => running.includes(frame))).toEqual([]);
   }, 60_000);
 
   it("does nothing on a yes for a row that went away while it asked", async () => {
