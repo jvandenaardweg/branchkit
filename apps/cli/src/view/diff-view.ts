@@ -10,7 +10,9 @@ import type { BranchDiff } from "../diff";
 import {
   type Block,
   keyText,
+  NO_DIFFERENCES,
   noRowsNote,
+  NOT_COMPARED_LINE,
   otherLines,
   rowBlock,
   rowsBlock,
@@ -165,7 +167,7 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
     return [
       ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
       ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
-      ...(items.length + others.length === 0 ? [text("No differences.")] : []),
+      ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
     ];
   }
   if (row === null) {

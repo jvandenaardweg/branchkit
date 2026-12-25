@@ -54,6 +54,7 @@ const item = (name: string, fields: Partial<TableItem>): TableItem => ({ name, r
 const ESC = "\u001B[31m";
 
 describe("overviewLines", () => {
+  const notCompared = "Not compared: views, functions, triggers, sequences, row level security";
   const diff = diffOf(
     [
       entry("audit", { mode: "counts-only", rowCount: { base: 1200, worktree: null }, status: "dropped" }),
@@ -107,6 +108,8 @@ describe("overviewLines", () => {
       "  Enum       app.status: paid, refunded are new",
       "  Enum       app.status: void is only in base",
       "  Enum       kind is new",
+      "",
+      notCompared,
     ]);
     expect(lostDataLine(diff, false)).toBe(
       "Data: 6 tables differ · 3 base rows will be overwritten · 1,201 base rows will be lost · base columns lost: users.legacy · not counted: rows of events, visits"
@@ -128,6 +131,8 @@ describe("overviewLines", () => {
       "  b      2 indexes     same",
       "",
       "  Enum       status: void is only in base",
+      "",
+      notCompared,
     ]);
   });
 
@@ -139,7 +144,13 @@ describe("overviewLines", () => {
   });
 
   it("says so when nothing differs", () => {
-    expect(overviewLines({ ...diffOf([]), branch: null }, false)).toEqual(["shop_dev_coupons compared with base", "", "  No differences."]);
+    expect(overviewLines({ ...diffOf([]), branch: null }, false)).toEqual([
+      "shop_dev_coupons compared with base",
+      "",
+      "  No differences in tables, rows, enums or migrations.",
+      "",
+      notCompared,
+    ]);
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
     // Red is for data that is lost.
     expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");

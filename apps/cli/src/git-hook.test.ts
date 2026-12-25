@@ -125,6 +125,32 @@ describe("the git hook", () => {
     expect(existsSync(file())).toBe(false);
   });
 
+  it("gives a line for a shared hook that is silent for a colleague without Branchkit", async () => {
+    gitThatIs("2.53.9");
+    writeFileSync(file(), "#!/bin/sh\necho mine\n");
+    const line = await installHook(repo).catch((error: Error) => error.message.split("\n").at(-1)?.trim());
+    const home = join(repo, "home");
+    const out = join(repo, "out");
+    const hook = (...args: string[]): string =>
+      execFileSync("sh", ["-ec", `${line}\necho "$PATH"`, "post-checkout", ...args], {
+        encoding: "utf8",
+        env: { HOME: home, OUT: out, PATH: "/usr/bin:/bin" },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    // With what it says on stderr, which is nothing.
+    const quiet = execFileSync("sh", ["-ec", `{ ${line}\n} 2>&1`, "post-checkout", "a", "b", "1"], {
+      encoding: "utf8",
+      env: { HOME: home, PATH: "/usr/bin:/bin" },
+    });
+    expect(quiet).toBe("");
+
+    programsIn(join(home, ".local", "bin"), { branchkit: 'echo "$@" >> "$OUT"; exit 3' });
+    expect(hook("a", "b", "0")).toBe("/usr/bin:/bin\n");
+    expect(existsSync(out)).toBe(false);
+    expect(hook("a", "b", "1")).toBe("/usr/bin:/bin\n");
+    expect(readFileSync(out, "utf8")).toBe("hook post-checkout a b 1\n");
+  });
+
   it("makes the folder for it in a repository that was made without one", async () => {
     gitThatIs("2.47.3");
     rmSync(dirname(file()), { force: true, recursive: true });

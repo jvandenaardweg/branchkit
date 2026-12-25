@@ -345,6 +345,30 @@ describe("a copy that becomes a branch or a checkpoint", () => {
     expect(pg.applied.get(DB)).toEqual(["one"]);
   });
 
+  it("disconnects a client that connected just before the copy, while Postgres waits for it to leave", async () => {
+    const { ctx, pg } = branched();
+    let disconnects = 0;
+    let left = (): void => {};
+    const connector = interceptQueries(pg, async (query, text, values) => {
+      if (text.includes("pg_terminate_backend")) {
+        disconnects += 1;
+        if (disconnects === 2) {
+          throw new Error("no connection left for this");
+        }
+        left();
+      }
+      if (text.startsWith("CREATE DATABASE")) {
+        await new Promise<void>((resolve) => {
+          left = resolve;
+        });
+      }
+      return query(text, values);
+    });
+    await saveCheckpoint({ ...ctx, connector }, DB, "busy");
+    expect(disconnects).toBe(3);
+    expect(pg.dbs).toContain(CKPT.replace("good", "busy"));
+  });
+
   it("is refused in the place of a database with a subscription, which Postgres does not drop", async () => {
     const { changes, ctx, pg } = branched();
     pg.subscriptions.set(DB, ["orders"]);

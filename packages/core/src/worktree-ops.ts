@@ -354,9 +354,30 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await ctx.connector.withClient("postgres", async (client) => {
-    await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
+    // A client that was just connecting escapes the disconnect. Postgres lets nobody else in and waits 5 seconds for that one to
+    // leave before it refuses, so it is disconnected in the meantime. From base, as a connector can have one connection to
+    // `postgres`, which the copy uses.
+    let running: Promise<unknown> | null = null;
+    const late = setInterval(() => {
+      running ??= ctx.connector
+        .withClient(ctx.naming.baseDbName, (other) => other.query(disconnectClientsSql(fromDb)))
+        .catch(() => {})
+        .finally(() => {
+          running = null;
+        });
+    }, LATE_CLIENTS_MS);
+    try {
+      await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
+    } finally {
+      clearInterval(late);
+      // What comes next can need base without clients.
+      await running;
+    }
   });
 }
+
+/** How often {@link cloneViaTemplate} looks for a client that came in late. */
+const LATE_CLIENTS_MS = 500;
 
 /**
  * `CREATE DATABASE … TEMPLATE` that copies files instead of pages through the WAL, the default

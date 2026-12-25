@@ -151,6 +151,11 @@ export function otherLines({ migrations, schema }: Pick<BranchDiff, "migrations"
   ];
 }
 
+/** What a comparison leaves out, so that nobody takes it for the same. The README has the rest of the list. */
+export const NOT_COMPARED = ["views", "functions", "triggers", "sequences", "row level security"];
+export const NOT_COMPARED_LINE = `Not compared: ${NOT_COMPARED.join(", ")}`;
+export const NO_DIFFERENCES = "No differences in tables, rows, enums or migrations.";
+
 /** Which tables differ. */
 export function overviewLines(diff: BranchDiff, color: boolean, columns = Number.POSITIVE_INFINITY): string[] {
   const items = tableItems(diff);
@@ -159,7 +164,9 @@ export function overviewLines(diff: BranchDiff, color: boolean, columns = Number
     `${painter(color)("bold", escaped(diff.branch ?? diff.database))} compared with base`,
     ...(items.length > 0 ? ["", ...flat(tablesBlock(items, color, columns))] : []),
     ...(others.length > 0 ? ["", ...others] : []),
-    ...(items.length + others.length === 0 ? ["", "  No differences."] : []),
+    ...(items.length + others.length === 0 ? ["", `  ${NO_DIFFERENCES}`] : []),
+    "",
+    painter(color)("dim", NOT_COMPARED_LINE),
   ];
 }
 

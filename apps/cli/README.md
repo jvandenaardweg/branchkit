@@ -27,6 +27,7 @@ branchkit diff add-sale          # in the primary checkout: the same for that br
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
 branchkit merge add-sale         # in the primary checkout: bring what that branch changed into the base
+branchkit pin                    # nothing drops or replaces this database, until `branchkit unpin`
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -50,6 +51,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
+| `pin [branch]`, `unpin [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unpin`. `tree` shows which ones are pinned. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
@@ -272,6 +274,8 @@ feature/coupons compared with base
   Migration  20261220140000_add_coupons is new
   Enum       product_status: archived is new
 
+Not compared: views, functions, triggers, sequences, row level security
+
 $ branchkit diff products
 products compared with base
 
@@ -313,7 +317,8 @@ products 1042 compared with base
 - A row is also `changed` when it has a value in a column that only the branch has. The value that the column's
   default gave every row when it was added doesn't count, or a new `NOT NULL DEFAULT 0` would list the whole table.
 - Views, functions, triggers, sequences, partitions, collations and row level security are not compared, nor are the
-  order of an enum's values and a second index that is the same as another.
+  order of an enum's values and a second index that is the same as another. `diff` ends with a line about the main ones,
+  so that "No differences" is not taken for more than it is.
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
@@ -457,7 +462,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
   with the others, names the one that failed and exits 1.
 - To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
-  (a pinned one first needs `p`).
+  (a pinned one first needs `p`, or `branchkit unpin <branch>`).
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
@@ -546,6 +551,8 @@ branchkit run -- npm run dev     # after a switch it starts again, on the databa
   have, works while Postgres is down, and never makes a switch fail.
 - With git 2.54 or newer it goes into the git config of your clone and runs beside other hooks, such as Husky's.
   An older git has one file for it: `hook install` adds that when there is none, and otherwise prints the line to add to yours.
+  That line does nothing for a colleague who doesn't have Branchkit. The line of 0.4.0 and older prints an error for them at
+  every switch: replace it with the new one, `(PATH="$PATH:$HOME/.local/bin"; [ "$3" = 0 ] || ! command -v branchkit >/dev/null || branchkit hook post-checkout "$@" || true)`.
 - The hook also works in Git apps that don't have your shell's `PATH`: it remembers where the program is, or for
   [the version for Node](#the-version-for-node) which Node it was installed with. When you removed that one, run `hook install` again.
 - **A running app has to start again** after a switch. Many apps read the env file again and still keep their connections
@@ -713,8 +720,9 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
   worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
 - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
-- `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}}`: `added` is
+- `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}, notCompared}`: `added` is
   only in this branch, `removed` only in the base (`counts: null`: the table differs, but its rows can't be counted).
+  `notCompared` names what it does not look at, such as views.
   `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
   `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
 - `merge` → `{merged, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
@@ -728,6 +736,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   the backup; `diff` is null when the comparison failed.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
+- `pin` and `unpin` → `{database, pinned}`.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
 - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`: `leftBehind` of
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
@@ -904,7 +913,7 @@ to `dist/`.
 - **Checkpoints and forks disconnect the source database's clients** for the instant of
   the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). An app that doesn't handle a dropped connection
   stops then, such as one with a `pg.Pool` without an `error` listener. A client that
-  reconnects mid-copy makes Postgres refuse; nothing changes, retry.
+  connects right then is disconnected too. If Postgres refuses the copy all the same, nothing has changed: try again.
 - **A reset or a restore needs room for both copies for a moment.** The new copy is finished before
   the old database goes, so when it fails, the database is still as it was. Copies that share files take no room.
 - **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app

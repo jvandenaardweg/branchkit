@@ -149,6 +149,7 @@ describe("help", () => {
     ["restore revert undo", ["checkpoint", "merge"]],
     ["fetch pull rebase sync push", ["merge"]],
     ["delete drop remove", ["rm", "prune"]],
+    ["lock protect", ["pin"]],
     ["clean cleanup gc", ["prune"]],
   ])("names a verb that exists instead of %s", async (words, instead) => {
     for (const word of words.split(" ")) {

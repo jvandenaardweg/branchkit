@@ -88,6 +88,34 @@ suite("the commands when something is off", () => {
     }
   }, 60_000);
 
+  it("pin: nothing drops or replaces the database until unpin", async () => {
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    // By the branch's name, from another checkout.
+    expect((await ok("pin", "feature", "--worktree", project.repo)).out).toBe(
+      `pinned ${own}: nothing drops or replaces it until \`branchkit unpin\``
+    );
+    const before = await dbNames();
+    for (const argv of [["rm"], ["reset"], ["checkpoint", "restore", "before"]]) {
+      expect(await inFeature([...argv, "--yes"]), argv.join(" ")).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("it is protected (pinned) — unpin it first"),
+      });
+    }
+    expect(await dbNames()).toEqual(before);
+    expect(JSON.parse((await ok("unpin", "--json", "--worktree", project.feature)).out)).toEqual({ database: own, pinned: false });
+    await ok("rm", "--yes", "--worktree", project.feature);
+    expect((await cli(["pin", "feature", "--worktree", project.repo])).err).toBe('error: branch "feature" has no database to pin');
+  }, 60_000);
+
+  it("pin: refuses the base, and a branch without a database", async () => {
+    const pin = async (...argv: string[]): Promise<string> => (await cli(["pin", ...argv, "--worktree", project.repo])).err;
+    expect(await pin("main")).toBe("error: shop is the base: only the database of a branch can be pinned");
+    expect(await pin("hotfix")).toBe('error: branch "hotfix" has no database to pin. Branches that have one: feature');
+    expect((await cli(["pin", "--worktree", project.hotfix])).err).toMatch(
+      /has no database of its own to pin — `branchkit new` creates one$/
+    );
+  }, 60_000);
+
   it("says that `new` would change the choice for the base, where a database of its own is needed", async () => {
     const save = ["checkpoint", "save", "before", "--worktree", project.hotfix];
     expect((await cli(save)).err).toMatch(/has no database of its own to checkpoint — `branchkit new` creates one$/);
