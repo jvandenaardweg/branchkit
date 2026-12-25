@@ -212,8 +212,9 @@ END`
 /**
  * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
  * They run with the rights of whoever adds the row, as they read tables that can be somebody else's. That role may not be allowed to
- * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers or have this database count by
- * itself for a while. It can't put the counter back to where the branch began: from there on, numbers would not be asked of the base.
+ * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, have this database count by
+ * itself for a while, or make an insert here fail on a number that is taken. It can't put the counter back to where the branch began: from
+ * there on, numbers would not be asked of the base.
  */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
