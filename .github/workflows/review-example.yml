@@ -1,0 +1,72 @@
+name: Review example (temporary)
+on:
+  pull_request:
+    types: [opened]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  example:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - id: checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          persist-credentials: false
+      - run: ruby -ryaml -rjson -e 'puts JSON.dump(YAML.load_file(".github/workflows/claude-review.yml"))' > "$RUNNER_TEMP/review.json"
+      - uses: actions/github-script@v9
+        env:
+          COMMIT: ${{ steps.checkout.outputs.commit }}
+        with:
+          script: |
+            const { readFileSync } = require("node:fs");
+            const steps = JSON.parse(readFileSync(`${process.env.RUNNER_TEMP}/review.json`, "utf8")).jobs.review.steps;
+            const source = steps.find((s) => s.name === "Post the review").with.script.split("// A re-run judges")[0];
+            const path = ".github/workflows/claude-review.yml";
+            const lines = readFileSync(path, "utf8").split("\n");
+            const at = (text) => lines.findIndex((l) => l.includes(text)) + 1;
+            process.env.REVIEW = JSON.stringify({
+              findings: [
+                {
+                  severity: "Low", path, line: at("const layout ="),
+                  title: "The README promises two codes that `branchkit` never prints",
+                  problem: "A script that waits for `shared-ids-failed` or `fetch-failed` waits in vain, because neither reaches the output.",
+                  fix: "Take both out of the table and out of `ERROR_CODES`, and throw a plain `Error` in those two places.",
+                  more: "- `shared-ids-failed` is only thrown by `findRoute` in `packages/node/src/shared-counters.ts`. Its one caller, `shareCounters`, catches it, so `new --json` succeeds with a note on stderr.\n- `fetch-failed` is only thrown by `fetchOrigin` in `packages/node/src/git.ts`, which only the desktop app calls.\n\nThe test \"has no code that nothing uses\" misses this: it only looks for the text of the code in `packages/node`.",
+                },
+                {
+                  severity: "Medium", path, line: at("const commit_id ="),
+                  title: "A server that never answers gets the code `failed`",
+                  problem: "When a host hangs or drops the connection before Postgres speaks, a script gets `failed` instead of the documented `unreachable-server`.",
+                  fix: "Throw the `CodedError` with `unreachable-server` for a timeout or a dropped connection too, but only while connecting.",
+                  more: "`isUnreachableError` only knows errors with a `code`, such as `ECONNREFUSED`. The timeout error of `pg` and `pg-pool` is a plain `Error` without one, and so is \"Connection terminated unexpectedly\". Both are rethrown as they are, and `codeOf` then makes them `failed`.",
+                },
+              ],
+              checked: "The whole diff, and the code around it: where each error is thrown, caught and turned into JSON. The tests were not run, and the driver's timeout error is from knowledge of `pg`, not from a run.",
+              not_read: [],
+            });
+            let review;
+            const pulls = { ...github.rest.pulls, createReview: async (p) => {
+              const intro = "> **Example, not a review of this pull request.** These are the two real problems from PR 118 in the new layout. The lines they are on here have nothing to do with them.";
+              review = await github.rest.pulls.createReview({ ...p, body: `${intro}\n\n${p.body}` });
+              return review;
+            } };
+            const run = new (Object.getPrototypeOf(async () => {}).constructor)("github", "context", "core", source);
+            await run({ rest: { ...github.rest, pulls }, paginate: github.paginate, graphql: github.graphql }, context, core);
+
+            // What may this token do?
+            const attempt = async (name, query, id) => {
+              try { await github.graphql(query, { id }); core.info(`RESULT ${name}: ok`); }
+              catch (e) { core.info(`RESULT ${name}: ${e.message}`); }
+            };
+            const { data: [comment] } = await github.rest.pulls.listCommentsForReview({ ...context.repo, pull_number: context.issue.number, review_id: review.data.id });
+            for (const [kind, id] of [["review", review.data.node_id], ["comment", comment.node_id]]) {
+              await attempt(`minimize ${kind}`, "mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:OUTDATED}){clientMutationId}}", id);
+              await attempt(`unminimize ${kind}`, "mutation($id:ID!){unminimizeComment(input:{subjectId:$id}){clientMutationId}}", id);
+            }
+            const t = await github.graphql("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(last:1){nodes{id}}}}}", { o: context.repo.owner, r: context.repo.repo, n: context.issue.number });
+            const thread = t.repository.pullRequest.reviewThreads.nodes[0].id;
+            await attempt("resolve", "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){clientMutationId}}", thread);
+            await attempt("unresolve", "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){clientMutationId}}", thread);
