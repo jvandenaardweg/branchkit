@@ -212,6 +212,32 @@ suite("the start of a branch, and migrations", () => {
     expect(await db.plan("branch", { skip: ["customers"] })).toMatchObject({ tables: [], warnings: [] });
   });
 
+  it("has another digest once such a column changed in a row that the target does not have", async () => {
+    const db = await create("CREATE TABLE visits (what text); INSERT INTO visits SELECT 'v' || n FROM generate_series(1, 200) n;");
+    const column = "ADD COLUMN public_id uuid NOT NULL DEFAULT gen_random_uuid()";
+    await migrate(db, ["base", "branch"], "20260203000000_ids", `ALTER TABLE customers ${column}; ALTER TABLE visits ${column}`);
+    await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); UPDATE customers SET plan = 'pro' WHERE id <= 2");
+    await db.run("branch", "INSERT INTO visits (what) VALUES ('new'), ('new'), ('v1')");
+    await db.run("base", "DELETE FROM customers WHERE id = 1");
+    await bringAlong(db);
+    const seen = [(await db.plan("branch", { take: take("source") })).digest];
+    /** Whether a merge does something else once `public_id` is another one in `rows` of the branch. */
+    const isOther = async (rows: string): Promise<boolean> => {
+      await db.run("branch", `UPDATE ${rows}`);
+      const { digest } = await db.plan("branch", { take: take("source") });
+      const isNew = !seen.includes(digest);
+      seen.push(digest);
+      return isNew;
+    };
+    const other = "SET public_id = gen_random_uuid() WHERE";
+    expect(await isOther(`customers ${other} id = 70`), "a new row").toBe(true);
+    expect(await isOther(`customers ${other} id = 1`), "a row that base deleted").toBe(true);
+    expect(await isOther(`visits ${other} what = 'new'`), "a row without a key").toBe(true);
+    // Base keeps its own value of these.
+    expect(await isOther(`customers ${other} id = 2`), "a row that base has").toBe(false);
+    expect(await isOther(`customers ${other} id = 3`), "a row that does not come over").toBe(false);
+  });
+
   it("asks about a new column when there are too few rows to tell who filled it in", async () => {
     const db = await create();
     await db.run("all", "DELETE FROM customers WHERE id > 1");

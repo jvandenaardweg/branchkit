@@ -330,6 +330,11 @@ in: `branchkit merge feature/coupons` in the primary checkout writes the branch'
 id, what it needs and what it can't do.
 
 - `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database.
+- `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
+  by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
+  its new code, and exits 2. Pass the same `--skip` and `--ref`. With the code of an open conflict, `--take` settles that conflict.
+  When this brings up a conflict or a warning that was not shown, it stops as well. A yes on a terminal is also only for what was
+  on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
 - `--skip audit,sessions` leaves tables alone, and `--ref activity.product_id=products` says what a column without a foreign
@@ -687,12 +692,12 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `notCompared` names what it does not look at, such as views.
   `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
   `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
-- `merge` → `{merged, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
+- `merge` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
   `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
   a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out. `kind` and `because`
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
   it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
-  for one that is in both databases and whose change stayed behind.
+  for one that is in both databases and whose change stayed behind. `plan` is the code for `--plan`, and null once it is merged.
   `merge --undo` → `{undone, from, into, tables}`.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.

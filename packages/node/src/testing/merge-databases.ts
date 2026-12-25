@@ -67,6 +67,8 @@ export const take =
 export const takeNothing: Take = () => null;
 
 export type MergeOptions = Partial<Pick<MergeRequest, "refs" | "remembered" | "skip" | "start">> & {
+  /** Whether it may do nothing else than what was shown: always, unless there is a `meanwhile`. */
+  isExact?: boolean;
   /** Runs after the plan was shown. */
   meanwhile?: () => Promise<unknown>;
   take?: Take;
@@ -232,16 +234,16 @@ export class MergeDatabases {
   }
 
   async plan(from: MergeSide, options: MergeOptions = {}): Promise<MergePlan> {
-    return withMerge(await this.request(from, options), (merge) => merge.plan(options.take ?? takeNothing));
+    return withMerge(await this.request(from, options), async (merge) => (await merge.plan(options.take ?? takeNothing))[0]);
   }
 
   /** Plans and writes, as the command does. */
   async merge(from: MergeSide, options: MergeOptions = {}): Promise<MergePlan & { merged: boolean }> {
-    const { meanwhile, take: side = takeNothing } = options;
+    const { meanwhile, isExact = meanwhile === undefined, take: side = takeNothing } = options;
     return withMerge(await this.request(from, options), async (merge) => {
-      const shown = await merge.plan(side);
+      const [shown] = await merge.plan(side);
       await meanwhile?.();
-      return merge.write(side, shown);
+      return merge.write(side, shown, isExact);
     });
   }
 

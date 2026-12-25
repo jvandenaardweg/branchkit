@@ -12,6 +12,7 @@ import {
   dataConflicts,
   forgetRows,
   type Found,
+  hashRows,
   leaveOut,
   ownRows,
   planRows,
@@ -91,6 +92,8 @@ export interface PlanOptions {
 
 export interface Planned {
   conflicts: Conflict[];
+  /** What the source changed, as a hash per table. */
+  hashes: string[];
   /** What to know again of the rows in `stayed`. */
   left: KnownRow[];
   /** The numbers of the new ones of them. */
@@ -113,6 +116,7 @@ export async function planChanges(
   { known, replaced, take }: PlanOptions
 ): Promise<Planned> {
   const conflicts: Conflict[] = [];
+  const hashes: string[] = [];
   const left = new Map<Change, Map<number, LeftOut>>();
   const before = new Set(known.map(idOf));
   const isKnown = (row: LeftOut | undefined): boolean => row !== undefined && before.has(idOf(row.known));
@@ -161,6 +165,10 @@ export async function planChanges(
     await compareVersions(target, change, deleted !== undefined);
     if (deleted !== undefined && deleted.length > 0) {
       await askForDeleted(target, change, deleted);
+    }
+    const hash = await hashRows(target, change);
+    if (hash !== null) {
+      hashes.push(`${change.table.name} ${hash}`);
     }
     const found = await dataConflicts(target, change);
     const rows = await leftOutIn(found);
@@ -231,5 +239,5 @@ export async function planChanges(
   const numbers = all.flatMap(({ counted, known: { table }, stayed }) =>
     counted !== null && stayed.isNew ? [{ id: counted, table }] : []
   );
-  return { conflicts, left: all.map((row) => row.known), numbers, stayed: all.map((row) => row.stayed), tables };
+  return { conflicts, hashes, left: all.map((row) => row.known), numbers, stayed: all.map((row) => row.stayed), tables };
 }

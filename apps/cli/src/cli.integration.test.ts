@@ -1881,6 +1881,7 @@ suite("standalone CLI against a real Postgres", () => {
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
         [main, ["--undo", "prices"], "leave the name out"],
         [main, ["--undo", "--dry-run"], "--undo takes back all of the last merge: leave --dry-run out"],
+        [main, ["--undo", "--plan", "1a2b3c4d"], "leave --plan out"],
         [main, ["--undo", "--take", "base", "--skip", "item", "--ref", "note.item_id=item"], "leave --ref, --skip, --take out"],
       ];
       for (const [checkout, args, said] of refusals) {
@@ -1893,6 +1894,7 @@ suite("standalone CLI against a real Postgres", () => {
       const before = await items(BASE);
       const { code, out } = await mergeText(main, true, "prices");
       expect(code).toBe(2);
+      const asJson = await mergeIn(main, "prices", "--yes");
       expect(out).toBe(`${branchDb} into ${BASE}: nothing is merged yet
 
   TABLE  ROWS
@@ -1912,9 +1914,9 @@ suite("standalone CLI against a real Postgres", () => {
   item 5  its number is taken
 
 warning: ${stayBehind}
-warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, merge with --ref note.item_id=item`);
+warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, merge with --ref note.item_id=item
 
-      const asJson = await mergeIn(main, "prices", "--yes");
+With --plan ${asJson.json.plan}, a merge does only this: it stops when something in it changed since`);
       expect({ code: asJson.code, json: JSON.parse(asJson.out[0]) }).toMatchObject({
         code: 2,
         json: {
