@@ -1,6 +1,11 @@
-/** A Postgres of its own for a suite (testcontainers). */
-import { serverIn, startPostgres } from "@branchkit/core/testing/postgres-container";
+/**
+ * A Postgres of its own for a suite: in Docker, or the one that BRANCHKIT_TEST_URL leads to, which CI has on a Mac. There the
+ * databases of a suite stay.
+ */
+import { startPostgres } from "@branchkit/core/testing/postgres-container";
+import { connectionStringForDb } from "@branchkit/node/pg-client";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Client } from "pg";
 import { afterAll, beforeAll } from "vitest";
 
 export interface Server {
@@ -11,15 +16,31 @@ export interface Server {
 
 /** The server, for all tests of a suite. */
 export function useServer(major: number): Server {
-  let container: StartedPostgreSqlContainer;
+  let container: StartedPostgreSqlContainer | undefined;
+  let url = process.env.BRANCHKIT_TEST_URL ?? "";
   beforeAll(async () => {
-    container = await startPostgres(major);
+    if (url === "") {
+      container = await startPostgres(major);
+      url = container.getConnectionUri();
+    }
   }, 180_000);
   afterAll(async () => {
     await container?.stop();
   });
   return {
-    sql: (db, text) => serverIn(container).connector.withClient(db, async (client) => (await client.query(text)).rows),
-    uriFor: (db, user) => serverIn(container, user).uriFor(db),
+    async sql(db, text) {
+      const client = new Client(connectionStringForDb(url, db));
+      await client.connect();
+      try {
+        return (await client.query<Record<string, unknown>>(text)).rows;
+      } finally {
+        await client.end();
+      }
+    },
+    uriFor(db, user) {
+      const uri = new URL(connectionStringForDb(url, db));
+      Object.assign(uri, user && { password: user.password, username: user.name });
+      return uri.toString();
+    },
   };
 }

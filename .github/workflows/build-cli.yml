@@ -120,7 +120,7 @@ jobs:
             BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration
           done
 
-      # No Docker there, which the rest of the suite needs.
+      # No Docker there, so only what can do with any server. Each program gets one of its own, as the tests leave databases.
       - name: Test on a Mac
         if: runner.os == 'macOS'
         env:
@@ -131,10 +131,13 @@ jobs:
         run: |
           brew install --quiet "postgresql@$BRANCHKIT_TEST_PG"
           bin="$(brew --prefix "postgresql@$BRANCHKIT_TEST_PG")/bin"
-          "$bin/initdb" --username=postgres --auth=trust "$RUNNER_TEMP/pg" >/dev/null
-          "$bin/pg_ctl" --pgdata="$RUNNER_TEMP/pg" --options="-p 55432" --log="$RUNNER_TEMP/pg.log" --wait start
           for target in $TARGETS; do
-            BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" pnpm --filter=@branchkit/cli exec vitest run one-file
+            data="$RUNNER_TEMP/pg-$target"
+            "$bin/initdb" --username=postgres --auth=trust "$data" >/dev/null
+            "$bin/pg_ctl" --pgdata="$data" --options="-p 55432" --log="$data.log" --wait start
+            BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" \
+              pnpm --filter=@branchkit/cli exec vitest run one-file killed earlier-releases terminal.integration
+            "$bin/pg_ctl" --pgdata="$data" --mode=immediate stop
           done
 
   release-files:

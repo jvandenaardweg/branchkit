@@ -5,8 +5,9 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 import { programsIn } from "./on-path";
 import { PROGRAM } from "./one-file";
@@ -24,8 +25,19 @@ export interface Computer {
   /** Run `line` in `cwd`, which has to succeed, and return what it printed. */
   ok(cwd: string, line: string): Promise<string>;
   run(cwd: string, line: string): Promise<Ran>;
+  /** Sit down at a terminal of `size` (`80x24`) and type `line`. */
+  sit(cwd: string, line: string, size: string): Seat;
   /** Start `line` in `cwd`. With `terminal`, in one of that size (`80x24`), where stdin is what is typed. */
   start(cwd: string, line: string, options?: { terminal?: string }): ChildProcess;
+}
+
+/** Somebody at a terminal where a command runs. */
+export interface Seat {
+  /** Everything it showed, with what steers the terminal. */
+  ended: Promise<Ran>;
+  /** Wait until the screen, as drawn since the last key, has `text`: returns its lines. */
+  sees(text: string): Promise<string[]>;
+  type(keys: string): void;
 }
 
 /** What a command that was started printed, and how it ended. */
@@ -87,6 +99,28 @@ export function computerIn(dir: string): Computer {
       return out;
     },
     run,
+    sit(cwd, line, size) {
+      const child = start(cwd, line, { terminal: size });
+      let drawn = "";
+      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (drawn += chunk));
+      // The view starts every frame in the top left corner.
+      const screen = (): string => stripVTControlCharacters(drawn.split("\u001B[H").at(-1) ?? "").replaceAll("\r", "");
+      return {
+        ended: ended(child),
+        async sees(text) {
+          await vi
+            .waitUntil(() => screen().includes(text), { interval: 20, timeout: 20_000 })
+            .catch(() => {
+              throw new Error(`no ${JSON.stringify(text)} on the screen:\n${screen()}`);
+            });
+          return screen().split("\n");
+        },
+        type(keys) {
+          drawn = "";
+          child.stdin?.write(keys);
+        },
+      };
+    },
     start,
   };
 }

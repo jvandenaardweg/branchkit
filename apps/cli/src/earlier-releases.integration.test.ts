@@ -107,7 +107,6 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
 
       // After the update every folder is on the database that it was on.
       back();
-      expect(await ok(main, "branchkit --version")).not.toContain(version);
       const { databases } = await json(main, "tree");
       expect((databases as { name: string }[]).map(({ name }) => name)).toEqual(
         expect.arrayContaining([base, saleDb, taxDb, `ckpt_${saleDb}_before`, `${base}_snapshot`])

@@ -140,7 +140,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it.concurrent.each(COMMANDS.map((command, n) => ({ ...command, base: `shop${n}` })))(
+  it.concurrent.each(COMMANDS.map((command, n) => ({ ...command, base: `killed${n}` })))(
     "loses nothing, and finishes the next time: $line",
     async ({ base, before, keepsBase, line, where }) => {
       const branch = `${base}_dev_add_sale`;

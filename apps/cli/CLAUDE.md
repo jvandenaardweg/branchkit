@@ -18,6 +18,9 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 - `project-tree.ts`: every database of the project with its worktree and migrations, for `tree`, `status` and the view.
 - The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
   (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools (`pg-tools.ts`), and so on.
+- `testing/`: what the tests share. Most tests call the commands in their own process. `computer.ts` runs them as a user does, typed
+  in a shell or in a real terminal, for what only shows there: `orm`, `killed`, `earlier-releases` and `terminal`
+  (`src/*.integration.test.ts`).
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
   (`own-tools.ts`). `bundle.mjs` makes the file for Node, for systems without a program and for updates from 0.2.0, and lays
   out the release. What only Bun understands stays in `one-file.mjs`, as the tests and the file for Node run on Node.
