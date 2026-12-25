@@ -185,7 +185,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
   const said = `${table}.${column} seems to hold the id of a row of ${of.join(" or ")} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
-  return `${said}. If it is one, --skip ${quoted(table)} leaves that table out${direct ? ". With a foreign key on the column, only such rows stay behind" : ""}`;
+  return `${said}. If it is one, leave the table out with --skip ${quoted(table)}${direct ? ", or give the column a foreign key" : ""}`;
 }
 
 /** The code for `--plan`. It has to tell a plan from what that turns into, and not from any other, so a part of the digest will do. */

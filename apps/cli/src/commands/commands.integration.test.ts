@@ -1087,7 +1087,7 @@ suite("the commands when something is off", () => {
       await sql(own, "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')");
       const { out } = await merge(project.repo, ["feature", "--dry-run"]);
       expect(out).toMatch(
-        /warning: note\.body seems to hold the id of a row of topic that stays behind.* or none\. If it is one, --skip note leaves that table out$/m
+        /warning: note\.body seems to hold the id of a row of topic that stays behind.* or none\. If it is one, leave the table out with --skip note$/m
       );
     }, 60_000);
 
@@ -1100,7 +1100,7 @@ suite("the commands when something is off", () => {
       await sql("shop", add("base"));
       await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
       const warning =
-        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, --skip post leaves that table out. With a foreign key on the column, only such rows stay behind";
+        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, leave the table out with --skip post, or give the column a foreign key";
       const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
       expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
       const lines = err.split("\n");

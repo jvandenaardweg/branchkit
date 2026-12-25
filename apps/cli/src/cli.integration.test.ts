@@ -1913,7 +1913,7 @@ suite("standalone CLI against a real Postgres", () => {
   item 5  its number is taken
 
 warning: ${stayBehind}
-warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, --skip note leaves that table out. With a foreign key on the column, only such rows stay behind
+warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, leave the table out with --skip note, or give the column a foreign key
 
 With --plan ${asJson.json.plan}, a merge does only this: it stops when something in it changed since`);
       expect({ code: asJson.code, json: JSON.parse(asJson.out[0]) }).toMatchObject({
