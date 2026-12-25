@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { ERROR_CODES } from "@branchkit/core/errors";
+import { build } from "esbuild";
 import { expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..", "..", "..");
@@ -24,9 +25,21 @@ it("has every code in the README, and no other", () => {
   expect(documented.toSorted()).toEqual(ERROR_CODES.toSorted());
 });
 
-it("has no code that nothing uses", () => {
-  const rest = [...sources].filter(([file]) => file !== "packages/core/src/errors.ts").map(([, text]) => text);
-  const unused = ERROR_CODES.filter((code) => !rest.some((text) => text.includes(`"${code}"`)));
+it("has no code that the CLI does not use", async () => {
+  // As it is built, because that leaves out the functions that only the desktop app calls. Each file in it starts with its path.
+  const { outputFiles } = await build({
+    absWorkingDir: root,
+    bundle: true,
+    entryPoints: ["apps/cli/src/index.ts"],
+    external: ["pg-native"],
+    logLevel: "error",
+    logOverride: { "empty-import-meta": "silent" },
+    platform: "node",
+    write: false,
+  });
+  const files = outputFiles[0].text.split(/^\s*\/\/ (?=(?:apps|node_modules|packages)\/)/m);
+  const own = files.filter((file) => /^(?:apps|packages)\//.test(file) && !file.startsWith("packages/core/src/errors.ts"));
+  const unused = ERROR_CODES.filter((code) => !own.some((text) => text.includes(`"${code}"`)));
   // For the errors of others, which `codeOf` gives.
   expect(unused).toEqual(["failed", "postgres-error"]);
 });
@@ -45,9 +58,13 @@ it("gives what the CLI throws itself a code", () => {
     "packages/core/src/env-injection.ts",
     // A merge gives what this says a code.
     "packages/core/src/migration-runner.ts",
+    // Only the desktop app fetches.
+    "packages/node/src/git.ts",
     "packages/node/src/integration-config.ts",
     "packages/node/src/migration-factory.ts",
     "packages/node/src/pg-tool-runner.ts",
+    // Why a branch gives out its own ids: a note of `new`.
+    "packages/node/src/shared-counters.ts",
     // Why it makes a full copy instead.
     "packages/node/src/snapshot-sync.ts",
   ]);

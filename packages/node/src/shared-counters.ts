@@ -15,7 +15,7 @@
  * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
 import { quoteIdent } from "@branchkit/core/data-diff";
-import { CodedError, messageOf } from "@branchkit/core/errors";
+import { messageOf } from "@branchkit/core/errors";
 import { Client, type DatabaseError } from "pg";
 
 import { clientConfigFor } from "./pg-client";
@@ -101,7 +101,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
   }
   // The first way is the likely one. Of a connection that fails, the detail says why.
   const { detail, message } = reason as DatabaseError;
-  throw new CodedError([message, detail].filter(Boolean).join(": "), { code: "shared-ids-failed" });
+  throw new Error([message, detail].filter(Boolean).join(": "));
 }
 
 /** Whether `base` has counters that branches could share, on a server and with a role that allow it. */

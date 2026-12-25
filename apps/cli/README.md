@@ -740,7 +740,6 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `no-setup`, `bad-setup` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
 | `bad-env-file` | The connection string can't go into that env file. |
 | `git-config`, `git-hook` | git's config can't be written, or the hook can't be added or taken out. |
-| `fetch-failed` | `git fetch` failed. |
 | **Your Postgres** | |
 | `no-connection-string`, `bad-connection-string` | There is none, or it can't be used as it is. |
 | `remote-server` | It is not a server on this computer: see `--allow-remote`. |
@@ -764,7 +763,6 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `has-subscription` | The database has a logical replication subscription. |
 | `old-collation` | The server's sorting rules changed since the database was made. The error has what to run. |
 | `snapshot-failed`, `copy-failed` | The snapshot or the copy could not be made. |
-| `shared-ids-failed` | Branches can't take their [ids](../../docs/merge.md#share-ids-between-branches) from the base. |
 | **Migrations** | |
 | `migrations-ahead` | The branch's database has migrations that the main checkout lacks. |
 | `migrations-behind` | The main checkout has migrations that the branch's database lacks. |
