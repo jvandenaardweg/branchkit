@@ -4,6 +4,8 @@
 #   scripts/test-on-mac.sh darwin-arm64 | darwin-x64     on a Mac of that kind, with out/pg-tools of that kind too
 #
 # Homebrew has no Postgres ready for Intel Macs any more. This one runs on both kinds, whatever its name says.
+#
+# The Intel Macs of GitHub are slow, and one day much slower than the other. The time limits in these tests leave room for that.
 set -eu
 
 POSTGRES=17.12.0

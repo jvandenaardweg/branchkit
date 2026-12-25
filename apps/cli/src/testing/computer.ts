@@ -102,7 +102,7 @@ export function computerIn(dir: string): Computer {
         ended: ended(child),
         async sees(text) {
           await vi
-            .waitUntil(() => screen().includes(text), { interval: 20, timeout: 20_000 })
+            .waitUntil(() => screen().includes(text), { interval: 20, timeout: 60_000 })
             .catch(() => {
               throw new Error(`no ${JSON.stringify(text)} on the screen:\n${screen()}`);
             });

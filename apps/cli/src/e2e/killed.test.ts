@@ -214,7 +214,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
       }
       expect(nth).toBeGreaterThan(3);
     },
-    // The slowest one takes three and a half minutes on an Intel Mac of GitHub.
+    // The slowest one took five minutes on an Intel Mac of GitHub.
     600_000
   );
 });
