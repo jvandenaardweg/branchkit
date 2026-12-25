@@ -5,11 +5,10 @@
  * redraws: ./actions has what a row offers, ./execute does it, and ./frame lays the screen out.
  */
 import { homedir } from "node:os";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { tableKey } from "@branchkit/core/data-diff";
 import { readDbMeta } from "@branchkit/core/db-meta";
-import { messageOf } from "@branchkit/core/errors";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { planPromote } from "../actions/promote";
@@ -66,8 +65,6 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
-/** How long a question waits for what the server says about the database. */
-const META_WAIT_MS = 1000;
 
 /** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
 function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string): EnvState | null {
@@ -222,18 +219,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   };
 
   /** What to ask before `id`, as the commands do: also when the database has the only copy of rows. Null when it needs no question. */
-  const questionFor = async (id: ActionId, db: TreeDb): Promise<string | null> => {
+  const questionFor = (id: ActionId, db: TreeDb): string | null => {
     const { baseDbName } = context.naming;
     const question = confirmationFor(id, db, tree.databases, baseDbName);
-    if (question === null || db.role !== "branch") {
-      return question;
-    }
-    // Read now: a merge can have left them since the tree was read. A server that does not answer must not hold up the question.
-    const meta = await Promise.race([readDbMeta(context.ctx.connector, db.name), sleep(META_WAIT_MS, {}, { ref: false })]).catch(
-      () => ({})
-    );
-    const only = leftBehindText(db.name, meta, baseDbName);
-    return only === null ? question : `${only}. ${question}`;
+    const only = leftBehindText(db.name, db, baseDbName);
+    return question === null || only === null ? question : `${only}. ${question}`;
   };
 
   const ask = async (question: string): Promise<boolean> => {
@@ -356,6 +346,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       async (own) => {
         if (meant.length > 0) {
           await assertSameDbs(own, meant, shown);
+        }
+        if (db.role === "branch" && (id === "drop" || id === "reset")) {
+          // A merge can have left them since the question was asked, or since the tree was read for it.
+          const meta = await readDbMeta(own.ctx.connector, db.name);
+          const only = leftBehindText(db.name, meta, baseDbName);
+          if (only !== null && meta.leftBehind !== db.leftBehind) {
+            throw new RefusalError(`${only} — nothing done`, { code: "CHANGED_MEANWHILE" });
+          }
         }
         return execute(id, db, own, tree, terminal, input);
       },
@@ -605,7 +603,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const shown = ids;
-    const question = await questionFor(id, db);
+    const question = questionFor(id, db);
     const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
       prompt = hint("cancelled");

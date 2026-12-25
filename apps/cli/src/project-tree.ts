@@ -53,6 +53,8 @@ export interface TreeDb {
   freshness: SnapshotDataFreshness | null;
   /** Provenance: the database it was copied from, even when that one is gone. */
   from: string | null;
+  /** A branch database only: how many rows the last merge into the base left only there. Undefined when none. */
+  leftBehind?: string;
   /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
   snapshotDrift: SnapshotDrift | null;
   /** Null when there is nothing to compare: no worktree, or no migration tool. */
@@ -213,6 +215,7 @@ export function buildTree({
         branch,
         doubt: isUsed ? null : (leftOver?.get(db.name) ?? null),
         from: db.meta.clonedFrom ?? null,
+        leftBehind: db.meta.leftBehind,
         orphan: !isUsed && leftOver?.get(db.name) === null,
         pinned: Boolean(db.meta.protectedAt),
         sizeBytes: db.sizeBytes,

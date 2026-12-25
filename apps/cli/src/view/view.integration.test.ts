@@ -133,25 +133,34 @@ suite("the interactive view against a real Postgres", () => {
     expect(await dbNames()).toEqual(["shop", "shop_snapshot"]);
   }, 60_000);
 
-  it("warns before a reset or a drop that loses the only copy of rows, also when a merge left them since it was opened", async () => {
-    const only = "are only in shop_dev_feature: the last merge into shop left them behind.";
-    const merged = () => project.editMeta("shop_dev_feature", { leftBehind: "80" });
-    const { frames } = await view(project.feature, [at("feature"), ...key("r", "n"), merged, ...key("r", "n", "d", "n")]);
+  it("warns before a reset or a drop that loses the only copy of rows, without waiting for the server", async () => {
+    const only = "80 rows are only in shop_dev_feature: the last merge into shop left them behind.";
+    await project.editMeta("shop_dev_feature", { leftBehind: "80" });
+    const { change, close, open } = server();
+    // As behind a copy of another database: the one connection is taken.
+    const { frames } = await view(project.feature, [at("feature"), close, ...key("r", "n", "d", "n"), open], { change });
     const asked = [
       ...new Set(frames.map(plain).flatMap((frame) => /(?:80 rows .*)?(?:Replace|Drop) shop_dev_feature.*lost\./.exec(frame)?.[0] ?? [])),
     ];
     expect(asked).toEqual([
-      "Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.",
-      `80 rows ${only} Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.`,
-      `80 rows ${only} Drop shop_dev_feature? Its data is lost.`,
+      `${only} Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.`,
+      `${only} Drop shop_dev_feature? Its data is lost.`,
     ]);
+    expect((await view(project.feature, [at("feature"), ...key("d", "y")])).last).toContain("dropped shop_dev_feature");
   }, 60_000);
 
-  it("asks without that warning when the server does not say", async () => {
-    const { change, fail } = server();
-    const { frames } = await view(project.feature, [at("feature"), fail, ...key("d", "n")], { change });
-    expect(frames.map(plain).join("")).toContain("Drop shop_dev_feature? Its data is lost.");
-  }, 60_000);
+  it.each(["r", "d"])(
+    "does nothing on a yes to %s when a merge left rows behind since it asked, and warns the next time",
+    async (action) => {
+      const merged = () => project.editMeta("shop_dev_feature", { leftBehind: "1" });
+      const only = "1 row is only in shop_dev_feature: the last merge into shop left it behind";
+      const { frames } = await view(project.feature, [at("feature"), ...key(action), merged, ...key("y", action)]);
+      expect(frames.map(plain).some((frame) => frame.includes(`error: ${only} — nothing done`))).toBe(true);
+      expect(plain(frames.findLast((frame) => frame.includes("[y/N]")))).toContain(`${only}. `);
+      expect(await dbNames()).toContain("shop_dev_feature");
+    },
+    60_000
+  );
 
   it("says how many connections a reset closed", async () => {
     const app = new Client({ connectionString: uriFor("shop_dev_feature") });
