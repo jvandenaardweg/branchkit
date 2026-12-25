@@ -98,7 +98,7 @@ it("asks git nothing about the folder of another clone's database, nor of one th
   const { orphans, skipped } = await judgeBranchDbs(repo, naming, [live, foreign], new Set());
 
   expect(orphans).toEqual([]);
-  expect(skipped).toEqual([{ db: foreign, detail: null, reason: "clone" }]);
+  expect(skipped).toEqual([{ db: expect.objectContaining(foreign), detail: null, reason: "clone" }]);
 });
 
 it("does not take one for left over that somebody has open", async () => {

@@ -17,6 +17,7 @@ import {
   type LinkContext,
   linkContextOf,
   matchWorktreeDb,
+  type SeenDb,
   type WorktreeDbMatch,
   type WorktreeIdentity,
   type WorktreeLink,
@@ -40,12 +41,12 @@ import {
 import { seenFromClone } from "./worktree-records";
 
 /** The project's branch databases, as a checkout at `repoDir` has to see them. */
-export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
+export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<SeenDb[]> =>
   seenFromClone(await listWorktreeDbsWithMeta(connector, naming), repoDir);
 
 /** A project's branch databases, as one clone has to see them, and which of its worktrees has which. */
 export interface Holders<D extends DbWithMeta = DbWithMeta> extends CheckoutCatalog {
-  dbs: Array<D & DbWithMeta>;
+  dbs: Array<D & SeenDb>;
   /** By database: the worktree that has it. A worktree without one of its own is not in here. */
   holders: Map<string, LinkedWorktreeInfo>;
   worktrees: LinkedWorktreeInfo[];
@@ -91,12 +92,12 @@ export type CheckoutDb =
 export type Checkout = CheckoutDb & {
   identity: WorktreeIdentityInfo;
   /** The databases of branches this worktree was on that were deleted, when it has none of its own: one of them may be missed. */
-  leftOver?: DbWithMeta[];
+  leftOver?: SeenDb[];
 };
 
 /** The project's branch databases and what git has on its worktrees and branches, to judge a checkout by. */
 export interface CheckoutCatalog {
-  dbs: readonly DbWithMeta[];
+  dbs: readonly SeenDb[];
   links: LinkContext;
   naming: NamingConfig;
 }
@@ -119,7 +120,7 @@ function matchOf(identity: WorktreeIdentityInfo, { dbs, links, naming }: Checkou
   }
 }
 
-const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch, dbs: readonly DbWithMeta[]): Checkout => {
+const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch, dbs: readonly SeenDb[]): Checkout => {
   if (match instanceof Error) {
     return { dbName: null, identity, refusal: match, state: "base" };
   }
