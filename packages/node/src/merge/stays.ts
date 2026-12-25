@@ -11,7 +11,7 @@ import type { Client } from "pg";
 import { queryRow } from "../snapshot-sync";
 import { type Catalog, type Counted, type ForeignKey, plain, type Table } from "./catalog";
 import { type Change, dropUnchanged, type Loader } from "./changes";
-import { hasRow, queryRows, rowKey, rowOrder, rowText, sameRow, sameValue } from "./session";
+import { hasRow, isOneOf, queryRows, rowKey, rowOrder, rowText, sameRow, sameValue } from "./session";
 import type { RowId } from "./state";
 
 /** Columns that `after` has besides the table's own. */
@@ -57,7 +57,7 @@ export async function markNew({ start, target }: Omit<Loader, "source">, { after
       `SELECT DISTINCT ${column}::text AS id FROM ${table.from} WHERE ${column} = ANY ($1::bigint[])`,
       [ids]
     );
-    isNew += ` AND NOT coalesce(a.${column} = ANY ('{${known.map(({ id }) => id).join(",")}}'::bigint[]), false)`;
+    isNew += ` AND NOT coalesce(${isOneOf(`a.${column}`, `'{${known.map(({ id }) => id).join(",")}}'`)}, false)`;
   }
   await target.query(`UPDATE ${after} a SET ${IS_NEW} = true WHERE ${isNew}`);
 }

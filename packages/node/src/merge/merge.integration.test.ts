@@ -1869,7 +1869,8 @@ suite("a merge on a real Postgres", () => {
     });
   });
 
-  it("leaves a hundred thousand rows behind that can't come over next to others", { timeout: 60_000 }, async () => {
+  // Far more time than it takes, unless each row is compared with all others: then it is a minute on Postgres 13.
+  it("leaves a hundred thousand rows behind that can't come over next to others", { timeout: 30_000 }, async () => {
     const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code int UNIQUE);");
     await db.run("base", "INSERT INTO logs SELECT g, g FROM generate_series(1, 130000) g");
     await db.run("branch", "INSERT INTO logs SELECT 130000 + g, g FROM generate_series(1, 130000) g");
