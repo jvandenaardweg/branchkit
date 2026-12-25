@@ -519,6 +519,19 @@ suite("the interactive view against a real Postgres", () => {
       expect(last).toContain("API_DATABASE_URL could not be changed: start the app with `branchkit run`");
     }, 60_000);
 
+    it("finds the main checkout's own setting where new and config do, unless another file overrules it", async () => {
+      project.git("switch", "-q", "-c", "prices");
+      await ok("new", "--worktree", project.repo);
+      expect(readFileSync(join(project.repo, ".env"), "utf8")).toContain("/shop_dev_prices");
+      const shown = async (): Promise<string | undefined> =>
+        /Env file (.*?) Origin/.exec(plain((await view(project.repo, [at("shop_dev_prices")])).frames.at(-1)))?.[1];
+      expect(await shown()).toBe(".env ✓ points here");
+      writeFileSync(join(project.repo, ".env.local"), "PORT=1\n");
+      expect(await shown()).toBe(".env ✓ points here");
+      writeFileSync(join(project.repo, ".env.local"), "DATABASE_URL=postgres://example.com/other\n");
+      expect(await shown()).toBe(".env.local ✗ points at another database (e fixes it)");
+    }, 60_000);
+
     it("copies through the terminal where there is no other way, and says so", async () => {
       const { copied, last } = await view(project.feature, [at("feature"), ...key("c")], { copy: "terminal" });
       expect(copied).toEqual([uriFor("shop_dev_feature")]);
