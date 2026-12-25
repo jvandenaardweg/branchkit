@@ -20,9 +20,10 @@ export interface CounterRow {
 }
 
 // By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table: every database runs its migrations itself.
-export const COUNTERS_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
+// Nor a sequence that fills two columns of a table: of the numbers that a row draws, currval() only has the last.
+export const COUNTERS_SQL = `SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY "tableId", "sequenceId") AS columns FROM (SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
     s.oid::text AS "sequenceId", format('%I.%I', sn.nspname, s.relname) AS sequence, q.seqincrement < 0 AS down,
-    (q.seqstart - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last
+    (q.seqstart::numeric - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   JOIN pg_depend d ON (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
@@ -32,9 +33,12 @@ export const COUNTERS_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.at
   WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND NOT a.attisdropped AND n.nspname !~ '^(pg_|information_schema$)' AND c.relname <> '__drizzle_migrations'
     AND a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)
     AND NOT EXISTS (SELECT FROM pg_partitioned_table p WHERE p.partrelid = c.oid AND (a.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[])))
-  ORDER BY c.oid, a.attnum`;
+  ORDER BY c.oid, a.attnum) c) c WHERE columns = 1`;
 
 export const ident = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
+/** A key for an advisory lock on a sequence, that no lock of the project has. */
+const turnOf = (sequence: string): string => `${sequence} + (1112690259::bigint << 32)`;
 
 /** One of our functions. In pg_catalog it is in no dump, and no migration tool sees it. */
 const ours = (signature: string, returns: string, body: string, how = ""): string =>
@@ -46,9 +50,9 @@ export const QUIET_SQL =
 
 /**
  * The role that branches connect to the base with. It has no rights, and one function there counts for it. The password is
- * for a server that asks for one. Every role can read it, but all it gives is a turn at the base's counters: it can use up numbers, also
- * all of them, and never put a counter back. A branch gives every role that adds rows the same. The settings close a connection that is not
- * used, so that it is not in the way when the base is dropped, and keep it out of the server's log.
+ * for a server that asks for one. Every role can read it, but all it gives is to move the base's counters on: it can use up all numbers, and
+ * never put a counter back. The settings close a connection that is not used, so that it is not in the way when the base is dropped, and keep
+ * it out of the server's log.
  */
 const ROLE_SQL = `DO $$ DECLARE secret text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''); setting text; BEGIN
   IF to_regrole('${ROLE}') IS NULL THEN
@@ -79,6 +83,8 @@ export const BASE_SQL = [
     `DECLARE counter regclass := coalesce(to_regclass(names[1]), to_regclass(names[2])); last bigint; step bigint; first bigint;
 BEGIN
   IF session_user <> '${ROLE}' THEN RAISE insufficient_privilege; END IF;
+  -- One at a time: with setval() the counter would go back to the lower one of two.
+  IF what = 'past' THEN PERFORM pg_advisory_xact_lock(${turnOf("counter::oid::bigint")}); END IF;
   SELECT pg_sequence_last_value(seqrelid), seqincrement, seqstart INTO last, step, first FROM pg_sequence WHERE seqrelid = counter;
   CASE what
     WHEN 'here' THEN
@@ -189,7 +195,9 @@ BEGIN
   PERFORM set_config('branchkit.migrating', '', false);
   RETURN false;
 EXCEPTION WHEN OTHERS THEN RETURN false;
-END`
+END`,
+    // Anybody can have made that table, and a policy on it can call any function, with the rights of whoever adds a row.
+    "SET row_security = off"
   ),
   ours(
     "ddl()",
@@ -213,8 +221,8 @@ END`
  * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
  * They run with the rights of whoever adds the row, as they read tables that can be somebody else's. That role may not be allowed to
  * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, have this database count by
- * itself for a while, or make an insert here fail on a number that is taken. It can't put the counter back to where the branch began: from
- * there on, numbers would not be asked of the base.
+ * itself, or make an insert here fail on a number that is taken. It can't put the counter back to before the branch began, where numbers are
+ * not asked of the base.
  */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
@@ -259,7 +267,7 @@ END`
     ours(
       `take_${id}()`,
       "trigger",
-      `DECLARE mine bigint; result bigint; held boolean := false; again boolean; turn bigint := ${sequenceId} + (1112690259::bigint << 32);
+      `DECLARE mine bigint; result bigint; held boolean := false; again boolean; turn bigint := ${turnOf(sequenceId)};
 BEGIN
   mine := ${value};
   -- One from before the branch began: typed, or the counter was started again, as a seed can do.
@@ -302,7 +310,7 @@ EXCEPTION
 END`
     ),
     `CREATE TRIGGER "${TRIGGER} note ${attnum}" BEFORE INSERT ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION pg_catalog.branchkit_note_${id}()`,
-    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${quoteLiteral(column)}, ${quoteLiteral(start)})`,
+    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${quoteLiteral(column)}, ${sequenceId}, ${quoteLiteral(start)})`,
   ];
 }
 
@@ -315,7 +323,13 @@ export const branchSql = (target: string, ledgers: Ledgers, counters: CounterRow
   `UPDATE pg_trigger SET tgisinternal = true WHERE tgname LIKE '${TRIGGER} %'`,
 ];
 
-/** Per shared counter: its table and the arguments of its trigger, the column and the last number from before the branch began, each with a zero byte after it. */
-export const SHARED_SQL = `SELECT n.nspname AS schema, c.relname AS table, t.tgargs AS args
-  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE t.tgname LIKE '${TRIGGER} take %' AND t.tgisinternal AND t.tgparentid = 0`;
+/**
+ * Per shared counter: its column and the last number from before the branch began. A trigger got the column, its sequence and that number, and has
+ * them as bytes with a zero after each. When a migration gave the column another name or sequence since, the trigger does nothing any more. The
+ * number goes into SQL as it is, so nothing but digits is read.
+ */
+export const SHARED_SQL = `SELECT n.nspname AS schema, c.relname AS table, k.column, substring(encode(substring(t.tgargs FROM length(k.known) + 1), 'escape') FROM '^-?[0-9]+') AS start
+  FROM (SELECT *, convert_to("column", getdatabaseencoding()) || decode('00', 'hex') || convert_to("sequenceId", getdatabaseencoding()) || decode('00', 'hex') AS known
+    FROM (${COUNTERS_SQL}) k) k
+  JOIN pg_trigger t ON t.tgrelid = k."tableId"::oid AND t.tgname = '${TRIGGER} take ' || k.attnum AND t.tgisinternal AND position(k.known IN t.tgargs) = 1
+  JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace`;

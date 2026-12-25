@@ -264,8 +264,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const shared = await readShared(from === "branch" ? source : target);
     const sharedFrom = new Map(
       [...catalog.tables].flatMap(([name, { counted }]) => {
-        const last = shared.get(`${name}.${counted?.column}`);
-        return last === undefined ? [] : [[name, last]];
+        const last = counted && shared.get(`${name}.${counted.column}`);
+        return last ? [[name, last]] : [];
       })
     );
     const counters = await readCounters(source);

@@ -191,7 +191,7 @@ suite.each([
     const counting = await readShared(clients.branch);
     const sharedFrom = new Map(
       ORACLE_SCHEMA.tables.flatMap((table) => {
-        const found = counting.get(`"${table.schema ?? "public"}"."${table.name}"."${table.counted?.column}"`);
+        const found = table.counted && counting.get(`"${table.schema ?? "public"}"."${table.name}"."${table.counted.column}"`);
         return found ? [[nameOf(table), BigInt(found)] as const] : [];
       })
     );

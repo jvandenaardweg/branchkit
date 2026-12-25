@@ -12,7 +12,7 @@
  * Rows that are added here after it get the branch's own number too, until the base's counter moves.
  *
  * A statement never fails over this: when the base can't be asked, the branch's own number stays. A merge then sees that
- * the number is taken, if it is, as it does without all this.
+ * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
 import { messageOf } from "@branchkit/core/errors";
 import { Client, type DatabaseError } from "pg";
@@ -138,14 +138,8 @@ export async function shareCounters(connectionString: string, base: string, bran
  * Past it no two databases give out the same.
  */
 export async function readShared(client: Client): Promise<Map<string, string>> {
-  const { rows } = await client.query<{ args: Buffer; schema: string; table: string }>(SHARED_SQL);
-  return new Map(
-    rows.flatMap(({ args, schema, table }) => {
-      const [column, start] = args.toString().split("\0");
-      // It goes into SQL as it is.
-      return /^-?\d+$/.test(start) ? [[[schema, table, column].map(ident).join("."), start]] : [];
-    })
-  );
+  const { rows } = await client.query<{ column: string; schema: string; start: string; table: string }>(SHARED_SQL);
+  return new Map(rows.map(({ column, schema, start, table }) => [[schema, table, column].map(ident).join("."), start]));
 }
 
 /** Whether new rows in `database` get their ids from the base's counters; null when it has no counters. Asks the base, so it is what an app would find now. */
