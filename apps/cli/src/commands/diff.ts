@@ -9,7 +9,7 @@ import { type BranchDb, findBranchDb } from "@branchkit/node/checkout";
 
 import { compareData, compareSchemas, findTable, type SchemaComparison } from "../diff";
 import { type Globals, type Io, print } from "../io";
-import { diffCommand, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
+import { diffCommand, NOT_COMPARED, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
 import { quoted } from "../output/text";
 import { painter } from "../output/text-width";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, type Target, withTarget } from "./target";
@@ -77,7 +77,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
       const diff = { ...comparison, data };
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
-      show(diff, [...overviewLines(diff, io.color, io.columns), ...more]);
+      show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
       await noteSides(io, context, comparison, data);
       return;
     }

@@ -88,6 +88,37 @@ suite("the commands when something is off", () => {
     }
   }, 60_000);
 
+  it("protect: nothing drops or replaces the database until unprotect", async () => {
+    await ok("checkpoint", "save", "before", "--worktree", project.feature);
+    // By the branch's name, from another checkout.
+    expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
+      `protected ${own}: nothing drops or replaces it until \`branchkit unprotect\``
+    );
+    for (const verb of ["ls", "status", "tree"]) {
+      expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);
+    }
+    const before = await dbNames();
+    for (const argv of [["rm"], ["reset"], ["checkpoint", "restore", "before"]]) {
+      expect(await inFeature([...argv, "--yes"]), argv.join(" ")).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("it is protected — unprotect it first"),
+      });
+    }
+    expect(await dbNames()).toEqual(before);
+    expect(JSON.parse((await ok("unprotect", "--json", "--worktree", project.feature)).out)).toEqual({ database: own, pinned: false });
+    await ok("rm", "--yes", "--worktree", project.feature);
+    expect((await cli(["protect", "feature", "--worktree", project.repo])).err).toBe('error: branch "feature" has no database to protect');
+  }, 60_000);
+
+  it("protect: refuses the base, and a branch without a database", async () => {
+    const protect = async (...argv: string[]): Promise<string> => (await cli(["protect", ...argv, "--worktree", project.repo])).err;
+    expect(await protect("main")).toBe("error: shop is the base: only the database of a branch can be protected");
+    expect(await protect("hotfix")).toBe('error: branch "hotfix" has no database to protect. Branches that have one: feature');
+    expect((await cli(["protect", "--worktree", project.hotfix])).err).toMatch(
+      /has no database of its own to protect — `branchkit new` creates one$/
+    );
+  }, 60_000);
+
   it("says that `new` would change the choice for the base, where a database of its own is needed", async () => {
     const save = ["checkpoint", "save", "before", "--worktree", project.hotfix];
     expect((await cli(save)).err).toMatch(/has no database of its own to checkpoint — `branchkit new` creates one$/);

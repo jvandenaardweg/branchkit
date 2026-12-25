@@ -175,7 +175,7 @@ describe("a pinned database", () => {
   it("is refused to whoever asks before a destructive operation of their own", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
     pg.comments.set(DB, PINNED);
-    await expect(assertNotProtectedDb(pg, DB)).rejects.toThrow(`refusing to operate on "${DB}": it is protected (pinned)`);
+    await expect(assertNotProtectedDb(pg, DB)).rejects.toThrow(`refusing to operate on "${DB}": it is protected`);
     expect(await assertNotProtectedDb(pg, "app_dev_wt_y")).toBeUndefined();
   });
 });
@@ -343,6 +343,30 @@ describe("a copy that becomes a branch or a checkpoint", () => {
     expect(during).toEqual([true]);
     expect(pg.clients).not.toContain(DB);
     expect(pg.applied.get(DB)).toEqual(["one"]);
+  });
+
+  it("disconnects a client that connected just before the copy, while Postgres waits for it to leave", async () => {
+    const { ctx, pg } = branched();
+    let disconnects = 0;
+    let left = (): void => {};
+    const connector = interceptQueries(pg, async (query, text, values) => {
+      if (text.includes("pg_terminate_backend")) {
+        disconnects += 1;
+        if (disconnects === 2) {
+          throw new Error("no connection left for this");
+        }
+        left();
+      }
+      if (text.startsWith("CREATE DATABASE")) {
+        await new Promise<void>((resolve) => {
+          left = resolve;
+        });
+      }
+      return query(text, values);
+    });
+    await saveCheckpoint({ ...ctx, connector }, DB, "busy");
+    expect(disconnects).toBe(3);
+    expect(pg.dbs).toContain(CKPT.replace("good", "busy"));
   });
 
   it("is refused in the place of a database with a subscription, which Postgres does not drop", async () => {

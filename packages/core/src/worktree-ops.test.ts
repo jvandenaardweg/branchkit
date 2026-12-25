@@ -674,7 +674,7 @@ describe("setWorktreeDbProtected", () => {
 
     await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
-    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is protected/);
   });
 
   it("refuses to pin the base or snapshot database", async () => {
@@ -694,7 +694,7 @@ describe("protected pin guards", () => {
     pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
-    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is protected/);
     // Guard refusals are typed so the CLI maps them to exit 2 without string-matching.
     await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toSatisfy(isRefusalError);
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
@@ -708,7 +708,7 @@ describe("protected pin guards", () => {
     pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
-    await expect(createWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/protected \(pinned\)/);
+    await expect(createWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is protected/);
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
   });
@@ -1171,7 +1171,7 @@ describe("dropBackupDb", () => {
     pg.comments.set(name, { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
-    await expect(dropBackupDb(ctx, name)).rejects.toThrow(/protected \(pinned\)/);
+    await expect(dropBackupDb(ctx, name)).rejects.toThrow(/it is protected/);
     expect(pg.dbs.has(name)).toBe(true);
   });
 

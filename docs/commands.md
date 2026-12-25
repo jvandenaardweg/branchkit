@@ -134,6 +134,15 @@ branchkit prune
 This finds the databases of worktrees and branches that no longer exist, shows them, and drops them
 once you say yes.
 
+To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
+`branchkit unprotect`:
+
+```bash
+branchkit protect
+```
+
+`branchkit tree` shows a 🔒 after its name.
+
 ## Switch branches in one folder
 
 Without worktrees, your env file still points to the old database after you switch branches.

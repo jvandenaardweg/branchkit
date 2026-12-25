@@ -63,6 +63,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
     ["delete", "drop", "remove"],
     "`branchkit rm` drops this branch's database, `branchkit prune` those of worktrees and branches that are gone",
   ],
+  [["lock", "pin"], "`branchkit protect` keeps a branch's database from being dropped or replaced"],
   [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees and branches that are gone"],
 ];
 
@@ -358,6 +359,21 @@ export function buildProgram(io: Io): Command {
     .command("rm <name>")
     .description("drop a checkpoint (destructive)")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRm(globals, io, name)));
+
+  for (const [verb, description] of [
+    ["protect", "keep a branch's database from being dropped or replaced: this checkout's, or that of the branch you name"],
+    ["unprotect", "allow that again"],
+  ] as const) {
+    program
+      .command(`${verb} [branch]`)
+      .description(description)
+      .helpGroup("Everyday:")
+      .action(
+        run<[string | undefined]>(async (globals, name) =>
+          (await import("./commands/protect")).runProtect(globals, io, name, verb === "protect")
+        )
+      );
+  }
 
   const hook = program
     .command("hook")

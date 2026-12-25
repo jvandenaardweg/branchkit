@@ -105,7 +105,7 @@ export async function execute(
       return `backed up to ${await backupBase(ctx)}`;
     case "pin":
       await setWorktreeDbProtected(ctx.connector, context.naming, db.name, !db.pinned);
-      return `${db.pinned ? "unpinned" : "pinned"} ${db.name}`;
+      return `${db.pinned ? "unprotected" : "protected"} ${db.name}`;
     case "drop":
       if (isCheckpoint(db)) {
         await dropCheckpoint(ctx, db.from, db.checkpoint);

@@ -134,7 +134,7 @@ describe("restoreCheckpoint", () => {
     pg.comments.set(DB, { protectedAt: "2026-01-01T00:00:00.000Z" });
     pg.sqlLog.length = 0;
 
-    await expect(restoreCheckpoint(ctx, DB, "good")).rejects.toThrow(/protected \(pinned\)/);
+    await expect(restoreCheckpoint(ctx, DB, "good")).rejects.toThrow(/it is protected/);
     expect(pg.sqlLog.some((sql) => sql.startsWith("DROP DATABASE"))).toBe(false);
   });
 
