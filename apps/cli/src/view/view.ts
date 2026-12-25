@@ -5,8 +5,10 @@
  * redraws: ./actions has what a row offers, ./execute does it, and ./frame lays the screen out.
  */
 import { homedir } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { tableKey } from "@branchkit/core/data-diff";
+import { readDbMeta } from "@branchkit/core/db-meta";
 import { messageOf } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
@@ -23,6 +25,7 @@ import { changeLines } from "../output/changelog-lines";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
+import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
@@ -30,7 +33,16 @@ import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
 import { VERSION } from "../version";
-import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
+import {
+  type Action,
+  type ActionId,
+  actionsFor,
+  canProvisionHere,
+  confirmationFor,
+  defaultCheckpointName,
+  needsPgTools,
+  touchedBy,
+} from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { execute, type Executed } from "./execute";
@@ -54,6 +66,8 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
+/** How long a question waits for what the server says about the database. */
+const META_WAIT_MS = 1000;
 
 /** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
 function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string): EnvState | null {
@@ -205,6 +219,21 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
     top = layout.top;
     terminal.write(`\u001B[H${layout.lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
+  };
+
+  /** What to ask before `id`, as the commands do: also when the database has the only copy of rows. Null when it needs no question. */
+  const questionFor = async (id: ActionId, db: TreeDb): Promise<string | null> => {
+    const { baseDbName } = context.naming;
+    const question = confirmationFor(id, db, tree.databases, baseDbName);
+    if (question === null || db.role !== "branch") {
+      return question;
+    }
+    // Read now: a merge can have left them since the tree was read. A server that does not answer must not hold up the question.
+    const meta = await Promise.race([readDbMeta(context.ctx.connector, db.name), sleep(META_WAIT_MS, {}, { ref: false })]).catch(
+      () => ({})
+    );
+    const only = leftBehindText(db.name, meta, baseDbName);
+    return only === null ? question : `${only}. ${question}`;
   };
 
   const ask = async (question: string): Promise<boolean> => {
@@ -576,7 +605,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const shown = ids;
-    const question = confirmationFor(id, db, tree.databases, context.naming.baseDbName);
+    const question = await questionFor(id, db);
     const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
       prompt = hint("cancelled");

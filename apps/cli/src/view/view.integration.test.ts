@@ -133,6 +133,39 @@ suite("the interactive view against a real Postgres", () => {
     expect(await dbNames()).toEqual(["shop", "shop_snapshot"]);
   }, 60_000);
 
+  it("warns before a reset or a drop that loses the only copy of rows, also when a merge left them since it was opened", async () => {
+    const only = "are only in shop_dev_feature: the last merge into shop left them behind.";
+    const merged = () => project.editMeta("shop_dev_feature", { leftBehind: "80" });
+    const { frames } = await view(project.feature, [at("feature"), ...key("r", "n"), merged, ...key("r", "n", "d", "n")]);
+    const asked = [
+      ...new Set(frames.map(plain).flatMap((frame) => /(?:80 rows .*)?(?:Replace|Drop) shop_dev_feature.*lost\./.exec(frame)?.[0] ?? [])),
+    ];
+    expect(asked).toEqual([
+      "Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.",
+      `80 rows ${only} Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.`,
+      `80 rows ${only} Drop shop_dev_feature? Its data is lost.`,
+    ]);
+  }, 60_000);
+
+  it("asks without that warning when the server does not say", async () => {
+    const { change, fail } = server();
+    const { frames } = await view(project.feature, [at("feature"), fail, ...key("d", "n")], { change });
+    expect(frames.map(plain).join("")).toContain("Drop shop_dev_feature? Its data is lost.");
+  }, 60_000);
+
+  it("says how many connections a reset closed", async () => {
+    const app = new Client({ connectionString: uriFor("shop_dev_feature") });
+    app.on("error", () => undefined);
+    await app.connect();
+    const [first, second] = [
+      await view(project.feature, [at("feature"), ...key("r", "y")]),
+      await view(project.feature, [at("feature"), ...key("r", "y")]),
+    ];
+    expect(first.last).toContain("closed 1 open connection to shop_dev_feature: restart an app that does not connect again by itself");
+    expect(second.last).toContain("shop_dev_feature reset");
+    expect(second.last).not.toContain("closed");
+  }, 60_000);
+
   it("keeps a pinned database, and every checkpoint of it", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     const pinned = await view(project.feature, [at("feature"), ...key("p", "d", "y")]);

@@ -19,6 +19,7 @@ import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, onBaseAnyhow, resetBranchDb } from "../actions/branch-db";
+import { countingClosed } from "../actions/closed-connections";
 import { pointWorktreeAt } from "../actions/env-files";
 import { promoteBranchDb } from "../actions/promote";
 import type { CliContext } from "../context";
@@ -87,8 +88,8 @@ export async function execute(
       return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
-      const result = await resetBranchDb(context, db.name, worktreeOf(db));
-      return `${result.database} reset${envNote(worktreeOf(db), result.envFile)}${leftNote(result)}`;
+      const { closed, result } = await countingClosed(ctx.connector, db.name, () => resetBranchDb(context, db.name, worktreeOf(db)));
+      return `${result.database} reset${envNote(worktreeOf(db), result.envFile)}${leftNote(result)}${closed === null ? "" : ` — ${closed}`}`;
     }
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
