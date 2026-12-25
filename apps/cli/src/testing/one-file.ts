@@ -16,10 +16,12 @@ export const PROGRAM_SYSTEM = PROGRAM === null ? null : basename(dirname(PROGRAM
 /** The version of the server to test it on. */
 export const SERVER_MAJOR = Number(process.env.BRANCHKIT_TEST_PG || 18);
 
+/** The folder with the Postgres tools that were built for it. */
+export const TOOLS_OF_PROGRAM = join(import.meta.dirname, "..", "..", "out", "pg-tools", `${process.platform}-${process.arch}`);
+
 /** Give what still runs from this source the program's tools: only calls with --json go to the program. */
 export function bringToolsOfProgram(): void {
-  const tools = join(import.meta.dirname, "..", "..", "out", "pg-tools", `${process.platform}-${process.arch}`);
-  setOwnTools({ id: "test", pg_dump: join(tools, "pg_dump"), pg_restore: join(tools, "pg_restore") });
+  setOwnTools({ id: "test", pg_dump: join(TOOLS_OF_PROGRAM, "pg_dump"), pg_restore: join(TOOLS_OF_PROGRAM, "pg_restore") });
 }
 
 /** One call of the program, with this process's environment and folder. */

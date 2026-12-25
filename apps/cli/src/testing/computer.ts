@@ -19,6 +19,8 @@ export const CLI: string[] =
 export interface Computer {
   env: Record<string, string>;
   git(cwd: string, ...args: string[]): string;
+  /** Have `branchkit` be `command`, a line in a shell, until what this returns is called. */
+  install(command: string): () => void;
   /** Run `line` in `cwd`, which has to succeed, and return what it printed. */
   ok(cwd: string, line: string): Promise<string>;
   run(cwd: string, line: string): Promise<Ran>;
@@ -37,13 +39,19 @@ export function ended(child: ChildProcess): Promise<Ran> {
   });
 }
 
-const quote = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
+export const quote = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
 /** The computer, with its home and its programs in `dir`. */
 export function computerIn(dir: string): Computer {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
-  const bin = programsIn(join(dir, "bin"), { branchkit: `exec ${CLI.map(quote).join(" ")} "$@"` });
+  const bin = join(dir, "bin");
+  const install: Computer["install"] = (command) => {
+    programsIn(bin, { branchkit: `${command} "$@"` });
+    return () => void install(own);
+  };
+  const own = `exec ${CLI.map(quote).join(" ")}`;
+  install(own);
   const env = {
     BRANCHKIT_NO_UPDATE_CHECK: "1",
     // Prisma asks its makers for a newer version, and tells them that it was used.
@@ -72,6 +80,7 @@ export function computerIn(dir: string): Computer {
         env,
         stdio: ["ignore", "pipe", "pipe"],
       }),
+    install,
     async ok(cwd, line) {
       const { code, err, out } = await run(cwd, line);
       expect(code, `${line}\n${out}\n${err}`).toBe(0);
