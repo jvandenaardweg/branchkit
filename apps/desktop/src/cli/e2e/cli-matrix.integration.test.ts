@@ -331,6 +331,39 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       expect(await server.dbExists(devDbFor("feat-c"))).toBe(true);
     }, 120_000);
 
+    it("scenario 5b: with autoDrop, removed keeps a database that has the only copy of rows, and drops another one", async () => {
+      const repo = await setupBase(fx, [m1, m2]);
+      const url = server.uriFor(BASE_DB);
+      const entry: CliProjectEntry = {
+        repoDir: repo.root,
+        naming: defaultNamingForBase(BASE_DB),
+        injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: false },
+        migration: fx.migrationSettings(),
+        provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+      };
+      const configFile = join(tmp, "cli-projects.json");
+      writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
+      vi.stubEnv("BRANCHKIT_CONFIG", configFile);
+
+      const [merged, plain] = ["feat-a", "feat-b"].map((branch) => ({ db: devDbFor(branch), path: repo.addWorktree(branch) }));
+      for (const { path } of [merged, plain]) {
+        expect((await cli(["ensure", "--worktree", path, "--url", url])).code).toBe(0);
+      }
+      // As a merge of the CLI records it.
+      const [{ comment }] = await server.run(
+        "postgres",
+        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${merged.db}'`
+      );
+      const meta = JSON.stringify({ ...JSON.parse(String(comment)), leftBehind: "2" });
+      await server.run("postgres", `COMMENT ON DATABASE "${merged.db}" IS '${meta}'`);
+
+      for (const { path } of [merged, plain]) {
+        repo.removeWorktree(path);
+        expect((await cli(["removed", "--worktree", path, "--repo", repo.root, "--url", url])).code).toBe(0);
+      }
+      expect([await server.dbExists(merged.db), await server.dbExists(plain.db)]).toEqual([true, false]);
+    }, 120_000);
+
     it("scenario 6: shadow DB provisioning via an explicit cli-projects.json entry", async () => {
       const repo = await setupBase(fx, [m1, m2]);
       const wt = repo.addWorktree("feat-a");
