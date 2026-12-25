@@ -25,3 +25,4 @@ apps/desktop/resources/pg/*
 !apps/desktop/resources/pg/darwin-arm64/
 # Vitest coverage reports.
 coverage/
+.vitest/

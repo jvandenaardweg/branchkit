@@ -1,3 +1,4 @@
+import { EvenShards } from "@branchkit/core/testing/even-shards";
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../core/src/testing/fast-git";
@@ -6,9 +7,12 @@ skipGitStarter();
 
 export default defineConfig({
   test: {
+    // More at once are no faster, and each file has a Postgres server of its own. GitHub's runners have fewer cores.
+    maxWorkers: process.env.CI ? undefined : 6,
     globals: true,
     environment: "node",
     exclude: [...configDefaults.exclude],
+    sequence: { sequencer: EvenShards },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
