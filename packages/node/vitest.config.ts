@@ -1,3 +1,4 @@
+import { EvenShards } from "@branchkit/core/testing/even-shards";
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../core/src/testing/fast-git";
@@ -11,6 +12,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     exclude: [...configDefaults.exclude],
+    sequence: { sequencer: EvenShards },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

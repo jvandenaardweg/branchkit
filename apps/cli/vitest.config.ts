@@ -1,3 +1,4 @@
+import { EvenShards } from "@branchkit/core/testing/even-shards";
 import { defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../../packages/core/src/testing/fast-git";
@@ -12,6 +13,7 @@ export default defineConfig({
     globals: true,
     // Against a one-file build (src/testing/one-file.ts) every command is a process of its own.
     testTimeout: process.env.BRANCHKIT_BIN ? 60_000 : 5000,
+    sequence: { sequencer: EvenShards },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
