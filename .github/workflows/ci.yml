@@ -61,7 +61,7 @@ jobs:
   # One runner per package: the suites start their own Postgres servers, and on one
   # runner they take about twice as long because they wait for each other.
   test:
-    name: test (${{ matrix.package }}${{ matrix.postgres && format(', Postgres {0}', matrix.postgres) || '' }})
+    name: test (${{ matrix.package }}${{ matrix.task == 'test:e2e' && ' end to end' || '' }}${{ matrix.postgres && format(', Postgres {0}', matrix.postgres) || '' }})
     # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
     # present on ubuntu runners and absent on the macOS ones.
     runs-on: ubuntu-latest
@@ -76,6 +76,8 @@ jobs:
           - { package: node, task: "test:coverage" }
           - { package: desktop, task: "test:coverage" }
           - { package: cli, task: "test:coverage" }
+          # What the others leave out, as it takes as long as all the rest.
+          - { package: cli, task: "test:e2e" }
           - { package: www, task: "test:coverage" }
           - { package: node, task: "test", postgres: 13 }
           - { package: cli, task: "test", postgres: 13 }
@@ -97,8 +99,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-
+          key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-
 
       # The CLI's suites start a server of the version that these tools have, the others go by the variable.
       - name: Install the tools of Postgres ${{ matrix.postgres }}
