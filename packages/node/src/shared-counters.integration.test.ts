@@ -252,15 +252,25 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         return added;
       }));
 
-    it("get the same ids in the base with Drizzle", () =>
+    // Only an app's statement has parameters, but text can look like one.
+    it.each([
+      ["", TWO],
+      ["with an amount in a comment", `-- From $1 to $10 a month\n${TWO}`],
+      [
+        "with an apostrophe in a comment",
+        `-- Don't rename these\n/* It's $1 ** a month */ INSERT INTO users (name) VALUES ('$1'), ('role 2') RETURNING id`,
+      ],
+      ["with a longer amount", "INSERT INTO users (name) VALUES ($$costs $10$$), ('role 2') RETURNING id"],
+    ])("get the same ids in the base with Drizzle %s", (_, sql) =>
       migrate("", async (client) => {
         await client.query("CREATE SCHEMA IF NOT EXISTS drizzle");
         await client.query("CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)");
         await client.query("BEGIN");
-        const added = await ids(client, TWO);
+        const added = await ids(client, sql);
         await client.query("COMMIT");
         return added;
-      }));
+      })
+    );
 
     it("get the same ids in the base with a tool that changes the schema in that transaction", () =>
       migrate("", async (client) => {

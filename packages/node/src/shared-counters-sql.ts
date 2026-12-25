@@ -174,7 +174,8 @@ export const LEDGERS_SQL = `SELECT coalesce(array_agg(oid::text) FILTER (WHERE r
 /**
  * Whether the statement is one of a migration. Prisma 7 and older note that they start one, and Prisma 8 holds a lock. Drizzle runs them
  * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. When it finds none to run, an app can go on with
- * that connection, but a migration has no parameters. Of any other tool it is one when the transaction changed the schema.
+ * that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool it is one when the
+ * transaction changed the schema.
  */
 const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
   ours(
@@ -198,7 +199,7 @@ BEGIN
   }
   IF coalesce(noted, '') = '' THEN RETURN false; END IF;
   IF noted LIKE 'next %' AND now() < statement_timestamp() AND extract(epoch FROM now()) < split_part(noted, ' ', 2)::numeric + 1
-    AND regexp_replace(current_query(), '''[^'']*''', '', 'g') !~ '[$]1' THEN
+    AND regexp_replace(current_query(), '--[^\\n]*|/[*]([^*]|[*]+[^*/])*[*]+/|''[^'']*''', '', 'g') !~ '[$]1(?![0-9])' THEN
     noted := pg_current_xact_id()::text;
     PERFORM set_config('branchkit.migrating', noted, false);
   END IF;
