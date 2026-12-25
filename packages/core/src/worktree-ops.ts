@@ -779,7 +779,11 @@ async function installCopy<K extends "branch" | "checkpoint">(
     if (isReplaced) {
       statements.unshift(disconnectClientsSql(toDb), renameDatabaseSql(toDb, replaced));
     }
-    const swap = () => swapIn(ctx, staging, toDb, [statements.join("\n")]);
+    const swap = async () => {
+      // Asked again: it can have been pinned while the copy was made.
+      await assertNotProtectedDb(ctx.connector, toDb);
+      await swapIn(ctx, staging, toDb, [statements.join("\n")]);
+    };
     await swap().catch(retryWhenInUse(swap)).catch(retryWhenInUse(swap));
   } catch (error) {
     // Best-effort: the next copy drops it too.
@@ -1554,21 +1558,23 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
-  // The shadow (if the project ever opted in) is useless without its parent — drop
-  // it too, but ONLY a database whose provenance says it is this parent's shadow:
-  // a branch literally named "<x>_shadow" legitimately owns the same name, and a
-  // pinned shadow must survive like any other pinned database.
-  const shadowName = shadowDbNameFor(dbName);
-  const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
-  // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
-  if (shadowMeta?.shadowOf === dbName) {
-    if (shadowMeta.protectedAt) {
-      log(ctx, `keeping ${shadowName} — protected`);
-    } else {
-      await dropDatabase(ctx.connector, shadowName, opts.force);
-    }
-  }
   const wasThere = await withBranchLock(ctx, dbName, async () => {
+    // Asked again: it can have been pinned while this one waited.
+    await assertNotProtectedDb(ctx.connector, dbName);
+    // The shadow (if the project ever opted in) is useless without its parent — drop
+    // it too, but ONLY a database whose provenance says it is this parent's shadow:
+    // a branch literally named "<x>_shadow" legitimately owns the same name, and a
+    // pinned shadow must survive like any other pinned database.
+    const shadowName = shadowDbNameFor(dbName);
+    const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
+    // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
+    if (shadowMeta?.shadowOf === dbName) {
+      if (shadowMeta.protectedAt) {
+        log(ctx, `keeping ${shadowName} — protected`);
+      } else {
+        await dropDatabase(ctx.connector, shadowName, opts.force);
+      }
+    }
     const exists = await databaseExists(ctx.connector, dbName);
     await dropDatabase(ctx.connector, dbName, opts.force);
     return exists;

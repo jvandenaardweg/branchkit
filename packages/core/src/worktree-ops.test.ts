@@ -510,9 +510,9 @@ describe("dropWorktreeDb", () => {
     await dropWorktreeDb(ctx, dbName);
 
     expect(pg.dbs.has(dbName)).toBe(false);
-    // Exactly one provenance read (assertNotProtectedDb's check on dbName itself) —
+    // Only the two provenance reads of dbName itself, before and inside its lock —
     // the shadow-provenance lookup was skipped because shadowName === dbName.
-    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT pg_catalog.shobj_description")).length).toBe(1);
+    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT pg_catalog.shobj_description")).length).toBe(2);
   });
 });
 

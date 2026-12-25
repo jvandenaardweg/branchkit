@@ -323,6 +323,39 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     TIMEOUT
   );
 
+  it.each(["reset", "restore", "drop"] as const)(
+    "a pin that is set during a %s stops it",
+    async (operation) => {
+      const { ctx } = makeCtx();
+      const branch = "itest_dev_pin_race";
+      await createWorktreeDb(ctx, branch);
+      await saveCheckpoint(ctx, branch, operation);
+      await run(branch, "INSERT INTO widget VALUES (4)");
+      const pin = () => setWorktreeDbProtected(connector, NAMING, branch, true);
+      const pinsInCopy = interceptQueries(connector, async (query, text, values) => {
+        if (/^CREATE DATABASE .* TEMPLATE/.test(text)) {
+          await pin();
+        }
+        return query(text, values);
+      });
+      const pinsInWait: WorktreeOpsContext["withLock"] = async (key, fn) => {
+        await (key.endsWith(branch) && pin());
+        return fn();
+      };
+      const operations = {
+        drop: () => dropWorktreeDb({ ...ctx, withLock: pinsInWait }, branch),
+        reset: () => createWorktreeDb({ ...ctx, connector: pinsInCopy }, branch),
+        restore: () => restoreCheckpoint({ ...ctx, connector: pinsInCopy }, branch, operation),
+      };
+      await expect(operations[operation]()).rejects.toThrow(/it is protected/);
+      expect(await widgetCount(branch)).toBe(4);
+      expect((await readDbMeta(connector, branch)).protectedAt).toBeTruthy();
+      expect(await dbExists("itest_snap_next")).toBe(false);
+      await dropCheckpointsOf(ctx, branch);
+    },
+    TIMEOUT
+  );
+
   it(
     "listWorktreeDbs / listManagedDbs enumerate the namespace, and purge leaves base",
     async () => {
