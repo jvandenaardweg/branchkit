@@ -25,7 +25,9 @@ export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attn
     s.oid::text AS "sequenceId", format('%I.%I', sn.nspname, s.relname) AS sequence, q.seqincrement < 0 AS down,
     (q.seqstart::numeric - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last,
     a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)
-      AND NOT EXISTS (SELECT FROM pg_partitioned_table p WHERE p.partrelid = c.oid AND (a.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[]))) AS fits
+      AND NOT EXISTS (SELECT FROM pg_partition_tree(c.oid) t JOIN pg_partitioned_table p ON p.partrelid = t.relid
+        JOIN pg_attribute k ON k.attrelid = t.relid AND k.attname = a.attname
+        WHERE k.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[])) AS fits
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   JOIN pg_depend d ON (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
@@ -80,12 +82,7 @@ export const PASSWORD_SQL = `coalesce((SELECT ' password=' || split_part(c, '=',
  * when it is past `n`, and to go `past` `n`. It draws the numbers up to there. With setval() the counter would go
  * back when somebody drew one just before it, which can't happen over a large distance. A superuser can ask too: {@link keepCounters} does.
  */
-export const BASE_SQL = [
-  ROLE_SQL,
-  ours(
-    "count(what text, names text[], n bigint)",
-    "bigint",
-    `DECLARE counter regclass := coalesce(to_regclass(names[1]), to_regclass(names[2])); last bigint; step bigint; first bigint; ahead numeric;
+const COUNT_BODY = `DECLARE counter regclass := coalesce(to_regclass(names[1]), to_regclass(names[2])); last bigint; step bigint; first bigint; ahead numeric;
 BEGIN
   IF NOT pg_has_role(session_user, '${ROLE}', 'MEMBER') THEN RAISE insufficient_privilege; END IF;
   -- One at a time: when two use setval(), the last one could put the counter back.
@@ -108,10 +105,16 @@ BEGIN
       END IF;
       RETURN pg_sequence_last_value(counter);
   END CASE;
-END`,
-    "SECURITY DEFINER"
-  ).replace("CREATE", "CREATE OR REPLACE"),
+END`;
+
+export const BASE_SQL = [
+  ROLE_SQL,
+  ours("count(what text, names text[], n bigint)", "bigint", COUNT_BODY, "SECURITY DEFINER").replace("CREATE", "CREATE OR REPLACE"),
 ];
+
+/** Whether branches can ask this database, and whether {@link BASE_SQL} has nothing to change here. */
+export const ASKED_SQL = `SELECT count(*) = 1 AS "isAsked", coalesce(bool_and(prosrc = ${quoteLiteral(COUNT_BODY)}), false) AND to_regrole('${ROLE}') IS NOT NULL AS "isCurrent"
+  FROM pg_proc WHERE oid = to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)')`;
 
 /** Removes from a branch what {@link branchSql} and {@link LINK_SQL} made. */
 export const REMOVE_SQL = `DO $$ DECLARE t record; f record; BEGIN
@@ -170,8 +173,9 @@ export const LEDGERS_SQL = `SELECT coalesce(array_agg(oid::text) FILTER (WHERE r
 
 /**
  * Whether the statement is one of a migration. Prisma 7 and older note that they start one, and Prisma 8 holds a lock. Drizzle runs them
- * in the transaction that follows on `CREATE TABLE IF NOT EXISTS` for its own table. Of any other tool it is one when
- * the transaction changed the schema.
+ * in the transaction that follows at once on `CREATE TABLE IF NOT EXISTS` for its own table. When it finds none to run, an app can go on with
+ * that connection, but a migration has no parameters: at most its text and comments look like one. Of any other tool it is one when the
+ * transaction changed the schema.
  */
 const migratingSql = ({ ids, isPrisma8 }: Ledgers): string[] => [
   ours(
@@ -194,7 +198,8 @@ BEGIN
       : ""
   }
   IF coalesce(noted, '') = '' THEN RETURN false; END IF;
-  IF noted = 'next' AND now() < statement_timestamp() THEN
+  IF noted LIKE 'next %' AND now() < statement_timestamp() AND extract(epoch FROM now()) < split_part(noted, ' ', 2)::numeric + 1
+    AND regexp_replace(current_query(), '--[^\\n]*|/[*]([^*]|[*]+[^*/])*[*]+/|''[^'']*''', '', 'g') !~ '[$]1(?![0-9])' THEN
     noted := pg_current_xact_id()::text;
     PERFORM set_config('branchkit.migrating', noted, false);
   END IF;
@@ -211,7 +216,7 @@ END`,
     "event_trigger",
     `BEGIN
   IF current_query() ~* 'if not exists[^(]*migrations' THEN
-    PERFORM set_config('branchkit.migrating', 'next', false);
+    PERFORM set_config('branchkit.migrating', 'next ' || extract(epoch FROM clock_timestamp()), false);
   ELSIF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE schema_name <> 'pg_temp' AND command_tag <> 'REFRESH MATERIALIZED VIEW') THEN
     PERFORM set_config('branchkit.migrating', pg_current_xact_id()::text, false);
   END IF;

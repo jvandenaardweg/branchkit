@@ -20,6 +20,7 @@ import { Client, type DatabaseError } from "pg";
 
 import { clientConfigFor } from "./pg-client";
 import {
+  ASKED_SQL,
   BASE_SQL,
   branchSql,
   type CounterRow,
@@ -55,6 +56,15 @@ async function withDatabases<T>(connectionString: string, names: string[], fn: (
 async function runQuietly(client: Client, queries: string[]): Promise<void> {
   // One string of statements is one transaction.
   await client.query([QUIET_SQL, ...queries].join(";\n"));
+}
+
+const readAsked = (client: Client): Promise<{ isAsked: boolean; isCurrent: boolean }> => queryRow(client, ASKED_SQL);
+
+/** Lets branches ask `client`'s database, a base. Writes there only when it has to: that looks as if it has newer rows than the snapshot. */
+async function openBase(client: Client): Promise<void> {
+  if (!(await readAsked(client)).isCurrent) {
+    await runQuietly(client, BASE_SQL);
+  }
 }
 
 const NOT_ALLOWED = "only a superuser can set that up";
@@ -120,7 +130,7 @@ export async function shareCounters(connectionString: string, base: string, bran
     }
     await client.query("BEGIN");
     try {
-      await runQuietly(inBase, BASE_SQL);
+      await openBase(inBase);
       await client.query([QUIET_SQL, ...LINK_SQL].join(";\n"));
       const target = await findRoute(client, base);
       const ledgers = await queryRow<Ledgers>(client, LEDGERS_SQL);
@@ -160,17 +170,13 @@ export async function isSharing(connectionString: string, database: string): Pro
 /** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. Returns why that is not possible, else null. */
 export async function keepCounters(connectionString: string, from: string, to: string): Promise<string | null> {
   return withDatabases(connectionString, [from, to], async (old, next) => {
-    const { isAsked } = await queryRow<{ isAsked: boolean }>(
-      old,
-      `SELECT to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)') IS NOT NULL AS "isAsked"`
-    );
-    if (!isAsked) {
+    if (!(await readAsked(old)).isAsked) {
       return null;
     }
     if (!(await isSuperuser(next))) {
       return NOT_ALLOWED;
     }
-    await runQuietly(next, BASE_SQL);
+    await openBase(next);
     const { rows } = await old.query<CounterRow>(FILLED_SQL);
     await next.query("SELECT pg_catalog.branchkit_count('past', ARRAY[s], n) FROM unnest($1::text[], $2::bigint[]) AS u(s, n)", [
       rows.map(({ sequence }) => sequence),
