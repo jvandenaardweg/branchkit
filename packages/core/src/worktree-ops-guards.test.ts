@@ -127,7 +127,7 @@ describe("ensureShadowDb", () => {
     const { changes, ctx } = setup([DB], { snapshotDbName: `${DB}_shadow` });
     await expect(ensureShadowDb(ctx, DB)).rejects.toThrow(/it is the snapshot database/);
     await expect(ensureShadowDb(ctx, 'x"y')).rejects.toMatchObject({
-      code: "bad-name",
+      code: "BAD_NAME",
       message: expect.stringMatching(/^invalid database name/),
     });
     expect(changes()).toEqual([]);
@@ -181,7 +181,7 @@ describe("a pinned database", () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
     pg.comments.set(DB, PINNED);
     await expect(assertNotProtectedDb(pg, DB)).rejects.toMatchObject({
-      code: "protected",
+      code: "PROTECTED",
       message: expect.stringContaining(`refusing to operate on "${DB}": it is protected`),
     });
     expect(await assertNotProtectedDb(pg, "app_dev_wt_y")).toBeUndefined();

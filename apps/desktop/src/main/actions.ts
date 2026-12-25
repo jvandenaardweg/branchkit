@@ -147,7 +147,7 @@ async function requireProjectWorktree(deps: RunActionDeps, request: ActionReques
   const worktrees = await deps.listWorktrees();
   if (!worktrees.some((wt) => resolve(wt.path) === target)) {
     throw new RefusalError(`refusing ${request.kind} for "${request.worktreePath}" — not a worktree of this project`, {
-      code: "wrong-checkout",
+      code: "WRONG_CHECKOUT",
     });
   }
   return request.worktreePath;
@@ -221,10 +221,10 @@ export async function runAction(
       }
       const doubt = (await currentLeftOver(deps, ops)).get(request.dbName);
       if (doubt && (doubt.reason === "unknown" || request.acceptDoubt !== true)) {
-        throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`, { code: "in-use" });
+        throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`, { code: "IN_USE" });
       }
       if (doubt === undefined) {
-        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "in-use" });
+        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "IN_USE" });
       }
       await ops.dropWorktreeDb(ctx, request.dbName);
       break;

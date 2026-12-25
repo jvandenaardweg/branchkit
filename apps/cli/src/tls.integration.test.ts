@@ -191,7 +191,7 @@ suite("sslmode, against real servers", () => {
       const err: string[] = [];
       const code = await runCli([...argv, ...(argv.includes("--worktree") ? [] : ["--worktree", file("feature")])], {
         color: false,
-        confirm: () => Promise.reject(new RefusalError("pass --yes", { code: "needs-yes" })),
+        confirm: () => Promise.reject(new RefusalError("pass --yes", { code: "NEEDS_YES" })),
         err: (line) => err.push(line),
         out: (line) => out.push(line),
       });

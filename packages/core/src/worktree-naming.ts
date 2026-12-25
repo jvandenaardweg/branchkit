@@ -47,7 +47,7 @@ export function assertSafeIdentifier(label: string, value: string): void {
   if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
     throw new RefusalError(
       `invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`,
-      { code: "bad-name" }
+      { code: "BAD_NAME" }
     );
   }
 }
@@ -68,12 +68,12 @@ export function assertNamingSafe(naming: NamingConfig): void {
   if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
     throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`,
-      { code: "bad-name" }
+      { code: "BAD_NAME" }
     );
   }
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
     throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`, {
-      code: "bad-name",
+      code: "BAD_NAME",
     });
   }
   // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
@@ -82,7 +82,7 @@ export function assertNamingSafe(naming: NamingConfig): void {
   if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
     throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`,
-      { code: "bad-name" }
+      { code: "BAD_NAME" }
     );
   }
 }

@@ -190,7 +190,7 @@ describe("createWorktreeDb", () => {
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toSatisfy(isRefusalError);
     await expect(createWorktreeDb(ctx, "app_snap")).rejects.toMatchObject({
-      code: "not-a-branch-database",
+      code: "NOT_A_BRANCH_DATABASE",
       message: expect.stringMatching(/it is the snapshot database/),
     });
     // No DROP/TEMPLATE ever ran against the reserved names.
@@ -734,7 +734,7 @@ describe("a database whose name says something else than its record", () => {
 
   it("is not dropped or replaced as a branch", async () => {
     await expect(dropWorktreeDb(ctx, snapshot)).rejects.toMatchObject({
-      code: "not-a-branch-database",
+      code: "NOT_A_BRANCH_DATABASE",
       message: expect.stringContaining(`"${snapshot}": it is recorded as a snapshot, of another project`),
     });
     await expect(createWorktreeDb(ctx, snapshot)).rejects.toSatisfy(isRefusalError);
@@ -958,7 +958,7 @@ describe("refreshSnapshot", () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     await expect(refreshSnapshot(ctx)).rejects.toMatchObject({
-      code: "no-base",
+      code: "NO_BASE",
       message: expect.stringMatching(/base database "app_dev" does not exist/),
     });
   });
@@ -1436,7 +1436,7 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
-      code: "migrations-behind",
+      code: "MIGRATIONS_BEHIND",
       message: expect.stringMatching(/would regress the schema/),
     });
   });
@@ -1448,7 +1448,7 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
-      code: "migrations-pending",
+      code: "MIGRATIONS_PENDING",
       message: expect.stringMatching(/pending migration/),
     });
   });
@@ -1461,7 +1461,7 @@ describe("promoteWorktreeDb — guard", () => {
     const opts = (...migrations: string[]) => ({ ...paths, mainBranch: { migrations, name: "trunk" }, worktreePath: "/main" });
 
     await expect(promoteWorktreeDb(ctx, opts("m1"))).rejects.toMatchObject({
-      code: "migrations-ahead",
+      code: "MIGRATIONS_AHEAD",
       message: expect.stringMatching(/not on the branch trunk\. Merge first/),
     });
     await expect(promoteWorktreeDb(ctx, opts("m1", "m2", "m3"))).rejects.toThrow(/on the branch trunk but missing from "app_dev_wt_x"/);
@@ -1489,7 +1489,7 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
 
     await expect(promoteWorktreeDb(ctx, { ...paths, originMigrations: ["m1", "m2"] })).rejects.toMatchObject({
-      code: "migrations-ahead",
+      code: "MIGRATIONS_AHEAD",
       message: expect.stringMatching(/Merge first/),
     });
   });
@@ -1503,7 +1503,7 @@ describe("promoteWorktreeDb — guard", () => {
     const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m3"] };
 
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toMatchObject({
-      code: "main-behind-origin",
+      code: "MAIN_BEHIND_ORIGIN",
       message: expect.stringMatching(/behind origin\/main.*Pull main first/s),
     });
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
@@ -1569,7 +1569,7 @@ describe("promoteWorktreeDb — success", () => {
     };
 
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
-      code: "migrations-pending",
+      code: "MIGRATIONS_PENDING",
       message: expect.stringMatching(/pending migration/),
     });
     expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = 'app_dev'/);
@@ -2024,7 +2024,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
     const { ctx, pg } = setup();
     pg.subscriptions.set("app_dev", ["from_staging"]);
     await expect(promoteWorktreeDb(ctx, request)).rejects.toMatchObject({
-      code: "has-subscription",
+      code: "HAS_SUBSCRIPTION",
       message: expect.stringMatching(/refusing to promote: app_dev has the .* subscription "from_staging"/),
     });
 

@@ -91,7 +91,7 @@ export async function assertReferences(check: Omit<Check, "written">): Promise<v
   const broken = await brokenReferences({ ...check, written: true });
   if (broken.length > 0) {
     throw new CodedError(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`, {
-      code: "merge-failed",
+      code: "MERGE_FAILED",
     });
   }
 }

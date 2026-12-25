@@ -73,7 +73,7 @@ suite("standalone CLI against a real Postgres", () => {
     const err: string[] = [];
     const io: Io = {
       color: false,
-      confirm: () => Promise.reject(new RefusalError("pass --yes", { code: "needs-yes" })),
+      confirm: () => Promise.reject(new RefusalError("pass --yes", { code: "NEEDS_YES" })),
       err: (line) => err.push(line),
       out: (line) => out.push(line),
     };
@@ -359,7 +359,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await cli("check", "--worktree", hotfix)).toMatchObject({ code: 2 });
       expect((await cli("merge", "--undo", "--worktree", hotfix)).json).toEqual({
         error: expect.stringContaining("no database of its own to undo a merge in"),
-        code: "no-database",
+        code: "NO_DATABASE",
         refused: true,
       });
       expect(await dbNames()).toEqual(before);
@@ -1060,7 +1060,7 @@ suite("standalone CLI against a real Postgres", () => {
       const { code, json } = await cli("status", "--worktree", path);
       expect({ code, json }).toEqual({
         code: 2,
-        json: { error: expect.stringContaining("nothing records that Branchkit made it"), code: "name-taken", refused: true },
+        json: { error: expect.stringContaining("nothing records that Branchkit made it"), code: "NAME_TAKEN", refused: true },
       });
     }
     // A record without a link, so that it belongs to neither.
@@ -1140,7 +1140,7 @@ suite("standalone CLI against a real Postgres", () => {
         const { code, json } = await cli(...command, "--worktree", path);
         expect({ code, json }).toEqual({
           code: 2,
-          json: { error: expect.stringContaining("of another project"), code: "name-taken", refused: true },
+          json: { error: expect.stringContaining("of another project"), code: "NAME_TAKEN", refused: true },
         });
       }
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", path]);
@@ -1939,7 +1939,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const settled = ["prices", "--take", "item=branch", "--skip", "note"];
       expect(await mergeIn(main, ...settled)).toMatchObject({
         code: 2,
-        json: { error: expect.stringContaining("Pass --yes"), code: "needs-yes", refused: true },
+        json: { error: expect.stringContaining("Pass --yes"), code: "NEEDS_YES", refused: true },
       });
       const declined = await mergeText(main, false, ...settled);
       expect(declined).toMatchObject({ code: 0, out: "" });
@@ -2272,7 +2272,7 @@ warning: ${stayBehind}`,
       // The plan is for who reads along: with --json, stdout only has the refusal.
       expect(await mergeIn(main, "prices", "--take", "base")).toMatchObject({
         code: 2,
-        json: { error: expect.stringContaining("Pass --yes"), code: "needs-yes", refused: true },
+        json: { error: expect.stringContaining("Pass --yes"), code: "NEEDS_YES", refused: true },
         out: { length: 1 },
       });
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
@@ -2300,7 +2300,7 @@ warning: ${stayBehind}`,
         code: 2,
         json: {
           error: expect.stringMatching(new RegExp(`^nothing is done yet\\. ${question}.* Pass --yes`)),
-          code: "needs-yes",
+          code: "NEEDS_YES",
           refused: true,
         },
         objects: 1,

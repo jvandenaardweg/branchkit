@@ -99,7 +99,7 @@ export async function moveStart(
       if (reason === undefined) {
         throw error;
       }
-      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error, code: "breaks-rule" });
+      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error, code: "BREAKS_RULE" });
     }
   }
 }
@@ -117,7 +117,7 @@ async function takeBack(target: Client, catalog: Catalog, changes: Map<string, C
   }
   if (again.flat().length > 0) {
     throw new RefusalError(`what the merge wrote changed again after it, so undoing it would lose that: ${named(again.flat())}`, {
-      code: "changed-since-merge",
+      code: "CHANGED_SINCE_MERGE",
     });
   }
   for (const change of changes.values()) {
@@ -131,7 +131,7 @@ async function takeBack(target: Client, catalog: Catalog, changes: Map<string, C
   if (broken.length > 0) {
     const rows = broken.map(({ conflict }) => `${conflict.table} ${conflict.key.join("/")} (${reasonOf(conflict)})`);
     throw new RefusalError(`undoing the merge would break a rule of the tables, by what was written after it: ${named(rows)}`, {
-      code: "changed-since-merge",
+      code: "CHANGED_SINCE_MERGE",
     });
   }
   const undone: TablePlan[] = [];
@@ -144,7 +144,7 @@ async function takeBack(target: Client, catalog: Catalog, changes: Map<string, C
         throw error;
       }
       const what = `undoing the merge would break ${rule.name} of ${rule.table}, by what was written after it. ${rule.rows}`;
-      throw new RefusalError(what, { cause: error, code: "changed-since-merge" });
+      throw new RefusalError(what, { cause: error, code: "CHANGED_SINCE_MERGE" });
     }
     const counts = await countRows(target, change);
     if (counts.deleted + counts.inserted + counts.updated > 0) {
@@ -218,14 +218,14 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     if (record?.into !== targetDb || record.mergedAt !== mergedAt) {
       throw new RefusalError(
         `the last merge into ${targetDb} can't be undone any more: that needs what ${branch} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`,
-        { code: "undo-lost" }
+        { code: "UNDO_LOST" }
       );
     }
     const [catalog, startCatalog] = [await readCatalog(target), await readCatalog(start)];
     const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: startCatalog, name: "the merge" });
     if (differences.length > 0) {
       throw new RefusalError(`the tables changed since the merge, so it can't be undone: ${differences.join("; ")}`, {
-        code: "tables-differ",
+        code: "TABLES_DIFFER",
       });
     }
 
@@ -249,7 +249,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     await lockTables(target, catalog, changes);
     if ((await readNotes(target))?.mergedAt !== mergedAt) {
       throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`, {
-        code: "changed-meanwhile",
+        code: "CHANGED_MEANWHILE",
       });
     }
     const undone = await takeBack(target, catalog, changes);

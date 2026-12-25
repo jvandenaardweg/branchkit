@@ -22,6 +22,6 @@ export async function assertSameDbs({ ctx }: Pick<CliContext, "ctx">, names: str
   const now = await readDbIds(ctx.connector);
   const changed = names.find((name) => now.get(name) !== shown.get(name));
   if (changed !== undefined) {
-    throw new RefusalError(`${changed} was dropped or replaced meanwhile — nothing done`, { code: "changed-meanwhile" });
+    throw new RefusalError(`${changed} was dropped or replaced meanwhile — nothing done`, { code: "CHANGED_MEANWHILE" });
   }
 }

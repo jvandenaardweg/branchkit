@@ -505,7 +505,7 @@ suite.each([
       );
       const isRefused = isRecounted || wanted.conflicts.length > 0;
       if (isRefused) {
-        expect(refusal, `seed ${seed}: ${wanted.conflicts.join(", ")}`).toMatchObject({ code: "changed-since-merge" });
+        expect(refusal, `seed ${seed}: ${wanted.conflicts.join(", ")}`).toMatchObject({ code: "CHANGED_SINCE_MERGE" });
       } else {
         expect(refusal, `seed ${seed}`).toBeNull();
         expect(differences(began, await read(clients.start)), `seed ${seed}`).toEqual([]);
