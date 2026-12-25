@@ -55,8 +55,10 @@ jobs:
         include:
           - { runner: ubuntu-latest, targets: linux-x64, postgres: 19 13 }
           - { runner: ubuntu-24.04-arm, targets: linux-arm64, postgres: 14 16 }
-          # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there.
-          - { runner: macos-26-intel, targets: darwin-x64 darwin-arm64 }
+          # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there. Not macOS 26:
+          # some of those freeze halfway, and then no limit works and nothing starts the job again.
+          # https://github.com/actions/runner-images/issues/15596
+          - { runner: macos-15-intel, targets: darwin-x64 darwin-arm64 }
     steps:
       # Some Macs lose their network for minutes. With these limits such a job fails early, and restart-lost-jobs.yml starts it
       # again: one that comes to the limit of the whole job counts as stopped by somebody.
@@ -161,7 +163,7 @@ jobs:
       - uses: actions/download-artifact@v8
         timeout-minutes: 5
         with:
-          name: programs-macos-26-intel
+          name: programs-macos-15-intel
           path: apps/cli/out
 
       - name: Unpack the program
