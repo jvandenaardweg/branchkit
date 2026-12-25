@@ -2,11 +2,12 @@
  * The integration tests against a one-file build instead of this source: BRANCHKIT_BIN is the program that
  * scripts/one-file.mjs made, and BRANCHKIT_TEST_PG the version of the server, 18 without one.
  */
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { Io } from "../io";
 import { setOwnTools } from "../own-tools";
+import type { Ran } from "./project";
 
 export const PROGRAM = process.env.BRANCHKIT_BIN ? resolve(process.env.BRANCHKIT_BIN) : null;
 
@@ -24,23 +25,26 @@ export function bringToolsOfProgram(): void {
   setOwnTools({ id: "test", pg_dump: join(TOOLS_OF_PROGRAM, "pg_dump"), pg_restore: join(TOOLS_OF_PROGRAM, "pg_restore") });
 }
 
-/** One call of the program, with this process's environment and folder. */
-export function runProgram(program: string, argv: string[], io: Pick<Io, "err" | "out">): Promise<number> {
+/** What a command that was started printed, and how it ended: with -1 by a signal. */
+export function ended(child: ChildProcess): Promise<Ran> {
   return new Promise((done, fail) => {
-    // Or it could say that there is a newer Branchkit.
-    const env = { BRANCHKIT_NO_UPDATE_CHECK: "1", ...process.env };
-    const child = spawn(program, argv, { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] });
     const text = { err: "", out: "" };
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
     child.on("error", fail);
-    child.on("close", (code) => {
-      for (const to of ["out", "err"] as const) {
-        for (const line of text[to].split("\n").slice(0, -1)) {
-          io[to](line);
-        }
-      }
-      done(code ?? -1);
-    });
+    child.on("close", (code) => done({ code: code ?? -1, ...text }));
   });
+}
+
+/** One call of the program, with this process's environment and folder. */
+export async function runProgram(program: string, argv: string[], io: Pick<Io, "err" | "out">): Promise<number> {
+  // Or it could say that there is a newer Branchkit.
+  const env = { BRANCHKIT_NO_UPDATE_CHECK: "1", ...process.env };
+  const ran = await ended(spawn(program, argv, { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] }));
+  for (const to of ["out", "err"] as const) {
+    for (const line of ran[to].split("\n").slice(0, -1)) {
+      io[to](line);
+    }
+  }
+  return ran.code;
 }

@@ -5,7 +5,8 @@
 import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type Computer, ended } from "./computer";
+import type { Computer } from "./computer";
+import { ended } from "./one-file";
 
 export interface OrmTool {
   /** Fails unless the database that DATABASE_URL leads to is exactly what the code says. */
@@ -15,12 +16,12 @@ export interface OrmTool {
   /** The package in tests/fixtures that has it. */
   fixture: string;
   /** The oldest Postgres that it works with, where that is newer than the oldest of Branchkit. */
-  from?: number;
+  oldestPostgres?: number;
   /** Write a migration for what changed in the schema, and run it: with `prefix`, such as `branchkit run -- `, before each command. */
   migrate(computer: Computer, path: string, name: string, prefix?: string): Promise<void>;
   name: string;
   /** Runs what is not on the database yet. */
-  runs: string;
+  applyCommand: string;
   /** Where the schema is, and what a column looks like in it. */
   schema: { column(name: string): string; file: string };
   /** Finish a `git merge` that stopped at files that the tool writes, which both branches changed. */
@@ -54,29 +55,29 @@ async function inTerminal(computer: Computer, path: string, line: string): Promi
   }
 }
 
-const prisma6: OrmTool = {
-  async check(computer, path, prefix = "") {
+/** Compare what `both` names: the database, and the schema in the code. */
+const checkWith =
+  (both: string): OrmTool["check"] =>
+  async (computer, path, prefix = "") => {
     await computer.ok(path, `${prefix}npx prisma migrate status`);
-    const both = "--from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma";
     await computer.ok(path, `${prefix}npx prisma migrate diff ${both} --exit-code`);
-  },
+  };
+
+const prisma6: OrmTool = {
+  check: checkWith("--from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma"),
   files: {
     "prisma/schema.prisma": `datasource db {\n  provider = "postgresql"\n  url      = env("DATABASE_URL")\n}\n${PRISMA_MODELS}`,
   },
   fixture: "prisma-app",
   migrate: (computer, path, name, prefix = "") => inTerminal(computer, path, `${prefix}npx prisma migrate dev --name ${name}`),
   name: "Prisma 6",
-  runs: "npx prisma migrate deploy",
+  applyCommand: "npx prisma migrate deploy",
   schema: { column: (name) => `${name} Int?`, file: "prisma/schema.prisma" },
 };
 
 const prisma7: OrmTool = {
   ...prisma6,
-  async check(computer, path, prefix = "") {
-    await computer.ok(path, `${prefix}npx prisma migrate status`);
-    const both = "--from-config-datasource --to-schema prisma/schema.prisma";
-    await computer.ok(path, `${prefix}npx prisma migrate diff ${both} --exit-code`);
-  },
+  check: checkWith("--from-config-datasource --to-schema prisma/schema.prisma"),
   files: {
     "prisma.config.ts": `${DOTENV}import { defineConfig } from "prisma/config";
 
@@ -105,15 +106,15 @@ export default definePrismaConfig({
     "prisma/schema.prisma": `// use prisma-8\n\ncapabilities {\n  +postgres15\n  +postgresDriver\n}\n${PRISMA_MODELS}`,
   },
   fixture: "prisma-8-app",
-  from: 15,
+  oldestPostgres: 15,
   async migrate(computer, path, name, prefix = "") {
     await computer.ok(path, "npx prisma contract emit");
     await computer.ok(path, `npx prisma migration plan --name ${name}`);
     await computer.ok(path, `${prefix}npx prisma db migrate`);
   },
   name: "Prisma 8",
-  runs: "npx prisma db migrate",
-  schema: { column: (name) => `${name} Int?`, file: "prisma/schema.prisma" },
+  applyCommand: "npx prisma db migrate",
+  schema: prisma6.schema,
   // Both branches planned from the same contract, so what they came to is one migration away from either: for the database of
   // this branch, and for the base, which has the other one's.
   async settle(computer, path) {
@@ -173,7 +174,7 @@ export const customer = pgTable("customer", {
     await computer.ok(path, `${prefix}npx drizzle-kit migrate`);
   },
   name: "Drizzle",
-  runs: "npx drizzle-kit migrate",
+  applyCommand: "npx drizzle-kit migrate",
   schema: { column: (name) => `${name}: integer(),`, file: "src/db/schema.ts" },
   // The journal gets the migrations of both, in the order that they were made in, and the newest snapshot what both changed.
   settle(computer, path) {

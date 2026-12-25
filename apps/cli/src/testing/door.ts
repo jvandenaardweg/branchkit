@@ -8,8 +8,8 @@ export interface Door {
   close(): Promise<void>;
   /** Called with everything that a client sends, before the server gets it: false shuts the door for that client. */
   lets: (text: string) => boolean;
-  /** `url` through this door. */
-  through(url: string): string;
+  /** The way to the database through this door. */
+  url: string;
 }
 
 export async function doorTo(url: string): Promise<Door> {
@@ -25,11 +25,7 @@ export async function doorTo(url: string): Promise<Door> {
   const door: Door = {
     close: () => new Promise((done) => server.close(() => done())),
     lets: () => true,
-    through(to) {
-      const through = new URL(to);
-      through.host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-      return through.toString();
-    },
+    url: Object.assign(new URL(url), { host: `127.0.0.1:${(server.address() as AddressInfo).port}` }).toString(),
   };
   return door;
 }

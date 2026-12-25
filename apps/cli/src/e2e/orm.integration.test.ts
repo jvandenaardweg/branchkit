@@ -33,16 +33,15 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it.concurrent.each(ORM_TOOLS.filter(({ from = 0 }) => (major as number) >= from))(
+  it.concurrent.each(ORM_TOOLS.filter(({ oldestPostgres = 0 }) => (major as number) >= oldestPostgres))(
     "$name: takes the migrations and the data of every branch to the base",
     async (tool) => {
-      const base = `${tool.name.toLowerCase().replace(" ", "")}_dev`;
+      const slug = tool.name.toLowerCase().replace(" ", "");
+      const base = `${slug}_dev`;
       const dir = join(tmp, base);
       const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
       const computer = computerIn(dir);
-      const { git, ok, run } = computer;
-      const json = async (path: string, line: string): Promise<Record<string, unknown>> =>
-        JSON.parse(await ok(path, `branchkit ${line} --json`)) as Record<string, unknown>;
+      const { git, json, ok, run } = computer;
       const rows = async (db: string, table: string): Promise<string> =>
         (await sql(db, `SELECT * FROM ${table} ORDER BY id`)).map((row) => Object.values(row).map(String).join(" ")).join(", ");
       const commit = (path: string, message: string): void => {
@@ -159,7 +158,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       expect(cartId).not.toEqual(baseId);
       git(shop, "switch", "-q", "main");
       git(shop, "merge", "-q", "new-cart");
-      await ok(shop, tool.runs);
+      await ok(shop, tool.applyCommand);
       await tool.check(computer, shop);
       await ok(shop, "branchkit merge new-cart --yes");
       const added = [`${String(cartId.id)} sofa 60 null`, `${String(baseId.id)} shelf 70 null`].toSorted();
@@ -174,7 +173,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const names = (await sql("postgres", "SELECT datname FROM pg_database")).map(({ datname }) => String(datname));
       const { databases } = await json(shop, "tree");
       const listed = (databases as { name: string }[]).map(({ name }) => name).toSorted();
-      expect(names.filter((name) => name.includes(tool.name.toLowerCase().replace(" ", ""))).toSorted()).toEqual(listed);
+      expect(names.filter((name) => name.includes(slug)).toSorted()).toEqual(listed);
       expect(listed).toEqual([base, backup, expect.stringMatching(/_snapshot$/)]);
       expect(names.filter((name) => name.includes("shadow"))).toEqual([]);
     },

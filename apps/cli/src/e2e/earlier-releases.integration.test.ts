@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { computerIn, quote } from "../testing/computer";
 import { PROGRAM, TOOLS_OF_PROGRAM } from "../testing/one-file";
+import { makeProducts } from "../testing/products";
 import { useServer } from "../testing/server";
 import { systemPgMajor } from "../testing/system-pg";
 
@@ -46,7 +47,8 @@ async function fileOf(version: string, sha256: string): Promise<string> {
 }
 
 describe.skipIf(major === null)("a project from an earlier release", () => {
-  const { sql, uriFor } = useServer(major as number);
+  const server = useServer(major as number);
+  const { sql, uriFor } = server;
   let tmp: string;
 
   beforeAll(() => {
@@ -62,39 +64,26 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
     async (version, sha256) => {
       const base = `shop${version.replaceAll(".", "")}`;
       const dir = join(tmp, base);
-      const [main, sale, tax, docs] = ["shop", "add-sale", "fix-tax", "docs"].map((name) => join(dir, name));
+      const [main, sale, tax, login] = ["shop", "add-sale", "fix-tax", "add-login"].map((name) => join(dir, name));
       const [saleDb, taxDb, cartDb] = ["add_sale", "fix_tax", "new_cart"].map((name) => `${base}_dev_${name}`);
-      const { git, install, ok, run } = computerIn(dir);
-      const json = async (path: string, line: string): Promise<Record<string, unknown>> =>
-        JSON.parse(await ok(path, `branchkit ${line} --json`)) as Record<string, unknown>;
-      const rows = async (db: string): Promise<string> =>
-        (await sql(db, "SELECT * FROM product ORDER BY id")).map(({ id, name }) => `${String(id)} ${String(name)}`).join(", ");
-      const names = async (): Promise<string[]> =>
-        (await sql("postgres", `SELECT datname FROM pg_database WHERE datname LIKE '%${base}%'`)).map(({ datname }) => String(datname));
-
-      mkdirSync(main);
-      git(main, "init", "-q", "-b", "main");
-      writeFileSync(join(main, ".gitignore"), ".env*\n");
-      writeFileSync(join(main, ".env"), `DATABASE_URL=${uriFor(base)}\n`);
-      git(main, "add", "-A");
-      git(main, "commit", "-q", "-m", "init");
-      await sql("postgres", `CREATE DATABASE ${base}`);
-      await sql(base, "CREATE TABLE product (id serial PRIMARY KEY, name text); INSERT INTO product (name) VALUES ('lamp'), ('chair')");
+      const computer = computerIn(dir);
+      const { git, install, json, ok, run } = computer;
+      const { dbNames, rows } = await makeProducts(computer, server, main, base, uriFor(base));
 
       // What the earlier release does: a copy, a fork of it, a worktree that stays on the base, a branch in the main folder, a
       // merge and a checkpoint. The first one had no branches outside worktrees, and no merge.
       const isFirst = version === "0.1.1";
       const older = `exec ${quote(process.execPath)} ${quote(await fileOf(version, sha256))}`;
-      const own = await ok(main, "branchkit --help");
-      const back = install(PROGRAM === null ? older : `PATH=${quote(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
+      const help = await ok(main, "branchkit --help");
+      const update = install(PROGRAM === null ? older : `PATH=${quote(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);
       await ok(main, "branchkit init");
-      for (const path of [sale, tax, docs]) {
+      for (const path of [sale, tax, login]) {
         git(main, "worktree", "add", "-q", "-b", path.replace(`${dir}/`, ""), path);
       }
       await ok(sale, "branchkit new");
       await ok(tax, "branchkit new --from add-sale");
-      await ok(docs, "branchkit use-base");
+      await ok(login, "branchkit use-base");
       await sql(saleDb, "UPDATE product SET name = 'small lamp' WHERE id = 1");
       if (!isFirst) {
         await ok(main, "branchkit hook install");
@@ -108,8 +97,8 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await sql(base, "UPDATE product SET name = 'big chair' WHERE id = 2");
 
       // After the update every folder is on the database that it was on.
-      back();
-      expect(await ok(main, "branchkit --help")).toBe(own);
+      update();
+      expect(await ok(main, "branchkit --help")).toBe(help);
       const { databases } = await json(main, "tree");
       expect((databases as { name: string }[]).map(({ name }) => name)).toEqual(
         expect.arrayContaining([base, saleDb, taxDb, `ckpt_${saleDb}_before`, `${base}_snapshot`])
@@ -118,7 +107,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
         [main, base],
         [sale, saleDb],
         [tax, taxDb],
-        [docs, base],
+        [login, base],
       ]) {
         expect(await json(path, "status")).toMatchObject({ database });
       }
@@ -155,15 +144,15 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       const promoted = await rows(taxDb);
       const { backup } = await json(tax, "promote --yes");
       expect(await rows(base)).toBe(promoted);
-      expect(await json(docs, "new")).toMatchObject({ database: `${base}_dev_docs` });
-      expect(await rows(`${base}_dev_docs`)).toBe(promoted);
+      expect(await json(login, "new")).toMatchObject({ database: `${base}_dev_add_login` });
+      expect(await rows(`${base}_dev_add_login`)).toBe(promoted);
 
-      for (const path of [sale, tax, docs]) {
+      for (const path of [sale, tax, login]) {
         git(main, "worktree", "remove", "--force", path);
       }
-      git(main, "branch", "-q", "-D", ...(isFirst ? ["docs"] : ["docs", "new-cart"]));
+      git(main, "branch", "-q", "-D", ...(isFirst ? ["add-login"] : ["add-login", "new-cart"]));
       await ok(main, "branchkit prune --yes");
-      expect((await names()).toSorted()).toEqual([base, backup, `${base}_snapshot`]);
+      expect(await dbNames()).toEqual([base, backup, `${base}_snapshot`]);
     },
     300_000
   );

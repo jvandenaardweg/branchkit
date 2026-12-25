@@ -2,13 +2,14 @@
  * What somebody sees who types `branchkit` in a real terminal, and what their keys do. The other tests of the setup, the view and
  * the questions bring a terminal of their own, so only here do the keys, the colors and the size come from the system.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type Computer, computerIn } from "../testing/computer";
+import { makeProducts, type Products } from "../testing/products";
 import { useServer } from "../testing/server";
 import { systemPgMajor } from "../testing/system-pg";
 
@@ -20,30 +21,21 @@ const AFTER = "echo exit $?; stty -a | grep -oE -- '-?(icanon|echo) '";
 const AS_BEFORE = /exit (\d+)\s+(?:icanon\s+echo|echo\s+icanon)\s*$/;
 
 describe.skipIf(major === null)("branchkit in a terminal", () => {
-  const { sql, uriFor } = useServer(major as number);
+  const server = useServer(major as number);
+  const { sql, uriFor } = server;
   let computer: Computer;
   let main: string;
+  let rows: Products["rows"];
   let sale: string;
   let tax: string;
   let tmp: string;
-
-  const names = async (db: string): Promise<string> =>
-    (await sql(db, "SELECT name FROM product ORDER BY id")).map(({ name }) => String(name)).join(", ");
 
   beforeAll(async () => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-terminal-")));
     computer = computerIn(tmp);
     [main, sale, tax] = ["desk", "add-sale", "fix-tax"].map((name) => join(tmp, name));
-    const { git } = computer;
-    mkdirSync(main);
-    writeFileSync(join(main, ".gitignore"), ".env*\n");
-    writeFileSync(join(main, ".env"), `DATABASE_URL=${uriFor("desk")}\n`);
-    git(main, "init", "-q", "-b", "main");
-    git(main, "add", "-A");
-    git(main, "commit", "-q", "-m", "init");
-    git(main, "worktree", "add", "-q", "-b", "add-sale", sale);
-    await sql("postgres", "CREATE DATABASE desk");
-    await sql("desk", "CREATE TABLE product (id serial PRIMARY KEY, name text); INSERT INTO product (name) VALUES ('lamp'), ('chair')");
+    ({ rows } = await makeProducts(computer, server, main, "desk", uriFor("desk")));
+    computer.git(main, "worktree", "add", "-q", "-b", "add-sale", sale);
   });
   afterAll(() => {
     rmSync(tmp, { force: true, recursive: true });
@@ -67,7 +59,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     expect(AS_BEFORE.exec(out)?.[1], out).toBe("0");
     expect(out.split(TAKES_SCREEN)).toHaveLength(2);
     expect(out.lastIndexOf(GIVES_SCREEN_BACK)).toBeGreaterThan(out.lastIndexOf(TAKES_SCREEN));
-    expect(await names("desk_dev_add_sale")).toBe("lamp, chair");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
     expect(readFileSync(join(sale, ".env.local"), "utf8")).toContain(uriFor("desk_dev_add_sale"));
   }, 60_000);
 
@@ -97,9 +89,9 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     seat.type(CTRL_C);
     const { out } = await seat.ended;
     expect(AS_BEFORE.exec(out)?.[1], out).toBe("0");
-    expect(await names("desk_dev_add_sale")).toBe("lamp, chair");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
     await computer.ok(sale, "branchkit checkpoint restore sofa --yes");
-    expect(await names("desk_dev_add_sale")).toBe("lamp, sofa");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
   }, 60_000);
 
   it("gives the screen back when it is killed", async () => {
@@ -116,19 +108,19 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     await no.sees("Continue? [y/N]");
     no.type(`n${ENTER}`);
     expect((await no.ended).out).toMatch(AS_BEFORE);
-    expect(await names("desk_dev_add_sale")).toBe("lamp, sofa");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
     const stop = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
     await stop.sees("Continue? [y/N]");
     stop.type(CTRL_C);
     const stopped = AS_BEFORE.exec((await stop.ended).out);
     expect(stopped).not.toBeNull();
     expect(stopped?.[1]).not.toBe("0");
-    expect(await names("desk_dev_add_sale")).toBe("lamp, sofa");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
     const yes = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
     await yes.sees("Continue? [y/N]");
     yes.type(`y${ENTER}`);
     expect((await yes.ended).out).toMatch(AS_BEFORE);
-    expect(await names("desk_dev_add_sale")).toBe("lamp, chair");
+    expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
 
     computer.git(main, "worktree", "add", "-q", "-b", "fix-tax", tax);
     const run = computer.sit(tax, `branchkit run -- sh -c 'echo "on $DATABASE_URL"'; ${AFTER}`, "80x24");

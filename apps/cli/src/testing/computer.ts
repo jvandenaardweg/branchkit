@@ -7,21 +7,19 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { buildSync } from "esbuild";
 import { expect, vi } from "vitest";
 
 import { programsIn } from "./on-path";
-import { PROGRAM } from "./one-file";
+import { PROGRAM, ended } from "./one-file";
 import type { Ran } from "./project";
 
-/** What starts the CLI as a process of its own. */
-export const CLI: string[] =
-  PROGRAM === null ? [process.execPath, "--import", import.meta.resolve("tsx"), join(import.meta.dirname, "..", "index.ts")] : [PROGRAM];
-
 export interface Computer {
-  env: Record<string, string>;
   git(cwd: string, ...args: string[]): string;
   /** Have `branchkit` be `command`, a line in a shell, until what this returns is called. */
   install(command: string): () => void;
+  /** Run `branchkit <line> --json` in `cwd`, which has to succeed, and return what it printed. */
+  json(cwd: string, line: string): Promise<Record<string, unknown>>;
   /** Run `line` in `cwd`, which has to succeed, and return what it printed. */
   ok(cwd: string, line: string): Promise<string>;
   run(cwd: string, line: string): Promise<Ran>;
@@ -40,18 +38,23 @@ export interface Seat {
   type(keys: string): void;
 }
 
-/** What a command that was started printed, and how it ended. */
-export function ended(child: ChildProcess): Promise<Ran> {
-  return new Promise((done, fail) => {
-    const text = { err: "", out: "" };
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
-    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
-    child.on("error", fail);
-    child.on("close", (code) => done({ code: code ?? -1, ...text }));
-  });
-}
-
 export const quote = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
+
+/** Make one file of this source in `dir`, which starts several times faster: a test starts it hundreds of times. */
+function bundleIn(dir: string): string {
+  const outfile = join(dir, "branchkit.cjs");
+  const src = join(import.meta.dirname, "..");
+  buildSync({
+    bundle: true,
+    define: { "import.meta.dirname": JSON.stringify(src) },
+    entryPoints: [join(src, "index.ts")],
+    external: ["pg-native"],
+    format: "cjs",
+    outfile,
+    platform: "node",
+  });
+  return outfile;
+}
 
 /** The computer, with its home and its programs in `dir`. */
 export function computerIn(dir: string): Computer {
@@ -62,7 +65,7 @@ export function computerIn(dir: string): Computer {
     programsIn(bin, { branchkit: `${command} "$@"` });
     return () => void install(own);
   };
-  const own = `exec ${CLI.map(quote).join(" ")}`;
+  const own = `exec ${(PROGRAM === null ? [process.execPath, bundleIn(dir)] : [PROGRAM]).map(quote).join(" ")}`;
   install(own);
   const env = {
     BRANCHKIT_NO_UPDATE_CHECK: "1",
@@ -84,8 +87,12 @@ export function computerIn(dir: string): Computer {
     return spawn(command, args, { cwd, env, stdio: [terminal === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
   };
   const run: Computer["run"] = (cwd, line) => ended(start(cwd, line));
+  const ok: Computer["ok"] = async (cwd, line) => {
+    const { code, err, out } = await run(cwd, line);
+    expect(code, `${line}\n${out}\n${err}`).toBe(0);
+    return out;
+  };
   return {
-    env,
     git: (cwd, ...args) =>
       execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
         encoding: "utf8",
@@ -93,11 +100,8 @@ export function computerIn(dir: string): Computer {
         stdio: ["ignore", "pipe", "pipe"],
       }),
     install,
-    async ok(cwd, line) {
-      const { code, err, out } = await run(cwd, line);
-      expect(code, `${line}\n${out}\n${err}`).toBe(0);
-      return out;
-    },
+    json: async (cwd, line) => JSON.parse(await ok(cwd, `branchkit ${line} --json`)) as Record<string, unknown>,
+    ok,
     run,
     sit(cwd, line, size) {
       const child = start(cwd, line, { terminal: size });

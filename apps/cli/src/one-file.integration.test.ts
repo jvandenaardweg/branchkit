@@ -19,12 +19,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
-import { connectionStringForDb, createConnector } from "@branchkit/node/pg-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PROGRAM, PROGRAM_SYSTEM, runProgram, SERVER_MAJOR } from "./testing/one-file";
 import { programFile, startReleases } from "./testing/releases";
+import { useServer } from "./testing/server";
 import { putOnServer } from "./testing/server-files";
 
 const SCHEMA = `
@@ -44,14 +43,10 @@ const CONTENTS = `
     shout('x') AS shout, nextval('author_id_seq') AS next`;
 
 describe.skipIf(PROGRAM === null)("the one-file build, with only git on the computer", () => {
-  let server: { stop?(): Promise<unknown>; url: string };
+  const { sql, uriFor } = useServer(SERVER_MAJOR);
   let tmp: string;
   let repo: string;
   let env: Record<string, string>;
-
-  const uriFor = (db: string): string => connectionStringForDb(server.url, db);
-  const sql = (db: string, text: string): Promise<Record<string, unknown>[]> =>
-    createConnector(server.url).withClient(db, async (client) => (await client.query<Record<string, unknown>>(text)).rows);
 
   const branchkit = (cwd: string, ...args: string[]): { code: number | null; err: string; out: string } => {
     const { error, status, stderr, stdout } = spawnSync(PROGRAM as string, args, { cwd, encoding: "utf8", env });
@@ -64,12 +59,6 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   beforeAll(async () => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-one-file-")));
-    if (process.env.BRANCHKIT_TEST_URL) {
-      server = { url: process.env.BRANCHKIT_TEST_URL };
-    } else {
-      const container = await startPostgres(SERVER_MAJOR);
-      server = { stop: () => container.stop(), url: container.getConnectionUri() };
-    }
     // Not /usr/bin, where a Linux has Node and pg_dump as well.
     const bin = join(tmp, "bin");
     mkdirSync(bin);
@@ -90,11 +79,8 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   }, 180_000);
 
   afterAll(async () => {
-    if (server) {
-      for (const { datname } of await sql("postgres", String.raw`SELECT datname FROM pg_database WHERE datname LIKE '%onefile\_%'`)) {
-        await sql("postgres", `DROP DATABASE "${String(datname)}" WITH (FORCE)`);
-      }
-      await server.stop?.();
+    for (const { datname } of await sql("postgres", String.raw`SELECT datname FROM pg_database WHERE datname LIKE '%onefile\_%'`)) {
+      await sql("postgres", `DROP DATABASE "${String(datname)}" WITH (FORCE)`);
     }
     rmSync(tmp, { force: true, recursive: true });
   });

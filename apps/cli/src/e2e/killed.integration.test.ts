@@ -4,15 +4,17 @@
  * once more finishes it.
  */
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn, ended } from "../testing/computer";
+import { computerIn } from "../testing/computer";
 import { type Door, doorTo } from "../testing/door";
+import { ended } from "../testing/one-file";
+import { makeProducts } from "../testing/products";
 import type { Ran } from "../testing/project";
 import { useServer } from "../testing/server";
 import { systemPgMajor } from "../testing/system-pg";
@@ -28,7 +30,7 @@ interface Rows {
   branch: string | null;
 }
 
-interface Shop {
+interface Between {
   /** Run a command in the folder of the branch, or of the main one, which has to succeed. */
   branchkit(line: string, where?: "main"): Promise<string>;
   rows(): Promise<Rows>;
@@ -37,7 +39,7 @@ interface Shop {
 
 interface Killed {
   /** Make a difference for the command to act on, and say which rows it leaves. */
-  before(shop: Shop, nth: number): Promise<Rows>;
+  before(between: Between, nth: number): Promise<Rows>;
   /** Whether the rows that the base had stay in a backup. */
   keepsBase?: true;
   line: string;
@@ -130,7 +132,8 @@ async function killAt(command: ChildProcess, nth: number, door: Door): Promise<{
 }
 
 describe.skipIf(major === null)("a command that is killed", () => {
-  const { sql, uriFor } = useServer(major as number);
+  const server = useServer(major as number);
+  const { sql, uriFor } = server;
   let tmp: string;
 
   beforeAll(() => {
@@ -148,54 +151,44 @@ describe.skipIf(major === null)("a command that is killed", () => {
       const [main, worktree] = ["shop", "add-sale"].map((name) => join(dir, name));
       const folder = where === "main" ? main : worktree;
       const door = await doorTo(uriFor(base));
-      const { git, ok, run, start } = computerIn(dir);
-      mkdirSync(main);
-      writeFileSync(join(main, ".gitignore"), ".env*\n");
-      writeFileSync(join(main, ".env"), `DATABASE_URL=${door.through(uriFor(base))}\n`);
-      git(main, "init", "-q", "-b", "main");
-      git(main, "add", "-A");
-      git(main, "commit", "-q", "-m", "init");
+      const computer = computerIn(dir);
+      const { git, json, ok, run, start } = computer;
+      const products = await makeProducts(computer, server, main, base, door.url);
       git(main, "worktree", "add", "-q", "-b", "add-sale", worktree);
 
-      const names = async (): Promise<string[]> =>
-        (await sql("postgres", `SELECT datname FROM pg_database WHERE datname LIKE '%${base}%'`)).map(({ datname }) => String(datname));
-      const rowsOf = async (db: string): Promise<string> =>
-        (await sql(db, "SELECT * FROM product ORDER BY id")).map(({ id, name }) => `${String(id)} ${String(name)}`).join(", ");
-      const shop: Shop = {
+      const between: Between = {
         branchkit: (typed, at) => ok(at === "main" ? main : worktree, `branchkit ${typed}`),
-        rows: async () => ({ base: await rowsOf(base), branch: (await names()).includes(branch) ? await rowsOf(branch) : null }),
+        rows: async () => ({
+          base: await products.rows(base),
+          branch: (await products.dbNames()).includes(branch) ? await products.rows(branch) : null,
+        }),
         sql: (on, text) => sql(on === "base" ? base : branch, text),
       };
-      await sql("postgres", `CREATE DATABASE ${base}`);
-      await shop.sql(
-        "base",
-        "CREATE TABLE product (id serial PRIMARY KEY, name text); INSERT INTO product (name) VALUES ('lamp'), ('chair')"
-      );
-      await shop.branchkit("new");
+      await between.branchkit("new");
 
       let nth = 0;
       let isKilled = true;
       while (isKilled) {
         nth += 1;
-        const after = await before(shop, nth);
-        const old = await shop.rows();
+        const after = await before(between, nth);
+        const old = await between.rows();
         const { at, ran } = await killAt(start(folder, `exec branchkit ${line}`), nth, door);
         isKilled = at !== null;
         const when = `killed at ${JSON.stringify(at)}`;
         expect(ran.code, `${when}: ${ran.err}`).toBe(isKilled ? -1 : 0);
-        const now = await shop.rows();
+        const now = await between.rows();
         expect([old, after], when).toContainEqual(now);
         if (isKilled) {
           const again = await run(folder, `branchkit ${line}`);
           // It can say that there is nothing left to do.
           expect(again.code, `${when}: ${again.err}`).toBeOneOf(isDeepStrictEqual(now, after) ? [0, 2] : [0]);
         }
-        expect(await shop.rows(), when).toEqual(after);
-        const all = await names();
+        expect(await between.rows(), when).toEqual(after);
+        const all = await products.dbNames();
         if (keepsBase) {
-          expect(await Promise.all(all.filter((name) => name.includes("_bak_")).map(rowsOf)), when).toContain(old.base);
+          expect(await Promise.all(all.filter((name) => name.includes("_bak_")).map(products.rows)), when).toContain(old.base);
         }
-        const { databases, startCopies } = JSON.parse(await shop.branchkit("tree --json")) as Record<string, { name: string }[]>;
+        const { databases, startCopies } = (await json(worktree, "tree")) as Record<string, { name: string }[]>;
         const listed = [...databases, ...startCopies].map(({ name }) => name);
         expect(all.toSorted(), when).toEqual(listed.toSorted());
       }
