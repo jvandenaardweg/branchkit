@@ -3,7 +3,7 @@
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
-import { CodedError } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -49,6 +49,13 @@ export interface CatalogDb {
 
 /** Connection-level error codes meaning "Postgres isn't reachable" (vs a query problem). */
 const UNREACHABLE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "ETIMEDOUT", "EHOSTUNREACH", "EAI_AGAIN"]);
+
+/**
+ * What connecting ends with when a server stays silent, or hangs up before Postgres speaks: a container's port does that while the
+ * Postgres in it is not up. Not "timeout exceeded when trying to connect", which waited for our own pool and not for a server.
+ */
+const NO_ANSWER =
+  /^(?:timeout expired|Connection terminated (?:unexpectedly|due to connection timeout)|(?:read|write) (?:ECONNRESET|EPIPE))$/;
 
 /** And those meaning that this computer does not let us try: AI agents run commands in a sandbox without network access. */
 const BLOCKED_CODES = new Set(["EPERM", "EACCES"]);
@@ -111,6 +118,23 @@ export interface PooledConnectorOptions extends ConnectorOptions {
   idleTimeoutMillis?: number;
 }
 
+/** Waits for `connecting`, and says so when nothing answered. Only here: later, the same errors mean that a query lost its connection. */
+async function connected<T>(connecting: Promise<T>, connectionString: string): Promise<T> {
+  try {
+    return await connecting;
+  } catch (error) {
+    if (NO_ANSWER.test(messageOf(error))) {
+      throw unreachable(connectionString);
+    }
+    throw error;
+  }
+}
+
+const unreachable = (connectionString: string): CodedError =>
+  new CodedError(`Could not connect to Postgres at ${serverAddressOf(pgConnectionParams(connectionString))} — is the database running?`, {
+    code: "unreachable-server",
+  });
+
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
 function rethrowFriendlyUnreachable(error: unknown, connectionString: string): never {
   const address = serverAddressOf(pgConnectionParams(connectionString));
@@ -120,7 +144,7 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string): n
     throw new CodedError(blockedMessage(address, inCodex), { code: "unreachable-server" });
   }
   if (isUnreachableError(error)) {
-    throw new CodedError(`Could not connect to Postgres at ${address} — is the database running?`, { code: "unreachable-server" });
+    throw unreachable(connectionString);
   }
   throw error;
 }
@@ -157,7 +181,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
       // then fails, but without a listener the event itself would end the process.
       client.on("error", () => {});
       try {
-        await client.connect();
+        await connected(client.connect(), connectionString);
         if (database === "postgres") {
           await prepareMaintenance(client, isOnlyMaintenance(connectionString));
         }
@@ -183,7 +207,7 @@ export function createDbLock(connectionString: string): DbLock {
     client.on("error", () => {});
     try {
       try {
-        await client.connect();
+        await connected(client.connect(), connectionString);
         await prepareMaintenance(client, true);
         const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
         if (!rows[0].locked) {
@@ -247,7 +271,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
   const fallback = createConnector(connectionString, options);
 
   async function runOnPool<T>(fn: (client: SqlClient) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
+    const client = await connected(pool.connect(), connectionString);
     let destroy = false;
     try {
       return await fn(client as unknown as SqlClient);
