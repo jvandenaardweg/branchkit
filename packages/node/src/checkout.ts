@@ -275,8 +275,7 @@ export async function worktreeDbAt(
 /**
  * The existing database of `target`, one of the listed `worktrees` (as
  * `listWorktreesWithTokens` gives them): the one linked to it, else the one its branch
- * derives — null when it has none yet, or another worktree holds that name. Read-only;
- * while no worktree has a token yet, nor `target`'s branch an id, it is the derived name, without a catalog query.
+ * derives — null when it has none yet, or another worktree or clone holds that name. Read-only.
  */
 export async function listedWorktreeDb(
   connector: PgConnector,
@@ -285,12 +284,7 @@ export async function listedWorktreeDb(
   target: WorktreeInfo
 ): Promise<string | null> {
   const listed = worktrees.map((worktree) => ({ ...worktree, token: worktree.token ?? null }));
-  const localBranches = await listLocalBranches(target.path);
-  if (listed.every((worktree) => worktree.token === null) && !localBranches?.get(target.branch ?? "")?.ids.length) {
-    // Nothing is linked yet: every database is its branch's derived name.
-    return target.branch === null ? null : devDbNameForBranch(target.branch, naming);
-  }
-  const dbs = await listBranchDbs(connector, naming, target.path);
+  const [dbs, localBranches] = await Promise.all([listBranchDbs(connector, naming, target.path), listLocalBranches(target.path)]);
   for (const [dbName, worktree] of assignWorktreeDbs(listed, dbs, naming, localBranches)) {
     if (worktree.path === target.path) {
       return dbName;

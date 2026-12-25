@@ -313,6 +313,9 @@ describe("beside another clone of the repo", () => {
     expect(await findBranchDb(ctx, repo, "feat")).toMatchObject({ branches: [], exists: false, path: null });
     const listed = await listWorktreesWithTokens(repo);
     expect(await listedWorktreeDb(pg, NAMING, listed, listed[1])).toBeNull();
+    // Also while nothing here is linked yet.
+    const unlinked = listed.map((linked) => ({ ...linked, token: null }));
+    expect(await listedWorktreeDb(pg, NAMING, unlinked, unlinked[1])).toBeNull();
     git(clone, "worktree", "move", theirs, join(dir, "moved"));
     await expect(settleCheckout(ctx, wt)).rejects.toThrow("in another clone or project");
     expect(pg.comments.get("app_dev_feat")).toEqual(before);
@@ -580,14 +583,9 @@ describe("the desktop app's lookups", () => {
     const target = (path: string) => worktrees.find((w) => w.path === path) as (typeof worktrees)[number];
     expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(a))).toBe("app_dev_feat");
     expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(b))).toBe("app_dev_other");
-    expect(
-      await listedWorktreeDb(
-        catalog([]),
-        NAMING,
-        worktrees.map((w) => ({ ...w, token: null })),
-        target(b)
-      )
-    ).toBe("app_dev_feat");
+    const unlinked = worktrees.map((w) => ({ ...w, token: null }));
+    expect(await listedWorktreeDb(catalog([]), NAMING, unlinked, target(b))).toBeNull();
+    expect(await listedWorktreeDb(catalog([{ meta: {}, name: "app_dev_feat" }]), NAMING, unlinked, target(b))).toBe("app_dev_feat");
   });
 
   it("listedWorktreeDb finds a renamed branch's database while no worktree has a token", async () => {

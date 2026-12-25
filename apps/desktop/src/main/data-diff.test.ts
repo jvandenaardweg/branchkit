@@ -1,6 +1,7 @@
 import type { DataDiff, DataDiffDetail, DataDiffResult } from "@branchkit/core/data-diff";
-import type { PgConnector } from "@branchkit/core/pg-ports";
+import { FakePg } from "@branchkit/core/testing/fake-pg";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { DbMeta } from "@branchkit/core/worktree-ops";
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +9,17 @@ import { type DataDiffDeps, invalidateDataDiffCache, worktreeDataDiff, worktreeD
 
 const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "app_dev", devDbPrefix: "app_dev_wt_", snapshotDbName: "app_snap" };
 
-const CONNECTOR: PgConnector = { withClient: () => Promise.reject(new Error("connector should not be used")) };
+/** A server with these databases, all made by Branchkit. */
+function serverWith(dbs: Record<string, DbMeta>): FakePg {
+  const pg = new FakePg();
+  for (const [name, meta] of Object.entries(dbs)) {
+    pg.dbs.add(name);
+    pg.comments.set(name, { clonedFrom: "app_snap", ...meta });
+  }
+  return pg;
+}
+
+const CONNECTOR = serverWith({ app_dev_wt_feature: {} });
 
 const WORKTREES: WorktreeInfo[] = [
   { branch: "main", head: "aaa", isMain: true, path: "/repo" },
@@ -63,6 +74,13 @@ describe("worktreeDataDiff", () => {
     const payload = await worktreeDataDiff(d, "/repo/wt-detached");
     expect(payload.summary.tables).toEqual([]);
     expect(payload.fromCache).toBe(false);
+    expect(d.compute).not.toHaveBeenCalled();
+  });
+
+  it("returns an empty diff while the worktree has no database of its own", async () => {
+    const d = deps({ connector: serverWith({}) });
+    const payload = await worktreeDataDiff(d, "/repo/wt-feature");
+    expect(payload.summary.tables).toEqual([]);
     expect(d.compute).not.toHaveBeenCalled();
   });
 
