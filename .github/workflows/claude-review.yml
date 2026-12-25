@@ -68,7 +68,8 @@ jobs:
                  a wrong result or an error in a situation that people will meet. Low for the rest.
                - title: what is wrong, in at most 12 words, without a period.
                - path and line: the changed line that causes it, numbered as in the new version of the file. If that line was
-                 removed, the nearest line in the changes that is still there.
+                 removed, the nearest line in the changes that is still there. If the problem shows in a file that didn't change,
+                 still give the changed line that causes it, and name the other file in `problem`.
                - problem: one short sentence on when it goes wrong and what happens then.
                - fix: one short sentence on what to change.
                - more: only if it helps to believe or fix the problem: the evidence from the code, in at most 120 words. It is
@@ -101,52 +102,48 @@ jobs:
               return (plain.match(/^\s*```/gm) ?? []).length % 2 ? `${plain}\n\`\`\`` : plain;
             };
             const folded = (title, text) => (text?.trim() ? [`<details>\n<summary>${title}</summary>\n\n${safe(text)}\n\n</details>`] : []);
-            const layout = ({ severity, title, problem, fix, more }, place = "") =>
-              [
-                `**${severity}: ${safe(title)}**${place}`,
-                `**Problem:** ${safe(problem)}`,
-                `**Fix:** ${safe(fix)}`,
-                ...folded("More information", more),
-              ].join("\n\n");
+            const layout = ({ severity, title, problem, fix, more }) =>
+              [`**${severity}: ${safe(title)}**`, `**Problem:** ${safe(problem)}`, `**Fix:** ${safe(fix)}`, ...folded("More information", more)].join(
+                "\n\n"
+              );
 
-            // GitHub refuses the whole review if one comment is on a line outside the changes, so those findings go in its text.
-            const { data } = await github.rest.repos.compareCommitsWithBasehead({
-              ...context.repo,
-              basehead: `${context.payload.pull_request.base.sha}...${commit_id}`,
-            });
-            const changed = new Set();
-            for (const { filename, patch = "" } of data.files) {
-              let line = 0;
-              for (const row of patch.split("\n")) {
-                const hunk = row.match(/^@@ -\S+ \+(\d+)/);
-                if (hunk) line = Number(hunk[1]);
-                else if (/^[ +]/.test(row)) changed.add(`${filename}:${line++}`);
-              }
-            }
+            // Without an event the review waits, unseen, until all its comments are in.
+            const { data: review } = await github.rest.pulls.createReview({ ...pull, commit_id });
+            const comment = async ({ path, line, ...finding }, subjectType) => {
+              const input = { pullRequestReviewId: review.node_id, path, body: layout(finding), subjectType };
+              const { added } = await github.graphql(
+                "mutation ($input: AddPullRequestReviewThreadInput!) { added: addPullRequestReviewThread(input: $input) { thread { id } } }",
+                { input: subjectType === "LINE" ? { ...input, line, side: "RIGHT" } : { ...input, body: `${input.body}\n\nLine ${line}` } }
+              );
+              if (!added?.thread) throw new Error("GitHub made no comment");
+            };
+
+            // Each problem gets a comment of its own, because only those can be resolved. GitHub refuses a line outside the changes,
+            // so the next best place is the file, and the text of the review only if the file isn't in the changes either.
             const order = ["High", "Medium", "Low"];
             findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
-            const onLine = findings.filter(({ path, line }) => changed.has(`${path}:${line}`));
+            const left = [];
+            for (const finding of findings) {
+              try {
+                await comment(finding, "LINE").catch(() => comment(finding, "FILE"));
+              } catch (error) {
+                core.warning(`No comment on ${finding.path}:${finding.line}: ${error.message}`);
+                left.push(finding);
+              }
+            }
 
-            const post = (inline) => {
-              const counts = order.map((level) => [findings.filter((f) => f.severity === level).length, level.toLowerCase()]);
-              const result = findings.length
-                ? `**${findings.length} problem${findings.length > 1 ? "s" : ""} found** (${counts.filter(([n]) => n).map((c) => c.join(" ")).join(", ")})`
-                : "**No problems found**";
-              const body = [
-                heading,
-                `${result} in ${commit_id}.`,
-                ...findings.filter((f) => !inline.includes(f)).map((f) => layout(f, ` (\`${f.path}:${f.line}\`)`)),
-                ...(not_read.length ? [`**Not read:** ${not_read.map((path) => `\`${path}\``).join(", ")}`] : []),
-                ...folded("What was checked", checked),
-              ].join("\n\n");
-              const comments = inline.map((f) => ({ path: f.path, line: f.line, side: "RIGHT", body: layout(f) }));
-              return github.rest.pulls.createReview({ ...pull, commit_id, event: "COMMENT", body, comments });
-            };
-            const { data: review } = await post(onLine).catch((error) => {
-              if (error.status !== 422 || !onLine.length) throw error;
-              core.warning(`GitHub refused the comments on lines: ${error.message}`);
-              return post([]);
-            });
+            const counts = order.map((level) => [findings.filter((f) => f.severity === level).length, level.toLowerCase()]);
+            const result = findings.length
+              ? `**${findings.length} problem${findings.length > 1 ? "s" : ""} found** (${counts.filter(([n]) => n).map((c) => c.join(" ")).join(", ")})`
+              : "**No problems found**";
+            const body = [
+              heading,
+              `${result} in ${commit_id}.`,
+              ...left.map((f) => `${layout(f)}\n\n\`${f.path}:${f.line}\``),
+              ...(not_read.length ? [`**Not read:** ${not_read.map((path) => `\`${path}\``).join(", ")}`] : []),
+              ...folded("What was checked", checked),
+            ].join("\n\n");
+            await github.rest.pulls.submitReview({ ...pull, review_id: review.id, event: "COMMENT", body });
 
             // A re-run judges the latest commit again, so fold away the reviews before it: their problems may be fixed.
             const bot = ({ user }) => user?.login === "github-actions[bot]";

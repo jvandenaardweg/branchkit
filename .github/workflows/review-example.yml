@@ -1,7 +1,7 @@
 name: Review example (temporary)
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize]
 permissions:
   contents: read
   pull-requests: write
@@ -30,14 +30,14 @@ jobs:
             process.env.REVIEW = JSON.stringify({
               findings: [
                 {
-                  severity: "Low", path, line: at("const layout ="),
+                  severity: "Low", path, line: at("uses: anthropics/claude-code-action"),
                   title: "The README promises two codes that `branchkit` never prints",
                   problem: "A script that waits for `shared-ids-failed` or `fetch-failed` waits in vain, because neither reaches the output.",
                   fix: "Take both out of the table and out of `ERROR_CODES`, and throw a plain `Error` in those two places.",
                   more: "- `shared-ids-failed` is only thrown by `findRoute` in `packages/node/src/shared-counters.ts`. Its one caller, `shareCounters`, catches it, so `new --json` succeeds with a note on stderr.\n- `fetch-failed` is only thrown by `fetchOrigin` in `packages/node/src/git.ts`, which only the desktop app calls.\n\nThe test \"has no code that nothing uses\" misses this: it only looks for the text of the code in `packages/node`.",
                 },
                 {
-                  severity: "Medium", path, line: at("const commit_id ="),
+                  severity: "Medium", path, line: at("const heading ="),
                   title: "A server that never answers gets the code `failed`",
                   problem: "When a host hangs or drops the connection before Postgres speaks, a script gets `failed` instead of the documented `unreachable-server`.",
                   fix: "Throw the `CodedError` with `unreachable-server` for a timeout or a dropped connection too, but only while connecting.",
@@ -48,9 +48,9 @@ jobs:
               not_read: [],
             });
             let review;
-            const pulls = { ...github.rest.pulls, createReview: async (p) => {
-              const intro = "> **Example, not a review of this pull request.** These are the two real problems from PR 118 in the new layout. The lines they are on here have nothing to do with them.";
-              review = await github.rest.pulls.createReview({ ...p, body: `${intro}\n\n${p.body}` });
+            const pulls = { ...github.rest.pulls, submitReview: async (p) => {
+              const intro = "> **Example, not a review of this pull request.** These are the two real problems from PR 118 in the new layout. The places they are on here have nothing to do with them.";
+              review = await github.rest.pulls.submitReview({ ...p, body: `${intro}\n\n${p.body}` });
               return review;
             } };
             const run = new (Object.getPrototypeOf(async () => {}).constructor)("github", "context", "core", source);
@@ -70,3 +70,12 @@ jobs:
             const thread = t.repository.pullRequest.reviewThreads.nodes[0].id;
             await attempt("resolve", "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){clientMutationId}}", thread);
             await attempt("unresolve", "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){clientMutationId}}", thread);
+
+            // Which comments does GitHub take? In a review that is never posted.
+            const { data: draft } = await github.rest.pulls.createReview({ ...context.repo, pull_number: context.issue.number });
+            const add = "mutation($id:ID!,$path:String!,$line:Int,$type:PullRequestReviewThreadSubjectType){a:addPullRequestReviewThread(input:{pullRequestReviewId:$id,path:$path,line:$line,subjectType:$type,body:\"probe\"}){thread{id}}}";
+            for (const v of [{ path, line: 2, type: "LINE" }, { path, type: "FILE" }, { path: "README.md", type: "FILE" }, { path: "README.md", line: 1, type: "LINE" }]) {
+              try { core.info(`RESULT ${JSON.stringify(v)}: ${JSON.stringify(await github.graphql(add, { id: draft.node_id, ...v }))}`); }
+              catch (e) { core.info(`RESULT ${JSON.stringify(v)}: ERROR ${e.message}`); }
+            }
+            await github.rest.pulls.deletePendingReview({ ...context.repo, pull_number: context.issue.number, review_id: draft.id });
