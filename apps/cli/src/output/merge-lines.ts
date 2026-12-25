@@ -41,10 +41,7 @@ export interface MergeResult {
 }
 
 /** What `merge` remembers, as it is typed. */
-export const mergeFlags = ({ refs, skip }: MergeSettings): string[] => [
-  ...skip.map((name) => `--skip ${quoted(name)}`),
-  ...Object.entries(refs).map(([column, name]) => `--ref ${quoted(`${column}=${name}`)}`),
-];
+export const mergeFlags = ({ skip }: MergeSettings): string[] => skip.map((name) => `--skip ${quoted(name)}`);
 
 /** How many conflicts, and how many rows of anything else, are listed. A program gets them all. */
 const MAX_CONFLICTS = 20;

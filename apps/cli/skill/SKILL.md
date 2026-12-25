@@ -21,7 +21,9 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
   unchanged.
 - **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
   ignores. `branchkit run -- <command>` sets the URL, once a database is chosen. When Postgres itself is down, tell the user.
-- **"No connection string found"**: ask the user for the URL of the dev database, and save it with `branchkit init --url <url>`.
+- **"No connection string found"**: when the app reads another variable than `DATABASE_URL`, run `branchkit init --env-key <variable>`,
+  and offer to commit what `branchkit config --share` writes, so that nobody else on the project has to. Else ask the user for the URL
+  of the dev database, and save it with `branchkit init --url <url>`.
 
 The **primary checkout** is the folder that was cloned, and the user works in it. A branched database there means:
 
@@ -55,7 +57,7 @@ your own work, pass `--yes`.
 - **For a `prune`**, ask about the whole list, also about what looks safe to drop. Then pass the names they agreed to:
   `branchkit prune <name>… --yes`. Without names it also drops what came since.
 - **For a `merge`**, `--dry-run` gives a code. Pass it after their yes: `branchkit merge <branch> --yes --plan <code>`, with the same
-  `--skip` and `--ref`, and the `--take` that they chose. When it stops, something changed or came up since: show what it does now and ask again.
+  `--skip`, and the `--take` that they chose. When it stops, something changed or came up since: show what it does now and ask again.
 - **Before you remove a worktree or delete a branch that has a database of its own**, ask whether its database can go too. On a
   yes, run `branchkit rm --yes` there first.
 - **`branchkit config --auto-prune on`** has `branchkit new` drop databases 7 days after their worktree or branch is gone: only on

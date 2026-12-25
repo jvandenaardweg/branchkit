@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -69,13 +69,15 @@ suite("the commands when something is off", () => {
     }
   });
 
+  /** What a script gets from a command that fails in the checkout at `where`. */
+  const codeOf = async (where: string, ...argv: string[]): Promise<unknown> => {
+    const { code, out } = await cli([...argv.slice(0, 1), "--json", "--worktree", where, ...argv.slice(1)]);
+    const said = JSON.parse(out) as { code?: string; refused?: boolean };
+    return said.code === undefined ? said : `${said.code}, exit ${code}`;
+  };
+
   it("gives a script the same code for the same problem", async () => {
     const { feature, hotfix, repo, tmp } = project;
-    const codeOf = async (where: string, ...argv: string[]): Promise<unknown> => {
-      const { code, out } = await cli([...argv.slice(0, 1), "--json", "--worktree", where, ...argv.slice(1)]);
-      const said = JSON.parse(out) as { code?: string; refused?: boolean };
-      return said.code === undefined ? said : `${said.code}, exit ${code}`;
-    };
     const uri = uriFor("shop");
     await sql("shop", "CREATE TABLE clicks (what text)");
     await ok("checkpoint", "save", "one", "--worktree", feature);
@@ -143,6 +145,45 @@ suite("the commands when something is off", () => {
     writeFileSync(join(repo, ".git", "branchkit.json"), "{");
     expect(await codeOf(feature, "status")).toBe("bad-setup, exit 2");
   }, 120_000);
+
+  it("gives a script a code for what the project's own file says", async () => {
+    const { feature, hotfix, repo, tmp } = project;
+    const write = (text: string): void => writeFileSync(join(repo, "branchkit.json"), text);
+    const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
+    const bare = join(tmp, "bare.git");
+    git("init", "-q", "--bare", bare);
+    expect(await codeOf(bare, "config", "--share")).toBe("wrong-checkout, exit 2");
+
+    expect(await codeOf(repo, "config", "--share")).toBe("no-setup, exit 2");
+    await ok("init", "--no-snapshot", "--worktree", repo);
+    expect(await codeOf(repo, "config", "--share")).toBe("nothing-to-share, exit 2");
+
+    write("{");
+    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    write("[]");
+    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    write('{ "envFile": "../.env" }');
+    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    rmSync(join(repo, "branchkit.json"));
+    symlinkSync(".env", join(repo, "branchkit.json"));
+    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    rmSync(join(repo, "branchkit.json"));
+
+    write('{ "migrations": "db" }');
+    expect(await codeOf(feature, "promote", "--yes")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(repo, "merge", "feature", "--yes")).toBe("bad-project-file, exit 2");
+
+    write('{ "envKey": "DATABASE_URL", "merge": { "skip": ["audit"] } }');
+    expect(await init("--env-key", "OTHER_URL")).toBe("set-by-project, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("set-by-project, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("not-found, exit 2");
+
+    write('{ "envFile": ".git/config" }');
+    expect(await init()).toBe("bad-project-file, exit 2");
+    expect(await codeOf(hotfix, "new")).toBe("bad-env-file, exit 2");
+    write('{ "envFile": "config.env" }');
+    expect(await codeOf(hotfix, "new")).toBe("bad-env-file, exit 2");
+  }, 60_000);
 
   it("adds the version of Postgres to feedback, and nothing else of the project", async () => {
     const { out } = await ok("feedback", "it is slow", "--json", "--worktree", project.feature);
@@ -953,7 +994,7 @@ suite("the commands when something is off", () => {
           expect(stopped).toMatchObject({ code: 2, out: "" });
           expect(stopped.err).toContain("  TABLE     ROWS\n  products  1 changed\n  items     5 deleted\n");
           expect(stopped.err).toContain(
-            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --take, --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
+            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --take or --skip is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
           );
           expect(await count("items")).toBe(5);
           expect(await prices()).toEqual([10, 10, 10, 10, 10]);
@@ -1160,13 +1201,13 @@ suite("the commands when something is off", () => {
       });
     }, 60_000);
 
-    it("warns of an id in a text without a flag to follow it, as no column says what it is", async () => {
+    it("warns of an id in a text, which can have no foreign key", async () => {
       await begin("CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
       await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
       await sql(own, "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')");
       const { out } = await merge(project.repo, ["feature", "--dry-run"]);
       expect(out).toMatch(
-        /warning: note\.body seems to hold the id of a row of topic that stays behind.* In shop that is another row, or none$/m
+        /warning: note\.body seems to hold the id of a row of topic that stays behind.* or none\. If it is one, leave the table out with --skip note$/m
       );
     }, 60_000);
 
@@ -1179,7 +1220,7 @@ suite("the commands when something is off", () => {
       await sql("shop", add("base"));
       await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
       const warning =
-        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, merge with --ref 'post.author_id=<table>'";
+        "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, leave the table out with --skip post, or give the column a foreign key";
       const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
       expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
       const lines = err.split("\n");

@@ -179,9 +179,13 @@ export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io):
 
 /** After a choice that the next commands go by: keep the `--url` it was made with, when no env file tells those where the base is. */
 export function rememberUrl(target: Target, { url }: Globals): void {
-  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, null).some(({ source }) => source === "dotenv");
+  const { main } = target.settings;
+  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null }).some(({ source }) => source === "dotenv");
   if (url !== undefined && !inFiles) {
-    saveSetup(target, `no env file here has a DATABASE_URL, and without that the next command could not find ${target.naming.baseDbName}`);
+    saveSetup(
+      target,
+      `no env file here has a ${main.envKey.value}, and without that the next command could not find ${target.naming.baseDbName}`
+    );
   }
 }
 

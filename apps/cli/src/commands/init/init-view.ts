@@ -11,6 +11,7 @@ import { fieldText } from "../../field";
 import { keyLine, plural, wrap } from "../../output/text";
 import { padEnd, painter, textWidth } from "../../output/text-width";
 import type { ToolsIssue } from "../../pg-tools";
+import { SETTINGS_FILENAME } from "../../settings";
 
 export const SOURCE_LABELS: Record<ConnectionCandidate["source"] | "picked", string> = {
   dotenv: "from your env file",
@@ -41,6 +42,8 @@ export interface Summary {
   envKey: string;
   /** Set while the summary shows the saved setup as it is: the settings file. */
   currentIn?: string;
+  /** What the project's own file says: the env file, the variable, and the folder of the migrations. */
+  fromProject: { envFile: boolean; envKey: boolean; migrations: string | null };
   /** True when no setup is saved for this repo yet: the summary then starts by saying what Branchkit does. */
   firstTime: boolean;
   /** What `q` is called: "cancel", or "skip" when bare `branchkit` started the setup. */
@@ -76,16 +79,16 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
       rows.push(["Server", `PostgreSQL ${base.serverMajor}`, tools]);
     }
   }
-  rows.push(["Migrations", summary.migrations?.tool ?? "none found", summary.migrations?.path ?? ""]);
-  rows.push([
-    "Env file",
-    summary.envFile,
-    [summary.envFileAuto ? "detected in each worktree" : "in each worktree", summary.envFileNote].filter(Boolean).join(", "),
-  ]);
+  const { fromProject } = summary;
+  const from = `from ${SETTINGS_FILENAME}`;
+  const folder = [summary.migrations?.path ?? fromProject.migrations, fromProject.migrations && from].filter(Boolean).join(", ");
+  rows.push(["Migrations", summary.migrations?.tool ?? "none found", folder]);
+  const place = summary.envFileAuto ? "detected in each worktree" : fromProject.envFile ? from : "in each worktree";
+  rows.push(["Env file", summary.envFile, [place, summary.envFileNote].filter(Boolean).join(", ")]);
   if (summary.envFileProblem !== null) {
     rows.push(...problem(`✗ ${summary.envFileProblem}`));
   }
-  rows.push(["Variable", summary.envKey, ""]);
+  rows.push(["Variable", summary.envKey, fromProject.envKey ? from : ""]);
   if (summary.alsoRedirected) {
     const { files, keys } = summary.alsoRedirected;
     rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);

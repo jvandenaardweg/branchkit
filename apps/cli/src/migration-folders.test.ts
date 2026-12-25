@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { CliContext } from "./context";
+import { detectMigration } from "./context";
 import { migrationFolders } from "./migration-folders";
 
 const PRISMA = "migrations/20260101000000_init/migration.sql";
@@ -19,7 +19,8 @@ describe("migrationFolders", () => {
       writeFileSync(join(repo, file), "");
     }
   };
-  const folders = (worktree = repo) => migrationFolders({ mainWorktreeRoot: repo } as CliContext, worktree);
+  const folders = async (worktree = repo, named?: string) =>
+    migrationFolders({ mainWorktreeRoot: repo, migration: await detectMigration(repo, named) }, worktree);
   beforeEach(() => {
     repo = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-folders-")));
     git("init", "-q");
@@ -72,6 +73,29 @@ describe("migrationFolders", () => {
     rmSync(join(repo, "old"), { recursive: true });
     add(`dist/prisma/${PRISMA}`, "examples/drizzle/meta/_journal.json");
     expect(await folders()).toEqual({ checked: "prisma/migrations", unchecked: [] });
+  });
+
+  it("checks the one that the project names, and still says which others there are", async () => {
+    const deep = `apps/a/b/c/d/e/f/prisma/${PRISMA}`;
+    add(`prisma/${PRISMA}`, `packages/auth/prisma/${PRISMA}`, "packages/log/drizzle/meta/_journal.json", deep);
+    const others = (...left: string[]) => left.toSorted();
+    const [auth, first, log] = ["packages/auth/prisma/migrations", "prisma/migrations", "packages/log/drizzle"];
+    // The folder itself, or one that it is in.
+    for (const named of [auth, "packages/auth"]) {
+      expect((await folders(repo, named))?.checked).toBe(auth);
+    }
+    expect((await folders(repo, auth))?.unchecked).toEqual(expect.arrayContaining(others(first, log)));
+    expect((await folders(repo, log))?.checked).toBe(log);
+    expect((await folders(repo, "apps/a/b/c/d/e/f/prisma/migrations"))?.checked).toBe("apps/a/b/c/d/e/f/prisma/migrations");
+    expect(await folders(repo, "packages/au")).toBeNull();
+    expect(await folders(repo, "nowhere/migrations")).toBeNull();
+
+    // Prisma 8, with the Prisma 7 folder that the project comes from wherever that is.
+    add("migrations/app/20260102T0900_init/migration.json");
+    const prisma8 = { migrationsPath: "migrations/app", prisma7MigrationsPath: first, type: "prisma", version: 8 };
+    expect(await detectMigration(repo, "migrations")).toEqual(prisma8);
+    expect(await detectMigration(repo, "migrations/app")).toEqual(prisma8);
+    expect(await detectMigration(repo, first)).toEqual({ migrationsPath: first, type: "prisma" });
   });
 
   it("goes by the one that it found where git can't say what else there is", async () => {

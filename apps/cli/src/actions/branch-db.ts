@@ -27,7 +27,7 @@ import { type CliContext, mainBranch } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
-import { readSettings, shownSettingsPath, writeSettings } from "../settings";
+import { DEFAULT_ENV_KEY, readSettings, shownSettingsPath, writeSettings } from "../settings";
 import { assertEnvWritable, familyAt, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
@@ -124,13 +124,13 @@ async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): P
 
 /** Save the setup that this command works with, unless there is one already. `why`: what goes wrong without. */
 export function saveSetup(context: CliContext, why: string): void {
-  const { allowRemote, ctx, injection, inPrimary, mainWorktreeRoot, naming, settingsFile } = context;
+  const { allowRemote, ctx, inPrimary, mainWorktreeRoot, naming, settingsFile } = context;
   if (readSettings(settingsFile) !== null) {
     return;
   }
   writeSettings(settingsFile, {
     allowRemote: allowRemote || undefined,
-    injection,
+    envKey: DEFAULT_ENV_KEY,
     url: context.connectionStringForDb(naming.baseDbName),
   });
   const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());

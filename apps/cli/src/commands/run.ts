@@ -26,7 +26,7 @@ async function branchEnv(target: EnvContext, dbName: string, io: Io, command?: s
     database: dbName,
     environment: process.env,
     family: family ?? (await familyAt(target, dbName)),
-    key: target.injection.key,
+    key: target.settings.at(worktreePath).envKey.value,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
     worktreePath,
@@ -56,7 +56,7 @@ async function leftBehind(
   io: Io,
   command?: string
 ): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
-  const saved = savedEnvContext(globals.place);
+  const saved = await savedEnvContext(globals.place);
   if (saved === null) {
     return null;
   }

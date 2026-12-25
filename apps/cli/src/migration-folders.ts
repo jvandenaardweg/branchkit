@@ -11,7 +11,7 @@ import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
 import { askGit } from "@branchkit/node/git";
 
-import { type CliContext, detectMigration, listForPostgres } from "./context";
+import { type CliContext, listForPostgres } from "./context";
 
 /** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal. */
 const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json"];
@@ -54,8 +54,10 @@ export interface MigrationFolders {
 }
 
 /** The folder whose migrations are checked, and those that are not: in the primary checkout, or in the one at `worktreePath`. */
-export async function migrationFolders({ mainWorktreeRoot }: CliContext, worktreePath: string): Promise<MigrationFolders | null> {
-  const migration = await detectMigration(mainWorktreeRoot);
+export async function migrationFolders(
+  { mainWorktreeRoot, migration }: Pick<CliContext, "mainWorktreeRoot" | "migration">,
+  worktreePath: string
+): Promise<MigrationFolders | null> {
   if (migration.type === "none") {
     return null;
   }

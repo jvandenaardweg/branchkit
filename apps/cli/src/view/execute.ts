@@ -46,7 +46,8 @@ export async function execute(
 ): Promise<string> {
   const { ctx } = context;
   const home = homedir();
-  const envNote = (file: string): string => ` — ${context.injection.key} written to ${escaped(tilde(file, home))}`;
+  const keyAt = (path: string): string => context.settings.at(path).envKey.value;
+  const envNote = (path: string, file: string): string => ` — ${keyAt(path)} written to ${escaped(tilde(file, home))}`;
   const leftNote = ({ left }: RedirectResult): string =>
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   // A worktree's row is no database: what it copies or writes is the base it shares.
@@ -61,7 +62,7 @@ export async function execute(
         await assertStillOn(context, worktreeOf(db), db.name);
       }
       const result = await pointWorktreeAt(context, worksOn, worktreeOf(db));
-      return `wrote ${context.injection.key} to ${escaped(tilde(result.envFile, home))}${leftNote(result)}`;
+      return `wrote ${keyAt(worktreeOf(db))} to ${escaped(tilde(result.envFile, home))}${leftNote(result)}`;
     }
     case "use-base": {
       const path = worktreeOf(db);
@@ -79,7 +80,7 @@ export async function execute(
       }
       const result = await createBranchDb(context, checkout, { from: action === "fork" ? db.name : undefined });
       const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";
-      return `${result.database} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
+      return `${result.database} ready${envNote(checkout.identity.path, result.envFile)}${leftNote(result)}${hookNote}`;
     }
     case "checkpoint": {
       await saveCheckpoint(ctx, db.name, input);
@@ -87,7 +88,7 @@ export async function execute(
     }
     case "reset": {
       const result = await resetBranchDb(context, db.name, worktreeOf(db));
-      return `${result.database} reset${envNote(result.envFile)}${leftNote(result)}`;
+      return `${result.database} reset${envNote(worktreeOf(db), result.envFile)}${leftNote(result)}`;
     }
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));

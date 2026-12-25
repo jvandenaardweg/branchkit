@@ -16,7 +16,7 @@ import type { Client } from "pg";
 
 import { readShared } from "../shared-counters";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, findTable, isSameCatalog, type Link, plain, qualified, readCatalog } from "./catalog";
+import { type Catalog, catalogDifferences, findTable, isSameCatalog, plain, qualified, readCatalog } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
 import { assertReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
@@ -63,10 +63,8 @@ export interface MergeRequest {
   connectionString: string;
   /** Whose changes to bring over. */
   from: MergeSide;
-  /** Columns that point at another table without a foreign key: `orders.customer` is an id of `customers`. */
-  refs?: Record<string, string>;
-  /** `refs` and `skip` of earlier merges. What is not there any more is passed over. */
-  remembered?: Pick<MergeRequest, "refs" | "skip">;
+  /** `skip` of earlier merges. A table that is not there any more is passed over. */
+  remembered?: string[];
   skip?: string[];
   start: MergeStart;
 }
@@ -136,28 +134,6 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   return { catalog, isFresh: (table) => (unsure.has(table) || catalog.tables.get(table)?.partitioned ? null : fresh("t.xmin")), now };
 }
 
-/** What the user says about a column without a foreign key, as a link. */
-function linkOf(catalog: Catalog, typed: string, parentName: string): Link {
-  const dot = typed.lastIndexOf(".");
-  const [child, parent] = [findTable(catalog, typed.slice(0, dot)), findTable(catalog, parentName)];
-  const column = child.columns.find((name) => plain(name) === typed.slice(dot + 1));
-  if (column === undefined) {
-    throw new RefusalError(`there is no column ${typed}`, { code: "not-found" });
-  }
-  if (parent.counted === null) {
-    throw new RefusalError(`${parent.label} has no column that counts, so ${typed} can't point at a row whose number is taken`, {
-      code: "usage",
-    });
-  }
-  return {
-    child: child.name,
-    childColumns: [column],
-    equals: [child.types.get(column) === parent.types.get(parent.counted.column) ? "OPERATOR(pg_catalog.=)" : null],
-    parent: parent.name,
-    parentColumns: [parent.counted.column],
-  };
-}
-
 /** What `fn` makes of each of `items`, without those it refuses. Exported for tests. */
 export function known<T, R>(items: T[], fn: (item: T) => R): R[] {
   return items.flatMap((item) => {
@@ -216,7 +192,7 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
 
 /** Runs `fn` with the merge, whose changes are loaded once. Runs inside core's lock on the branch: nothing else may use the start. */
 export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promise<T>): Promise<T> {
-  const { base, branch, connectionString, from, refs = {}, remembered = {}, skip = [], start: mergeStart } = request;
+  const { base, branch, connectionString, from, remembered = [], skip = [], start: mergeStart } = request;
   const [sourceDb, targetDb] = from === "branch" ? [branch, base] : [base, branch];
   const into: MergeSide = from === "branch" ? "base" : "branch";
 
@@ -246,10 +222,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const nameOf = (typed: string): string => findTable(catalog, typed).name;
-    const skipped = new Set([...skip.map(nameOf), ...known(remembered.skip ?? [], nameOf)]);
-    const toLink = ([typed, parent]: [string, string]): Link => linkOf(catalog, typed, parent);
-    const before = Object.entries(remembered.refs ?? {}).filter(([column]) => !(column in refs));
-    const links = [...catalog.foreignKeys, ...Object.entries(refs).map(toLink), ...known(before, toLink)];
+    const skipped = new Set([...skip.map(nameOf), ...known(remembered, nameOf)]);
     const loader = { source, start, target };
     const { database } = await queryRow<{ database: string }>(from === "base" ? source : target, POINT_SQL);
     const idsOf = { base: database, branch: "branch" };
@@ -268,7 +241,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       const change = changeOf(table, index);
       const isSkipped = skipped.has(table.name);
       // Of a skipped table only its new rows matter, to what points at them.
-      if (isSkipped && !links.some(({ child, parent }) => parent === table.name && !skipped.has(child))) {
+      if (isSkipped && !catalog.foreignKeys.some(({ child, parent }) => parent === table.name && !skipped.has(child))) {
         continue;
       }
       if (await loadChange(loader, change, view.isFresh(table.name))) {
@@ -322,7 +295,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     /** Everything up to writing, in the target's transaction. */
     async function work(changes: Map<string, Change>, take: Take): Promise<{ left: KnownRow[]; plan: MergePlan }> {
-      const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links, sharedFrom);
+      const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, catalog.foreignKeys, sharedFrom);
       const doubled = (await findDoubled(target, start, changes.values())).map(
         (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
       );
@@ -332,7 +305,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         numbers: others,
         ...planned
       } = await planChanges(target, catalog, changes, { known: knownRows, replaced: older, take });
-      const loose = await findLooseIds(target, catalog, changes.values(), links, [...numbers, ...others]);
+      const loose = await findLooseIds(target, catalog, changes.values(), [...numbers, ...others]);
       const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] };
       return { left, plan: { ...plan, digest: digestOf(plan, [`${sourceDb} into ${targetDb}`, ...hashes]) } };
     }
@@ -374,7 +347,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
           const note = (ids: RowId[]): Promise<void> => noteReserving(start, idsOf[into], ids);
-          await settleIds(start, idsOf[into], await reserveIds(target, changes, links, sharedFrom, given, note));
+          await settleIds(start, idsOf[into], await reserveIds(target, changes, catalog.foreignKeys, sharedFrom, given, note));
           const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           const isOther = isExact && plan.digest !== shown.digest;

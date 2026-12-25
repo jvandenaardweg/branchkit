@@ -18,11 +18,16 @@ import {
   findBeside,
   findEnvRefs,
   findVariables,
+  isIgnored,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
   type RedirectResult,
 } from "../env-refs";
+import { type EnvSettings, SETTINGS_FILENAME } from "../settings";
+
+/** How the checkout at `worktreePath` gets its connection string. */
+const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
 
 /** What leads to another of the project's databases than the base: variables of this shell, then the env files at `root`. */
 export const strays = (root: string, family: Family): Array<{ database: string; file?: string; key: string }> =>
@@ -61,7 +66,7 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   const others = await othersOf(
     context,
     found.flatMap(({ database }) => (database === uses ? [] : [database])),
-    onlyForTests(found, envSpot(worktreePath, context.injection))
+    onlyForTests(found, envSpot(worktreePath, injectionAt(context, worktreePath)))
   );
   return { ...family, others };
 }
@@ -76,7 +81,8 @@ export async function redirectWorktree(
   return redirectEnvFiles({
     database: dbName,
     family: family ?? (await familyAt(context, dbName, worktreePath)),
-    injection: context.injection,
+    fromProject: context.settings.at(worktreePath).envFile.source === "project",
+    injection: injectionAt(context, worktreePath),
     mainWorktreeRoot: context.mainWorktreeRoot,
     worktreePath,
   });
@@ -84,8 +90,8 @@ export async function redirectWorktree(
 
 /** The env file that `new` puts the connection string in, relative to `worktreePath`. In the primary checkout that is the one that has it. */
 export async function envFileFor(context: EnvContext): Promise<string> {
-  const { injection, mainWorktreeRoot, worktreePath } = context;
-  const spot = envSpot(worktreePath, injection);
+  const { mainWorktreeRoot, worktreePath } = context;
+  const spot = envSpot(worktreePath, injectionAt(context, worktreePath));
   if (worktreePath !== mainWorktreeRoot) {
     return spot.file;
   }
@@ -94,12 +100,21 @@ export async function envFileFor(context: EnvContext): Promise<string> {
 }
 
 /** Refuse a worktree whose env file can't take the URL. Before anything is cloned: another branch can track the file the setup names, or lack its folder. */
-export function assertEnvWritable(context: EnvContext, worktreePath: string): void {
-  const problem = envSpotProblem(worktreePath, envSpot(worktreePath, context.injection).file);
+export function assertEnvWritable({ settings }: EnvContext, worktreePath: string): void {
+  const { envFile, injection } = settings.at(worktreePath);
+  const { file } = envSpot(worktreePath, injection);
+  const problem = envSpotProblem(worktreePath, file);
   if (problem !== null) {
-    throw new RefusalError(`refusing to write the connection string: ${problem} — \`branchkit init\` picks another env file`, {
-      code: "bad-env-file",
-    });
+    const fix =
+      envFile.source === "project" ? `the project's ${SETTINGS_FILENAME} names that file` : "`branchkit init` picks another env file";
+    throw new RefusalError(`refusing to write the connection string: ${problem} — ${fix}`, { code: "bad-env-file" });
+  }
+  // Nobody here chose that file, and a commit would take the password along. Whoever did can have git ignore it for everyone.
+  if (envFile.source === "project" && !isIgnored(worktreePath, file)) {
+    throw new RefusalError(
+      `refusing to write the connection string: git does not ignore ${file}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`,
+      { code: "bad-env-file" }
+    );
   }
 }
 
@@ -115,7 +130,7 @@ export async function pointWorktreeAt(
   }
   // Read before the URL is replaced: that can be all that tells a dropped branch database in `.env.test` from a test database.
   const family = await familyAt(context, dbName, worktreePath);
-  const { wroteFile } = await injectConnection(context.injection, worktreePath, context.connectionStringForDb(dbName));
+  const { wroteFile } = await injectConnection(injectionAt(context, worktreePath), worktreePath, context.connectionStringForDb(dbName));
   return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
 }
 
@@ -125,7 +140,8 @@ export async function pointWorktreeAt(
  * the base gets no line of its own. `envFile`: the one with the URL.
  */
 export async function pointPrimaryAt(context: EnvContext, dbName: string): Promise<RedirectResult & { envFile: string }> {
-  const { injection, mainWorktreeRoot } = context;
+  const { mainWorktreeRoot } = context;
+  const injection = injectionAt(context, mainWorktreeRoot);
   const family = await familyAt(context, dbName, mainWorktreeRoot);
   const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
   const spot = envSpot(mainWorktreeRoot, injection);
@@ -134,6 +150,7 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {
+    assertEnvWritable(context, mainWorktreeRoot);
     await injectConnection(injection, mainWorktreeRoot, context.connectionStringForDb(dbName));
     redirect.changed.push({ file, keys: [key] });
   }

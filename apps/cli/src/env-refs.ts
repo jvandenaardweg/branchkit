@@ -346,7 +346,8 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 
 export function isIgnored(root: string, file: string): boolean {
   try {
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { env: gitEnv(), stdio: "ignore" });
+    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", `./${file}`], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -369,6 +370,8 @@ export interface RedirectResult {
 export function redirectEnvFiles(opts: {
   database: string;
   family: Family;
+  /** The project names the env file, not somebody here: it gets no connection string unless git ignores it. */
+  fromProject?: boolean;
   injection: EnvSettings;
   mainWorktreeRoot: string;
   worktreePath: string;
@@ -415,7 +418,7 @@ export function redirectEnvFiles(opts: {
       // Overridden already, by the user and with a database that is not the project's: theirs to keep.
       continue;
     }
-    const writable = envFileProblem(root, targetFile) === null && (dir === "." || isIgnored(root, targetFile));
+    const writable = envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile));
     const done = there === database;
     if (writable && !done) {
       setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);

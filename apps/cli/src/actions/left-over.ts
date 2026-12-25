@@ -185,7 +185,8 @@ export interface Swept {
  * that have been for {@link DAYS_KEPT} days. Not one with rows that a merge left behind: those are nowhere else.
  */
 export async function sweepLeftOver(context: CliContext): Promise<Swept> {
-  const { autoPrune, ctx } = context;
+  const { ctx, settings } = context;
+  const autoPrune = settings.saved?.autoPrune;
   const found = await lookForLeftOver(context, []);
   const swept: Swept = { dropped: [], failed: [], leftOver: [], noticed: [], unpruned: [] };
   const goes = new Set(autoPrune ? found.orphans.filter(({ meta }) => meta.leftBehind === undefined).map(({ name }) => name) : []);

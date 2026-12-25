@@ -50,7 +50,7 @@ async function offerHook({ mainWorktreeRoot }: CliContext, io: Io): Promise<void
 }
 
 /** What to say of the left-over databases. */
-function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { autoPrune, settingsFile }: CliContext): string[] {
+function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { settings, settingsFile }: CliContext): string[] {
   const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
   const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
   // Without a saved setup there is nothing for `config` to keep it in.
@@ -70,7 +70,7 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { a
       ? []
       : [
           `${plural(staying, "database")} left over: ${their} worktree or branch is gone. \`branchkit prune\` shows and drops ${them}${
-            autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run \`${turnOn}\`` : ""
+            settings.saved?.autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run \`${turnOn}\`` : ""
           }`,
         ]),
   ].map((line) => escaped(`note: ${line}`));
@@ -97,7 +97,7 @@ async function sweep(context: CliContext, io: Io): Promise<Pick<Swept, "dropped"
  */
 export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
   return withTarget(globals, io, async (target) => {
-    const { checkout, injection, naming } = target;
+    const { checkout, naming, settings, worktreePath } = target;
     if (opts.from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other", { code: "usage" });
     }
@@ -106,7 +106,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
     reportMade(target, made, io);
     rememberUrl(target, globals);
-    const { key } = injection;
+    const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));
     const human = existing

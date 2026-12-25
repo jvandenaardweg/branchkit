@@ -22,7 +22,7 @@ import { AGENT_NOTE, allowCommands, commandsAllowed } from "./agents";
 import { buildContext, type CliContext } from "./context";
 import type { Io } from "./io";
 import type { TreeDb } from "./project-tree";
-import { injectionFor, readSettings, writeSettings } from "./settings";
+import { readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
 import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
@@ -1700,7 +1700,7 @@ suite("standalone CLI against a real Postgres", () => {
         execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch.name, pathOf(branch)]);
       }
       saved = join(tmp, "repo", ".git", "branchkit.json");
-      writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), url: uriFor(BASE) });
+      writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
     }, 60_000);
 
     afterAll(async () => {
@@ -1879,14 +1879,13 @@ suite("standalone CLI against a real Postgres", () => {
         [worktree, ["prices"], `To bring this branch into ${BASE}: ${intoBase}`],
         [worktree, ["nope"], `Here, \`branchkit merge main\` brings in the changes of ${BASE}`],
         [main, ["prices", "--take", "mine"], "--take mine does not say which side wins"],
-        [main, ["prices", "--ref", "note.item_id"], "--ref note.item_id does not say what points where"],
         [main, ["prices", "--take", "item:3=base"], "there is no conflict in item:3"],
         [main, ["prices", "--skip", "nope"], "there is no table nope to merge"],
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
         [main, ["--undo", "prices"], "leave the name out"],
         [main, ["--undo", "--dry-run"], "--undo takes back all of the last merge: leave --dry-run out"],
         [main, ["--undo", "--plan", "1a2b3c4d"], "leave --plan out"],
-        [main, ["--undo", "--take", "base", "--skip", "item", "--ref", "note.item_id=item"], "leave --ref, --skip, --take out"],
+        [main, ["--undo", "--take", "base", "--skip", "item"], "leave --skip, --take out"],
       ];
       for (const [checkout, args, said] of refusals) {
         const { code, err } = await mergeIn(checkout, ...args, "--yes");
@@ -1918,7 +1917,7 @@ suite("standalone CLI against a real Postgres", () => {
   item 5  its number is taken
 
 warning: ${stayBehind}
-warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, merge with --ref note.item_id=item
+warning: note.item_id seems to hold the id of a row of item that stays behind, in 1 row (5). In ${BASE} that is another row, or none. If it is one, leave the table out with --skip note, or give the column a foreign key
 
 With --plan ${asJson.json.plan}, a merge does only this: it stops when something in it changed since`);
       expect({ code: asJson.code, json: JSON.parse(asJson.out[0]) }).toMatchObject({
@@ -1937,7 +1936,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
 
     it("asks before it writes, brings over what the branch changed, and can undo it", async () => {
       const before = await items(BASE);
-      const settled = ["prices", "--take", "item=branch", "--ref", "note.item_id=item"];
+      const settled = ["prices", "--take", "item=branch", "--skip", "note"];
       expect(await mergeIn(main, ...settled)).toMatchObject({
         code: 2,
         json: { error: expect.stringContaining("Pass --yes"), code: "needs-yes", refused: true },
@@ -1952,7 +1951,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const { code, err, out } = await mergeText(main, true, ...settled);
       expect({ code, out }).toEqual({
         code: 0,
-        out: `merged ${branchDb} into ${BASE}: 0 of 2 new rows came over
+        out: `merged ${branchDb} into ${BASE}: 0 of 1 new row came over
 
   TABLE  ROWS
   item   2 changed · 1 deleted
@@ -1960,21 +1959,20 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
 1 conflict settled:
   item 2  the branch wins
 
-2 new rows stay in ${branchDb}: an id never changes, and ${BASE} gave out the number already
-  item 5                                     its number is taken
-  note ${(await sql(branchDb, "SELECT id FROM note"))[0].id}  it points at item
+1 new row stays in ${branchDb}: an id never changes, and ${BASE} gave out the number already
+  item 5  its number is taken
 
 warning: ${stayBehind}`,
       });
-      expect(err).toContain("note: --skip and --ref hold for this merge only.");
+      expect(err).toContain("note: --skip holds for this merge only.");
       expect(await items(BASE)).toBe("1 a 10, 2 b 10, 3 C 3, 5 base 6");
       expect(await comment(BASE)).toMatchObject({ mergedFrom: branchDb });
 
       const again = await mergeText(main, true, ...settled.filter((arg) => !/take|branch$/.test(arg)));
-      expect(again.out).toContain(`nothing merged from ${branchDb} into ${BASE}: 0 of 2 new rows came over\n`);
+      expect(again.out).toContain(`nothing merged from ${branchDb} into ${BASE}: 0 of 1 new row came over\n`);
 
       // Whoever drops the branch's database is told, also when nobody is asked.
-      const warning = `2 rows are only in ${branchDb}: the last merge into ${BASE} left them behind`;
+      const warning = `1 row is only in ${branchDb}: the last merge into ${BASE} left it behind`;
       for (const command of ["rm", "reset"]) {
         const asked: string[] = [];
         const io: Io = {
@@ -2064,21 +2062,21 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("remembers --skip and --ref in the saved setup, and says so", async () => {
+    it("remembers --skip in the saved setup, and says so", async () => {
       const saved = join(main, ".git", "branchkit.json");
-      writeSettings(saved, { injection: injectionFor(null, "DATABASE_URL"), url: uriFor(BASE) });
+      writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
       try {
         expect((await mergeText(main, false, "prices", "--take", "branch", "--skip", "note")).code).toBe(0);
         expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();
-        const first = await mergeIn(main, "prices", "--take", "branch", "--ref", "note.item_id=item", "--skip", "item", "--yes");
+        const first = await mergeIn(main, "prices", "--take", "branch", "--skip", "item,note", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(first.err).toContain(
-          "note: --skip and --ref are remembered in .git/branchkit.json, until `branchkit config --forget <table or column>`"
+          "note: --skip is remembered in .git/branchkit.json, until `branchkit config --forget <table>`. To give it to your team: `branchkit config --share`"
         );
         const second = await mergeIn(main, "prices", "--yes");
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(second.err).toContain(
-          "note: with --skip item --ref note.item_id=item, as remembered in .git/branchkit.json. `branchkit config --forget <table or column>` ends that"
+          "note: with --skip item --skip note, as remembered in .git/branchkit.json. `branchkit config --forget <table>` ends that"
         );
       } finally {
         rmSync(saved);
@@ -2648,15 +2646,17 @@ warning: ${stayBehind}`,
     execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env.local"]);
     const tracked = await cli("init", "--env-path", ".env.local", "--worktree", feature);
     execFileSync("git", ["-C", feature, "reset", "-q"]);
+    const gits = await cli("init", "--env-path", ".git/config", "--worktree", join(tmp, "repo"));
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
     const remote = await cli("init", "--url", "postgres://db.example.com/app", "--worktree", feature);
     const unsafe = await cli("init", "--url", uriFor("other-app"), "--worktree", feature);
     const config = await cli("config", "--url", uriFor("other-app"), "--worktree", feature);
 
-    expect([tracked.code, missing.code, remote.code, unsafe.code]).toEqual([2, 2, 2, 2]);
+    expect([tracked.code, gits.code, missing.code, remote.code, unsafe.code]).toEqual([2, 2, 2, 2, 2]);
     expect(unsafe.err.join("\n")).toMatch(/other-app/);
     expect(config).toMatchObject({ code: 0, json: { branchDatabases: null, refused: expect.stringContaining("other-app") } });
     expect(tracked.err.join("\n")).toMatch(/tracked by git/);
+    expect(gits.err.join("\n")).toMatch(/\.git\/config is a file of git itself/);
     expect(missing.err.join("\n")).toMatch(/no database "nope"/);
     expect(remote.err.join("\n")).toMatch(/remote host/);
     expect(existsSync(settingsFile())).toBe(false);

@@ -7,7 +7,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { assertBaseCanBeBackup, assertPromoteSafe, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
 
-import type { CliContext } from "../context";
+import { type CliContext, migrationsProblem } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { migrationFolders } from "../migration-folders";
 import { assertStillOn } from "./branch-db";
@@ -21,8 +21,12 @@ export interface PromotePlan {
   question: string;
 }
 
-/** Refuses in a repo with several migration folders: the guard goes by one, and would let through what is not merged in another. */
+/** Refuses in a repo with several migration folders, or without the one it names: the guard goes by one, and would let through what is not merged in another. */
 async function assertAllChecked(context: CliContext, worktreePath: string): Promise<void> {
+  const problem = migrationsProblem(context.migration, context.settings.main);
+  if (problem !== null) {
+    throw new RefusalError(`refusing to promote: ${problem}`, { code: "bad-project-file" });
+  }
   const folders = await migrationFolders(context, worktreePath);
   if (folders === null || folders.unchecked.length === 0) {
     return;

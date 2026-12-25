@@ -9,7 +9,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
 import { queryRow } from "../snapshot-sync";
-import { type Catalog, type Counted, type Link, plain, type Table } from "./catalog";
+import { type Catalog, type Counted, type ForeignKey, plain, type Table } from "./catalog";
 import { type Change, dropUnchanged, type Loader } from "./changes";
 import { hasRow, queryRows, rowKey, rowOrder, rowText, sameRow, sameValue } from "./session";
 import type { RowId } from "./state";
@@ -38,13 +38,8 @@ export interface HeldReference {
 }
 
 /** Whether the row `parent` is the one that `child` points at. */
-export const pointsAt = (parent: string, child: string, { childColumns, equals, parentColumns }: Link): string =>
-  parentColumns
-    .map((column, i) => {
-      const [one, other] = [`${parent}.${column}`, `${child}.${childColumns[i]}`];
-      return equals[i] === null ? `${one}::text = ${other}::text` : `${one} ${equals[i]} ${other}`;
-    })
-    .join(" AND ");
+export const pointsAt = (parent: string, child: string, { childColumns, equals, parentColumns }: ForeignKey): string =>
+  parentColumns.map((column, i) => `${parent}.${column} ${equals[i]} ${child}.${childColumns[i]}`).join(" AND ");
 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
 export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {
@@ -98,7 +93,7 @@ async function markTaken(
   target: Client,
   { after, table }: Change,
   changes: Map<string, Change>,
-  links: Link[],
+  foreignKeys: ForeignKey[],
   sharedFrom: SharedFrom
 ): Promise<void> {
   const { counted } = table;
@@ -107,7 +102,7 @@ async function markTaken(
   }
   const { column, down, sequence } = counted;
   // Two chats can look the same. With a message in one that the other lacks, they are not.
-  const more = links.flatMap((link) => {
+  const more = foreignKeys.flatMap((link) => {
     const child = link.parent === table.name ? changes.get(link.child) : undefined;
     return child
       ? [
@@ -173,7 +168,7 @@ async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "co
 export async function reserveIds(
   target: Client,
   changes: Map<string, Change>,
-  links: Link[],
+  foreignKeys: ForeignKey[],
   sharedFrom: SharedFrom,
   given: (table: string, column: string) => string | null,
   note: (ids: RowId[]) => Promise<void>
@@ -186,7 +181,7 @@ export async function reserveIds(
     if (counted === null) {
       continue;
     }
-    await markTaken(target, change, changes, links, sharedFrom);
+    await markTaken(target, change, changes, foreignKeys, sharedFrom);
     const { column, down, sequence } = counted;
     const free = await queryRows<{ id: string; identical: boolean }>(
       target,
@@ -272,13 +267,13 @@ export async function leaveBehind(
   target: Client,
   changes: Map<string, Change>,
   skipped: Map<string, Change>,
-  links: Link[],
+  foreignKeys: ForeignKey[],
   sharedFrom: SharedFrom
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
   for (const change of [...changes.values(), ...skipped.values()]) {
     const { after, table } = change;
-    await markTaken(target, change, changes, links, sharedFrom);
+    await markTaken(target, change, changes, foreignKeys, sharedFrom);
     if (skipped.has(table.name)) {
       await target.query(`UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT ${hasRow(table.from, "a", table)}`);
     }
@@ -288,7 +283,7 @@ export async function leaveBehind(
     return { held: [], numbers: [], stayed: [] };
   }
 
-  const near = links.flatMap((link) => {
+  const near = foreignKeys.flatMap((link) => {
     const [child, parent] = [changes.get(link.child), changes.get(link.parent) ?? skipped.get(link.parent)];
     return child && parent ? [{ child, link, parent }] : [];
   });

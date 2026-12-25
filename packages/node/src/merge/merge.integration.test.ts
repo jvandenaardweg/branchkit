@@ -231,7 +231,7 @@ suite("a merge on a real Postgres", () => {
          VALUES (41, 'Order', 42, '{"orderId": 41, "n": 42}', '/orders/42?x=1'), (5, 'Customer', 41, '{"count": 41}', '/customers/41')`
     );
     await db.run("base", "INSERT INTO orders (customer_id, total) SELECT 2, 700 + g FROM generate_series(1, 2) g");
-    const { loose } = await db.plan("branch");
+    const { loose, stayed } = await db.merge("branch");
     expect(loose).toEqual(
       [
         ["order_id", "41", true],
@@ -241,27 +241,26 @@ suite("a merge on a real Postgres", () => {
         ["link", "/orders/42?x=1", false],
       ].map(([column, example, direct]) => ({ column, direct, example, of: ["orders"], rows: 1, table: "activity" }))
     );
-    // Told what the column is, the row that points at one that stays, stays too.
-    const { loose: left, stayed } = await db.merge("branch", { refs: { "activity.order_id": "orders" } });
-    expect(left).toEqual([]);
-    expect(stayed.at(-1)).toEqual({ isNew: true, key: ["1"], reason: "it points at orders", table: "activity" });
-    expect(await db.run("base", "SELECT id, order_id FROM activity")).toEqual([{ id: 2, order_id: 5 }]);
-    await expect(db.plan("branch", { refs: { "activity.nothing": "orders" } })).rejects.toThrow("there is no column activity.nothing");
-    await expect(db.plan("branch", { refs: { "activity.order_id": "products" } })).rejects.toThrow("products has no column that counts");
+    // It only warns: they come over as they are.
+    expect(stayed.map(({ table }) => table)).toEqual(["orders", "orders"]);
+    expect(await db.run("base", "SELECT id, order_id FROM activity ORDER BY id")).toEqual([
+      { id: 1, order_id: 41 },
+      { id: 2, order_id: 5 },
+    ]);
+  });
+
+  it.each([
+    ["the table is left out", "order_id int", ["activity"], []],
+    ["the column has a foreign key", "order_id int REFERENCES orders", [], [{ order_id: 5 }]],
+  ])("has nothing to warn about once %s", async (_, column, skip, inBase) => {
+    const db = await shop(`CREATE TABLE activity (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ${column});`);
+    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO activity (order_id) VALUES (41), (5)");
+    await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
+    expect((await db.merge("branch", { skip })).loose).toEqual([]);
+    expect(await db.run("base", "SELECT order_id FROM activity")).toEqual(inBase);
     await expect(db.plan("branch", { skip: ["order"] })).rejects.toMatchObject({
       code: "not-found",
       message: expect.stringContaining("there is no table order to merge"),
-    });
-  });
-
-  it("follows a column that holds the number as text", async () => {
-    const db = await shop("CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), order_id text);");
-    await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO notes (order_id) VALUES ('41'), ('5')");
-    await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
-    const { stayed, tables } = await db.merge("branch", { refs: { "notes.order_id": "orders" } });
-    expect({ stayed: stayed.map(({ table }) => table), tables }).toEqual({
-      stayed: ["orders", "notes"],
-      tables: [{ deleted: 0, inserted: 1, table: "notes", updated: 0 }],
     });
   });
 
@@ -341,12 +340,13 @@ suite("a merge on a real Postgres", () => {
     ]);
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (1, 1)");
     await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 2)");
-    const both = await db.plan("branch", { refs: { "posts.created_by": "orders" } });
-    // The post that points at such an order as well stays behind now.
-    expect(both.loose).toEqual([{ ...about, column: "ownerId", of: ["orders", "users"], rows: 1 }]);
+    expect((await db.plan("branch")).loose).toEqual([
+      { ...about, column: "ownerId", of: ["orders", "users"], rows: 2 },
+      { ...about, column: "created_by", of: ["orders", "users"], rows: 1 },
+    ]);
   });
 
-  it("warns about what points at a new row that was left out, also in a column that the user told about", async () => {
+  it("warns about what points at a new row that was left out", async () => {
     const db = await shop("CREATE TABLE posts (id uuid PRIMARY KEY, author_id int);");
     await db.run("base", "INSERT INTO customers (email) VALUES ('new@x.dev'); DELETE FROM customers WHERE email = 'new@x.dev'");
     await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); INSERT INTO posts VALUES (gen_random_uuid(), 70)");
@@ -354,9 +354,6 @@ suite("a merge on a real Postgres", () => {
     const about = { column: "author_id", example: "70", of: ["customers"], rows: 1, table: "posts" };
     expect((await db.plan("branch")).loose).toEqual([]);
     expect((await db.plan("branch", { take: () => "target" })).loose).toEqual([{ ...about, direct: true }]);
-    const { loose } = await db.merge("branch", { refs: { "posts.author_id": "customers" }, take: () => "target" });
-    expect(loose).toEqual([{ ...about, direct: false }]);
-    expect(await db.run("base", "SELECT author_id FROM posts")).toEqual([{ author_id: 70 }]);
   });
 
   it("takes no other number for one of a row that stays behind", async () => {
@@ -381,20 +378,10 @@ suite("a merge on a real Postgres", () => {
     ]);
   });
 
-  it("passes over what was said of tables and columns before, once those are gone", async () => {
-    const db = await shop("CREATE TABLE activity (id serial PRIMARY KEY, order_id int);");
-    await db.run(
-      "branch",
-      "INSERT INTO orders (customer_id, total) VALUES (1, 500); INSERT INTO activity (order_id) VALUES (41); UPDATE products SET price = 0"
-    );
-    await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
-    const remembered = { refs: { "activity.order_id": "orders", "gone.id": "orders" }, skip: ["products", "gone"] };
-    const stays = async (refs?: Record<string, string>): Promise<string[]> =>
-      (await db.plan("branch", { refs, remembered })).stayed.map(({ table }) => table);
-    expect(await stays()).toEqual(["orders", "activity"]);
-    // What is said now replaces what was said of the same column before.
-    expect(await stays({ "activity.order_id": "customers" })).toEqual(["orders"]);
-    expect(await db.merge("branch", { remembered })).toMatchObject({ merged: true, tables: [] });
+  it("passes over what was said of tables before, once those are gone", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE products SET price = 0");
+    expect(await db.merge("branch", { remembered: ["products", "gone"] })).toMatchObject({ merged: true, tables: [] });
   });
 
   it("does not bring a row that points at a new row of a skipped table", async () => {
