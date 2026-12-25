@@ -98,7 +98,9 @@ export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat }
 /** True when git tracks `targetFile`; false outside a repo, or without git. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   try {
-    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { env: gitEnv(), stdio: "ignore" });
+    // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
+    const args = ["-C", worktreePath, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", targetFile];
+    execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;

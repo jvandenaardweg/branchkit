@@ -412,6 +412,14 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(main, ".env"), "utf8")).toBe("DATABASE_URL=base\n");
   });
 
+  it("sees that git tracks a file with a name that is a pattern to git", async () => {
+    const dir = await repo();
+    await mkdir(join(dir, ":"));
+    await writeFile(join(dir, ":", "t.env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", "-A"]);
+    expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
+  });
+
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {
     const dir = await repo();
     await writeFile(join(dir, ".env.development"), "A=1\n");
