@@ -2,6 +2,7 @@
 import { type DbMeta, parseDbMeta } from "@branchkit/core/db-meta";
 import { hasDocker, startPostgres } from "@branchkit/core/testing/postgres-container";
 import { Client } from "pg";
+import { vi } from "vitest";
 
 import type { Side, Take } from "../merge/classify";
 import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
@@ -31,6 +32,29 @@ export async function connect(url: string, database: string): Promise<Client> {
   client.on("error", () => {});
   await client.connect();
   return client;
+}
+
+/** Runs `fn` as if the process died when it was about to send the `nth` query like `at`; true when it got that far. */
+export async function killedAt(at: RegExp, nth: number, fn: () => Promise<unknown>): Promise<boolean> {
+  const query = Client.prototype.query;
+  let left = nth;
+  const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(this: Client, ...args: unknown[]) {
+    left -= left > 0 && at.test(String(args[0])) ? 1 : 0;
+    if (left === 0) {
+      throw new Error("killed");
+    }
+    return Reflect.apply(query, this, args);
+  } as never);
+  try {
+    await fn();
+  } catch (error) {
+    if (left > 0) {
+      throw error;
+    }
+  } finally {
+    spy.mockRestore();
+  }
+  return left === 0;
 }
 
 export type Which = MergeSide | "start";

@@ -31,8 +31,8 @@ export interface RowId {
 
 /**
  * Creates what is not there yet. `ids`: numbers that `side`'s counter is past, but that no other row got, so
- * a row with that number is the same row on both sides. `added_columns`: what migrations
- * added since the branch began, and whether every database filled it with values of its own; NULL while that
+ * a row with that number is the same row on both sides. `reserving`: those that a merge is about to move it past.
+ * `added_columns`: what migrations added since the branch began, and whether every database filled it with values of its own; NULL while that
  * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of. `migrated`
  * and `numbers`: since when migrations added rows, and the numbers they gave out, until it is known which of those
  * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows. `halfway`: what was there
@@ -44,6 +44,7 @@ export interface RowId {
  */
 export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.ids (side text, name text, id bigint, PRIMARY KEY (side, name, id));
+  CREATE TABLE IF NOT EXISTS ${S}.reserving (side text, name text, ids bigint[]);
   CREATE TABLE IF NOT EXISTS ${S}.added_columns (table_id oid, number int2, own boolean, PRIMARY KEY (table_id, number));
   CREATE TABLE IF NOT EXISTS ${S}.migrations (name text PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS ${S}.migrated (since xid);
@@ -122,6 +123,28 @@ export async function addIds(client: Client, side: string, ids: RowId[]): Promis
       ids.map(({ id }) => id),
     ]);
   }
+}
+
+/** Notes that a merge is about to move `side`'s counter past `ids`. Still there at the next one, it was stopped before `settleIds`. */
+export async function noteReserving(client: Client, side: string, ids: RowId[]): Promise<void> {
+  await client.query(
+    `INSERT INTO ${S}.reserving SELECT $1, name, array_agg(id) FROM unnest($2::text[], $3::bigint[]) AS i(name, id) GROUP BY name`,
+    [side, ids.map(({ table }) => table), ids.map(({ id }) => id)]
+  );
+}
+
+export function readReserving(client: Client, side: string): Promise<RowId[]> {
+  return queryRows(client, `SELECT name AS "table", unnest(ids)::text AS id FROM ${S}.reserving WHERE side = $1`, [side]);
+}
+
+/** Notes that `side`'s counter is past `ids`, and that nothing moves it any more. */
+export async function settleIds(client: Client, side: string, ids: RowId[]): Promise<void> {
+  // One statement, so that it needs no transaction.
+  await client.query(
+    `WITH old AS (DELETE FROM ${S}.reserving WHERE side = $1)
+      INSERT INTO ${S}.ids SELECT $1, * FROM unnest($2::text[], $3::bigint[]) ON CONFLICT DO NOTHING`,
+    [side, ids.map(({ table }) => table), ids.map(({ id }) => id)]
+  );
 }
 
 /** A row that is known again: a hash of its key, and of what was in it. */

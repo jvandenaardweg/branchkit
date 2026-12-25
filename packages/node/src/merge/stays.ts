@@ -168,13 +168,15 @@ async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "co
  * a transaction is undone, so they have to be remembered whatever happens next.
  *
  * `given`: where the source's counter of a column is. A number past it was written by hand, and does not pull the target's along.
+ * `note` gets the numbers right before the counters move: see `findReserved`.
  */
 export async function reserveIds(
   target: Client,
   changes: Map<string, Change>,
   links: Link[],
   sharedFrom: SharedFrom,
-  given: (table: string, column: string) => string | null
+  given: (table: string, column: string) => string | null,
+  note: (ids: RowId[]) => Promise<void>
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
   const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean; shared?: string })[] }>();
@@ -197,6 +199,11 @@ export async function reserveIds(
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
+  await note(
+    [...found.values()].flatMap(({ rows }) =>
+      rows.filter(({ byHand, identical }) => !(byHand || identical)).map(({ id, table }) => ({ id, table }))
+    )
+  );
   const reserved: RowId[][] = [];
   for (const [sequence, { down, rows }] of found) {
     const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
@@ -209,6 +216,32 @@ export async function reserveIds(
   }
   await addOwnIds(target, reserved.flat());
   return reserved.flat();
+}
+
+/**
+ * Those of `ids` that no other row got, although the target's counter is past them. A merge noted them when it was about to move
+ * that, and was stopped before it noted that it had. It had, unless an app moved it there: then rows of the target have the numbers.
+ * Not when the app drew them for nothing, but then they are free as well.
+ */
+export async function findReserved(target: Client, { tables }: Catalog, ids: RowId[]): Promise<RowId[]> {
+  const reserved: RowId[] = [];
+  for (const sequence of new Set(ids.map(({ table }) => tables.get(table)?.counted?.sequence))) {
+    const counting = [...tables.values()].flatMap(({ counted, from, name }) =>
+      counted !== null && counted.sequence === sequence ? [{ ...counted, from, name }] : []
+    );
+    const rows = ids.filter(({ table }) => counting.some(({ name }) => name === table));
+    const isUsed = counting.map(({ column, from }) => `EXISTS (SELECT FROM ${from} t WHERE t.${column} = ANY ($1::bigint[]))`);
+    if (rows.length > 0) {
+      const [{ isReserved }] = await queryRows<{ isReserved: boolean }>(
+        target,
+        `SELECT is_called AND last_value ${counting[0].down ? "<=" : ">="} ALL ($1::bigint[]) AND NOT (${isUsed.join(" OR ")}) AS "isReserved"
+          FROM ${sequence}`,
+        [rows.map(({ id }) => id)]
+      );
+      reserved.push(...(isReserved ? rows : []));
+    }
+  }
+  return reserved;
 }
 
 /**

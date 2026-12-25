@@ -31,13 +31,27 @@ import {
   noteLeftOut,
   type Point,
   pointsOf,
+  noteReserving,
   readIds,
   readKnownRows,
   readOwnColumns,
   readReplaced,
+  readReserving,
+  type RowId,
+  settleIds,
   writePoints,
 } from "./state";
-import { createOwnIds, followCounters, type HeldReference, leaveBehind, markNew, readCounters, reserveIds, type StayedRow } from "./stays";
+import {
+  createOwnIds,
+  findReserved,
+  followCounters,
+  type HeldReference,
+  leaveBehind,
+  markNew,
+  readCounters,
+  reserveIds,
+  type StayedRow,
+} from "./stays";
 import { moveStart } from "./undo";
 import { keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
 
@@ -270,6 +284,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     // Nothing more to read there: its tables are not kept locked while somebody thinks about the plan.
     await source.query("COMMIT");
 
+    /** What a merge reserved that was stopped before it could note so. */
+    const stoppedIds = async (): Promise<RowId[]> => findReserved(target, catalog, await readReserving(start, idsOf[into]));
+
     /** Everything up to writing, in the target's transaction. */
     async function work(changes: Map<string, Change>, take: Take): Promise<{ left: KnownRow[]; plan: MergePlan }> {
       const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links, sharedFrom);
@@ -293,7 +310,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       plan: async (take) => {
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
-          await createOwnIds(target, await readIds(start, idsOf[into]));
+          await createOwnIds(target, [...(await readIds(start, idsOf[into])), ...(await stoppedIds())]);
           return (await work(new Map(loaded), take)).plan;
         } finally {
           await target.query("ROLLBACK");
@@ -313,9 +330,11 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           if (!isSameCatalog(catalog, await readCatalog(target, own))) {
             throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`);
           }
+          await settleIds(start, idsOf[into], await stoppedIds());
           await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
-          await addIds(start, idsOf[into], await reserveIds(target, changes, links, sharedFrom, given));
+          const note = (ids: RowId[]): Promise<void> => noteReserving(start, idsOf[into], ids);
+          await settleIds(start, idsOf[into], await reserveIds(target, changes, links, sharedFrom, given, note));
           const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {

@@ -2,7 +2,7 @@
 import { parseDbMeta } from "@branchkit/core/db-meta";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { connect, hasServer, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
+import { connect, hasServer, killedAt, MergeDatabases, type Row, startServer, take, type Which } from "../testing/merge-databases";
 import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows } from "./changes";
 import { assertReferences } from "./checks";
@@ -870,6 +870,79 @@ suite("a merge on a real Postgres", () => {
     const result = await db.merge("branch", { meanwhile, take: take("source") });
     expect(result).toMatchObject({ conflicts: [{ key: ["1"] }, { key: ["2"] }], merged: false });
     expect(await db.run("base", "SELECT status FROM orders WHERE id < 3")).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
+  });
+
+  /** What `merge` sends before it moves the counters, for what an earlier one left, and right after that. */
+  const SETTLES = /DELETE FROM branchkit_merge\.reserving/;
+
+  it.each(["branch", "base"] as const)(
+    "brings a new row of the %s over after a merge that was killed when the counter had moved",
+    async (from) => {
+      const db = await shop(
+        "CREATE SEQUENCE down INCREMENT -1; CREATE TABLE debts (id int PRIMARY KEY DEFAULT nextval('down'), name text);"
+      );
+      const into = from === "base" ? "branch" : "base";
+      await db.run(
+        from,
+        "INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New'), ('newer@x.dev', 'Newer'); INSERT INTO debts (name) VALUES ('rent')"
+      );
+      expect(await killedAt(SETTLES, 2, () => db.merge(from))).toBe(true);
+      // An app goes on in the meantime.
+      expect(await db.run(into, "INSERT INTO customers (email) VALUES ('app@x.dev') RETURNING id")).toEqual([{ id: 13 }]);
+      expect(await db.plan(from)).toMatchObject({ stayed: [], tables: [{ inserted: 2 }, { inserted: 1 }] });
+      // And that is known for good, also when the next merge is stopped too.
+      expect(await killedAt(/setval/, 1, () => db.merge(from))).toBe(true);
+      expect(await db.merge(from)).toMatchObject({ merged: true, stayed: [], tables: [{ inserted: 2 }, { inserted: 1 }] });
+      expect(await db.run(into, "SELECT name FROM customers WHERE id > 10 ORDER BY id")).toEqual([
+        { name: "New" },
+        { name: "Newer" },
+        { name: null },
+      ]);
+    }
+  );
+
+  it("leaves a new row behind when an app took its number after a merge that was killed before the counter moved", async () => {
+    const db = await shop();
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('new@x.dev'), ('newer@x.dev'), ('newest@x.dev')");
+    expect(await killedAt(/setval/, 1, () => db.merge("branch"))).toBe(true);
+    expect(await db.run("base", "INSERT INTO customers (email) VALUES ('app@x.dev') RETURNING id")).toEqual([{ id: 11 }]);
+    // Of the other two, no app has the number yet.
+    expect(await db.merge("branch")).toMatchObject({
+      merged: true,
+      stayed: [{ key: ["11"], reason: "its number is taken" }],
+      tables: [{ inserted: 2 }],
+    });
+    expect(await db.run("base", "SELECT email FROM customers WHERE id > 10 ORDER BY id")).toEqual(
+      ["app", "newer", "newest"].map((name) => ({ email: `${name}@x.dev` }))
+    );
+  });
+
+  it("brings a new row over when an app only drew its number, after a merge that was killed before the counter moved", async () => {
+    const db = await shop();
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('new@x.dev')");
+    expect(await killedAt(/setval/, 1, () => db.merge("branch"))).toBe(true);
+    // Nothing tells that from the merge itself. No row has the number, so none is overwritten.
+    await db.run("base", "BEGIN; INSERT INTO customers (email) VALUES ('undone@x.dev'); ROLLBACK");
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1 }] });
+    expect(await db.run("base", "SELECT email FROM customers WHERE id = 11")).toEqual([{ email: "new@x.dev" }]);
+  });
+
+  it("leaves new rows behind when apps took one of the numbers and went past them all", async () => {
+    const db = await shop();
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('new@x.dev'), ('newer@x.dev')");
+    expect(await killedAt(/setval/, 1, () => db.merge("branch"))).toBe(true);
+    await db.run("base", "INSERT INTO customers (email) VALUES ('app@x.dev'), ('gone@x.dev'); DELETE FROM customers WHERE id = 12");
+    expect((await db.merge("branch")).stayed).toMatchObject([{ key: ["11"] }, { key: ["12"] }]);
+  });
+
+  it("forgets the ids of a merge that was killed when their table is gone", async () => {
+    const db = await shop("CREATE TABLE plans (id serial PRIMARY KEY, name text);");
+    await db.run("branch", "INSERT INTO plans (name) VALUES ('pro')");
+    expect(await killedAt(SETTLES, 2, () => db.merge("branch"))).toBe(true);
+    await db.run("all", "DROP TABLE plans");
+    await db.run("branch", "INSERT INTO customers (email) VALUES ('new@x.dev')");
+    expect(await db.merge("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 1, table: "customers" }] });
+    expect(await db.run("start", "SELECT side FROM branchkit_merge.reserving")).toEqual([]);
   });
 
   it.each(["branch", "base"] as const)("keeps the number of a new row of the %s when a conflict stops the merge", async (from) => {
