@@ -147,6 +147,29 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     expect((await base.query("SELECT pg_sequence_last_value('both_seq') AS last")).rows).toEqual([{ last: null }]);
   });
 
+  it("does not share a counter that decides on the partition of a row, at any level", async () => {
+    const { a, b } = await setUp(`CREATE TABLE parts (kind text, id serial) PARTITION BY LIST (kind);
+      CREATE TABLE parts_a (id int NOT NULL, kind text) PARTITION BY RANGE (id); ALTER TABLE parts ATTACH PARTITION parts_a FOR VALUES IN ('a');
+      CREATE TABLE parts_a1 PARTITION OF parts_a FOR VALUES FROM (1) TO (2); CREATE TABLE parts_a2 PARTITION OF parts_a FOR VALUES FROM (2) TO (99)`);
+    const add = "INSERT INTO parts (kind) VALUES ('a') RETURNING id";
+    expect([...(await ids(a, add)), ...(await ids(b, add))]).toEqual([1, 1]);
+    expect(await isSharing(url, "a")).toBeNull();
+  });
+
+  it("writes to the base once, so that it does not look as if that has new rows", async () => {
+    const { base } = await setUp(USERS);
+    const read = async (): Promise<unknown> =>
+      (await base.query("SELECT xmin, ctid FROM pg_proc WHERE proname = 'branchkit_count' AND pronamespace = 'pg_catalog'::regnamespace"))
+        .rows;
+    const before = await read();
+    expect(before).toHaveLength(1);
+    expect(await shareCounters(url, "base", "a")).toBeNull();
+    expect(await read()).toEqual(before);
+    await base.query("DROP FUNCTION pg_catalog.branchkit_count(text, text[], bigint)");
+    expect(await shareCounters(url, "base", "a")).toBeNull();
+    expect(await ids(await connect("a"))).toEqual([41]);
+  });
+
   it("works for a counter that starts at the very first number", async () => {
     const { a, b } = await setUp(
       "CREATE SEQUENCE low_seq MINVALUE -9223372036854775808 START -9223372036854775808; CREATE TABLE low (id bigint DEFAULT nextval('low_seq'))"
@@ -247,6 +270,31 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         await client.query("COMMIT");
         return added;
       }));
+
+    it("are not those of an app on the connection with which Drizzle found nothing to migrate", async () => {
+      const { a, b } = await setUp(
+        `${USERS} CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)`
+      );
+      const find = async (): Promise<void> => {
+        await a.query("CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)");
+        await a.query("BEGIN");
+        await a.query("COMMIT");
+      };
+      const add = async (sql: string, values?: string[]): Promise<number> => {
+        await a.query("BEGIN");
+        await a.query("SELECT 1");
+        const { rows } = await a.query<{ id: number }>(`${sql} RETURNING id`, values);
+        await a.query("COMMIT");
+        return rows[0].id;
+      };
+      await ids(b);
+      await find();
+      expect(await add("INSERT INTO users (name) VALUES ($1)", ["at once"])).toBe(42);
+      await ids(b);
+      await find();
+      await a.query("SELECT pg_sleep(1)");
+      expect(await add("INSERT INTO users (name) VALUES ('later')")).toBe(44);
+    });
 
     it("are not those of a transaction with a temporary table", async () => {
       const { a, b } = await setUp(USERS);
