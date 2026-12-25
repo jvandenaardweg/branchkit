@@ -199,6 +199,7 @@ suite.each([
     let wanted = await expected(null);
     const shown = await databases.plan(from, { skip });
     checkRows(shown, wanted);
+    expect((await databases.plan(from, { skip })).digest, label).toBe(shown.digest);
     const ofData = wanted.conflicts.filter(isAboutData);
     if (ofData.length > 0) {
       expect(conflictsOf(shown).filter(isAboutData), label).toEqual(ofData);
@@ -384,6 +385,80 @@ suite.each([
         console.log(`seeds ${FIRST_SEED} to ${seed - 1}: ${JSON.stringify(stats)}`);
       }
       expect(stats.merges).toBeGreaterThan(0);
+    },
+    (SECONDS + 60) * 1000
+  );
+
+  /** What a merge wrote, between `before` and `after`: of a row that was there, only the values that it changed. */
+  function writtenBetween(before: State, after: State): string[] {
+    const written = ORACLE_SCHEMA.tables.flatMap((table) => {
+      const [old, now] = [before, after].map((state) => state.get(nameOf(table)) as Rows);
+      return [...new Set([...old.keys(), ...now.keys()])].flatMap((key) => {
+        const [was, is] = [old.get(key), now.get(key)];
+        if (JSON.stringify(was) === JSON.stringify(is)) {
+          return [];
+        }
+        // The later of two times is taken whatever else happens, so that is not a part of it.
+        const values = Object.entries(is?.values ?? {}).filter(
+          ([column, value]) => was === undefined || (was.values[column] !== value && column !== "updated_at")
+        );
+        return [JSON.stringify([nameOf(table), key, was !== undefined, (is?.count ?? 0) - (was?.count ?? 0), values])];
+      });
+    });
+    return written.sort();
+  }
+
+  /** Whether a merge that writes something else, after a bit more work on one side, has another digest too. */
+  async function compareDigests(seed: number, stats: Record<"other" | "same", number>): Promise<void> {
+    const random = createRandom(seed);
+    await databases.reset();
+    const clients = { base: await databases.connect("base"), branch: await databases.connect("branch") };
+    try {
+      await work(clients.branch, random, 1 + random.below(14));
+      await work(clients.base, random, random.below(14));
+      const from = random.pick<MergeSide>(["base", "branch"]);
+      const into = from === "branch" ? "base" : "branch";
+      const options = { take: take(random.pick(["source", "target"])) };
+      const mergeOnce = async (): Promise<{ digest: string; written: string[] }> => {
+        const before = await readState(clients[into], ORACLE_SCHEMA);
+        const { digest, tables } = await databases.merge(from, options);
+        const written = writtenBetween(before, await readState(clients[into], ORACLE_SCHEMA));
+        if (tables.length > 0) {
+          await databases.undo(into);
+        }
+        return { digest, written };
+      };
+      const one = await mergeOnce();
+      expect((await databases.plan(from, options)).digest, `seed ${seed}, again`).toBe(one.digest);
+      await work(clients[random.pick<MergeSide>(["base", "branch"])], random, 1);
+      const other = await mergeOnce();
+      const isSame = one.digest === other.digest;
+      stats[isSame ? "same" : "other"] += 1;
+      if (isSame) {
+        expect(other.written, `seed ${seed}`).toEqual(one.written);
+      }
+    } catch (error) {
+      // As in `runRound`: a rule that the start can't follow.
+      if (!(error instanceof RefusalError && error.message.includes("took over a value"))) {
+        throw error;
+      }
+    } finally {
+      await Promise.all(Object.values(clients).map((client) => client.end()));
+    }
+  }
+
+  it(
+    "has another digest whenever it writes something else",
+    async () => {
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      const stats = { other: 0, same: 0 };
+      // On a busy computer the time can be over before there was one of each.
+      for (let seed = FIRST_SEED; Date.now() < until || Math.min(stats.other, stats.same) === 0; seed++) {
+        await compareDigests(seed, stats);
+      }
+      if (process.env.MERGE_RANDOM_SECONDS) {
+        console.log(`digests: ${JSON.stringify(stats)}`);
+      }
     },
     (SECONDS + 60) * 1000
   );

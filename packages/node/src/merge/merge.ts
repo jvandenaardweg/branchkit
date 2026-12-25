@@ -8,6 +8,8 @@
  * - The target is written in one transaction. Then the start becomes what the source is now, so
  *   the next merge brings only what is new.
  */
+import { createHash } from "node:crypto";
+
 import { RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
@@ -71,6 +73,8 @@ export interface MergeRequest {
 
 export interface MergePlan {
   conflicts: Conflict[];
+  /** The same for two plans only when they do the same: with the same values, conflicts, rows that stay behind and warnings. */
+  digest: string;
   held: HeldReference[];
   loose: LooseId[];
   stayed: StayedRow[];
@@ -84,8 +88,11 @@ export interface Merge {
   isReplaced: boolean;
   /** What the merge would do now, with `take` for the conflicts. Changes nothing. */
   plan(take: Take): Promise<MergePlan>;
-  /** Does it, unless that leaves a conflict open, or gives one that is not in `shown`: `merged` is then false. */
-  write(take: Take, shown: MergePlan): Promise<MergePlan & { merged: boolean }>;
+  /**
+   * Does it, unless that leaves a conflict open, or gives one that is not in `shown`: `merged` is then false. With `isExact`,
+   * also when it would do anything else than `shown`.
+   */
+  write(take: Take, shown: MergePlan, isExact: boolean): Promise<MergePlan & { merged: boolean }>;
 }
 
 /** One consistent view of the source, in a transaction it leaves open. */
@@ -184,6 +191,14 @@ function explain(error: unknown, target: string): unknown {
 }
 
 const conflictKey = ({ taken: _, ...conflict }: Conflict): string => JSON.stringify(conflict);
+
+/** `about`: what else tells one plan from another. */
+function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<MergePlan, "digest">, about: string[]): string {
+  // Postgres gives some of these in any order, and which example of a number is shown says nothing.
+  const ids = loose.map(({ column, of, rows, table }) => ({ column, of: of.toSorted(), rows, table }));
+  const lists = [about, conflicts, held, ids, stayed, tables, warnings].map((list) => list.map((one) => JSON.stringify(one)).sort());
+  return createHash("sha256").update(JSON.stringify(lists)).digest("hex");
+}
 
 /** Runs `fn` with the merge, whose changes are loaded once. Runs inside core's lock on the branch: nothing else may use the start. */
 export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promise<T>): Promise<T> {
@@ -294,15 +309,14 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
       );
       const {
+        hashes,
         left,
         numbers: others,
         ...planned
       } = await planChanges(target, catalog, changes, { known: knownRows, replaced: older, take });
       const loose = await findLooseIds(target, catalog, changes.values(), links, [...numbers, ...others]);
-      return {
-        left,
-        plan: { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] },
-      };
+      const plan = { ...planned, held, loose, stayed: [...stayed, ...planned.stayed], warnings: [...warnings, ...doubled] };
+      return { left, plan: { ...plan, digest: digestOf(plan, [`${sourceDb} into ${targetDb}`, ...hashes]) } };
     }
 
     return fn({
@@ -317,7 +331,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         }
       },
 
-      write: async (take, shown) => {
+      write: async (take, shown, isExact) => {
         if (loaded.size === 0) {
           await noteLeftOut(start, from, looked, []);
           return { ...shown, merged: true };
@@ -337,7 +351,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await settleIds(start, idsOf[into], await reserveIds(target, changes, links, sharedFrom, given, note));
           const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
-          if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {
+          const isOther = isExact && plan.digest !== shown.digest;
+          if (isOther || plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {
             await target.query("ROLLBACK");
             return { ...plan, merged: false };
           }

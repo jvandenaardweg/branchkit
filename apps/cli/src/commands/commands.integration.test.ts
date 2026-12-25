@@ -844,6 +844,132 @@ suite("the commands when something is off", () => {
       expect(await sql("shop", "SELECT amount FROM price")).toEqual([{ amount: 30 }]);
     }, 60_000);
 
+    describe("with --plan", () => {
+      const SHOP = `CREATE TABLE products (id serial PRIMARY KEY, name text, price int); CREATE TABLE items (id serial PRIMARY KEY, name text);
+        INSERT INTO products (name, price) SELECT 'P' || g, 10 FROM generate_series(1, 5) g; INSERT INTO items (name) SELECT 'I' || g FROM generate_series(1, 5) g`;
+      const count = async (table: string): Promise<number> =>
+        Number((await sql("shop", `SELECT count(*)::int AS count FROM ${table}`))[0].count);
+      const prices = async (): Promise<unknown[]> =>
+        (await sql("shop", "SELECT price FROM products ORDER BY id")).map(({ price }) => price);
+      const planOf = async (...flags: string[]): Promise<string> =>
+        JSON.parse((await merge(project.repo, ["feature", "--dry-run", "--json", ...flags])).out).plan as string;
+      const withPlan = (plan: string, ...flags: string[]): ReturnType<typeof cli> =>
+        merge(project.repo, ["feature", "--yes", "--plan", plan, ...flags]);
+
+      it.each(["off", "on"])(
+        "merges what the dry run showed, and nothing that came after it, with shared ids %s",
+        async (shared) => {
+          await ok("init", "--no-snapshot", "--worktree", project.repo);
+          await ok("config", "--shared-ids", shared, "--worktree", project.repo);
+          await begin(SHOP);
+          expect(JSON.parse((await ok("status", "--json", "--worktree", project.feature)).out).sharedIds).toBe(shared === "on");
+          await sql(own, "UPDATE products SET price = 11 WHERE id = 1");
+          const dry = await ok("merge", "feature", "--dry-run", "--worktree", project.repo);
+          const plan = await planOf();
+          expect(plan).toMatch(/^[0-9a-f]{8}$/);
+          expect(dry.out).toBe(
+            `${own} into shop, if you merged it now\n\n  TABLE     ROWS\n  products  1 changed\n\nWith --plan ${plan}, a merge does only this: it stops when something in it changed since`
+          );
+
+          await sql(own, "DELETE FROM items");
+          const stopped = await withPlan(plan);
+          const now = await planOf();
+          expect(now).not.toBe(plan);
+          expect(stopped).toMatchObject({ code: 2, out: "" });
+          expect(stopped.err).toContain("  TABLE     ROWS\n  products  1 changed\n  items     5 deleted\n");
+          expect(stopped.err).toContain(
+            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
+          );
+          expect(await count("items")).toBe(5);
+          expect(await prices()).toEqual([10, 10, 10, 10, 10]);
+
+          // As for another row, so for another value in the same one.
+          await sql(own, "UPDATE products SET price = 12 WHERE id = 1");
+          expect((await withPlan(now)).code).toBe(2);
+          const { code, out } = await withPlan(await planOf(), "--json");
+          expect({ code, json: JSON.parse(out) }).toMatchObject({ code: 0, json: { merged: true, plan: null } });
+          expect(await count("items")).toBe(0);
+          expect(await prices()).toEqual([12, 10, 10, 10, 10]);
+          // Nothing is left of it.
+          const again = await withPlan(plan);
+          expect(again).toMatchObject({
+            code: 2,
+            err: expect.stringContaining(`nothing to merge: shop has what changed in ${own}\nerror:`),
+          });
+        },
+        60_000
+      );
+
+      it("holds while the base changes other things, and not once that is in its way", async () => {
+        await begin(SHOP);
+        await sql(own, "UPDATE products SET price = 11 WHERE id = 1; INSERT INTO items (name) VALUES ('new')");
+        const plan = await planOf();
+        await sql("shop", "UPDATE products SET name = 'Lamp' WHERE id = 1; UPDATE products SET price = 9 WHERE id = 2");
+        expect(await planOf()).toBe(plan);
+        // An app takes the number of the new row, which then stays behind.
+        await sql("shop", "INSERT INTO items (name) VALUES ('of an app')");
+        const stopped = await withPlan(plan);
+        expect(stopped).toMatchObject({ code: 2, err: expect.stringContaining("items 6  its number is taken") });
+        expect(await prices()).toEqual([10, 9, 10, 10, 10]);
+      }, 60_000);
+
+      it("holds for what --take says of a conflict that was shown, as long as both sides stay the same", async () => {
+        await begin(SHOP);
+        await sql(own, "UPDATE products SET price = 11, name = 'Lamp' WHERE id = 1");
+        await sql("shop", "UPDATE products SET price = 13 WHERE id = 1");
+        const open = await merge(project.repo, ["feature", "--yes", "--json"]);
+        const { conflicts, plan } = JSON.parse(open.out);
+        expect({ code: open.code, conflicts }).toMatchObject({ code: 2, conflicts: [{ take: "products:1" }] });
+        const take = ["--take", "products:1=branch"];
+        expect([await planOf(), await planOf(...take)]).toEqual([plan, plan]);
+
+        for (const change of ["price = 14", "price = 13, name = 'Base'"]) {
+          await sql("shop", `UPDATE products SET ${change} WHERE id = 1`);
+          expect(await withPlan(plan, ...take)).toMatchObject({ code: 2, err: expect.stringContaining(`not plan ${plan} any more`) });
+        }
+        // Not that there is nothing to take there, which says less.
+        await sql("shop", "UPDATE products SET price = 10, name = 'P1' WHERE id = 1");
+        expect((await withPlan(plan, ...take)).err).toContain(`not plan ${plan} any more`);
+        await sql("shop", "UPDATE products SET price = 13 WHERE id = 1");
+        expect(await withPlan(plan, ...take)).toMatchObject({ code: 0, out: expect.stringContaining("products 1  the branch wins") });
+        expect(await sql("shop", "SELECT name, price FROM products WHERE id = 1")).toEqual([{ name: "Lamp", price: 11 }]);
+      }, 60_000);
+
+      it("names the plan where nobody can say yes", async () => {
+        await begin(SHOP);
+        await sql(own, "UPDATE products SET price = 11 WHERE id = 1");
+        const { code, out } = await merge(project.repo, ["feature", "--json"]);
+        const plan = await planOf();
+        expect({ code, json: JSON.parse(out) }).toEqual({
+          code: 2,
+          json: { error: expect.stringContaining(` Pass --yes --plan ${plan} once the user has agreed to this`), refused: true },
+        });
+        expect((await withPlan(plan)).code).toBe(0);
+      }, 60_000);
+
+      it.each([
+        [[], "nothing is merged yet, as shop changed in the meantime"],
+        [["--plan"], "this is not plan"],
+      ])(
+        "writes only what was on the screen when somebody said yes to it, given %j",
+        async (flags, says) => {
+          await begin(SHOP);
+          await sql(own, "INSERT INTO items (name) VALUES ('new'); UPDATE products SET price = 11 WHERE id = 1");
+          const plan = flags.length > 0 ? [await planOf()] : [];
+          const { code, err, out } = await cli(["merge", "feature", ...flags, ...plan, "--worktree", project.repo], true, {
+            confirm: async () => {
+              await sql("shop", "INSERT INTO items (name) VALUES ('of an app')");
+              return true;
+            },
+          });
+          expect({ code, said: `${out}\n${err}` }).toEqual({ code: 2, said: expect.stringContaining(says) });
+          expect(`${out}\n${err}`).toContain("items 6  its number is taken");
+          expect(await prices()).toEqual([10, 10, 10, 10, 10]);
+        },
+        60_000
+      );
+    });
+
     it("says that a base that was replaced can lack what came over before, and how to bring it back", async () => {
       const { feature, hotfix, repo } = project;
       await ok("new", "--worktree", hotfix);

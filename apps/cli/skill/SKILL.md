@@ -54,6 +54,8 @@ your own work, pass `--yes`.
 
 - **For a `prune`**, ask about the whole list, also about what looks safe to drop. Then pass the names they agreed to:
   `branchkit prune <name>… --yes`. Without names it also drops what came since.
+- **For a `merge`**, `--dry-run` gives a code. Pass it after their yes: `branchkit merge <branch> --yes --plan <code>`, with the same
+  `--skip` and `--ref`, and the `--take` that they chose. When that stops because something changed, show what it does now and ask again.
 - **Before you remove a worktree or delete a branch that has a database of its own**, ask whether its database can go too. On a
   yes, run `branchkit rm --yes` there first.
 - **`branchkit config --auto-prune on`** has `branchkit new` drop databases 7 days after their worktree or branch is gone: only on

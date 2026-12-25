@@ -83,7 +83,7 @@ suite("a merge on a real Postgres", () => {
       { deleted: 1, inserted: 0, table: "orders", updated: 1 },
       { deleted: 0, inserted: 1, table: "products", updated: 0 },
     ];
-    const nothing = { conflicts: [], held: [], loose: [], stayed: [], warnings: [] };
+    const nothing = { conflicts: [], digest: expect.any(String), held: [], loose: [], stayed: [], warnings: [] };
     expect(await db.plan("branch")).toEqual({ ...nothing, tables });
     expect(await db.merge("branch")).toEqual({ ...nothing, merged: true, tables });
     expect(await db.run("base", "SELECT id, name, plan FROM customers WHERE id IN (3, 11) ORDER BY id")).toEqual([
@@ -99,7 +99,16 @@ suite("a merge on a real Postgres", () => {
 
   it("has nothing to do in databases without tables", async () => {
     const db = await shop("DROP TABLE orders, customers, products;");
-    expect(await db.merge("branch")).toEqual({ conflicts: [], held: [], loose: [], merged: true, stayed: [], tables: [], warnings: [] });
+    expect(await db.merge("branch")).toEqual({
+      conflicts: [],
+      digest: expect.any(String),
+      held: [],
+      loose: [],
+      merged: true,
+      stayed: [],
+      tables: [],
+      warnings: [],
+    });
   });
 
   const ORDER_LINES = `
@@ -870,6 +879,100 @@ suite("a merge on a real Postgres", () => {
     const result = await db.merge("branch", { meanwhile, take: take("source") });
     expect(result).toMatchObject({ conflicts: [{ key: ["1"] }, { key: ["2"] }], merged: false });
     expect(await db.run("base", "SELECT status FROM orders WHERE id < 3")).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
+  });
+
+  describe("the digest of a plan", () => {
+    const WORK = `UPDATE orders SET status = 'shipped', total = 5 WHERE id = 1; DELETE FROM orders WHERE id = 2;
+      INSERT INTO products VALUES ('00000000-0000-0000-0000-000000000001', 'New', NULL)`;
+    const digest = async (db: MergeDatabases, from: MergeSide = "branch"): Promise<string> => (await db.plan(from)).digest;
+
+    it.each<[what: string, which: MergeSide, sql: string]>([
+      ["changes a row to another value", "branch", "UPDATE orders SET total = 6 WHERE id = 1"],
+      ["changes another column of it", "branch", "UPDATE orders SET customer_id = 9 WHERE id = 1"],
+      ["puts a value back", "branch", "UPDATE orders SET total = 10 WHERE id = 1"],
+      ["deletes another row instead", "branch", "INSERT INTO orders VALUES (2, 3, 'new', 20); DELETE FROM orders WHERE id = 3"],
+      ["changes a new row", "branch", "UPDATE products SET price = 1 WHERE name = 'New'"],
+      ["empties a text, which was NULL", "branch", "UPDATE customers SET name = NULL WHERE id = 1"],
+      ["makes the same change itself", "base", "UPDATE orders SET total = 5 WHERE id = 1"],
+      ["changes a value that comes over", "base", "UPDATE orders SET total = 6 WHERE id = 1"],
+      ["deletes a row that changes", "base", "DELETE FROM orders WHERE id = 1"],
+    ])("is another one when a side %s", async (_what, which, sql) => {
+      const db = await shop();
+      await db.run("branch", WORK);
+      const before = await digest(db);
+      expect(await digest(db), "and the same when nothing does").toBe(before);
+      await db.run(which, sql);
+      expect(await digest(db)).not.toBe(before);
+    });
+
+    it("stays the same when base changes what the merge does not write to", async () => {
+      const db = await shop();
+      await db.run("branch", `${WORK}; UPDATE customers SET name = 'Ann', updated_at = '2030-01-01' WHERE id = 1`);
+      const before = await digest(db);
+      await db.run("base", "UPDATE orders SET customer_id = 9 WHERE id = 1; INSERT INTO customers (email) VALUES ('new@x.dev')");
+      // As an ORM writes it, with a later time.
+      await db.run("base", "UPDATE customers SET plan = 'pro', updated_at = '2031-01-01' WHERE id = 1");
+      expect(await digest(db)).toBe(before);
+    });
+
+    it("tells a value that is there already from one that has to be written", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET status = 'shipped', total = 5 WHERE id = 1");
+      await db.run("base", "UPDATE orders SET total = 5 WHERE id = 1");
+      const before = await db.plan("branch");
+      await db.run("base", "UPDATE orders SET total = 10 WHERE id = 1");
+      const after = await db.plan("branch");
+      expect(after.tables).toEqual(before.tables);
+      expect(after.digest).not.toBe(before.digest);
+    });
+
+    it("counts the rows of a table without a key", async () => {
+      const db = await shop("CREATE TABLE clicks (what text); INSERT INTO clicks VALUES ('a'), ('a'), ('b');");
+      await db.run("branch", "INSERT INTO clicks VALUES ('a')");
+      const before = await digest(db);
+      await db.run("branch", "INSERT INTO clicks VALUES ('a')");
+      const two = await digest(db);
+      expect(two).not.toBe(before);
+      await db.run("branch", "DELETE FROM clicks WHERE what = 'b'");
+      expect(await digest(db)).not.toBe(two);
+    });
+
+    it("says between which databases, and which way", async () => {
+      const [one, other] = [await shop(), await shop()];
+      await one.run("branch", WORK);
+      await other.run("branch", WORK);
+      expect(await digest(one)).not.toBe(await digest(other));
+      expect(await digest(one)).not.toBe(await digest(one, "base"));
+    });
+  });
+
+  describe("when it may do nothing else than what was shown", () => {
+    const CHANGE = "UPDATE orders SET status = 'shipped', total = 5 WHERE id = 1";
+    const NEW = "INSERT INTO customers (email) VALUES ('new@x.dev')";
+
+    it.each([
+      ["nothing is left to do", CHANGE, CHANGE],
+      ["an app took the number of a new row", `${CHANGE}; ${NEW}`, NEW.replace("new", "app")],
+      [
+        "the target took a value back that both had",
+        `${CHANGE}; UPDATE orders SET total = 7 WHERE id = 2`,
+        "UPDATE orders SET total = 20 WHERE id = 2",
+      ],
+    ])("writes nothing when %s meanwhile", async (_what, work, meanwhile) => {
+      const db = await shop();
+      await db.run("branch", work);
+      await db.run("base", "UPDATE orders SET total = 7 WHERE id = 2");
+      const read = (): Promise<Row[]> => db.run("base", "SELECT * FROM orders WHERE id < 3 ORDER BY id");
+      let before: Row[] = [];
+      const others = async (): Promise<void> => {
+        await db.run("base", meanwhile);
+        before = await read();
+      };
+      expect(await db.merge("branch", { isExact: true, meanwhile: others })).toMatchObject({ merged: false });
+      expect(await read()).toEqual(before);
+      // Who did not look at it first gets what can be done now.
+      expect(await db.merge("branch")).toMatchObject({ merged: true });
+    });
   });
 
   /** What `merge` sends before it moves the counters, for what an earlier one left, and right after that. */

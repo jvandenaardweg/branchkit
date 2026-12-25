@@ -32,6 +32,8 @@ export interface MergeResult {
   heldBack: HeldReference[];
   into: string;
   merged: boolean;
+  /** What `--plan` takes, for a merge that does only this; null once it is done. */
+  plan: string | null;
   /** Rows of `from` that did not come over: new ones, and changed ones whose change stays behind. */
   stayed: StayedRow[];
   tables: TablePlan[];
@@ -166,7 +168,7 @@ export function aboutStayed(
 /** `title`, then everything in `result`. `fromBranch`: the changes are the branch's, not the base's. */
 export function mergeLines(title: string, result: MergeResult, fromBranch: boolean, color: boolean): string[] {
   const paint = painter(color);
-  const { conflicts, from, heldBack, into, stayed, tables, warnings } = result;
+  const { conflicts, from, heldBack, into, plan, stayed, tables, warnings } = result;
   const open = conflicts.filter(({ taken }) => taken === null);
   const settled = conflicts.filter(({ taken }) => taken !== null);
   const [added, changed] = [newOnes(result), stayed.filter(({ isNew }) => !isNew)];
@@ -196,6 +198,9 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
       ({ columns }) => escaped(columns.join(", "))
     ),
     warnings.map((warning) => paint("yellow", `warning: ${escaped(warning)}`)),
+    plan === null || conflicts.length + tables.length === 0
+      ? []
+      : [paint("dim", `With --plan ${plan}, a merge does only this: it stops when something in it changed since`)],
   ];
   return [title, ...parts.flatMap((lines) => (lines.length > 0 ? ["", ...lines] : []))];
 }

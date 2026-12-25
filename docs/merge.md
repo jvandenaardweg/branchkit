@@ -57,7 +57,22 @@ This writes these changes to shop_dev. `branchkit merge --undo` takes them back.
 … Continue? [y/N]
 ```
 
-With `--dry-run` it only shows this.
+With `--dry-run` it only shows this, and gives you a code for it:
+
+```text
+With --plan 1a5522cc, a merge does only this: it stops when something in it changed since
+```
+
+Use that code to look first and merge later, or to let an agent merge what it showed you:
+
+```bash
+branchkit merge add-sale --yes --plan 1a5522cc
+```
+
+Suppose somebody deletes a product on the branch in the meantime. Then this writes nothing. It shows
+what the merge would do now, with a new code. The code stays the same when your dev database changes
+something else, and when you settle a conflict with `--take`. With `--yes` alone, you get whatever
+there is to merge at that moment.
 
 Branchkit kept the data that the branch began with. It compares both databases with that, so it
 knows which side changed what. Suppose `add-sale` lowered two prices, and you gave a lamp another

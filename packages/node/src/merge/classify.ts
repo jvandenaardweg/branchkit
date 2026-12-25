@@ -78,6 +78,8 @@ export interface Found {
 export const NUMBER = "branchkit_number";
 const ACTION = "branchkit_action";
 const CLASHES = "branchkit_clashes";
+/** In `merged`: a hash of what the source changed in the row, and of what the target has of that already. */
+const HASH = "branchkit_hash";
 const KIND = "branchkit_kind";
 /** In `merged` of a table without a key: a content, whether the source got more rows of it, how many the target has, and how many it should have. */
 const CONTENT = "branchkit_content";
@@ -93,6 +95,7 @@ const DATA_CONFLICTS =
 /** Without a key a row is its content, and what changed is how many there are of it. */
 function countContents(target: Client, { after, before, merged, table }: Change, isReplaced: boolean): Promise<unknown> {
   return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, source > start AS ${MORE}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
+      ${hashOf("ROW(content, start, source, target)")} AS ${HASH},
       CASE WHEN source = target THEN 'same' WHEN ${isReplaced} AND source < start THEN 'replaced-deleted' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
       CASE WHEN ${isReplaced} AND source < start THEN target WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
         WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
@@ -130,9 +133,16 @@ export async function compareVersions(target: Client, change: Change, isReplaced
       );
       return `CASE WHEN ${differ.join(" AND ")} THEN ${target.escapeLiteral(column)} END`;
     });
+  const changed = compared.map((column) => {
+    const [a, b, t] = [`a.${column}`, `b.${column}`, `t.${column}`];
+    // Not whether the target has a later time: it gets one with every change, also in a column that has no part in this.
+    return `CASE WHEN NOT (${sameValue(a, b)}) THEN ROW(${touched.includes(column) ? a : `${a}, ${sameValue(t, a)}`})::text END`;
+  });
+  const names = key.map(({ name }) => `coalesce(b.${name}, a.${name})`);
   await target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, *,
       CASE WHEN ${KIND} IN ('insert', 'update', 'delete') THEN ${KIND} END AS ${ACTION}
     FROM (SELECT ${columns.map((column) => `${mergedValue(column)} AS ${column}`).join(", ")}, c.${CLASHES},
+      ${hashOf(`ROW(${[...names, ...changed].join(", ")})`)} AS ${HASH},
       CASE WHEN NOT ${inStart} THEN CASE WHEN NOT ${inTarget} THEN 'insert' WHEN ${sameRows("a", "t")} THEN 'same' ELSE 'both-added' END
         WHEN NOT ${inSource} THEN CASE WHEN NOT ${inTarget} THEN 'same' WHEN ${sameRows("b", "t")} THEN '${isReplaced ? "replaced-deleted" : "delete"}' ELSE 'deleted-changed' END
         WHEN ${sameRows("a", "b")} THEN 'same' WHEN NOT ${inTarget} THEN 'changed-deleted' WHEN c.${CLASHES} <> '{}' THEN CASE WHEN ${sameRows("b", "t")} THEN 'replaced-changed' ELSE 'both-changed' END
@@ -153,6 +163,18 @@ export async function askForDeleted(target: Client, { merged, table }: Change, i
       WHERE ${isKeyed ? `${KIND} = 'insert'` : `${KIND} = 'count' AND ${MORE}`} AND ${isDeleted}`,
     [ids]
   );
+}
+
+/**
+ * One number for all rows that the source changed and the target does not have like that: it is another one as soon as one of
+ * those changes, or a value that a merge would write. Null without such rows.
+ */
+export async function hashRows(target: Client, { merged }: Change): Promise<string | null> {
+  const { hash } = await queryRow<{ hash: string | null }>(
+    target,
+    `SELECT sum(${hashOf(`ROW(${KIND}, ${HASH})`)}::numeric)::text AS hash FROM ${merged} WHERE ${KIND} <> 'same'`
+  );
+  return hash;
 }
 
 /** The conflicts in a table's own rows, with nothing taken yet. */
