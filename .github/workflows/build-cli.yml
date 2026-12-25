@@ -58,7 +58,10 @@ jobs:
           # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there.
           - { runner: macos-26-intel, targets: darwin-x64 darwin-arm64 }
     steps:
+      # Some Macs lose their network for minutes. With these limits such a job fails early, and restart-lost-jobs.yml starts it
+      # again: one that comes to the limit of the whole job counts as stopped by somebody.
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -73,8 +76,10 @@ jobs:
           fi
 
       - uses: pnpm/action-setup@v6
+        timeout-minutes: 5
 
       - uses: actions/setup-node@v7
+        timeout-minutes: 5
         with:
           node-version-file: .nvmrc
           # Other workflows fill that cache too, with the code of every package: a release takes nothing from it.
@@ -82,6 +87,7 @@ jobs:
 
       # Without the desktop app and its Electron.
       - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+        timeout-minutes: 5
 
       # A release builds them again from PostgreSQL's source.
       - name: Cache pg_dump and pg_restore
@@ -135,20 +141,25 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
+        timeout-minutes: 5
 
       - uses: actions/setup-node@v7
+        timeout-minutes: 5
         with:
           node-version-file: .nvmrc
           cache: ${{ !inputs.tag && 'pnpm' || '' }}
 
       - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+        timeout-minutes: 5
 
       - uses: actions/download-artifact@v8
+        timeout-minutes: 5
         with:
           name: programs-macos-26-intel
           path: apps/cli/out
