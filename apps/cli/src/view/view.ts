@@ -10,6 +10,7 @@ import { tableKey } from "@branchkit/core/data-diff";
 import { messageOf } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
+import { envFileFor } from "../actions/env-files";
 import { planPromote } from "../actions/promote";
 import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
@@ -56,13 +57,17 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 const DIFF_ROWS = 500;
 
 /** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
-function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string): EnvState | null {
+function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string, found?: string): EnvState | null {
   try {
-    return envState(settings.at(path).injection, path, database, url, naming);
+    return envState(settings.at(path).injection, path, database, url, naming, found);
   } catch {
     return null;
   }
 }
+
+/** The env file of the primary checkout, the only one where that has to be looked up. Nothing when its settings can't be read. */
+const primaryEnvFile = (context: CliContext): Promise<string | undefined> =>
+  envFileFor({ ...context, worktreePath: context.mainWorktreeRoot }).catch(() => undefined);
 
 /** An action running in the background. */
 interface Job {
@@ -93,8 +98,8 @@ const UPDATES: Updates = {
  */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
   // The ids first: they and the tree take turns on one connection, so a database replaced in between has an id that is no longer right.
-  const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context)]);
-  let [ids, tree] = await load();
+  const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context), primaryEnvFile(context)]);
+  let [ids, tree, primaryFile] = await load();
   let rows: TreeDb[] = [];
   let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
@@ -138,7 +143,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const loaded = await load();
     if (own > landed) {
       landed = own;
-      [ids, tree] = loaded;
+      [ids, tree, primaryFile] = loaded;
     }
   };
 
@@ -185,7 +190,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: hasEnv && db.path !== null && worksOn !== null ? envStateAt(context, db.path, worksOn, url) : null,
+          env:
+            hasEnv && db.path !== null && worksOn !== null
+              ? envStateAt(context, db.path, worksOn, url, db.path === context.mainWorktreeRoot ? primaryFile : undefined)
+              : null,
           home: homedir(),
           now,
           url,
