@@ -11,7 +11,7 @@ import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { listBackends } from "../connections";
+import { isApp, listBackends } from "../connections";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
@@ -146,7 +146,9 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
 /** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
 export async function closingClients<T>({ ctx }: Target, dbName: string, io: Io, fn: () => Promise<T>): Promise<T> {
   // Only for what it says afterwards: nothing is left undone because this can't be seen.
-  const open = (await listBackends(ctx.connector).catch(() => [])).filter(({ database }) => database === dbName).length;
+  const open = (await listBackends(ctx.connector).catch(() => [])).filter(
+    (backend) => backend.database === dbName && isApp(backend)
+  ).length;
   const result = await fn();
   if (open > 0) {
     io.err(`note: closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`);

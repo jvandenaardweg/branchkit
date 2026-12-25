@@ -1739,6 +1739,32 @@ suite("standalone CLI against a real Postgres", () => {
       expect((await sql(BASE, "SELECT id FROM sale ORDER BY id")).map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 6]);
     }, 60_000);
 
+    it("is not taken for an app on the base, which a branch keeps a connection to", async () => {
+      const ask = "SELECT pg_catalog.branchkit_base('here', NULL, system_identifier) FROM pg_control_system()";
+      const app = spawn(
+        process.execPath,
+        [
+          "-e",
+          `const c = new (require("pg").Client)(process.env.URL); c.connect().then(() => c.query(process.env.ASK)).then(() => console.log("up"));`,
+        ],
+        {
+          cwd: pathOf(one),
+          env: { ...process.env, ASK: ask, NODE_PATH: join(import.meta.dirname, "..", "node_modules"), URL: uriFor(one.db) },
+          stdio: ["ignore", "pipe", "inherit"],
+        }
+      );
+      await once(app.stdout, "data");
+      try {
+        expect((await sql("postgres", `SELECT application_name AS name FROM pg_stat_activity WHERE datname = '${BASE}'`))[0]).toEqual({
+          name: "branchkit",
+        });
+        expect((await cli("check", ...at(one))).json).toMatchObject({ state: "ok", wrong: [] });
+      } finally {
+        app.kill();
+        await once(app, "close");
+      }
+    }, 60_000);
+
     it("goes on after a checkpoint, a reset and a promote, which leaves nothing but the counting function in the base", async () => {
       expect((await cli("checkpoint", "save", "before", ...at(one))).code).toBe(0);
       expect(await add(one.db)).toBe(7);

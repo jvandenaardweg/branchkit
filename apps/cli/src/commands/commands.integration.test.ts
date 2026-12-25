@@ -8,6 +8,7 @@ import { once } from "node:events";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { createConnector } from "@branchkit/node/pg-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runTag } from "../connections";
@@ -294,6 +295,10 @@ suite("the commands when something is off", () => {
     ]) {
       expect((await inFeature(argv)).err, argv.join(" ")).not.toContain("closed");
     }
+    // Another command of Branchkit's is no app.
+    await createConnector(uriFor("shop")).withClient(own, async () => {
+      expect((await inFeature(["checkpoint", "save", "beside"])).err).not.toContain("closed");
+    });
     await app(project.repo, "shop");
     expect((await inFeature(["promote", "--yes"])).err).toContain(closed("2 open connections", "shop"));
   }, 60_000);
@@ -626,6 +631,17 @@ suite("the commands when something is off", () => {
       expect(code).toBe(1);
       expect(out).toContain(`✗ this worktree uses shop, not ${own} — run \`branchkit new\` and restart the app`);
       expect(out).toMatch(/\n {2}node.* \(pid \d+\) {2}1 connection {2}shop$/m);
+    }, 60_000);
+
+    it("is not confused by what Branchkit has open itself, when the server hides whose connection is whose", async () => {
+      machine.hidesClients = true;
+      await app(project.feature, own);
+      const branchkit = createConnector(uriFor("shop"));
+      await branchkit.withClient("postgres", () =>
+        branchkit.withClient("shop", async () => {
+          expect(await inFeature(["check"])).toMatchObject({ code: 0, out: expect.stringContaining(`✓ ${own} is what`) });
+        })
+      );
     }, 60_000);
 
     it("says that it can't tell when the server hides whose connection is whose", async () => {

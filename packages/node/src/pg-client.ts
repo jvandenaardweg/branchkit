@@ -79,6 +79,9 @@ function blockedMessage(address: string, inCodex: boolean): string {
   return `Not allowed to connect to Postgres at ${address}: a sandbox or a firewall blocks it. ${fix}`;
 }
 
+/** What the server calls every connection of ours, so that nobody takes one for an app's. `PGAPPNAME` is for the apps that `run` starts. */
+export const APPLICATION_NAME = "branchkit";
+
 export function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
   const { host, password, port, user } = pgConnectionParams(connectionString);
   return {
@@ -87,6 +90,7 @@ export function clientConfigFor(connectionString: string, database: string, quer
     user,
     password,
     database,
+    application_name: APPLICATION_NAME,
     ssl: tlsOptions(connectionString),
     connectionTimeoutMillis: 4000,
     // Long-running clones (CREATE DATABASE ... TEMPLATE) must not be cut off, so

@@ -74,11 +74,18 @@ describe("judging a worktree's connections", () => {
     expect(verdict([], [socket(10)]).state).toBe("none");
   });
 
-  it("with ports hidden, the health check of the server's container is no app", () => {
-    const health = { ...backend("postgres", 99), application: "pg_isready" };
-    expect(verdict([backend("shop_dev_feature", 90), health], [socket(10)]).state).toBe("ok");
-    expect(verdict([backend("shop", 90), health], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
-    expect(verdict([backend("shop", 90), backend("postgres", 99)], [socket(10)]).state).toBe("unknown");
+  it.each(["branchkit", "pg_dump", "pg_isready", "pg_restore"])("%s is no app, whatever it has open", (application) => {
+    const [onBase, elsewhere] = ["shop", "postgres"].map((database) => ({ ...backend(database, 99), application }));
+    for (const other of [onBase, elsewhere]) {
+      expect(verdict([backend("shop_dev_feature", 90), other], [socket(10)]).state).toBe("ok");
+      expect(verdict([backend("shop", 90), other], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
+    }
+    // Neither when it runs in this worktree, where somebody else has the base open.
+    const here = { ...socket(99, WORKTREE, 2), command: application };
+    expect(verdict([onBase], [here])).toEqual({ clients: [], state: "none", wrong: [] });
+    expect(verdict([backend("shop", 90), { ...elsewhere, port: 91 }], [here]).state).toBe("none");
+    // An app can have any other name.
+    expect(verdict([backend("shop", 90), { ...elsewhere, application: `${application}2` }], [socket(10)]).state).toBe("unknown");
   });
 
   it("with ports hidden, the name `run` gave says which connections are this worktree's, unless some lack it", () => {
