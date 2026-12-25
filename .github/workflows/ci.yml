@@ -61,7 +61,7 @@ jobs:
   # One runner per package: the suites start their own Postgres servers, and on one
   # runner they take about twice as long because they wait for each other.
   test:
-    name: test (${{ matrix.package }}${{ matrix.task == 'test:e2e' && ' end to end' || '' }}${{ matrix.postgres && format(', Postgres {0}', matrix.postgres) || '' }})
+    name: test (${{ matrix.package }})
     # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
     # present on ubuntu runners and absent on the macOS ones.
     runs-on: ubuntu-latest
@@ -70,17 +70,7 @@ jobs:
       fail-fast: false
       matrix:
         # test:coverage enforces the thresholds declared in each package's vitest config.
-        # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
-        include:
-          - { package: core, task: "test:coverage" }
-          - { package: node, task: "test:coverage" }
-          - { package: desktop, task: "test:coverage" }
-          - { package: cli, task: "test:coverage" }
-          # What the others leave out, as it takes as long as all the rest.
-          - { package: cli, task: "test:e2e" }
-          - { package: www, task: "test:coverage" }
-          - { package: node, task: "test", postgres: 13 }
-          - { package: cli, task: "test", postgres: 13 }
+        package: [core, desktop, www]
     steps:
       - uses: actions/checkout@v7
 
@@ -99,8 +89,61 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-
+          key: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-
+
+      # The end-to-end suites skip themselves without pg_dump, which must not pass for a
+      # green run here.
+      - name: Test
+        run: |
+          pg_dump --version
+          pnpm turbo run test:coverage --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+
+  # The longest suites, each on several runners. packages/core/src/testing/even-shards.ts divides the files.
+  parts:
+    name: ${{ matrix.package }}${{ matrix.task == 'test:e2e' && ' end to end' || '' }}${{ matrix.postgres && format(' (Postgres {0})', matrix.postgres) || '' }} part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
+        include:
+          - { package: cli, task: "test:coverage", part: 1/3 }
+          - { package: cli, task: "test:coverage", part: 2/3 }
+          - { package: cli, task: "test:coverage", part: 3/3 }
+          - { package: cli, task: "test:e2e", part: 1/2 }
+          - { package: cli, task: "test:e2e", part: 2/2 }
+          - { package: cli, task: "test", postgres: 13, part: 1/2 }
+          - { package: cli, task: "test", postgres: 13, part: 2/2 }
+          - { package: node, task: "test:coverage", part: 1/2 }
+          - { package: node, task: "test:coverage", part: 2/2 }
+          - { package: node, task: "test", postgres: 13, part: 1/2 }
+          - { package: node, task: "test", postgres: 13, part: 2/2 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - &pnpm
+        uses: pnpm/action-setup@v6
+
+      - &node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Without the desktop app and its Electron. Turbo is in the root. The fixtures are Prisma and Drizzle, for the end-to-end tests.
+      - &install
+        run: >-
+          pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
+          ${{ matrix.task == 'test:e2e' && '--filter="./tests/fixtures/**"' || '' }}
+
+      - name: Cache turbo outputs
+        uses: actions/cache@v6
+        with:
+          path: .turbo
+          key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-
 
       # The CLI's suites start a server of the version that these tools have, the others go by the variable.
       - name: Install the tools of Postgres ${{ matrix.postgres }}
@@ -114,12 +157,65 @@ jobs:
           echo "/usr/lib/postgresql/${{ matrix.postgres }}/bin" >> "$GITHUB_PATH"
           echo "TEST_POSTGRES=${{ matrix.postgres }}" >> "$GITHUB_ENV"
 
-      # The end-to-end suites skip themselves without pg_dump, which must not pass for a
-      # green run here.
+      # A part never covers everything: the job below checks the coverage of all of them together.
       - name: Test
         run: |
           pg_dump --version
-          pnpm turbo run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+          pnpm turbo run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo -- \
+            --shard=${{ matrix.part }} ${{ matrix.task == 'test:coverage' && '--reporter=default --reporter=blob --coverage.thresholds.100=false' || '' }}
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.task == 'test:coverage'
+        with:
+          name: coverage-${{ matrix.package }}-${{ strategy.job-index }}
+          path: ${{ matrix.package == 'cli' && 'apps' || 'packages' }}/${{ matrix.package }}/.vitest/blob
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # `main` asks for these names and the next ones. They run whatever happened before them: a job that is skipped counts as passed.
+  coverage:
+    name: test (${{ matrix.package }})
+    needs: parts
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [cli, node]
+    steps:
+      - &all-passed
+        name: Assert that every part passed
+        run: test "${{ needs.parts.result }}" = success
+
+      - uses: actions/checkout@v7
+      - *pnpm
+      - *node
+      - *install
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-${{ matrix.package }}-*
+          path: ${{ matrix.package == 'cli' && 'apps' || 'packages' }}/${{ matrix.package }}/.vitest/blob
+          merge-multiple: true
+
+      # With the thresholds of its vitest.config.ts.
+      - name: Check the coverage of all parts together
+        run: pnpm --filter=@branchkit/${{ matrix.package }} exec vitest --mergeReports --coverage
+
+  postgres-13:
+    name: test (${{ matrix.package }}, Postgres 13)
+    needs: parts
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [cli, node]
+    steps:
+      - *all-passed
 
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
