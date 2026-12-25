@@ -18,16 +18,24 @@ import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 
-/** The checksum of what each release has for Node. Add one that writes something else than the one before it. */
-const RELEASES = [
-  ["0.1.1", "0f81e037df377dfe78a984b8ef63328c0b50d0f184f6781fc678a988643ac967"],
-  ["0.2.0", "9d05a2677289267b8ee513dbef0a7c603c0d26f3ccb89db5d43f5369fa10746f"],
-  ["0.3.0", "8c7174bef8aa9619126b9d08933e035d229e581cd9748045a84811c3fce2e422"],
-  ["0.4.0", "f36c5abc86a9eaf37850a59f726f7a0270b63a2f0c2e8806905aa5e82e405a12"],
-] as const;
+interface Release {
+  /** The oldest server that it takes the tools of the program for: it has none of its own. */
+  oldestPostgres?: number;
+  /** The checksum of what it has for Node. */
+  sha256: string;
+  version: string;
+}
+
+/** Add one that writes something else than the one before it. */
+const RELEASES: Release[] = [
+  { oldestPostgres: 17, sha256: "0f81e037df377dfe78a984b8ef63328c0b50d0f184f6781fc678a988643ac967", version: "0.1.1" },
+  { sha256: "9d05a2677289267b8ee513dbef0a7c603c0d26f3ccb89db5d43f5369fa10746f", version: "0.2.0" },
+  { sha256: "8c7174bef8aa9619126b9d08933e035d229e581cd9748045a84811c3fce2e422", version: "0.3.0" },
+  { sha256: "f36c5abc86a9eaf37850a59f726f7a0270b63a2f0c2e8806905aa5e82e405a12", version: "0.4.0" },
+];
 
 /** The file for Node of a release. */
-async function fileOf(version: string, sha256: string): Promise<string> {
+async function fileOf({ sha256, version }: Release): Promise<string> {
   const dir = join(import.meta.dirname, "..", "..", "node_modules", ".cache", "branchkit-releases");
   const file = join(dir, `${version}.cjs`);
   const isRight = (body: Buffer): boolean => createHash("sha256").update(body).digest("hex") === sha256;
@@ -59,10 +67,10 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  // 0.1.1 has no tools of its own, and refuses those of the program for an older server than this.
-  it.concurrent.each(RELEASES.slice(PROGRAM !== null && (major as number) < 17 ? 1 : 0))(
-    "works on as before: %s",
-    async (version, sha256) => {
+  it.concurrent.each(RELEASES.filter(({ oldestPostgres = 0 }) => PROGRAM === null || (major as number) >= oldestPostgres))(
+    "works on as before: $version",
+    async (release) => {
+      const { version } = release;
       const base = `shop${version.replaceAll(".", "")}`;
       const dir = join(tmp, base);
       const [main, sale, tax, login] = ["shop", "add-sale", "fix-tax", "add-login"].map((name) => join(dir, name));
@@ -74,7 +82,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       // What the earlier release does: a copy, a fork of it, a worktree that stays on the base, a branch in the main folder, a
       // merge and a checkpoint. The first one had no branches outside worktrees, and no merge.
       const isFirst = version === "0.1.1";
-      const older = `exec ${quoted(process.execPath)} ${quoted(await fileOf(version, sha256))}`;
+      const older = `exec ${quoted(process.execPath)} ${quoted(await fileOf(release))}`;
       const help = await ok(main, "branchkit --help");
       install(PROGRAM === null ? older : `PATH=${quoted(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);

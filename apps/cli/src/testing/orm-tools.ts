@@ -131,11 +131,6 @@ interface Journal {
   entries: object[];
 }
 
-interface Snapshot {
-  id: string;
-  tables: Record<string, unknown>;
-}
-
 const drizzle: OrmTool = {
   async check(computer, path, prefix = "") {
     const said = await computer.ok(path, `${prefix}npx drizzle-kit push --verbose`);
@@ -175,22 +170,19 @@ export const customer = pgTable("customer", {
   name: "Drizzle",
   applyCommand: "npx drizzle-kit migrate",
   schema: { column: (name) => `${name}: integer(),`, file: "src/db/schema.ts" },
-  // The journal gets the migrations of both, in the order that they were made in, and the newest snapshot what both changed.
-  settle(computer, path) {
-    const [ours, theirs] = ["HEAD", "MERGE_HEAD"].map((ref) => {
-      const read = (name: string): unknown => JSON.parse(computer.git(path, "show", `${ref}:drizzle/meta/${name}`));
-      return { journal: read("_journal.json") as Journal, snapshot: read("0001_snapshot.json") as Snapshot };
-    });
-    const product = "public.product";
-    const tables = { ...ours.snapshot.tables, [product]: theirs.snapshot.tables[product] };
-    for (const [name, content] of Object.entries({
-      "_journal.json": { ...theirs.journal, entries: [...theirs.journal.entries, { ...ours.journal.entries[1], idx: 2 }] },
-      "0001_snapshot.json": theirs.snapshot,
-      "0002_snapshot.json": { ...ours.snapshot, prevId: theirs.snapshot.id, tables },
-    })) {
-      writeFileSync(join(path, "drizzle", "meta", name), JSON.stringify(content, null, 2));
-    }
-    return Promise.resolve();
+  // The migration of this branch goes after the other one, with a snapshot of what the merged schema is.
+  async settle(computer, path) {
+    const meta = join(path, "drizzle", "meta");
+    const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
+    const { entries: ours } = JSON.parse(computer.git(path, "show", "HEAD:drizzle/meta/_journal.json")) as Journal;
+    computer.git(path, "checkout", "--theirs", "drizzle/meta");
+    const theirs = read(join(meta, "_journal.json")) as Journal;
+    const { id } = read(join(meta, "0001_snapshot.json")) as { id: string };
+    await computer.ok(path, "npx drizzle-kit generate --dialect postgresql --schema src/db/schema.ts --out ../merged");
+    const merged = read(join(path, "..", "merged", "meta", "0000_snapshot.json")) as object;
+    const entries = [...theirs.entries, { ...ours[1], idx: 2 }];
+    writeFileSync(join(meta, "_journal.json"), JSON.stringify({ ...theirs, entries }, null, 2));
+    writeFileSync(join(meta, "0002_snapshot.json"), JSON.stringify({ ...merged, prevId: id }, null, 2));
   },
 };
 

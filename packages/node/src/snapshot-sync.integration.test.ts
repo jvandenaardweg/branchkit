@@ -365,9 +365,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   it("refuses after an update of an extension, which the dump of a schema does not tell", async () => {
     await run(BASE, "CREATE EXTENSION pg_stat_statements VERSION '1.7'");
     point = await sync().readPoint(BASE);
-    // It ends with the schema. The transaction id before that is the server's, which moves by itself.
-    const schemaOf = (text: string): string | undefined => text.split("/").at(-1);
-    expect(schemaOf(await sync().readPoint(BASE))).toBe(schemaOf(point));
+    await check(); // Not refused yet.
     await run(BASE, "ALTER EXTENSION pg_stat_statements UPDATE TO '1.8'");
     await expect(update()).rejects.toThrow("base's schema changed");
   }, 60_000);

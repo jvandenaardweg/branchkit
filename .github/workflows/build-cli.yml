@@ -109,18 +109,17 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm install --frozen-lockfile --filter="@branchkit/cli..." --filter="./tests/fixtures/**"
 
-      # The whole suite sends its commands to the program. What takes longest does so on the first version only.
+      # The whole suite sends its commands to the program, and the end-to-end tests do on the first version.
       - name: Test
         if: runner.os == 'Linux'
         env:
           BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.targets }}/branchkit
           VERSIONS: ${{ matrix.postgres }}
         run: |
-          skip=()
           for version in $VERSIONS; do
-            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration "${skip[@]}"
-            skip=(--exclude "src/e2e/**")
+            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration
           done
+          BRANCHKIT_TEST_PG="${VERSIONS%% *}" pnpm --filter=@branchkit/cli test:e2e
 
       # No Docker there, so only what can do with any server. Each program gets one of its own, as the tests leave databases.
       - name: Test on a Mac

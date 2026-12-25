@@ -836,6 +836,7 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
 ```bash
 pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>
 pnpm --filter=@branchkit/cli test        # real Postgres via testcontainers + real git worktrees
+pnpm --filter=@branchkit/cli test:e2e    # typed in a shell and a terminal, with the real Prisma and Drizzle
 pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smoke-tested
 ```
 
