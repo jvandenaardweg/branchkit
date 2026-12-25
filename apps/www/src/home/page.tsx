@@ -85,7 +85,7 @@ function Hero() {
           <span>
             A free, open source <span className="whole">command-line</span> tool for your local Postgres.
           </span>{" "}
-          <span>Give every branch its own copy, so a migration on one can’t break the others.</span>
+          <span>Give every branch or git worktree its own copy, so a migration on one can’t break the others.</span>
         </p>
         <div className="duo">
           <CopyButton kind="prompt" place="hero">
