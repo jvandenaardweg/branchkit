@@ -13,6 +13,7 @@ import { type Config, configLines } from "./config";
 
 const config: Config = {
   allowRemote: { source: "default", value: false },
+  autoPrune: { source: "default", value: false },
   base: { source: "saved", value: "shop_development" },
   branchDatabases: "shop_dev_<branch>",
   checkout: "/Users/me/code/shop",
@@ -44,6 +45,7 @@ describe("configLines", () => {
       "  pg tools          16, 18             found on this machine",
       "  Remote hosts      refused            default",
       "  Branch databases  shop_dev_<branch>  from the base's name",
+      "  Auto-prune        off                default",
       "  Ids of new rows   per database       default",
       "",
       "Change any of these with: branchkit init",
@@ -82,7 +84,16 @@ describe("configLines", () => {
     const detected = configLines({ ...config, base: null, branchDatabases: null, saved: false, server: null }, false, "/Users/me");
     // Rows without a value are left out, not shown empty.
     const names = detected.slice(2, -2).map((line) => line.trim().split(/ {2,}/)[0]);
-    expect(names).toEqual(["Base database", "Env file", "Variable", "Migrations", "pg tools", "Remote hosts", "Ids of new rows"]);
+    expect(names).toEqual([
+      "Base database",
+      "Env file",
+      "Variable",
+      "Migrations",
+      "pg tools",
+      "Remote hosts",
+      "Auto-prune",
+      "Ids of new rows",
+    ]);
 
     expect(lines).toContain("  Server            localhost:5432     not reachable right now");
     expect(lines).toContain("  Migrations        none found");
@@ -203,6 +214,21 @@ describe("config", () => {
       expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, sharedIds: true, url });
       expect((await run("config", "--shared-ids", "off")).out).toMatch(/Ids of new rows +per database +saved/);
       expect(readSettings(file)?.sharedIds).toBe(false);
+    } finally {
+      rmSync(file);
+    }
+  });
+
+  it("keeps whether `new` drops what is left over, and needs a saved setup for that", async () => {
+    const file = join(repo, ".git", "branchkit.json");
+    expect((await run("config", "--auto-prune", "on")).code).toBe(2);
+    try {
+      writeSettings(file, { injection: injectionFor(null, "DB_URL"), sharedIds: true, url: "postgres://127.0.0.1:1/shop_development" });
+      expect((await run("config")).out).toMatch(/Auto-prune +off +default/);
+      expect((await run("config", "--auto-prune", "on")).out).toMatch(/Auto-prune +after 7 days +saved/);
+      expect(readSettings(file)).toMatchObject({ autoPrune: true, injection: { key: "DB_URL" }, sharedIds: true });
+      expect((await run("config", "--auto-prune", "off")).out).toMatch(/Auto-prune +off +saved/);
+      expect(readSettings(file)?.autoPrune).toBe(false);
     } finally {
       rmSync(file);
     }

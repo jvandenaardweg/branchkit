@@ -274,8 +274,14 @@ export function buildProgram(io: Io): Command {
         "whether new branch databases take the ids of new rows from the base's counters (experimental)"
       ).choices(["on", "off"])
     )
+    .addOption(
+      new Option(
+        "--auto-prune <on|off>",
+        "whether `new` drops branch databases by itself, once their worktree or branch has been gone for 7 days"
+      ).choices(["on", "off"])
+    )
     .action(
-      run<[{ forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
+      run<[{ autoPrune?: "off" | "on"; forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
         await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );

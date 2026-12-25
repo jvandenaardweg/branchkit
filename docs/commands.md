@@ -134,6 +134,13 @@ branchkit prune
 This finds the databases of worktrees and branches that no longer exist, shows them, and drops them
 once you say yes.
 
+`branchkit new` can also do this for you. It then drops a database once its worktree or branch has
+been gone for 7 days. That is off unless you say yes to it in `branchkit init`, or turn it on later:
+
+```bash
+branchkit config --auto-prune on
+```
+
 To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
 `branchkit unprotect`:
 

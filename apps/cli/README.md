@@ -59,7 +59,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
 
 ### If you know git
 
@@ -77,7 +77,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch`, `git log --graph` | `ls`, `tree` | |
 | `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers, and `--shared-ids` is only about new branch databases. |
+| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
 the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
@@ -369,6 +369,8 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
 - The `Data` line names the tables whose rows were not counted, and every column that only the base
   has, because its values go too.
 
+### Left-over databases
+
 **`prune` drops what removed worktrees and deleted branches left behind.** Run it in any checkout of the repo. It shows each
 database with its size, age, branch, old folder and checkpoints, and asks once for all of them:
 
@@ -405,6 +407,19 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   with the others, names the one that failed and exits 1.
 - To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
   (a protected one first needs `p`, or `branchkit unprotect <branch>`).
+
+**`new` can do that by itself, 7 days later.** `init` asks whether it may. It is off until you say yes, and
+`branchkit config --auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.
+
+- Once it is on, every `new` in this clone looks for databases that `prune` would list. The 7 days start when it first sees
+  one, and it then says how to keep it. The first `new` after those days drops it with its checkpoints, and says so. There is
+  no backup. Nothing runs in the background, so without a `new` nothing is dropped.
+- Check the branch out again within those days, and `new` gives you the same database. The days also start again for one
+  that was in use, and a protected one is never dropped.
+- It leaves alone whatever `prune` leaves alone. A database with rows that the last merge left behind is only dropped by `prune`.
+- After a worktree's folder is deleted by hand, it only names the database, until you run `git worktree prune`.
+
+### Every command
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
@@ -654,8 +669,10 @@ With `--json`, stdout is exactly one JSON object, and what goes on meanwhile is 
 `--version` print text. `database` is the name of the database the command is about, or null where it says so below. A command
 that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed (exit 1).
 
-- `new` → `{database, url, envFile, created, changed, left, from, snapshot}`: `created` is false when the database was
-  already there; `left` has the settings in files that could not be changed, and the file that overrides each.
+- `new` → `{database, url, envFile, created, changed, left, from, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
+  `created` is false when the database was already there; `left` has the settings in files that could not be changed, and the file
+  that overrides each. `leftOver` has the databases whose worktree or branch is gone, and when `new` drops each: null when only
+  `prune` does. `dropped` are the ones that it dropped now.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
 - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
   `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
@@ -696,7 +713,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
   before the last update, or null when that is not known: `changes` then has the installed version only.
 - `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-  `own`, `default`), among them `sharedIds`, and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+  `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 
 ## Agent skill
 
@@ -709,7 +726,8 @@ refusing is the second chance. `init` offers to install it, and with it to let C
 run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and
 `update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
-command, and everything that drops or replaces data. It then offers a
+command, and everything that drops or replaces data. The exception is `new` once you turned on that it [drops left-over
+databases](#left-over-databases). It then offers a
 short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
 so they ask about the database even when they skip the skill. Both files are committed, so
 the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that

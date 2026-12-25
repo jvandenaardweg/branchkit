@@ -6,6 +6,7 @@ import { dirname, posix } from "node:path";
 
 import { execGit } from "@branchkit/node/exec-git";
 
+import { DAYS_KEPT } from "../../actions/left-over";
 import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "../../agents";
 import { plural, wrap } from "../../output/text";
 import { installSkill, skillInstalled } from "../../skill";
@@ -138,6 +139,35 @@ export async function offerSharedIds(setup: Setup, screen: Screen): Promise<bool
     return false;
   }
   setup.draft.sharedIds = picked;
+  setup.save();
+  return picked;
+}
+
+/** Offer to have `new` drop the databases that are left over, once. Returns whether it will. Without an answer the next `init` asks again. */
+export async function offerAutoPrune(setup: Setup, screen: Screen): Promise<boolean> {
+  if (setup.draft.autoPrune !== undefined) {
+    return false;
+  }
+  const about = [
+    "When a worktree or branch is gone, its database stays behind and takes up space.",
+    "A database that is dropped is gone for good: there is no backup.",
+  ];
+  const picked = await screen.choose(
+    "Drop left-over databases automatically?",
+    about.flatMap((text) => wrap(text, screen.width - 1)),
+    [
+      {
+        label: "No",
+        note: "`branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
+        value: false,
+      },
+      { label: "Yes", note: `\`branchkit new\` drops one when its worktree or branch has been gone for ${DAYS_KEPT} days`, value: true },
+    ]
+  );
+  if (picked === null) {
+    return false;
+  }
+  setup.draft.autoPrune = picked;
   setup.save();
   return picked;
 }

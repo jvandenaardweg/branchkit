@@ -53,6 +53,8 @@ export async function checkEnvFile(
 
 /** The values being set up. */
 interface Draft {
+  /** Undefined while that was not asked, or not answered. */
+  autoPrune?: boolean;
   base: Base | null;
   /** Null: whichever env file each worktree has. */
   envFile: string | null;
@@ -142,6 +144,7 @@ export class Setup {
       // A broken file is what running init again is for: start over from detection.
     }
     const setup = new Setup(globals, place, saved, {
+      autoPrune: saved?.autoPrune,
       base: null,
       envFile: opts.envPath ?? savedEnvFile(saved),
       envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
@@ -320,12 +323,13 @@ export class Setup {
   }
 
   save(): void {
-    const { base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
+    const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen");
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
+      autoPrune,
       injection: injectionFor(envFile, envKey),
       merge: this.saved?.merge,
       pgBinDir,

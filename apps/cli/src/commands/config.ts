@@ -1,7 +1,7 @@
 /**
  * `branchkit config` — the setup every command works with, and where each value comes from.
- * `init` is where that changes, but for `--shared-ids`, and for `--forget`: what `merge` remembers. It answers without a server and without a saved
- * setup, and never prints the connection string, which carries a password.
+ * `init` is where that changes, but for `--shared-ids` and `--auto-prune`, and for `--forget`: what `merge` remembers. It answers
+ * without a server and without a saved setup, and never prints the connection string, which carries a password.
  */
 import { homedir } from "node:os";
 import { basename } from "node:path";
@@ -13,6 +13,7 @@ import { connectionStringForDb, createConnector, serverMajorVersion } from "@bra
 import { tlsOptions } from "@branchkit/node/pg-tls";
 
 import { envFileFor } from "../actions/env-files";
+import { DAYS_KEPT } from "../actions/left-over";
 import {
   assertBaseUrl,
   type ConnectionCandidate,
@@ -51,6 +52,8 @@ const TOOLS_NOTES = {
 
 export interface Config {
   allowRemote: Value<boolean, keyof typeof REMOTE_NOTES>;
+  /** Whether `new` drops the databases that have been left over for a while. */
+  autoPrune: Value<boolean, "default" | "saved">;
   /** Null when no connection string was found anywhere. */
   base: Value<string, ConnectionCandidate["source"]> | null;
   /** e.g. `shop_dev_<branch>`; null without a base. */
@@ -136,11 +139,17 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     refused = messageOf(error);
   }
   const version = url === null ? null : await serverMajor(url);
+  /** A choice that is off until it is made. */
+  const choice = (value: boolean | undefined): Config["autoPrune"] => ({
+    source: value === undefined ? "default" : "saved",
+    value: value === true,
+  });
   return {
     allowRemote: {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
       value: Boolean(globals.allowRemote || allowSaved),
     },
+    autoPrune: choice(saved?.autoPrune),
     base: candidate && base ? { source: candidate.source, value: base } : null,
     branchDatabases: naming && `${naming.devDbPrefix}<branch>`,
     checkout: mainWorktreeRoot,
@@ -160,7 +169,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     refused,
     saved: saved !== null,
     server: candidate && address ? { source: candidate.source, value: address, version } : null,
-    sharedIds: { source: saved?.sharedIds === undefined ? "default" : "saved", value: saved?.sharedIds === true },
+    sharedIds: choice(saved?.sharedIds),
   };
 }
 
@@ -191,6 +200,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     ...(config.branchDatabases
       ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
       : []),
+    ["Auto-prune", config.autoPrune.value ? `after ${DAYS_KEPT} days` : "off", config.autoPrune.source],
     ["Ids of new rows", config.sharedIds.value ? "shared (experimental)" : "per database", config.sharedIds.source],
   ];
   const width = Math.max(...rows.map((row) => textWidth(row[1])));
@@ -242,17 +252,21 @@ function forget(file: string, names: string[]): void {
   writeSettings(file, { ...saved, merge });
 }
 
-/** Sets whether branch databases made from now on take their ids from the base's counters. */
-function shareIds(file: string, sharedIds: boolean): void {
+/** Keeps `choice` in the saved setup. */
+function save(file: string, choice: Pick<CliSettings, "autoPrune" | "sharedIds">): void {
   const saved = readSettings(file);
   if (saved === null) {
     throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first");
   }
-  writeSettings(file, { ...saved, sharedIds });
+  writeSettings(file, { ...saved, ...choice });
 }
 
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
-export async function runConfig(globals: Globals, io: Io, opts: { forget?: string[]; sharedIds?: "off" | "on" } = {}): Promise<void> {
+export async function runConfig(
+  globals: Globals,
+  io: Io,
+  opts: { autoPrune?: "off" | "on"; forget?: string[]; sharedIds?: "off" | "on" } = {}
+): Promise<void> {
   const place = await locateRepo(folderOf(globals));
   if (opts.forget !== undefined) {
     forget(
@@ -260,8 +274,11 @@ export async function runConfig(globals: Globals, io: Io, opts: { forget?: strin
       opts.forget.flatMap((text) => text.split(","))
     );
   }
+  if (opts.autoPrune !== undefined) {
+    save(place.settingsFile, { autoPrune: opts.autoPrune === "on" });
+  }
   if (opts.sharedIds !== undefined) {
-    shareIds(place.settingsFile, opts.sharedIds === "on");
+    save(place.settingsFile, { sharedIds: opts.sharedIds === "on" });
     if (opts.sharedIds === "on") {
       io.err(
         "note: this is experimental, and for the branch databases that you make from now on. The first one adds a role to the server that can only count, and a hidden function to the base. `branchkit reset` replaces a branch database with one that shares its ids"
