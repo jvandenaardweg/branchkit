@@ -8,12 +8,13 @@ permissions:
   contents: write
   pull-requests: write
 
-concurrency: release-please
-
 jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Not the whole run: `cli` can wait long for a Mac, and restart-lost-jobs.yml can start it again. In one line with the
+    # pushes after it, it could lose its place to one of them. release-cli.yml makes one release at a time by itself.
+    concurrency: release-please
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}

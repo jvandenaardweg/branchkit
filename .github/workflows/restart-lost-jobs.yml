@@ -1,0 +1,58 @@
+name: Restart lost jobs
+
+# GitHub cancels a job that got no computer in 15 minutes, which happens a lot with Macs, and then the run has failed. This
+# starts such jobs again, for about two hours at most. A run where something else went wrong stays as it is.
+#
+# Not for release-desktop.yml: somebody starts that by hand, and sees how it ends.
+
+on:
+  # Always takes this file from `main`, whatever a pull request changes in it.
+  workflow_run:
+    workflows: [Build CLI, Release CLI, Release Please]
+    types: [completed]
+
+# It can start jobs again, and runs nothing from the run that it looks at.
+permissions:
+  actions: write
+
+jobs:
+  restart:
+    # A run that somebody stopped, or that a newer push replaced, is `cancelled` and not a `failure`.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 8
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Start the lost jobs again
+        run: |
+          leave() {
+            echo "Left as it is: $1."
+            exit 0
+          }
+          api="repos/$GH_REPO/actions"
+          jobs="$(gh api --paginate "$api/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]
+            | select(.conclusion | IN("success", "skipped") | not)
+            | if .conclusion == "cancelled" and .runner_id == 0 and .steps == [] then "lost" else "failed" end')"
+          [[ "$(sort -u <<<"$jobs")" == lost ]] || leave "not every job that did not pass was lost"
+
+          run="$(gh api "$api/runs/$RUN")"
+          of() { jq -r "$1" <<<"$run"; }
+          if [[ "$(of .name)" == "Build CLI" ]]; then
+            # It would stop that one, or take its place in the queue.
+            newest="$(gh api -X GET "$api/workflows/$(of .workflow_id)/runs" -f branch="$(of .head_branch)" -f event="$(of .event)" \
+              -F per_page=1 --jq '.workflow_runs[0].id')"
+            [[ "$newest" == "$RUN" ]] || leave "a newer push has a run of its own"
+          else
+            # It would make the older release the latest one again. The newer one counts from when it is made, so also while it
+            # is a prerelease that waits for this one.
+            newest="$(gh api "repos/$GH_REPO/releases" --jq '[.[].tag_name | select(startswith("v"))][0]')"
+            is="$(gh api "repos/$GH_REPO/compare/$(of .head_sha)...$newest" --jq .status)"
+            [[ "$is" != ahead ]] || leave "$newest is a newer release"
+          fi
+
+          gh run rerun "$RUN" --failed
+          echo "Started again: attempt $((ATTEMPT + 1))."

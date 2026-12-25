@@ -25,6 +25,7 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
   (`own-tools.ts`). `bundle.mjs` makes the file for Node, for systems without a program and for updates from 0.2.0, and lays
   out the release. What only Bun understands stays in `one-file.mjs`, as the tests and the file for Node run on Node.
+  `test-on-mac.sh` is how CI tests a program on a Mac, without Docker.
 
 `output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other.
 
