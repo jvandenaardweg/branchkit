@@ -6,6 +6,8 @@ skipGitStarter();
 
 export default defineConfig({
   test: {
+    // More at once are no faster, and each file has a Postgres server of its own. GitHub's runners have fewer cores.
+    maxWorkers: process.env.CI ? undefined : 6,
     globals: true,
     environment: "node",
     exclude: [...configDefaults.exclude],
