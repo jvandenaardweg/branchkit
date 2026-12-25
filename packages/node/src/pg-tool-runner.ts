@@ -163,6 +163,8 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const libDir = join(pgRootDir, String(major), "lib");
   const env = {
     ...process.env,
+    // That is the name of an app, when `branchkit run` started this. The tools have their own.
+    PGAPPNAME: undefined,
     // Without one, the tools look where the driver does: in $PGPASSWORD and the password file.
     ...(params.password && { PGPASSWORD: params.password }),
     ...tlsEnv(connectionString),

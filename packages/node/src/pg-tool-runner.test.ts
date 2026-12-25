@@ -199,6 +199,14 @@ describe("createPgToolRunnerAt", () => {
     expect(written("pg_dump.password")).toBe("p@ss\n");
   });
 
+  it("lets the tools give their connections their own name, not the one that an app was given", async () => {
+    vi.stubEnv("PGAPPNAME", "branchkit:shop_dev_feature");
+    const keep = 'echo "name: $PGAPPNAME" > $0.name';
+    bundleMajor(16, { dump: `${keep}; echo data`, restore: `${keep}; cat > /dev/null` });
+    await copy();
+    expect([written("pg_dump.name"), written("pg_restore.name")]).toEqual(["name: \n", "name: \n"]);
+  });
+
   it("lets the tools find the libraries they come with", async () => {
     // macOS takes DYLD_ variables away from a shell script, so this one goes by that of Linux on every machine.
     bundleMajor(16, { dump: 'echo "$LD_LIBRARY_PATH" > $0.lib; echo data', lib: true });

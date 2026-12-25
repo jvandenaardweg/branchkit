@@ -18,7 +18,7 @@ import { quoteIdent } from "@branchkit/core/data-diff";
 import { messageOf } from "@branchkit/core/errors";
 import { Client, type DatabaseError } from "pg";
 
-import { clientConfigFor } from "./pg-client";
+import { APPLICATION_NAME, clientConfigFor } from "./pg-client";
 import {
   ASKED_SQL,
   BASE_SQL,
@@ -85,7 +85,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
   const hosts = [...sockets.split(",").map((dir) => dir.trim()), "127.0.0.1", "::1"].filter(Boolean);
   let reason: unknown;
   for (const host of hosts) {
-    const target = `host=${quoted(host)} port=${port} dbname=${quoted(base)} user=${ROLE} application_name=branchkit connect_timeout=2`;
+    const target = `host=${quoted(host)} port=${port} dbname=${quoted(base)} user=${ROLE} application_name=${APPLICATION_NAME} connect_timeout=2`;
     await client.query("SAVEPOINT route");
     try {
       await client.query(`SELECT pg_catalog.branchkit_connect('branchkit_try', $1 || ${PASSWORD_SQL})`, [target]);
