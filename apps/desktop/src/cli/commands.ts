@@ -389,7 +389,7 @@ export interface RemovedArgs extends Omit<CommandArgs, "json"> {
  * Handle a removed worktree per the project's policy: `autoDrop` drops the DB,
  * otherwise the DB is kept and marked `worktreeRemovedAt` for a confident drop
  * from the app. Guards mirror the app's drop surfaces: a database a SURVIVING
- * branch still claims (slug collision), or that another clone of the repo may use,
+ * branch still claims (its own, or a slug collision), or that another clone of the repo may use,
  * is left untouched entirely, the drop is
  * provenance-gated to databases this tool cloned (the settings checkbox's exact
  * promise), and pinned databases are kept. Unresolvable situations are notes,
@@ -421,6 +421,14 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     return { action: "kept", dbName, reason: "another clone may use it" };
   };
   if (linked) {
+    // It can have gone on to another branch since: the database is still that of the branch it was made for.
+    const own = branchNow(dbs.find((db) => db.name === linked)?.meta ?? {}, state.context.localBranches);
+    const root = worktreeExists ? safeRealpath(state.identity.path) : canonical;
+    const holder = records.find((r) => r.branch !== null && r.branch === own && safeRealpath(r.path) !== root);
+    if (holder) {
+      note(`${linked} is the database of the branch ${own}, which is checked out in ${holder.path} — leaving it untouched`);
+      return { action: "kept", dbName: linked, reason: "claimed by a live worktree" };
+    }
     return usedElsewhere(linked) ? keptForClone(linked) : dropOrMarkRemoved(cli, linked);
   }
   const branch = worktreeExists ? await resolveWorktreeBranch(worktree, deps.getBranchForPath) : (records.find(isTarget)?.branch ?? null);
