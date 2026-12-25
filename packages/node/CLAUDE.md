@@ -46,6 +46,8 @@ runtime dependency; this package is where pg-composing infra lives.
   than the start's `syncPoint` or the branch's `startPoint` is the same as in the start, or that point is
   removed; and what the target can't take does not go into the start, or the next merge the other way deletes it in the
   source. `known_rows` in the start remembers such a row, so that it is asked about once (`left-out.integration.test.ts`).
+  An undo has to know what every later merge into that database brought, from any branch: `merges` in the database's comment
+  has them all, also one that wrote nothing, and when one's start no longer keeps it the undo refuses.
   `loose-ids.ts` only warns: it goes by names and numbers, so it must never stop a merge.
   `merge-random.integration.test.ts` compares random merges with
   `testing/merge-oracle.ts`, a second merge that shares no code with this one: a new rule goes into both. It runs on

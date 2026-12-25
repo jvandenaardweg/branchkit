@@ -38,6 +38,8 @@ export interface DbMeta {
   mergedAt?: string;
   /** The database whose changes that merge brought. */
   mergedFrom?: string;
+  /** When the merges into this database were that nobody undid, the last one at the end. Also one that found nothing to write. */
+  merges?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -84,7 +86,7 @@ export interface DbMeta {
  */
 const FIELDS = {
   backup: ["protectedAt"],
-  base: ["mergedAt", "mergedFrom", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
+  base: ["mergedAt", "mergedFrom", "merges", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
   branch: [
     "clonedAt",
     "clonedFrom",
@@ -93,6 +95,7 @@ const FIELDS = {
     "leftOverSince",
     "mergedAt",
     "mergedFrom",
+    "merges",
     "protectedAt",
     "restoredAt",
     "restoredFrom",
@@ -105,7 +108,7 @@ const FIELDS = {
     "worktreeRepo",
     "worktreeToken",
   ],
-  checkpoint: ["checkpointName", "checkpointOf", "clonedAt", "start", "startPoint"],
+  checkpoint: ["checkpointName", "checkpointOf", "clonedAt", "mergedAt", "mergedFrom", "merges", "start", "startPoint"],
   shadow: ["clonedAt", "protectedAt", "shadowOf"],
   snapshot: ["baseWrites", "clonedFrom", "snapshotAt", "startId", "syncPoint"],
 } as const satisfies Record<string, ReadonlyArray<keyof DbMeta>>;

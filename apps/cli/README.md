@@ -372,8 +372,8 @@ id, what it needs and what it can't do.
   the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
   values changed again, it changes nothing, says which one and exits 2.
 - `--undo <branch>` in the primary checkout takes back the merge of that branch, also when others were merged after it, and `--list`
-  shows which merges can be undone. That is only the last one of each branch: not an earlier one of the same branch, nor one of a
-  branch whose database is gone.
+  shows which merges can be undone. That is only the last one of each branch, and only until a migration changes the tables or the
+  branch's database is gone. A merge from before one that can't be undone, can't be either.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
   its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.

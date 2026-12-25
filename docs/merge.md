@@ -243,8 +243,8 @@ branchkit merge --list
 branchkit merge --undo add-sale
 ```
 
-The other merges stay. When a later merge changed a value that this one wrote, it changes nothing and
-says which one.
+The other merges stay. When a later one changed a value that this one wrote, it changes nothing and
+says which one. That is also so when both branches made the same change: undo the later merge first.
 
 ### What can't be undone
 
@@ -252,9 +252,15 @@ says which one.
   database's changes into the branch counts as a merge too.
 - **A merge of a branch whose database is gone**, after `rm` or `prune`. What an undo puts back is kept
   with that database.
-- **A merge from before a migration, `reset` or `promote` of the branch**, or from after the checkpoint
-  that you put the branch back to.
+- **A merge from before a migration** that added or changed a table or column, in either database. What
+  an undo puts back no longer fits the tables then. In a project with many migrations, this means that
+  you can undo a merge until the next one.
+- **A merge from before a `reset` or `promote` of the branch**, or from after the checkpoint that you put
+  the branch back to.
 - **A merge into a database that was replaced since**, such as by a `promote` of another branch.
+- **A merge from before another one that can't be undone.** Branchkit has to know what every later merge
+  brought, to leave that alone. Say you merged `fix-tax`, and `add-sale` twice after that. The first
+  merge of `add-sale` can't be undone any more, so the one of `fix-tax` can't either.
 
 ## Bring your dev database's changes into a branch
 

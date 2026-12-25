@@ -135,9 +135,12 @@ export const changedTables = (tables: TablePlan[], paint: Paint): string[] =>
 
 /** `merge --list`: the merges that can be undone. */
 export function keptLines(merges: KeptMerge[], now: number, paint: Paint): string[] {
-  const limit = "Only the last merge of a branch can be undone, and only while its database is there.";
+  const limit = [
+    "Only the last merge of a branch can be undone, until a migration changes the tables or its database is gone.",
+    "A merge from before one that can't be undone, can't be either.",
+  ];
   if (merges.length === 0) {
-    return ["no merge can be undone", "", limit];
+    return ["no merge can be undone", "", ...limit];
   }
   const rows = merges.map(({ from, into, mergedAt, tables }) => {
     const total = (kind: "deleted" | "inserted" | "updated"): number => tables.reduce((sum, plan) => sum + plan[kind], 0);
@@ -149,7 +152,7 @@ export function keptLines(merges: KeptMerge[], now: number, paint: Paint): strin
     ...flat(columnsBlock(["MERGED", "FROM", "INTO", "ROWS"], rows, paint)),
     "",
     "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
-    limit,
+    ...limit,
   ];
 }
 

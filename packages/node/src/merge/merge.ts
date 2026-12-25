@@ -359,9 +359,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await assertReferences({ catalog, changes, target });
           const mergedAt = new Date().toISOString();
           // Settling a conflict says what the next merges do, so that can be undone as well.
-          if (plan.tables.length + plan.conflicts.length > 0) {
-            await noteMerge(target, targetDb, { mergedAt, mergedFrom: sourceDb });
-          }
+          await noteMerge(target, targetDb, mergedAt, plan.tables.length + plan.conflicts.length > 0 ? sourceDb : null);
 
           await start.query("BEGIN");
           const now = { ...points };
