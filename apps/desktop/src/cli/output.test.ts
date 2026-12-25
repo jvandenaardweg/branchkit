@@ -21,8 +21,8 @@ import { fakeIo } from "./testing";
 
 describe("exitCodeForError", () => {
   it("maps typed refusals to 2 and everything else to 1", () => {
-    expect(exitCodeForError(new RefusalError("no tools"))).toBe(2);
-    expect(exitCodeForError(new RefusalError("refusing to promote: 1 migration(s) ahead"))).toBe(2);
+    expect(exitCodeForError(new RefusalError("no tools", { code: "NO_PG_TOOLS" }))).toBe(2);
+    expect(exitCodeForError(new RefusalError("refusing to promote: 1 migration(s) ahead", { code: "MIGRATIONS_AHEAD" }))).toBe(2);
     // The contract is the TYPE, not the message text: a plain Error is 1 even
     // when phrased like a refusal.
     expect(exitCodeForError(new Error("refusing to promote: 1 migration(s) ahead"))).toBe(1);

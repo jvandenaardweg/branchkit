@@ -219,7 +219,10 @@ describe("listClientSockets", () => {
     it("needs lsof on a Mac, and says so; Linux does without", async () => {
       vi.stubEnv("PATH", programsIn(join(dir, "bin"), {}));
       restore = pretendPlatform("darwin");
-      await expect(listClientSockets(1, true)).rejects.toThrow("`check` needs `lsof` to see which process holds a connection");
+      await expect(listClientSockets(1, true)).rejects.toMatchObject({
+        code: "NO_PROGRAM",
+        message: expect.stringContaining("`check` needs `lsof` to see which process holds a connection"),
+      });
       restore();
       restore = pretendPlatform("linux");
       expect(await listClientSockets(1, true)).toEqual([]);

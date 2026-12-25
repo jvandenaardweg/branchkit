@@ -4,6 +4,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ERROR_CODES } from "@branchkit/core/errors";
+
 import type { Io } from "../io";
 import * as program from "../program";
 import { PROGRAM, runProgram } from "./one-file";
@@ -69,7 +71,8 @@ function check(argv: string[], code: number, printed: string[]): void {
   }
   const result = JSON.parse(printed[0]) as Record<string, unknown>;
   if ("error" in result) {
-    if (Object.keys(result).toSorted().join(",") !== "error,refused" || result.refused !== (code === 2) || code === 0) {
+    const isCoded = ERROR_CODES.some((known) => known === result.code);
+    if (Object.keys(result).join(",") !== "error,code,refused" || !isCoded || result.refused !== (code === 2) || code === 0) {
       throw new Error(`not how a failure is told, with exit ${code}: ${said}`);
     }
     return;

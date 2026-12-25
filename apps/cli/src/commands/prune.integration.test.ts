@@ -20,7 +20,7 @@ import type { Orphan } from "./prune";
 
 interface Result {
   dropped: Array<{ checkpoints: string[]; name: string }>;
-  failed: Array<{ error: string; name: string }>;
+  failed: Array<{ code: string; error: string; name: string }>;
   orphans: Orphan[];
   skipped: Skipped[];
 }
@@ -110,7 +110,11 @@ suite("prune against a real Postgres", () => {
     }
     const asJson = await cli(["prune", "--json", "--worktree", repo], { confirm: () => Promise.resolve(true) });
     expect(asJson.code).toBe(2);
-    expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/), refused: true });
+    expect(JSON.parse(asJson.out)).toEqual({
+      error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/),
+      code: "NEEDS_YES",
+      refused: true,
+    });
     expect(await cli(["prune", "--worktree", repo], { confirm: () => Promise.resolve(false) })).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 
@@ -419,8 +423,8 @@ suite("prune against a real Postgres", () => {
       { checkpoints: ["one"], name: "shop_dev_c" },
     ]);
     expect(result.failed).toEqual([
-      { error: "cannot drop a template database", name: "shop_dev_a" },
-      { error: "cannot drop a template database", name: "ckpt_shop_dev_b_one" },
+      { code: "POSTGRES_ERROR", error: "cannot drop a template database", name: "shop_dev_a" },
+      { code: "POSTGRES_ERROR", error: "cannot drop a template database", name: "ckpt_shop_dev_b_one" },
     ]);
     // Its checkpoint is kept with it.
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_a_one", "ckpt_shop_dev_b_one", "shop_dev_a"]);

@@ -5,7 +5,7 @@
  * snapshot is built so the first `new` is instant. Off a terminal (or with --json or
  * --yes) it takes the same values from flags and detection, and refuses what it can't use.
  */
-import { messageOf, RefusalError } from "@branchkit/core/errors";
+import { CodedError, messageOf, RefusalError } from "@branchkit/core/errors";
 
 import { DAYS_KEPT } from "../../actions/left-over";
 import { folderOf, type Globals, type Io, progress } from "../../io";
@@ -94,8 +94,9 @@ async function guidedInit(
 
 function snapshotFailed(error: unknown): never {
   const reason = messageOf(error);
-  throw new Error(`the setup is saved, but building the first snapshot failed: ${reason} — \`branchkit new\` tries it again`, {
+  throw new CodedError(`the setup is saved, but building the first snapshot failed: ${reason} — \`branchkit new\` tries it again`, {
     cause: error,
+    code: "SNAPSHOT_FAILED",
   });
 }
 
@@ -118,11 +119,16 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ({ agents, autoPrunes, built, ignoredIn, moved, sharesIds } = done);
   } else {
     if (setup.draft.base === null) {
-      throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database");
+      throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
+        code: "NO_CONNECTION_STRING",
+      });
     }
-    const problem = setup.draft.base.problem ?? (await setup.envProblem());
-    if (problem !== null) {
-      throw new RefusalError(problem);
+    if (setup.draft.base.problem !== null) {
+      throw new RefusalError(setup.draft.base.problem, { code: setup.draft.base.code });
+    }
+    const envProblem = await setup.envProblem();
+    if (envProblem !== null) {
+      throw new RefusalError(envProblem, { code: "BAD_ENV_FILE" });
     }
     left = await setup.leftBy(setup.draft.base);
     setup.save();

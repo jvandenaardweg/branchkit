@@ -101,7 +101,10 @@ suite("the start of a branch, and migrations", () => {
         `customers.full_name is only in ${db.names.branch}; orders.priority is only in ${db.names.branch}; table coupons is only in ${db.names.branch}`
     );
     await migrate(db, ["base"], "20260201000000_priority", sql);
-    await expect(db.plan("branch")).rejects.toThrow(/the tables changed since .* in a way that no migration tells/);
+    await expect(db.plan("branch")).rejects.toMatchObject({
+      code: "TABLES_DIFFER",
+      message: expect.stringMatching(/the tables changed since .* in a way that no migration tells/),
+    });
 
     // A migration can give old rows other values in every database, so nothing may say from when on they can differ.
     expect(await bringAlong(db)).toEqual({ dbName: db.names.start });
@@ -821,7 +824,10 @@ suite("the start of a branch, and migrations", () => {
     }
     await expect(bringAlong(db)).rejects.toThrow(`its SQL is not in ${dir}`);
     await migrate(db, [], "20260206000000_gone", "ALTER TABLE nothing ADD COLUMN x int");
-    await expect(bringAlong(db)).rejects.toThrow(/can't be run on the data it began with \(relation "nothing" does not exist\)/);
+    await expect(bringAlong(db)).rejects.toMatchObject({
+      code: "MIGRATIONS_FAILED",
+      message: expect.stringMatching(/can't be run on the data it began with \(relation "nothing" does not exist\)/),
+    });
   });
 
   it("has a tool without SQL files run its own command", async () => {
@@ -836,7 +842,10 @@ suite("the start of a branch, and migrations", () => {
         migrateCommand: command,
         migrationsDir: () => null,
       });
-    await expect(bringAlong(db, adapter("true"))).rejects.toThrow("true did not run 20260207000000_note on the data the branch began with");
+    await expect(bringAlong(db, adapter("true"))).rejects.toMatchObject({
+      code: "MIGRATIONS_FAILED",
+      message: expect.stringContaining("true did not run 20260207000000_note on the data the branch began with"),
+    });
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);
     // It would run this one too, which neither database has.
     await migrate(db, [], "20260299000000_later", "SELECT 1");

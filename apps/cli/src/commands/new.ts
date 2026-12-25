@@ -24,14 +24,16 @@ async function branchDbName(context: CliContext, branch: string, own: string | n
   const { baseDbName } = context.naming;
   if (isPrimary) {
     throw new RefusalError(
-      `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`
+      `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`,
+      { code: "PRIMARY_CHECKOUT" }
     );
   }
   // Not the worktree's own: a database is not forked into itself.
   throw new RefusalError(
     `branch "${branch}" has no database to fork\n${
       branches.length > 0 ? `Branches that have one: ${branches.join(", ")}` : "No branch has one yet"
-    }. Plain \`branchkit new\` clones the base, ${baseDbName}`
+    }. Plain \`branchkit new\` clones the base, ${baseDbName}`,
+    { code: "NO_DATABASE" }
   );
 }
 
@@ -97,7 +99,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
   return withTarget(globals, io, async (target) => {
     const { checkout, naming, settings, worktreePath } = target;
     if (opts.from !== undefined && opts.fresh) {
-      throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other");
+      throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other", { code: "USAGE" });
     }
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });

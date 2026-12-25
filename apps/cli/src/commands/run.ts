@@ -163,7 +163,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
         2
       );
       if (answer === null) {
-        throw new RefusalError("no database chosen — nothing was run");
+        throw new RefusalError("no database chosen — nothing was run", { code: "UNDECIDED" });
       }
       dbName = baseDbName;
       if (answer === "own") {

@@ -3,6 +3,7 @@
  * once a row breaks it. So these checks look at the target as it would be: its rows without `gone`,
  * plus `added`.
  */
+import { CodedError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
 import { type Catalog, type ForeignKey, plain, type Table } from "./catalog";
@@ -89,7 +90,9 @@ export async function brokenReferences(check: Check): Promise<Found[]> {
 export async function assertReferences(check: Omit<Check, "written">): Promise<void> {
   const broken = await brokenReferences({ ...check, written: true });
   if (broken.length > 0) {
-    throw new Error(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`);
+    throw new CodedError(`the merge would leave ${broken.length} rows that point at nothing. Nothing was changed`, {
+      code: "MERGE_FAILED",
+    });
   }
 }
 

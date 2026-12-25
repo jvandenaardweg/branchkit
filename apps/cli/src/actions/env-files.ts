@@ -107,12 +107,13 @@ export function assertEnvWritable({ settings }: EnvContext, worktreePath: string
   if (problem !== null) {
     const fix =
       envFile.source === "project" ? `the project's ${SETTINGS_FILENAME} names that file` : "`branchkit init` picks another env file";
-    throw new RefusalError(`refusing to write the connection string: ${problem} — ${fix}`);
+    throw new RefusalError(`refusing to write the connection string: ${problem} — ${fix}`, { code: "BAD_ENV_FILE" });
   }
   // Nobody here chose that file, and a commit would take the password along. Whoever did can have git ignore it for everyone.
   if (envFile.source === "project" && !isIgnored(worktreePath, file)) {
     throw new RefusalError(
-      `refusing to write the connection string: git does not ignore ${file}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`
+      `refusing to write the connection string: git does not ignore ${file}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`,
+      { code: "BAD_ENV_FILE" }
     );
   }
 }

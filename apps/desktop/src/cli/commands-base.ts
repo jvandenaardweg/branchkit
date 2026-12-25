@@ -108,7 +108,8 @@ export function assertPgToolsAvailable(deps: CommandDeps, command: string): void
     throw new RefusalError(
       `${command} needs the app's bundled Postgres tools, which weren't found\n` +
         `  try: install the Branchkit app and re-run "Install command-line tool" in Settings\n` +
-        "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)"
+        "       (or set BRANCHKIT_PG_DIR to a directory containing pg_dump/pg_restore)",
+      { code: "NO_PG_TOOLS" }
     );
   }
 }

@@ -171,12 +171,14 @@ export class Setup {
     ];
     for (const { flag, name, setting } of flags) {
       if (setting.source === "project" && flag !== undefined && flag !== setting.value) {
-        throw new RefusalError(`${name} is ${setting.value} in the project's ${SETTINGS_FILENAME}. Change it there, for everyone`);
+        throw new RefusalError(`${name} is ${setting.value} in the project's ${SETTINGS_FILENAME}. Change it there, for everyone`, {
+          code: "SET_BY_PROJECT",
+        });
       }
     }
     const { problem } = envFile.source === "project" ? await checkEnvFile(place.worktreePath, String(envFile.value)) : { problem: null };
     if (problem !== null) {
-      throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`);
+      throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
     const setup = new Setup(globals, place, settings, {
       autoPrune: saved?.autoPrune,
@@ -364,7 +366,7 @@ export class Setup {
     const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
     const { fromProject, saved } = this;
     if (!base || base.problem !== null) {
-      throw new RefusalError(base?.problem ?? "no base database chosen");
+      throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "NO_CONNECTION_STRING" });
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,

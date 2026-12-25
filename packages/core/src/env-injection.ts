@@ -225,14 +225,16 @@ export async function injectConnection(
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
-      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`);
+      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`, {
+        code: "BAD_ENV_FILE",
+      });
     }
     // Detection already passes these over, so only its fallback can still be one. A file
     // chosen explicitly may be tracked (the project's own call), but never lead elsewhere or be git's own.
     const isChecked = injection.autoDetect || leavesWorktree(base, targetFile) || isGitsOwn(base, targetFile);
     const problem = isChecked ? envFileProblem(base, targetFile) : null;
     if (problem !== null) {
-      throw new RefusalError(`refusing to write the connection string: ${problem}`);
+      throw new RefusalError(`refusing to write the connection string: ${problem}`, { code: "BAD_ENV_FILE" });
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {

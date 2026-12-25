@@ -36,6 +36,8 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 - With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to
   that. "JSON output" in `README.md` has the keys of the commands that a script reads, and the integration tests fail when a
   result has others.
+- An error that can reach a user is a `RefusalError` or a `CodedError` with a code of `ERROR_CODES` in core's `errors.ts`. A script
+  goes by it, so a code keeps its name and meaning. "Error codes" in `README.md` has them all, and `error-codes.test.ts` checks that.
 - Anyone who can push a branch can change a project's `branchkit.json`, so it only has facts about the code. Nothing in it may
   connect to another server, drop anything or run a command, and the base is looked up with the main branch's copy.
 - What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.

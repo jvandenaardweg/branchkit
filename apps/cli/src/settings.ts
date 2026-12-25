@@ -73,7 +73,9 @@ export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrim
 export const settingsIn = (commonDir: string): string => join(commonDir, SETTINGS_FILENAME);
 
 export const notInRepoError = (dir: string): RefusalError =>
-  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`);
+  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`, {
+    code: "NO_REPOSITORY",
+  });
 
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
@@ -107,7 +109,9 @@ export function readSettings(path: string): SavedSettings | null {
     return null;
   }
   const invalid = (reason: string): RefusalError =>
-    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`);
+    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`, {
+      code: "BAD_SETUP",
+    });
   let parsed: Partial<SavedFile>;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SavedFile>;
@@ -237,16 +241,18 @@ export function parseProjectFile(text: string, name: string): ProjectFile {
   try {
     content = JSON.parse(text);
   } catch {
-    throw new RefusalError(`${name} is not valid JSON`);
+    throw new RefusalError(`${name} is not valid JSON`, { code: "BAD_PROJECT_FILE" });
   }
   if (!isObject(content)) {
-    throw new RefusalError(`${name} has no settings: it has to be an object, such as { "envKey": "POSTGRES_URL" }`);
+    throw new RefusalError(`${name} has no settings: it has to be an object, such as { "envKey": "POSTGRES_URL" }`, {
+      code: "BAD_PROJECT_FILE",
+    });
   }
   const warnings: string[] = [];
   for (const [key, value] of Object.entries(content)) {
     const problem = Object.hasOwn(PROJECT_SETTINGS, key) ? PROJECT_SETTINGS[key as keyof ProjectSettings](value) : null;
     if (problem !== null) {
-      throw new RefusalError(`${key} in ${name} ${problem}`);
+      throw new RefusalError(`${key} in ${name} ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
     if (OWN_SETTINGS.has(key)) {
       warnings.push(`${key} in ${name} does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``);

@@ -74,7 +74,9 @@ export async function execute(
     case "fork": {
       const checkout = await settleCheckout(ctx, db.role === "worktree" ? worktreeOf(db) : context.worktreePath);
       if (db.role !== "worktree" && !isStillHere(checkout, tree)) {
-        throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`);
+        throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`, {
+          code: "CHANGED_MEANWHILE",
+        });
       }
       const result = await createBranchDb(context, checkout, { from: action === "fork" ? db.name : undefined });
       const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";

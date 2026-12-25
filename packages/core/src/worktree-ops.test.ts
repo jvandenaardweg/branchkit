@@ -189,7 +189,10 @@ describe("createWorktreeDb", () => {
 
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
     await expect(createWorktreeDb(ctx, "app_dev")).rejects.toSatisfy(isRefusalError);
-    await expect(createWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
+    await expect(createWorktreeDb(ctx, "app_snap")).rejects.toMatchObject({
+      code: "NOT_A_BRANCH_DATABASE",
+      message: expect.stringMatching(/it is the snapshot database/),
+    });
     // No DROP/TEMPLATE ever ran against the reserved names.
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE"))).toBe(false);
   });
@@ -730,7 +733,10 @@ describe("a database whose name says something else than its record", () => {
   });
 
   it("is not dropped or replaced as a branch", async () => {
-    await expect(dropWorktreeDb(ctx, snapshot)).rejects.toThrow(`"${snapshot}": it is recorded as a snapshot, of another project`);
+    await expect(dropWorktreeDb(ctx, snapshot)).rejects.toMatchObject({
+      code: "NOT_A_BRANCH_DATABASE",
+      message: expect.stringContaining(`"${snapshot}": it is recorded as a snapshot, of another project`),
+    });
     await expect(createWorktreeDb(ctx, snapshot)).rejects.toSatisfy(isRefusalError);
     // Nor recorded as one, which would let the next command drop it.
     await expect(linkWorktreeDb(ctx, snapshot, { worktreePath: "/w", worktreeToken: "wt_aaaaaaaaaaaa" })).rejects.toSatisfy(isRefusalError);
@@ -951,7 +957,10 @@ describe("refreshSnapshot", () => {
   it("throws when base does not exist", async () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
-    await expect(refreshSnapshot(ctx)).rejects.toThrow(/base database "app_dev" does not exist/);
+    await expect(refreshSnapshot(ctx)).rejects.toMatchObject({
+      code: "NO_BASE",
+      message: expect.stringMatching(/base database "app_dev" does not exist/),
+    });
   });
 
   it("does NOT fire onSnapshotRebuildStart when refused before touching the snapshot", async () => {
@@ -1426,7 +1435,10 @@ describe("promoteWorktreeDb — guard", () => {
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
 
-    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/would regress the schema/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
+      code: "MIGRATIONS_BEHIND",
+      message: expect.stringMatching(/would regress the schema/),
+    });
   });
 
   it("blocks when the worktree has pending migrations", async () => {
@@ -1435,7 +1447,10 @@ describe("promoteWorktreeDb — guard", () => {
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
 
-    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/pending migration/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
+      code: "MIGRATIONS_PENDING",
+      message: expect.stringMatching(/pending migration/),
+    });
   });
 
   it("goes by the main branch instead of the main checkout's files, when those are of the branch itself", async () => {
@@ -1445,7 +1460,10 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
     const opts = (...migrations: string[]) => ({ ...paths, mainBranch: { migrations, name: "trunk" }, worktreePath: "/main" });
 
-    await expect(promoteWorktreeDb(ctx, opts("m1"))).rejects.toThrow(/not on the branch trunk\. Merge first/);
+    await expect(promoteWorktreeDb(ctx, opts("m1"))).rejects.toMatchObject({
+      code: "MIGRATIONS_AHEAD",
+      message: expect.stringMatching(/not on the branch trunk\. Merge first/),
+    });
     await expect(promoteWorktreeDb(ctx, opts("m1", "m2", "m3"))).rejects.toThrow(/on the branch trunk but missing from "app_dev_wt_x"/);
     await expect(assertPromoteSafe(ctx, opts("m1", "m2"))).resolves.toBeUndefined();
   });
@@ -1470,7 +1488,10 @@ describe("promoteWorktreeDb — guard", () => {
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2", "m3"] }, { app_dev_wt_x: ["m1", "m2", "m3"] });
     const { ctx } = makeCtx(pg, adapter);
 
-    await expect(promoteWorktreeDb(ctx, { ...paths, originMigrations: ["m1", "m2"] })).rejects.toThrow(/Merge first/);
+    await expect(promoteWorktreeDb(ctx, { ...paths, originMigrations: ["m1", "m2"] })).rejects.toMatchObject({
+      code: "MIGRATIONS_AHEAD",
+      message: expect.stringMatching(/Merge first/),
+    });
   });
 
   it("blocks when the main checkout is behind origin, before any mutation", async () => {
@@ -1481,7 +1502,10 @@ describe("promoteWorktreeDb — guard", () => {
     const { ctx } = makeCtx(pg, adapter);
     const opts = { ...paths, defaultBranch: "origin/main", originMigrations: ["m1", "m3"] };
 
-    await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/behind origin\/main.*Pull main first/s);
+    await expect(promoteWorktreeDb(ctx, opts)).rejects.toMatchObject({
+      code: "MAIN_BEHIND_ORIGIN",
+      message: expect.stringMatching(/behind origin\/main.*Pull main first/s),
+    });
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
     expect(pg.dumps).toEqual([]);
     expect(pg.sqlLog.some((s) => s.includes("DROP DATABASE") || s.includes("TEMPLATE") || s.includes("CREATE DATABASE"))).toBe(false);
@@ -1544,7 +1568,10 @@ describe("promoteWorktreeDb — success", () => {
       return Promise.resolve();
     };
 
-    await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/pending migration/);
+    await expect(promoteWorktreeDb(ctx, paths)).rejects.toMatchObject({
+      code: "MIGRATIONS_PENDING",
+      message: expect.stringMatching(/pending migration/),
+    });
     expect(pg.sqlLog.join("\n")).not.toMatch(/RENAME TO|pg_stat_activity WHERE datname = 'app_dev'/);
     // The copies would otherwise stay behind, as large as base.
     expect([...pg.dbs]).toEqual(["app_dev", "app_snap", "app_dev_wt_x"]);
@@ -1996,7 +2023,10 @@ describe("replaceBaseAndSnapshot failure path", () => {
   it("refuses a base that would make a bad backup before it copies anything", async () => {
     const { ctx, pg } = setup();
     pg.subscriptions.set("app_dev", ["from_staging"]);
-    await expect(promoteWorktreeDb(ctx, request)).rejects.toThrow(/refusing to promote: app_dev has the .* subscription "from_staging"/);
+    await expect(promoteWorktreeDb(ctx, request)).rejects.toMatchObject({
+      code: "HAS_SUBSCRIPTION",
+      message: expect.stringMatching(/refusing to promote: app_dev has the .* subscription "from_staging"/),
+    });
 
     pg.subscriptions.clear();
     pg.collations.set("app_dev", { actual: "2.41", recorded: "2.36" });

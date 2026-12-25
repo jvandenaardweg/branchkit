@@ -290,12 +290,14 @@ async function forget(place: RepoPlace, names: string[]): Promise<string[]> {
   const elsewhere = unknown.filter((name) => inProject.includes(name));
   if (elsewhere.length > 0) {
     throw new RefusalError(
-      `${elsewhere.map(quoted).join(", ")}: that is in the project's ${SETTINGS_FILENAME}. Take it out there, for everyone. Nothing was changed`
+      `${elsewhere.map(quoted).join(", ")}: that is in the project's ${SETTINGS_FILENAME}. Take it out there, for everyone. Nothing was changed`,
+      { code: "SET_BY_PROJECT" }
     );
   }
   if (unknown.length > 0) {
     throw new RefusalError(
-      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`
+      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`,
+      { code: "NOT_FOUND" }
     );
   }
   changeSettings(file, () => ({ merge: { skip: known.filter((table) => !names.includes(table)) } }));
@@ -314,7 +316,7 @@ async function share(place: RepoPlace): Promise<Shared> {
   const { settingsFile, worktreePath } = place;
   const path = join(worktreePath, SETTINGS_FILENAME);
   if (path === settingsFile) {
-    throw new RefusalError("a bare repository has no files to commit. Run this in one of its worktrees");
+    throw new RefusalError("a bare repository has no files to commit. Run this in one of its worktrees", { code: "WRONG_CHECKOUT" });
   }
   const { at, saved } = await loadSettings(place);
   const { envFile, envKey, merge, project } = at(worktreePath);
@@ -325,11 +327,11 @@ async function share(place: RepoPlace): Promise<Shared> {
   };
   const names = Object.keys(own);
   if (names.length === 0) {
-    throw new RefusalError(
-      saved === null
-        ? "there is nothing to share yet. Run `branchkit init` first, which saves a setup"
-        : "there is nothing to share: your team already has the same variable, env file and --skip"
-    );
+    throw saved === null
+      ? new RefusalError("there is nothing to share yet. Run `branchkit init` first, which saves a setup", { code: "NO_SETUP" })
+      : new RefusalError("there is nothing to share: your team already has the same variable, env file and --skip", {
+          code: "NOTHING_TO_SHARE",
+        });
   }
   // What somebody can set for themselves is not always right for everyone.
   parseProjectFile(JSON.stringify(own), SETTINGS_FILENAME);
@@ -341,7 +343,7 @@ async function share(place: RepoPlace): Promise<Shared> {
 /** Keeps `choice` in the saved setup. */
 function save(file: string, choice: Pick<SavedSettings, "autoPrune" | "sharedIds">): void {
   if (!changeSettings(file, () => choice)) {
-    throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first");
+    throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first", { code: "NO_SETUP" });
   }
 }
 

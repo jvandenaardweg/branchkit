@@ -712,7 +712,8 @@ the desktop app, its UI package or the website release nothing.
 
 With `--json`, stdout is exactly one JSON object, and what goes on meanwhile is on stderr. Only `run`, `skill`, `--help` and
 `--version` print text. `database` is the name of the database the command is about, or null where it says so below. A command
-that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2) or failed (exit 1).
+that got nowhere prints `{error, code, refused}`: why, [one of these codes](#error-codes) for a script to go by, and whether it
+refused (exit 2) or failed (exit 1).
 
 - `new` → `{database, url, envFile, created, changed, left, from, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
   `created` is false when the database was already there; `left` has the settings in files that could not be changed, and the file
@@ -745,7 +746,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
 - `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
-- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`: `leftBehind` of
+- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error, code}]}`: `leftBehind` of
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
 - `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
   every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
@@ -760,6 +761,76 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
 - `config` → the setup in use, each value with its `source` (`saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`,
   `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip}`, what every `merge` goes by, of which `projectMerge` is
   from `branchkit.json`. `problem` says why a file can't be read, and `warnings` what in `branchkit.json` does nothing; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+
+### Error codes
+
+An error can get another text, and its `code` never gets another name or meaning. New ones can be added.
+The exit 2 of a conflict in a merge, or of an update that breaks something, is a result and not an error: see `merge` and `update` above.
+
+| Code | What it means |
+|---|---|
+| `USAGE` | The command line lacks something, or has what doesn't go together. |
+| `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
+| `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
+| `NOT_FOUND` | There is no such table, column, row or conflict. |
+| `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
+| **Your repo and setup** | |
+| `NO_REPOSITORY` | This folder is not in a git repository. |
+| `DETACHED_HEAD` | A branch has to be checked out for this. |
+| `NO_MAIN_BRANCH` | git doesn't say which branch is the main one. |
+| `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
+| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config --share` would put that in it. |
+| `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
+| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config --share` would put in it. |
+| `BAD_ENV_FILE` | The connection string can't go into that env file. |
+| `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
+| **Your Postgres** | |
+| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, or it can't be used as it is. |
+| `REMOTE_SERVER` | It is not a server on this computer: see `--allow-remote`. |
+| `UNREACHABLE_SERVER` | Nothing answers there. |
+| `NO_BASE`, `BAD_BASE` | The connection string leads to a database that doesn't exist, or to one that can't be the base. |
+| `NO_PG_TOOLS`, `PG_TOOLS_FAILED` | There is no `pg_dump` and `pg_restore` for this server, or one of them stopped. |
+| `MISSING_RIGHTS` | The user of the connection string may not do this. |
+| `POSTGRES_ERROR` | Postgres refused something. The error is what it said. |
+| **Databases** | |
+| `NO_DATABASE` | This checkout or that branch has no database, or it is gone. |
+| `PRIMARY_CHECKOUT` | This checkout works on the base, so it has no database of its own for this. |
+| `NOT_A_BRANCH_DATABASE` | It only works on the database of a branch, and this is another one. |
+| `HAS_OWN_DATABASE` | This worktree has a database of its own, which has to go first. |
+| `ALREADY_EXISTS` | That database or checkpoint is already there. |
+| `NAME_TAKEN` | Something else has the name that this database would get. |
+| `BAD_NAME` | No database can have that name. |
+| `PROTECTED` | The database is protected: see `unprotect`. |
+| `NO_CHECKPOINT` | There is no such checkpoint. |
+| `IN_USE` | Something else is busy with it. Try again later. |
+| `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
+| `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |
+| `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |
+| `SNAPSHOT_FAILED`, `COPY_FAILED` | The snapshot or the copy could not be made. |
+| **Migrations** | |
+| `MIGRATIONS_AHEAD` | The branch's database has migrations that the main checkout lacks. |
+| `MIGRATIONS_BEHIND` | The main checkout has migrations that the branch's database lacks. |
+| `MIGRATIONS_PENDING` | Not all migrations of the checkout were run on its database. |
+| `MAIN_BEHIND_ORIGIN` | The main checkout has to be pulled first. |
+| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
+| `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
+| `MIGRATIONS_UNREADABLE`, `MIGRATIONS_FAILED` | They can't be read, or can't be run on the data that the branch began with. |
+| **Merge and diff** | |
+| `PLAN_CHANGED` | The merge would do something else than what was shown with that `--plan`. Nothing was written. |
+| `BREAKS_RULE` | A row would break a rule of its table. |
+| `TABLES_DIFFER` | The two databases, or the one before and after, don't have the same tables. |
+| `TABLE_NOT_MERGEABLE` | A table with changes that can't be merged. `--skip` leaves it alone. |
+| `NO_PRIMARY_KEY` | The rows of that table can't be told apart. |
+| `NO_MERGE_START` | The copy of what the branch began with is gone. |
+| `MERGE_FAILED` | The merge stopped halfway, and nothing was written. |
+| `MERGE_NOT_NOTED` | The rows were merged, and only that could not be noted. Merge once more. |
+| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge to undo, or what the undo needs is gone. |
+| `CHANGED_SINCE_MERGE` | An undo would lose what was written after the merge. |
+| **The rest** | |
+| `CANT_UPDATE`, `UPDATE_FAILED` | This `branchkit` was not installed by `install.sh`, or the update did not work. |
+| `NO_PROGRAM` | A program that it has to start is not installed. |
+| `SECRET_IN_TEXT` | The text for `feedback` looks like it has a password in it. |
+| `FAILED` | Anything else. The error says what. |
 
 ## Agent skill
 

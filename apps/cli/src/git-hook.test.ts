@@ -95,7 +95,10 @@ describe("the git hook", () => {
     gitThatIs("2.54.0");
     // As another git that is busy with it has.
     writeFileSync(join(repo, ".git", "config.lock"), "");
-    await expect(installHook(repo)).rejects.toThrow(`could not write to the git config of ${repo}`);
+    await expect(installHook(repo)).rejects.toMatchObject({
+      code: "GIT_CONFIG",
+      message: expect.stringContaining(`could not write to the git config of ${repo}`),
+    });
     rmSync(join(repo, ".git", "config.lock"));
     git("config", "hook.branchkit.command", "of another Node");
     writeFileSync(join(repo, ".git", "config.lock"), "");
@@ -116,12 +119,18 @@ describe("the git hook", () => {
   it("never changes somebody else's hook with a git that has only files: it says what to add", async () => {
     gitThatIs("2.53.9");
     writeFileSync(file(), "#!/bin/sh\necho mine\n");
-    await expect(installHook(repo)).rejects.toThrow(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/);
+    await expect(installHook(repo)).rejects.toMatchObject({
+      code: "GIT_HOOK",
+      message: expect.stringMatching(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/),
+    });
     expect(readFileSync(file(), "utf8")).toBe("#!/bin/sh\necho mine\n");
 
     rmSync(file());
     git("config", "core.hooksPath", ".husky/_");
-    await expect(installHook(repo)).rejects.toThrow("with Husky the file .husky/post-checkout");
+    await expect(installHook(repo)).rejects.toMatchObject({
+      code: "GIT_HOOK",
+      message: expect.stringContaining("with Husky the file .husky/post-checkout"),
+    });
     expect(existsSync(file())).toBe(false);
   });
 
@@ -180,6 +189,9 @@ describe("the git hook", () => {
 
   it("refuses a folder that is in no repository", async () => {
     rmSync(join(repo, ".git"), { recursive: true });
-    await expect(installHook(repo)).rejects.toThrow("is not inside a git repository");
+    await expect(installHook(repo)).rejects.toMatchObject({
+      code: "NO_REPOSITORY",
+      message: expect.stringContaining("is not inside a git repository"),
+    });
   });
 });

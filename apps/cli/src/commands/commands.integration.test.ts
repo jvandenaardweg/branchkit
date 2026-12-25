@@ -5,7 +5,7 @@
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,122 @@ suite("the commands when something is off", () => {
       await once(child, "close");
     }
   });
+
+  /** What a script gets from a command that fails in the checkout at `where`. */
+  const codeOf = async (where: string, ...argv: string[]): Promise<unknown> => {
+    const { code, out } = await cli([...argv.slice(0, 1), "--json", "--worktree", where, ...argv.slice(1)]);
+    const said = JSON.parse(out) as { code?: string; refused?: boolean };
+    return said.code === undefined ? said : `${said.code}, exit ${code}`;
+  };
+
+  it("gives a script the same code for the same problem", async () => {
+    const { feature, hotfix, repo, tmp } = project;
+    const uri = uriFor("shop");
+    await sql("shop", "CREATE TABLE clicks (what text)");
+    await ok("checkpoint", "save", "one", "--worktree", feature);
+    const found = {
+      "a branch without a database": await codeOf(repo, "merge", "hotfix"),
+      "a checkpoint that is there": await codeOf(feature, "checkpoint", "save", "one"),
+      "a checkpoint that is not there": await codeOf(feature, "checkpoint", "restore", "two", "--yes"),
+      "a command that is not installed": await codeOf(feature, "run", "--", "no-such-program"),
+      "a database that is not there": await codeOf(hotfix, "new", "--url", uriFor("shop_nosuch")),
+      "a folder without a repo": await codeOf(tmp, "status"),
+      "a merge into itself": await codeOf(feature, "merge", "feature"),
+      "a merge that was never made": await codeOf(repo, "merge", "--undo", "--yes"),
+      "a password for an issue": await codeOf(repo, "feedback", uri.replace(/:\/\/.*?@/, "://me:hunter2@")),
+      "a question that nobody answers": await codeOf(feature, "rm"),
+      "a server elsewhere": await codeOf(feature, "status", "--url", "postgresql://me@db.example.com/shop"),
+      "a server that is not up": await codeOf(feature, "status", "--url", "postgresql://me@127.0.0.1:1/shop"),
+      "a table that is not there": await codeOf(feature, "diff", "nosuch"),
+      "a table without a key": await codeOf(feature, "diff", "clicks", "1"),
+      "a worktree that has a database": await codeOf(feature, "use-base"),
+      "a worktree where nobody chose": await codeOf(hotfix, "env"),
+      "no database for the main branch": await codeOf(repo, "new"),
+      "no setup": await codeOf(repo, "config", "--shared-ids", "on"),
+      "no url": await codeOf(feature, "status", "--url", "shop"),
+      "the database of a branch as the base": await codeOf(hotfix, "new", "--url", uriFor(own)),
+    };
+    expect(found).toEqual({
+      "a branch without a database": "NO_DATABASE, exit 2",
+      "a checkpoint that is not there": "NO_CHECKPOINT, exit 2",
+      "a checkpoint that is there": "ALREADY_EXISTS, exit 2",
+      "a command that is not installed": "NO_PROGRAM, exit 1",
+      "a database that is not there": "NO_BASE, exit 1",
+      "a folder without a repo": "NO_REPOSITORY, exit 2",
+      "a merge into itself": "WRONG_CHECKOUT, exit 2",
+      "a merge that was never made": "NOTHING_TO_UNDO, exit 2",
+      "a password for an issue": "SECRET_IN_TEXT, exit 2",
+      "a question that nobody answers": "NEEDS_YES, exit 2",
+      "a server elsewhere": "REMOTE_SERVER, exit 2",
+      "a server that is not up": "UNREACHABLE_SERVER, exit 1",
+      "a table that is not there": "NOT_FOUND, exit 2",
+      "a table without a key": "NO_PRIMARY_KEY, exit 2",
+      "a worktree that has a database": "HAS_OWN_DATABASE, exit 2",
+      "a worktree where nobody chose": "UNDECIDED, exit 2",
+      "no database for the main branch": "PRIMARY_CHECKOUT, exit 2",
+      "no setup": "NO_SETUP, exit 2",
+      "no url": "BAD_CONNECTION_STRING, exit 2",
+      "the database of a branch as the base": "BAD_BASE, exit 2",
+    });
+
+    // What was merged, changed in the base since, and then an undo.
+    expect(await codeOf(repo, "merge", "feature", "--dry-run")).toBe("TABLES_DIFFER, exit 2");
+    await sql("shop", "DROP TABLE clicks");
+    await sql(own, "INSERT INTO item VALUES (100)");
+    await ok("merge", "feature", "--yes", "--worktree", repo);
+    await sql("shop", "DELETE FROM item WHERE id = 100");
+    expect(await codeOf(repo, "merge", "--undo", "--yes")).toBe("CHANGED_SINCE_MERGE, exit 2");
+    await sql(own, "INSERT INTO item VALUES (101)");
+    expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("PLAN_CHANGED, exit 2");
+
+    await ok("protect", "--worktree", feature);
+    expect(await codeOf(feature, "rm", "--yes")).toBe("PROTECTED, exit 2");
+    await sql("postgres", `DROP DATABASE ${own} WITH (FORCE)`);
+    expect(await codeOf(feature, "promote", "--yes")).toBe("NO_DATABASE, exit 2");
+    rmSync(join(repo, ".env"));
+    expect(await codeOf(feature, "status")).toBe("NO_CONNECTION_STRING, exit 2");
+    writeFileSync(join(repo, ".git", "branchkit.json"), "{");
+    expect(await codeOf(feature, "status")).toBe("BAD_SETUP, exit 2");
+  }, 120_000);
+
+  it("gives a script a code for what the project's own file says", async () => {
+    const { feature, hotfix, repo, tmp } = project;
+    const write = (text: string): void => writeFileSync(join(repo, "branchkit.json"), text);
+    const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
+    const bare = join(tmp, "bare.git");
+    git("init", "-q", "--bare", bare);
+    expect(await codeOf(bare, "config", "--share")).toBe("WRONG_CHECKOUT, exit 2");
+
+    expect(await codeOf(repo, "config", "--share")).toBe("NO_SETUP, exit 2");
+    await ok("init", "--no-snapshot", "--worktree", repo);
+    expect(await codeOf(repo, "config", "--share")).toBe("NOTHING_TO_SHARE, exit 2");
+
+    write("{");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
+    write("[]");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
+    write('{ "envFile": "../.env" }');
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
+    rmSync(join(repo, "branchkit.json"));
+    symlinkSync(".env", join(repo, "branchkit.json"));
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
+    rmSync(join(repo, "branchkit.json"));
+
+    write('{ "migrations": "db" }');
+    expect(await codeOf(feature, "promote", "--yes")).toBe("BAD_PROJECT_FILE, exit 2");
+    expect(await codeOf(repo, "merge", "feature", "--yes")).toBe("BAD_PROJECT_FILE, exit 2");
+
+    write('{ "envKey": "DATABASE_URL", "merge": { "skip": ["audit"] } }');
+    expect(await init("--env-key", "OTHER_URL")).toBe("SET_BY_PROJECT, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("SET_BY_PROJECT, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("NOT_FOUND, exit 2");
+
+    write('{ "envFile": ".git/config" }');
+    expect(await init()).toBe("BAD_PROJECT_FILE, exit 2");
+    expect(await codeOf(hotfix, "new")).toBe("BAD_ENV_FILE, exit 2");
+    write('{ "envFile": "config.env" }');
+    expect(await codeOf(hotfix, "new")).toBe("BAD_ENV_FILE, exit 2");
+  }, 60_000);
 
   it("adds the version of Postgres to feedback, and nothing else of the project", async () => {
     const { out } = await ok("feedback", "it is slow", "--json", "--worktree", project.feature);
@@ -996,7 +1112,11 @@ suite("the commands when something is off", () => {
         const plan = await planOf();
         expect({ code, json: JSON.parse(out) }).toEqual({
           code: 2,
-          json: { error: expect.stringContaining(` Pass --yes --plan ${plan} once the user has agreed to this`), refused: true },
+          json: {
+            error: expect.stringContaining(` Pass --yes --plan ${plan} once the user has agreed to this`),
+            code: "NEEDS_YES",
+            refused: true,
+          },
         });
         expect((await withPlan(plan)).code).toBe(0);
       }, 60_000);
@@ -1139,6 +1259,7 @@ suite("the commands when something is off", () => {
         code: 2,
         err: expect.stringContaining(`${lacks} ${project.feature} and run \`branchkit run -- npx prisma migrate deploy\` there`),
       });
+      expect(JSON.parse((await merge(project.repo, ["feature", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_DIFFER" });
       // As it says, in a shell that leads to another branch's database.
       const bin = join(project.tmp, "bin");
       const seen = join(project.tmp, "seen");
@@ -1171,6 +1292,7 @@ suite("the commands when something is off", () => {
           code: 2,
           err: expect.stringContaining(`the last merge into shop ${why}`),
         });
+        expect(JSON.parse((await merge(project.repo, ["--undo", "--yes", "--json"])).out)).toMatchObject({ code: "UNDO_LOST" });
         expect(await items("shop")).toBe(3);
       },
       60_000
@@ -1226,6 +1348,7 @@ suite("the commands when something is off", () => {
       const { code, err } = await inFeature(["promote", "--yes"], true);
       expect(code).toBe(2);
       expect(err).toContain("this repo has several migration folders, and Branchkit can check only one");
+      expect(JSON.parse((await inFeature(["promote", "--yes", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_UNCHECKED" });
       expect(err).toMatch(/ checked: +prisma\/migrations\n +not checked: +packages\/shop\/prisma\/migrations\n/);
       expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
       const status = await inFeature(["status"]);

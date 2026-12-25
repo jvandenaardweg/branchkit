@@ -84,7 +84,7 @@ function readProjectFile(root: string, settingsFile: string): ProjectFile | null
   const path = join(root, SETTINGS_FILENAME);
   const found = path === settingsFile ? undefined : lstatSync(path, { throwIfNoEntry: false });
   if (found?.isSymbolicLink()) {
-    throw new RefusalError(`${path} is a link: it has to be a file of the project itself`);
+    throw new RefusalError(`${path} is a link: it has to be a file of the project itself`, { code: "BAD_PROJECT_FILE" });
   }
   return found?.isFile() ? parseProjectFile(readFileSync(path, "utf8"), path) : null;
 }

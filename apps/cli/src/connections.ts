@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, sep } from "node:path";
 
+import { CodedError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 
 /**
@@ -47,7 +48,9 @@ function lsof(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("lsof", ["-nP", "-w", ...args], { timeout: 10_000 }, (error, stdout) => {
       if (error && (error as NodeJS.ErrnoException).code === "ENOENT") {
-        reject(new Error("`check` needs `lsof` to see which process holds a connection — install it and try again"));
+        reject(
+          new CodedError("`check` needs `lsof` to see which process holds a connection — install it and try again", { code: "NO_PROGRAM" })
+        );
       } else {
         resolve(stdout);
       }
