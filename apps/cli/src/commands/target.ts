@@ -116,7 +116,7 @@ export async function ownDb(target: Target, what: string): Promise<string> {
       : " — `branchkit new` creates one";
   throw new RefusalError(
     `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`,
-    { code: "no-database" }
+    { code: "NO_DATABASE" }
   );
 }
 
@@ -140,7 +140,7 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   const question = `this worktree has no database of its own${
     io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
   }`;
-  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "undecided" });
+  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "UNDECIDED" });
 }
 
 /** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
@@ -220,12 +220,12 @@ export async function namedBranchDb(
   const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name ?? context.naming.baseDbName);
   const others = branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
   if (name === undefined) {
-    throw new RefusalError(`${words.none}\n${others}`, { code: "usage" });
+    throw new RefusalError(`${words.none}\n${others}`, { code: "USAGE" });
   }
   if (exists) {
     return { dbName, path };
   }
   throw (await isBaseName(context, name))
-    ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "primary-checkout" })
-    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${others}`, { code: "no-database" });
+    ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "PRIMARY_CHECKOUT" })
+    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${others}`, { code: "NO_DATABASE" });
 }

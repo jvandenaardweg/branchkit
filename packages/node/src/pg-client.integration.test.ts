@@ -449,7 +449,7 @@ describe.each(Object.entries(NO_POSTGRES))("a server that %s", (_what, answer) =
         pooled.withClient("postgres", nothing),
         createDbLock(url)("snapshot", nothing, () => undefined),
       ];
-      const said = { code: "unreachable-server", message: `Could not connect to Postgres at 127.0.0.1:${port} — is the database running?` };
+      const said = { code: "UNREACHABLE_SERVER", message: `Could not connect to Postgres at 127.0.0.1:${port} — is the database running?` };
       await Promise.all(attempts.map((attempt) => expect(attempt).rejects.toMatchObject(said)));
     } finally {
       await pooled.end();

@@ -45,7 +45,7 @@ export async function runUpdate(globals: Globals, io: Io, { check }: { check?: b
       if (globals.json) {
         show(false, "", []);
       }
-      throw new RefusalError(`${what}: show the user what changes, and pass --yes once they agree`, { code: "needs-yes" });
+      throw new RefusalError(`${what}: show the user what changes, and pass --yes once they agree`, { code: "NEEDS_YES" });
     });
     if (!agreed) {
       return;

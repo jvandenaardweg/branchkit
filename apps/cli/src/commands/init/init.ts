@@ -96,7 +96,7 @@ function snapshotFailed(error: unknown): never {
   const reason = messageOf(error);
   throw new CodedError(`the setup is saved, but building the first snapshot failed: ${reason} — \`branchkit new\` tries it again`, {
     cause: error,
-    code: "snapshot-failed",
+    code: "SNAPSHOT_FAILED",
   });
 }
 
@@ -120,7 +120,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   } else {
     if (setup.draft.base === null) {
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
-        code: "no-connection-string",
+        code: "NO_CONNECTION_STRING",
       });
     }
     if (setup.draft.base.problem !== null) {
@@ -128,7 +128,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     }
     const envProblem = await setup.envProblem();
     if (envProblem !== null) {
-      throw new RefusalError(envProblem, { code: "bad-env-file" });
+      throw new RefusalError(envProblem, { code: "BAD_ENV_FILE" });
     }
     left = await setup.leftBy(setup.draft.base);
     setup.save();

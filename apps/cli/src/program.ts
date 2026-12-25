@@ -102,7 +102,7 @@ function withAdvice(program: Command, error: string): string {
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
   Promise.reject(
-    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "needs-yes" })
+    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "NEEDS_YES" })
   );
 
 const EXAMPLES = `
@@ -596,7 +596,7 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
         withAdvice(program, message)
           .trim()
           .replace(/^error: /, ""),
-        "usage",
+        "USAGE",
         true
       );
     }
@@ -613,7 +613,7 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
   const noticeAtTheEnd = noticeUpdates(program, io);
   try {
     if (runsWithoutDashes(argv)) {
-      throw new RefusalError("put -- before the command: branchkit run -- npm run dev", { code: "usage" });
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev", { code: "USAGE" });
     }
     await program.parseAsync(argv, { from: "user" });
     await noticeAtTheEnd(false);

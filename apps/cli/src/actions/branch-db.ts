@@ -34,7 +34,7 @@ import { assertEnvWritable, familyAt, pointWorktreeAt, redirectWorktree } from "
 export const worksOnBaseError = ({ mainWorktreeRoot, naming }: CliContext, branch: string | null, instead: string): RefusalError =>
   new RefusalError(
     `${mainWorktreeRoot} is the primary checkout, where ${branch ?? "a detached HEAD"} works on the base database ${naming.baseDbName}\n${instead}`,
-    { code: "primary-checkout" }
+    { code: "PRIMARY_CHECKOUT" }
   );
 
 export const OTHER_BRANCH =
@@ -51,7 +51,7 @@ type Place = Pick<WorktreeIdentityInfo, "branch" | "path">;
 export async function assertStillOn({ ctx }: CliContext, path: string, expected: string): Promise<Place> {
   const checkout = await settleCheckout(ctx, path);
   if (checkout.state !== "own" || checkout.dbName !== expected) {
-    throw new RefusalError(`${tilde(path, homedir())} does not use ${expected} any more — nothing done`, { code: "changed-meanwhile" });
+    throw new RefusalError(`${tilde(path, homedir())} does not use ${expected} any more — nothing done`, { code: "CHANGED_MEANWHILE" });
   }
   return checkout.identity;
 }
@@ -71,7 +71,7 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
   if (now.branch !== branch) {
     const [from, to] = [branch, now.branch].map((name) => name ?? "a detached HEAD");
     throw new RefusalError(`${tilde(path, homedir())} was switched from ${from} to ${to} meanwhile — ${instead}`, {
-      code: "changed-meanwhile",
+      code: "CHANGED_MEANWHILE",
     });
   }
   return now;
@@ -151,7 +151,7 @@ async function claimBranch(context: CliContext): Promise<string> {
   if (main === null) {
     throw new RefusalError(
       `git doesn't say which branch is the main one, and that one keeps the base database ${naming.baseDbName}\nTell it once: \`git config init.defaultBranch <branch>\``,
-      { code: "no-main-branch" }
+      { code: "NO_MAIN_BRANCH" }
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
@@ -216,7 +216,7 @@ async function makeDb(
   } else if (fresh) {
     if (existing) {
       throw new RefusalError(`${dbName} already exists — \`reset --fresh\` replaces it with a clone of a fresh snapshot`, {
-        code: "already-exists",
+        code: "ALREADY_EXISTS",
       });
     }
     await refreshSnapshot(ctx);
@@ -270,7 +270,7 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   const { baseDbName } = context.naming;
   if (checkout.state === "own") {
     throw new RefusalError(`this worktree has its own database, ${checkout.dbName} — \`branchkit rm\` drops it first`, {
-      code: "has-own-database",
+      code: "HAS_OWN_DATABASE",
     });
   }
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.

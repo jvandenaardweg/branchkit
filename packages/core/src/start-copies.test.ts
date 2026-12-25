@@ -443,7 +443,7 @@ describe("the start a merge writes to", () => {
     const { copies, ctx, pg } = project();
     await createWorktreeDb({ ...ctx, snapshotSync: undefined }, A);
     await expect(privateStart(ctx, A)).rejects.toMatchObject({
-      code: "no-merge-start",
+      code: "NO_MERGE_START",
       message: expect.stringMatching(/no record of the data app_dev_wt_a began with.*a promote works without/),
     });
 
@@ -451,7 +451,7 @@ describe("the start a merge writes to", () => {
     const { dbName } = await privateStart(ctx, B);
     pg.dbs.delete(dbName);
     await expect(privateStart(ctx, B)).rejects.toMatchObject({
-      code: "no-merge-start",
+      code: "NO_MERGE_START",
       message: expect.stringMatching(/the copy of the data app_dev_wt_b began with is gone/),
     });
     expect(copies()).toEqual([]);

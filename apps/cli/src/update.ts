@@ -73,7 +73,7 @@ export function parseRelease(json: string): Release {
   }
   const { changelog, programs, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) || typeof sha256 !== "string" || !SHA256.test(sha256)) {
-    throw new CodedError("the release file is not one Branchkit can read", { code: "update-failed" });
+    throw new CodedError("the release file is not one Branchkit can read", { code: "UPDATE_FAILED" });
   }
   // Whole escape sequences first, then any control character left: a split one could join up once Markdown is taken out.
   const text = typeof changelog === "string" ? stripVTControlCharacters(changelog).replace(/(?!\n)\p{Cc}/gu, "") : "";
@@ -95,16 +95,16 @@ async function download(url: string, timeoutMs: number): Promise<Buffer> {
     }
   } catch (error) {
     const problem = response ? "lost the connection to" : "could not reach";
-    throw new CodedError(`${problem} ${new URL(url).host} — nothing was changed`, { cause: error, code: "update-failed" });
+    throw new CodedError(`${problem} ${new URL(url).host} — nothing was changed`, { cause: error, code: "UPDATE_FAILED" });
   }
-  throw new CodedError(`${url} answered ${response.status} — nothing was changed`, { code: "update-failed" });
+  throw new CodedError(`${url} answered ${response.status} — nothing was changed`, { code: "UPDATE_FAILED" });
 }
 
 /** The current release, asked for now. */
 export async function fetchLatest(): Promise<Release> {
   const url = releasesUrl();
   if (url === null) {
-    throw new RefusalError("this branchkit was built from source, so there is no release to update it to", { code: "cant-update" });
+    throw new RefusalError("this branchkit was built from source, so there is no release to update it to", { code: "CANT_UPDATE" });
   }
   return parseRelease((await download(`${url}/latest/download/latest.json`, CHECK_TIMEOUT_MS)).toString("utf8"));
 }
@@ -127,7 +127,7 @@ export function assertManaged(): void {
   if (!isManaged()) {
     throw new RefusalError(
       `this branchkit (${runningFile()}) was not installed by install.sh — update it the way you installed it, e.g. \`brew upgrade branchkit\``,
-      { code: "cant-update" }
+      { code: "CANT_UPDATE" }
     );
   }
 }
@@ -162,7 +162,7 @@ export function canBecomeProgram(release: Release): boolean {
 async function downloadChecked(release: Release, file: string, sha256: string): Promise<Buffer> {
   const bytes = await download(`${releasesUrl()}/download/v${release.version}/${file}`, DOWNLOAD_TIMEOUT_MS);
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
-    throw new CodedError(`branchkit ${release.version} did not match its checksum — nothing was changed`, { code: "update-failed" });
+    throw new CodedError(`branchkit ${release.version} did not match its checksum — nothing was changed`, { code: "UPDATE_FAILED" });
   }
   return bytes;
 }
@@ -224,7 +224,7 @@ async function installForNode(release: Release, staging: string): Promise<void> 
   const problem = problemWith(file, release.version);
   if (problem !== null) {
     throw new CodedError(`branchkit ${release.version} does not start with Node ${process.version} (${problem}) — nothing was changed`, {
-      code: "update-failed",
+      code: "UPDATE_FAILED",
     });
   }
   swap(staging, "branchkit.cjs");
@@ -236,7 +236,7 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
   const program = programIn(release);
   if (program === null) {
     if (isProgram()) {
-      throw new CodedError(`branchkit ${release.version} has no program for this system — nothing was changed`, { code: "update-failed" });
+      throw new CodedError(`branchkit ${release.version} has no program for this system — nothing was changed`, { code: "UPDATE_FAILED" });
     }
     await installForNode(release, staging);
     return { notes: [], updated: true };
@@ -244,7 +244,7 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
   const problem = await installProgram(release, program, staging);
   if (isProgram()) {
     if (problem !== null) {
-      throw new CodedError(`branchkit ${release.version} does not start (${problem}) — nothing was changed`, { code: "update-failed" });
+      throw new CodedError(`branchkit ${release.version} does not start (${problem}) — nothing was changed`, { code: "UPDATE_FAILED" });
     }
     return { notes: [], updated: true };
   }

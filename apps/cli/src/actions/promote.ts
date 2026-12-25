@@ -25,7 +25,7 @@ export interface PromotePlan {
 async function assertAllChecked(context: CliContext, worktreePath: string): Promise<void> {
   const problem = migrationsProblem(context.migration, context.settings.main);
   if (problem !== null) {
-    throw new RefusalError(`refusing to promote: ${problem}`, { code: "bad-project-file" });
+    throw new RefusalError(`refusing to promote: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
   const folders = await migrationFolders(context, worktreePath);
   if (folders === null || folders.unchecked.length === 0) {
@@ -39,7 +39,7 @@ async function assertAllChecked(context: CliContext, worktreePath: string): Prom
       ...folders.unchecked.map((folder) => `  not checked:  ${folder}`),
       `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge <branch>\` in ${context.mainWorktreeRoot}`,
     ].join("\n"),
-    { code: "migrations-unchecked" }
+    { code: "MIGRATIONS_UNCHECKED" }
   );
 }
 

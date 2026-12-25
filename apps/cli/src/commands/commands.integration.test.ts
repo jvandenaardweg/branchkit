@@ -104,47 +104,47 @@ suite("the commands when something is off", () => {
       "the database of a branch as the base": await codeOf(hotfix, "new", "--url", uriFor(own)),
     };
     expect(found).toEqual({
-      "a branch without a database": "no-database, exit 2",
-      "a checkpoint that is not there": "no-checkpoint, exit 2",
-      "a checkpoint that is there": "already-exists, exit 2",
-      "a command that is not installed": "no-program, exit 1",
-      "a database that is not there": "no-base, exit 1",
-      "a folder without a repo": "no-repository, exit 2",
-      "a merge into itself": "wrong-checkout, exit 2",
-      "a merge that was never made": "nothing-to-undo, exit 2",
-      "a password for an issue": "secret-in-text, exit 2",
-      "a question that nobody answers": "needs-yes, exit 2",
-      "a server elsewhere": "remote-server, exit 2",
-      "a server that is not up": "unreachable-server, exit 1",
-      "a table that is not there": "not-found, exit 2",
-      "a table without a key": "no-primary-key, exit 2",
-      "a worktree that has a database": "has-own-database, exit 2",
-      "a worktree where nobody chose": "undecided, exit 2",
-      "no database for the main branch": "primary-checkout, exit 2",
-      "no setup": "no-setup, exit 2",
-      "no url": "bad-connection-string, exit 2",
-      "the database of a branch as the base": "bad-base, exit 2",
+      "a branch without a database": "NO_DATABASE, exit 2",
+      "a checkpoint that is not there": "NO_CHECKPOINT, exit 2",
+      "a checkpoint that is there": "ALREADY_EXISTS, exit 2",
+      "a command that is not installed": "NO_PROGRAM, exit 1",
+      "a database that is not there": "NO_BASE, exit 1",
+      "a folder without a repo": "NO_REPOSITORY, exit 2",
+      "a merge into itself": "WRONG_CHECKOUT, exit 2",
+      "a merge that was never made": "NOTHING_TO_UNDO, exit 2",
+      "a password for an issue": "SECRET_IN_TEXT, exit 2",
+      "a question that nobody answers": "NEEDS_YES, exit 2",
+      "a server elsewhere": "REMOTE_SERVER, exit 2",
+      "a server that is not up": "UNREACHABLE_SERVER, exit 1",
+      "a table that is not there": "NOT_FOUND, exit 2",
+      "a table without a key": "NO_PRIMARY_KEY, exit 2",
+      "a worktree that has a database": "HAS_OWN_DATABASE, exit 2",
+      "a worktree where nobody chose": "UNDECIDED, exit 2",
+      "no database for the main branch": "PRIMARY_CHECKOUT, exit 2",
+      "no setup": "NO_SETUP, exit 2",
+      "no url": "BAD_CONNECTION_STRING, exit 2",
+      "the database of a branch as the base": "BAD_BASE, exit 2",
     });
 
     // An undo that has to put a row back that the base can't have any more.
-    expect(await codeOf(repo, "merge", "feature", "--dry-run")).toBe("tables-differ, exit 2");
+    expect(await codeOf(repo, "merge", "feature", "--dry-run")).toBe("TABLES_DIFFER, exit 2");
     await sql("shop", "DROP TABLE clicks");
     await sql(own, "INSERT INTO item VALUES (100); DELETE FROM item WHERE id = 1");
     await ok("merge", "feature", "--yes", "--worktree", repo);
     await sql("shop", "ALTER TABLE item ADD CONSTRAINT no_first CHECK (id > 1)");
-    expect(await codeOf(repo, "merge", "--undo", "--yes")).toBe("changed-since-merge, exit 2");
+    expect(await codeOf(repo, "merge", "--undo", "--yes")).toBe("CHANGED_SINCE_MERGE, exit 2");
     await sql("shop", "ALTER TABLE item DROP CONSTRAINT no_first");
     await sql(own, "INSERT INTO item VALUES (101)");
-    expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("plan-changed, exit 2");
+    expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("PLAN_CHANGED, exit 2");
 
     await ok("protect", "--worktree", feature);
-    expect(await codeOf(feature, "rm", "--yes")).toBe("protected, exit 2");
+    expect(await codeOf(feature, "rm", "--yes")).toBe("PROTECTED, exit 2");
     await sql("postgres", `DROP DATABASE ${own} WITH (FORCE)`);
-    expect(await codeOf(feature, "promote", "--yes")).toBe("no-database, exit 2");
+    expect(await codeOf(feature, "promote", "--yes")).toBe("NO_DATABASE, exit 2");
     rmSync(join(repo, ".env"));
-    expect(await codeOf(feature, "status")).toBe("no-connection-string, exit 2");
+    expect(await codeOf(feature, "status")).toBe("NO_CONNECTION_STRING, exit 2");
     writeFileSync(join(repo, ".git", "branchkit.json"), "{");
-    expect(await codeOf(feature, "status")).toBe("bad-setup, exit 2");
+    expect(await codeOf(feature, "status")).toBe("BAD_SETUP, exit 2");
   }, 120_000);
 
   it("gives a script a code for what the project's own file says", async () => {
@@ -153,37 +153,37 @@ suite("the commands when something is off", () => {
     const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
     const bare = join(tmp, "bare.git");
     git("init", "-q", "--bare", bare);
-    expect(await codeOf(bare, "config", "--share")).toBe("wrong-checkout, exit 2");
+    expect(await codeOf(bare, "config", "--share")).toBe("WRONG_CHECKOUT, exit 2");
 
-    expect(await codeOf(repo, "config", "--share")).toBe("no-setup, exit 2");
+    expect(await codeOf(repo, "config", "--share")).toBe("NO_SETUP, exit 2");
     await ok("init", "--no-snapshot", "--worktree", repo);
-    expect(await codeOf(repo, "config", "--share")).toBe("nothing-to-share, exit 2");
+    expect(await codeOf(repo, "config", "--share")).toBe("NOTHING_TO_SHARE, exit 2");
 
     write("{");
-    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
     write("[]");
-    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
     write('{ "envFile": "../.env" }');
-    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
     rmSync(join(repo, "branchkit.json"));
     symlinkSync(".env", join(repo, "branchkit.json"));
-    expect(await codeOf(feature, "status")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
     rmSync(join(repo, "branchkit.json"));
 
     write('{ "migrations": "db" }');
-    expect(await codeOf(feature, "promote", "--yes")).toBe("bad-project-file, exit 2");
-    expect(await codeOf(repo, "merge", "feature", "--yes")).toBe("bad-project-file, exit 2");
+    expect(await codeOf(feature, "promote", "--yes")).toBe("BAD_PROJECT_FILE, exit 2");
+    expect(await codeOf(repo, "merge", "feature", "--yes")).toBe("BAD_PROJECT_FILE, exit 2");
 
     write('{ "envKey": "DATABASE_URL", "merge": { "skip": ["audit"] } }');
-    expect(await init("--env-key", "OTHER_URL")).toBe("set-by-project, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("set-by-project, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("not-found, exit 2");
+    expect(await init("--env-key", "OTHER_URL")).toBe("SET_BY_PROJECT, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("SET_BY_PROJECT, exit 2");
+    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("NOT_FOUND, exit 2");
 
     write('{ "envFile": ".git/config" }');
-    expect(await init()).toBe("bad-project-file, exit 2");
-    expect(await codeOf(hotfix, "new")).toBe("bad-env-file, exit 2");
+    expect(await init()).toBe("BAD_PROJECT_FILE, exit 2");
+    expect(await codeOf(hotfix, "new")).toBe("BAD_ENV_FILE, exit 2");
     write('{ "envFile": "config.env" }');
-    expect(await codeOf(hotfix, "new")).toBe("bad-env-file, exit 2");
+    expect(await codeOf(hotfix, "new")).toBe("BAD_ENV_FILE, exit 2");
   }, 60_000);
 
   it("adds the version of Postgres to feedback, and nothing else of the project", async () => {
@@ -981,7 +981,7 @@ suite("the commands when something is off", () => {
       await sql("shop", "UPDATE products SET price = 60 WHERE id = 1");
       const error = "what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)";
       const { code, out } = await merge(project.repo, [...undo, "--json"]);
-      expect({ code, json: JSON.parse(out) }).toEqual({ code: 2, json: { code: "changed-since-merge", error, refused: true } });
+      expect({ code, json: JSON.parse(out) }).toEqual({ code: 2, json: { code: "CHANGED_SINCE_MERGE", error, refused: true } });
       expect(await product()).toEqual({ name: "Lamp2", price: 60 });
 
       // Put back by hand already.
@@ -1015,7 +1015,7 @@ suite("the commands when something is off", () => {
         `  just now  ${own}  shop  2 new · 1 deleted`,
         "",
         "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
-        limit,
+        ...limit.split("\n"),
       ]);
       const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/);
       const [latest, first] = [
@@ -1035,7 +1035,7 @@ suite("the commands when something is off", () => {
       expect(await ids()).toEqual([1, 2, 5]);
       expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [latest] });
 
-      const code = "nothing-to-undo";
+      const code = "NOTHING_TO_UNDO";
       const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where one that brought shop into the branch counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
       const others = "\n`branchkit merge --list` shows those of other branches, which `--undo <branch>` takes back";
       expect(await undo("feature")).toEqual({ code: 2, json: { code, error: already + others, refused: true } });
@@ -1053,10 +1053,10 @@ suite("the commands when something is off", () => {
       const gone = "What an undo puts back goes when the branch's database does\nBranches that have a database: feature";
       expect(await undo("hotfix")).toEqual({
         code: 2,
-        json: { code: "no-database", error: `branch "hotfix" has no database to undo a merge of. ${gone}`, refused: true },
+        json: { code: "NO_DATABASE", error: `branch "hotfix" has no database to undo a merge of. ${gone}`, refused: true },
       });
       expect(await undo()).toEqual({ code: 2, json: { code, error: none, refused: true } });
-      expect(await undo("main")).toMatchObject({ code: 2, json: { code: "primary-checkout" } });
+      expect(await undo("main")).toMatchObject({ code: 2, json: { code: "PRIMARY_CHECKOUT" } });
       expect((await merge(project.repo, ["feature", "--list", "--undo", "--skip", "item"])).err).toContain(
         "--list shows every merge that can be undone: leave feature, --undo, --skip out"
       );
@@ -1098,7 +1098,7 @@ suite("the commands when something is off", () => {
         expect(await listed()).toEqual([own]);
         // The base still has what that merge brought, and nothing says any more what that was.
         await onFeature("checkpoint", "restore", "one", "--yes");
-        expect([await listed(), await undo("feature"), await undo()]).toEqual([[], "2 undo-lost", "2 undo-lost"]);
+        expect([await listed(), await undo("feature"), await undo()]).toEqual([[], "2 UNDO_LOST", "2 UNDO_LOST"]);
 
         // In the worktree, the merge of then is the last one again.
         await onFeature("reset", "--yes");
@@ -1118,7 +1118,7 @@ suite("the commands when something is off", () => {
         await inBase("feature");
         await inBase("hotfix");
         expect(await listed()).toEqual([other, own]);
-        expect([await undo(), await undo("feature")]).toEqual(["2 changed-since-merge", "2 changed-since-merge"]);
+        expect([await undo(), await undo("feature")]).toEqual(["2 CHANGED_SINCE_MERGE", "2 CHANGED_SINCE_MERGE"]);
         expect([await undo("hotfix"), await listed(), await undo("feature")]).toEqual(["0 undone", [own], "0 undone"]);
         expect(await items("shop")).toBe(2);
       }, 60_000);
@@ -1132,9 +1132,9 @@ suite("the commands when something is off", () => {
         await add(other, 5);
         expect(await listed()).toEqual([other, own]);
         await inBase("hotfix");
-        expect([await listed(), await undo("feature")]).toEqual([[other], "2 nothing-to-undo"]);
+        expect([await listed(), await undo("feature")]).toEqual([[other], "2 NOTHING_TO_UNDO"]);
         await ok("rm", "--yes", "--worktree", project.hotfix);
-        expect([await listed(), await undo("feature")]).toEqual([[], "2 nothing-to-undo"]);
+        expect([await listed(), await undo("feature")]).toEqual([[], "2 NOTHING_TO_UNDO"]);
       }, 60_000);
 
       it("after a migration of the base", async () => {
@@ -1142,7 +1142,7 @@ suite("the commands when something is off", () => {
         await inBase("feature");
         expect(await listed()).toEqual([own]);
         await sql("shop", "ALTER TABLE item ADD COLUMN note text");
-        expect([await listed(), await undo("feature")]).toEqual([[], "2 tables-differ"]);
+        expect([await listed(), await undo("feature")]).toEqual([[], "2 TABLES_DIFFER"]);
       }, 60_000);
     });
 
@@ -1300,7 +1300,7 @@ suite("the commands when something is off", () => {
           code: 2,
           json: {
             error: expect.stringContaining(` Pass --yes --plan ${plan} once the user has agreed to this`),
-            code: "needs-yes",
+            code: "NEEDS_YES",
             refused: true,
           },
         });
@@ -1445,7 +1445,7 @@ suite("the commands when something is off", () => {
         code: 2,
         err: expect.stringContaining(`${lacks} ${project.feature} and run \`branchkit run -- npx prisma migrate deploy\` there`),
       });
-      expect(JSON.parse((await merge(project.repo, ["feature", "--json"])).out)).toMatchObject({ code: "migrations-differ" });
+      expect(JSON.parse((await merge(project.repo, ["feature", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_DIFFER" });
       // As it says, in a shell that leads to another branch's database.
       const bin = join(project.tmp, "bin");
       const seen = join(project.tmp, "seen");
@@ -1478,7 +1478,7 @@ suite("the commands when something is off", () => {
           code: 2,
           err: expect.stringContaining(`the last merge into shop ${why}`),
         });
-        expect(JSON.parse((await merge(project.repo, ["--undo", "--yes", "--json"])).out)).toMatchObject({ code: "undo-lost" });
+        expect(JSON.parse((await merge(project.repo, ["--undo", "--yes", "--json"])).out)).toMatchObject({ code: "UNDO_LOST" });
         expect(await items("shop")).toBe(3);
       },
       60_000
@@ -1534,7 +1534,7 @@ suite("the commands when something is off", () => {
       const { code, err } = await inFeature(["promote", "--yes"], true);
       expect(code).toBe(2);
       expect(err).toContain("this repo has several migration folders, and Branchkit can check only one");
-      expect(JSON.parse((await inFeature(["promote", "--yes", "--json"])).out)).toMatchObject({ code: "migrations-unchecked" });
+      expect(JSON.parse((await inFeature(["promote", "--yes", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_UNCHECKED" });
       expect(err).toMatch(/ checked: +prisma\/migrations\n +not checked: +packages\/shop\/prisma\/migrations\n/);
       expect(await dbNames()).toEqual(["shop", own, "shop_snapshot"]);
       const status = await inFeature(["status"]);

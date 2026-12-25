@@ -89,7 +89,7 @@ export function runCommand(command: string[], env: NodeJS.ProcessEnv, stop?: Abo
     const settle = (): void => void process.off("SIGTERM", forward).off("SIGHUP", forward).off("SIGINT", interrupt);
     child.on("error", (error: NodeJS.ErrnoException) => {
       settle();
-      fail(error.code === "ENOENT" ? new CodedError(`command not found: ${command[0]}`, { code: "no-program" }) : error);
+      fail(error.code === "ENOENT" ? new CodedError(`command not found: ${command[0]}`, { code: "NO_PROGRAM" }) : error);
     });
     child.on("close", (code, name) => {
       const end = (): void => {

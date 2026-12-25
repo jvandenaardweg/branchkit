@@ -9,7 +9,7 @@ import { getBranchForPath } from "./git";
 
 export function detachedHeadError(worktreePath: string): Error {
   return new RefusalError(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`, {
-    code: "detached-head",
+    code: "DETACHED_HEAD",
   });
 }
 

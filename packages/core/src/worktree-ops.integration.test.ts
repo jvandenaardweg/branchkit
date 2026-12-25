@@ -278,7 +278,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
 
       await run("postgres", "UPDATE pg_database SET datcollversion = '0.1' WHERE datname = 'itest_base'");
       await expect(promote()).rejects.toMatchObject({
-        code: "old-collation",
+        code: "OLD_COLLATION",
         message: expect.stringMatching(/collation library changed since itest_base was made/),
       });
       await repairCollation(ctx);
@@ -288,7 +288,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
         "CREATE SUBSCRIPTION itest_sub CONNECTION 'dbname=none' PUBLICATION p WITH (connect = false, slot_name = NONE)"
       );
       await expect(promote()).rejects.toMatchObject({
-        code: "has-subscription",
+        code: "HAS_SUBSCRIPTION",
         message: expect.stringMatching(/itest_base has the logical replication subscription "itest_sub"/),
       });
       await run("itest_base", "DROP SUBSCRIPTION itest_sub");

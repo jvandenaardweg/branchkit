@@ -116,7 +116,7 @@ async function settle(client: SqlClient, wanted: Owned[], read: () => Promise<Ma
   const lose = (what: string, { kind, name, runsAsOwner }: Owned, why: string): unknown => {
     if (runsAsOwner) {
       throw new CodedError(`could not set the ${what} of ${kind} ${name} in the copy, which runs with the rights of its owner: ${why}`, {
-        code: "copy-failed",
+        code: "COPY_FAILED",
       });
     }
     return lost.push(`the ${what} of ${kind === "DATABASE" ? "the database" : `${kind} ${name}`} (${why})`);

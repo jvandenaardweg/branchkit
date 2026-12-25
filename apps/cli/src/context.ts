@@ -304,19 +304,19 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   const baseDbName = dbNameFromConnectionString(connectionString);
   if (!baseDbName) {
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)", {
-      code: "bad-connection-string",
+      code: "BAD_CONNECTION_STRING",
     });
   }
   const targets = connectionTargets(connectionString);
   if (targets === null) {
     throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25", {
-      code: "bad-connection-string",
+      code: "BAD_CONNECTION_STRING",
     });
   }
   if (!targets.sameServer) {
     throw new RefusalError(
       "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database",
-      { code: "bad-connection-string" }
+      { code: "BAD_CONNECTION_STRING" }
     );
   }
   // Every verb here creates databases and disconnects clients, which is only ever
@@ -324,7 +324,7 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   if (!(allowRemote || isLocalTargets(targets))) {
     throw new RefusalError(
       "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)",
-      { code: "remote-server" }
+      { code: "REMOTE_SERVER" }
     );
   }
   // A name the branch databases can't be derived from is refused here too, before anything relies on it.
@@ -401,7 +401,7 @@ export async function buildContext(
         : "";
     throw new RefusalError(
       `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a ${envKey.value} line to ${join(mainWorktreeRoot, baseEnvFiles(main)[0])}${onlyHere}`,
-      { code: "no-connection-string" }
+      { code: "NO_CONNECTION_STRING" }
     );
   }
   const connectionString = candidate.url;
@@ -457,7 +457,7 @@ export async function buildContext(
     await connector.end();
     throw new RefusalError(
       `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`,
-      { code: "bad-base" }
+      { code: "BAD_BASE" }
     );
   }
   tools.serverMajor = await serverMajorVersion(connector);

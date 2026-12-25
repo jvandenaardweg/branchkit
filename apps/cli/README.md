@@ -772,68 +772,68 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 
 | Code | What it means |
 |---|---|
-| `usage` | The command line lacks something, or has what doesn't go together. |
-| `needs-yes` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
-| `undecided` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
-| `not-found` | There is no such table, column, row or conflict. |
-| `wrong-checkout` | It has to run in another checkout, which the error names. |
+| `USAGE` | The command line lacks something, or has what doesn't go together. |
+| `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
+| `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
+| `NOT_FOUND` | There is no such table, column, row or conflict. |
+| `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
 | **Your repo and setup** | |
-| `no-repository` | This folder is not in a git repository. |
-| `detached-head` | A branch has to be checked out for this. |
-| `no-main-branch` | git doesn't say which branch is the main one. |
-| `no-setup`, `bad-setup` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
-| `bad-project-file` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config --share` would put that in it. |
-| `set-by-project` | The project's `branchkit.json` says so, and only a change of that file changes it. |
-| `nothing-to-share` | The project's `branchkit.json` has all that `config --share` would put in it. |
-| `bad-env-file` | The connection string can't go into that env file. |
-| `git-config`, `git-hook` | git's config can't be written, or the hook can't be added or taken out. |
+| `NO_REPOSITORY` | This folder is not in a git repository. |
+| `DETACHED_HEAD` | A branch has to be checked out for this. |
+| `NO_MAIN_BRANCH` | git doesn't say which branch is the main one. |
+| `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
+| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config --share` would put that in it. |
+| `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
+| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config --share` would put in it. |
+| `BAD_ENV_FILE` | The connection string can't go into that env file. |
+| `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |
-| `no-connection-string`, `bad-connection-string` | There is none, or it can't be used as it is. |
-| `remote-server` | It is not a server on this computer: see `--allow-remote`. |
-| `unreachable-server` | Nothing answers there. |
-| `no-base`, `bad-base` | The connection string leads to a database that doesn't exist, or to one that can't be the base. |
-| `no-pg-tools`, `pg-tools-failed` | There is no `pg_dump` and `pg_restore` for this server, or one of them stopped. |
-| `missing-rights` | The user of the connection string may not do this. |
-| `postgres-error` | Postgres refused something. The error is what it said. |
+| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, or it can't be used as it is. |
+| `REMOTE_SERVER` | It is not a server on this computer: see `--allow-remote`. |
+| `UNREACHABLE_SERVER` | Nothing answers there. |
+| `NO_BASE`, `BAD_BASE` | The connection string leads to a database that doesn't exist, or to one that can't be the base. |
+| `NO_PG_TOOLS`, `PG_TOOLS_FAILED` | There is no `pg_dump` and `pg_restore` for this server, or one of them stopped. |
+| `MISSING_RIGHTS` | The user of the connection string may not do this. |
+| `POSTGRES_ERROR` | Postgres refused something. The error is what it said. |
 | **Databases** | |
-| `no-database` | This checkout or that branch has no database, or it is gone. |
-| `primary-checkout` | This checkout works on the base, so it has no database of its own for this. |
-| `not-a-branch-database` | It only works on the database of a branch, and this is another one. |
-| `has-own-database` | This worktree has a database of its own, which has to go first. |
-| `already-exists` | That database or checkpoint is already there. |
-| `name-taken` | Something else has the name that this database would get. |
-| `bad-name` | No database can have that name. |
-| `protected` | The database is protected: see `unprotect`. |
-| `no-checkpoint` | There is no such checkpoint. |
-| `in-use` | Something else is busy with it. Try again later. |
-| `changed-meanwhile` | Something changed while it ran or while the question was open. Look again, and try again. |
-| `has-subscription` | The database has a logical replication subscription. |
-| `old-collation` | The server's sorting rules changed since the database was made. The error has what to run. |
-| `snapshot-failed`, `copy-failed` | The snapshot or the copy could not be made. |
+| `NO_DATABASE` | This checkout or that branch has no database, or it is gone. |
+| `PRIMARY_CHECKOUT` | This checkout works on the base, so it has no database of its own for this. |
+| `NOT_A_BRANCH_DATABASE` | It only works on the database of a branch, and this is another one. |
+| `HAS_OWN_DATABASE` | This worktree has a database of its own, which has to go first. |
+| `ALREADY_EXISTS` | That database or checkpoint is already there. |
+| `NAME_TAKEN` | Something else has the name that this database would get. |
+| `BAD_NAME` | No database can have that name. |
+| `PROTECTED` | The database is protected: see `unprotect`. |
+| `NO_CHECKPOINT` | There is no such checkpoint. |
+| `IN_USE` | Something else is busy with it. Try again later. |
+| `CHANGED_MEANWHILE` | Something changed while it ran or while the question was open. Look again, and try again. |
+| `HAS_SUBSCRIPTION` | The database has a logical replication subscription. |
+| `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |
+| `SNAPSHOT_FAILED`, `COPY_FAILED` | The snapshot or the copy could not be made. |
 | **Migrations** | |
-| `migrations-ahead` | The branch's database has migrations that the main checkout lacks. |
-| `migrations-behind` | The main checkout has migrations that the branch's database lacks. |
-| `migrations-pending` | Not all migrations of the checkout were run on its database. |
-| `main-behind-origin` | The main checkout has to be pulled first. |
-| `migrations-differ` | The two databases of a merge don't have the same migrations. |
-| `migrations-unchecked` | The repo has migration folders that Branchkit doesn't check. |
-| `migrations-unreadable`, `migrations-failed` | They can't be read, or can't be run on the data that the branch began with. |
+| `MIGRATIONS_AHEAD` | The branch's database has migrations that the main checkout lacks. |
+| `MIGRATIONS_BEHIND` | The main checkout has migrations that the branch's database lacks. |
+| `MIGRATIONS_PENDING` | Not all migrations of the checkout were run on its database. |
+| `MAIN_BEHIND_ORIGIN` | The main checkout has to be pulled first. |
+| `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
+| `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
+| `MIGRATIONS_UNREADABLE`, `MIGRATIONS_FAILED` | They can't be read, or can't be run on the data that the branch began with. |
 | **Merge and diff** | |
-| `plan-changed` | The merge would do something else than what was shown with that `--plan`. Nothing was written. |
-| `breaks-rule` | A row would break a rule of its table. |
-| `tables-differ` | The two databases, or the one before and after, don't have the same tables. |
-| `table-not-mergeable` | A table with changes that can't be merged. `--skip` leaves it alone. |
-| `no-primary-key` | The rows of that table can't be told apart. |
-| `no-merge-start` | The copy of what the branch began with is gone. |
-| `merge-failed` | The merge stopped halfway, and nothing was written. |
-| `merge-not-noted` | The rows were merged, and only that could not be noted. Merge once more. |
-| `nothing-to-undo`, `undo-lost` | There is no merge to undo, or what the undo needs is gone. |
-| `changed-since-merge` | What was written after the merge is in the way of the undo. Nothing was changed. |
+| `PLAN_CHANGED` | The merge would do something else than what was shown with that `--plan`. Nothing was written. |
+| `BREAKS_RULE` | A row would break a rule of its table. |
+| `TABLES_DIFFER` | The two databases, or the one before and after, don't have the same tables. |
+| `TABLE_NOT_MERGEABLE` | A table with changes that can't be merged. `--skip` leaves it alone. |
+| `NO_PRIMARY_KEY` | The rows of that table can't be told apart. |
+| `NO_MERGE_START` | The copy of what the branch began with is gone. |
+| `MERGE_FAILED` | The merge stopped halfway, and nothing was written. |
+| `MERGE_NOT_NOTED` | The rows were merged, and only that could not be noted. Merge once more. |
+| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge to undo, or what the undo needs is gone. |
+| `CHANGED_SINCE_MERGE` | What was written after the merge is in the way of the undo. Nothing was changed. |
 | **The rest** | |
-| `cant-update`, `update-failed` | This `branchkit` was not installed by `install.sh`, or the update did not work. |
-| `no-program` | A program that it has to start is not installed. |
-| `secret-in-text` | The text for `feedback` looks like it has a password in it. |
-| `failed` | Anything else. The error says what. |
+| `CANT_UPDATE`, `UPDATE_FAILED` | This `branchkit` was not installed by `install.sh`, or the update did not work. |
+| `NO_PROGRAM` | A program that it has to start is not installed. |
+| `SECRET_IN_TEXT` | The text for `feedback` looks like it has a password in it. |
+| `FAILED` | Anything else. The error says what. |
 
 ## Agent skill
 

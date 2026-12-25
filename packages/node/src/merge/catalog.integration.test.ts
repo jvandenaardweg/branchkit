@@ -128,7 +128,7 @@ suite("what the tables are like", () => {
     expect(found("public.thing")).toBe('"public"."thing"');
     expect(found("shop.thing")).toBe('"shop"."thing"');
     expect(found("public.a.b")).toBe('"public"."a.b"');
-    expect(() => found("things")).toThrow(new RefusalError("there is no table things to merge", { code: "not-found" }));
+    expect(() => found("things")).toThrow(new RefusalError("there is no table things to merge", { code: "NOT_FOUND" }));
   });
 
   it("says once what differs between two databases, from which side one looks", async () => {

@@ -106,12 +106,12 @@ export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: stri
   if (!url) {
     throw new RefusalError(
       `no connection string found — pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`,
-      { code: "no-connection-string" }
+      { code: "NO_CONNECTION_STRING" }
     );
   }
   if (!dbNameFromConnectionString(url)) {
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)", {
-      code: "bad-connection-string",
+      code: "BAD_CONNECTION_STRING",
     });
   }
   return url;

@@ -120,7 +120,7 @@ async function readScripts({ adapter, dirs }: StartMigrations, migrations: strin
     if (sql === null) {
       throw new RefusalError(
         `the migration ${name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`,
-        { code: "migrations-unreadable" }
+        { code: "MIGRATIONS_UNREADABLE" }
       );
     }
     scripts.push({ name, sql });
@@ -138,7 +138,7 @@ export async function migrateStart(
   const listApplied = async (database: string): Promise<string[]> => {
     const applied = await adapter.listAppliedMigrations(connector, database, dirs);
     if (applied === null) {
-      throw new CodedError(`could not read which migrations were run on ${database}`, { code: "migrations-unreadable" });
+      throw new CodedError(`could not read which migrations were run on ${database}`, { code: "MIGRATIONS_UNREADABLE" });
     }
     return applied;
   };
@@ -170,7 +170,7 @@ export async function migrateStart(
         if (ahead.length > 0) {
           throw new RefusalError(
             `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`,
-            { code: "migrations-pending" }
+            { code: "MIGRATIONS_PENDING" }
           );
         }
       }
@@ -202,14 +202,14 @@ export async function migrateStart(
       } catch (error) {
         throw new RefusalError(
           `the migrations since the branch began can't be run on the data it began with (${(error as Error).message}), and a merge needs that. A promote works without`,
-          { cause: error, code: "migrations-failed" }
+          { cause: error, code: "MIGRATIONS_FAILED" }
         );
       }
       const left = await listMissing();
       if (left.length > 0) {
         throw new RefusalError(
           `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`,
-          { code: "migrations-failed" }
+          { code: "MIGRATIONS_FAILED" }
         );
       }
       return { dbName: start.dbName };

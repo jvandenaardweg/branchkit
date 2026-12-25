@@ -42,7 +42,7 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
       if (attempt === LOCK_TRIES) {
         throw new CodedError("the tables to write to stay in use by another transaction. Try again when it is done", {
           cause: error,
-          code: "in-use",
+          code: "IN_USE",
         });
       }
       await target.query("ROLLBACK TO SAVEPOINT locks");
@@ -75,7 +75,7 @@ export async function writeRows(target: Client, { added, gone, table }: Change):
   if (written.gone !== planned.gone || written.added !== planned.added) {
     throw new CodedError(
       `${table.label}: took out ${written.gone} rows and put in ${written.added}, instead of ${planned.gone} and ${planned.added}. Nothing was changed`,
-      { code: "merge-failed" }
+      { code: "MERGE_FAILED" }
     );
   }
 }
@@ -158,7 +158,7 @@ export async function keepQuiet(...clients: Client[]): Promise<void> {
         client,
         "SELECT quote_ident(current_user) AS role, current_setting('server_version_num')::int AS version"
       );
-      throw new RefusalError(cantMerge(role, version), { cause: error, code: "missing-rights" });
+      throw new RefusalError(cantMerge(role, version), { cause: error, code: "MISSING_RIGHTS" });
     }
   }
 }
