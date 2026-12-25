@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0](https://github.com/jvandenaardweg/branchkit/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* **cli:** add an experimental setting for ids that no other branch uses ([#102](https://github.com/jvandenaardweg/branchkit/issues/102)) ([e715b87](https://github.com/jvandenaardweg/branchkit/commit/e715b875c1ac32f1a27b109abc6420ee5512fdbe))
+* **cli:** add an option to drop left-over databases after 7 days ([#109](https://github.com/jvandenaardweg/branchkit/issues/109)) ([bceccd4](https://github.com/jvandenaardweg/branchkit/commit/bceccd406606e0358858bc4b9dcf050a60198a0d))
+* **cli:** protect a branch's database, and say what a diff leaves out ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+
+
+### Bug Fixes
+
+* **cli:** bring new rows over after a merge that was killed ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+* **cli:** end without an error on ctrl+c at a yes/no question ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+* **cli:** fix shared ids after a Drizzle check and in nested partitions ([#110](https://github.com/jvandenaardweg/branchkit/issues/110)) ([463ac90](https://github.com/jvandenaardweg/branchkit/commit/463ac90e78805c1e4d998efd667aec548958ba75))
+* **cli:** fix shared ids during a promote and in tables with two counters ([#105](https://github.com/jvandenaardweg/branchkit/issues/105)) ([a96b860](https://github.com/jvandenaardweg/branchkit/commit/a96b860edf7cd884f0ff2ca1123049dc618fd79a))
+* **cli:** show the error when the disk is full during a merge ([#101](https://github.com/jvandenaardweg/branchkit/issues/101)) ([afc948c](https://github.com/jvandenaardweg/branchkit/commit/afc948c15da74551920b26aaf509a72561ae9566))
+* **cli:** take q right after an action in the view is done ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+
 ## [0.4.0](https://github.com/jvandenaardweg/branchkit/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
