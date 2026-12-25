@@ -37,7 +37,7 @@ jobs:
                   more: "- `shared-ids-failed` is only thrown by `findRoute` in `packages/node/src/shared-counters.ts`. Its one caller, `shareCounters`, catches it, so `new --json` succeeds with a note on stderr.\n- `fetch-failed` is only thrown by `fetchOrigin` in `packages/node/src/git.ts`, which only the desktop app calls.\n\nThe test \"has no code that nothing uses\" misses this: it only looks for the text of the code in `packages/node`.",
                 },
                 {
-                  severity: "Medium", path, line: at("const name ="),
+                  severity: "Medium", path, line: at("const signature ="),
                   title: "A server that never answers gets the code `failed`",
                   problem: "When a host hangs or drops the connection before Postgres speaks, a script gets `failed` instead of the documented `unreachable-server`.",
                   fix: "Throw the `CodedError` with `unreachable-server` for a timeout or a dropped connection too, but only while connecting.",
@@ -54,7 +54,8 @@ jobs:
               return review;
             } };
             const run = new (Object.getPrototypeOf(async () => {}).constructor)("github", "context", "core", source);
-            const example = (q, v) => github.graphql(q, { input: { ...v.input, body: v.input.body.replace("Claude review", "**Example with a problem of PR 118, not about this line.** Claude review") } });
+            await github.rest.pulls.createReview({ ...context.repo, pull_number: context.issue.number, event: "COMMENT", body: "No problems found (an old example, to see if the next review folds it away)\n\n_Claude review_" });
+            const example = (q, v) => github.graphql(q, { input: { ...v.input, body: `> Example: a problem of PR 118, not about this line.\n\n${v.input.body}\n<!-- example -->` } });
             await run({ rest: { ...github.rest, pulls }, paginate: github.paginate, graphql: example }, context, core);
 
             // What may this token do?

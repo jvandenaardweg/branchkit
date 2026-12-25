@@ -94,7 +94,7 @@ jobs:
             const { findings, checked, not_read } = JSON.parse(process.env.REVIEW);
             const commit_id = process.env.COMMIT;
             const pull = { ...context.repo, pull_number: context.issue.number };
-            const name = "Claude review";
+            const signature = "_Claude review_";
 
             // Text that opens or closes a block of its own would break the layout: a zero-width space makes it plain text.
             const safe = (text) => {
@@ -104,19 +104,20 @@ jobs:
             const folded = (title, text) => (text?.trim() ? [`<details>\n<summary>${title}</summary>\n\n${safe(text)}\n\n</details>`] : []);
             const layout = ({ severity, title, problem, fix, more }) =>
               [
-                `${name} · ${severity}\n**${safe(title)}**`,
+                `**${severity} · ${safe(title)}**`,
                 `**Problem:** ${safe(problem)}`,
                 `**Fix:** ${safe(fix)}`,
-                ...folded("More information", more),
+                ...folded("More details", more),
               ].join("\n\n");
 
             // Without an event the review waits, unseen, until all its comments are in.
             const { data: review } = await github.rest.pulls.createReview({ ...pull, commit_id });
             const comment = async ({ path, line, ...finding }, subjectType) => {
-              const input = { pullRequestReviewId: review.node_id, path, body: layout(finding), subjectType };
+              const place = subjectType === "LINE" ? { line, side: "RIGHT" } : {};
+              const body = [layout(finding), ...(subjectType === "LINE" ? [] : [`Line ${line}`]), signature].join("\n\n");
               const { added } = await github.graphql(
                 "mutation ($input: AddPullRequestReviewThreadInput!) { added: addPullRequestReviewThread(input: $input) { thread { id } } }",
-                { input: subjectType === "LINE" ? { ...input, line, side: "RIGHT" } : { ...input, body: `${input.body}\n\nLine ${line}` } }
+                { input: { pullRequestReviewId: review.node_id, path, body, subjectType, ...place } }
               );
               if (!added?.thread) throw new Error("GitHub made no comment");
             };
@@ -136,19 +137,20 @@ jobs:
             }
 
             // The comments say it all, so the review has a text of its own only if something is missing from them.
-            const body = [
-              ...(findings.length ? [] : [`${name} · No problems found`]),
+            const text = [
+              ...(findings.length ? [] : ["No problems found"]),
               ...left.map((f) => `${layout(f)}\n\n\`${f.path}:${f.line}\``),
-              ...(not_read.length ? [`${name} · Not read: ${not_read.map((path) => `\`${path}\``).join(", ")}`] : []),
-            ].join("\n\n");
+              ...(not_read.length ? [`Not read: ${not_read.map((path) => `\`${path}\``).join(", ")}`] : []),
+            ];
+            const body = text.length ? [...text, signature].join("\n\n") : "";
             await github.rest.pulls.submitReview({ ...pull, review_id: review.id, event: "COMMENT", body });
-            await core.summary.addRaw(`${name} of ${commit_id}. Problems: ${findings.length}.\n\n${checked}`).write();
+            await core.summary.addRaw(`Commit ${commit_id}. Problems: ${findings.length}.\n\n${checked}`).write();
 
             // A re-run judges the latest commit again, so fold away the reviews before it: their problems may be fixed.
             const reviews = await github.paginate(github.rest.pulls.listReviews, pull);
             const comments = await github.paginate(github.rest.pulls.listReviewComments, pull);
             const old = [...reviews.filter((r) => r.id !== review.id), ...comments.filter((c) => c.pull_request_review_id !== review.id)].filter(
-              ({ user, body }) => user?.login === "github-actions[bot]" && body.startsWith(name)
+              ({ user, body }) => user?.login === "github-actions[bot]" && body.endsWith(signature)
             );
             for (const { node_id } of old) {
               await github.graphql(
