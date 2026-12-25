@@ -85,7 +85,7 @@ function Hero() {
           <span>
             A free, open source <span className="whole">command-line</span> tool for your local Postgres.
           </span>{" "}
-          <span>Give every branch its own copy, so a migration on one can’t break the others.</span>
+          <span>Give every branch or git worktree its own copy, so a migration on one can’t break the others.</span>
         </p>
         <div className="duo">
           <CopyButton kind="prompt" place="hero">
@@ -161,7 +161,7 @@ function Start() {
           Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
-          Run it in a worktree or on a branch to give it its own database, data included.
+          Run it in a worktree or on a branch. It clones your dev database, data included.
         </Card>
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on the branch’s database.
@@ -189,7 +189,7 @@ function Migrations() {
           <p className="orms">
             <img src={prisma} alt="" width={22} height={22} />
             <img src={drizzle} alt="" width={37} height={20} />
-            Works with Prisma and Drizzle.
+            Works with Prisma 7 and 8, and with Drizzle.
           </p>
         </div>
         <div className="cell panel term">
@@ -225,7 +225,7 @@ function Keep() {
           Shows what the branch changed, down to a single row.
         </Card>
         <Card picture={<MergePicture />} command="branchkit merge add-sale">
-          Brings only the rows the branch changed into your dev database. The rest stays.
+          Experimental. Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
       <div className="cell row">
