@@ -12,14 +12,16 @@ import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
-import { escaped, formatAge, lock, plural } from "../output/text";
+import { escaped, few, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
+import { alsoOnBaseText, missingLines, readSharedBase, type SharedBase } from "../shared-base";
 import { lookAtApps } from "./check";
 import { leftOverLines, orUseBase, pointBack } from "./target";
 
-export interface Status {
+/** What it shares the base with is empty when it has a database of its own. */
+export interface Status extends SharedBase {
   /** What the apps of this worktree have open; null when that can't be seen. */
   apps: Verdict | null;
   base: string;
@@ -41,10 +43,6 @@ export interface Status {
   uncheckedMigrations: string[];
   worktree: string;
 }
-
-const SHOWN = 3;
-const few = (texts: string[]): string =>
-  texts.length > SHOWN ? `${texts.slice(0, SHOWN).join(", ")} and ${texts.length - SHOWN} more` : texts.join(", ");
 
 export interface StatusOptions {
   /** How many branch databases the project has. */
@@ -110,6 +108,7 @@ export function statusLines(
   const label = migrations && migrationPillLabel(migrations);
   const facts: Array<[string, string | false | null]> = [
     ["Branch", escaped(status.branch ?? "(detached)")],
+    ["Also used by", escaped(alsoOnBaseText(status) ?? "")],
     ["Copied from", source && `${source}${clonedAt === null ? "" : `, ${formatAge(clonedAt, now)}`}`],
     ["Migrations", label && paint(TONE_STYLE[label.tone], `${label.glyph} ${label.text}`)],
     ["App", appText()],
@@ -134,7 +133,9 @@ export function statusLines(
           `this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit merge ${base}`,
         ]
       : [];
-  const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
+  const warnings = [...wrong, ...missingLines(base, status), ...leftOver, ...unchecked, ...alone].map(
+    (line) => `${paint("yellow", "!")} ${escaped(line)}`
+  );
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -153,6 +154,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
     const uses = usedDb(checkout, naming) ?? naming.baseDbName;
     const { onBase, settings } = await otherSettings(context, uses);
     const status: Status = {
+      ...(state === "own" ? { alsoOnBase: [], missingMigrations: [] } : await readSharedBase(context, { worktrees })),
       // The rest is worth showing without it.
       apps: await lookAtApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)]).catch(() => null),
       base: naming.baseDbName,

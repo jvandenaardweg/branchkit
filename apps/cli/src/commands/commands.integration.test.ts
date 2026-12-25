@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runTag } from "../connections";
 import { programsIn } from "../testing/on-path";
@@ -335,6 +335,97 @@ suite("the commands when something is off", () => {
     await ok("new", ...at);
     expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
   }, 60_000);
+
+  describe("on a base that others use too", () => {
+    const MIGRATIONS = "CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz)";
+    /** Have the checkout at `path` make a migration, and run it on the base. */
+    const migrate = async (path: string, name: string): Promise<void> => {
+      mkdirSync(join(path, "prisma", "migrations", name), { recursive: true });
+      writeFileSync(join(path, "prisma", "migrations", name, "migration.sql"), "");
+      await sql("shop", `INSERT INTO _prisma_migrations VALUES ('${name}', now())`);
+    };
+    const statusAt = async (path: string): Promise<Record<string, unknown>> =>
+      JSON.parse((await ok("status", "--worktree", path, "--json")).out) as Record<string, unknown>;
+    let tax = "";
+    beforeEach(async () => {
+      tax = join(project.tmp, "tax");
+      git("worktree", "add", "-q", "-b", "tax", tax);
+      await sql("shop", MIGRATIONS);
+      await migrate(project.repo, "20260101000000_init");
+      for (const path of [project.hotfix, tax]) {
+        cpSync(join(project.repo, "prisma"), join(path, "prisma"), { recursive: true });
+      }
+    });
+
+    it("says nothing more while there is nothing to tell", async () => {
+      const { feature, hotfix, repo } = project;
+      expect(await ok("use-base", "--worktree", hotfix)).toMatchObject({ err: expect.not.stringContaining("warning") });
+      for (const path of [feature, hotfix, repo]) {
+        const { out } = await ok("status", "--worktree", path);
+        expect(out).not.toContain("! ");
+        // The primary checkout is on the main branch, which always uses the base. The other way round there is something to say.
+        expect(out.includes("Also used by  hotfix")).toBe(path === repo);
+      }
+      expect(await statusAt(hotfix)).toMatchObject({ alsoOnBase: [], missingMigrations: [] });
+      expect(await statusAt(feature)).toMatchObject({ alsoOnBase: [], missingMigrations: [] });
+    }, 60_000);
+
+    it("names the others, and the migrations that they left there", async () => {
+      const { hotfix, repo } = project;
+      await ok("use-base", "--worktree", hotfix);
+      await migrate(hotfix, "20260102000000_coupons");
+      const lacks =
+        "shop has 20260102000000_coupons, which this folder lacks (hotfix has it). Until this folder has it too, a new migration here can fail or be skipped, also in a copy of shop";
+      const undecided = (await ok("status", "--worktree", tax)).out;
+      expect(undecided).toContain("\n  Also used by  hotfix\n");
+      expect(undecided).toContain(`\n! ${lacks}\n`);
+      const chosen = await ok("use-base", "--worktree", tax);
+      expect(chosen.err).toContain(
+        `warning: hotfix also uses shop, so a migration or a bulk change here reaches it too\nwarning: ${lacks}`
+      );
+      expect(JSON.parse((await ok("use-base", "--worktree", tax, "--json")).out)).toMatchObject({
+        alsoOnBase: [{ branch: "hotfix", path: hotfix }],
+        database: "shop",
+        missingMigrations: [{ name: "20260102000000_coupons", onMain: false, worktrees: [{ branch: "hotfix", path: hotfix }] }],
+      });
+      expect(await statusAt(hotfix)).toMatchObject({ alsoOnBase: [{ branch: "tax", path: tax }], missingMigrations: [] });
+
+      // The primary checkout chooses nothing: it is on the base with each branch that has no database.
+      git("switch", "-q", "-c", "prices");
+      await migrate(repo, "20260103000000_prices");
+      const three = await ok("use-base", "--worktree", tax);
+      expect(three.err).toContain("warning: prices, hotfix also use shop, so a migration or a bulk change here reaches them too");
+      expect(three.err).toContain("shop has 20260103000000_prices, which this folder lacks (prices has it)");
+      // Once it is merged, the others are only behind.
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "prices");
+      git("branch", "-q", "-f", "main", "prices");
+      expect((await ok("status", "--worktree", tax)).out).toContain(
+        "20260103000000_prices, which is on the main branch but not in this folder"
+      );
+
+      // One with a database of its own is not on the base.
+      await ok("new", "--worktree", repo);
+      await ok("new", "--worktree", hotfix);
+      expect(await statusAt(tax)).toMatchObject({ alsoOnBase: [] });
+    }, 60_000);
+
+    it("goes on without what it can't tell", async () => {
+      const { hotfix } = project;
+      await ok("use-base", "--worktree", hotfix);
+      await migrate(hotfix, "20260102000000_coupons");
+      // Git doesn't say which branch is the main one.
+      git("config", "init.defaultBranch", "none");
+      git("branch", "-q", "-m", "main", "trunk");
+      expect(await statusAt(tax)).toMatchObject({
+        alsoOnBase: [{ branch: "hotfix" }],
+        missingMigrations: [{ name: "20260102000000_coupons", onMain: false }],
+      });
+      await sql("shop", "ALTER TABLE _prisma_migrations RENAME COLUMN migration_name TO other");
+      expect(await statusAt(tax)).toMatchObject({ alsoOnBase: [{ branch: "hotfix" }], missingMigrations: null });
+      expect(await ok("use-base", "--worktree", tax)).toMatchObject({ err: expect.not.stringContaining("lacks") });
+    }, 60_000);
+  });
 
   it.each(["new", "use-base"])(
     "%s: keeps a --url that nothing else here says",

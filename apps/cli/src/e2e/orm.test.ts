@@ -191,4 +191,57 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
     },
     300_000
   );
+
+  it.concurrent.each(ORM_TOOLS.filter(({ oldestPostgres = 0 }) => (major as number) >= oldestPostgres))(
+    "$name: says what another worktree left on the base that both use",
+    async (tool) => {
+      const base = `${tool.name.toLowerCase().replace(" ", "")}_both`;
+      const dir = join(tmp, base);
+      const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
+      const computer = computerIn(dir);
+      const { git, json, ok, run } = computer;
+      for (const [name, text] of Object.entries(tool.files)) {
+        mkdirSync(dirname(join(shop, name)), { recursive: true });
+        writeFileSync(join(shop, name), text);
+      }
+      writeFileSync(join(shop, "package.json"), '{ "type": "module" }\n');
+      writeFileSync(join(shop, ".gitignore"), "node_modules\n.env\n.env.local\n");
+      writeFileSync(join(shop, ".env"), `DATABASE_URL="${uriFor(base)}"\n`);
+      git(dir, "init", "-q", "-b", "main", shop);
+      installIn(shop, tool);
+      await sql("postgres", `CREATE DATABASE ${base}`);
+      await tool.migrate(computer, shop, "init");
+      git(shop, "add", "-A");
+      git(shop, "commit", "-q", "-m", "init");
+      for (const path of [sale, tax]) {
+        git(shop, "worktree", "add", "-q", "-b", path.replace(`${shop}-`, ""), path);
+        installIn(path, tool);
+        await ok(path, "branchkit use-base");
+      }
+
+      // Rows leave nothing to see: only that the other one is there.
+      await sql(base, "INSERT INTO product (name, price) VALUES ('lamp', 10)");
+      expect(await json(tax, "status")).toMatchObject({ alsoOnBase: [{ branch: "add-sale", path: sale }], missingMigrations: [] });
+
+      addColumn(sale, tool, "product", "sale");
+      await tool.migrate(computer, sale, "add_sale", "branchkit run -- ");
+      const { missingMigrations } = await json(tax, "status");
+      expect(missingMigrations).toEqual([
+        { name: expect.stringContaining("add_sale"), onMain: false, worktrees: [{ branch: "add-sale", path: sale }] },
+      ]);
+      expect((await run(tax, "branchkit use-base")).err).toMatch(
+        /warning: add-sale also uses \w+, so .*\nwarning: \w+ has \w+, which this folder lacks \(add-sale has it\)/
+      );
+      expect(await json(sale, "status")).toMatchObject({ missingMigrations: [] });
+
+      // Merged: the other branch is only behind, until it has it too.
+      git(sale, "add", "-A");
+      git(sale, "commit", "-q", "-m", "add sale");
+      git(shop, "merge", "-q", "add-sale");
+      expect(await json(tax, "status")).toMatchObject({ missingMigrations: [{ onMain: true }] });
+      git(tax, "merge", "-q", "main");
+      expect(await json(tax, "status")).toMatchObject({ missingMigrations: [] });
+    },
+    300_000
+  );
 });

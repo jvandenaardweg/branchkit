@@ -535,6 +535,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("status: says which database this checkout uses, with its checkpoints", async () => {
     expect((await cli("status", "--worktree", feature)).json).toEqual({
+      alsoOnBase: [],
       apps: { clients: [], state: "none", wrong: [] },
       base: "e2e_app",
       branch: "feature",
@@ -543,6 +544,7 @@ suite("standalone CLI against a real Postgres", () => {
       database: FEATURE_DB,
       from: NAMING.snapshotDbName,
       migrations: null,
+      missingMigrations: [],
       settings: [],
       sharedIds: null,
       state: "own",

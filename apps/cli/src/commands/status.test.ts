@@ -7,6 +7,7 @@ const NOW = Date.parse("2026-12-23T12:00:00Z");
 const DB = "shop_dev_feature_add_sale";
 
 const own: Status = {
+  alsoOnBase: [],
   apps: { clients: [{ command: "node", connections: 2, databases: [DB], pid: 49_807 }], state: "ok", wrong: [] },
   base: "shop_development",
   branch: "feature/add-sale",
@@ -24,6 +25,7 @@ const own: Status = {
     promotable: false,
     state: "ahead",
   },
+  missingMigrations: [],
   settings: [],
   sharedIds: true,
   state: "own",
@@ -102,6 +104,27 @@ describe("statusLines", () => {
       "",
       "See what changed: branchkit diff",
     ]);
+  });
+
+  it("says who else uses the base, and what is on it that this folder lacks", () => {
+    const shared: Status = {
+      ...none,
+      alsoOnBase: [{ branch: "add-sale", path: "/code/shop-add-sale" }],
+      missingMigrations: [{ name: "0001_add_sales", onMain: false, worktrees: [{ branch: "add-sale", path: "/code/shop-add-sale" }] }],
+    };
+    expect(lines(shared)).toEqual([
+      "This worktree has no database of its own yet",
+      "",
+      "  Branch        feature/add-sale",
+      "  Also used by  add-sale",
+      "  App           none connected",
+      "",
+      "! shop_development has 0001_add_sales, which this folder lacks (add-sale has it). Until this folder has it too, a new migration here can fail or be skipped, also in a copy of shop_development",
+      "",
+      "Create one: branchkit new. Or keep the shared shop_development: branchkit use-base",
+    ]);
+    // Not known: the rest is worth showing without it.
+    expect(lines({ ...none, alsoOnBase: null, missingMigrations: null })).toEqual(lines(none));
   });
 
   it("says which settings lead to the database of another branch, and what points them back", () => {

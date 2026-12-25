@@ -32,6 +32,11 @@ export function shorten(text: string, width: number): string {
 
 export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
 
+const SHOWN = 3;
+/** The first of `texts`, and how many more there are. */
+export const few = (texts: string[]): string =>
+  texts.length > SHOWN ? `${texts.slice(0, SHOWN).join(", ")} and ${texts.length - SHOWN} more` : texts.join(", ");
+
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
 
 /** Text from a database on one line: a value, a name or a default must not move the cursor or colour the terminal. */

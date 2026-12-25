@@ -40,7 +40,8 @@ It lists every database under the one it was copied from:
 In a terminal you can walk through the list with the arrow keys. The bottom line shows what you can
 do with the selected database.
 
-`branchkit status` tells you about one database: the one you're using now.
+`branchkit status` tells you about one database: the one you're using now. On the shared dev database it
+also names the other worktrees that chose it, and the migrations on it that your branch doesn't have.
 
 ## Check which database your app uses
 

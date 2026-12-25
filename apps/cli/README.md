@@ -171,6 +171,42 @@ other answer: the worktree stays on the shared base, its settings lead there, an
 asks again. That choice lives in the worktree's git admin directory, so it goes with the
 worktree, and `new` replaces it. After `rm` the question is open again.
 
+### When others use the base too
+
+A migration on the shared base changes it for every checkout, and stays there when its branch is gone. So for a new
+migration, a seed or a bulk change take a branched database, also while you're the only one on the base. The base is
+fine for reading, for a few rows that you want to keep there, and for migrations that your main branch has already.
+
+`status` and `use-base` say what you share the base with:
+
+```
+$ branchkit status
+This worktree has no database of its own yet
+
+  Branch        fix-tax
+  Also used by  add-sale
+  App           none connected
+
+! shop_dev has 0001_add_sales, which this folder lacks (add-sale has it). Until this folder has it too, a new migration here can fail or be skipped, also in a copy of shop_dev
+
+Create one: branchkit new. Or keep the shared shop_dev: branchkit use-base
+
+$ branchkit use-base
+.env.local: DATABASE_URL → shop_dev
+this worktree uses the shared shop_dev — `branchkit new` gives it its own database
+warning: add-sale also uses shop_dev, so a migration or a bulk change here reaches it too
+warning: shop_dev has 0001_add_sales, which this folder lacks (add-sale has it). Until this folder has it too, a new migration here can fail or be skipped, also in a copy of shop_dev
+```
+
+- **Also used by**: the other worktrees that chose the base with `use-base`, and the primary checkout while it has a branch
+  on the base that is not your main one. It says what they chose, not that somebody is at work there now.
+- **Migrations that this folder lacks**, with the worktrees that have them. Prisma can ask for a reset then, and Drizzle
+  can skip a migration without saying so. A branched database is a copy of the base, so it has them too. When the main
+  branch has the migration, your branch is only behind, and the line says to merge that.
+
+These are warnings: they don't stop anything. A change without a migration file, such as one by `prisma db push` or by hand, is not
+seen, and without Prisma or Drizzle there are no migrations to compare.
+
 ## Fitting your setup
 
 **Settings are matched by value, not by name.** `new` looks through the env files of the
@@ -673,12 +709,15 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   `created` is false when the database was already there; `left` has the settings in files that could not be changed, and the file
   that overrides each. `leftOver` has the databases whose worktree or branch is gone, and when `new` drops each: null when only
   `prune` does. `dropped` are the ones that it dropped now.
-- `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
-- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
+- `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left, alsoOnBase: [{branch, path}], missingMigrations: [{name, onMain, worktrees: [{branch, path}]}]}`:
+  the last two are as in `status`.
+- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps, alsoOnBase: [{branch, path}], missingMigrations: [{name, onMain, worktrees: [{branch, path}]}]}`:
   `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
-  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `alsoOnBase` has the other
+  checkouts that [use the base too](#when-others-use-the-base-too), and `missingMigrations` the migrations on the base that this folder lacks:
+  `onMain` when the main branch has it, and the `worktrees` that do. Both are empty with a database of its own, and null when that can't be told.
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
   worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
 - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
@@ -718,7 +757,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
 ## Agent skill
 
 `branchkit skill` prints a `SKILL.md` that teaches a coding agent the CLI: ask the user
-"a branched database, or the shared one?" once the work turns out to touch the database, take
+"a branched database, or the shared one?" once the work turns out to touch the database, and say which one it recommends and why, take
 a branched one when nobody can answer, start everything on that database with `run`, checkpoint before a risky change, and show
 you what a merge, a promote or a drop would do before it passes `--yes`. It is short on purpose: for the rest it relies on
 `--help` and on what each message says. An agent decides by itself when to load a skill, so it can miss the question; `run`

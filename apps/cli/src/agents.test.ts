@@ -77,6 +77,7 @@ describe("agent setup", () => {
   });
 
   it("says in the note where to get the command, for a teammate or agent without it", () => {
+    expect(AGENT_NOTE).toContain("Recommend the branched one for a new\nmigration, a seed or a bulk change.");
     expect(AGENT_NOTE).toMatch(/ask the user to install it\s+from https:\/\/branchkit\.dev\.\n/);
   });
 

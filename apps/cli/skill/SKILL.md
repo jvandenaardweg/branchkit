@@ -14,9 +14,15 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
 
 - **It has its own database, or works on the base by choice**: go on with that, without asking.
 - **It has none yet, or this is the primary checkout on the base**: change nothing, files included, and ask the user: "This
-  needs <the change>. A branched database, which only this branch uses, or the shared `<base>`, which every checkout uses?"
-  A user who already said which one has answered. Then run `branchkit new`, or `branchkit use-base` to stay on the base.
+  needs <the change>. I recommend <one of them>, because <reason>. A branched database, which only this branch uses, or the
+  shared `<base>`, which every checkout uses?" A user who already said which one has answered. Then run `branchkit new`, or
+  `branchkit use-base` to stay on the base.
   `branchkit new --from <branch>` copies another branch's database instead of the base, and cuts the connections to it.
+- **What to recommend**: the branched one for a new migration, a schema change, a seed or a bulk change, also when nobody else
+  uses the base. The shared one for reading, a few rows that the user wants to keep there, or migrations that the main branch
+  has already. Give what `status` says as the reason: which branches also use the base (it can't tell whether anyone is at
+  work there now), and which migrations on it this folder lacks. A copy has those too, so ask whether to merge the branch
+  that has them first.
 - **Nobody can answer** (a subagent, a headless or scheduled run): take the branched one. Report its name, and that `<base>` is
   unchanged.
 - **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
