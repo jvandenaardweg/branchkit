@@ -12,6 +12,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
+import { readShared } from "../shared-counters";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, findTable, isSameCatalog, type Link, plain, qualified, readCatalog } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
@@ -260,6 +261,10 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         : []),
     ];
 
+    const shared = await readShared(from === "branch" ? source : target);
+    const sharedFrom = new Map(
+      [...shared].flatMap(([name, { column, start: last }]) => (catalog.tables.get(name)?.counted?.column === column ? [[name, last]] : []))
+    );
     const counters = await readCounters(source);
     const given = (table: string, column: string): string | null => {
       const filled = view.catalog.tables.get(table)?.counters.find((counter) => counter.column === column);
@@ -270,7 +275,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     /** Everything up to writing, in the target's transaction. */
     async function work(changes: Map<string, Change>, take: Take): Promise<{ left: KnownRow[]; plan: MergePlan }> {
-      const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links);
+      const { held, numbers, stayed } = await leaveBehind(target, changes, leftOut, links, sharedFrom);
       const doubled = (await findDoubled(target, start, changes.values())).map(
         (row) => `a migration added ${row} to both databases, with another key in each, so ${targetDb} can have it twice now`
       );
@@ -313,7 +318,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           }
           await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
-          await addIds(start, idsOf[into], await reserveIds(target, changes, links, given));
+          await addIds(start, idsOf[into], await reserveIds(target, changes, links, sharedFrom, given));
           const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
           if (plan.conflicts.some((conflict) => conflict.taken === null || !seen.has(conflictKey(conflict)))) {

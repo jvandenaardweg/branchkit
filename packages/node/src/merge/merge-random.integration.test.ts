@@ -11,6 +11,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
+import { readShared } from "../shared-counters";
 import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
 import {
   countersAfter,
@@ -29,26 +30,36 @@ import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
 import type { MergeSide } from "./state";
 
-const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 15);
+const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 10);
 const FIRST_SEED = Number(process.env.MERGE_RANDOM_SEED ?? 1);
 const ROUNDS = 3;
 
 const suite = hasServer() ? describe : describe.skip;
 
-suite("random work, merged", () => {
-  let server: Awaited<ReturnType<typeof startServer>>;
+let server: Awaited<ReturnType<typeof startServer>> | undefined;
+
+beforeAll(async () => {
+  // The oldest version that branchkit supports. The other suites run on a newer one.
+  server = hasServer() ? await startServer(13) : undefined;
+}, 120_000);
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await server?.stop();
+}, 120_000);
+
+suite.each([
+  { isShared: true, name: "ids from the base's counters" },
+  { isShared: false, name: "ids of its own" },
+])("random work, merged, in a branch with $name", ({ isShared }) => {
   let databases: MergeDatabases;
 
   beforeAll(async () => {
-    // The oldest version that branchkit supports. The other suites run on a newer one.
-    server = await startServer(13);
-    databases = await MergeDatabases.create(server.url, `random_${process.pid}`, RANDOM_SCHEMA);
+    databases = await MergeDatabases.create(server?.url as string, `random_${process.pid}`, RANDOM_SCHEMA, { isShared });
   }, 120_000);
 
   afterAll(async () => {
-    vi.restoreAllMocks();
     await databases?.drop();
-    await server?.stop();
   }, 120_000);
 
   async function work(client: Client, random: Random, times: number): Promise<void> {
@@ -177,6 +188,14 @@ suite("random work, merged", () => {
       return last;
     };
     const countersBefore = await otherCounters(into);
+    const counting = await readShared(clients.branch);
+    const sharedFrom = new Map(
+      ORACLE_SCHEMA.tables.flatMap((table) => {
+        const found = counting.get(`"${table.schema ?? "public"}"."${table.name}"`);
+        return found ? [[nameOf(table), BigInt(found.start)] as const] : [];
+      })
+    );
+    expect(sharedFrom.size > 0).toBe(isShared);
     /** What the merge should do now. */
     const expected = async (
       side: "source" | "target" | null,
@@ -188,7 +207,8 @@ suite("random work, merged", () => {
         own[into].union(numbersOf(now.start)),
         await counters(into),
         await counters(from),
-        new Set(skip)
+        new Set(skip),
+        sharedFrom
       );
       const memory = { deleted: progress.deleted, known: known[from], replaced: from === "base" ? replaced : new Set<string>() };
       const merged = mergeStates(ORACLE_SCHEMA, { ...now, source: kept.source }, side, memory);
@@ -431,9 +451,10 @@ suite("random work, merged", () => {
       const touch = !isEmpty && random.chance(0.5) ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}` : "";
       migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}; ${touch}`);
       for (const side of ["base", "branch"] as const) {
+        await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name, finished_at) VALUES ('${name}', NULL)`);
         await add(side, name, rows);
         await mixed.run(side, touch);
-        await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
+        await mixed.run(side, `UPDATE _prisma_migrations SET finished_at = now() WHERE migration_name = '${name}'`);
       }
     }
     await people(random.below(5));
@@ -499,10 +520,11 @@ suite("random work, merged", () => {
     "never takes a row that somebody added for one of a migration",
     async () => {
       const mixed = await MergeDatabases.create(
-        server.url,
+        server?.url as string,
         `mixed_${process.pid}`,
         `CREATE TABLE _prisma_migrations (migration_name text PRIMARY KEY, started_at timestamptz DEFAULT now(), finished_at timestamptz DEFAULT now(), rolled_back_at timestamptz);
-          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`
+          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`,
+        { isShared }
       );
       const until = Date.now() + (SECONDS * 1000) / 3;
       for (let seed = FIRST_SEED; Date.now() < until; seed++) {

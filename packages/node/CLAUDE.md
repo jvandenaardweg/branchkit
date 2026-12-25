@@ -31,6 +31,11 @@ runtime dependency; this package is where pg-composing infra lives.
   snapshot was taken by their transaction id (`xmin`) and copies only those; its header says
   how and why that is exact. It refuses what it can't do right, and core makes a full copy.
   Only `apps/cli` passes it to the factory, so the app doesn't bundle `pg-copy-streams`.
+- `shared-counters.ts` — experimental, and only when the user turned it on: has the branches of a project take their ids from the
+  base's counters, through hidden triggers whose SQL is in `shared-counters-sql.ts`. Core calls it on a new copy
+  (`ctx.shareCounters`) and on a new base (`ctx.keepCounters`), and only `apps/cli` passes it. Rules to keep: an insert never fails
+  over it; nothing of it is in a schema dump; the triggers run with the rights of whoever adds the row, and what needs a superuser
+  is in functions that touch no table of the project; the rows of a migration keep the branch's own numbers. `merge/` goes by `readShared`: past that number a counter says nothing about a row.
 - `merge/` — `branchkit merge` (only `apps/cli` uses it). `merge.ts` is the way in and runs inside core's
   `withBranchLock`; `changes.ts` loads what the source changed since the start into temp tables of the
   target, `stays.ts` takes out the new rows whose number is taken, `classify.ts` and `checks.ts` find the

@@ -53,8 +53,11 @@ your own work, pass `--yes`.
 - **For a `prune`**, ask about the whole list, also about what looks safe to drop. Then pass the names they agreed to:
   `branchkit prune <name>… --yes`. Without names it also drops what came since.
 - **Data goes to the base only when the user asks for it**, with `branchkit merge <branch> --worktree <primary checkout>` and never
-  with SQL of your own. It brings over what the branch changed. `promote` replaces the whole base with the branch's
-  database: wait for a yes to the rows that this loses, also when they asked for it.
+  with SQL of your own. It brings over what the branch changed, and is experimental. `promote` replaces the whole base with the
+  branch's database, which is simpler when no other branch has data to keep: wait for a yes to the rows that this loses, also when
+  they asked for it.
+- **`branchkit config --shared-ids on`** has new branches take their ids from the base, so that rows added side by side can all be
+  merged. It is experimental and adds a role to the server and a function to the base: only on a yes.
 - **Both sides changed a row**: show both values, and the user picks. Pass on each warning, and ask when the code doesn't answer it.
 - **The base lacks a migration**: ask whether to merge the code first and run its migrations on the base. On a yes, do both.
 

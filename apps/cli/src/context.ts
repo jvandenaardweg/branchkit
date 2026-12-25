@@ -20,6 +20,7 @@ import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeO
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
+import { keepCounters, shareCounters } from "@branchkit/node/shared-counters";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
@@ -367,6 +368,23 @@ export async function buildContext(
       },
     },
   });
+  ctx.keepCounters = async (from, to) => {
+    const reason = await keepCounters(connectionString, from, to);
+    if (reason !== null) {
+      onEvent({ data: `note: from now on, the branch databases that exist give out ids by themselves: ${reason}`, type: "log" });
+    }
+  };
+  if (saved?.sharedIds) {
+    ctx.shareCounters = async (dbName) => {
+      const reason = await shareCounters(connectionString, baseDbName, dbName);
+      if (reason !== null) {
+        onEvent({
+          data: `note: this database gives out ids by itself, so new rows can get an id that a row elsewhere has too: ${reason}. To not try this again: branchkit config --shared-ids off`,
+          type: "log",
+        });
+      }
+    };
+  }
   // `new` writes a BRANCH database's URL into .env.local, and whatever loads that file
   // into the shell (direnv, an agent harness) hands it back here as $DATABASE_URL.
   // Taking it as base would grow a nested family (a snapshot of the branch, then

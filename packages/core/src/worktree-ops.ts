@@ -76,6 +76,10 @@ export interface WorktreeOpsContext {
   migrations: MigrationAdapter;
   naming: NamingConfig;
   onEvent: OnEvent;
+  /** Moves the counters of `to`, a new base, on to where those of `from` are: branches have ids that one gave out. */
+  keepCounters?: (from: string, to: string) => Promise<void>;
+  /** Has a new branch take its ids from the counters of base. Without it every database counts for itself. */
+  shareCounters?: (dbName: string) => Promise<void>;
   /**
    * Fired the moment an operation is about to replace the snapshot DB (the new copy
    * is complete in a staging database and is swapped in next). Failures before this
@@ -718,12 +722,18 @@ async function swapIn(ctx: WorktreeOpsContext, staging: string, dbName: string, 
  * finished under a staging name first, and then takes the place of the `toDb` there is, in one transaction for the reasons in
  * {@link swapInBase}. So when it can't be made, or this process is killed, `toDb` is as it was, and it never is without its record.
  * Callers hold the snapshot lock, which the staging names go with: what a killed one left is dropped by the next.
+ * `finish` does what is left to do in the copy, and returns what to record about that.
  */
 async function installCopy<K extends "branch" | "checkpoint">(
   ctx: WorktreeOpsContext,
   fromDb: string,
   toDb: string,
-  { kind, meta, settingsOf = fromDb }: { kind: K; meta: MetaOf<K>; settingsOf?: string }
+  {
+    finish,
+    kind,
+    meta,
+    settingsOf = fromDb,
+  }: { finish?: (staging: string) => Promise<Partial<MetaOf<K>>>; kind: K; meta: MetaOf<K>; settingsOf?: string }
 ): Promise<void> {
   assertSafeIdentifier("target database", toDb);
   const { base: replaced, snapshot: staging } = stagingTargets(ctx.naming);
@@ -735,7 +745,7 @@ async function installCopy<K extends "branch" | "checkpoint">(
   try {
     await cloneViaTemplate(ctx, fromDb, staging);
     await copyDbSettings(ctx.connector, settingsOf, staging, (message) => warn(ctx, message.replace(staging, toDb)));
-    const statements = [renameDatabaseSql(staging, toDb), dbCommentSql(toDb, kind, meta)];
+    const statements = [renameDatabaseSql(staging, toDb), dbCommentSql(toDb, kind, { ...meta, ...(await finish?.(staging)) })];
     if (isReplaced) {
       statements.unshift(disconnectClientsSql(toDb), renameDatabaseSql(toDb, replaced));
     }
@@ -1087,6 +1097,9 @@ async function replaceBaseAndSnapshot(
     );
     // The snapshot's copy, not base's: the swap would wait for the connection this opens to be gone.
     await opts.recheck?.(next.snapshot);
+    if (hasBase) {
+      await ctx.keepCounters?.(baseDbName, next.base);
+    }
     // Both move along with the database, and nothing writes to it before it is base.
     const syncPoint = await readSyncPoint(ctx, next.base);
     await stampSnapshot(ctx, next.snapshot, { baseWrites: await readDbWriteCount(ctx.connector, next.base), syncPoint });
@@ -1367,12 +1380,16 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   await syncSnapshotBeforeClone(ctx);
   const clone = () =>
     step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
-      const start = await startAtSnapshot(ctx, await readStartPoint(ctx));
       await installCopy(ctx, snapshotDbName, dbName, {
         kind: "branch",
-        meta: { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...start, ...newLink },
+        meta: { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink },
         // Base's as they are now: the snapshot only follows its schema and rows.
         settingsOf: ctx.naming.baseDbName,
+        finish: async (staging) => {
+          await ctx.shareCounters?.(staging);
+          // After it, as that writes to the copy. Nobody else knows the copy yet, so it still has the snapshot's rows.
+          return startAtSnapshot(ctx, await readStartPoint(ctx));
+        },
       });
     });
   await clone().catch(async (error: unknown) => {

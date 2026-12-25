@@ -171,6 +171,31 @@ describe("the start of a branch", () => {
     expect(copies()).toEqual([]);
   });
 
+  it("is where the server stands once the branch shares base's counters, which is before anybody else can know it", async () => {
+    const { ctx, pg } = project();
+    const shared: string[] = [];
+    const shareCounters = async (db: string): Promise<void> => {
+      shared.push(`${db} ${pg.dbs.has(db)} ${pg.dbs.has(A)}`);
+      await ctx.snapshotSync?.readStartPoint();
+    };
+    await createWorktreeDb({ ...ctx, shareCounters }, A);
+    expect(shared).toEqual([expect.stringMatching(/^(?!app_dev_wt_a )\S+ true false$/)]);
+    expect(pg.comments.get(A)?.startPoint).toBe("server/2");
+  });
+
+  it("has a new base go on with the counters of the one it replaces, before it is that", async () => {
+    const { ctx, pg } = project();
+    const kept: string[] = [];
+    const keepCounters = (from: string, to: string): Promise<void> => {
+      kept.push(`${from} ${pg.dbs.has(from) && pg.dbs.has(to)} ${to === from}`);
+      return Promise.resolve();
+    };
+    await createWorktreeDb(ctx, A);
+    const backup = await promoteWorktreeDb({ ...ctx, keepCounters }, promoteRequest(A));
+    await restoreBackupDb({ ...ctx, keepCounters }, String(backup), "/main");
+    expect(kept).toEqual(["app_dev true false", "app_dev true false"]);
+  });
+
   it("is the new snapshot for the branch that was promoted, as of before it was dumped", async () => {
     const { changeBase, copies, ctx, pg, startData, startsOf } = project();
     await createWorktreeDb(ctx, A);

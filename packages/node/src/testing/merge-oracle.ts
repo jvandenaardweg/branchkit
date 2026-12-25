@@ -350,7 +350,7 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
 /**
  * Which rows of the source stay behind. `own`: `table id` of the numbers that are the same row on both sides; `last`
  * and `given`: where the target's and the source's counters are, null before their first number; `skip`: tables that
- * are left alone. Returns the source as the merge should see it, and the numbers it keeps from the target's apps.
+ * are left alone; `sharedFrom`: past these numbers both take theirs from one counter, so that only a row that is there takes one. Returns the source as the merge should see it, and the numbers it keeps from the target's apps.
  */
 export function keepBehind(
   schema: OracleSchema,
@@ -358,7 +358,8 @@ export function keepBehind(
   own: Set<string>,
   last: Map<string, bigint | null>,
   given: Map<string, bigint | null>,
-  skip: Set<string>
+  skip: Set<string>,
+  sharedFrom: Map<string, bigint>
 ): { free: string[]; held: string[]; source: State; stayed: string[] } {
   const free: string[] = [];
   const isNew = new Map<string, Set<string>>();
@@ -395,7 +396,7 @@ export function keepBehind(
       const counter = last.get(name) ?? null;
       const gave = (at: bigint | null | undefined): boolean => at != null && (counted?.down ? BigInt(id) >= at : BigInt(id) <= at);
       const isIdentical = here !== undefined && isSame(table, here.values, values) && !hasMore(table, values);
-      if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(counter))) {
+      if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(sharedFrom.get(name) ?? counter))) {
         if (!skip.has(name) && (isIdentical || gave(given.get(name)))) {
           free.push(`${name} ${id}`);
         }

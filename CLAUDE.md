@@ -117,7 +117,7 @@ Everything else has one home, and the other places link to it:
 |---|---|
 | What Branchkit is, installing it, the first commands | `README.md` |
 | How to do one thing, with an example | a page in `docs/` |
-| Every command, flag, setting and limit | `apps/cli/README.md` |
+| Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
 | Building and releasing | `CONTRIBUTING.md` |
 
 - **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:

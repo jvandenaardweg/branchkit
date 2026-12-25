@@ -142,14 +142,24 @@ export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "table
   return left === 0 ? "" : `: ${count(came)} of ${count(came + left)} new ${came + left === 1 ? "row" : "rows"} came over`;
 }
 
-/** What it means that rows of a branch stayed behind, and what to do; null when none did. `getBase`: brings the base's changes into it. */
-export function aboutStayed({ from, into, stayed }: Pick<MergeResult, "from" | "into" | "stayed">, getBase: string): string | null {
+/**
+ * What it means that rows of a branch stayed behind, and what to do; null when none did. `getBase`: brings the base's changes
+ * into it. `sharesIds`: new branches take their ids from the base already.
+ */
+export function aboutStayed(
+  { from, into, stayed }: Pick<MergeResult, "from" | "into" | "stayed">,
+  getBase: string,
+  sharesIds: boolean
+): string | null {
   if (stayed.length === 0) {
     return null;
   }
   const only = `what stays behind is only in ${from}, and goes when that is dropped or reset`;
+  const share = sharesIds
+    ? ""
+    : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
   return stayed.some(({ reason }) => reason === TAKEN)
-    ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`${getBase}\` on the branch before adding rows there: they then get ids that ${into} did not give out yet`
+    ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`${getBase}\` on the branch before adding rows there: they then get ids that ${into} did not give out yet${share}`
     : only;
 }
 
