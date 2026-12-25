@@ -38,18 +38,21 @@ if (!Object.values(tools).every((file) => existsSync(file))) {
 }
 
 /** Bun for `system`, from npm. */
-async function bunFor(system) {
+function bunFor(system) {
   const dir = join(root, "out", `bun-${BUN}`, system);
   const bun = join(dir, "package", "bin", "bun");
   if (!existsSync(bun)) {
     const name = `bun-${system.replace("arm64", "aarch64")}`;
-    const response = await fetch(`https://registry.npmjs.org/@oven/${name}/-/${name}-${BUN}.tgz`);
-    const archive = Buffer.from(await response.arrayBuffer());
-    if (createHash("sha512").update(archive).digest("base64") !== BUN_SHA512[system]) {
-      throw new Error(`${name} ${BUN} does not match its checksum (the download answered ${response.status})`);
-    }
+    const url = `https://registry.npmjs.org/@oven/${name}/-/${name}-${BUN}.tgz`;
+    const archive = join(dir, "bun.tgz");
     mkdirSync(dir, { recursive: true });
-    execFileSync("tar", ["-xzf", "-", "-C", dir], { input: archive });
+    // The Macs of GitHub can't always reach npm the first time. To a file, as curl starts that again when it broke off halfway.
+    run("curl", ["-fsSL", "--connect-timeout", "20", "--retry", "5", "--retry-all-errors", "-o", archive, url]);
+    if (createHash("sha512").update(readFileSync(archive)).digest("base64") !== BUN_SHA512[system]) {
+      throw new Error(`${name} ${BUN} does not match its checksum`);
+    }
+    run("tar", ["-xzf", archive, "-C", dir]);
+    rmSync(archive);
   }
   return bun;
 }
@@ -73,13 +76,13 @@ setOwnTools({ id: ${JSON.stringify(id)}, pg_dump, pg_restore });
 await import("../../src/index");
 `
 );
-run(await bunFor(here), [
+run(bunFor(here), [
   "build",
   entry,
   "--compile",
   `--target=bun-${target}`,
   // Or it would download that by itself, and check nothing.
-  `--compile-executable-path=${await bunFor(target)}`,
+  `--compile-executable-path=${bunFor(target)}`,
   // Without what Branchkit never uses of Bun, which is half of it.
   "--trim",
   "--bytecode",
