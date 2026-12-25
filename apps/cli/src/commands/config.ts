@@ -160,7 +160,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     refused,
     saved: saved !== null,
     server: candidate && address ? { source: candidate.source, value: address, version } : null,
-    sharedIds: { source: saved?.sharedIds === false ? "saved" : "default", value: saved?.sharedIds !== false },
+    sharedIds: { source: saved?.sharedIds === undefined ? "default" : "saved", value: saved?.sharedIds === true },
   };
 }
 
@@ -191,7 +191,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     ...(config.branchDatabases
       ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
       : []),
-    ["Ids of new rows", config.sharedIds.value ? "shared" : "per database", config.sharedIds.source],
+    ["Ids of new rows", config.sharedIds.value ? "shared (experimental)" : "per database", config.sharedIds.source],
   ];
   const width = Math.max(...rows.map((row) => textWidth(row[1])));
   const remembered = mergeFlags(config.merge);
@@ -243,12 +243,12 @@ function forget(file: string, names: string[]): void {
 }
 
 /** Sets whether branch databases made from now on take their ids from the base's counters. */
-function shareIds(file: string, value: "off" | "on"): void {
+function shareIds(file: string, sharedIds: boolean): void {
   const saved = readSettings(file);
   if (saved === null) {
     throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first");
   }
-  writeSettings(file, { ...saved, sharedIds: value === "off" ? false : undefined });
+  writeSettings(file, { ...saved, sharedIds });
 }
 
 /** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
@@ -261,7 +261,12 @@ export async function runConfig(globals: Globals, io: Io, opts: { forget?: strin
     );
   }
   if (opts.sharedIds !== undefined) {
-    shareIds(place.settingsFile, opts.sharedIds);
+    shareIds(place.settingsFile, opts.sharedIds === "on");
+    if (opts.sharedIds === "on") {
+      io.err(
+        "note: this is experimental, and for the branch databases that you make from now on. The first one adds a role to the server that can only count, and a hidden function to the base. `branchkit reset` replaces a branch database with one that shares its ids"
+      );
+    }
   }
   const config = await readConfig(globals, place);
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), place.inPrimary).join("\n"));

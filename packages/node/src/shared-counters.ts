@@ -93,6 +93,14 @@ async function findRoute(client: Client, base: string): Promise<string> {
   throw new Error([message, detail].filter(Boolean).join(": "));
 }
 
+/** Whether `base` has counters that branches could share, on a server and with a role that allow it. */
+export async function canShare(connectionString: string, base: string): Promise<boolean> {
+  return withDatabases(connectionString, [base], async (client) => {
+    const hasLink = (await client.query("SELECT FROM pg_available_extensions WHERE name = 'dblink'")).rowCount === 1;
+    return hasLink && (await isSuperuser(client)) && (await client.query(COUNTERS_SQL)).rowCount !== 0;
+  });
+}
+
 /** Has the counters of `branch`, a new copy that nobody uses yet, follow those of `base`. Returns why that is not possible, and then nothing changed in it; else null. */
 export async function shareCounters(connectionString: string, base: string, branch: string): Promise<string | null> {
   return withDatabases(connectionString, [base, branch], async (inBase, client) => {

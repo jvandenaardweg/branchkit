@@ -374,7 +374,7 @@ export async function buildContext(
       onEvent({ data: `note: from now on, the branch databases that exist give out ids by themselves: ${reason}`, type: "log" });
     }
   };
-  if (saved?.sharedIds !== false) {
+  if (saved?.sharedIds) {
     ctx.shareCounters = async (dbName) => {
       const reason = await shareCounters(connectionString, baseDbName, dbName);
       if (reason !== null) {

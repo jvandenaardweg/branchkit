@@ -41,7 +41,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
-| `merge <branch>` in the primary checkout, `merge main` in a worktree | Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
+| `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -57,7 +57,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids off` has new branch databases give out [ids](#ids-of-new-rows) by themselves. | no |
+| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids on` has new branch databases take their [ids](#ids-of-new-rows) from the base, which is experimental. | no |
 
 ### If you know git
 
@@ -99,7 +99,8 @@ in each worktree first and then removes the old one (and a file that held nothin
 It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
-offers to install them with Homebrew or to use a folder you name. Then it builds the first
+offers to install them with Homebrew or to use a folder you name. When the base has ids that count up, it asks once whether branches
+should [share them](#ids-of-new-rows), which is experimental and off without a yes. Then it builds the first
 snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
@@ -320,7 +321,11 @@ products 1042 compared with base
 **`merge` brings over what changed, and keeps the rest.** As with git, it goes into the checkout it runs
 in: `branchkit merge feature/coupons` in the primary checkout writes the branch's changes to the base, and
 `branchkit merge main` in a worktree brings the base's changes into the branch. It compares both
-databases with the data the branch began with, so it knows which side changed a row, and in which columns:
+databases with the data the branch began with, so it knows which side changed a row, and in which columns.
+
+**This is experimental.** When only one branch has data to keep, `promote` is the simple way: a copy of that branch's
+database replaces the base. With several branches, the second `promote` replaces what the first one brought in, and that is what
+`merge` is for.
 
 ```text
 $ branchkit merge feature/coupons
@@ -339,16 +344,20 @@ shop_dev_feature_coupons into shop_dev: nothing is merged yet
 
   For a whole table: --take products=base. For everything: --take base, or --take branch
 
+1 new row stays in shop_dev_feature_coupons: an id never changes, and shop_dev gave out the number already
+  products 1047  its number is taken
 ```
 
 - **Two changes to one row go together** when they are in different columns. In the same column they are
   a conflict, and nothing is written until `--take` settles every one. In a column like `updated_at`
   the later time wins.
-- **An id never changes.** New rows of the base and of all branches get different ids, so they can all come over: see
-  [Ids of new rows](#ids-of-new-rows). Should both sides have given the same number to a new row after all, then the row that
-  would come over stays behind, together with the new rows that point at it or that it points at. It is listed each time, and
-  stays where it is. Two new rows with the same number and the same values are one row, unless something else that is new
-  points at them.
+- **An id never changes.** When both sides gave the same number to a new row, the row that would come over
+  stays behind, together with the new rows that point at it or that it points at. It is listed each time, and stays
+  where it is. Two new rows with the same number and the same values are one row, unless something else that is new
+  points at them. Tables with uuids don't have this.
+- **Run `branchkit merge main` on a branch before you add rows there.** Its new rows then get ids after those of the
+  base, so they can come over, as long as the base gets no new rows in the same tables before that. For branches that work side by
+  side, there is an experimental setting that gives every new row an id of its own: see [Ids of new rows](#ids-of-new-rows).
 - **What stays behind is only in the branch**, and `rm`, `prune` and `reset` warn about that before they drop it. The same
   goes for a row that you left out with `--take`, because the base has another one with the same email for example. The
   branch keeps it as it is, also when it gets the base's changes. It comes over by itself once nothing is in its way.
@@ -528,8 +537,10 @@ rebased; on any other detached HEAD, one that has databases of several branches 
 
 ## Ids of new rows
 
-A branch database is a copy, so its counters would give new rows the same numbers as the base and the other branches do. Then
-only one of those rows could be merged. So a branch takes each number from the base's counter instead:
+A branch database is a copy, so its counters give new rows the same numbers as the base and the other branches do, and only one
+of those rows can be merged. If branches of yours add rows side by side, you can have them take each number from the base's
+counter instead. **This is experimental, and off until you turn it on**, with `branchkit config --shared-ids on` or with a yes in
+`branchkit init`, which asks once when the base has ids that count up. It is for the branch databases that you make from then on:
 
 ```text
 branch add-sale   INSERT INTO products …   41
@@ -540,10 +551,10 @@ the base          INSERT INTO products …   43
 Ids are what they would be if everybody worked in one database, and none is reserved or changed later. This works for every
 `serial` and identity column that the base has too, in any app or tool, and needs nothing in your code.
 
-- **What it adds.** Two triggers on each of those tables, only in branch databases. One function in the base, and one role on the
-  server, `branchkit_counter`, which can call that function and do nothing else. Its password is random and kept in its settings,
-  which every role on the server can read: with it somebody can use up numbers, but not see or change your data. None of this is in
-  a schema dump or in a migration that Prisma or Drizzle makes, and the triggers are not in the list of `\d`. An insert takes a
+- **What it adds**, once you make the first branch database with it. Two triggers on each of those tables, only in branch
+  databases. One function in the base, and one role on the server, `branchkit_counter`, which can call that function and do nothing
+  else. Its password is random and kept in its settings, which every role on the server can read: with it somebody can use up
+  numbers, but not see or change your data. None of this is in a schema dump or in a migration that Prisma or Drizzle makes, and the triggers are not in the list of `\d`. An insert takes a
   fraction of a millisecond longer, as Postgres asks the base for each number.
 - **Rows that a migration adds are the exception.** The same migration gives them the same id in every database, as long as
   nobody added other rows to that table there. That goes for Prisma and Drizzle, and for any tool that changes the schema in the
@@ -551,11 +562,11 @@ Ids are what they would be if everybody worked in one database, and none is rese
 - **Numbers can be left out**, as with any counter in Postgres: those of a branch that you drop are not used again.
 - **An insert never fails over this.** When the base can't be asked, the branch gives out its own number. That is also what a table
   does that only the branch has, or that was made again, as `prisma migrate reset` does.
-- **`branchkit status` says when a database gives out ids by itself.** It does that when it was made by an older Branchkit, with
-  a role that is no superuser, or on a server without the `dblink` library, which comes with Postgres' own extensions. A new row
-  can then get an id that the base gives out too, and stay behind in a merge. Run `branchkit merge main` on the branch before you add
-  rows there: they then get ids after those of the base. `branchkit reset` makes a new copy that shares its ids.
-- **To turn it off**: `branchkit config --shared-ids off`. That is for the branch databases that you make from then on.
+- **`branchkit status` says when a database gives out ids by itself** while the setting is on. It does that when it was made before
+  you turned it on, with a role that is no superuser, or on a server without the `dblink` library, which comes with Postgres' own
+  extensions. `branchkit reset` makes a new copy that shares its ids.
+- **To turn it off**: `branchkit config --shared-ids off`. Branch databases that you make from then on give out ids by themselves.
+  [Uninstall](#uninstall) has the commands that remove the function and the role.
 
 ## Branches without worktrees
 

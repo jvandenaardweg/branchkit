@@ -4,7 +4,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { isSharing, keepCounters, readShared, shareCounters } from "./shared-counters";
+import { canShare, isSharing, keepCounters, readShared, shareCounters } from "./shared-counters";
 
 const USERS =
   "CREATE TABLE users (id serial PRIMARY KEY, name text); INSERT INTO users (name) SELECT 'u' || g FROM generate_series(1, 40) g;";
@@ -228,6 +228,11 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     const as = new URL(url);
     as.username = "owner";
     as.password = "secret";
+    expect([await canShare(url, "base"), await canShare(as.toString(), "base"), await canShare(url, "postgres")]).toEqual([
+      true,
+      false,
+      false,
+    ]);
     expect(await shareCounters(as.toString(), "base", "a")).toBe("only a superuser can set that up");
     expect(await keepCounters(as.toString(), "base", "a")).toBe("only a superuser can set that up");
 

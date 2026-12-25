@@ -95,12 +95,15 @@ interface Place {
   from: MergeSide;
   /** The command that brings the base's changes into the branch. */
   getBase: string;
+  /** Whether new branches take their ids from the base: see `config`. */
+  sharesIds: boolean;
 }
 
 /** Which databases `name` means here: as with git, a merge goes into what the checkout it runs in works on. */
 async function resolvePlace(context: Target, name: string | undefined): Promise<Place> {
   const { checkout, ctx, mainWorktreeRoot, naming, worktreePath } = context;
   const { baseDbName } = naming;
+  const sharesIds = ctx.shareCounters !== undefined;
   const intoBase = (branch: string): Promise<string> => onTheBase(context, `branchkit merge ${quoted(branch)}`);
 
   const getBase = (branch: string | null): string => `branchkit merge ${quoted(branch ?? baseDbName)}`;
@@ -111,7 +114,7 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
       none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
       verb: "merge",
     });
-    return { branchDb: dbName, branchPath: path, from: "branch", getBase: getBase(await mainBranch(context)) };
+    return { branchDb: dbName, branchPath: path, from: "branch", getBase: getBase(await mainBranch(context)), sharesIds };
   }
 
   const own = await ownDb(context, "merge");
@@ -124,7 +127,7 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
     );
   }
   if (await isBaseName(context, name)) {
-    return { branchDb: own, branchPath: worktreePath, from: "base", getBase: command };
+    return { branchDb: own, branchPath: worktreePath, from: "base", getBase: command, sharesIds };
   }
   if (name === branch || name === own) {
     throw new RefusalError(
@@ -197,11 +200,11 @@ function looseText({ column, direct, example, of, rows, table }: LooseId, into: 
 }
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
-function resultOf(plan: MergePlan, { branchDb, from, getBase }: Place, base: string, merged: boolean): MergeResult {
+function resultOf(plan: MergePlan, { branchDb, from, getBase, sharesIds }: Place, base: string, merged: boolean): MergeResult {
   const target: MergeSide = from === "branch" ? "base" : "branch";
   const into = target === "base" ? base : branchDb;
   // Of base's own rows, nothing is lost with the branch.
-  const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, getBase) : null;
+  const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, getBase, sharesIds) : null;
   return {
     conflicts: plan.conflicts.map((conflict) => ({
       because: conflict.because,
@@ -362,7 +365,12 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
           for (const line of mergeLines(title, planned, from === "branch", io.color)) {
             io.err(line);
           }
-          if (!(await confirmed(globals, io, `This writes these changes to ${into}. \`branchkit merge --undo\` takes them back.`))) {
+          const simple =
+            from === "branch"
+              ? ` When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${into}.`
+              : "";
+          const prompt = `This writes these changes to ${into}. \`branchkit merge --undo\` takes them back.\nMerge is experimental.${simple}`;
+          if (!(await confirmed(globals, io, prompt))) {
             return 0;
           }
         }

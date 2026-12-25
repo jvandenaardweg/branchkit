@@ -38,8 +38,8 @@ The **primary checkout** is the folder that was cloned, and the user works in it
   app still runs. `reset` is no undo: it takes the newest data of the base.
 - **Which database an app uses**: `branchkit check` asks Postgres, while an env file only says what the next start gets. When it
   finds no connection, request a page that reads the database (the code says which), and check again.
-- **When `branchkit status` says that this database gives out ids by itself**: run `branchkit merge main` before you add rows that
-  have to reach the base later. A row with an id that the base gave out too can't be merged. Otherwise ids are no concern.
+- **Before you add rows that have to reach the base later**: `branchkit merge main` on the branch, so that they get ids the base has
+  not used. A row with an id that the base gave out too can't be merged.
 - **What this branch changed**: `branchkit diff` compares its database with the base, `branchkit diff <table>` lists the rows.
 
 ## What the user decides
@@ -53,8 +53,11 @@ your own work, pass `--yes`.
 - **For a `prune`**, ask about the whole list, also about what looks safe to drop. Then pass the names they agreed to:
   `branchkit prune <name>… --yes`. Without names it also drops what came since.
 - **Data goes to the base only when the user asks for it**, with `branchkit merge <branch> --worktree <primary checkout>` and never
-  with SQL of your own. It brings over what the branch changed. `promote` replaces the whole base with the branch's
-  database: wait for a yes to the rows that this loses, also when they asked for it.
+  with SQL of your own. It brings over what the branch changed, and is experimental. `promote` replaces the whole base with the
+  branch's database, which is simpler when no other branch has data to keep: wait for a yes to the rows that this loses, also when
+  they asked for it.
+- **`branchkit config --shared-ids on`** has new branches take their ids from the base, so that rows added side by side can all be
+  merged. It is experimental and adds a role to the server and a function to the base: only on a yes.
 - **Both sides changed a row**: show both values, and the user picks. Pass on each warning, and ask when the code doesn't answer it.
 - **The base lacks a migration**: ask whether to merge the code first and run its migrations on the base. On a yes, do both.
 

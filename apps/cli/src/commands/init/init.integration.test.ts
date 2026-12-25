@@ -733,6 +733,58 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(readFileSync(exclude, "utf8")).toBe(`*.log\n${rule}\n`);
   }, 60_000);
 
+  describe("the ids of new rows", () => {
+    const TITLE = "Give new rows ids that no other branch uses? (experimental)";
+    /** The setup of a base with ids that count up, or of one without. `keys`: from that question on. */
+    const setUp = async (url: string, ...keys: string[]) =>
+      await guided([...key("return", ...keys), ...skipAgents], { url, worktree: feature }, { snapshot: false });
+
+    beforeEach(async () => {
+      await sql("postgres", 'CREATE DATABASE "other"');
+      await sql("other", "CREATE TABLE sale (id serial PRIMARY KEY)");
+    });
+
+    it("are asked about once, with no as the answer that is there", async () => {
+      const { frames, out } = await setUp(uriFor("other"), "return");
+      const lines = lastWith({ frames }, TITLE).split("\r\n");
+      expect(lines.slice(lines.indexOf(TITLE), -2)).toEqual([
+        TITLE,
+        "Branches that add rows side by side give them the same ids, and a merge then leaves rows behind.",
+        "With one branch at a time, `branchkit promote` is enough: it replaces other with a copy.",
+        "This adds a hidden function to other, and a role to your Postgres server that can only count.",
+        "",
+        "❯ No   adds nothing, and `branchkit config --shared-ids on` turns it on later",
+        "  Yes  branches that you make from now on take their ids from other",
+      ]);
+      expect(settings()).toMatchObject({ sharedIds: false });
+      expect(out.join("\n")).not.toContain("take their ids");
+      expect((await setUp(uriFor("other"))).frames.join("")).not.toContain(TITLE);
+      expect(settings()).toMatchObject({ sharedIds: false });
+    }, 60_000);
+
+    it("are shared after a yes, and stay as they are on esc", async () => {
+      await setUp(uriFor("other"), "escape");
+      expect(settings()).not.toHaveProperty("sharedIds");
+      const { out } = await setUp(uriFor("other"), "down", "return");
+      expect(settings()).toMatchObject({ sharedIds: true });
+      expect(out.join("\n")).toContain("Branches that you make from now on take their ids from other (experimental)");
+    }, 60_000);
+
+    it("are left alone when none count up, when it can't be told, and off a terminal", async () => {
+      expect((await setUp(uriFor("shop"))).frames.join("")).not.toContain(TITLE);
+      const close = (): Promise<unknown> => sql("postgres", "ALTER DATABASE other ALLOW_CONNECTIONS false");
+      const { frames, saved } = await guided(
+        [close, ...key("return"), ...skipAgents],
+        { url: uriFor("other"), worktree: feature },
+        { snapshot: false }
+      );
+      expect({ asked: frames.join("").includes(TITLE), saved }).toEqual({ asked: false, saved: true });
+      await sql("postgres", "ALTER DATABASE other ALLOW_CONNECTIONS true");
+      await cli("init", "--no-snapshot", "--url", uriFor("other"));
+      expect(settings()).not.toHaveProperty("sharedIds");
+    }, 60_000);
+  });
+
   it("offers to begin a file with the note for agents where there is none", async () => {
     const answers = key("return", "down", "return", "return");
     const { frames, out } = await guided(answers, { url: uriFor("shop"), worktree: feature }, { snapshot: false });

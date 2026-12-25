@@ -11,6 +11,7 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
+import { canShare } from "@branchkit/node/shared-counters";
 
 import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import {
@@ -57,6 +58,8 @@ interface Draft {
   envFile: string | null;
   envKey: string;
   pgBinDir?: string;
+  /** Undefined while that was not asked, or not answered. */
+  sharedIds?: boolean;
 }
 
 /** A worktree that still has its connection string where the setup wrote it before a switch of env file or variable. */
@@ -143,6 +146,7 @@ export class Setup {
       envFile: opts.envPath ?? savedEnvFile(saved),
       envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
       pgBinDir: saved?.pgBinDir,
+      sharedIds: saved?.sharedIds,
     });
     const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, place.mainWorktreeRoot, saved);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
@@ -247,6 +251,12 @@ export class Setup {
     return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
   }
 
+  /** Whether branches of this base could take their ids from it, and that would help. */
+  canShareIds(): Promise<boolean> {
+    const { name, url } = this.draft.base as Base;
+    return canShare(url, name).catch(() => false);
+  }
+
   snapshotName(): string {
     return defaultNamingForBase(this.baseName).snapshotDbName;
   }
@@ -310,7 +320,7 @@ export class Setup {
   }
 
   save(): void {
-    const { base, envFile, envKey, pgBinDir } = this.draft;
+    const { base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen");
     }
@@ -319,7 +329,7 @@ export class Setup {
       injection: injectionFor(envFile, envKey),
       merge: this.saved?.merge,
       pgBinDir,
-      sharedIds: this.saved?.sharedIds,
+      sharedIds,
       url: base.url,
     });
   }

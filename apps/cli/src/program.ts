@@ -268,10 +268,10 @@ export function buildProgram(io: Io): Command {
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
     .option("--forget <name>", "a table or column that `merge` remembers from --skip or --ref, e.g. audit or products.supplier", collect)
     .addOption(
-      new Option("--shared-ids <on|off>", "whether new branch databases take the ids of new rows from the base's counters").choices([
-        "on",
-        "off",
-      ])
+      new Option(
+        "--shared-ids <on|off>",
+        "whether new branch databases take the ids of new rows from the base's counters (experimental)"
+      ).choices(["on", "off"])
     )
     .action(
       run<[{ forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
@@ -291,7 +291,9 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("merge [name]")
-    .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")
+    .description(
+      "bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest (experimental)"
+    )
     .helpGroup("Everyday:")
     .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")

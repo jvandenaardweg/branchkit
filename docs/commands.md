@@ -96,7 +96,19 @@ On your main branch, name the branch first: `branchkit diff add-sale products`.
 
 Merge the code first, and run its migrations on your main branch.
 
-Then, to keep only what the branch changed, run this on your main branch, in the folder you cloned:
+When this is the only branch with data to keep, run this on the branch:
+
+```bash
+branchkit promote
+```
+
+A copy of the branch's database becomes your new dev database. What only the old
+one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
+backup.
+
+With several branches, the second `promote` would replace what the first one brought in. `merge` is for that,
+and it is experimental. It keeps your dev database and adds only what the branch changed. Run it on your
+main branch, in the folder you cloned:
 
 ```bash
 branchkit merge add-sale
@@ -109,21 +121,13 @@ for this, which the default one of a Homebrew or Docker Postgres is. With anothe
 says what to give it.
 
 It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
-got in the meantime.
+got in the meantime. Do that before you add rows on a branch. An id never changes, so a new row can't
+come over when your dev database gave the same id to another one. After `branchkit merge main`, new
+rows on the branch get ids that your dev database has not used yet.
 
-New rows of several branches can all come over, as no two of them get the same id. A branch takes each new
-id from the counter of your dev database, so ids are what they would be if everybody worked in one database.
-[Ids of new rows](../apps/cli/README.md#ids-of-new-rows) says how that works and how to turn it off.
-
-To keep everything in the branch's database instead, run this on the branch:
-
-```bash
-branchkit promote
-```
-
-A copy of the branch's database becomes your new dev database. What only the old
-one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
-backup.
+When several branches add rows at the same time, you can have them all take their ids from your dev database.
+This is experimental too, and off until you run `branchkit config --shared-ids on`.
+[Ids of new rows](../apps/cli/README.md#ids-of-new-rows) says how it works and what it adds to your server.
 
 ## Clean up
 

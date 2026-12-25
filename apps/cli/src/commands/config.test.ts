@@ -28,7 +28,7 @@ const config: Config = {
   refused: null,
   saved: true,
   server: { source: "saved", value: "localhost:5432", version: 18 },
-  sharedIds: { source: "default", value: true },
+  sharedIds: { source: "default", value: false },
 };
 
 describe("configLines", () => {
@@ -44,7 +44,7 @@ describe("configLines", () => {
       "  pg tools          16, 18             found on this machine",
       "  Remote hosts      refused            default",
       "  Branch databases  shop_dev_<branch>  from the base's name",
-      "  Ids of new rows   shared             default",
+      "  Ids of new rows   per database       default",
       "",
       "Change any of these with: branchkit init",
     ]);
@@ -190,16 +190,19 @@ describe("config", () => {
   it("keeps whether branches share the base's ids, and needs a saved setup for that", async () => {
     const file = join(repo, ".git", "branchkit.json");
     const url = "postgres://127.0.0.1:1/shop_development";
-    expect(await run("config", "--shared-ids", "off")).toEqual({
+    expect(await run("config", "--shared-ids", "on")).toEqual({
       code: 2,
       out: "error: there is no saved setup to keep this in. Run `branchkit init` first",
     });
     try {
       writeSettings(file, { injection: injectionFor(null, "DB_URL"), url });
+      expect((await run("config")).out).toMatch(/Ids of new rows +per database +default/);
+      const { out } = await run("config", "--shared-ids", "on");
+      expect(out).toContain("note: this is experimental, and for the branch databases that you make from now on.");
+      expect(out).toMatch(/Ids of new rows +shared \(experimental\) +saved/);
+      expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, sharedIds: true, url });
       expect((await run("config", "--shared-ids", "off")).out).toMatch(/Ids of new rows +per database +saved/);
-      expect(readSettings(file)).toMatchObject({ injection: { key: "DB_URL" }, sharedIds: false, url });
-      expect((await run("config", "--shared-ids", "on")).out).toMatch(/Ids of new rows +shared +default/);
-      expect(readSettings(file)?.sharedIds).toBeUndefined();
+      expect(readSettings(file)?.sharedIds).toBe(false);
     } finally {
       rmSync(file);
     }
