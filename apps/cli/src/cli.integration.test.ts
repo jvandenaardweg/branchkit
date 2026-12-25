@@ -2638,15 +2638,17 @@ warning: ${stayBehind}`,
     execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env.local"]);
     const tracked = await cli("init", "--env-path", ".env.local", "--worktree", feature);
     execFileSync("git", ["-C", feature, "reset", "-q"]);
+    const gits = await cli("init", "--env-path", ".git/config", "--worktree", join(tmp, "repo"));
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
     const remote = await cli("init", "--url", "postgres://db.example.com/app", "--worktree", feature);
     const unsafe = await cli("init", "--url", uriFor("other-app"), "--worktree", feature);
     const config = await cli("config", "--url", uriFor("other-app"), "--worktree", feature);
 
-    expect([tracked.code, missing.code, remote.code, unsafe.code]).toEqual([2, 2, 2, 2]);
+    expect([tracked.code, gits.code, missing.code, remote.code, unsafe.code]).toEqual([2, 2, 2, 2, 2]);
     expect(unsafe.err.join("\n")).toMatch(/other-app/);
     expect(config).toMatchObject({ code: 0, json: { branchDatabases: null, refused: expect.stringContaining("other-app") } });
     expect(tracked.err.join("\n")).toMatch(/tracked by git/);
+    expect(gits.err.join("\n")).toMatch(/\.git\/config is a file of git itself/);
     expect(missing.err.join("\n")).toMatch(/no database "nope"/);
     expect(remote.err.join("\n")).toMatch(/remote host/);
     expect(existsSync(settingsFile())).toBe(false);

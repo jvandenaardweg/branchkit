@@ -430,6 +430,25 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, "api/.env")).toBeNull();
   });
 
+  it("never writes into git's own files, however they are reached", async () => {
+    const dir = await tmp();
+    execFileSync("git", ["init", "-q", dir]);
+    const config = await readFile(join(dir, ".git", "config"), "utf8");
+    await symlink(".git/config", join(dir, ".env.local"));
+    await symlink(".git/hooks", join(dir, "conf"));
+    for (const targetFile of [".git/config", ".GIT/new", ".env.local", "conf/post-merge", "packages/shop/.git"]) {
+      expect(envFileProblem(dir, targetFile)).toBe(`${targetFile} is a file of git itself, which would break the repository`);
+      const injection = { format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile } as const;
+      await expect(injectConnection(injection, dir, "postgres://x/db")).rejects.toSatisfy(isRefusalError);
+    }
+    expect(await readFile(join(dir, ".git", "config"), "utf8")).toBe(config);
+    expect(detectInjectionTarget(dir).targetFile).toBe(".env.local");
+    await expect(injectConnection({ autoDetect: true, key: "DATABASE_URL", mode: "file" }, dir, "postgres://x/db")).rejects.toThrow(
+      /git itself/
+    );
+    expect(envFileProblem(dir, ".github/.env")).toBeNull();
+  });
+
   it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {
     const [main, dir] = [await repo(), await repo()];
     await symlink(main, join(dir, "shared"));
