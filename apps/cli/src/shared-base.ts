@@ -54,8 +54,11 @@ async function missingMigrations(
     return [];
   }
   const folders = [...new Set([worktreePath, mainWorktreeRoot, ...worktrees.map(({ path }) => path)])];
+  const reader = { listTreeDirectories, readTreeFile };
+  const main = await findMainBranch(mainWorktreeRoot);
+  const onRef = main === null ? undefined : { reader, ref: main.ref, repoDir: mainWorktreeRoot };
   const [applied, here] = await Promise.all([
-    migrations.listAppliedMigrations(connector, naming.baseDbName, folders),
+    migrations.listAppliedMigrations(connector, naming.baseDbName, folders, onRef),
     migrations.listOnDiskMigrations(worktreePath),
   ]);
   if (applied === null) {
@@ -65,9 +68,9 @@ async function missingMigrations(
   if (missing.length === 0) {
     return [];
   }
-  const [{ branch }, main] = await Promise.all([readWorktreeIdentity(mainWorktreeRoot), findMainBranch(mainWorktreeRoot)]);
+  const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
   const [onMain, others] = await Promise.all([
-    main === null ? ([] as string[]) : migrations.listMigrationsOnRef({ listTreeDirectories, readTreeFile }, mainWorktreeRoot, main.ref),
+    main === null ? ([] as string[]) : migrations.listMigrationsOnRef(reader, mainWorktreeRoot, main.ref),
     Promise.all(
       [{ branch, path: mainWorktreeRoot }, ...worktrees]
         .filter(({ path }) => path !== worktreePath)

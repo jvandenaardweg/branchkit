@@ -15,6 +15,13 @@ export interface RefTreeReader {
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
 }
 
+/** A ref whose migrations need not be in any checkout. */
+export interface MigrationsRef {
+  reader: RefTreeReader;
+  ref: string;
+  repoDir: string;
+}
+
 /** A migration that a tool's own command never runs any more on some database. */
 export interface PassedOver {
   /** Its SQL, relative to a worktree root. */
@@ -42,13 +49,19 @@ export interface MigrationAdapter {
    * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) instead needs
    * `journalDirs` — worktree roots whose on-disk migration journals may be needed to map
    * hash-tracked applied rows back to migration names (earlier dirs win; rows no journal
-   * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
+   * can name come back as raw hashes). `onRef` names those that only a ref has, after them.
+   * Name-tracked adapters (Prisma) ignore both.
    *
    * Invariant: callers comparing two databases' applied lists (e.g. via
    * {@link ./worktree-migrations.missingFrom}) must pass the SAME journalDirs to
    * both calls so both lists live in one namespace.
    */
-  listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
+  listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs?: readonly string[],
+    onRef?: MigrationsRef
+  ): Promise<string[] | null>;
   /**
    * Migration names committed on `ref` — same namespace as {@link listOnDiskMigrations}.
    * `[]` when the ref/path is unreadable or the adapter tracks nothing.

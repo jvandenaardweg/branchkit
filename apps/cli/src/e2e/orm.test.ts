@@ -239,6 +239,12 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       git(sale, "commit", "-q", "-m", "add sale");
       git(shop, "merge", "-q", "add-sale");
       expect(await json(tax, "status")).toMatchObject({ missingMigrations: [{ onMain: true }] });
+      // Also when no checkout has the files of the main branch any more.
+      git(shop, "worktree", "remove", "--force", sale);
+      git(shop, "switch", "-q", "-c", "new-cart", "main~1");
+      expect((await json(tax, "status")).missingMigrations).toEqual([
+        { name: expect.stringContaining("add_sale"), onMain: true, worktrees: [] },
+      ]);
       git(tax, "merge", "-q", "main");
       expect(await json(tax, "status")).toMatchObject({ missingMigrations: [] });
     },

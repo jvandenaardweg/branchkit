@@ -12,6 +12,7 @@ import {
   type ListDirEntries,
   type MaybePromise,
   type MigrationAdapter,
+  type MigrationsRef,
   type PassedOver,
   readDirEntries,
   type RefTreeReader,
@@ -239,14 +240,15 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return (await readJournal(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"))) !== null;
   }
 
-  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+  private async readJournalOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DrizzleJournalEntry[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
     const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
-    if (text === null) {
-      return [];
-    }
-    return parseDrizzleJournal(text).map((entry) => entry.tag);
+    return text === null ? [] : parseDrizzleJournal(text);
+  }
+
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    return (await this.readJournalOnRef(reader, repoDir, ref)).map((entry) => entry.tag);
   }
 
   async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
@@ -278,7 +280,12 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    * closed: {@link ./worktree-migrations.assessMigrationStatus} counts it "ahead" and
    * refuses promote rather than silently treating an unknown applied migration as safe.
    */
-  async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
+  async listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs: readonly string[] = [],
+    onRef?: MigrationsRef
+  ): Promise<string[] | null> {
     const rows = await readApplied(connector, dbName).catch(() => null);
     if (rows === null) {
       return null;
@@ -304,6 +311,12 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
         if (!whenMap.has(whenKey)) {
           whenMap.set(whenKey, entry.tag);
         }
+      }
+    }
+
+    for (const { tag, when } of onRef ? await this.readJournalOnRef(onRef.reader, onRef.repoDir, onRef.ref) : []) {
+      if (!whenMap.has(String(when))) {
+        whenMap.set(String(when), tag);
       }
     }
 

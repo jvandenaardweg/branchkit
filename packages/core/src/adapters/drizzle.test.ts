@@ -129,6 +129,29 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init", "0001_same"]);
   });
 
+  it("names a row that only the journal on a ref has, after those of the checkouts", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1 }]);
+    const fake = new FakePg();
+    fake.dbs.add("db");
+    fake.drizzleApplied.set("db", [
+      { created_at: "1", hash: "x" },
+      { created_at: "2", hash: "y" },
+    ]);
+    const entries = [
+      { idx: 0, tag: "0000_other", when: 1 },
+      { idx: 1, tag: "0001_sale", when: 2 },
+    ];
+    const reader: RefTreeReader = {
+      listTreeDirectories: () => Promise.resolve([]),
+      readTreeFile: () => Promise.resolve(JSON.stringify({ entries })),
+    };
+    expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", [root], { reader, ref: "main", repoDir: root })).toEqual([
+      "0000_init",
+      "0001_sale",
+    ]);
+  });
+
   it("returns raw hashes when no journalDirs are passed", async () => {
     const fake = new FakePg();
     fake.dbs.add("db");

@@ -229,6 +229,20 @@ describe("listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(adopted, "db", [root])).toEqual([COUPON, "h2"]);
   });
 
+  it("knows the contract of a migration that only a ref has", async () => {
+    const root = await repo([[INIT, null, "h1"]]);
+    const main = await repo([
+      [INIT, null, "h1"],
+      [COUPON, "h1", "h2"],
+    ]);
+    const reader: RefTreeReader = {
+      listTreeDirectories: () => Promise.resolve([INIT, COUPON]),
+      readTreeFile: (_repo, _ref, path) => readFile(join(main, path), "utf8"),
+    };
+    const db = connect({ ledger: [[COUPON, "h1", "h2"]], signature: "h2" });
+    expect(await adapter.listAppliedMigrations(db, "db", [root], { reader, ref: "main", repoDir: root })).toEqual([INIT, COUPON]);
+  });
+
   it("asks a database that ran an obsolete migration to migrate, not to merge", async () => {
     const root = await repo([
       [INIT, null, "h1"],

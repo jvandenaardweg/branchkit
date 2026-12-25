@@ -11,6 +11,7 @@ import {
   type ListDirEntries,
   type MaybePromise,
   type MigrationAdapter,
+  type MigrationsRef,
   readDirEntries,
   type RefTreeReader,
 } from "./adapter";
@@ -172,9 +173,8 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     return (await this.readGraph(worktreeDir)).length > 0;
   }
 
-  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
-    const [prisma7, names, local] = await Promise.all([
-      this.prisma7?.listMigrationsOnRef(reader, repoDir, ref) ?? [],
+  private async readGraphOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<Prisma8Migration[]> {
+    const [names, local] = await Promise.all([
       reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath),
       this.readGraph(repoDir),
     ]);
@@ -184,7 +184,14 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     const fetched = await this.parseGraph(missing, (name) =>
       reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/${name}/migration.json`)
     );
-    const graph = [...names.flatMap((name) => known.get(name) ?? []), ...fetched];
+    return [...names.flatMap((name) => known.get(name) ?? []), ...fetched];
+  }
+
+  async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
+    const [prisma7, graph] = await Promise.all([
+      this.prisma7?.listMigrationsOnRef(reader, repoDir, ref) ?? [],
+      this.readGraphOnRef(reader, repoDir, ref),
+    ]);
     return [...prisma7, ...namesOf(withoutObsolete(graph))];
   }
 
@@ -199,11 +206,16 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
 
   /**
    * The migrations that lead to the contract the database is signed with, read from the graphs of
-   * `journalDirs`. When that contract is in none of them (`db update` moved the database, or the
+   * `journalDirs` and `onRef`. When that contract is in none of them (`db update` moved the database, or the
    * branch that has the migration is elsewhere), the ledger tells how far the graph was followed,
    * and the contract hash itself is listed so the database never counts as in sync.
    */
-  async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
+  async listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs: readonly string[] = [],
+    onRef?: MigrationsRef
+  ): Promise<string[] | null> {
     let state: { ledger: LedgerRow[]; signature: string | undefined };
     try {
       state = await connector.withClient(dbName, async (client) => {
@@ -218,7 +230,10 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     }
     const [prisma7, graphs] = await Promise.all([
       this.listAppliedPrisma7(connector, dbName, journalDirs, state.signature !== undefined),
-      Promise.all(journalDirs.map((dir) => this.readGraph(dir))),
+      Promise.all([
+        ...journalDirs.map((dir) => this.readGraph(dir)),
+        ...(onRef ? [this.readGraphOnRef(onRef.reader, onRef.repoDir, onRef.ref)] : []),
+      ]),
     ]);
     if (prisma7 === null) {
       return null;
