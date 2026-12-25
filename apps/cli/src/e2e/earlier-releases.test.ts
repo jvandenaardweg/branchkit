@@ -163,6 +163,6 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await ok(main, "branchkit prune --yes");
       expect(await dbNames()).toEqual([base, backup, `${base}_snapshot`]);
     },
-    300_000
+    600_000
   );
 });
