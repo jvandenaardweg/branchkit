@@ -164,6 +164,10 @@ Everything else has one home, and the other places link to it:
 - Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
   overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
   140, double quotes, semicolons. **Vitest** for tests.
+- **Tests on the live website say who they are.** Anything you run against branchkit.dev, such as a
+  page check, a speed test or an install test, has `branchkit-test` in its user agent
+  (`curl -A branchkit-test …`), so that it can be left out of the visitor numbers. A browser that
+  can't change its user agent is for a quick look only. How to set it: `apps/www/README.md`.
 - **Keep research out of the repo.** Research notes, reports and their results go in the
   maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
   even if a skill says to save a Markdown file here, and don't paste them into issues or pull
