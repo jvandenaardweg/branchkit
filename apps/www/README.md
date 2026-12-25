@@ -47,6 +47,21 @@ Each click on a copy button also asks for a small file at an address of its own:
 requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan
 keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 
+## Keeping our own tests out of the numbers
+
+Everything we run against branchkit.dev ourselves has `branchkit-test` in its user agent: page checks,
+speed tests and install tests. The local dev server and preview don't need it.
+
+```bash
+curl -fsSL -A branchkit-test https://branchkit.dev/install.sh | sh
+```
+
+In Playwright, add it to the end of the browser's normal user agent, with the `userAgent` option of
+`browser.newContext()`. In Lighthouse, do the same with `--emulated-user-agent`.
+
+To leave the tests out, query Cloudflare's GraphQL API for `httpRequestsAdaptiveGroups` with
+`userAgent_notlike: "%branchkit-test%"` in the filter. The Free plan allows one day per query.
+
 ## Develop
 
 From the repo root:

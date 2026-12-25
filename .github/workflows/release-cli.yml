@@ -121,7 +121,8 @@ jobs:
       - name: Install it the way the public does
         run: |
           export HOME="$RUNNER_TEMP/public"
-          curl -fsSL --retry 5 --retry-all-errors "https://branchkit.dev/install.sh" | sh
+          # The name keeps this test out of the website's numbers (see apps/www/README.md).
+          curl -fsSL -A branchkit-test --retry 5 --retry-all-errors "https://branchkit.dev/install.sh" | sh
           test "v$("$HOME/.local/bin/branchkit" --version)" = "$TAG"
 
       - name: Check its signature
