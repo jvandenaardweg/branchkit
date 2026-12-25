@@ -71,20 +71,12 @@ jobs:
       matrix:
         # test:coverage enforces the thresholds declared in each package's vitest config.
         package: [core, desktop, www]
+    env:
+      SUITE: run test:coverage --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+      ARGS: ""
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # A package whose files and workspace dependencies did not change replays its last
-      # passing run.
       - name: Cache turbo outputs
         uses: actions/cache@v6
         with:
@@ -92,12 +84,47 @@ jobs:
           key: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-
 
+      # Turbo wants pnpm to be there, also when it only replays a run.
+      - uses: pnpm/action-setup@v6
+
+      # Turbo knows without the dependencies whether a package, or what it uses, changed since a run that passed. If not, it
+      # replays that run here, and the rest of the job is skipped.
+      - &earlier
+        name: Look for an earlier run that passed
+        id: earlier
+        run: |
+          if [[ -n "${{ matrix.postgres }}" ]]; then
+            export TEST_POSTGRES=${{ matrix.postgres }}
+            echo "TEST_POSTGRES=$TEST_POSTGRES" >> "$GITHUB_ENV"
+          fi
+          version="$(sed -n "s/^  turbo@\([0-9.]*\):$/\1/p" pnpm-lock.yaml | head -n 1)"
+          turbo() { npx --yes "turbo@$version" "$@"; }
+          status="$(turbo $SUITE --dry=json -- $ARGS | jq -r '.tasks[] | select(.command | startswith("vitest")) | .cache.status')"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          [[ "$status" != HIT ]] || turbo $SUITE -- $ARGS
+
+      - &node-if-new
+        uses: actions/setup-node@v7
+        if: steps.earlier.outputs.status != 'HIT'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Only what this package needs. Turbo is in the root. The fixtures are Prisma and Drizzle, for end-to-end tests.
+      - &install-if-new
+        if: steps.earlier.outputs.status != 'HIT'
+        run: >-
+          pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
+          ${{ (matrix.package == 'desktop' || matrix.task == 'test:e2e') && '--filter="./tests/fixtures/**"' || '' }}
+
       # The end-to-end suites skip themselves without pg_dump, which must not pass for a
       # green run here.
-      - name: Test
+      - &test-if-new
+        name: Test
+        if: steps.earlier.outputs.status != 'HIT'
         run: |
           pg_dump --version
-          pnpm turbo run test:coverage --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+          pnpm turbo $SUITE -- $ARGS
 
   # The longest suites, each on several runners. packages/core/src/testing/even-shards.ts divides the files.
   parts:
@@ -120,23 +147,12 @@ jobs:
           - { package: node, task: "test:coverage", part: 2/2 }
           - { package: node, task: "test", postgres: 13, part: 1/2 }
           - { package: node, task: "test", postgres: 13, part: 2/2 }
+    env:
+      SUITE: run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+      # A part never covers everything: the job below checks the coverage of all of them together.
+      ARGS: --shard=${{ matrix.part }} ${{ matrix.task == 'test:coverage' && '--reporter=default --reporter=blob --coverage.thresholds.100=false' || '' }}
     steps:
       - uses: actions/checkout@v7
-
-      - &pnpm
-        uses: pnpm/action-setup@v6
-
-      - &node
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      # Without the desktop app and its Electron. Turbo is in the root. The fixtures are Prisma and Drizzle, for the end-to-end tests.
-      - &install
-        run: >-
-          pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
-          ${{ matrix.task == 'test:e2e' && '--filter="./tests/fixtures/**"' || '' }}
 
       - name: Cache turbo outputs
         uses: actions/cache@v6
@@ -145,9 +161,14 @@ jobs:
           key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-
 
+      - uses: pnpm/action-setup@v6
+      - *earlier
+      - *node-if-new
+      - *install-if-new
+
       # The CLI's suites start a server of the version that these tools have, the others go by the variable.
       - name: Install the tools of Postgres ${{ matrix.postgres }}
-        if: matrix.postgres
+        if: matrix.postgres && steps.earlier.outputs.status != 'HIT'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -155,14 +176,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-${{ matrix.postgres }}
           echo "/usr/lib/postgresql/${{ matrix.postgres }}/bin" >> "$GITHUB_PATH"
-          echo "TEST_POSTGRES=${{ matrix.postgres }}" >> "$GITHUB_ENV"
 
-      # A part never covers everything: the job below checks the coverage of all of them together.
-      - name: Test
-        run: |
-          pg_dump --version
-          pnpm turbo run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo -- \
-            --shard=${{ matrix.part }} ${{ matrix.task == 'test:coverage' && '--reporter=default --reporter=blob --coverage.thresholds.100=false' || '' }}
+      - *test-if-new
 
       - uses: actions/upload-artifact@v7
         if: matrix.task == 'test:coverage'
@@ -190,9 +205,14 @@ jobs:
         run: test "${{ needs.parts.result }}" = success
 
       - uses: actions/checkout@v7
-      - *pnpm
-      - *node
-      - *install
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
 
       - uses: actions/download-artifact@v8
         with:
