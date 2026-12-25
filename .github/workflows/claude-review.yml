@@ -25,7 +25,7 @@ jobs:
     # that gives the secrets to the code and the text of strangers.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       # The branch itself, so that a re-run sees the commits since then.
       - uses: actions/checkout@v7
@@ -49,9 +49,10 @@ jobs:
             --disallowedTools "Read(//proc/**)"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
             --max-turns 100
-            --max-budget-usd 10
+            --max-budget-usd 5
           prompt: |
             Review pull request ${{ github.event.pull_request.number }} of ${{ github.repository }}. Its branch is checked out here.
+            Only the root CLAUDE.md and .claude/ are from the base branch: the pull request's versions are in .claude-pr/.
 
             1. Read its description below and its changes: `gh pr diff ${{ github.event.pull_request.number }}`, without other options.
                If the changes are too long for one read, take the files one by one from the checkout.
