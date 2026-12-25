@@ -1,5 +1,9 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
+import { skipGitStarter } from "../core/src/testing/fast-git";
+
+skipGitStarter();
+
 export default defineConfig({
   test: {
     globals: true,

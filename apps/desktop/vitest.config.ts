@@ -2,6 +2,10 @@ import { resolve } from "node:path";
 
 import { defineConfig } from "vitest/config";
 
+import { skipGitStarter } from "../../packages/core/src/testing/fast-git";
+
+skipGitStarter();
+
 // Main-process + CLI unit tests only (topology assembly, config store, action
 // runner, CLI commands). The renderer is validated via a launch smoke-test, not vitest.
 export default defineConfig({

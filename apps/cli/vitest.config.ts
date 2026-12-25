@@ -1,5 +1,9 @@
 import { defineConfig } from "vitest/config";
 
+import { skipGitStarter } from "../../packages/core/src/testing/fast-git";
+
+skipGitStarter();
+
 export default defineConfig({
   test: {
     environment: "node",
