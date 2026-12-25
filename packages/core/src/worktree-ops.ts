@@ -277,7 +277,7 @@ async function assertExpendable(connector: PgConnector, dbName: string, expected
 
 function assertNotPinned(dbName: string, { protectedAt }: DbMeta): void {
   if (protectedAt) {
-    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected — unprotect it first`);
   }
 }
 
@@ -358,9 +358,30 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
   await ctx.connector.withClient("postgres", async (client) => {
-    await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
+    // A client that was just connecting escapes the disconnect. Postgres lets nobody else in and waits 5 seconds for that one to
+    // leave before it refuses, so it is disconnected in the meantime. From base, as a connector can have one connection to
+    // `postgres`, which the copy uses.
+    let running: Promise<unknown> | null = null;
+    const late = setInterval(() => {
+      running ??= ctx.connector
+        .withClient(ctx.naming.baseDbName, (other) => other.query(disconnectClientsSql(fromDb)))
+        .catch(() => {})
+        .finally(() => {
+          running = null;
+        });
+    }, LATE_CLIENTS_MS);
+    try {
+      await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
+    } finally {
+      clearInterval(late);
+      // What comes next can need base without clients.
+      await running;
+    }
   });
 }
+
+/** How often {@link cloneViaTemplate} looks for a client that came in late. */
+const LATE_CLIENTS_MS = 500;
 
 /**
  * `CREATE DATABASE … TEMPLATE` that copies files instead of pages through the WAL, the default
@@ -1490,7 +1511,7 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
   // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
   if (shadowMeta?.shadowOf === dbName) {
     if (shadowMeta.protectedAt) {
-      log(ctx, `keeping ${shadowName} — protected (pinned)`);
+      log(ctx, `keeping ${shadowName} — protected`);
     } else {
       await dropDatabase(ctx.connector, shadowName, opts.force);
     }

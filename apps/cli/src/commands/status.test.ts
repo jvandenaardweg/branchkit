@@ -60,6 +60,7 @@ const lines = (
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
     onBase,
+    pinned: false,
     refusal,
     sharesIds,
   });

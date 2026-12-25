@@ -287,7 +287,13 @@ describe("diffPage", () => {
 
   it("says so when nothing differs", () => {
     const same = { ...diff, data: { ...diff.data, tables: [] }, migrations: null, schema: { enums: [], tables: [] } };
-    expect(draw(openView({ diff: same }))).toContain("  No differences.");
+    expect(
+      draw(openView({ diff: same }))
+        .join(" ")
+        .replaceAll(/\s+/g, " ")
+    ).toContain(
+      "No differences in tables, rows, enums or migrations. Not compared: views, functions, triggers, sequences, row level security"
+    );
   });
 
   it("says that a table or a row is on one side only, and drops the first parts of the path when they don't fit", () => {

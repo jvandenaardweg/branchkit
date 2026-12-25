@@ -12,7 +12,7 @@ import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
-import { escaped, formatAge, plural } from "../output/text";
+import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
@@ -60,6 +60,8 @@ export interface StatusOptions {
   now: number;
   /** The settings that lead an app to the base, although the worktree has a database of its own. */
   onBase: OtherSetting[];
+  /** Whether `branchkit protect` keeps the database it uses. */
+  pinned: boolean;
   /** Why this checkout can't get a database of its own, while it works on the base; null when it can. */
   refusal: string | null;
   /** Whether branches are meant to share the base's counters: see `config`. */
@@ -68,7 +70,7 @@ export interface StatusOptions {
 
 export function statusLines(
   status: Status,
-  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, refusal, sharesIds }: StatusOptions
+  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, pinned, refusal, sharesIds }: StatusOptions
 ): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
@@ -77,7 +79,7 @@ export function statusLines(
   const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
   const [title, next] = {
     base: [`This worktree uses the shared database: ${paint("bold", base)}`, orWhyNot("Give it its own database: branchkit new")],
-    own: [`${holder} has its own database: ${paint("bold", uses)}`, "See what changed: branchkit diff"],
+    own: [`${holder} has its own database: ${paint("bold", uses)}${lock(pinned)}`, "See what changed: branchkit diff"],
     primary: [
       `This is the primary checkout, which works on the base database: ${paint("bold", base)}`,
       status.branch !== null && !isMainBranch
@@ -177,6 +179,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       naming,
       now: Date.now(),
       onBase,
+      pinned: own?.pinned ?? false,
       refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
       sharesIds: ctx.shareCounters !== undefined,
     };

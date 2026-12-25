@@ -14,9 +14,7 @@ import { join, relative } from "node:path";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { defaultNamingForBase, findOrphanDbNames } from "@branchkit/core/worktree-naming";
-import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { clearGitCaches } from "@branchkit/node/git";
-import { createConnector } from "@branchkit/node/pg-client";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -1339,6 +1337,8 @@ suite("standalone CLI against a real Postgres", () => {
         "",
         "  Migration  20260101000000_coupons is new",
         "",
+        "Not compared: views, functions, triggers, sequences, row level security",
+        "",
         "One table: branchkit diff coupon",
       ]);
 
@@ -2033,16 +2033,17 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("does not write to a branch database that is pinned", async () => {
-      const pin = (value: boolean): Promise<void> =>
-        setWorktreeDbProtected(createConnector(uriFor(BASE)), defaultNamingForBase(BASE), branchDb, value);
-      await pin(true);
+    it("does not write to a branch database that is protected", async () => {
+      const change = async (verb: "protect" | "unprotect"): Promise<void> => {
+        expect(await cli(verb, "--worktree", worktree, "--url", uriFor(BASE))).toMatchObject({ code: 0, json: { database: branchDb } });
+      };
+      await change("protect");
       try {
         const { code, err } = await mergeIn(worktree, "main", "--take", "branch", "--yes");
-        expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected (pinned)") });
+        expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected") });
         expect((await mergeIn(worktree, "main", "--dry-run")).code).toBe(0);
       } finally {
-        await pin(false);
+        await change("unprotect");
       }
     });
 

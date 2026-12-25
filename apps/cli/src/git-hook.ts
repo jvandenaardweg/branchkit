@@ -16,9 +16,12 @@ const MARK = "branchkit hook post-checkout";
  * Nothing to do when git only checked out files (0). The exit code of this hook becomes that of `git switch`. A git app
  * that is no shell's child has a shorter PATH: `more` is added to its end.
  */
-const commandWith = (more = ""): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin"${more} ${MARK} "$@" || true`;
-/** For a hook file of the user's, which can be shared: nothing of this computer is in it. */
-const SHARED_COMMAND = commandWith();
+const commandWith = (more: string): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin"${more} ${MARK} "$@" || true`;
+/**
+ * For a hook file of the user's, which can be shared: nothing of this computer is in it, and it is silent for a colleague
+ * without Branchkit. In a subshell, as the rest of that file has its own PATH.
+ */
+const SHARED_COMMAND = `(PATH="$PATH:$HOME/.local/bin"; [ "$3" = 0 ] || ! command -v branchkit >/dev/null || ${MARK} "$@" || true)`;
 
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 /**

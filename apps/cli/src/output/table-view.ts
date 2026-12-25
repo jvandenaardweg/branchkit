@@ -4,7 +4,7 @@
 import { formatSize } from "@branchkit/core/format-size";
 
 import { rowLabel, type TreeDb } from "../project-tree";
-import { escaped, formatAge, shorten, tilde } from "./text";
+import { escaped, formatAge, lock, shorten, tilde } from "./text";
 import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
@@ -24,16 +24,16 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
   const paint = painter(options.color);
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
-    // Where you are is the interactive view's gutter marker (⌂), not a status.
-    const marks = db.pinned ? "pinned" : "";
     return {
       age: db.at === null ? "–" : shortAge(db.at, options.now),
       db,
+      lock: lock(db.pinned),
       name: rowLabel(db),
       pill,
       prefix,
       size: db.sizeBytes === null ? "–" : formatSize(db.sizeBytes),
-      status: [pill?.text, marks].filter(Boolean).join("  "),
+      // Where you are is the interactive view's gutter marker (⌂), not a status.
+      status: pill?.text ?? "",
       worktree: db.path === null ? "–" : escaped(tilde(db.path, options.home)),
     };
   });
@@ -42,9 +42,9 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
   const ageWidth = Math.max(3, ...cells.map((c) => c.age.length));
   const statusWidth = Math.max(6, ...cells.map((c) => c.status.length));
   // A name column never takes more than ~45% of the width, so the status always fits.
-  const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + textWidth(c.name)));
+  const naturalName = Math.max(8, ...cells.map((c) => c.prefix.length + 2 + textWidth(c.name + c.lock)));
   // Nor less than the deepest row's branch lines, its glyph and one character of the name.
-  const deepest = Math.max(...cells.map((c) => c.prefix.length + 3));
+  const deepest = Math.max(...cells.map((c) => c.prefix.length + 3 + textWidth(c.lock)));
   const nameWidth = Math.min(naturalName, Math.max(24, deepest, Math.floor(width * 0.45)));
   const worktreeWidth = Math.max(8, width - nameWidth - sizeWidth - ageWidth - statusWidth - 8);
 
@@ -56,10 +56,10 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
   );
   const rows = cells.map((c) => {
     const { char, style } = glyph(c.db);
-    const name = cut(c.name, nameWidth - c.prefix.length - 2);
+    // The end of a long name goes, never the lock.
+    const name = cut(c.name, nameWidth - c.prefix.length - 2 - textWidth(c.lock)) + c.lock;
     const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
-    const pillText = c.pill?.text ?? "";
-    const statusText = `${c.pill ? paint(c.pill.style, pillText) : ""}${c.status.slice(pillText.length)}`;
+    const statusText = c.pill ? paint(c.pill.style, c.pill.text) : "";
     const worktree = shorten(c.worktree, worktreeWidth);
     return {
       db: c.db,
