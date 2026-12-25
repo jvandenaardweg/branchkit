@@ -116,13 +116,13 @@ export async function moveStart(
  * merge wrote changed again. Runs in the target's transaction, which has the locks.
  */
 async function takeBack(target: Client, catalog: Catalog, changes: Map<string, Change>): Promise<TablePlan[]> {
-  const again: string[] = [];
+  const again: string[][] = [];
   for (const change of changes.values()) {
     await compareVersions(target, change, false);
-    again.push(...(await changedAgain(target, change)));
+    again.push(await changedAgain(target, change));
   }
-  if (again.length > 0) {
-    throw new RefusalError(`what the merge wrote changed again after it, so undoing it would lose that: ${named(again)}`, {
+  if (again.flat().length > 0) {
+    throw new RefusalError(`what the merge wrote changed again after it, so undoing it would lose that: ${named(again.flat())}`, {
       code: "changed-since-merge",
     });
   }
@@ -164,12 +164,13 @@ async function takeBack(target: Client, catalog: Catalog, changes: Map<string, C
 async function changedAgain(target: Client, change: Change): Promise<string[]> {
   const { after, before, table } = change;
   if (table.key.length === 0) {
-    // Which of the rows with the same content the merge wrote can't be told, so there has to be the same number of them.
+    // One that is gone can be another one now, and what it is can't be told. So there have to be as many as the merge left, also when
+    // that is what was put back by hand.
     const rows = await queryRows<{ content: string }>(
       target,
       `SELECT content::text AS content FROM ${contentCounts(before, table)} b FULL JOIN ${contentCounts(after, table)} a USING (content)
         LEFT JOIN ${contentCounts(table.from, table)} t USING (content)
-        WHERE coalesce(t.rows, 0) NOT IN (coalesce(a.rows, 0), coalesce(b.rows, 0)) ORDER BY content`
+        WHERE coalesce(t.rows, 0) <> coalesce(b.rows, 0) ORDER BY content`
     );
     return rows.map(({ content }) => `${table.label} ${content}`);
   }

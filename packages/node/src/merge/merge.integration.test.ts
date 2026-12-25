@@ -1482,6 +1482,38 @@ suite("a merge on a real Postgres", () => {
     await expect(db.undo("base")).rejects.toMatchObject(refusal("customers 70 (name), orders 1 (total)"));
   });
 
+  it("does not undo a merge when a row that it wrote in a table without a key can be another one now", async () => {
+    const db = await shop("CREATE TABLE lines (line text); INSERT INTO lines VALUES ('one'), ('two');");
+    const lines = async (): Promise<unknown[]> => (await db.run("base", "SELECT line FROM lines ORDER BY line")).map(({ line }) => line);
+    await db.run("branch", "UPDATE lines SET line = 'three' WHERE line = 'two'; INSERT INTO lines VALUES ('added')");
+    await db.merge("branch");
+    const steps: Array<[since: string, what: string, back: string]> = [
+      // As many of them as before the merge, but undoing that would give one row too many.
+      ["UPDATE lines SET line = 'four' WHERE line = 'three'", "lines (three)", "UPDATE lines SET line = 'three' WHERE line = 'four'"],
+      ["UPDATE lines SET line = 'more' WHERE line = 'added'", "lines (added)", "UPDATE lines SET line = 'added' WHERE line = 'more'"],
+      // Put back by hand looks the same as these.
+      [
+        "UPDATE lines SET line = 'two' WHERE line = 'three'",
+        "lines (three), lines (two)",
+        "UPDATE lines SET line = 'three' WHERE line = 'two'",
+      ],
+      ["DELETE FROM lines WHERE line = 'added'", "lines (added)", "INSERT INTO lines VALUES ('added')"],
+    ];
+    for (const [since, what, back] of steps) {
+      await db.run("base", since);
+      const before = await lines();
+      await expect(db.undo("base"), since).rejects.toMatchObject({
+        code: "changed-since-merge",
+        message: `what the merge wrote changed again after it, so undoing it would lose that: ${what}`,
+      });
+      expect(await lines(), since).toEqual(before);
+      await db.run("base", back);
+    }
+    await db.run("base", "UPDATE lines SET line = 'other' WHERE line = 'one'");
+    expect(await db.undo("base")).toEqual([{ deleted: 2, inserted: 1, table: "lines", updated: 0 }]);
+    expect(await lines()).toEqual(["other", "two"]);
+  });
+
   it("does not undo a merge when a row that it puts back or takes out would then break a rule", async () => {
     const db =
       await shop(`CREATE TABLE seats (id int PRIMARY KEY, code text UNIQUE, low int DEFAULT 1, high int DEFAULT 9, CONSTRAINT in_order CHECK (low < high), holder text);
@@ -1890,6 +1922,31 @@ suite("a merge on a real Postgres", () => {
     await db.run("base", add("base"));
     await db.run("branch", add("again"));
     expect((await db.plan("base")).stayed).toHaveLength(130_000);
+  });
+
+  it("names the first of a hundred thousand rows that an undo would lose", { timeout: 60_000 }, async () => {
+    const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code text);");
+    await db.run("branch", "INSERT INTO logs SELECT g, 'branch' FROM generate_series(1, 130000) g");
+    await db.merge("branch");
+    await db.run("base", "UPDATE logs SET code = 'later'");
+    await expect(db.undo("base")).rejects.toMatchObject({
+      code: "changed-since-merge",
+      message: expect.stringMatching(/logs 1 \(code\), .*, and 129990 more$/),
+    });
+  });
+
+  it("leaves a hundred thousand rows behind that can't come over next to others", { timeout: 60_000 }, async () => {
+    const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code int UNIQUE);");
+    await db.run("base", "INSERT INTO logs SELECT g, g FROM generate_series(1, 130000) g");
+    await db.run("branch", "INSERT INTO logs SELECT 130000 + g, g FROM generate_series(1, 130000) g");
+    expect((await db.plan("branch", { take: () => "target" })).stayed).toHaveLength(130_000);
+  });
+
+  it("brings a hundred thousand rows over after a merge that was killed when the counter had moved", { timeout: 60_000 }, async () => {
+    const db = await shop("CREATE TABLE logs (id serial PRIMARY KEY, code text);");
+    await db.run("branch", "INSERT INTO logs (code) SELECT 'branch' FROM generate_series(1, 130000)");
+    expect(await killedAt(SETTLES, 2, () => db.merge("branch"))).toBe(true);
+    expect(await db.plan("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 130_000 }] });
   });
 
   it("does not wake up an event trigger with its own work", async () => {

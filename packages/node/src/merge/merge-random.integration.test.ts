@@ -25,7 +25,7 @@ import {
   type State,
   type States,
 } from "../testing/merge-oracle";
-import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
+import { createRandom, LOG_WORK, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
 import type { MergeSide } from "./state";
@@ -63,9 +63,9 @@ suite.each([
     await databases?.drop();
   }, 120_000);
 
-  async function work(client: Client, random: Random, times: number): Promise<void> {
+  async function work(client: Client, random: Random, times: number, kinds = RANDOM_WORK): Promise<void> {
     for (let i = 0; i < times; i++) {
-      await client.query(random.pick(RANDOM_WORK)(random)).catch(() => {});
+      await client.query(random.pick(kinds)(random)).catch(() => {});
     }
     if (random.chance(0.15)) {
       await client.query(random.pick(UNSEEN_WORK));
@@ -476,6 +476,7 @@ suite.each([
     const read = (client: Client): Promise<State> => readState(client, ORACLE_SCHEMA);
     try {
       await work(clients.from, random, 1 + random.below(14));
+      await work(clients.from, random, random.below(3), LOG_WORK);
       await work(clients.into, random, random.below(14));
       const [source, began] = [await read(clients.into), await read(clients.start)];
       const { conflicts, tables } = await databases.merge(from, { take: take(random.pick(["source", "target"])) });
@@ -484,17 +485,18 @@ suite.each([
       }
       const start = await read(clients.into);
       await work(clients.into, random, random.below(10));
+      await work(clients.into, random, random.below(3), LOG_WORK);
       const target = await read(clients.into);
       const nothing = { deleted: new Set<string>(), known: new Map<string, string>(), replaced: new Set<string>() };
       const wanted = mergeStates(ORACLE_SCHEMA, { source, start, target }, null, nothing);
-      // Without a key it can't be told which of the rows the merge wrote, so there have to be as many as it left, or as before it.
+      // Without a key a row can't be followed: one less of what the merge wrote can be a row that somebody changed.
       const isRecounted = ORACLE_SCHEMA.tables
         .filter(({ key }) => key.length === 0)
         .some((table) => {
           const [before, after, now] = [source, start, target].map((state) => state.get(nameOf(table)) as Rows);
           return [...new Set([...before.keys(), ...after.keys()])].some((row) => {
             const [was, merged, is] = [before, after, now].map((rows) => rows.get(row)?.count ?? 0);
-            return was !== merged && is !== was && is !== merged;
+            return was !== merged && is !== merged;
           });
         });
       const refusal = await databases.undo(into).then(
@@ -507,6 +509,14 @@ suite.each([
       } else {
         expect(refusal, `seed ${seed}`).toBeNull();
         expect(differences(began, await read(clients.start)), `seed ${seed}`).toEqual([]);
+        // However equal its rows are, a table without a key has as many fewer or more again as the merge made it have.
+        const undone = await read(clients.into);
+        for (const table of ORACLE_SCHEMA.tables.filter(({ key }) => key.length === 0)) {
+          const [was, merged, is, now] = [source, start, target, undone].map((state) =>
+            [...(state.get(nameOf(table)) as Rows).values()].reduce((sum, { count }) => sum + count, 0)
+          );
+          expect(now - is, `seed ${seed}`).toBe(was - merged);
+        }
       }
       expect(differences(isRefused ? target : wanted.result, await read(clients.into)), `seed ${seed}`).toEqual([]);
       stats[isRefused ? "refused" : "undone"] += 1;
