@@ -5,7 +5,6 @@
 import { type AddressInfo, connect, createServer } from "node:net";
 
 export interface Door {
-  close(): Promise<void>;
   /** Called with everything that a client sends, before the server gets it: false shuts the door for that client. */
   lets: (text: string) => boolean;
   /** The way to the database through this door. */
@@ -21,9 +20,10 @@ export async function doorTo(url: string): Promise<Door> {
     client.on("error", () => {}).on("close", () => upstream.destroy());
     upstream.on("error", () => {}).on("close", () => client.destroy());
   });
+  // It is there until the tests of the file are done, whichever way that goes.
+  server.unref();
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const door: Door = {
-    close: () => new Promise((done) => server.close(() => done())),
     lets: () => true,
     url: Object.assign(new URL(url), { host: `127.0.0.1:${(server.address() as AddressInfo).port}` }).toString(),
   };

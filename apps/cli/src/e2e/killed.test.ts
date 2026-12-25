@@ -212,7 +212,6 @@ describe.skipIf(major === null)("a command that is killed", () => {
         expect(all.toSorted(), when).toEqual(listed.toSorted());
       }
       expect(nth).toBeGreaterThan(3);
-      await door.close();
     },
     300_000
   );
