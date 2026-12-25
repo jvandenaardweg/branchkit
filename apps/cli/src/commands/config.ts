@@ -242,7 +242,8 @@ function forget(file: string, names: string[]): void {
   const unknown = names.filter((name) => !known.includes(name));
   if (saved === null || unknown.length > 0) {
     throw new RefusalError(
-      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`
+      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`,
+      { code: "not-found" }
     );
   }
   const merge = {
@@ -256,7 +257,7 @@ function forget(file: string, names: string[]): void {
 function save(file: string, choice: Pick<CliSettings, "autoPrune" | "sharedIds">): void {
   const saved = readSettings(file);
   if (saved === null) {
-    throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first");
+    throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first", { code: "no-setup" });
   }
   writeSettings(file, { ...saved, ...choice });
 }

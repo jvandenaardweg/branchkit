@@ -16,7 +16,7 @@ const noCheckpoints = ({ baseDbName }: NamingConfig): string =>
 /** The database whose checkpoints this is about. It need not exist: they can outlive it, as the desktop app drops only the database. */
 function checkpointedDb({ checkout, naming }: Target): string {
   if (checkout.state === "primary") {
-    throw new RefusalError(noCheckpoints(naming));
+    throw new RefusalError(noCheckpoints(naming), { code: "primary-checkout" });
   }
   if (checkout.dbName === null) {
     throw checkout.refusal;

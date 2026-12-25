@@ -53,7 +53,9 @@ export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrim
 export const settingsIn = (commonDir: string): string => join(commonDir, SETTINGS_FILENAME);
 
 export const notInRepoError = (dir: string): RefusalError =>
-  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`);
+  new RefusalError(`${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`, {
+    code: "no-repository",
+  });
 
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
@@ -77,7 +79,9 @@ export function readSettings(path: string): CliSettings | null {
     return null;
   }
   const invalid = (reason: string): RefusalError =>
-    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`);
+    new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`, {
+      code: "bad-setup",
+    });
   let parsed: Partial<CliSettings>;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<CliSettings>;

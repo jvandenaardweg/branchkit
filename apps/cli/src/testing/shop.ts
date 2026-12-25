@@ -32,7 +32,7 @@ export interface Shop {
 export function useShop(major: number): Shop {
   const server = useServer(major);
   const shop: Shop = {
-    async cli(argv, { confirm = () => Promise.reject(new RefusalError("pass --yes")), ...more } = {}) {
+    async cli(argv, { confirm = () => Promise.reject(new RefusalError("pass --yes", { code: "needs-yes" })), ...more } = {}) {
       const [err, out]: [string[], string[]] = [[], []];
       const io: Io = {
         color: false,

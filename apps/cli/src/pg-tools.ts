@@ -128,10 +128,12 @@ export function pgToolsRoot(tools: ToolsFor, env: Record<string, string | undefi
   const byMajor = installedToolDirs(tools);
   const issue = issueWith(byMajor, tools);
   if (issue) {
-    throw new RefusalError(issue.message);
+    throw new RefusalError(issue.message, { code: "no-pg-tools" });
   }
   if (byMajor.size === 0) {
-    throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR");
+    throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR", {
+      code: "no-pg-tools",
+    });
   }
   // A folder for each set of tools: another branchkit process can need others at the same time.
   const id = createHash("sha256")

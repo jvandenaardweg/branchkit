@@ -97,7 +97,9 @@ export async function envFileFor(context: EnvContext): Promise<string> {
 export function assertEnvWritable(context: EnvContext, worktreePath: string): void {
   const problem = envSpotProblem(worktreePath, envSpot(worktreePath, context.injection).file);
   if (problem !== null) {
-    throw new RefusalError(`refusing to write the connection string: ${problem} — \`branchkit init\` picks another env file`);
+    throw new RefusalError(`refusing to write the connection string: ${problem} — \`branchkit init\` picks another env file`, {
+      code: "bad-env-file",
+    });
   }
 }
 

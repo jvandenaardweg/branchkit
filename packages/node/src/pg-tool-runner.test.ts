@@ -126,7 +126,7 @@ describe("createPgToolRunnerAt", () => {
 
   it("rejects when the bundled binary is missing from an otherwise-present major", async () => {
     mkdirSync(join(root, "16"));
-    await expect(copy()).rejects.toThrow(/bundled pg_dump not found/);
+    await expect(copy()).rejects.toMatchObject({ code: "no-pg-tools", message: expect.stringMatching(/bundled pg_dump not found/) });
   });
 
   it("copies with the tools of the server's version, and says what they say", async () => {
@@ -209,7 +209,7 @@ describe("createPgToolRunnerAt", () => {
 
   it("rejects when pg_dump fails, also when pg_restore was happy with what it got", async () => {
     bundleMajor(16, { dump: "echo part; exit 3" });
-    await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
+    await expect(copy()).rejects.toMatchObject({ code: "pg-tools-failed", message: expect.stringContaining("pg_dump exited with code 3") });
     // Its output ends before it does.
     bundleMajor(16, { dump: "echo part; exec >&-; sleep 0.3; exit 3" });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
@@ -385,7 +385,10 @@ describe("dumpSchema", () => {
   it("rejects with what pg_dump said, else with the error itself", async () => {
     bundleMajor(16, { dump: "echo 'pg_dump: error: canceling statement due to lock timeout' >&2; exit 1" });
     const runner = createPgToolRunnerAt(root, URL);
-    await expect(runner.dumpSchema("app")).rejects.toThrow(/^pg_dump: error: canceling statement due to lock timeout$/);
+    await expect(runner.dumpSchema("app")).rejects.toMatchObject({
+      code: "pg-tools-failed",
+      message: expect.stringMatching(/^pg_dump: error: canceling statement due to lock timeout$/),
+    });
     bundleMajor(16, { dump: "exit 1" });
     await expect(runner.dumpSchema("app")).rejects.toThrow("Command failed");
   });

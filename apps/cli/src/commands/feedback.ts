@@ -127,7 +127,8 @@ export async function runFeedback(
     .trim();
   if (holdsSecret(message)) {
     throw new RefusalError(
-      "that looks like it holds a connection string or password, and the issue is public — take it out and run this again, or run `branchkit feedback` without a text to write it on GitHub"
+      "that looks like it holds a connection string or password, and the issue is public — take it out and run this again, or run `branchkit feedback` without a text to write it on GitHub",
+      { code: "secret-in-text" }
     );
   }
   const { body, title, url, urlHasText } = buildIssue(message, await major);

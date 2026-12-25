@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { CodedError, RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
@@ -117,7 +117,7 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   const point = await queryRow<{ database: string; next: string; xid: string }>(source, POINT_SQL);
   const catalog = await readCatalog(source, own);
   if ([...catalog.tables.keys()].join(",") !== [...before.tables.keys()].join(",")) {
-    throw new Error("tables were created or dropped just now. Try again");
+    throw new CodedError("tables were created or dropped just now. Try again", { code: "changed-meanwhile" });
   }
   // Base can be replaced by another database with the same name. A worktree's can't without losing its start.
   const now: Point = { database: side === "base" ? point.database : point.database.split("/")[0], xid: BigInt(point.xid) };
@@ -142,10 +142,12 @@ function linkOf(catalog: Catalog, typed: string, parentName: string): Link {
   const [child, parent] = [findTable(catalog, typed.slice(0, dot)), findTable(catalog, parentName)];
   const column = child.columns.find((name) => plain(name) === typed.slice(dot + 1));
   if (column === undefined) {
-    throw new RefusalError(`there is no column ${typed}`);
+    throw new RefusalError(`there is no column ${typed}`, { code: "not-found" });
   }
   if (parent.counted === null) {
-    throw new RefusalError(`${parent.label} has no column that counts, so ${typed} can't point at a row whose number is taken`);
+    throw new RefusalError(`${parent.label} has no column that counts, so ${typed} can't point at a row whose number is taken`, {
+      code: "usage",
+    });
   }
   return {
     child: child.name,
@@ -184,7 +186,7 @@ function explain(error: unknown, target: string): unknown {
     const which = code === "23505" || code === "23P01" ? `${detail} ` : "";
     return new RefusalError(
       `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${which}Change one of the two rows, and merge again`,
-      { cause: error }
+      { cause: error, code: "breaks-rule" }
     );
   }
   return error;
@@ -228,7 +230,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: view.catalog, name: sourceDb });
     if (differences.length > 0) {
-      throw new RefusalError(`${sourceDb} and ${targetDb} don't have the same tables, and a merge needs that: ${differences.join("; ")}`);
+      throw new RefusalError(`${sourceDb} and ${targetDb} don't have the same tables, and a merge needs that: ${differences.join("; ")}`, {
+        code: "tables-differ",
+      });
     }
     const outdated = catalogDifferences(
       { catalog, name: targetDb },
@@ -236,7 +240,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     );
     if (outdated.length > 0) {
       throw new RefusalError(
-        `the tables changed since ${branch} began, in a way that no migration tells, so its changes can't be told apart: ${outdated.join("; ")}`
+        `the tables changed since ${branch} began, in a way that no migration tells, so its changes can't be told apart: ${outdated.join("; ")}`,
+        { code: "tables-differ" }
       );
     }
 
@@ -271,7 +276,8 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         (isSkipped ? leftOut : loaded).set(table.name, change);
         if (table.obstacle !== null && !isSkipped) {
           throw new RefusalError(
-            `${table.label} has changes, but it ${table.obstacle}, so they can't be merged. --skip ${table.label} leaves it alone`
+            `${table.label} has changes, but it ${table.obstacle}, so they can't be merged. --skip ${table.label} leaves it alone`,
+            { code: "table-not-mergeable" }
           );
         }
       } else if (!isSkipped) {
@@ -360,7 +366,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         try {
           await lockTables(target, catalog, changes);
           if (!isSameCatalog(catalog, await readCatalog(target, own))) {
-            throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`);
+            throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`, {
+              code: "changed-meanwhile",
+            });
           }
           await settleIds(start, idsOf[into], await stoppedIds());
           await createOwnIds(target, await readIds(start, idsOf[into]));
@@ -424,9 +432,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         } catch (error) {
           await Promise.all([start, target].map((client) => client.query("ROLLBACK").catch(() => {})));
           if (isWritten) {
-            throw new Error(
+            throw new CodedError(
               `${targetDb} has the changes, but that could not be noted (${(error as Error).message}). Merge once more, which changes nothing there`,
-              { cause: error }
+              { cause: error, code: "merge-not-noted" }
             );
           }
           throw explain(error, targetDb);

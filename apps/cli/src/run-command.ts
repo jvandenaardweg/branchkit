@@ -9,6 +9,7 @@ import { constants } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { CodedError } from "@branchkit/core/errors";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 
 import { linuxPids, orElse } from "./connections";
@@ -88,7 +89,7 @@ export function runCommand(command: string[], env: NodeJS.ProcessEnv, stop?: Abo
     const settle = (): void => void process.off("SIGTERM", forward).off("SIGHUP", forward).off("SIGINT", interrupt);
     child.on("error", (error: NodeJS.ErrnoException) => {
       settle();
-      fail(error.code === "ENOENT" ? new Error(`command not found: ${command[0]}`) : error);
+      fail(error.code === "ENOENT" ? new CodedError(`command not found: ${command[0]}`, { code: "no-program" }) : error);
     });
     child.on("close", (code, name) => {
       const end = (): void => {

@@ -18,7 +18,7 @@ export function runPromote(globals: Globals, io: Io): Promise<void> {
     const dbName = await ownDb(target, "promote");
     const issue = target.toolsIssue();
     if (issue !== null) {
-      throw new RefusalError(issue.message);
+      throw new RefusalError(issue.message, { code: "no-pg-tools" });
     }
     const { naming, worktreePath } = target;
     // Before the comparison: that is what the answer goes by.

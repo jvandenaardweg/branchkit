@@ -572,7 +572,7 @@ describe("fetchOrigin", () => {
     await first;
     expect(timesAsked("fetch")).toBe(1);
     const failing = fetchOrigin(repo);
-    await expect(failing).rejects.toThrow("git fetch origin failed");
+    await expect(failing).rejects.toMatchObject({ code: "fetch-failed", message: expect.stringContaining("git fetch origin failed") });
     expect(fetchOrigin(repo)).not.toBe(failing);
     await expect(fetchOrigin(repo)).rejects.toThrow("git fetch origin failed");
   });

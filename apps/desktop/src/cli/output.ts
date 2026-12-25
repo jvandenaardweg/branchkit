@@ -61,7 +61,7 @@ export async function confirmDestructive(prompt: string, yes: boolean): Promise<
     return true;
   }
   if (!process.stdin.isTTY) {
-    throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+    throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes", { code: "needs-yes" });
   }
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {

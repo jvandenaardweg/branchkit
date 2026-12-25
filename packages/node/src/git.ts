@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 
-import { messageOf } from "@branchkit/core/errors";
+import { CodedError, messageOf } from "@branchkit/core/errors";
 
 import { execGit } from "./exec-git";
 
@@ -228,7 +228,7 @@ async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promis
   } catch (error) {
     // Git says nothing when the timeout ended it.
     const detail = (error as { stderr: string }).stderr.trim() || messageOf(error);
-    throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
+    throw new CodedError(`git fetch origin failed: ${detail}`, { cause: error, code: "fetch-failed" });
   }
   lastFetchAtCache.delete(repoDir);
   clearAll(FETCH_STALED_CACHES);

@@ -248,7 +248,10 @@ suite("a merge on a real Postgres", () => {
     expect(await db.run("base", "SELECT id, order_id FROM activity")).toEqual([{ id: 2, order_id: 5 }]);
     await expect(db.plan("branch", { refs: { "activity.nothing": "orders" } })).rejects.toThrow("there is no column activity.nothing");
     await expect(db.plan("branch", { refs: { "activity.order_id": "products" } })).rejects.toThrow("products has no column that counts");
-    await expect(db.plan("branch", { skip: ["order"] })).rejects.toThrow("there is no table order to merge");
+    await expect(db.plan("branch", { skip: ["order"] })).rejects.toMatchObject({
+      code: "not-found",
+      message: expect.stringContaining("there is no table order to merge"),
+    });
   });
 
   it("follows a column that holds the number as text", async () => {
@@ -1271,7 +1274,7 @@ suite("a merge on a real Postgres", () => {
       { deleted: 1, inserted: 0, table: "products", updated: 0 },
     ]);
     expect(await Promise.all([contents("base"), contents("start")])).toEqual(before);
-    await expect(db.undo("base")).rejects.toThrow(/can't be undone any more/);
+    await expect(db.undo("base")).rejects.toMatchObject({ code: "undo-lost", message: expect.stringMatching(/can't be undone any more/) });
     expect((await db.merge("branch")).tables).toEqual(tables);
   });
 
@@ -1383,7 +1386,10 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')");
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 123 WHERE id = 2");
-    await expect(db.undo("base")).rejects.toThrow("these rows were written after the merge, so undoing it would lose that: orders 2");
+    await expect(db.undo("base")).rejects.toMatchObject({
+      code: "changed-since-merge",
+      message: expect.stringContaining("these rows were written after the merge, so undoing it would lose that: orders 2"),
+    });
     await db.run("base", "UPDATE orders SET total = 0 WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (11, 1)");
     await expect(db.undo("base")).rejects.toThrow(
       "rows that were added after the merge need these ones, so it can't be undone: customers 11 (orders.customer_id)"
@@ -1709,9 +1715,15 @@ suite("a merge on a real Postgres", () => {
         CREATE TRIGGER always BEFORE INSERT ON events_1 FOR EACH ROW EXECUTE FUNCTION noop(); ALTER TABLE events_1 ENABLE ALWAYS TRIGGER always;
         CREATE RULE also AS ON DELETE TO notes DO ALSO NOTIFY notes; ALTER TABLE notes ENABLE ALWAYS RULE also;`);
       await db.run("branch", "INSERT INTO events VALUES (1, 1)");
-      await expect(db.plan("branch")).rejects.toThrow("events has changes, but it has a trigger that always fires");
+      await expect(db.plan("branch")).rejects.toMatchObject({
+        code: "table-not-mergeable",
+        message: expect.stringContaining("events has changes, but it has a trigger that always fires"),
+      });
       await db.run("branch", "DELETE FROM events; INSERT INTO notes VALUES (1)");
-      await expect(db.plan("branch")).rejects.toThrow("notes has changes, but it has a rule that always fires");
+      await expect(db.plan("branch")).rejects.toMatchObject({
+        code: "table-not-mergeable",
+        message: expect.stringContaining("notes has changes, but it has a rule that always fires"),
+      });
     });
 
     it("stops when the tables change while somebody thinks about the plan", async () => {
@@ -1737,7 +1749,10 @@ suite("a merge on a real Postgres", () => {
       await db.run("base", create);
       const app = await db.connect("branch");
       await app.query(`BEGIN; LOCK TABLE products IN ACCESS EXCLUSIVE MODE; ${create}`);
-      const refused = expect(db.plan("branch")).rejects.toThrow("tables were created or dropped just now. Try again");
+      const refused = expect(db.plan("branch")).rejects.toMatchObject({
+        code: "changed-meanwhile",
+        message: expect.stringContaining("tables were created or dropped just now. Try again"),
+      });
       await waiting(db, "branch");
       await app.query("COMMIT");
       await refused;
@@ -1769,7 +1784,10 @@ suite("a merge on a real Postgres", () => {
         await writeRows(target, change);
         await assertReferences(check);
         await target.query("DELETE FROM customers WHERE id = 1");
-        await expect(assertReferences(check)).rejects.toThrow("the merge would leave 1 rows that point at nothing. Nothing was changed");
+        await expect(assertReferences(check)).rejects.toMatchObject({
+          code: "merge-failed",
+          message: expect.stringContaining("the merge would leave 1 rows that point at nothing. Nothing was changed"),
+        });
       } finally {
         await target.end();
       }
@@ -1796,7 +1814,10 @@ suite("a merge on a real Postgres", () => {
       const meanwhile = async (): Promise<void> => {
         await other.query(`BEGIN; COMMENT ON DATABASE ${db.names.branch} IS '{"start": "s"}'`);
       };
-      await expect(db.merge("branch", { meanwhile })).rejects.toThrow(/_base has the changes, but .* Merge once more/);
+      await expect(db.merge("branch", { meanwhile })).rejects.toMatchObject({
+        code: "merge-not-noted",
+        message: expect.stringMatching(/_base has the changes, but .* Merge once more/),
+      });
       await other.end();
       expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [] });
@@ -1812,7 +1833,10 @@ suite("a merge on a real Postgres", () => {
         "INSERT INTO orders (customer_id) VALUES (1); UPDATE carts SET order_id = 41, ordered = true WHERE id = 1; UPDATE carts SET name = 'x' WHERE id = 2"
       );
       await db.run("base", "INSERT INTO orders (customer_id) VALUES (2); UPDATE carts SET order_id = 1, ordered = true WHERE id = 1");
-      await expect(db.merge("branch", { take: take("target") })).rejects.toThrow(/carts .*both_set.* --skip carts leaves the table alone/);
+      await expect(db.merge("branch", { take: take("target") })).rejects.toMatchObject({
+        code: "breaks-rule",
+        message: expect.stringMatching(/carts .*both_set.* --skip carts leaves the table alone/),
+      });
     });
 
     it("sees that a value of an enum got another name, which changes rows without saying so in them", async () => {
@@ -1822,7 +1846,10 @@ suite("a merge on a real Postgres", () => {
         INSERT INTO shirts (size, also, fit) VALUES ('small', '{big}', 'small');`);
       const rename = "ALTER TYPE size RENAME VALUE 'small' TO 's'";
       await db.run("branch", rename);
-      await expect(db.plan("branch")).rejects.toThrow("shirts.size is public.size (big, small) in");
+      await expect(db.plan("branch")).rejects.toMatchObject({
+        code: "tables-differ",
+        message: expect.stringContaining("shirts.size is public.size (big, small) in"),
+      });
       await db.run("base", rename);
       const why = "the tables changed since .* began, in a way that no migration tells";
       await expect(db.plan("branch")).rejects.toThrow(new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `));
@@ -1835,7 +1862,10 @@ suite("a merge on a real Postgres", () => {
       await db.run("branch", "UPDATE products SET price = 0");
       await db.merge("branch");
       await db.run("base", "ALTER TABLE products ADD COLUMN stock int");
-      await expect(db.undo("base")).rejects.toThrow("so it can't be undone: products.stock is only in");
+      await expect(db.undo("base")).rejects.toMatchObject({
+        code: "tables-differ",
+        message: expect.stringContaining("so it can't be undone: products.stock is only in"),
+      });
       await db.run("branch", "ALTER TABLE products ADD COLUMN stock int, DROP CONSTRAINT products_pkey, ADD PRIMARY KEY (id, name)");
       await expect(db.plan("branch")).rejects.toThrow(
         `the key of products is (id) in ${db.names.base}, and (id, name) in ${db.names.branch}`
@@ -1853,7 +1883,7 @@ suite("a merge on a real Postgres", () => {
       const refusal = cantMerge(role, version as number);
       let own: MergeDatabases | null = null;
       try {
-        await expect(assertCanMerge(url.toString(), db.names.base)).rejects.toThrow(refusal);
+        await expect(assertCanMerge(url.toString(), db.names.base)).rejects.toMatchObject({ code: "missing-rights", message: refusal });
         await assertCanMerge(server.url, db.names.base);
         if ((version as number) < 150_000) {
           return;
@@ -2014,7 +2044,10 @@ suite("a merge on a real Postgres", () => {
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const app = await db.connect("base");
       await app.query("BEGIN; UPDATE orders SET total = 5 WHERE id = 2");
-      await expect(db.merge("branch")).rejects.toThrow("the tables to write to stay in use by another transaction");
+      await expect(db.merge("branch")).rejects.toMatchObject({
+        code: "in-use",
+        message: expect.stringContaining("the tables to write to stay in use by another transaction"),
+      });
       const merging = db.merge("branch");
       setTimeout(() => app.query("COMMIT"), 1200);
       expect((await merging).merged).toBe(true);

@@ -34,7 +34,8 @@ async function assertAllChecked(context: CliContext, worktreePath: string): Prom
       `  checked:      ${folders.checked}`,
       ...folders.unchecked.map((folder) => `  not checked:  ${folder}`),
       `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge <branch>\` in ${context.mainWorktreeRoot}`,
-    ].join("\n")
+    ].join("\n"),
+    { code: "migrations-unchecked" }
   );
 }
 

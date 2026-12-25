@@ -46,7 +46,8 @@ const IDENTIFIER_PATTERN = /^[A-Za-z0-9_]+$/;
 export function assertSafeIdentifier(label: string, value: string): void {
   if (!IDENTIFIER_PATTERN.test(value) || value.length > MAX_IDENTIFIER_LENGTH) {
     throw new RefusalError(
-      `invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`
+      `invalid ${label}: "${value}" — only letters, digits, and underscores (max ${MAX_IDENTIFIER_LENGTH}) are allowed`,
+      { code: "bad-name" }
     );
   }
 }
@@ -66,18 +67,22 @@ export function assertNamingSafe(naming: NamingConfig): void {
   assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
   if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
     throw new RefusalError(
-      `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`
+      `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`,
+      { code: "bad-name" }
     );
   }
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
-    throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`);
+    throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`, {
+      code: "bad-name",
+    });
   }
   // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
   // slug would derive their exact name and a create/drop would clobber the source of
   // truth. Reject the overlap at config time so it can never reach a destructive op.
   if (naming.baseDbName.startsWith(naming.devDbPrefix) || naming.snapshotDbName.startsWith(naming.devDbPrefix)) {
     throw new RefusalError(
-      `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`
+      `invalid devDbPrefix: "${naming.devDbPrefix}" is a prefix of the base or snapshot database name — a worktree clone could then collide with and overwrite them`,
+      { code: "bad-name" }
     );
   }
 }

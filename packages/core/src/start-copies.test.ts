@@ -442,12 +442,18 @@ describe("the start a merge writes to", () => {
   it("is refused when there is none, saying what does work", async () => {
     const { copies, ctx, pg } = project();
     await createWorktreeDb({ ...ctx, snapshotSync: undefined }, A);
-    await expect(privateStart(ctx, A)).rejects.toThrow(/no record of the data app_dev_wt_a began with.*a promote works without/);
+    await expect(privateStart(ctx, A)).rejects.toMatchObject({
+      code: "no-merge-start",
+      message: expect.stringMatching(/no record of the data app_dev_wt_a began with.*a promote works without/),
+    });
 
     await createWorktreeDb(ctx, B);
     const { dbName } = await privateStart(ctx, B);
     pg.dbs.delete(dbName);
-    await expect(privateStart(ctx, B)).rejects.toThrow(/the copy of the data app_dev_wt_b began with is gone/);
+    await expect(privateStart(ctx, B)).rejects.toMatchObject({
+      code: "no-merge-start",
+      message: expect.stringMatching(/the copy of the data app_dev_wt_b began with is gone/),
+    });
     expect(copies()).toEqual([]);
     await expect(privateStart(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
   });

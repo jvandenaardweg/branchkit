@@ -3,7 +3,7 @@
  */
 import { userInfo } from "node:os";
 
-import { messageOf } from "@branchkit/core/errors";
+import { codeOf, type ErrorCode, messageOf } from "@branchkit/core/errors";
 import { dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
@@ -81,6 +81,8 @@ export function serverOnlyUrl(url: string): string | null {
 
 export interface Base {
   /** True when the string points at one of Branchkit's own copies: another source may still have the real base. */
+  /** What a refusal over `problem` is called. */
+  code: ErrorCode;
   derived: boolean;
   name: string;
   problem: string | null;
@@ -91,12 +93,21 @@ export interface Base {
 
 /** Connect to a candidate and judge it by the rules every command applies. Never throws: what is wrong is `problem`. */
 export async function checkBase(url: string, source: Base["source"], allowRemote: boolean): Promise<Base> {
-  const base: Base = { derived: false, name: dbNameFromConnectionString(url) ?? "(no database)", problem: null, server: null, source, url };
+  const base: Base = {
+    code: "bad-base",
+    derived: false,
+    name: dbNameFromConnectionString(url) ?? "(no database)",
+    problem: null,
+    server: null,
+    source,
+    url,
+  };
   try {
     base.name = assertBaseUrl(url, allowRemote);
     base.server = await readServer(url);
     const db = base.server.databases.find((candidate) => candidate.name === base.name);
     if (!db) {
+      base.code = "no-base";
       base.problem = `There is no database "${base.name}" on this server.`;
     } else if (isDerivedDb(db.meta) && kindOf(db.meta) !== "snapshot") {
       base.derived = true;
@@ -110,6 +121,7 @@ export async function checkBase(url: string, source: Base["source"], allowRemote
       base.problem = `"${base.name}" is a snapshot or backup that Branchkit made, not your base.`;
     }
   } catch (error) {
+    base.code = codeOf(error);
     base.problem = messageOf(error);
   }
   return base;

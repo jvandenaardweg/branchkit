@@ -6,7 +6,7 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 
-import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
+import { codeOf, type ErrorCode, isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 
 import type { InitOptions } from "./commands/init/init";
@@ -101,7 +101,9 @@ function withAdvice(program: Command, error: string): string {
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
 const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
-  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`));
+  Promise.reject(
+    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "needs-yes" })
+  );
 
 const EXAMPLES = `
 Examples:
@@ -558,7 +560,7 @@ function wantsJson(argv: string[]): boolean {
 
 /**
  * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
- * the result, or `{error, refused}` when there is none.
+ * the result, or `{error, code, refused}` when there is none.
  */
 export async function runCli(argv: string[], given: Io = defaultIo()): Promise<number> {
   let hasResult = false;
@@ -572,9 +574,9 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     },
   };
   /** Says why there is no result, and gives the code to exit with. */
-  const fail = (message: string, refused: boolean): number => {
+  const fail = (message: string, code: ErrorCode, refused: boolean): number => {
     if (wantsJson(argv) && !hasResult) {
-      io.out(JSON.stringify({ error: message, refused }));
+      io.out(JSON.stringify({ error: message, code, refused }));
     }
     return refused ? 2 : 1;
   };
@@ -590,6 +592,7 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
         withAdvice(program, message)
           .trim()
           .replace(/^error: /, ""),
+        "usage",
         true
       );
     }
@@ -600,13 +603,13 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     const { escaped } = await import("./output/text");
     const message = messageOf(error).split("\n").map(escaped).join("\n");
     io.err(`error: ${message}`);
-    return fail(message, isRefusalError(error));
+    return fail(message, codeOf(error), isRefusalError(error));
   };
   const program = buildProgram(io);
   const noticeAtTheEnd = noticeUpdates(program, io);
   try {
     if (runsWithoutDashes(argv)) {
-      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev", { code: "usage" });
     }
     await program.parseAsync(argv, { from: "user" });
     await noticeAtTheEnd(false);

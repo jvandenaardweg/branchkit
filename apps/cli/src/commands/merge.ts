@@ -58,7 +58,8 @@ export function parseTake(typed: string[]): Choices {
     const side = one.slice(at + 1);
     if (!isSide(side) || at === 0) {
       throw new RefusalError(
-        `--take ${quoted(one)} does not say which side wins: give base or branch, for everything or as <table>=<side> or <table>:<key>=<side>`
+        `--take ${quoted(one)} does not say which side wins: give base or branch, for everything or as <table>=<side> or <table>:<key>=<side>`,
+        { code: "usage" }
       );
     }
     if (at === -1) {
@@ -77,7 +78,7 @@ export function parseRefs(typed: string[]): Record<string, string> {
       .map((one) => {
         const [column, table, ...rest] = one.split("=");
         if (!(column.includes(".") && table) || rest.length > 0) {
-          throw new RefusalError(`--ref ${quoted(one)} does not say what points where: give <table>.<column>=<table>`);
+          throw new RefusalError(`--ref ${quoted(one)} does not say what points where: give <table>.<column>=<table>`, { code: "usage" });
         }
         return [column, table];
       })
@@ -124,7 +125,8 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
   const fromBase = `\`${command}\``;
   if (name === undefined) {
     throw new RefusalError(
-      `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${await intoBase(branch)}`
+      `say whose changes to bring in: ${fromBase} brings those of ${baseDbName} into ${own}\nThe other way round: ${await intoBase(branch)}`,
+      { code: "usage" }
     );
   }
   if (await isBaseName(context, name)) {
@@ -132,14 +134,20 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
   }
   if (name === branch || name === own) {
     throw new RefusalError(
-      `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`
+      `a merge goes into the database of the checkout it runs in. To bring this branch into ${baseDbName}: ${await intoBase(branch)}`,
+      { code: "wrong-checkout" }
     );
   }
   const { exists } = await findBranchDb(ctx, mainWorktreeRoot, name, own);
   if (!exists) {
-    throw new RefusalError(`branch "${name}" has no database to merge\nHere, ${fromBase} brings in the changes of ${baseDbName}`);
+    throw new RefusalError(`branch "${name}" has no database to merge\nHere, ${fromBase} brings in the changes of ${baseDbName}`, {
+      code: "no-database",
+    });
   }
-  throw new RefusalError(`a branch gets another one's changes through ${baseDbName}: first ${await intoBase(name)}, then ${fromBase} here`);
+  throw new RefusalError(
+    `a branch gets another one's changes through ${baseDbName}: first ${await intoBase(name)}, then ${fromBase} here`,
+    { code: "wrong-checkout" }
+  );
 }
 
 /** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
@@ -191,7 +199,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
       (run) => `Merge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`
     )),
   ];
-  throw new RefusalError(lines.join("\n"));
+  throw new RefusalError(lines.join("\n"), { code: "migrations-differ" });
 }
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
@@ -251,13 +259,15 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
         continue;
       }
       throw new RefusalError(
-        `there is no conflict in ${name}, so --take ${quoted(`${name}=${side}`)} settles nothing. Nothing was changed`
+        `there is no conflict in ${name}, so --take ${quoted(`${name}=${side}`)} settles nothing. Nothing was changed`,
+        { code: "not-found" }
       );
     }
     if (meant.some(({ choices, take }) => take === name && !choices.includes(side))) {
       const other = side === "base" ? "branch" : "base";
       throw new RefusalError(
-        `${name} can't be taken from the ${side}: that would break a rule of the tables. --take ${quoted(`${name}=${other}`)} leaves the row as it is there`
+        `${name} can't be taken from the ${side}: that would break a rule of the tables. --take ${quoted(`${name}=${other}`)} leaves the row as it is there`,
+        { code: "breaks-rule" }
       );
     }
   }
@@ -358,7 +368,8 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
             io.err(line);
           }
           throw new RefusalError(
-            `nothing is merged, as ${why}. Show the user what it does now, and pass --yes --plan ${codeOf(now)} once they agree to that`
+            `nothing is merged, as ${why}. Show the user what it does now, and pass --yes --plan ${codeOf(now)} once they agree to that`,
+            { code: "plan-changed" }
           );
         };
         const noLonger = `this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --take, --skip or --ref is another`;
@@ -429,12 +440,14 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
 /** `merge --undo` — take the last merge into this checkout's database out of it again. */
 async function undo(globals: Globals, io: Io, context: Target, name: string | undefined, opts: MergeOptions): Promise<void> {
   if (name !== undefined) {
-    throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
+    throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out", {
+      code: "usage",
+    });
   }
   const flags = { "--dry-run": opts.dryRun, "--plan": opts.plan, "--ref": opts.ref, "--skip": opts.skip, "--take": opts.take };
   const given = Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
   if (given.length > 0) {
-    throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);
+    throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`, { code: "usage" });
   }
   const { checkout, ctx, naming } = context;
   const onBase = checkout.state === "primary";
@@ -442,11 +455,13 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
   const metas = await readDbMetas(ctx.connector, [into]);
   const { mergedAt, mergedFrom } = metas.get(into) ?? {};
   if (mergedAt === undefined || mergedFrom === undefined) {
-    throw new RefusalError(`there is no merge into ${into} to undo`);
+    throw new RefusalError(`there is no merge into ${into} to undo`, { code: "nothing-to-undo" });
   }
   const branch = onBase ? mergedFrom : into;
   if (!(await readDbMetas(ctx.connector, [branch])).has(branch)) {
-    throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`);
+    throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`, {
+      code: "undo-lost",
+    });
   }
   if (
     !(await confirmed(

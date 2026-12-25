@@ -131,7 +131,9 @@ export function detachedDbNameFor(worktreePath: string, token: string | null, cf
     return `${cfg.devDbPrefix}${DETACHED_INFIX}${dirSlug}`;
   }
   if (token === null) {
-    throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`);
+    throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`, {
+      code: "detached-head",
+    });
   }
   return tokenDbNameFor(token, cfg);
 }
@@ -232,7 +234,8 @@ export function isMadeForBranch({ meta }: DbWithMeta): boolean {
 
 const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalError =>
   new RefusalError(
-    `refusing to use "${name}": it belongs to ${meta.worktreePath} (${meta.worktreeBranch ?? "no branch"}), in another clone or project — ${wayOn}`
+    `refusing to use "${name}": it belongs to ${meta.worktreePath} (${meta.worktreeBranch ?? "no branch"}), in another clone or project — ${wayOn}`,
+    { code: "name-taken" }
   );
 
 /**
@@ -276,7 +279,8 @@ export function matchWorktreeDb(
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
       throw new RefusalError(
-        `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`
+        `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`,
+        { code: "detached-head" }
       );
     }
     // What the id says goes before the guess that a branch which is gone was renamed to this one.
@@ -318,11 +322,14 @@ export function matchWorktreeDb(
     return { dbName: tokenDbNameFor(token, cfg), kind: fallback ? "adopted" : "new" };
   }
   if (otherBase !== undefined) {
-    throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`);
+    throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`, {
+      code: "name-taken",
+    });
   }
   if (!isMade) {
     throw new RefusalError(
-      `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`
+      `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`,
+      { code: "name-taken" }
     );
   }
   if (existing.usedElsewhere) {
@@ -330,19 +337,23 @@ export function matchWorktreeDb(
   }
   if (isLeftOver) {
     throw new RefusalError(
-      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`
+      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`,
+      { code: "name-taken" }
     );
   }
   if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
-    throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`);
+    throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`, {
+      code: "name-taken",
+    });
   }
   throw heldElsewhere(dbName, existing.meta);
 }
 
 const heldElsewhere = (dbName: string, { worktreeBranch, worktreePath }: DbMeta): RefusalError =>
   new RefusalError(
-    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`
+    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`,
+    { code: "name-taken" }
   );
 
 /**

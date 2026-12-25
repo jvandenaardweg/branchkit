@@ -338,7 +338,7 @@ export function findTable({ tables }: Catalog, typed: string): Table {
         .join(".")
     );
   if (found === undefined) {
-    throw new RefusalError(`there is no table ${typed} to merge`);
+    throw new RefusalError(`there is no table ${typed} to merge`, { code: "not-found" });
   }
   return found;
 }

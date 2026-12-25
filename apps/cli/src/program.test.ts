@@ -43,22 +43,22 @@ describe("--json", () => {
     // No server listens there.
     expect(await failure("ls", "--json", "--url", "postgres://localhost:1/shop")).toEqual({
       code: 1,
-      result: { error: expect.stringContaining("Could not connect to Postgres"), refused: false },
+      result: { error: expect.stringContaining("Could not connect to Postgres"), code: "unreachable-server", refused: false },
     });
     expect(await failure("--json", "run", "npm", "test")).toEqual({
       code: 2,
-      result: { error: "put -- before the command: branchkit run -- npm run dev", refused: true },
+      result: { error: "put -- before the command: branchkit run -- npm run dev", code: "usage", refused: true },
     });
   });
 
   it("does so for what commander refuses, with the same advice", async () => {
     expect(await failure("tre", "--json")).toEqual({
       code: 2,
-      result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", refused: true },
+      result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "usage", refused: true },
     });
     const { result } = await failure("new", "coupons", "--json");
-    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), refused: true });
-    expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { refused: true } });
+    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), code: "usage", refused: true });
+    expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "usage", refused: true } });
   });
 
   it("asks nothing, also on a terminal", async () => {

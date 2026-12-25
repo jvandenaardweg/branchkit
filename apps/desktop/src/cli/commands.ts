@@ -209,7 +209,8 @@ async function checkoutOfBranch(deps: CommandDeps, startDir: string, branch: str
     return startDir;
   }
   throw new RefusalError(
-    `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`
+    `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`,
+    { code: "wrong-checkout" }
   );
 }
 

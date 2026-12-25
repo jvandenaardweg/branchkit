@@ -1,6 +1,6 @@
 /** Writes to the target: the locks, the rows, and the note of what was merged into it. */
 import { dbCommentSql, type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/db-meta";
-import { RefusalError } from "@branchkit/core/errors";
+import { CodedError, RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
 
 import { copyRows, queryRow } from "../snapshot-sync";
@@ -40,7 +40,10 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
         throw error;
       }
       if (attempt === LOCK_TRIES) {
-        throw new Error("the tables to write to stay in use by another transaction. Try again when it is done", { cause: error });
+        throw new CodedError("the tables to write to stay in use by another transaction. Try again when it is done", {
+          cause: error,
+          code: "in-use",
+        });
       }
       await target.query("ROLLBACK TO SAVEPOINT locks");
     }
@@ -70,8 +73,9 @@ export async function writeRows(target: Client, { added, gone, table }: Change):
   );
   const written = await replaceRows(target, table, [gone], added);
   if (written.gone !== planned.gone || written.added !== planned.added) {
-    throw new Error(
-      `${table.label}: took out ${written.gone} rows and put in ${written.added}, instead of ${planned.gone} and ${planned.added}. Nothing was changed`
+    throw new CodedError(
+      `${table.label}: took out ${written.gone} rows and put in ${written.added}, instead of ${planned.gone} and ${planned.added}. Nothing was changed`,
+      { code: "merge-failed" }
     );
   }
 }
@@ -135,7 +139,7 @@ export async function keepQuiet(...clients: Client[]): Promise<void> {
         client,
         "SELECT quote_ident(current_user) AS role, current_setting('server_version_num')::int AS version"
       );
-      throw new RefusalError(cantMerge(role, version), { cause: error });
+      throw new RefusalError(cantMerge(role, version), { cause: error, code: "missing-rights" });
     }
   }
 }

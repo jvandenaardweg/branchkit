@@ -3,6 +3,7 @@
 import { detectDrizzleMigrations } from "@branchkit/core/adapters/drizzle";
 import { detectPrismaMigrations } from "@branchkit/core/adapters/prisma";
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
+import { CodedError } from "@branchkit/core/errors";
 import type { DbLock, PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { MigrationType } from "@branchkit/core/project-schema";
 import { backupDbPrefix, dbNameFromConnectionString, type NamingConfig } from "@branchkit/core/worktree-naming";
@@ -116,10 +117,10 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string): n
   // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
   const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
   if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
-    throw new Error(blockedMessage(address, inCodex));
+    throw new CodedError(blockedMessage(address, inCodex), { code: "unreachable-server" });
   }
   if (isUnreachableError(error)) {
-    throw new Error(`Could not connect to Postgres at ${address} — is the database running?`);
+    throw new CodedError(`Could not connect to Postgres at ${address} — is the database running?`, { code: "unreachable-server" });
   }
   throw error;
 }

@@ -3,7 +3,7 @@
  * its latest `GRANT`, and for a dump, which is restored without all of it.
  */
 import { quoteIdent } from "./data-diff";
-import { messageOf } from "./errors";
+import { CodedError, messageOf } from "./errors";
 import type { PgConnector, SqlClient } from "./pg-ports";
 
 /** What `role`, quoted or PUBLIC, may do, and whether it may pass that on. */
@@ -115,7 +115,9 @@ async function settle(client: SqlClient, wanted: Owned[], read: () => Promise<Ma
   const lost: string[] = [];
   const lose = (what: string, { kind, name, runsAsOwner }: Owned, why: string): unknown => {
     if (runsAsOwner) {
-      throw new Error(`could not set the ${what} of ${kind} ${name} in the copy, which runs with the rights of its owner: ${why}`);
+      throw new CodedError(`could not set the ${what} of ${kind} ${name} in the copy, which runs with the rights of its owner: ${why}`, {
+        code: "copy-failed",
+      });
     }
     return lost.push(`the ${what} of ${kind === "DATABASE" ? "the database" : `${kind} ${name}`} (${why})`);
   };

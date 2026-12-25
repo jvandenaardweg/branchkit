@@ -325,7 +325,7 @@ export class Setup {
   save(): void {
     const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
     if (!base || base.problem !== null) {
-      throw new RefusalError(base?.problem ?? "no base database chosen");
+      throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "no-connection-string" });
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,

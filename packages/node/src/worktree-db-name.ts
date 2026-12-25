@@ -8,7 +8,9 @@ import { RefusalError } from "@branchkit/core/errors";
 import { getBranchForPath } from "./git";
 
 export function detachedHeadError(worktreePath: string): Error {
-  return new RefusalError(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`);
+  return new RefusalError(`worktree at ${worktreePath} is in detached HEAD state — cannot derive a database name`, {
+    code: "detached-head",
+  });
 }
 
 /** The worktree's branch, refusing detached HEAD. `getBranch` is injectable for tests. */

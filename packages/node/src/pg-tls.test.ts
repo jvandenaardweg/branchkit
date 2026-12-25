@@ -84,17 +84,21 @@ describe("the encryption that a connection string asks for", () => {
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
 
     writeFileSync(ca, "");
-    expect(() => tlsOptions(url("sslmode=require"))).toThrow(new RefusalError(`${ca}, the sslrootcert to trust, has no certificate in it`));
+    expect(() => tlsOptions(url("sslmode=require"))).toThrow(
+      new RefusalError(`${ca}, the sslrootcert to trust, has no certificate in it`, { code: "bad-connection-string" })
+    );
   });
 
   it("does not trust the usual CAs without the host name", () => {
     for (const mode of ["require", "verify-ca"]) {
       const refused = `sslrootcert=system needs sslmode=verify-full, not ${mode}`;
       vi.stubEnv("PGSSLROOTCERT", undefined);
-      expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused));
-      expect(() => tlsEnv(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused));
+      expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(
+        new RefusalError(refused, { code: "bad-connection-string" })
+      );
+      expect(() => tlsEnv(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused, { code: "bad-connection-string" }));
       vi.stubEnv("PGSSLROOTCERT", "system");
-      expect(() => tlsOptions(url(`sslmode=${mode}`))).toThrow(new RefusalError(refused));
+      expect(() => tlsOptions(url(`sslmode=${mode}`))).toThrow(new RefusalError(refused, { code: "bad-connection-string" }));
     }
     expect(tlsOptions(url("sslmode=verify-full"))).toEqual({});
     expect(tlsOptions(url("sslmode=disable"))).toBe(false);
@@ -119,14 +123,17 @@ describe("the encryption that a connection string asks for", () => {
     for (const text of ["", "\n", "the ca", "-----BEGIN PRIVATE KEY-----"]) {
       writeFileSync(file, text);
       expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=${file}`))).toThrow(
-        new RefusalError(`${file}, the sslrootcert to trust, has no certificate in it`)
+        new RefusalError(`${file}, the sslrootcert to trust, has no certificate in it`, { code: "bad-connection-string" })
       );
     }
   });
 
   it("refuses what it can't do as asked", () => {
     expect(() => tlsOptions(url("sslmode=required"))).toThrow(
-      new RefusalError('the connection string has sslmode "required" — use one of disable, allow, prefer, require, verify-ca, verify-full')
+      new RefusalError(
+        'the connection string has sslmode "required" — use one of disable, allow, prefer, require, verify-ca, verify-full',
+        { code: "bad-connection-string" }
+      )
     );
     expect(() => tlsEnv(url("sslmode=verify-ca"))).toThrow(
       "sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file>"

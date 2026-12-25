@@ -36,7 +36,7 @@ export async function orUseBase<T>(read: Promise<T>, inPrimary: boolean): Promis
     return await read;
   } catch (error) {
     throw error instanceof RefusalError && !inPrimary
-      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``)
+      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``, { code: error.code })
       : error;
   }
 }
@@ -115,7 +115,8 @@ export async function ownDb(target: Target, what: string): Promise<string> {
       ? `: it stays on the shared ${target.naming.baseDbName}, as was chosen. \`branchkit new\` would change that choice`
       : " — `branchkit new` creates one";
   throw new RefusalError(
-    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`
+    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`,
+    { code: "no-database" }
   );
 }
 
@@ -139,7 +140,7 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   const question = `this worktree has no database of its own${
     io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
   }`;
-  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
+  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "undecided" });
 }
 
 /** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
@@ -215,14 +216,12 @@ export async function namedBranchDb(
   const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name ?? context.naming.baseDbName);
   const others = branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
   if (name === undefined) {
-    throw new RefusalError(`${words.none}\n${others}`);
+    throw new RefusalError(`${words.none}\n${others}`, { code: "usage" });
   }
   if (exists) {
     return { dbName, path };
   }
-  throw new RefusalError(
-    (await isBaseName(context, name))
-      ? `this checkout works on ${context.naming.baseDbName} itself. ${words.base}`
-      : `branch "${name}" has no database to ${words.verb}\n${others}`
-  );
+  throw (await isBaseName(context, name))
+    ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "primary-checkout" })
+    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${others}`, { code: "no-database" });
 }

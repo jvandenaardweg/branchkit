@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 
 import type { LocalBranches } from "@branchkit/core/branch-id";
-import { messageOf } from "@branchkit/core/errors";
+import { codeOf, type ErrorCode, messageOf } from "@branchkit/core/errors";
 import { type SkippedDb, skipMessage, type SkipReason } from "@branchkit/core/orphans";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import {
@@ -30,6 +30,7 @@ export interface Dropped {
 }
 
 export interface Failed {
+  code: ErrorCode;
   error: string;
   name: string;
 }
@@ -142,7 +143,7 @@ export async function dropLeftOver(
   } catch (error) {
     return isObjectInUse(error)
       ? { dropped: null, failed: [], skipped: { message: "something is connected to it", name: db.name, reason: "in-use" } }
-      : { dropped: null, failed: [{ error: messageOf(error), name: db.name }], skipped: null };
+      : { dropped: null, failed: [{ error: messageOf(error), code: codeOf(error), name: db.name }], skipped: null };
   }
   const checkpoints: string[] = [];
   const failed: Failed[] = [];
@@ -151,7 +152,7 @@ export async function dropLeftOver(
       await dropCheckpoint(ctx, db.name, checkpoint.name, { force: false });
       checkpoints.push(checkpoint.name);
     } catch (error) {
-      failed.push({ error: messageOf(error), name: checkpoint.dbName });
+      failed.push({ error: messageOf(error), code: codeOf(error), name: checkpoint.dbName });
     }
   }
   return { dropped: { checkpoints, name: db.name }, failed, skipped: null };
@@ -206,7 +207,7 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
         swept.noticed.push(name);
       }
     } catch (error) {
-      swept.failed.push({ error: messageOf(error), name });
+      swept.failed.push({ error: messageOf(error), code: codeOf(error), name });
     }
   }
   for (const db of found.orphans) {
