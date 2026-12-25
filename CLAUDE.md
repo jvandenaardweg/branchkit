@@ -200,6 +200,9 @@ Follow these when committing:
 - Force a specific version with a `Release-As: X.Y.Z` footer. Bypass the hook only when truly
   necessary with `git commit --no-verify`.
 
+Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread:
+nothing else marks it as fixed.
+
 ---
 
 # Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
