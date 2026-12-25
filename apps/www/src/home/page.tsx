@@ -161,7 +161,7 @@ function Start() {
           Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
         <Card picture={<NewPicture />} command="branchkit new">
-          Run it in a worktree or on a branch to give it its own database, data included.
+          Run it in a worktree or on a branch. It clones your dev database, data included.
         </Card>
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on the branch’s database.
