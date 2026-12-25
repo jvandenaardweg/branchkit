@@ -84,7 +84,10 @@ jobs:
           key: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-
 
-      # Turbo knows without anything installed whether a package, or what it uses, changed since a run that passed. If not, it
+      # Turbo wants pnpm to be there, also when it only replays a run.
+      - uses: pnpm/action-setup@v6
+
+      # Turbo knows without the dependencies whether a package, or what it uses, changed since a run that passed. If not, it
       # replays that run here, and the rest of the job is skipped.
       - &earlier
         name: Look for an earlier run that passed
@@ -99,10 +102,6 @@ jobs:
           status="$(turbo $SUITE --dry=json -- $ARGS | jq -r '.tasks[] | select(.command | startswith("vitest")) | .cache.status')"
           echo "status=$status" >> "$GITHUB_OUTPUT"
           [[ "$status" != HIT ]] || turbo $SUITE -- $ARGS
-
-      - &pnpm-if-new
-        uses: pnpm/action-setup@v6
-        if: steps.earlier.outputs.status != 'HIT'
 
       - &node-if-new
         uses: actions/setup-node@v7
@@ -162,8 +161,8 @@ jobs:
           key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-
 
+      - uses: pnpm/action-setup@v6
       - *earlier
-      - *pnpm-if-new
       - *node-if-new
       - *install-if-new
 
