@@ -1,3 +1,5 @@
+import { availableParallelism } from "node:os";
+
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../core/src/testing/fast-git";
@@ -6,8 +8,9 @@ skipGitStarter();
 
 export default defineConfig({
   test: {
-    // More at once are no faster, and each file has a Postgres server of its own. GitHub's runners have fewer cores.
-    maxWorkers: process.env.CI ? undefined : 6,
+    // More at once are no faster, and each file has a Postgres server of its own. With fewer cores it is one less than those, as
+    // Vitest does by itself.
+    maxWorkers: Math.min(6, Math.max(1, availableParallelism() - 1)),
     globals: true,
     environment: "node",
     exclude: [...configDefaults.exclude],
