@@ -8,6 +8,7 @@ import fcntl
 import os
 import pty
 import select
+import signal
 import struct
 import sys
 import termios
@@ -29,6 +30,9 @@ while terminal in sources:
             data = b""
         if not data:
             sources.remove(source)
+            if source == 0:
+                # Nobody is there any more: a question would wait forever.
+                os.kill(child, signal.SIGHUP)
         elif source == 0:
             os.write(terminal, data)
         else:

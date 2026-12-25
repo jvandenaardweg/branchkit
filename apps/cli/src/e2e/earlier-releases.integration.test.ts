@@ -9,7 +9,8 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { computerIn, quote } from "../testing/computer";
+import { quoted } from "../output/text";
+import { computerIn } from "../testing/computer";
 import { PROGRAM, TOOLS_OF_PROGRAM } from "../testing/one-file";
 import { makeProducts } from "../testing/products";
 import { useServer } from "../testing/server";
@@ -73,9 +74,9 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       // What the earlier release does: a copy, a fork of it, a worktree that stays on the base, a branch in the main folder, a
       // merge and a checkpoint. The first one had no branches outside worktrees, and no merge.
       const isFirst = version === "0.1.1";
-      const older = `exec ${quote(process.execPath)} ${quote(await fileOf(version, sha256))}`;
+      const older = `exec ${quoted(process.execPath)} ${quoted(await fileOf(version, sha256))}`;
       const help = await ok(main, "branchkit --help");
-      const update = install(PROGRAM === null ? older : `PATH=${quote(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
+      install(PROGRAM === null ? older : `PATH=${quoted(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);
       await ok(main, "branchkit init");
       for (const path of [sale, tax, login]) {
@@ -97,7 +98,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await sql(base, "UPDATE product SET name = 'big chair' WHERE id = 2");
 
       // After the update every folder is on the database that it was on.
-      update();
+      install();
       expect(await ok(main, "branchkit --help")).toBe(help);
       const { databases } = await json(main, "tree");
       expect((databases as { name: string }[]).map(({ name }) => name)).toEqual(

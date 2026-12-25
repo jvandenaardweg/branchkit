@@ -19,7 +19,11 @@ const major = systemPgMajor();
 /** The command that a refusal gives for what `database` lacks. */
 function adviceFor(refusal: string, database: string): string {
   const [, how = ""] = refusal.split(`${database} lacks migrations that `);
-  return /`(branchkit run -- [^`]+)`/.exec(how)?.[1] ?? `echo ${JSON.stringify(`nothing for ${database} in: ${refusal}`)}; exit 1`;
+  const advice = /`(branchkit run -- [^`]+)`/.exec(how)?.[1];
+  if (advice === undefined) {
+    throw new Error(`nothing for ${database} in: ${refusal}`);
+  }
+  return advice;
 }
 
 describe.skipIf(major === null)("a project with a real migration tool", () => {
@@ -29,8 +33,10 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
   beforeAll(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-orm-")));
   });
-  afterAll(() => {
+  afterAll(async () => {
     rmSync(tmp, { force: true, recursive: true });
+    // Not in a test: Prisma has one for a moment, while the others run.
+    expect(await sql("postgres", "SELECT datname FROM pg_database WHERE datname LIKE '%shadow%'")).toEqual([]);
   });
 
   it.concurrent.each(ORM_TOOLS.filter(({ oldestPostgres = 0 }) => (major as number) >= oldestPostgres))(
@@ -77,6 +83,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await ok(sale, "cp ../shop/.env .env");
       const saleDb = String((await json(sale, "new")).database);
       const taxDb = String((await json(tax, "new")).database);
+      await ok(sale, "branchkit checkpoint save begin");
       addColumn(sale, tool, "product", "sale");
       await tool.migrate(computer, sale, "add_sale");
       addColumn(tax, tool, "customer", "tax");
@@ -91,6 +98,14 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await tool.check(computer, sale);
       await tool.check(computer, tax, "branchkit run -- ");
       expect(await json(sale, "status")).toMatchObject({ migrations: { state: "ahead" } });
+
+      // A database that goes back to before the migration takes it once more.
+      for (const back of ["checkpoint restore begin --yes", "reset --yes"]) {
+        await ok(sale, `branchkit ${back}`);
+        expect(await rows(saleDb, "product")).toBe("1 lamp 10, 2 chair 20, 3 rug 30");
+        await ok(sale, tool.applyCommand);
+        await tool.check(computer, sale);
+      }
 
       await sql(saleDb, "UPDATE product SET sale = 8 WHERE id = 1; DELETE FROM product WHERE id = 3");
       await sql(taxDb, "UPDATE customer SET tax = 21");
@@ -175,7 +190,6 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const listed = (databases as { name: string }[]).map(({ name }) => name).toSorted();
       expect(names.filter((name) => name.includes(slug)).toSorted()).toEqual(listed);
       expect(listed).toEqual([base, backup, expect.stringMatching(/_snapshot$/)]);
-      expect(names.filter((name) => name.includes("shadow"))).toEqual([]);
     },
     300_000
   );

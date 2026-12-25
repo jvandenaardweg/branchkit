@@ -72,9 +72,9 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     await seat.sees("1 changed");
     seat.type(ESCAPE);
     expect((await seat.sees("save checkpoint")).some((line) => line.length > 100)).toBe(true);
-    seat.type("");
     writeFileSync(join(tmp, "small"), "");
-    const small = await seat.sees("quit");
+    // Only a small screen has that at the end of a line.
+    const small = await seat.sees("copy URL\n");
     expect(small.length).toBeLessThanOrEqual(24);
     expect(Math.max(...small.map((line) => line.length))).toBeLessThanOrEqual(70);
 
@@ -104,22 +104,19 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
   }, 60_000);
 
   it("asks before it drops data, and which database to run on", async () => {
-    const no = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
-    await no.sees("Continue? [y/N]");
-    no.type(`n${ENTER}`);
-    expect((await no.ended).out).toMatch(AS_BEFORE);
+    const resetWith = async (answer: string): Promise<string | undefined> => {
+      const seat = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
+      await seat.sees("Continue? [y/N]");
+      seat.type(answer);
+      const { out } = await seat.ended;
+      expect(out).toMatch(AS_BEFORE);
+      return AS_BEFORE.exec(out)?.[1];
+    };
+    await resetWith(`n${ENTER}`);
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
-    const stop = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
-    await stop.sees("Continue? [y/N]");
-    stop.type(CTRL_C);
-    const stopped = AS_BEFORE.exec((await stop.ended).out);
-    expect(stopped).not.toBeNull();
-    expect(stopped?.[1]).not.toBe("0");
+    expect(await resetWith(CTRL_C)).not.toBe("0");
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
-    const yes = computer.sit(sale, `branchkit reset; ${AFTER}`, "80x24");
-    await yes.sees("Continue? [y/N]");
-    yes.type(`y${ENTER}`);
-    expect((await yes.ended).out).toMatch(AS_BEFORE);
+    expect(await resetWith(`y${ENTER}`)).toBe("0");
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
 
     computer.git(main, "worktree", "add", "-q", "-b", "fix-tax", tax);

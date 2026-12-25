@@ -21,7 +21,10 @@ import { systemPgMajor } from "../testing/system-pg";
 
 const major = systemPgMajor();
 
-/** What outlives the connection or can take long, as a query on its way to the server. The rest reads, or is undone without a COMMIT. */
+/**
+ * What outlives the connection or can take long, as a query on its way to the server: `Q`, four bytes with its length, and the SQL.
+ * The rest reads, or is undone without a COMMIT.
+ */
 const LASTS = /^Q[^]{4}(?:COMMIT|COPY public|[^]*(?:COMMENT ON|(?:ALTER|CREATE|DROP) (?:DATABASE|SCHEMA)))/;
 
 /** The rows of the base and of the branch, each as `1 lamp, 2 chair`. */
@@ -34,7 +37,7 @@ interface Between {
   /** Run a command in the folder of the branch, or of the main one, which has to succeed. */
   branchkit(line: string, where?: "main"): Promise<string>;
   rows(): Promise<Rows>;
-  sql(on: "base" | "branch", text: string): Promise<unknown>;
+  sql(on: "base" | "branch", text: string): Promise<Record<string, unknown>[]>;
 }
 
 interface Killed {
@@ -43,6 +46,10 @@ interface Killed {
   /** Whether the rows that the base had stay in a backup. */
   keepsBase?: true;
   line: string;
+  /** For the name of its test, when `line` doesn't tell it apart. */
+  name?: string;
+  /** Whether it says that there is nothing to do once it is done, and exits with 2. */
+  refusesTwice?: true;
   /** Where it runs, when that is not the folder of the branch. */
   where?: "main";
 }
@@ -51,6 +58,18 @@ const change = (nth: number): string =>
   `UPDATE product SET name = 'lamp ${nth}' WHERE id = 1; INSERT INTO product (name) VALUES ('rug ${nth}')`;
 
 const COMMANDS: Killed[] = [
+  {
+    async before({ branchkit, rows, sql }, nth) {
+      await branchkit("rm --yes");
+      const [{ name }] = await sql("base", "SELECT current_database() || '_snapshot' AS name");
+      await sql("base", `DROP DATABASE IF EXISTS "${String(name)}"`);
+      await sql("base", change(nth));
+      const { base } = await rows();
+      return { base, branch: base };
+    },
+    line: "new",
+    name: "the first new, which copies the base with pg_dump",
+  },
   {
     async before({ branchkit, rows, sql }, nth) {
       await branchkit("rm --yes");
@@ -109,6 +128,7 @@ const COMMANDS: Killed[] = [
       return old;
     },
     line: "merge --undo --yes",
+    refusesTwice: true,
     where: "main",
   },
 ];
@@ -143,9 +163,9 @@ describe.skipIf(major === null)("a command that is killed", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it.concurrent.each(COMMANDS.map((command, n) => ({ ...command, base: `killed${n}` })))(
-    "loses nothing, and finishes the next time: $line",
-    async ({ base, before, keepsBase, line, where }) => {
+  it.concurrent.each(COMMANDS.map((command, n) => ({ name: command.line, ...command, base: `killed${n}` })))(
+    "loses nothing, and finishes the next time: $name",
+    async ({ base, before, keepsBase, line, refusesTwice, where }) => {
       const branch = `${base}_dev_add_sale`;
       const dir = join(tmp, base);
       const [main, worktree] = ["shop", "add-sale"].map((name) => join(dir, name));
@@ -180,8 +200,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
         expect([old, after], when).toContainEqual(now);
         if (isKilled) {
           const again = await run(folder, `branchkit ${line}`);
-          // It can say that there is nothing left to do.
-          expect(again.code, `${when}: ${again.err}`).toBeOneOf(isDeepStrictEqual(now, after) ? [0, 2] : [0]);
+          expect(again.code, `${when}: ${again.err}`).toBeOneOf(refusesTwice && isDeepStrictEqual(now, after) ? [0, 2] : [0]);
         }
         expect(await between.rows(), when).toEqual(after);
         const all = await products.dbNames();

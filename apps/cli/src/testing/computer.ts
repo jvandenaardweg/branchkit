@@ -10,14 +10,15 @@ import { stripVTControlCharacters } from "node:util";
 import { buildSync } from "esbuild";
 import { expect, vi } from "vitest";
 
+import { quoted } from "../output/text";
 import { programsIn } from "./on-path";
 import { PROGRAM, ended } from "./one-file";
 import type { Ran } from "./project";
 
 export interface Computer {
   git(cwd: string, ...args: string[]): string;
-  /** Have `branchkit` be `command`, a line in a shell, until what this returns is called. */
-  install(command: string): () => void;
+  /** Have `branchkit` be `command`, a line in a shell, or what it is at first: this source or the program. */
+  install(command?: string): void;
   /** Run `branchkit <line> --json` in `cwd`, which has to succeed, and return what it printed. */
   json(cwd: string, line: string): Promise<Record<string, unknown>>;
   /** Run `line` in `cwd`, which has to succeed, and return what it printed. */
@@ -25,8 +26,7 @@ export interface Computer {
   run(cwd: string, line: string): Promise<Ran>;
   /** Sit down at a terminal of `size` (`80x24`) and type `line`. */
   sit(cwd: string, line: string, size: string): Seat;
-  /** Start `line` in `cwd`. With `terminal`, in one of that size (`80x24`), where stdin is what is typed. */
-  start(cwd: string, line: string, options?: { terminal?: string }): ChildProcess;
+  start(cwd: string, line: string): ChildProcess;
 }
 
 /** Somebody at a terminal where a command runs. */
@@ -37,8 +37,6 @@ export interface Seat {
   sees(text: string): Promise<string[]>;
   type(keys: string): void;
 }
-
-export const quote = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
 /** Make one file of this source in `dir`, which starts several times faster: a test starts it hundreds of times. */
 function bundleIn(dir: string): string {
@@ -60,13 +58,9 @@ function bundleIn(dir: string): string {
 export function computerIn(dir: string): Computer {
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
-  const bin = join(dir, "bin");
-  const install: Computer["install"] = (command) => {
-    programsIn(bin, { branchkit: `${command} "$@"` });
-    return () => void install(own);
-  };
-  const own = `exec ${(PROGRAM === null ? [process.execPath, bundleIn(dir)] : [PROGRAM]).map(quote).join(" ")}`;
-  install(own);
+  const own = `exec ${(PROGRAM === null ? [process.execPath, bundleIn(dir)] : [PROGRAM]).map(quoted).join(" ")}`;
+  const install = (command = own): void => void programsIn(join(dir, "bin"), { branchkit: `${command} "$@"` });
+  install();
   const env = {
     BRANCHKIT_NO_UPDATE_CHECK: "1",
     // Prisma asks its makers for a newer version, and tells them that it was used.
@@ -76,16 +70,11 @@ export function computerIn(dir: string): Computer {
     HOME: home,
     LANG: "en_US.UTF-8",
     NO_UPDATE_NOTIFIER: "1",
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
     TERM: "xterm-256color",
     TMPDIR: dir,
   };
-  const start: Computer["start"] = (cwd, line, { terminal } = {}) => {
-    const shell = ["sh", "-c", line];
-    const [command, ...args] =
-      terminal === undefined ? shell : ["python3", "-I", join(import.meta.dirname, "terminal.py"), terminal, ...shell];
-    return spawn(command, args, { cwd, env, stdio: [terminal === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
-  };
+  const start: Computer["start"] = (cwd, line) => spawn("sh", ["-c", line], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   const run: Computer["run"] = (cwd, line) => ended(start(cwd, line));
   const ok: Computer["ok"] = async (cwd, line) => {
     const { code, err, out } = await run(cwd, line);
@@ -104,9 +93,9 @@ export function computerIn(dir: string): Computer {
     ok,
     run,
     sit(cwd, line, size) {
-      const child = start(cwd, line, { terminal: size });
+      const child = spawn("python3", ["-I", join(import.meta.dirname, "terminal.py"), size, "sh", "-c", line], { cwd, env, stdio: "pipe" });
       let drawn = "";
-      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (drawn += chunk));
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => (drawn += chunk));
       // The view starts every frame in the top left corner.
       const screen = (): string => stripVTControlCharacters(drawn.split("\u001B[H").at(-1) ?? "").replaceAll("\r", "");
       return {
@@ -121,7 +110,7 @@ export function computerIn(dir: string): Computer {
         },
         type(keys) {
           drawn = "";
-          child.stdin?.write(keys);
+          child.stdin.write(keys);
         },
       };
     },

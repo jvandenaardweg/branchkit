@@ -53,7 +53,7 @@ jobs:
       matrix:
         # ci.yml tests on Postgres 18.
         include:
-          - { runner: ubuntu-latest, targets: linux-x64, postgres: 13 19 }
+          - { runner: ubuntu-latest, targets: linux-x64, postgres: 19 13 }
           - { runner: ubuntu-24.04-arm, targets: linux-arm64, postgres: 14 16 }
           # For both kinds of Mac: Apple's tools build for Intel too, and Rosetta runs it.
           - { runner: macos-latest, targets: darwin-arm64 darwin-x64, postgres: 17 }
@@ -116,10 +116,10 @@ jobs:
           BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.targets }}/branchkit
           VERSIONS: ${{ matrix.postgres }}
         run: |
+          skip=()
           for version in $VERSIONS; do
-            skip=()
-            [[ "$version" == "${VERSIONS%% *}" ]] || skip=(--exclude "src/e2e/**")
             BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration "${skip[@]}"
+            skip=(--exclude "src/e2e/**")
           done
 
       # No Docker there, so only what can do with any server. Each program gets one of its own, as the tests leave databases.

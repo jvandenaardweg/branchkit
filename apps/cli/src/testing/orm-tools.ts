@@ -6,7 +6,6 @@ import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Computer } from "./computer";
-import { ended } from "./one-file";
 
 export interface OrmTool {
   /** Fails unless the database that DATABASE_URL leads to is exactly what the code says. */
@@ -49,7 +48,7 @@ model Customer {
 
 /** `prisma migrate dev` wants somebody at a terminal. */
 async function inTerminal(computer: Computer, path: string, line: string): Promise<void> {
-  const { code, out } = await ended(computer.start(path, line, { terminal: "120x40" }));
+  const { code, out } = await computer.sit(path, line, "120x40").ended;
   if (code !== 0) {
     throw new Error(`${line} ended with ${code}:\n${out}`);
   }
@@ -129,7 +128,7 @@ export default definePrismaConfig({
 };
 
 interface Journal {
-  entries: { idx: number; tag: string; when: number }[];
+  entries: object[];
 }
 
 interface Snapshot {
@@ -182,12 +181,10 @@ export const customer = pgTable("customer", {
       const read = (name: string): unknown => JSON.parse(computer.git(path, "show", `${ref}:drizzle/meta/${name}`));
       return { journal: read("_journal.json") as Journal, snapshot: read("0001_snapshot.json") as Snapshot };
     });
-    const all = new Map([...theirs.journal.entries, ...ours.journal.entries].map((entry) => [entry.tag, entry]));
-    const entries = [...all.values()].sort((a, b) => a.when - b.when).map((entry, idx) => ({ ...entry, idx }));
     const product = "public.product";
     const tables = { ...ours.snapshot.tables, [product]: theirs.snapshot.tables[product] };
     for (const [name, content] of Object.entries({
-      "_journal.json": { ...ours.journal, entries },
+      "_journal.json": { ...theirs.journal, entries: [...theirs.journal.entries, { ...ours.journal.entries[1], idx: 2 }] },
       "0001_snapshot.json": theirs.snapshot,
       "0002_snapshot.json": { ...ours.snapshot, prevId: theirs.snapshot.id, tables },
     })) {

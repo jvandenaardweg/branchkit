@@ -4,8 +4,8 @@
  */
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
+import { connect } from "@branchkit/node/testing/merge-databases";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { Client } from "pg";
 import { afterAll, beforeAll } from "vitest";
 
 export interface Server {
@@ -29,8 +29,7 @@ export function useServer(major: number): Server {
   });
   return {
     async sql(db, text) {
-      const client = new Client(connectionStringForDb(url, db));
-      await client.connect();
+      const client = await connect(url, db);
       try {
         return (await client.query<Record<string, unknown>>(text)).rows;
       } finally {
