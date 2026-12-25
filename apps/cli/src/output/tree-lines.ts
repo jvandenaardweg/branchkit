@@ -6,7 +6,7 @@ import { migrationPillLabel, snapshotDriftStatus, type StatusTone } from "@branc
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
-import { escaped, formatAge, plural, shorten, tilde } from "./text";
+import { escaped, formatAge, lock, plural, shorten, tilde } from "./text";
 import { type Paint, painter, textWidth } from "./text-width";
 
 type Style = Parameters<Paint>[0];
@@ -55,7 +55,6 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
       db.orphan ? "no worktree" : db.doubt ? (db.doubt.reason === "switched" ? "branch deleted" : "no worktree here") : db.branch,
       db.orphan || db.doubt ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
-      db.pinned && "protected",
     ],
     checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
     snapshot: ["snapshot", age && `refreshed ${age}`],
@@ -142,7 +141,7 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
   const rows = lines.map(({ db, prefix }) => ({
     db,
     detail: detail(db, options),
-    name: rowLabel(db),
+    name: `${rowLabel(db)}${lock(db.pinned)}`,
     prefix,
     size: db.sizeBytes === null ? "-" : formatSize(db.sizeBytes),
     // A worktree's row says what it uses in its detail, where a database says its role.

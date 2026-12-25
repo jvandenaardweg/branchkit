@@ -81,7 +81,7 @@ export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Arra
   return [
     {
       label: "",
-      value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  protected" : ""}`,
+      value: `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  🔒 protected" : ""}`,
     },
     ...DETAIL_LABELS.map((label) => ({ label, value: escaped(fields[label] || NO_VALUE) })),
   ];

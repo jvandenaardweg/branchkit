@@ -51,7 +51,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `tree` shows which ones are protected. | no |
+| `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls`, `tree` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |

@@ -342,11 +342,11 @@ describe("renderTree", () => {
         "● shop_development                        412 MB  base · main · ~/shop",
         "├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
         "└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago",
-        "   ├─ ● shop_dev_feature_add_sale         428 MB  feature/add-sale · ~/shop-add-sale     ✓ in sync",
+        "   ├─ ● shop_dev_feature_add_sale         428 MB  feature/add-sale · ~/shop-add-sale  ✓ in sync",
         "   │  ├─ ◆ before                              -  checkpoint · 14m ago",
         "   │  ├─ ◆ seeded                         420 MB  checkpoint · 2d ago",
-        "   │  └─ ● shop_dev_hotfix                428 MB  hotfix · /srv/shop-hotfix · protected  ▲ 1 not on main  ← here",
-        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago          orphan",
+        "   │  └─ ● shop_dev_hotfix 🔒             428 MB  hotfix · /srv/shop-hotfix           ▲ 1 not on main  ← here",
+        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago       orphan",
       ].join("\n")
     );
   });
@@ -383,9 +383,9 @@ describe("renderTree", () => {
   });
 
   it("shortens the detail column to fit the terminal, never the status or the marker", () => {
-    const text = renderTree(full(), { ...options, columns: 100 });
+    const text = renderTree(full(), { ...options, columns: 95 });
 
-    expect(Math.max(...text.split("\n").map((line) => line.length))).toBeLessThanOrEqual(100);
-    expect(lineOf(text, "shop_dev_hotfix")).toMatch(/hotfix .*….*protected {2}▲ 1 not on main {2}← here$/);
+    expect(Math.max(...text.split("\n").map((line) => line.length))).toBeLessThanOrEqual(95);
+    expect(lineOf(text, "shop_dev_hotfix")).toMatch(/shop_dev_hotfix 🔒 .*….* {2}▲ 1 not on main {2}← here$/);
   });
 });

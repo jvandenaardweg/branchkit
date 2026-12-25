@@ -94,6 +94,9 @@ suite("the commands when something is off", () => {
     expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
       `protected ${own}: nothing drops or replaces it until \`branchkit unprotect\``
     );
+    for (const verb of ["ls", "status", "tree"]) {
+      expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);
+    }
     const before = await dbNames();
     for (const argv of [["rm"], ["reset"], ["checkpoint", "restore", "before"]]) {
       expect(await inFeature([...argv, "--yes"]), argv.join(" ")).toMatchObject({
