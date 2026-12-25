@@ -467,14 +467,15 @@ async function mergeToUndo(context: Target, into: string, name: string | undefin
         });
   const last = mergedAt === undefined || mergedFrom === undefined ? [] : [{ from: mergedFrom, mergedAt }];
   const kept = (await findKept(context)).filter((merge) => merge.into === into);
-  const found = named === undefined ? last[0] : [...last, ...kept].find(({ from }) => from === named.dbName);
+  // One that is not in the list any more is still the last one, and the undo says why it can't be undone.
+  const found = named === undefined ? last[0] : [...kept, ...last].find(({ from }) => from === named.dbName);
   if (found !== undefined) {
     return found;
   }
   const what =
     named === undefined
       ? `there is no merge into ${into} to undo`
-      : `there is no merge of ${named.dbName} into ${into} that can be undone. Only the last merge of a branch can, and one that brought ${into} into the branch counts too`;
+      : `there is no merge of ${named.dbName} into ${into} that can be undone. Only the last merge of a branch can, where one that brought ${into} into the branch counts too. A migration that changes the tables ends that, and so does a later merge into ${into} that can't be undone itself`;
   const others = kept.length > 0 ? "\n`branchkit merge --list` shows those of other branches, which `--undo <branch>` takes back" : "";
   throw new RefusalError(`${what}${others}`, { code: "nothing-to-undo" });
 }
@@ -512,8 +513,8 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
   }
   const connectionString = context.connectionStringForDb(naming.baseDbName);
   const merge = { mergedAt, target: into };
-  const takeBack = (starts: UndoRequest["starts"]): ReturnType<typeof undoMerge> =>
-    undoMerge({ ...merge, branch, connectionString, starts });
+  const takeBack = async (starts: UndoRequest["starts"]): ReturnType<typeof undoMerge> =>
+    undoMerge({ ...merge, branch, connectionString, others: await listStartCopies(ctx.connector, naming), starts });
   const tables = await withBranchLock(ctx, branch, async () =>
     // A checkpoint or a fork that was made since has what came out of base again as a change of its own.
     onBase

@@ -1825,10 +1825,10 @@ async function saveCheckpointLocked(
     );
   }
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
-    const { start, startPoint } = await readDbMeta(ctx.connector, dbName);
+    const { mergedAt, mergedFrom, merges, start, startPoint } = await readDbMeta(ctx.connector, dbName);
     await installCopy(ctx, dbName, checkpointDb, {
       kind: "checkpoint",
-      meta: { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso(), start, startPoint },
+      meta: { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso(), mergedAt, mergedFrom, merges, start, startPoint },
     });
   });
 }
@@ -1836,8 +1836,8 @@ async function saveCheckpointLocked(
 /**
  * Destructive: roll the worktree DB back to a checkpoint, in place — everything
  * written since is discarded and its clients are disconnected. The database keeps
- * its name and its provenance (clonedFrom, shadow, …), but gets the start the checkpoint
- * has, since it can have moved on after a merge; refused while pinned.
+ * its name and its provenance (clonedFrom, shadow, …), but gets the start and the merges the
+ * checkpoint has, since a later merge moves the start on; refused while pinned.
  */
 export async function restoreCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<void> {
   await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => restoreCheckpointLocked(ctx, dbName, checkpoint)));
@@ -1849,11 +1849,11 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   // Database comments are not copied by TEMPLATE: carry it over.
   const meta = await readDbMeta(ctx.connector, dbName);
   assertNotPinned(dbName, meta);
-  const { start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
+  const { mergedAt, mergedFrom, merges, start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await installCopy(ctx, checkpointDb, dbName, {
       kind: "branch",
-      meta: { ...meta, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint },
+      meta: { ...meta, mergedAt, mergedFrom, merges, restoredAt: nowIso(), restoredFrom: checkpointDb, start, startPoint },
     });
   });
 }
