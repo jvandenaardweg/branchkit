@@ -5,8 +5,8 @@ name: Build CLI
 # the programs on their systems against a real Postgres. release-cli.yml calls it for a tag.
 
 on:
-  # GitHub often has no Mac free, so a pull request that only changes the lockfile or these docs does not wait for one:
-  # `main` builds it after the merge. The other Markdown files go into the program.
+  # A pull request that only changes the lockfile or these docs does not wait for this: `main` builds it after the merge.
+  # The other Markdown files go into the program.
   pull_request:
     paths:
       - .github/workflows/build-cli.yml
@@ -55,8 +55,8 @@ jobs:
         include:
           - { runner: ubuntu-latest, targets: linux-x64, postgres: 19 13 }
           - { runner: ubuntu-24.04-arm, targets: linux-arm64, postgres: 14 16 }
-          # For both kinds of Mac: Apple's tools build for Intel too, and Rosetta runs it.
-          - { runner: macos-latest, targets: darwin-arm64 darwin-x64, postgres: 17 }
+          # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there.
+          - { runner: macos-26-intel, targets: darwin-x64 darwin-arm64 }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,27 +121,50 @@ jobs:
           done
           BRANCHKIT_TEST_PG="${VERSIONS%% *}" pnpm --filter=@branchkit/cli test:e2e
 
-      # No Docker there, so only what can do with any server. Each program gets one of its own, as the tests leave databases.
       - name: Test on a Mac
         if: runner.os == 'macOS'
-        env:
-          BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
-          BRANCHKIT_TEST_URL: postgres://postgres@127.0.0.1:55432/postgres
-          LC_ALL: en_US.UTF-8
-          TARGETS: ${{ matrix.targets }}
+        run: apps/cli/scripts/test-on-mac.sh darwin-x64
+
+  # The other program for a Mac. A pull request does not wait for this kind of Mac: often GitHub has none free, and cancels
+  # the job after 15 minutes. A release does, and restart-lost-jobs.yml starts it again.
+  apple-silicon:
+    name: test (darwin-arm64)
+    needs: programs
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ !inputs.tag && 'pnpm' || '' }}
+
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: programs-macos-26-intel
+          path: apps/cli/out
+
+      - name: Unpack the program
         run: |
-          brew install --quiet "postgresql@$BRANCHKIT_TEST_PG"
-          bin="$(brew --prefix "postgresql@$BRANCHKIT_TEST_PG")/bin"
-          for target in $TARGETS; do
-            data="$RUNNER_TEMP/pg-$target"
-            "$bin/initdb" --username=postgres --auth=trust "$data" >/dev/null
-            "$bin/pg_ctl" --pgdata="$data" --options="-p 55432" --log="$data.log" --wait start
-            # Under Rosetta the rest would take several minutes more.
-            suites=(one-file e2e/terminal)
-            [[ "$target" == darwin-x64 ]] || suites+=(e2e/killed e2e/earlier-releases)
-            BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" pnpm --filter=@branchkit/cli exec vitest run "${suites[@]}"
-            "$bin/pg_ctl" --pgdata="$data" --mode=immediate stop
-          done
+          mkdir apps/cli/out/darwin-arm64
+          tar -xzf apps/cli/out/branchkit-darwin-arm64.tar.gz -C apps/cli/out/darwin-arm64
+          codesign --verify --strict apps/cli/out/darwin-arm64/branchkit
+
+      # The tests use some of their own, beside the ones in the program.
+      - name: Build pg_dump and pg_restore
+        run: apps/cli/scripts/pg-tools.sh darwin-arm64
+
+      - name: Test
+        run: apps/cli/scripts/test-on-mac.sh darwin-arm64
 
   release-files:
     needs: programs
