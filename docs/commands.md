@@ -106,28 +106,18 @@ A copy of the branch's database becomes your new dev database. What only the old
 one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
 backup.
 
-With several branches, the second `promote` would replace what the first one brought in. `merge` is for that,
-and it is experimental. It keeps your dev database and adds only what the branch changed. Run it on your
-main branch, in the folder you cloned:
+With several branches, a second `promote` would replace what the first one brought in. Use `merge`
+then. Run it on your main branch, in the folder you cloned:
 
 ```bash
 branchkit merge add-sale
 ```
 
-This writes the rows that `add-sale` changed to your dev database and leaves the rest alone. It
-shows what it will do and asks first. If both sides changed the same value, you choose which one
-wins. `branchkit merge --undo` takes the last merge back. Your Postgres role has to be a superuser
-for this, which the default one of a Homebrew or Docker Postgres is. With another role, Branchkit
-says what to give it.
+It adds only what `add-sale` changed, and leaves the rest of your dev database alone. It shows what
+it will do and asks first, and `branchkit merge --undo` takes it back.
 
-It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
-got in the meantime. Do that before you add rows on a branch. An id never changes, so a new row can't
-come over when your dev database gave the same id to another one. After `branchkit merge main`, new
-rows on the branch get ids that your dev database has not used yet.
-
-When several branches add rows at the same time, you can have them all take their ids from your dev database.
-This is experimental too, and off until you run `branchkit config --shared-ids on`.
-[Ids of new rows](../apps/cli/README.md#ids-of-new-rows) says how it works and what it adds to your server.
+Merging is experimental. Read [Merge the data of a branch](merge.md) before you use it. It says what
+happens when both sides changed a row, and why a new row can stay behind.
 
 ## Clean up
 
