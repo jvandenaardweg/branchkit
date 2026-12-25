@@ -15,7 +15,9 @@ import {
   isMadeForBranch,
   leftOverIn,
   type LinkContext,
+  linkContextOf,
   matchWorktreeDb,
+  type SeenDb,
   type WorktreeDbMatch,
   type WorktreeIdentity,
   type WorktreeLink,
@@ -29,6 +31,7 @@ import {
   ensureBranchId,
   ensureWorktreeToken,
   linkContextAt,
+  type LinkedWorktreeInfo,
   listLocalBranches,
   listWorktreesWithTokens,
   readWorktreeIdentity,
@@ -38,8 +41,40 @@ import {
 import { seenFromClone } from "./worktree-records";
 
 /** The project's branch databases, as a checkout at `repoDir` has to see them. */
-export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<DbWithMeta[]> =>
+export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig, repoDir: string): Promise<SeenDb[]> =>
   seenFromClone(await listWorktreeDbsWithMeta(connector, naming), repoDir);
+
+/** A project's branch databases, as one clone has to see them, and which of its worktrees has which. */
+export interface Holders<D extends DbWithMeta = DbWithMeta> extends CheckoutCatalog {
+  dbs: Array<D & SeenDb>;
+  /** By database: the worktree that has it. A worktree without one of its own is not in here. */
+  holders: Map<string, LinkedWorktreeInfo>;
+  worktrees: LinkedWorktreeInfo[];
+}
+
+/**
+ * Which worktree of the clone at `repoDir` has which of the databases in `listed`, for listings. Git is asked after the databases
+ * are there: the branch of one that is made meanwhile would look deleted.
+ */
+export async function listHolders<D extends DbWithMeta>(
+  repoDir: string,
+  naming: NamingConfig,
+  listed: Promise<readonly D[]>
+): Promise<Holders<D>> {
+  const found = await listed;
+  const [dbs, worktrees, localBranches] = await Promise.all([
+    seenFromClone(found, repoDir),
+    listWorktreesWithTokens(repoDir),
+    listLocalBranches(repoDir),
+  ]);
+  return {
+    dbs,
+    holders: assignWorktreeDbs(worktrees, dbs, naming, localBranches),
+    links: linkContextOf(worktrees, localBranches),
+    naming,
+    worktrees,
+  };
+}
 
 /** What a checkout uses. Only `new` changes that: no other command creates a database. */
 export type CheckoutDb =
@@ -57,12 +92,12 @@ export type CheckoutDb =
 export type Checkout = CheckoutDb & {
   identity: WorktreeIdentityInfo;
   /** The databases of branches this worktree was on that were deleted, when it has none of its own: one of them may be missed. */
-  leftOver?: DbWithMeta[];
+  leftOver?: SeenDb[];
 };
 
 /** The project's branch databases and what git has on its worktrees and branches, to judge a checkout by. */
 export interface CheckoutCatalog {
-  dbs: readonly DbWithMeta[];
+  dbs: readonly SeenDb[];
   links: LinkContext;
   naming: NamingConfig;
 }
@@ -85,7 +120,7 @@ function matchOf(identity: WorktreeIdentityInfo, { dbs, links, naming }: Checkou
   }
 }
 
-const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch, dbs: readonly DbWithMeta[]): Checkout => {
+const matched = (identity: WorktreeIdentityInfo, match: RefusalError | WorktreeDbMatch, dbs: readonly SeenDb[]): Checkout => {
   if (match instanceof Error) {
     return { dbName: null, identity, refusal: match, state: "base" };
   }
@@ -197,15 +232,11 @@ export async function findBranchDb(
   branch: string,
   own: string | null = null
 ): Promise<BranchDb> {
-  const [dbs, worktrees, localBranches] = await Promise.all([
-    listBranchDbs(connector, naming, repoDir),
-    listWorktreesWithTokens(repoDir),
-    listLocalBranches(repoDir),
-  ]);
-  const assigned = assignWorktreeDbs(worktrees, dbs, naming, localBranches);
+  const { dbs, holders, links, worktrees } = await listHolders(repoDir, naming, listWorktreeDbsWithMeta(connector, naming));
+  const { localBranches } = links;
   const has = (name: string): boolean => dbs.some((db) => db.name === name);
   const dbName =
-    [...assigned].find(([, worktree]) => worktree.branch === branch)?.[0] ??
+    [...holders].find(([, worktree]) => worktree.branch === branch)?.[0] ??
     (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, naming)));
   // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
   const found = dbs.find((db) => db.name === dbName);
@@ -213,19 +244,19 @@ export async function findBranchDb(
   const isOthers =
     dbName !== branch &&
     ((found !== undefined && (found.usedElsewhere || !isMadeForBranch(found))) ||
-      ![null, undefined, branch].includes(assigned.get(dbName)?.branch) ||
+      ![null, undefined, branch].includes(holders.get(dbName)?.branch) ||
       ((found?.branchDeleted ? found.meta.worktreeBranch !== branch : owner !== undefined && owner !== branch) &&
         localBranches?.has(branch) === true));
   return {
     branches: dbs.flatMap(({ meta, name }) => {
-      const worktree = assigned.get(name);
+      const worktree = holders.get(name);
       const holder = worktree ? (worktree.branch ?? name) : branchOfPrimary(name, meta, localBranches);
       return name === own || holder === undefined ? [] : [holder];
     }),
     dbName,
     exists: has(dbName) && !isOthers,
     isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain && worktree.token === null),
-    path: assigned.get(dbName)?.path ?? null,
+    path: holders.get(dbName)?.path ?? null,
   };
 }
 
@@ -275,8 +306,7 @@ export async function worktreeDbAt(
 /**
  * The existing database of `target`, one of the listed `worktrees` (as
  * `listWorktreesWithTokens` gives them): the one linked to it, else the one its branch
- * derives — null when it has none yet, or another worktree holds that name. Read-only;
- * while no worktree has a token yet, nor `target`'s branch an id, it is the derived name, without a catalog query.
+ * derives — null when it has none yet, or another worktree or clone holds that name. Read-only.
  */
 export async function listedWorktreeDb(
   connector: PgConnector,
@@ -285,12 +315,7 @@ export async function listedWorktreeDb(
   target: WorktreeInfo
 ): Promise<string | null> {
   const listed = worktrees.map((worktree) => ({ ...worktree, token: worktree.token ?? null }));
-  const localBranches = await listLocalBranches(target.path);
-  if (listed.every((worktree) => worktree.token === null) && !localBranches?.get(target.branch ?? "")?.ids.length) {
-    // Nothing is linked yet: every database is its branch's derived name.
-    return target.branch === null ? null : devDbNameForBranch(target.branch, naming);
-  }
-  const dbs = await listBranchDbs(connector, naming, target.path);
+  const [dbs, localBranches] = await Promise.all([listBranchDbs(connector, naming, target.path), listLocalBranches(target.path)]);
   for (const [dbName, worktree] of assignWorktreeDbs(listed, dbs, naming, localBranches)) {
     if (worktree.path === target.path) {
       return dbName;

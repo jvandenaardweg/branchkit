@@ -145,12 +145,19 @@ function tokenDbNameFor(token: string, cfg: NamingConfig): string {
 
 /** A worktree database with its parsed provenance, as `listWorktreeDbsWithMeta` returns them. */
 export interface DbWithMeta {
-  /** The branch it was made for was deleted, for certain (`seenFromClone` in `@branchkit/node/worktree-records`). */
-  branchDeleted?: boolean;
   meta: DbMeta;
   name: string;
-  /** A checkout of another clone or project still has it (`seenFromClone` as well). */
-  usedElsewhere?: boolean;
+}
+
+/**
+ * The same as one clone has to see it. Only `seenFromClone` in `@branchkit/node/worktree-records` makes these: without its
+ * marks, a database of another clone looks free to take.
+ */
+export interface SeenDb extends DbWithMeta {
+  /** The branch it was made for was deleted, for certain. */
+  branchDeleted: boolean;
+  /** A checkout of another clone or project still has it. */
+  usedElsewhere: boolean;
 }
 
 export type WorktreeDbMatch =
@@ -184,11 +191,11 @@ export interface LinkContext {
 }
 
 /** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
-const isLeftOverFor = ({ branchDeleted, meta }: DbWithMeta, branch: string | null): boolean =>
-  branchDeleted === true && branch !== null && branch !== meta.worktreeBranch;
+const isLeftOverFor = ({ branchDeleted, meta }: SeenDb, branch: string | null): boolean =>
+  branchDeleted && branch !== null && branch !== meta.worktreeBranch;
 
 /** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
-export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly DbWithMeta[]): DbWithMeta[] =>
+export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly SeenDb[]): SeenDb[] =>
   dbs.filter((db) => token !== null && db.meta.worktreeToken === token && !db.usedElsewhere && isLeftOverFor(db, branch));
 
 /**
@@ -196,7 +203,7 @@ export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly Db
  * the link was written under, its branch was renamed (the recorded one is gone, and nothing says that it
  * was deleted), or it is detached (a bisect, a checked-out commit).
  */
-function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
+function followsLink(db: SeenDb, branch: string | null, context: LinkContext): boolean {
   if (isLeftOverFor(db, branch)) {
     return false;
   }
@@ -205,7 +212,7 @@ function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext
 }
 
 /** The database that belongs to `branch` by the id it carries: the one linked under its current name, else one from before a rename. */
-export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBranches?: LocalBranches): DbWithMeta | undefined {
+export function dbOfBranch<D extends DbWithMeta>(branch: string, dbs: readonly D[], localBranches?: LocalBranches): D | undefined {
   const own = dbs.filter((db) => branchById(db.meta, localBranches) === branch);
   return own.find((db) => db.meta.worktreeBranch === branch) ?? own[0];
 }
@@ -261,7 +268,7 @@ const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalE
  */
 export function matchWorktreeDb(
   identity: WorktreeIdentity,
-  dbs: readonly DbWithMeta[],
+  dbs: readonly SeenDb[],
   context: LinkContext,
   cfg: NamingConfig,
   branchOverride?: string
@@ -385,7 +392,7 @@ export function linkContextOf(worktrees: readonly ListedWorktree[], localBranche
  */
 export function assignWorktreeDbs<W extends ListedWorktree>(
   worktrees: readonly W[],
-  dbs: readonly DbWithMeta[],
+  dbs: readonly SeenDb[],
   cfg: NamingConfig,
   localBranches?: LocalBranches
 ): Map<string, W> {

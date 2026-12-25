@@ -6,7 +6,6 @@ import { isRefusalError } from "./errors";
 import {
   assignWorktreeDbs,
   type LinkContext,
-  type DbWithMeta,
   detachedDbNameFor,
   hasWorktreeLink,
   isRepoId,
@@ -16,6 +15,7 @@ import {
   linkedRepo,
   matchWorktreeDb,
   recordedLink,
+  type SeenDb,
   SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
@@ -35,8 +35,8 @@ function wt(branch: string | null, token: string | null = T1, path = "/w/feat"):
   return { branch, path, token };
 }
 
-function db(name: string, meta: DbMeta = {}): DbWithMeta {
-  return { meta, name };
+function db(name: string, meta: DbMeta = {}): SeenDb {
+  return { branchDeleted: false, meta, name, usedElsewhere: false };
 }
 
 /** All that an old record can say. */
@@ -470,7 +470,7 @@ describe("another project whose names begin like this one's", () => {
 describe("a branch's id", () => {
   const ID = "br_aaaaaaaaaaaa";
   /** Made on feature/a in a worktree that is gone, or in the one with token T1. */
-  const old = (meta: DbMeta = {}): DbWithMeta =>
+  const old = (meta: DbMeta = {}): SeenDb =>
     db("app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: ID, worktreePath: "/w/a", worktreeToken: T1, ...meta });
   const context = (branches: Array<[string, string[]]>, live: Array<[string, string | null]> = []): LinkContext => ({
     liveWorktrees: new Map(live),

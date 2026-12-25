@@ -6,7 +6,7 @@ import type { Doubt } from "@branchkit/core/orphans";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import { assignWorktreeDbs, type DbWithMeta } from "@branchkit/core/worktree-link";
+import { assignWorktreeDbs, type DbWithMeta, type SeenDb } from "@branchkit/core/worktree-link";
 import {
   basePendingMigrations,
   mainCheckoutDrift,
@@ -61,9 +61,9 @@ export interface TopologyDeps {
   /** `token`: the worktree's link token (core worktree-link), when the listing read it. */
   listWorktrees(): Promise<Array<WorktreeInfo & { token?: string | null }>>;
   /** The repo's local branches, so a branch switch is not mistaken for a rename; undefined: unknown. */
-  listLocalBranches?: () => Promise<LocalBranches | undefined>;
+  listLocalBranches(): Promise<LocalBranches | undefined>;
   /** `dbs` as this clone has to see them: one that another clone or project still uses is no worktree's here. */
-  seenFromClone?: (dbs: DbWithMeta[]) => Promise<DbWithMeta[]>;
+  seenFromClone(dbs: DbWithMeta[]): Promise<SeenDb[]>;
   naming: NamingConfig;
   /** Read a file's content on a git ref (for hash-based adapters reading a committed migration journal). */
   readTreeFile(repoDir: string, ref: string, filePath: string): Promise<string | null>;
@@ -129,14 +129,13 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       return [] as CatalogDb[];
     }),
     deps.listWorktrees().catch(() => [] as WorktreeInfo[]),
-    deps.listLocalBranches?.().catch(() => undefined),
+    deps.listLocalBranches().catch(() => undefined),
   ]);
   const byName = new Map(databases.map((db) => [db.name, db]));
   // Which database each worktree has: the one linked to it (so a renamed branch keeps
   // its database), else the one its branch derives — core's rule, as the CLIs apply it.
   const listed = worktrees.map((wt) => ({ ...wt, token: "token" in wt ? (wt.token ?? null) : null }));
-  const unmarked = databases.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name }));
-  const metas = (await deps.seenFromClone?.(unmarked)) ?? unmarked;
+  const metas = await deps.seenFromClone(databases.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name })));
   const dbByWorktreePath = new Map(
     [...assignWorktreeDbs(listed, metas, deps.naming, localBranches)].map(([dbName, wt]) => [wt.path, dbName])
   );

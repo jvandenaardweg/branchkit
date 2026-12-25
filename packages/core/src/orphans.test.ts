@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NO_RECORD } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { judgeOrphans, type OrphanInput, skipMessage, type WorktreeRecord } from "./orphans";
-import { type DbWithMeta, SEVERAL_REPOS } from "./worktree-link";
+import { type DbWithMeta, type SeenDb, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase } from "./worktree-naming";
 
 const naming = defaultNamingForBase("shop_development");
@@ -33,10 +33,11 @@ const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
   name: `shop_dev_${branch}`,
 });
 
-function judge(dbs: DbWithMeta[], input: Partial<OrphanInput> = {}): { orphans: string[]; skipped: string[] } {
+/** Without a mark, unless a database has one. */
+function judge(dbs: Array<DbWithMeta & Partial<SeenDb>>, input: Partial<OrphanInput> = {}): { orphans: string[]; skipped: string[] } {
   const { orphans, skipped } = judgeOrphans({
     connected: new Set(),
-    dbs,
+    dbs: dbs.map((listed) => ({ branchDeleted: false, usedElsewhere: false, ...listed })),
     naming,
     folders: new Map(),
     localBranches: new Map(),

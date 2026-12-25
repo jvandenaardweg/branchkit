@@ -2,7 +2,8 @@ import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { buildTree, type TreeDb } from "../project-tree";
+import type { TreeDb } from "../project-tree";
+import { treeOf } from "../testing/tree";
 import { tableView } from "./table-view";
 import { type RenderOptions, snapshotSync } from "./tree-lines";
 
@@ -11,7 +12,7 @@ const NOW = Date.parse("2026-12-15T12:00:00Z");
 const ago = (hours: number): string => new Date(NOW - hours * 3_600_000).toISOString();
 const GB = 1024 ** 3;
 
-const dbs = buildTree({
+const dbs = treeOf({
   catalog: [
     { meta: {}, name: "shop_development", sizeBytes: 2.4 * GB },
     { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: 2 * GB },
@@ -53,7 +54,7 @@ const options: RenderOptions & { columns: number } = {
 describe("tableView", () => {
   it("still fits a chain of forks deeper than the name column on a narrow terminal", () => {
     const names = Array.from({ length: 14 }, (_, index) => `shop_dev_${index}`);
-    const chain = buildTree({
+    const chain = treeOf({
       catalog: [
         { meta: {}, name: "shop_development", sizeBytes: GB },
         { meta: { snapshotAt: ago(2) }, name: "shop_snapshot", sizeBytes: GB },

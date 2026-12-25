@@ -99,6 +99,9 @@ vi.mock("./cli-install", () => ({
   uninstallCliShim: h.uninstallCliShim,
 }));
 vi.mock("@branchkit/node/git", () => ({
+  // There is no repo: git can't say what it has on the branches.
+  execGit: () => Promise.reject(new Error("not a git repository")),
+  readCommonDir: () => Promise.reject(new Error("not a git repository")),
   getMainWorktreeRoot: h.getMainWorktreeRoot,
   listStaleWorktrees: h.listStaleWorktrees,
   listWorktrees: h.listWorktrees,
@@ -629,14 +632,16 @@ describe("data diff channels", () => {
     { branch: "main", head: "aaa", isMain: true, path: "/repo" },
     { branch: "feature", head: "bbb", isMain: false, path: "/repo/wt" },
   ];
-  /** Answers just enough of the engine's SQL for an empty two-database diff. */
+  /** Lists the worktree's database, and answers just enough of the engine's SQL for an empty two-database diff. */
   const emptyDiffConnector = {
-    withClient: (_db: string, fn: (client: { query: (text: string) => Promise<{ rows: never[] }> }) => unknown) =>
+    withClient: (_db: string, fn: (client: { query: (text: string) => Promise<{ rows: object[] }> }) => unknown) =>
       fn({
         query: (text: string) =>
-          text.startsWith("SET ") || text.includes("nspname AS schema")
-            ? Promise.resolve({ rows: [] })
-            : Promise.reject(new Error(`unexpected SQL: ${text}`)),
+          text.startsWith("SELECT d.datname AS name")
+            ? Promise.resolve({ rows: [{ comment: '{"clonedFrom":"app_snap"}', name: "app_dev_wt_feature" }] })
+            : text.startsWith("SET ") || text.includes("nspname AS schema")
+              ? Promise.resolve({ rows: [] })
+              : Promise.reject(new Error(`unexpected SQL: ${text}`)),
       }),
   };
 
