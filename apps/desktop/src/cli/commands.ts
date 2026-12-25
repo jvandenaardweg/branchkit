@@ -480,7 +480,7 @@ function linkedRemovedDb(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: 
   return atPath.length === 1 ? atPath[0].name : null;
 }
 
-/** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit) or mark it. */
+/** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit, no rows that are only there) or mark it. */
 async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<RemovedResult> {
   if (cli.entry.provisioning.autoDrop) {
     const meta = await readDbMeta(cli.ctx.connector, dbName);
@@ -493,6 +493,11 @@ async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<Remov
       note(`${dbName} was not cloned by branchkit — keeping it and marking the worktree as removed`);
       await markWorktreeRemoved(cli.ctx, dbName);
       return { action: "marked", dbName, reason: "not cloned by branchkit" };
+    }
+    if (meta.leftBehind !== undefined) {
+      note(`${dbName} has rows that its last merge left only there — keeping it and marking the worktree as removed`);
+      await markWorktreeRemoved(cli.ctx, dbName);
+      return { action: "marked", dbName, reason: "has the only copy of rows" };
     }
     await dropWorktreeDb(cli.ctx, dbName);
     return { action: "dropped", dbName };

@@ -220,6 +220,20 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
+  it("keeps a database with rows that a merge left only there, and marks it", async () => {
+    const { deps, pg } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+    });
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", leftBehind: "2" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
   it("marks instead of dropping a database branchkit did not clone (no provenance)", async () => {
     const { deps, pg } = fakeDeps({
       paths: ["/wt"],
