@@ -78,7 +78,7 @@ export interface Found {
 export const NUMBER = "branchkit_number";
 const ACTION = "branchkit_action";
 const CLASHES = "branchkit_clashes";
-/** In `merged`: a hash of what the source changed in the row, and of what the target has of that already. */
+/** In `merged`: a hash of what the source changed in the row, of what the target has of that already, and of the rest that it gets. */
 const HASH = "branchkit_hash";
 const KIND = "branchkit_kind";
 /** In `merged` of a table without a key: a content, whether the source got more rows of it, how many the target has, and how many it should have. */
@@ -94,13 +94,15 @@ const DATA_CONFLICTS =
 
 /** Without a key a row is its content, and what changed is how many there are of it. */
 function countContents(target: Client, { after, before, merged, table }: Change, isReplaced: boolean): Promise<unknown> {
+  const own = table.columns.filter((column) => !table.compared.includes(column));
   return target.query(`CREATE TEMP TABLE ${merged} AS SELECT row_number() OVER () AS ${NUMBER}, content AS ${CONTENT}, source > start AS ${MORE}, target AS ${THERE}, '{}'::text[] AS ${CLASHES},
-      ${hashOf("ROW(content, start, source, target)")} AS ${HASH},
+      ${hashOf("ROW(content, start, source, target, own)")} AS ${HASH},
       CASE WHEN source = target THEN 'same' WHEN ${isReplaced} AND source < start THEN 'replaced-deleted' WHEN target <> start AND (source > start) <> (target > start) THEN 'both-changed' ELSE 'count' END AS ${KIND},
       CASE WHEN ${isReplaced} AND source < start THEN target WHEN target = start THEN source WHEN (source > start) <> (target > start) THEN target
         WHEN source > start THEN greatest(source, target) ELSE least(source, target) END AS ${WANTED}
-    FROM (SELECT content, coalesce(b.rows, 0) AS start, coalesce(a.rows, 0) AS source, coalesce(t.rows, 0) AS target
-      FROM ${contentCounts(before, table)} b FULL JOIN ${contentCounts(after, table)} a USING (content)
+    FROM (SELECT content, coalesce(b.rows, 0) AS start, coalesce(a.rows, 0) AS source, coalesce(t.rows, 0) AS target, a.own
+      FROM ${contentCounts(before, table)} b FULL JOIN (SELECT ${rowText("t", table)} AS content, count(*) AS rows,
+        sum(${hashOf(`ROW(${columnList(own, "t")})`)}::numeric) AS own FROM ${after} t GROUP BY 1) a USING (content)
       LEFT JOIN ${contentCounts(table.from, table)} t USING (content)) counts`);
 }
 
@@ -133,8 +135,12 @@ export async function compareVersions(target: Client, change: Change, isReplaced
       );
       return `CASE WHEN ${differ.join(" AND ")} THEN ${target.escapeLiteral(column)} END`;
     });
-  const changed = compared.map((column) => {
+  const changed = columns.map((column) => {
     const [a, b, t] = [`a.${column}`, `b.${column}`, `t.${column}`];
+    if (!compared.includes(column)) {
+      // The target keeps its own value in a row that it has.
+      return `CASE WHEN NOT ${inTarget} THEN ${a}::text END`;
+    }
     // Not whether the target has a later time: it gets one with every change, also in a column that has no part in this.
     return `CASE WHEN NOT (${sameValue(a, b)}) THEN ROW(${touched.includes(column) ? a : `${a}, ${sameValue(t, a)}`})::text END`;
   });
