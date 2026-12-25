@@ -82,7 +82,8 @@ Every checkout of this repo shares one local Postgres database. Before the first
 migration, schema change, seed or data write, ask the user whether to use a branched
 database for this worktree or the shared one. When nobody can answer, take a branched
 one. \`branchkit status\` shows whether that is already decided, and the branchkit skill
-has the commands.
+has the commands. If the \`branchkit\` command is missing, ask the user to install it
+from https://branchkit.dev. It is not on npm.
 ${END}`;
 
 /**

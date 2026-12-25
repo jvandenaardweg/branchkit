@@ -70,7 +70,7 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
       [
         {
           label: "Yes, add it",
-          note: targets.some((target) => target.create) ? `creates ${files}` : "seven lines at the end",
+          note: targets.some((target) => target.create) ? `creates ${files}` : "eight lines at the end",
           value: true,
         },
         { label: "No", value: false },
