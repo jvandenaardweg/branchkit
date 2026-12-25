@@ -189,7 +189,7 @@ function Migrations() {
           <p className="orms">
             <img src={prisma} alt="" width={22} height={22} />
             <img src={drizzle} alt="" width={37} height={20} />
-            Works with Prisma and Drizzle.
+            Works with Prisma 7 and 8, and with Drizzle.
           </p>
         </div>
         <div className="cell panel term">
