@@ -87,7 +87,7 @@ const isOwn = (table: Table, { column }: Counted, target: Client): string =>
 const isThere = (table: Table): string =>
   `EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)} AND ${rowText("t", table)} = ${rowText("a", table)})`;
 
-/** Per table that takes its numbers from the base's counter, the last one from before the branch began: see ../shared-counters. */
+/** Per `table.column` that takes its numbers from the base's counter, the last one from before the branch began: see ../shared-counters. */
 export type SharedFrom = Map<string, string>;
 
 /**
@@ -118,7 +118,7 @@ async function markTaken(
   });
   // One at a time, so that Postgres can match all rows at once.
   for (const isGiven of [
-    `a.${column} ${down ? ">=" : "<="} ${sharedFrom.get(table.name) ?? `(SELECT last_value FROM ${sequence} WHERE is_called)`}`,
+    `a.${column} ${down ? ">=" : "<="} ${sharedFrom.get(`${table.name}.${column}`) ?? `(SELECT last_value FROM ${sequence} WHERE is_called)`}`,
     `EXISTS (SELECT FROM ${table.from} t WHERE t.${column} = a.${column})`,
   ]) {
     for (const isOther of [`NOT ${isThere(table)}`, ...more]) {
@@ -177,7 +177,7 @@ export async function reserveIds(
   given: (table: string, column: string) => string | null
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
-  const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean })[] }>();
+  const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean; shared?: string })[] }>();
   for (const change of changes.values()) {
     const { after, table } = change;
     const { counted } = table;
@@ -192,7 +192,8 @@ export async function reserveIds(
         WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`
     );
     const last = given(table.name, column);
-    const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), table: table.name }));
+    const shared = sharedFrom.get(`${table.name}.${column}`);
+    const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), shared, table: table.name }));
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
@@ -202,7 +203,7 @@ export async function reserveIds(
     const last = await moveCounter(target, { down, sequence }, numbers);
     reserved.push(
       rows
-        .filter(({ byHand, id, identical, table }) => identical || !(byHand || isGiven(id, sharedFrom.get(table) ?? last, down)))
+        .filter(({ byHand, id, identical, shared }) => identical || !(byHand || isGiven(id, shared ?? last, down)))
         .map(({ id, table }) => ({ id, table }))
     );
   }

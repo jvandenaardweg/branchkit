@@ -1,4 +1,5 @@
 /** The SQL of ./shared-counters, which says what it is for. */
+import { quoteIdent } from "@branchkit/core/data-diff";
 import { quoteLiteral } from "@branchkit/core/db-meta";
 
 export const ROLE = "branchkit_counter";
@@ -20,9 +21,11 @@ export interface CounterRow {
 }
 
 // By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table: every database runs its migrations itself.
-export const COUNTERS_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
+export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
     s.oid::text AS "sequenceId", format('%I.%I', sn.nspname, s.relname) AS sequence, q.seqincrement < 0 AS down,
-    (q.seqstart - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last
+    (q.seqstart::numeric - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last,
+    a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)
+      AND NOT EXISTS (SELECT FROM pg_partitioned_table p WHERE p.partrelid = c.oid AND (a.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[]))) AS fits
   FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
   LEFT JOIN pg_attrdef f ON f.adrelid = a.attrelid AND f.adnum = a.attnum
   JOIN pg_depend d ON (d.classid = 'pg_attrdef'::regclass AND d.objid = f.oid AND d.refclassid = 'pg_class'::regclass)
@@ -30,11 +33,17 @@ export const COUNTERS_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.at
   JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
   JOIN pg_class s ON s.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
   WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND NOT a.attisdropped AND n.nspname !~ '^(pg_|information_schema$)' AND c.relname <> '__drizzle_migrations'
-    AND a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)
-    AND NOT EXISTS (SELECT FROM pg_partitioned_table p WHERE p.partrelid = c.oid AND (a.attnum = ANY (p.partattrs::int2[]) OR 0 = ANY (p.partattrs::int2[])))
   ORDER BY c.oid, a.attnum`;
 
-export const ident = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+/**
+ * Those that can be shared. The trigger of a column puts the sequence where the base's is, also back, and would do so under every other column that
+ * draws from it. So all of them need a trigger, and no two can be in one table: of the numbers that a row draws, currval() only has the last.
+ */
+export const COUNTERS_SQL = `WITH f AS (${FILLED_SQL})
+  SELECT * FROM f WHERE "sequenceId" NOT IN (SELECT "sequenceId" FROM f GROUP BY 1 HAVING NOT bool_and(fits) OR count(*) > count(DISTINCT "tableId"))`;
+
+/** A key for an advisory lock on a sequence, that no lock of the project has. */
+const turnOf = (sequence: string): string => `${sequence} + (1112690259::bigint << 32)`;
 
 /** One of our functions. In pg_catalog it is in no dump, and no migration tool sees it. */
 const ours = (signature: string, returns: string, body: string, how = ""): string =>
@@ -46,8 +55,9 @@ export const QUIET_SQL =
 
 /**
  * The role that branches connect to the base with. It has no rights, and one function there counts for it. The password is
- * for a server that asks for one. Every role can read it, but all it gives is a turn at the base's counters. The settings close a connection that is not used, so
- * that it is not in the way when the base is dropped, and keep it out of the server's log.
+ * for a server that asks for one. Every role can read it, but all it gives is to move the base's counters on: it can use up all numbers, and
+ * never put a counter back. The settings close a connection that is not used, so that it is not in the way when the base is dropped, and keep
+ * it out of the server's log.
  */
 const ROLE_SQL = `DO $$ DECLARE secret text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''); setting text; BEGIN
   IF to_regrole('${ROLE}') IS NULL THEN
@@ -68,16 +78,18 @@ export const PASSWORD_SQL = `coalesce((SELECT ' password=' || split_part(c, '=',
 /**
  * What a branch can ask the base about the counter that is called one of `names`: whether this is server `n`, its `last` number, the `next` one
  * when it is past `n`, and to go `past` `n`. It draws the numbers up to there. With setval() the counter would go
- * back when somebody drew one just before it, which can't happen over a large distance.
+ * back when somebody drew one just before it, which can't happen over a large distance. A superuser can ask too: {@link keepCounters} does.
  */
 export const BASE_SQL = [
   ROLE_SQL,
   ours(
     "count(what text, names text[], n bigint)",
     "bigint",
-    `DECLARE counter regclass := coalesce(to_regclass(names[1]), to_regclass(names[2])); last bigint; step bigint; first bigint;
+    `DECLARE counter regclass := coalesce(to_regclass(names[1]), to_regclass(names[2])); last bigint; step bigint; first bigint; ahead numeric;
 BEGIN
-  IF session_user <> '${ROLE}' THEN RAISE insufficient_privilege; END IF;
+  IF NOT pg_has_role(session_user, '${ROLE}', 'MEMBER') THEN RAISE insufficient_privilege; END IF;
+  -- One at a time: when two use setval(), the last one could put the counter back.
+  IF what = 'past' THEN PERFORM pg_advisory_xact_lock(${turnOf("counter::oid::bigint")}); END IF;
   SELECT pg_sequence_last_value(seqrelid), seqincrement, seqstart INTO last, step, first FROM pg_sequence WHERE seqrelid = counter;
   CASE what
     WHEN 'here' THEN
@@ -88,10 +100,11 @@ BEGIN
       IF n IS NULL OR (last <> n AND (last > n) = (step > 0)) THEN RETURN nextval(counter); END IF;
       RETURN NULL;
     WHEN 'past' THEN
-      IF (n - coalesce(last, first - step)) / step > 100000 THEN
+      ahead := div(n - coalesce(last, first::numeric - step), step);
+      IF ahead > 100000 THEN
         PERFORM setval(counter, n);
       ELSE
-        PERFORM nextval(counter) FROM generate_series(1, (n - coalesce(last, first - step)) / step);
+        PERFORM nextval(counter) FROM generate_series(1, ahead);
       END IF;
       RETURN pg_sequence_last_value(counter);
   END CASE;
@@ -128,14 +141,15 @@ const askSql = (target: string): string =>
     `DECLARE result bigint;
 BEGIN
   IF extract(epoch FROM clock_timestamp()) < nullif(current_setting('branchkit.wait', true), '')::numeric THEN RETURN NULL; END IF;
-  FOR attempt IN 1..2 LOOP
+  -- When the base is replaced, the connection breaks, and one that is made just then fails too.
+  FOR attempt IN 1..3 LOOP
     BEGIN
       SELECT t.n INTO result FROM branchkit_ask('branchkit', format('SELECT pg_catalog.branchkit_count(%L, %L, %L)', what, names, n)) AS t(n bigint);
       RETURN result;
     EXCEPTION WHEN OTHERS THEN
       BEGIN PERFORM branchkit_disconnect('branchkit'); EXCEPTION WHEN OTHERS THEN NULL; END;
-      IF attempt = 1 THEN
-        BEGIN PERFORM branchkit_connect('branchkit', ${quoteLiteral(target)} || ${PASSWORD_SQL}); EXCEPTION WHEN OTHERS THEN EXIT; END;
+      IF attempt < 3 THEN
+        BEGIN PERFORM branchkit_connect('branchkit', ${quoteLiteral(target)} || ${PASSWORD_SQL}); EXCEPTION WHEN OTHERS THEN NULL; END;
       END IF;
     END;
   END LOOP;
@@ -188,7 +202,9 @@ BEGIN
   PERFORM set_config('branchkit.migrating', '', false);
   RETURN false;
 EXCEPTION WHEN OTHERS THEN RETURN false;
-END`
+END`,
+    // Anybody can have made that table, and a policy on it can call any function, with the rights of whoever adds a row.
+    "SET row_security = off"
   ),
   ours(
     "ddl()",
@@ -211,7 +227,9 @@ END`
 /**
  * The two triggers of a column. The first notes where this session's counter is before a statement, the second gives each row its number.
  * They run with the rights of whoever adds the row, as they read tables that can be somebody else's. That role may not be allowed to
- * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, but no more than that.
+ * read or move the counter, so one function does that for them. Any role can call it, and so use up numbers, have this database count by
+ * itself, or make an insert here fail on a number that is taken. It can't put the counter back to before the branch began, where numbers are
+ * not asked of the base.
  */
 function counterSql({ attnum, before, column, down, last, sequence, sequenceId, table, tableId }: CounterRow): string[] {
   const start = last ?? before;
@@ -219,7 +237,7 @@ function counterSql({ attnum, before, column, down, last, sequence, sequenceId, 
   const id = `${tableId}_${attnum}`;
   // In the base. By the name it has here now, or by the one it had: a migration can rename it on one side first.
   const names = `ARRAY[${sequenceId}::regclass::text, ${quoteLiteral(sequence)}]`;
-  const [value, noted, covered] = [`NEW.${ident(column)}`, `'branchkit.noted_${id}'`, `'branchkit.covered_${id}'`];
+  const [value, noted, covered] = [`NEW.${quoteIdent(column)}`, `'branchkit.noted_${id}'`, `'branchkit.covered_${id}'`];
   /** Where the counter was when a migration here added rows. As long as the base's counter is not past it, the base has yet to give out their numbers. */
   const waiting = `obj_description('branchkit_own_${id}(text, bigint)'::regprocedure, 'pg_proc')::bigint`;
   return [
@@ -230,7 +248,7 @@ function counterSql({ attnum, before, column, down, last, sequence, sequenceId, 
   CASE what
     WHEN 'drawn' THEN RETURN currval(${sequenceId});
     WHEN 'last' THEN RETURN pg_sequence_last_value(${sequenceId});
-    WHEN 'move' THEN RETURN setval(${sequenceId}, n);
+    WHEN 'move' THEN RETURN CASE WHEN n ${past} ${start} THEN setval(${sequenceId}, n) END;
     WHEN 'wait' THEN EXECUTE format('COMMENT ON FUNCTION branchkit_own_${id}(text, bigint) IS %L', coalesce(pg_sequence_last_value(${sequenceId}), ${before})); RETURN n;
   END CASE;
 EXCEPTION WHEN object_not_in_prerequisite_state THEN RETURN NULL; -- This session drew none yet.
@@ -256,7 +274,7 @@ END`
     ours(
       `take_${id}()`,
       "trigger",
-      `DECLARE mine bigint; result bigint; held boolean := false; again boolean; turn bigint := ${sequenceId} + (1112690259::bigint << 32);
+      `DECLARE mine bigint; result bigint; held boolean := false; again boolean; turn bigint := ${turnOf(sequenceId)};
 BEGIN
   mine := ${value};
   -- One from before the branch began: typed, or the counter was started again, as a seed can do.
@@ -299,7 +317,9 @@ EXCEPTION
 END`
     ),
     `CREATE TRIGGER "${TRIGGER} note ${attnum}" BEFORE INSERT ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION pg_catalog.branchkit_note_${id}()`,
-    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}(${quoteLiteral(column)}, ${quoteLiteral(start)})`,
+    `CREATE TRIGGER "${TRIGGER} take ${attnum}" BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION pg_catalog.branchkit_take_${id}()`,
+    // For SHARED_SQL.
+    `COMMENT ON FUNCTION pg_catalog.branchkit_take_${id}() IS ${quoteLiteral(JSON.stringify({ column, sequenceId, start }))}`,
   ];
 }
 
@@ -312,7 +332,11 @@ export const branchSql = (target: string, ledgers: Ledgers, counters: CounterRow
   `UPDATE pg_trigger SET tgisinternal = true WHERE tgname LIKE '${TRIGGER} %'`,
 ];
 
-/** Per table with a shared counter: the arguments of its trigger, the column and the last number from before the branch began. */
-export const SHARED_SQL = `SELECT n.nspname AS schema, c.relname AS table, string_to_array(encode(t.tgargs, 'escape'), '\\000') AS args
-  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE t.tgname LIKE '${TRIGGER} take %' AND t.tgisinternal AND t.tgparentid = 0`;
+/**
+ * Per shared counter: its schema, table and column, and the last number from before the branch began, which goes into SQL as it is. When a
+ * migration gave the column another name or sequence since, the trigger does nothing any more.
+ */
+export const SHARED_SQL = `SELECT parse_ident(k.table) || k.column::text AS path, (began->>'start')::numeric::text AS start
+  FROM (${COUNTERS_SQL}) k,
+    LATERAL (SELECT obj_description(to_regprocedure(format('pg_catalog.branchkit_take_%s_%s()', "tableId", attnum)), 'pg_proc')::json AS began) t
+  WHERE began->>'column' = k.column::text AND began->>'sequenceId' = "sequenceId"`;

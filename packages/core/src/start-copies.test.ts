@@ -187,13 +187,19 @@ describe("the start of a branch", () => {
     const { ctx, pg } = project();
     const kept: string[] = [];
     const keepCounters = (from: string, to: string): Promise<void> => {
-      kept.push(`${from} ${pg.dbs.has(from) && pg.dbs.has(to)} ${to === from}`);
-      return Promise.resolve();
+      kept.push(`${from} ${to} ${pg.dbs.has(from) && pg.dbs.has(to)}`);
+      return to === "app_dev" ? Promise.reject(new Error("no connection")) : Promise.resolve();
     };
     await createWorktreeDb(ctx, A);
     const backup = await promoteWorktreeDb({ ...ctx, keepCounters }, promoteRequest(A));
     await restoreBackupDb({ ...ctx, keepCounters }, String(backup), "/main");
-    expect(kept).toEqual(["app_dev true false", "app_dev true false"]);
+    // The old one gives out numbers until the swap. After it, nothing that goes wrong undoes the rest.
+    expect(kept).toEqual([
+      expect.stringMatching(/^app_dev (?!app_dev )\S+ true$/),
+      `${backup} app_dev true`,
+      expect.stringMatching(/^app_dev (?!app_dev )\S+ true$/),
+      expect.stringMatching(/^app_dev_bak_\d+ app_dev true$/),
+    ]);
   });
 
   it("is the new snapshot for the branch that was promoted, as of before it was dumped", async () => {

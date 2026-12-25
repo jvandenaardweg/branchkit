@@ -261,10 +261,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         : []),
     ];
 
-    const shared = await readShared(from === "branch" ? source : target);
-    const sharedFrom = new Map(
-      [...shared].flatMap(([name, { column, start: last }]) => (catalog.tables.get(name)?.counted?.column === column ? [[name, last]] : []))
-    );
+    const sharedFrom = await readShared(from === "branch" ? source : target);
     const counters = await readCounters(source);
     const given = (table: string, column: string): string | null => {
       const filled = view.catalog.tables.get(table)?.counters.find((counter) => counter.column === column);
