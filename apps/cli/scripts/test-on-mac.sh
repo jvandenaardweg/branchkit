@@ -16,7 +16,8 @@ work=$(mktemp -d)
 trap '"$work/bin/pg_ctl" --pgdata="$work/data" --mode=immediate stop; rm -rf "$work"' EXIT
 
 name=embedded-postgres-binaries-darwin-amd64
-curl -fsSL --retry 3 "https://repo1.maven.org/maven2/io/zonky/test/postgres/$name/$POSTGRES/$name-$POSTGRES.jar" -o "$work/postgres.jar"
+# Without --retry-all-errors, curl gives up when a connection is refused or breaks off.
+curl -fsSL --connect-timeout 20 --retry 5 --retry-all-errors "https://repo1.maven.org/maven2/io/zonky/test/postgres/$name/$POSTGRES/$name-$POSTGRES.jar" -o "$work/postgres.jar"
 echo "$SHA256  $work/postgres.jar" | shasum -a 256 --check --quiet
 unzip -p "$work/postgres.jar" '*.txz' | tar -xJ -C "$work"
 

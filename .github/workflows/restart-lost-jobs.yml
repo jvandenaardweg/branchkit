@@ -1,7 +1,9 @@
 name: Restart lost jobs
 
 # GitHub cancels a job that got no computer in 15 minutes, which happens a lot with Macs, and then the run has failed. This
-# starts such jobs again, for about two hours at most. A run where something else went wrong stays as it is.
+# starts such jobs again, for about two hours at most. Some Macs lose their network for minutes: a job on a Mac that failed
+# before it came to our own code starts again too, three times at most. What is really wrong with the setup fails on Linux as
+# well. A run where something else went wrong stays as it is.
 #
 # Not for release-desktop.yml: somebody starts that by hand, and sees how it ends.
 
@@ -36,8 +38,13 @@ jobs:
           api="repos/$GH_REPO/actions"
           jobs="$(gh api --paginate "$api/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]
             | select(.conclusion | IN("success", "skipped") | not)
-            | if .conclusion == "cancelled" and .runner_id == 0 and .steps == [] then "lost" else "failed" end')"
-          [[ "$(sort -u <<<"$jobs")" == lost ]] || leave "not every job that did not pass was lost"
+            | if .conclusion == "cancelled" and .runner_id == 0 and .steps == [] then "lost"
+              elif (.labels[0] // "" | startswith("macos"))
+                and ([.steps[] | select(.conclusion | IN("success", "skipped") | not) | .name] | . != [] and all(test(
+                  "^(Set up job$|Run (actions/(checkout|setup-node|download-artifact)@|pnpm/action-setup@|pnpm install ))"))) then "offline"
+              else "failed" end')"
+          [[ -n "$jobs" && "$jobs" != *failed* ]] || leave "not every job that did not pass was lost"
+          [[ "$jobs" != *offline* || "$ATTEMPT" -lt 4 ]] || leave "the setup failed on more than three Macs"
 
           run="$(gh api "$api/runs/$RUN")"
           of() { jq -r "$1" <<<"$run"; }

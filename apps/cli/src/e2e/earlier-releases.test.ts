@@ -2,10 +2,12 @@
  * A project that somebody began with an earlier release, after an update of Branchkit: the databases, the settings and the git
  * hook in it are the ones that release made. The releases come from GitHub, and stay in node_modules.
  */
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -46,12 +48,13 @@ async function fileOf({ sha256, version }: Release): Promise<string> {
   } catch {
     // Not here yet.
   }
-  const response = await fetch(`https://github.com/jvandenaardweg/branchkit/releases/download/v${version}/branchkit.cjs`);
-  const body = Buffer.from(await response.arrayBuffer());
-  expect(isRight(body), `GitHub answered ${response.status} with ${body.length} bytes, which are not ${version}`).toBe(true);
+  const url = `https://github.com/jvandenaardweg/branchkit/releases/download/v${version}/branchkit.cjs`;
+  const download = `${file}.${process.pid}`;
   mkdirSync(dir, { recursive: true });
-  writeFileSync(`${file}.${process.pid}`, body);
-  renameSync(`${file}.${process.pid}`, file);
+  // The Macs of GitHub can't always reach a server the first time.
+  await promisify(execFile)("curl", ["-fsSL", "--connect-timeout", "20", "--retry", "5", "--retry-all-errors", "-o", download, url]);
+  expect(isRight(readFileSync(download)), `what GitHub gave is not ${version}`).toBe(true);
+  renameSync(download, file);
   return file;
 }
 
