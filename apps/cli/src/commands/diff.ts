@@ -88,7 +88,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
         other
           ? `here \`branchkit diff\` compares ${dbName} with ${naming.baseDbName}. For ${wanted}: ${await onTheBase(context, diffCommand([wanted]))}`
           : `neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`,
-        { code: other ? "wrong-checkout" : "not-found" }
+        { code: other ? "WRONG_CHECKOUT" : "NOT_FOUND" }
       );
     }
     const name = tableName(ref);
@@ -97,17 +97,17 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
       const { pkColumns, row } = await readRow(ctx.connector, naming.baseDbName, dbName, ref, pk);
       if (pkColumns.length === 0) {
         throw new RefusalError(`${name} has no primary key that both databases have, so none of its rows can be looked up`, {
-          code: "no-primary-key",
+          code: "NO_PRIMARY_KEY",
         });
       }
       if (pkColumns.length !== pk.length) {
         throw new RefusalError(
           `a row of ${name} is found by its ${pkColumns.join(" and ")}: ${diffCommand([...branchArg, name])} ${pkColumns.map((column) => `<${column}>`).join(" ")}`,
-          { code: "usage" }
+          { code: "USAGE" }
         );
       }
       if (row === null) {
-        throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`, { code: "not-found" });
+        throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a row ${pk.join(" ")} in ${name}`, { code: "NOT_FOUND" });
       }
       const { worktree, ...found } = row;
       show({ base, branch, database, row: { ...found, branch: worktree }, table: ref }, rowLines(name, row, io.color, columns, branchArg));

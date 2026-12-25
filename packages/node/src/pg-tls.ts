@@ -46,18 +46,18 @@ function tlsSettings(connectionString: string): TlsSettings | null {
   const mode = ALIASES[said] ?? said;
   if (!MODES.includes(mode)) {
     throw new RefusalError(`the connection string has sslmode "${said}" — use one of ${MODES.join(", ")}`, {
-      code: "bad-connection-string",
+      code: "BAD_CONNECTION_STRING",
     });
   }
   const unchecked = said === "no-verify" || UNENCRYPTED.includes(mode);
   const rootCert = unchecked ? null : (ownRootCert ?? usualRootCert());
   if (rootCert === "system" && mode !== "verify-full") {
     // Anyone can get a certificate from the usual CAs, so without the host name it proves nothing. libpq refuses it too.
-    throw new RefusalError(`sslrootcert=system needs sslmode=verify-full, not ${said}`, { code: "bad-connection-string" });
+    throw new RefusalError(`sslrootcert=system needs sslmode=verify-full, not ${said}`, { code: "BAD_CONNECTION_STRING" });
   }
   if (mode === "verify-ca" && rootCert === null) {
     throw new RefusalError("sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file> to the connection string", {
-      code: "bad-connection-string",
+      code: "BAD_CONNECTION_STRING",
     });
   }
   return { client: cert && key ? { cert, key } : null, mode, rootCert };
@@ -69,7 +69,7 @@ function read(param: string, file: string): string {
   } catch (error) {
     throw new RefusalError(
       `can't read the ${param} of the connection string, ${resolve(file)} (${(error as NodeJS.ErrnoException).code})`,
-      { code: "bad-connection-string" }
+      { code: "BAD_CONNECTION_STRING" }
     );
   }
 }
@@ -95,7 +95,7 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
     options.ca = read("sslrootcert", rootCert);
     // For an empty file the driver would trust every usual CA instead.
     if (!options.ca.includes("CERTIFICATE-----")) {
-      throw new RefusalError(`${resolve(rootCert)}, the sslrootcert to trust, has no certificate in it`, { code: "bad-connection-string" });
+      throw new RefusalError(`${resolve(rootCert)}, the sslrootcert to trust, has no certificate in it`, { code: "BAD_CONNECTION_STRING" });
     }
   }
   if (mode !== "verify-full") {

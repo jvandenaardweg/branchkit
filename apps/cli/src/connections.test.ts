@@ -220,7 +220,7 @@ describe("listClientSockets", () => {
       vi.stubEnv("PATH", programsIn(join(dir, "bin"), {}));
       restore = pretendPlatform("darwin");
       await expect(listClientSockets(1, true)).rejects.toMatchObject({
-        code: "no-program",
+        code: "NO_PROGRAM",
         message: expect.stringContaining("`check` needs `lsof` to see which process holds a connection"),
       });
       restore();

@@ -132,7 +132,7 @@ async function connected<T>(connecting: Promise<T>, connectionString: string): P
 
 const unreachable = (connectionString: string): CodedError =>
   new CodedError(`Could not connect to Postgres at ${serverAddressOf(pgConnectionParams(connectionString))} — is the database running?`, {
-    code: "unreachable-server",
+    code: "UNREACHABLE_SERVER",
   });
 
 /** Rewrite unreachable-server errors to one friendly message shared by both connectors. */
@@ -141,7 +141,7 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string): n
   // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
   const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
   if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
-    throw new CodedError(blockedMessage(address, inCodex), { code: "unreachable-server" });
+    throw new CodedError(blockedMessage(address, inCodex), { code: "UNREACHABLE_SERVER" });
   }
   if (isUnreachableError(error)) {
     throw unreachable(connectionString);

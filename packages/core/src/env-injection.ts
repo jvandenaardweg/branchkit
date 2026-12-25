@@ -226,7 +226,7 @@ export async function injectConnection(
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
       throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`, {
-        code: "bad-env-file",
+        code: "BAD_ENV_FILE",
       });
     }
     // Detection already passes these over, so only its fallback can still be one. A file
@@ -234,7 +234,7 @@ export async function injectConnection(
     const isChecked = injection.autoDetect || leavesWorktree(base, targetFile) || isGitsOwn(base, targetFile);
     const problem = isChecked ? envFileProblem(base, targetFile) : null;
     if (problem !== null) {
-      throw new RefusalError(`refusing to write the connection string: ${problem}`, { code: "bad-env-file" });
+      throw new RefusalError(`refusing to write the connection string: ${problem}`, { code: "BAD_ENV_FILE" });
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {

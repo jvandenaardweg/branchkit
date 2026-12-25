@@ -24,7 +24,7 @@ export function pgPlatformArchDir(platform: NodeJS.Platform = process.platform, 
   if (platform !== "darwin" && platform !== "linux") {
     // Mirror the vendor script's guard: a silent linux fallback would surface as a
     // misleading "pg binaries are missing for linux-x64" on e.g. win32.
-    throw new CodedError(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`, { code: "no-pg-tools" });
+    throw new CodedError(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`, { code: "NO_PG_TOOLS" });
   }
   const a = arch === "arm64" ? "arm64" : "x64";
   return `${platform}-${a}`;
@@ -68,7 +68,7 @@ function toolPath(pgRootDir: string, tool: PgTool, major: number): string {
   if (!existsSync(candidate)) {
     throw new CodedError(
       `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${pgPlatformArchDir()}. Run \`pnpm vendor:pg\` on a matching host.`,
-      { code: "no-pg-tools" }
+      { code: "NO_PG_TOOLS" }
     );
   }
   return candidate;
@@ -154,7 +154,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
     throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`, {
-      code: "no-pg-tools",
+      code: "NO_PG_TOOLS",
     });
   }
   const params = pgConnectionParams(connectionString);
@@ -178,7 +178,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         execFile(toolPath(pgRootDir, "pg_dump", major), args, { env, maxBuffer: 1 << 28, signal }, (error, stdout, stderr) => {
           if (error) {
             // Not error.message: it repeats the whole command line.
-            reject(new CodedError(stderr.trim() || error.message, { code: "pg-tools-failed" }));
+            reject(new CodedError(stderr.trim() || error.message, { code: "PG_TOOLS_FAILED" }));
           } else {
             resolve(stdout);
           }
@@ -265,7 +265,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           const isComplete = code === 0 || (tool === "pg_restore" && code === 1 && onlyTimeoutRefused(restoreErrors));
           if (!isComplete) {
             other.kill();
-            fail(new CodedError(`${tool} exited with code ${code}`, { code: "pg-tools-failed" }));
+            fail(new CodedError(`${tool} exited with code ${code}`, { code: "PG_TOOLS_FAILED" }));
             return;
           }
           running.delete(tool);

@@ -102,7 +102,7 @@ suite("the start of a branch, and migrations", () => {
     );
     await migrate(db, ["base"], "20260201000000_priority", sql);
     await expect(db.plan("branch")).rejects.toMatchObject({
-      code: "tables-differ",
+      code: "TABLES_DIFFER",
       message: expect.stringMatching(/the tables changed since .* in a way that no migration tells/),
     });
 
@@ -825,7 +825,7 @@ suite("the start of a branch, and migrations", () => {
     await expect(bringAlong(db)).rejects.toThrow(`its SQL is not in ${dir}`);
     await migrate(db, [], "20260206000000_gone", "ALTER TABLE nothing ADD COLUMN x int");
     await expect(bringAlong(db)).rejects.toMatchObject({
-      code: "migrations-failed",
+      code: "MIGRATIONS_FAILED",
       message: expect.stringMatching(/can't be run on the data it began with \(relation "nothing" does not exist\)/),
     });
   });
@@ -843,7 +843,7 @@ suite("the start of a branch, and migrations", () => {
         migrationsDir: () => null,
       });
     await expect(bringAlong(db, adapter("true"))).rejects.toMatchObject({
-      code: "migrations-failed",
+      code: "MIGRATIONS_FAILED",
       message: expect.stringContaining("true did not run 20260207000000_note on the data the branch began with"),
     });
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);

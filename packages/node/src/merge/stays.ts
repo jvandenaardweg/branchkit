@@ -322,7 +322,7 @@ export async function leaveBehind(
     if (lost.length > 0) {
       throw new RefusalError(
         `${table.label} ${lost[0].key.join("/")} got another key, and points at a row of ${pair.parent.table.label} that can't come over. Undo one of the two first`,
-        { code: "breaks-rule" }
+        { code: "BREAKS_RULE" }
       );
     }
     // Not a row that pointed there already: it was deleted in one database, and kept in the other.
@@ -345,7 +345,7 @@ export async function leaveBehind(
       if (stuck) {
         throw new RefusalError(
           `${table.label} ${stuck.key.join("/")} points at a row of ${pair.parent.table.label} that can't come over, by a column that Postgres computes. Undo that change first`,
-          { code: "breaks-rule" }
+          { code: "BREAKS_RULE" }
         );
       }
     }

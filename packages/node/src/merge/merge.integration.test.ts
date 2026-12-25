@@ -259,7 +259,7 @@ suite("a merge on a real Postgres", () => {
     expect((await db.merge("branch", { skip })).loose).toEqual([]);
     expect(await db.run("base", "SELECT order_id FROM activity")).toEqual(inBase);
     await expect(db.plan("branch", { skip: ["order"] })).rejects.toMatchObject({
-      code: "not-found",
+      code: "NOT_FOUND",
       message: expect.stringContaining("there is no table order to merge"),
     });
   });
@@ -1261,7 +1261,7 @@ suite("a merge on a real Postgres", () => {
       { deleted: 1, inserted: 0, table: "products", updated: 0 },
     ]);
     expect(await Promise.all([contents("base"), contents("start")])).toEqual(before);
-    await expect(db.undo("base")).rejects.toMatchObject({ code: "undo-lost", message: expect.stringMatching(/can't be undone any more/) });
+    await expect(db.undo("base")).rejects.toMatchObject({ code: "UNDO_LOST", message: expect.stringMatching(/can't be undone any more/) });
     expect((await db.merge("branch")).tables).toEqual(tables);
   });
 
@@ -1374,7 +1374,7 @@ suite("a merge on a real Postgres", () => {
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 123 WHERE id = 2");
     await expect(db.undo("base")).rejects.toMatchObject({
-      code: "changed-since-merge",
+      code: "CHANGED_SINCE_MERGE",
       message: expect.stringContaining("these rows were written after the merge, so undoing it would lose that: orders 2"),
     });
     await db.run("base", "UPDATE orders SET total = 0 WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (11, 1)");
@@ -1703,12 +1703,12 @@ suite("a merge on a real Postgres", () => {
         CREATE RULE also AS ON DELETE TO notes DO ALSO NOTIFY notes; ALTER TABLE notes ENABLE ALWAYS RULE also;`);
       await db.run("branch", "INSERT INTO events VALUES (1, 1)");
       await expect(db.plan("branch")).rejects.toMatchObject({
-        code: "table-not-mergeable",
+        code: "TABLE_NOT_MERGEABLE",
         message: expect.stringContaining("events has changes, but it has a trigger that always fires"),
       });
       await db.run("branch", "DELETE FROM events; INSERT INTO notes VALUES (1)");
       await expect(db.plan("branch")).rejects.toMatchObject({
-        code: "table-not-mergeable",
+        code: "TABLE_NOT_MERGEABLE",
         message: expect.stringContaining("notes has changes, but it has a rule that always fires"),
       });
     });
@@ -1737,7 +1737,7 @@ suite("a merge on a real Postgres", () => {
       const app = await db.connect("branch");
       await app.query(`BEGIN; LOCK TABLE products IN ACCESS EXCLUSIVE MODE; ${create}`);
       const refused = expect(db.plan("branch")).rejects.toMatchObject({
-        code: "changed-meanwhile",
+        code: "CHANGED_MEANWHILE",
         message: expect.stringContaining("tables were created or dropped just now. Try again"),
       });
       await waiting(db, "branch");
@@ -1772,7 +1772,7 @@ suite("a merge on a real Postgres", () => {
         await assertReferences(check);
         await target.query("DELETE FROM customers WHERE id = 1");
         await expect(assertReferences(check)).rejects.toMatchObject({
-          code: "merge-failed",
+          code: "MERGE_FAILED",
           message: expect.stringContaining("the merge would leave 1 rows that point at nothing. Nothing was changed"),
         });
       } finally {
@@ -1802,7 +1802,7 @@ suite("a merge on a real Postgres", () => {
         await other.query(`BEGIN; COMMENT ON DATABASE ${db.names.branch} IS '{"start": "s"}'`);
       };
       await expect(db.merge("branch", { meanwhile })).rejects.toMatchObject({
-        code: "merge-not-noted",
+        code: "MERGE_NOT_NOTED",
         message: expect.stringMatching(/_base has the changes, but .* Merge once more/),
       });
       await other.end();
@@ -1821,7 +1821,7 @@ suite("a merge on a real Postgres", () => {
       );
       await db.run("base", "INSERT INTO orders (customer_id) VALUES (2); UPDATE carts SET order_id = 1, ordered = true WHERE id = 1");
       await expect(db.merge("branch", { take: take("target") })).rejects.toMatchObject({
-        code: "breaks-rule",
+        code: "BREAKS_RULE",
         message: expect.stringMatching(/carts .*both_set.* --skip carts leaves the table alone/),
       });
     });
@@ -1834,7 +1834,7 @@ suite("a merge on a real Postgres", () => {
       const rename = "ALTER TYPE size RENAME VALUE 'small' TO 's'";
       await db.run("branch", rename);
       await expect(db.plan("branch")).rejects.toMatchObject({
-        code: "tables-differ",
+        code: "TABLES_DIFFER",
         message: expect.stringContaining("shirts.size is public.size (big, small) in"),
       });
       await db.run("base", rename);
@@ -1850,7 +1850,7 @@ suite("a merge on a real Postgres", () => {
       await db.merge("branch");
       await db.run("base", "ALTER TABLE products ADD COLUMN stock int");
       await expect(db.undo("base")).rejects.toMatchObject({
-        code: "tables-differ",
+        code: "TABLES_DIFFER",
         message: expect.stringContaining("so it can't be undone: products.stock is only in"),
       });
       await db.run("branch", "ALTER TABLE products ADD COLUMN stock int, DROP CONSTRAINT products_pkey, ADD PRIMARY KEY (id, name)");
@@ -1870,7 +1870,7 @@ suite("a merge on a real Postgres", () => {
       const refusal = cantMerge(role, version as number);
       let own: MergeDatabases | null = null;
       try {
-        await expect(assertCanMerge(url.toString(), db.names.base)).rejects.toMatchObject({ code: "missing-rights", message: refusal });
+        await expect(assertCanMerge(url.toString(), db.names.base)).rejects.toMatchObject({ code: "MISSING_RIGHTS", message: refusal });
         await assertCanMerge(server.url, db.names.base);
         if ((version as number) < 150_000) {
           return;
@@ -2032,7 +2032,7 @@ suite("a merge on a real Postgres", () => {
       const app = await db.connect("base");
       await app.query("BEGIN; UPDATE orders SET total = 5 WHERE id = 2");
       await expect(db.merge("branch")).rejects.toMatchObject({
-        code: "in-use",
+        code: "IN_USE",
         message: expect.stringContaining("the tables to write to stay in use by another transaction"),
       });
       const merging = db.merge("branch");

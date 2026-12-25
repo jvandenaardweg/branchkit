@@ -115,7 +115,7 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   const point = await queryRow<{ database: string; next: string; xid: string }>(source, POINT_SQL);
   const catalog = await readCatalog(source, own);
   if ([...catalog.tables.keys()].join(",") !== [...before.tables.keys()].join(",")) {
-    throw new CodedError("tables were created or dropped just now. Try again", { code: "changed-meanwhile" });
+    throw new CodedError("tables were created or dropped just now. Try again", { code: "CHANGED_MEANWHILE" });
   }
   // Base can be replaced by another database with the same name. A worktree's can't without losing its start.
   const now: Point = { database: side === "base" ? point.database : point.database.split("/")[0], xid: BigInt(point.xid) };
@@ -162,7 +162,7 @@ function explain(error: unknown, target: string): unknown {
     const which = code === "23505" || code === "23P01" ? `${detail} ` : "";
     return new RefusalError(
       `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${which}Change one of the two rows, and merge again`,
-      { cause: error, code: "breaks-rule" }
+      { cause: error, code: "BREAKS_RULE" }
     );
   }
   return error;
@@ -207,7 +207,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: view.catalog, name: sourceDb });
     if (differences.length > 0) {
       throw new RefusalError(`${sourceDb} and ${targetDb} don't have the same tables, and a merge needs that: ${differences.join("; ")}`, {
-        code: "tables-differ",
+        code: "TABLES_DIFFER",
       });
     }
     const outdated = catalogDifferences(
@@ -217,7 +217,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     if (outdated.length > 0) {
       throw new RefusalError(
         `the tables changed since ${branch} began, in a way that no migration tells, so its changes can't be told apart: ${outdated.join("; ")}`,
-        { code: "tables-differ" }
+        { code: "TABLES_DIFFER" }
       );
     }
 
@@ -250,7 +250,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         if (table.obstacle !== null && !isSkipped) {
           throw new RefusalError(
             `${table.label} has changes, but it ${table.obstacle}, so they can't be merged. --skip ${table.label} leaves it alone`,
-            { code: "table-not-mergeable" }
+            { code: "TABLE_NOT_MERGEABLE" }
           );
         }
       } else if (!isSkipped) {
@@ -340,7 +340,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await lockTables(target, catalog, changes);
           if (!isSameCatalog(catalog, await readCatalog(target, own))) {
             throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`, {
-              code: "changed-meanwhile",
+              code: "CHANGED_MEANWHILE",
             });
           }
           await settleIds(start, idsOf[into], await stoppedIds());
@@ -407,7 +407,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           if (isWritten) {
             throw new CodedError(
               `${targetDb} has the changes, but that could not be noted (${(error as Error).message}). Merge once more, which changes nothing there`,
-              { cause: error, code: "merge-not-noted" }
+              { cause: error, code: "MERGE_NOT_NOTED" }
             );
           }
           throw explain(error, targetDb);

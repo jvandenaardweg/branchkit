@@ -455,7 +455,7 @@ esac`);
   it("says so when it can't be recorded", async () => {
     writeFileSync(join(repo, ".git", "config.lock"), "");
     await expect(recordBranchDb(repo, "main", [], A)).rejects.toMatchObject({
-      code: "git-config",
+      code: "GIT_CONFIG",
       message: expect.stringContaining("could not record the database of main in the git config"),
     });
   });

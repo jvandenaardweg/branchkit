@@ -96,7 +96,7 @@ describe("the git hook", () => {
     // As another git that is busy with it has.
     writeFileSync(join(repo, ".git", "config.lock"), "");
     await expect(installHook(repo)).rejects.toMatchObject({
-      code: "git-config",
+      code: "GIT_CONFIG",
       message: expect.stringContaining(`could not write to the git config of ${repo}`),
     });
     rmSync(join(repo, ".git", "config.lock"));
@@ -120,7 +120,7 @@ describe("the git hook", () => {
     gitThatIs("2.53.9");
     writeFileSync(file(), "#!/bin/sh\necho mine\n");
     await expect(installHook(repo)).rejects.toMatchObject({
-      code: "git-hook",
+      code: "GIT_HOOK",
       message: expect.stringMatching(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/),
     });
     expect(readFileSync(file(), "utf8")).toBe("#!/bin/sh\necho mine\n");
@@ -128,7 +128,7 @@ describe("the git hook", () => {
     rmSync(file());
     git("config", "core.hooksPath", ".husky/_");
     await expect(installHook(repo)).rejects.toMatchObject({
-      code: "git-hook",
+      code: "GIT_HOOK",
       message: expect.stringContaining("with Husky the file .husky/post-checkout"),
     });
     expect(existsSync(file())).toBe(false);
@@ -190,7 +190,7 @@ describe("the git hook", () => {
   it("refuses a folder that is in no repository", async () => {
     rmSync(join(repo, ".git"), { recursive: true });
     await expect(installHook(repo)).rejects.toMatchObject({
-      code: "no-repository",
+      code: "NO_REPOSITORY",
       message: expect.stringContaining("is not inside a git repository"),
     });
   });

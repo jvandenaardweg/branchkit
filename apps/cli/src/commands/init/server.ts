@@ -94,7 +94,7 @@ export interface Base {
 /** Connect to a candidate and judge it by the rules every command applies. Never throws: what is wrong is `problem`. */
 export async function checkBase(url: string, source: Base["source"], allowRemote: boolean): Promise<Base> {
   const base: Base = {
-    code: "bad-base",
+    code: "BAD_BASE",
     derived: false,
     name: dbNameFromConnectionString(url) ?? "(no database)",
     problem: null,
@@ -107,7 +107,7 @@ export async function checkBase(url: string, source: Base["source"], allowRemote
     base.server = await readServer(url);
     const db = base.server.databases.find((candidate) => candidate.name === base.name);
     if (!db) {
-      base.code = "no-base";
+      base.code = "NO_BASE";
       base.problem = `There is no database "${base.name}" on this server.`;
     } else if (isDerivedDb(db.meta) && kindOf(db.meta) !== "snapshot") {
       base.derived = true;

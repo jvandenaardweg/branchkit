@@ -99,7 +99,7 @@ export async function moveStart(
       if (reason === undefined) {
         throw error;
       }
-      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error, code: "breaks-rule" });
+      throw new RefusalError(`${reason} --skip ${table.label} leaves the table alone`, { cause: error, code: "BREAKS_RULE" });
     }
   }
 }
@@ -163,14 +163,14 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     if (record?.into !== targetDb || record.mergedAt !== mergedAt) {
       throw new RefusalError(
         `the last merge into ${targetDb} can't be undone any more: that needs what ${branch} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`,
-        { code: "undo-lost" }
+        { code: "UNDO_LOST" }
       );
     }
     const [catalog, startCatalog] = [await readCatalog(target), await readCatalog(start)];
     const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: startCatalog, name: "the merge" });
     if (differences.length > 0) {
       throw new RefusalError(`the tables changed since the merge, so it can't be undone: ${differences.join("; ")}`, {
-        code: "tables-differ",
+        code: "TABLES_DIFFER",
       });
     }
 
@@ -200,7 +200,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     await lockTables(target, catalog, changes);
     if ((await readNotes(target))?.mergedAt !== mergedAt) {
       throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`, {
-        code: "changed-meanwhile",
+        code: "CHANGED_MEANWHILE",
       });
     }
     const since: string[][] = [];
@@ -210,7 +210,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     const written = since.flat();
     if (written.length > 0) {
       throw new RefusalError(`these rows were written after the merge, so undoing it would lose that: ${named(written, ", ")}`, {
-        code: "changed-since-merge",
+        code: "CHANGED_SINCE_MERGE",
       });
     }
     const broken = [
@@ -222,7 +222,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
         ({ conflict: { because, key, table } }) => `${table} ${key.join("/")} (${because?.table}.${because?.columns.join(", ")})`
       );
       throw new RefusalError(`rows that were added after the merge need these ones, so it can't be undone: ${named(rows, "; ")}`, {
-        code: "changed-since-merge",
+        code: "CHANGED_SINCE_MERGE",
       });
     }
     for (const change of changes.values()) {
