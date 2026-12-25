@@ -5,6 +5,7 @@
  */
 import { homedir } from "node:os";
 
+import { listStartCopies } from "@branchkit/core/db-catalog";
 import { RefusalError } from "@branchkit/core/errors";
 import {
   assertNotProtectedDb,
@@ -21,13 +22,13 @@ import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { bringsUpMore, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
-import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
+import { hasMerge, type KeptMerge, keptMerges, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
 import { type CliContext, mainBranch, migrationsProblem } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
-import { aboutStayed, cameOver, changedTables, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
+import { aboutStayed, cameOver, changedTables, keptLines, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
 import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
@@ -35,6 +36,7 @@ import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target
 
 export interface MergeOptions {
   dryRun?: boolean;
+  list?: boolean;
   plan?: string;
   skip?: string[];
   take?: string[];
@@ -306,6 +308,10 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
   const choices = parseTake(takes);
   const skip = skipped.flatMap((text) => text.split(","));
   return withTarget(globals, io, async (context) => {
+    if (opts.list) {
+      await list(globals, io, context, name, opts);
+      return 0;
+    }
     if (opts.undo) {
       await undo(globals, io, context, name, opts);
       return 0;
@@ -429,26 +435,63 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
   });
 }
 
-/** `merge --undo` — take the last merge into this checkout's database out of it again. */
-async function undo(globals: Globals, io: Io, context: Target, name: string | undefined, opts: MergeOptions): Promise<void> {
-  if (name !== undefined) {
-    throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out", {
-      code: "usage",
-    });
-  }
-  const flags = { "--dry-run": opts.dryRun, "--plan": opts.plan, "--skip": opts.skip, "--take": opts.take };
-  const given = Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
+/** The flags that say how to merge, as they were given. They mean nothing to `--undo` and `--list`. */
+function givenFlags({ dryRun, plan, skip, take }: MergeOptions): string[] {
+  const flags = { "--dry-run": dryRun, "--plan": plan, "--skip": skip, "--take": take };
+  return Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
+}
+
+const findKept = async ({ connectionStringForDb, ctx, naming }: Target): Promise<KeptMerge[]> =>
+  keptMerges(connectionStringForDb(naming.baseDbName), await listStartCopies(ctx.connector, naming));
+
+/** `merge --list` — the merges that `--undo` can take back, of the whole project. */
+async function list(globals: Globals, io: Io, context: Target, name: string | undefined, opts: MergeOptions): Promise<void> {
+  const given = [...(name === undefined ? [] : [quoted(name)]), ...(opts.undo ? ["--undo"] : []), ...givenFlags(opts)];
   if (given.length > 0) {
-    throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`, { code: "usage" });
+    throw new RefusalError(`--list shows every merge that can be undone: leave ${given.join(", ")} out`, { code: "usage" });
   }
+  const merges = await findKept(context);
+  print(globals, io, { merges }, keptLines(merges, Date.now(), painter(io.color)).join("\n"));
+}
+
+/** Which merge `--undo` is about: the last one into `into`, or that of the branch `name`. */
+async function mergeToUndo(context: Target, into: string, name: string | undefined): Promise<Pick<KeptMerge, "from" | "mergedAt">> {
+  const { mergedAt, mergedFrom } = (await readDbMetas(context.ctx.connector, [into])).get(into) ?? {};
+  const named =
+    name === undefined
+      ? undefined
+      : await namedBranchDb(context, name, {
+          base: "Name the branch whose merge to undo",
+          none: "",
+          verb: "undo a merge of. What an undo puts back goes when the branch's database does",
+        });
+  const last = mergedAt === undefined || mergedFrom === undefined ? [] : [{ from: mergedFrom, mergedAt }];
+  const kept = (await findKept(context)).filter((merge) => merge.into === into);
+  const found = named === undefined ? last[0] : [...last, ...kept].find(({ from }) => from === named.dbName);
+  if (found !== undefined) {
+    return found;
+  }
+  const what =
+    named === undefined
+      ? `there is no merge into ${into} to undo`
+      : `there is no merge of ${named.dbName} into ${into} that can be undone. Only the last merge of a branch can, and one that brought ${into} into the branch counts too`;
+  const others = kept.length > 0 ? "\n`branchkit merge --list` shows those of other branches, which `--undo <branch>` takes back" : "";
+  throw new RefusalError(`${what}${others}`, { code: "nothing-to-undo" });
+}
+
+/** `merge --undo` — take the last merge into this checkout's database out of it again, or in the primary checkout that of one branch. */
+async function undo(globals: Globals, io: Io, context: Target, name: string | undefined, opts: MergeOptions): Promise<void> {
   const { checkout, ctx, naming } = context;
   const onBase = checkout.state === "primary";
-  const into = onBase ? naming.baseDbName : await ownDb(context, "undo a merge in");
-  const metas = await readDbMetas(ctx.connector, [into]);
-  const { mergedAt, mergedFrom } = metas.get(into) ?? {};
-  if (mergedAt === undefined || mergedFrom === undefined) {
-    throw new RefusalError(`there is no merge into ${into} to undo`, { code: "nothing-to-undo" });
+  if (name !== undefined && !onBase) {
+    throw new RefusalError("--undo takes back the last merge into this worktree's database: leave the name out", { code: "usage" });
   }
+  const given = givenFlags(opts);
+  if (given.length > 0) {
+    throw new RefusalError(`--undo takes back all of a merge: leave ${given.join(", ")} out`, { code: "usage" });
+  }
+  const into = onBase ? naming.baseDbName : await ownDb(context, "undo a merge in");
+  const { from: mergedFrom, mergedAt } = await mergeToUndo(context, into, name);
   const branch = onBase ? mergedFrom : into;
   if (!(await readDbMetas(ctx.connector, [branch])).has(branch)) {
     throw new RefusalError(`${branch}, whose changes were merged into ${into}, is gone, and with it the rows that an undo puts back`, {

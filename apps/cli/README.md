@@ -42,7 +42,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
-| `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back. | yes |
+| `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back, and `--list` shows which merges can be undone. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -371,6 +371,9 @@ id, what it needs and what it can't do.
 - `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database. That puts back only
   the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
   values changed again, it changes nothing, says which one and exits 2.
+- `--undo <branch>` in the primary checkout takes back the merge of that branch, also when others were merged after it, and `--list`
+  shows which merges can be undone. That is only the last one of each branch: not an earlier one of the same branch, nor one of a
+  branch whose database is gone.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
   its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
@@ -739,7 +742,7 @@ refused (exit 2) or failed (exit 1).
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
   it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
   for one that is in both databases and whose change stayed behind. `plan` is the code for `--plan`, and null once it is merged.
-  `merge --undo` → `{undone, from, into, tables}`.
+  `merge --undo` → `{undone, from, into, tables}`. `merge --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;

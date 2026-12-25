@@ -8,7 +8,7 @@ import type { Side, Take } from "../merge/classify";
 import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
 import type { TablePlan } from "../merge/plan";
 import type { MergeSide } from "../merge/state";
-import { undoMerge } from "../merge/undo";
+import { type KeptMerge, keptMerges, undoMerge } from "../merge/undo";
 import { keepCounters, shareCounters } from "../shared-counters";
 import { POINT_SQL } from "../snapshot-sync";
 
@@ -244,6 +244,11 @@ export class MergeDatabases {
       await meanwhile?.();
       return merge.write(side, shown, isExact);
     });
+  }
+
+  /** The merges that can be undone. `users`: the databases that began with this start. */
+  async kept(users = [this.names.branch]): Promise<KeptMerge[]> {
+    return keptMerges(this.url, [{ dbName: this.names.start, usedBy: users }]);
   }
 
   /** `mergedAt`: of the merge to undo, when that is not the last one that `into` says it got. */

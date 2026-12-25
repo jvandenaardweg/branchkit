@@ -1,27 +1,32 @@
 import type { StartCopy } from "@branchkit/core/db-catalog";
 /**
- * Moves the start on after a merge, and undoes the last one. The start keeps the rows that the merge replaced, its
- * own and the target's, in a schema that the next merge replaces. Undoing it is merging those back.
+ * Moves the start on after a merge, and undoes the last one of a branch. The start keeps the rows that the merge replaced, its
+ * own and the target's, in a schema that the next merge of that branch replaces. Undoing it is merging those back.
  */
 import { RefusalError } from "@branchkit/core/errors";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
-import { queryRow } from "../snapshot-sync";
+import { POINT_SQL, queryRow } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA as U } from "./catalog";
 import { type Change, changeOf, createRows } from "./changes";
 import { brokenChecks, brokenReferences, duplicates } from "./checks";
-import { compareVersions, countRows, dataConflicts, planRows, type RowCounts } from "./classify";
+import { compareVersions, countRows, dataConflicts, planRows } from "./classify";
 import { reasonOf, type TablePlan } from "./plan";
 import { contentCounts, hashOf, hasRow, queryRows, rowHash, withClients } from "./session";
 import { CREATE_STATE_SQL, type MergeSide, pointsOf, writePoints } from "./state";
 import { brokenRule, copyTable, keepQuiet, lockTables, noteMerge, readNotes, replaceRows, writeRows } from "./write";
 
-/** What an undo has to know, next to the rows. `counts`: what the merge did to `table`, whose rows have this place as their number. */
+/** What an undo has to know, next to the rows. */
 interface MergeRecord {
-  counts: (RowCounts & { name: string })[];
+  /** What the merge did to the table `name`, whose rows have this place as their number. */
+  counts: (TablePlan & { name: string })[];
+  /** Tells `into` from another database that gets its name later. Not there after a merge by an earlier Branchkit, as `source`. */
+  database?: string;
   into: string;
   mergedAt: string;
+  /** The database whose changes it brought. */
+  source?: string;
   /** As it was before the merge. */
   start: MergeStart;
 }
@@ -69,16 +74,17 @@ export async function moveStart(
   start: Client,
   target: Client,
   changes: Change[],
-  { from, tables, ...merge }: Omit<MergeRecord, "counts"> & { from: MergeSide; tables: TablePlan[] }
+  { from, tables, ...merge }: Omit<MergeRecord, "counts" | "database"> & { from: MergeSide; tables: TablePlan[] }
 ): Promise<void> {
   // The one before it can't be undone any more.
   await start.query(`DROP SCHEMA IF EXISTS ${U} CASCADE; CREATE SCHEMA ${U};
     ${REMEMBERED.map((name) => `CREATE TABLE ${U}.${name} AS TABLE ${S}.${name};`).join(" ")}`);
   const counts = changes.map(({ table: { label, name } }) => {
     const { deleted = 0, inserted = 0, updated = 0 } = tables.find(({ table }) => table === label) ?? {};
-    return { deleted, inserted, name, updated };
+    return { deleted, inserted, name, table: label, updated };
   });
-  const record: MergeRecord = { ...merge, counts };
+  const { database } = await queryRow<{ database: string }>(target, POINT_SQL);
+  const record: MergeRecord = { ...merge, counts, database };
   await start.query(`CREATE TABLE ${U}.merge AS SELECT $1::jsonb AS record`, [JSON.stringify(record)]);
   for (const [number, change] of changes.entries()) {
     const { table } = change;
@@ -182,7 +188,7 @@ export interface UndoRequest {
   /** The branch of the merge, which is the target or whose changes it brought. */
   branch: string;
   connectionString: string;
-  /** What the target's comment says of the last merge into it. */
+  /** Which merge. Another one of `branch` since then is not undone instead. */
   mergedAt: string;
   /** The copies to undo it in, one of which is what `branch` began with: what a branch brought into base is gone for all that have it. */
   starts: Pick<StartCopy, "dbName" | "usedBy">[];
@@ -192,6 +198,40 @@ export interface UndoRequest {
 async function readRecord(start: Client): Promise<MergeRecord | null> {
   const { found } = await queryRow<{ found: boolean }>(start, `SELECT to_regclass('${U}.merge') IS NOT NULL AS found`);
   return found ? (await queryRow<{ record: MergeRecord }>(start, `SELECT record FROM ${U}.merge`)).record : null;
+}
+
+/** A merge that can be undone, unless what it wrote changed again. */
+export interface KeptMerge {
+  from: string;
+  into: string;
+  mergedAt: string;
+  tables: TablePlan[];
+}
+
+/**
+ * The last merge of every branch that has one of `starts`, in either direction, the newest first. Not one that went into a
+ * base that was replaced since.
+ */
+export async function keptMerges(connectionString: string, starts: Pick<StartCopy, "dbName" | "usedBy">[]): Promise<KeptMerge[]> {
+  const merges: KeptMerge[] = [];
+  for (const { dbName, usedBy } of starts) {
+    await withClients(connectionString, [dbName], async (client) => {
+      const record = await readRecord(client);
+      // A fork can have a copy of what another branch keeps.
+      if (record?.source === undefined || !usedBy.some((name) => name === record.source || name === record.into)) {
+        return;
+      }
+      const { counts, database, into, mergedAt, source } = record;
+      // Base can be replaced by another database with the same name. A branch's can't without losing its start, or gets back what it had.
+      const isThere = "SELECT FROM pg_control_system() s, pg_database d WHERE d.datname = $1 AND s.system_identifier || '/' || d.oid = $2";
+      if (!usedBy.includes(into) && (await queryRows(client, isThere, [into, database])).length === 0) {
+        return;
+      }
+      const tables = counts.map(({ name: _, ...table }) => table);
+      merges.push({ from: source, into, mergedAt, tables: tables.filter((table) => table.deleted + table.inserted + table.updated > 0) });
+    });
+  }
+  return merges.toSorted((a, b) => b.mergedAt.localeCompare(a.mergedAt));
 }
 
 /** Whether the merge into `target` of `mergedAt` can be undone in the starting copy `start`. */
@@ -205,7 +245,7 @@ export const hasMerge = (
     return record?.into === target && record.mergedAt === mergedAt;
   });
 
-/** Puts back what the target had before the last merge into it, and returns what that did to its tables. */
+/** Puts back what the target had before the last merge of `branch`, and returns what that did to its tables. */
 export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
   const { branch, connectionString, mergedAt, target: targetDb } = request;
   // The branch's own copy first.
@@ -246,10 +286,9 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
 
     await target.query("BEGIN");
     await lockTables(target, catalog, changes);
-    if ((await readNotes(target))?.mergedAt !== mergedAt) {
-      throw new RefusalError(`another merge went into ${targetDb} meanwhile, so this one can't be undone any more`, {
-        code: "changed-meanwhile",
-      });
+    const isLast = (await readNotes(target))?.mergedAt === mergedAt;
+    if (!isLast && (await queryRow<{ database: string }>(target, POINT_SQL)).database !== record.database) {
+      throw new RefusalError(`${targetDb} was replaced since the merge, so that can't be undone any more`, { code: "undo-lost" });
     }
     const undone = await takeBack(target, catalog, changes);
 
@@ -266,7 +305,9 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       await writePoints(client, { branch, start: dbName, users: usedBy }, pointsOf(record.start));
       await client.query("COMMIT");
     }
-    await noteMerge(target, targetDb, null);
+    if (isLast) {
+      await noteMerge(target, targetDb, null);
+    }
     await target.query("COMMIT");
     for (const client of clients) {
       await client.query(`DROP SCHEMA ${U} CASCADE`);

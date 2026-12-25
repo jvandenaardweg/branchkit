@@ -3,10 +3,11 @@ import type { Conflict, ConflictKind } from "@branchkit/node/merge/classify";
 import type { TablePlan } from "@branchkit/node/merge/plan";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { type HeldReference, type StayedRow, TAKEN } from "@branchkit/node/merge/stays";
+import type { KeptMerge } from "@branchkit/node/merge/undo";
 
 import type { MergeSettings } from "../settings";
 import { columnsBlock, flat, STYLE } from "./diff-lines";
-import { escaped, plural, quoted } from "./text";
+import { escaped, formatAge, plural, quoted } from "./text";
 import { cut, type Paint, painter, table } from "./text-width";
 
 export interface MergeConflict {
@@ -131,6 +132,26 @@ export const changedTables = (tables: TablePlan[], paint: Paint): string[] =>
           paint
         )
       );
+
+/** `merge --list`: the merges that can be undone. */
+export function keptLines(merges: KeptMerge[], now: number, paint: Paint): string[] {
+  const limit = "Only the last merge of a branch can be undone, and only while its database is there.";
+  if (merges.length === 0) {
+    return ["no merge can be undone", "", limit];
+  }
+  const rows = merges.map(({ from, into, mergedAt, tables }) => {
+    const total = (kind: "deleted" | "inserted" | "updated"): number => tables.reduce((sum, plan) => sum + plan[kind], 0);
+    const all = { deleted: total("deleted"), inserted: total("inserted"), table: "", updated: total("updated") };
+    // One that only settled conflicts for the side that had the rows already.
+    return [formatAge(mergedAt, now), escaped(from), escaped(into), changesOf(all, paint) || "none"];
+  });
+  return [
+    ...flat(columnsBlock(["MERGED", "FROM", "INTO", "ROWS"], rows, paint)),
+    "",
+    "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
+    limit,
+  ];
+}
 
 const newOnes = ({ stayed }: Pick<MergeResult, "stayed">): StayedRow[] => stayed.filter(({ isNew }) => isNew);
 

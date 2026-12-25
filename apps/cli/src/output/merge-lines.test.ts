@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { aboutStayed, cameOver, type MergeConflict, mergeLines, type MergeResult } from "./merge-lines";
+import { aboutStayed, cameOver, keptLines, type MergeConflict, mergeLines, type MergeResult } from "./merge-lines";
+import { painter } from "./text-width";
 
 const conflict = (fields: Partial<MergeConflict>): MergeConflict => ({
   choices: ["base", "branch"],
@@ -156,6 +157,15 @@ describe("mergeLines", () => {
 1 changed row stays in shop_dev_a only
   users 1  its email is taken`);
   });
+});
+
+it("lists a merge that only settled conflicts as one without rows", () => {
+  const [head, row] = keptLines(
+    [{ from: "shop_dev_a", into: "shop_dev", mergedAt: "2026-01-01T10:00:00.000Z", tables: [] }],
+    Date.parse("2026-01-01T12:00:00Z"),
+    painter(false)
+  );
+  expect([head, row]).toEqual(["  MERGED  FROM        INTO      ROWS", "  2h ago  shop_dev_a  shop_dev  none"]);
 });
 
 describe("rows that stay behind", () => {

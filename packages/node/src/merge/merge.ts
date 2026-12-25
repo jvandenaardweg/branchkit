@@ -381,6 +381,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
             from,
             into: targetDb,
             mergedAt,
+            source: sourceDb,
             start: mergeStart,
             tables: plan.tables,
           });

@@ -19,7 +19,7 @@ import { assertReferences } from "./checks";
 import { NUMBER } from "./classify";
 import { bringsUpMore, known, type MergePlan, withMerge } from "./merge";
 import type { MergeSide } from "./state";
-import { hasMerge, undoMerge } from "./undo";
+import { hasMerge, keptMerges, undoMerge } from "./undo";
 import { assertCanMerge, cantMerge, keepQuiet, writeRows } from "./write";
 
 const SHOP = `
@@ -1576,18 +1576,84 @@ suite("a merge on a real Postgres", () => {
     await expect(db.undo("base")).rejects.toThrow(/orders 1 \(total\), .*orders 9 \(total\), orders 10 \(total\)$/);
   });
 
-  it("undoes the merge that was asked about, not one that came in since", async () => {
+  it("undoes the merge that was asked about, also when another branch was merged after it", async () => {
     const db = await shop();
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
+    const { base, branch } = db.names;
     const meta = await db.meta("base");
-    const other = JSON.stringify({ ...meta, mergedAt: new Date().toISOString(), mergedFrom: "another" });
-    await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${other}'`);
-    await expect(db.undo("base", String(meta.mergedAt))).rejects.toThrow(`another merge went into ${db.names.base} meanwhile`);
-    // Not the one of this branch either, when it is the other one that is asked about.
-    await expect(db.undo("base")).rejects.toThrow(`the last merge into ${db.names.base} can't be undone any more`);
-    expect(await db.meta("base")).toMatchObject({ mergedFrom: "another" });
-    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 0 }]);
+    const mergedAt = String(meta.mergedAt);
+    const other = { mergedAt: new Date().toISOString(), mergedFrom: "another" };
+    await db.admin(`COMMENT ON DATABASE ${base} IS '${JSON.stringify({ ...meta, ...other })}'`);
+    // Not the one of this branch, when it is the other one that is asked about.
+    await expect(db.undo("base")).rejects.toMatchObject({
+      code: "undo-lost",
+      message: expect.stringContaining(`the last merge into ${base} can't be undone any more`),
+    });
+    expect(await db.kept()).toEqual([
+      { from: branch, into: base, mergedAt, tables: [{ deleted: 0, inserted: 0, table: "orders", updated: 1 }] },
+    ]);
+    expect(await db.undo("base", mergedAt)).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+    expect(await db.run("base", "SELECT total::int FROM orders WHERE id = 1")).toEqual([{ total: 10 }]);
+    // Base still has the other one.
+    expect(await db.meta("base")).toMatchObject(other);
+    expect(await db.kept()).toEqual([]);
+    await expect(db.undo("base", mergedAt)).rejects.toMatchObject({ code: "undo-lost" });
+  });
+
+  it("knows the last merge of a branch, for as long as it can be undone", async () => {
+    const db = await shop();
+    const { base, branch } = db.names;
+    const merges = async (users?: string[]): Promise<unknown[]> =>
+      (await db.kept(users)).map(({ from, into, tables }) => [from, into, tables.map(({ table }) => table).join(",")]);
+    expect(await merges()).toEqual([]);
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    expect(await merges()).toEqual([[branch, base, "orders"]]);
+    // A fork of the branch has a copy of the start, and was not merged itself.
+    expect(await merges(["a_fork"])).toEqual([]);
+
+    await db.run("base", "UPDATE customers SET plan = 'pro' WHERE id = 1; UPDATE orders SET total = 1 WHERE id = 2");
+    await db.merge("base");
+    expect(await merges()).toEqual([[base, branch, "customers,orders"]]);
+    // One that finds nothing to bring leaves it. One that only says who wins takes its place, and can be undone.
+    await db.merge("branch");
+    expect(await merges()).toEqual([[base, branch, "customers,orders"]]);
+    await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 4");
+    await db.run("base", "UPDATE orders SET total = 6 WHERE id = 4");
+    await db.merge("branch", { take: take("target") });
+    expect(await merges()).toEqual([[branch, base, ""]]);
+
+    await db.run("branch", "DELETE FROM orders WHERE id = 3");
+    await db.merge("branch");
+    const [{ mergedAt }] = await db.kept();
+    await db.replaceBase();
+    expect(await merges()).toEqual([]);
+    await expect(db.undo("base", mergedAt)).rejects.toMatchObject({
+      code: "undo-lost",
+      message: `${base} was replaced since the merge, so that can't be undone any more`,
+    });
+  });
+
+  it("lists the newest merge first", async () => {
+    const [one, two] = [await shop(), await shop()];
+    for (const db of [one, two]) {
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      await db.merge("branch");
+    }
+    const starts = [one, two].map(({ names }) => ({ dbName: names.start, usedBy: [names.branch] }));
+    const order = [two.names.branch, one.names.branch];
+    expect((await keptMerges(one.url, starts)).map(({ from }) => from)).toEqual(order);
+    expect((await keptMerges(one.url, starts.toReversed())).map(({ from }) => from)).toEqual(order);
+  });
+
+  it("lists no merge by a Branchkit that did not note yet where it came from, and still undoes it", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    await db.run("start", "UPDATE branchkit_undo.merge SET record = record - 'source' - 'database'");
+    expect(await db.kept()).toEqual([]);
+    expect(await db.undo("base")).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
   });
 
   describe("when base was replaced since the branch was merged into it", () => {

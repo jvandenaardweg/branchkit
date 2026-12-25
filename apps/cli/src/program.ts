@@ -318,7 +318,8 @@ export function buildProgram(io: Io): Command {
     .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")
     .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
-    .option("--undo", "take the last merge into this checkout's database back")
+    .option("--undo", "take the last merge into this checkout's database back, or in the primary checkout that of the branch you name")
+    .option("--list", "only show which merges can be undone")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
     .action(
       run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
