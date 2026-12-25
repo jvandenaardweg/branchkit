@@ -1142,6 +1142,10 @@ async function replaceBaseAndSnapshot(
     await step(ctx, "replace-base", `replace ${baseDbName} with ${source}${keep} (rename)`, async () => {
       await swapInBase(ctx, next.base, backup, opts);
       if (backup !== null) {
+        // Once more: until the swap, a branch could ask the old base for a number.
+        await ctx.keepCounters?.(backup, baseDbName).catch((error) => {
+          warn(ctx, `${baseDbName} can give out ids again that a branch took in the last moment: ${messageOf(error)}`);
+        });
         await dropReplicationSlots(ctx, backup);
       }
     });

@@ -283,19 +283,20 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const finish = async (): Promise<void> => {
       try {
         const done = await work(reportingTo(job.activity));
-        report({ kind: "status", text: done, tone: "ok" });
         await after();
+        // Last, as it says that the next key can go ahead.
+        report({ kind: "status", text: done, tone: "ok" });
       } catch (error) {
         // The tools check refuses before anything is copied: say so with the fix, not the raw refusal.
         toolsIssue = context.toolsIssue();
         const refusedForTools = toolsIssue !== null && error instanceof Error && error.message === toolsIssue.message;
+        // What failed halfway can have changed the databases, such as a backup that is there now.
+        await reload().catch(() => undefined);
         report({
           kind: "status",
           text: refusedForTools && toolsIssue ? toolsIssueText(toolsIssue) : failureText(error, job.activity),
           tone: "error",
         });
-        // What failed halfway can have changed the databases, such as a backup that is there now.
-        await reload().catch(() => undefined);
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
         draw();

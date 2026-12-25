@@ -7,12 +7,12 @@
  */
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { RefusalError } from "@branchkit/core/errors";
-import { Client } from "pg";
+import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createConnector } from "../pg-client";
 import { readShared } from "../shared-counters";
-import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
+import { hasServer, killedAt, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
 import {
   countersAfter,
   deletedAfter,
@@ -33,6 +33,7 @@ import type { MergeSide } from "./state";
 const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 10);
 const FIRST_SEED = Number(process.env.MERGE_RANDOM_SEED ?? 1);
 const ROUNDS = 3;
+const COMMIT = /^COMMIT$/;
 
 const suite = hasServer() ? describe : describe.skip;
 
@@ -69,33 +70,6 @@ suite.each([
     if (random.chance(0.15)) {
       await client.query(random.pick(UNSEEN_WORK));
     }
-  }
-
-  /** Runs `fn` as if the process died when it was about to commit for the `nth` time; true when it got that far. */
-  async function killedAt(nth: number, fn: () => Promise<unknown>): Promise<boolean> {
-    const query = Client.prototype.query;
-    let commits = 0;
-    let died = false;
-    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(this: Client, ...args: unknown[]) {
-      if (args[0] === "COMMIT" || died) {
-        commits += 1;
-        if (commits >= nth) {
-          died = true;
-          throw new Error("killed");
-        }
-      }
-      return Reflect.apply(query, this, args);
-    } as never);
-    try {
-      await fn();
-    } catch (error) {
-      if (!died) {
-        throw error;
-      }
-    } finally {
-      spy.mockRestore();
-    }
-    return died;
   }
 
   /** citext keys are in lower case in the oracle. */
@@ -191,8 +165,8 @@ suite.each([
     const counting = await readShared(clients.branch);
     const sharedFrom = new Map(
       ORACLE_SCHEMA.tables.flatMap((table) => {
-        const found = counting.get(`"${table.schema ?? "public"}"."${table.name}"`);
-        return found ? [[nameOf(table), BigInt(found.start)] as const] : [];
+        const found = table.counted && counting.get(`"${table.schema ?? "public"}"."${table.name}"."${table.counted.column}"`);
+        return found ? [[nameOf(table), BigInt(found)] as const] : [];
       })
     );
     expect(sharedFrom.size > 0).toBe(isShared);
@@ -243,8 +217,9 @@ suite.each([
     }
 
     if (random.chance(0.15)) {
-      // It dies before anything is written. The first COMMIT is that of the source, when it is read.
-      const died = await killedAt(1 + random.below(2), () => merge(side));
+      // It dies before anything is written. The first COMMIT is that of the source, when it is read. The counters move between the two of the ids.
+      const at = random.chance(0.5) ? COMMIT : /DELETE FROM branchkit_merge\.reserving/;
+      const died = await killedAt(at, 1 + random.below(2), () => merge(side));
       expect(differences(states.target, await read(into)), label).toEqual([]);
       if (died) {
         count("killed early");
@@ -254,7 +229,7 @@ suite.each([
         wanted = await expected(side);
       }
     }
-    const isKilled = random.chance(0.15) && (await killedAt(3, () => merge(side)));
+    const isKilled = random.chance(0.15) && (await killedAt(COMMIT, 3, () => merge(side)));
     if (isKilled) {
       // The target is written, the start is not. Merging again only finishes that.
       count("killed late");
@@ -300,7 +275,7 @@ suite.each([
     if (!isKilled && got.tables.length > 0 && random.chance(0.3)) {
       count("undone");
       if (random.chance(0.4)) {
-        await killedAt(1 + random.below(2), () => databases.undo(into));
+        await killedAt(COMMIT, 1 + random.below(2), () => databases.undo(into));
         await checkPoints();
       }
       if (differences(states.target, await read(into)).length > 0) {

@@ -49,6 +49,7 @@ disagree on a database name or a migration verdict. The two never import each ot
 - A local PostgreSQL server
 - Chrome, for the tests of the website
 - Docker, for the integration tests that start a real Postgres, and to build the CLI for Linux
+- Python 3, for the tests that use Branchkit in a terminal
 
 ## Develop
 

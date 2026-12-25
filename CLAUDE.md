@@ -48,7 +48,7 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; core, node, cli, desktop and www)
+pnpm test                 # vitest (core, node, cli, desktop and www), and the end-to-end tests of the CLI
 ```
 
 Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):

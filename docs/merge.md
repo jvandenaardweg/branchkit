@@ -150,11 +150,13 @@ database has too.
 
 **What it adds to your server:**
 
-- a role called `branchkit_counter`, which can only ask for the next number. Its password is random,
-  but every role on your server can read it. Somebody who does can use up numbers, and can't see or
-  change data.
+- a role called `branchkit_counter`, which can only move the counters of your dev database forward.
+  Its password is random, but every role on your server can read it. Somebody who uses it can use up
+  numbers, even all of them, but can't see or change data.
 - one function in your dev database
-- two triggers in each branch database, on each table that counts its ids
+- two triggers in each branch database for every column that counts, and the functions they use.
+  Every role can call those too. Somebody who does can use up ids, make the branch count for itself,
+  or make an insert there fail, but can't see or change data.
 
 None of it shows up in a schema dump, or in a migration that Prisma or Drizzle makes.
 
@@ -162,10 +164,12 @@ None of it shows up in a schema dump, or in a migration that Prisma or Drizzle m
 
 - Ids can skip numbers. If you drop a branch, the ids it used are not used again.
 - An insert takes a fraction of a millisecond longer.
-- An insert never fails because of this. If the branch can't reach your dev database, it counts for
-  itself.
+- An insert never fails because the branch can't reach your dev database. The branch then counts for
+  itself, and your dev database can give out the same id.
 - A table that only the branch has counts for itself. So does every table after
-  `prisma migrate reset`.
+  `prisma migrate reset`, and a column that gets another name or another counter in the branch.
+- A counter is only shared if every column that it fills is a whole number, not two of them are in
+  the same table, and none is what a table is partitioned by.
 - Rows that a migration adds keep the ids that the branch counts itself, so that the same migration
   gives the same ids everywhere. That works with Prisma and Drizzle, and with any tool that changes
   tables in the same transaction. It does not see that rows come from another tool's migration if

@@ -12,18 +12,20 @@
  * Rows that are added here after it get the branch's own number too, until the base's counter moves.
  *
  * A statement never fails over this: when the base can't be asked, the branch's own number stays. A merge then sees that
- * the number is taken, if it is, as it does without all this.
+ * the number is taken when another row has it, but not when the base gave it to a row that is gone.
  */
+import { quoteIdent } from "@branchkit/core/data-diff";
 import { messageOf } from "@branchkit/core/errors";
 import { Client, type DatabaseError } from "pg";
 
 import { clientConfigFor } from "./pg-client";
 import {
+  ASKED_SQL,
   BASE_SQL,
   branchSql,
   type CounterRow,
   COUNTERS_SQL,
-  ident,
+  FILLED_SQL,
   type Ledgers,
   LEDGERS_SQL,
   LINK_SQL,
@@ -54,6 +56,15 @@ async function withDatabases<T>(connectionString: string, names: string[], fn: (
 async function runQuietly(client: Client, queries: string[]): Promise<void> {
   // One string of statements is one transaction.
   await client.query([QUIET_SQL, ...queries].join(";\n"));
+}
+
+const readAsked = (client: Client): Promise<{ isAsked: boolean; isCurrent: boolean }> => queryRow(client, ASKED_SQL);
+
+/** Lets branches ask `client`'s database, a base. Writes there only when it has to: that looks as if it has newer rows than the snapshot. */
+async function openBase(client: Client): Promise<void> {
+  if (!(await readAsked(client)).isCurrent) {
+    await runQuietly(client, BASE_SQL);
+  }
 }
 
 const NOT_ALLOWED = "only a superuser can set that up";
@@ -119,7 +130,7 @@ export async function shareCounters(connectionString: string, base: string, bran
     }
     await client.query("BEGIN");
     try {
-      await runQuietly(inBase, BASE_SQL);
+      await openBase(inBase);
       await client.query([QUIET_SQL, ...LINK_SQL].join(";\n"));
       const target = await findRoute(client, base);
       const ledgers = await queryRow<Ledgers>(client, LEDGERS_SQL);
@@ -133,22 +144,20 @@ export async function shareCounters(connectionString: string, base: string, bran
   });
 }
 
-/** Per table with a shared counter: the last number from before `client`'s database, a branch, began. Past it no two databases give out the same. */
-export async function readShared(client: Client): Promise<Map<string, { column: string; start: string }>> {
-  const { rows } = await client.query<{ args: string[]; schema: string; table: string }>(SHARED_SQL);
-  return new Map(
-    rows.map(({ args: [column, start], schema, table }) => [`${ident(schema)}.${ident(table)}`, { column: ident(column), start }])
-  );
+/**
+ * Per column with a shared counter, as `"schema"."table"."column"`: the last number from before `client`'s database, a branch, began.
+ * Past it no two databases give out the same.
+ */
+export async function readShared(client: Client): Promise<Map<string, string>> {
+  const { rows } = await client.query<{ path: string[]; start: string }>(SHARED_SQL);
+  return new Map(rows.map(({ path, start }) => [path.map(quoteIdent).join("."), start]));
 }
 
 /** Whether new rows in `database` get their ids from the base's counters; null when it has no counters. Asks the base, so it is what an app would find now. */
 export async function isSharing(connectionString: string, database: string): Promise<boolean | null> {
   return withDatabases(connectionString, [database], async (client) => {
-    if ((await client.query(COUNTERS_SQL)).rowCount === 0) {
-      return null;
-    }
     if ((await readShared(client)).size === 0) {
-      return false;
+      return (await client.query(COUNTERS_SQL)).rowCount === 0 ? null : false;
     }
     const { isAnswered } = await queryRow<{ isAnswered: boolean }>(
       client,
@@ -161,25 +170,18 @@ export async function isSharing(connectionString: string, database: string): Pro
 /** For a new base: moves its counters on to where those of the base it replaces are, as branches have numbers that one gave out, and lets them ask it. Returns why that is not possible, else null. */
 export async function keepCounters(connectionString: string, from: string, to: string): Promise<string | null> {
   return withDatabases(connectionString, [from, to], async (old, next) => {
-    const { isAsked } = await queryRow<{ isAsked: boolean }>(
-      old,
-      `SELECT to_regprocedure('pg_catalog.branchkit_count(text, text[], bigint)') IS NOT NULL AS "isAsked"`
-    );
-    if (!isAsked) {
+    if (!(await readAsked(old)).isAsked) {
       return null;
     }
     if (!(await isSuperuser(next))) {
       return NOT_ALLOWED;
     }
-    await runQuietly(next, BASE_SQL);
-    for (const { down, last, sequence } of (await old.query<CounterRow>(COUNTERS_SQL)).rows) {
-      if (last !== null) {
-        await next.query(
-          `SELECT setval(s, ${down ? "least" : "greatest"}($2::bigint, pg_sequence_last_value(s))) FROM to_regclass($1) s WHERE s IS NOT NULL`,
-          [sequence, last]
-        );
-      }
-    }
+    await openBase(next);
+    const { rows } = await old.query<CounterRow>(FILLED_SQL);
+    await next.query("SELECT pg_catalog.branchkit_count('past', ARRAY[s], n) FROM unnest($1::text[], $2::bigint[]) AS u(s, n)", [
+      rows.map(({ sequence }) => sequence),
+      rows.map(({ last }) => last),
+    ]);
     return null;
   });
 }
