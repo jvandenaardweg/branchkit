@@ -7,11 +7,26 @@ import { chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { Client } from "pg";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useShop } from "../testing/shop";
 import { systemPgMajor } from "../testing/system-pg";
 import type { Swept } from "./left-over";
+
+/** What happens right before a drop, once. */
+const meanwhile = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null }));
+vi.mock("@branchkit/core/worktree-ops", async (original) => {
+  const ops = await original<typeof import("@branchkit/core/worktree-ops")>();
+  return {
+    ...ops,
+    dropWorktreeDb: async (...args: Parameters<typeof ops.dropWorktreeDb>) => {
+      const { run } = meanwhile;
+      meanwhile.run = null;
+      await run?.();
+      return await ops.dropWorktreeDb(...args);
+    },
+  };
+});
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
@@ -137,6 +152,9 @@ suite("left-over databases, on every `new`", () => {
     expect(await metaOf("shop_dev_old")).toMatchObject({ clonedFrom: "shop_snapshot", kind: "branch", worktreePath: old });
     expect(await again()).toEqual({ dropped: [], leftOver: expect.arrayContaining(first.leftOver), notes: [] });
 
+    // What is no date says nothing.
+    await editMeta("shop_dev_old", { leftOverSince: "soon" });
+    expect(await again()).toMatchObject({ dropped: [], notes: [expect.stringContaining("shop_dev_old is gone, so")] });
     await age("shop_dev_old", 7.01);
     await age("shop_dev_plain", 6.99);
     const last = await again();
@@ -243,13 +261,23 @@ suite("left-over databases, on every `new`", () => {
   it("works for several worktrees that run `new` at the same time", async () => {
     await autoPrune("on");
     const paths = [here, await worktree("a"), await worktree("b")];
-    for (const branch of ["x", "y"]) {
+    for (const branch of ["x", "y", "z"]) {
       removeWorktree(await worktree(branch));
     }
+    // It was dropped by another one after this one looked.
+    await age("shop_dev_z", 8);
+    meanwhile.run = () => sql('DROP DATABASE "shop_dev_z"');
+    expect(await again()).toMatchObject({ dropped: [], leftOver: [{ name: "shop_dev_x" }, { name: "shop_dev_y" }] });
     await age("shop_dev_x", 8);
     await age("shop_dev_y", 8);
     const all = await Promise.all(paths.map((path) => again(path)));
-    expect(new Set(all.flatMap(({ dropped }) => dropped).map(({ name }) => name))).toEqual(new Set(["shop_dev_x", "shop_dev_y"]));
+    // Each is dropped once, and only that one says so.
+    expect(
+      all
+        .flatMap(({ dropped }) => dropped)
+        .map(({ name }) => name)
+        .sort()
+    ).toEqual(["shop_dev_x", "shop_dev_y"]);
     expect(all.flatMap(({ notes }) => notes).filter((line) => !line.startsWith("note: dropped"))).toEqual([]);
     expect(await branchDbs()).toEqual(["shop_dev_a", "shop_dev_b", "shop_dev_here"]);
   }, 120_000);

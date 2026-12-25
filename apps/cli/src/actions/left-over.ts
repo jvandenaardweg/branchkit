@@ -104,12 +104,12 @@ export const checkpointsOf = (found: Found, name: string): CheckpointInfo[] =>
 const fingerprint = (found: Found, db: DbWithMeta): string =>
   JSON.stringify([db.meta, checkpointsOf(found, db.name).map((checkpoint) => [checkpoint.name, checkpoint.savedAt])]);
 
+const isMissing = (name: string): Skipped => ({ message: "there is no branch database with this name", name, reason: "missing" });
+
 /** Why the database called `name` is not one to drop. */
 export const whyNot = (found: Found, name: string): Skipped =>
   found.skipped.find((other) => other.name === name) ??
-  (found.dbs.some((db) => db.name === name)
-    ? { message: "a worktree or a branch uses it", name, reason: "claimed" }
-    : { message: "there is no branch database with this name", name, reason: "missing" });
+  (found.dbs.some((db) => db.name === name) ? { message: "a worktree or a branch uses it", name, reason: "claimed" } : isMissing(name));
 
 /** Why `db`, shown as in `before`, is no longer one to drop; null when it still is. */
 function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null {
@@ -136,7 +136,9 @@ export async function dropLeftOver(
       return { dropped: null, failed: [], skipped };
     }
     // Not forced: when something connected just now, or this role can't see that it did, Postgres refuses.
-    await dropWorktreeDb(ctx, db.name, { force: false });
+    if (!(await dropWorktreeDb(ctx, db.name, { force: false }))) {
+      return { dropped: null, failed: [], skipped: isMissing(db.name) };
+    }
   } catch (error) {
     return isObjectInUse(error)
       ? { dropped: null, failed: [], skipped: { message: "something is connected to it", name: db.name, reason: "in-use" } }
@@ -158,6 +160,12 @@ export async function dropLeftOver(
 /** How long a database is left over before `new` drops it, where that is turned on. */
 export const DAYS_KEPT = 7;
 const MS_KEPT = DAYS_KEPT * 24 * 60 * 60 * 1000;
+
+/** When a database was first seen to be left over; null when that is not known, or not a date. */
+function leftOverSince({ leftOverSince: since }: DbWithMeta["meta"]): number | null {
+  const at = Date.parse(since ?? "");
+  return Number.isNaN(at) ? null : at;
+}
 
 /** What `new` did with the left-over databases, and what is still there. */
 export interface Swept {
@@ -186,7 +194,7 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
 
   for (const db of found.dbs) {
     const { meta, name } = db;
-    const isNoted = meta.leftOverSince !== undefined;
+    const isNoted = goes.has(name) ? leftOverSince(meta) !== null : meta.leftOverSince !== undefined;
     if (theirs.has(name) || goes.has(name) === isNoted) {
       continue;
     }
@@ -203,12 +211,12 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
   }
   for (const db of found.orphans) {
     const { meta, name } = db;
+    const since = leftOverSince(meta);
     if (!goes.has(name)) {
       swept.leftOver.push({ dropsAt: null, name });
-    } else if (meta.leftOverSince !== undefined) {
-      const at = Date.parse(meta.leftOverSince) + MS_KEPT;
-      if (at > now) {
-        swept.leftOver.push({ dropsAt: new Date(at).toISOString(), name });
+    } else if (since !== null) {
+      if (since + MS_KEPT > now) {
+        swept.leftOver.push({ dropsAt: new Date(since + MS_KEPT).toISOString(), name });
       } else {
         const { dropped, failed } = await dropLeftOver(context, found, db);
         swept.dropped.push(...(dropped === null ? [] : [dropped]));

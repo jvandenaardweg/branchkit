@@ -1511,8 +1511,11 @@ export async function noteLeftOver(ctx: WorktreeOpsContext, { meta, name }: DbWi
   return true;
 }
 
-/** Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any. */
-export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<void> {
+/**
+ * Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any.
+ * Resolves to whether the database was still there: another Branchkit can have dropped it just now.
+ */
+export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<boolean> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
@@ -1530,9 +1533,14 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
       await dropDatabase(ctx.connector, shadowName, opts.force);
     }
   }
-  await withBranchLock(ctx, dbName, () => dropDatabase(ctx.connector, dbName, opts.force));
+  const wasThere = await withBranchLock(ctx, dbName, async () => {
+    const exists = await databaseExists(ctx.connector, dbName);
+    await dropDatabase(ctx.connector, dbName, opts.force);
+    return exists;
+  });
   log(ctx, `dropped ${dbName} (if it existed)`);
   await dropUnusedStarts(ctx);
+  return wasThere;
 }
 
 /**
