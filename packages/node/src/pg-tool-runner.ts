@@ -200,6 +200,10 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
       );
       void sizeProbe;
       return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error("action cancelled"));
+          return;
+        }
         // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
         const dumpArgs = [...server, "-Fc", "--compress=0", fromDb];
         const restoreArgs = [...server, "--no-owner", "--no-privileges", "-d", toDb];
@@ -221,13 +225,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           restore.kill("SIGTERM");
           fail(new Error("action cancelled"));
         };
-        if (signal) {
-          if (signal.aborted) {
-            onAbort();
-            return;
-          }
-          signal.addEventListener("abort", onAbort, { once: true });
-        }
+        signal?.addEventListener("abort", onAbort, { once: true });
 
         dump.on("error", fail);
         restore.on("error", fail);
