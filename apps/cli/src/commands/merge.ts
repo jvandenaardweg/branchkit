@@ -18,7 +18,7 @@ import {
 import { findBranchDb } from "@branchkit/node/checkout";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
-import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
+import { bringsUpMore, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
@@ -200,8 +200,8 @@ function looseText({ column, direct, example, of, rows, table }: LooseId, into: 
   return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${parent}`)}` : said;
 }
 
-/** How much of a plan's digest `--plan` takes. It has to tell a plan from what that turns into, and not from any other. */
-const PLAN_LENGTH = 8;
+/** The code for `--plan`. It has to tell a plan from what that turns into, and not from any other, so a part of the digest will do. */
+const codeOf = ({ digest }: MergePlan): string => digest.slice(0, 8);
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
 function resultOf(plan: MergePlan, { branchDb, from, getBase, sharesIds }: Place, base: string, merged: boolean): MergeResult {
@@ -229,7 +229,7 @@ function resultOf(plan: MergePlan, { branchDb, from, getBase, sharesIds }: Place
     heldBack: plan.held,
     into,
     merged,
-    plan: null,
+    plan: merged ? null : codeOf(plan),
     stayed: plan.stayed,
     tables: plan.tables,
     warnings: [...(about === null ? [] : [about]), ...plan.warnings, ...plan.loose.map((loose) => looseText(loose, into))],
@@ -334,7 +334,8 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
       const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
       ctx.onEvent({ ...finding, type: "step:start" });
       return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
-        const plan = await merge.plan(take);
+        // The second one is what a dry run without --take shows.
+        const [plan, open] = await merge.plan(take, ...(opts.plan !== undefined && takes.length > 0 ? [() => null] : []));
         ctx.onEvent({ ...finding, type: "step:done" });
         const planned = resultOf(plan, place, base, false);
         const { from: fromDb, into, tables } = planned;
@@ -351,32 +352,34 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         };
         // Settling a conflict can change no row, and still says what the next merges do.
         const isNothing = ({ conflicts, tables: changed }: MergeResult): boolean => conflicts.length + changed.length === 0;
-        /** The code for `--plan`. It is the same whatever `--take` says: that is the answer to what was shown. */
-        const codeOf = async (now: MergePlan): Promise<string> =>
-          (takes.length === 0 ? now : await merge.plan(() => null)).digest.slice(0, PLAN_LENGTH);
-        const refuseOther = async (now: MergePlan): Promise<never> => {
-          const result = resultOf(now, place, base, false);
+        const refuseOther = (now: MergePlan, why: string): never => {
+          const result = { ...resultOf(now, place, base, false), plan: null };
           for (const line of mergeLines(isNothing(result) ? nothing(result) : title, result, from === "branch", io.color)) {
             io.err(line);
           }
           throw new RefusalError(
-            `nothing is merged, as this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${await codeOf(now)} once they agree to that`
+            `nothing is merged, as ${why}. Show the user what it does now, and pass --yes --plan ${codeOf(now)} once they agree to that`
           );
         };
-        if (opts.plan !== undefined && opts.plan !== (await codeOf(plan))) {
-          await refuseOther(plan);
+        const noLonger = `this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --take, --skip or --ref is another`;
+        if (opts.plan !== undefined && opts.plan !== codeOf(plan)) {
+          // Its conflicts were shown, and `--take` is the answer to them. Nobody saw what comes up only then.
+          if (open === undefined || opts.plan !== codeOf(open)) {
+            refuseOther(plan, noLonger);
+          } else if (bringsUpMore(open, plan)) {
+            refuseOther(plan, `--take brings up what plan ${opts.plan} did not show`);
+          }
         }
-        await assertChoicesFit(choices, planned, async () => resultOf(await merge.plan(() => null), place, base, false));
+        await assertChoicesFit(choices, planned, async () => resultOf((await merge.plan(() => null))[0], place, base, false));
         if (isLost) {
           io.err(aboutReplaced(place, base));
         }
         if (opts.dryRun) {
-          const shown = { ...planned, plan: await codeOf(plan) };
-          show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now${cameOver(planned)}`, shown);
+          show(isNothing(planned) ? nothing(planned) : `${title}, if you merged it now${cameOver(planned)}`, planned);
           return 0;
         }
         if (planned.conflicts.some(({ taken }) => taken === null)) {
-          show(`${title}: nothing is merged yet`, { ...planned, plan: await codeOf(plan) });
+          show(`${title}: nothing is merged yet`, planned);
           return 2;
         }
         if (from === "base") {
@@ -391,7 +394,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
               ? ` When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${into}.`
               : "";
           const prompt = `This writes these changes to ${into}. \`branchkit merge --undo\` takes them back.\nMerge is experimental.${simple}`;
-          if (!(await confirmed(globals, io, prompt, `--yes --plan ${await codeOf(plan)}`))) {
+          if (!(await confirmed(globals, io, prompt, `--yes --plan ${codeOf(plan)}`))) {
             return 0;
           }
         }
@@ -407,9 +410,9 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         const result = resultOf(written, place, base, merged);
         if (!merged) {
           if (opts.plan !== undefined) {
-            await refuseOther(written);
+            refuseOther(written, noLonger);
           }
-          show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, { ...result, plan: await codeOf(written) });
+          show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
         if (from === "branch") {

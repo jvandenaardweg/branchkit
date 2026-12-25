@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runTag } from "../connections";
 import { programsIn } from "../testing/on-path";
@@ -878,7 +878,7 @@ suite("the commands when something is off", () => {
           expect(stopped).toMatchObject({ code: 2, out: "" });
           expect(stopped.err).toContain("  TABLE     ROWS\n  products  1 changed\n  items     5 deleted\n");
           expect(stopped.err).toContain(
-            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
+            `error: nothing is merged, as this is not plan ${plan} any more: ${own} or shop changed since, or --take, --skip or --ref is another. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
           );
           expect(await count("items")).toBe(5);
           expect(await prices()).toEqual([10, 10, 10, 10, 10]);
@@ -921,7 +921,12 @@ suite("the commands when something is off", () => {
         const { conflicts, plan } = JSON.parse(open.out);
         expect({ code: open.code, conflicts }).toMatchObject({ code: 2, conflicts: [{ take: "products:1" }] });
         const take = ["--take", "products:1=branch"];
-        expect([await planOf(), await planOf(...take)]).toEqual([plan, plan]);
+        expect(await planOf()).toBe(plan);
+        // What a run with --take shows is settled, so that has a code of its own.
+        const settled = await planOf(...take);
+        expect(settled).not.toBe(plan);
+        expect((await withPlan(settled)).err).toContain(`not plan ${settled} any more`);
+        expect((await withPlan(settled, "--take", "products:1=base")).err).toContain(`not plan ${settled} any more`);
 
         for (const change of ["price = 14", "price = 13, name = 'Base'"]) {
           await sql("shop", `UPDATE products SET ${change} WHERE id = 1`);
@@ -934,6 +939,55 @@ suite("the commands when something is off", () => {
         expect(await withPlan(plan, ...take)).toMatchObject({ code: 0, out: expect.stringContaining("products 1  the branch wins") });
         expect(await sql("shop", "SELECT name, price FROM products WHERE id = 1")).toEqual([{ name: "Lamp", price: 11 }]);
       }, 60_000);
+
+      describe("when a settled conflict brings up something else", () => {
+        const take = ["--take", "branch"];
+        const products = (): Promise<unknown[]> => sql("shop", "SELECT id, price, sku FROM products WHERE id IN (1, 70) ORDER BY id");
+        const OTHER = "INSERT INTO products (id, name, price, sku) VALUES (70, 'Other', 1, 'a')";
+        beforeEach(async () => {
+          await begin(`${SHOP}; ALTER TABLE products ADD sku text UNIQUE; CREATE TABLE notes (id serial PRIMARY KEY, product_id int)`);
+          await sql(own, "UPDATE products SET price = 11, sku = 'a' WHERE id = 1");
+          await sql("shop", "UPDATE products SET price = 13 WHERE id = 1");
+        });
+
+        it("stops when that came after the dry run with --take", async () => {
+          const plan = await planOf(...take);
+          await sql("shop", OTHER);
+          expect(await withPlan(plan, ...take)).toMatchObject({
+            code: 2,
+            err: expect.stringMatching(new RegExp(`products 1  its sku is taken[^]*not plan ${plan} any more`)),
+          });
+          expect(await products()).toEqual([
+            { id: 1, price: 13, sku: null },
+            { id: 70, price: 1, sku: "a" },
+          ]);
+        }, 60_000);
+
+        it("stops when a dry run without --take did not show that, and merges with the code it then gives", async () => {
+          await sql("shop", OTHER);
+          const plan = await planOf();
+          const stopped = await withPlan(plan, ...take);
+          const now = await planOf(...take);
+          expect(stopped).toMatchObject({ code: 2, out: "" });
+          expect(stopped.err).toContain("products 1  its sku is taken");
+          expect(stopped.err).toContain(
+            `error: nothing is merged, as --take brings up what plan ${plan} did not show. Show the user what it does now, and pass --yes --plan ${now} once they agree to that`
+          );
+          // It was not put aside as a row that somebody was asked about.
+          expect(JSON.parse((await merge(project.repo, ["feature", "--dry-run", "--json"])).out).conflicts).toHaveLength(1);
+          expect(await withPlan(now, ...take)).toMatchObject({ code: 0 });
+        }, 60_000);
+
+        it("stops for a new row that then stays behind, and that another one seems to point at", async () => {
+          await sql(own, "INSERT INTO products (id, name, sku) VALUES (71, 'New', 'b'); INSERT INTO notes (product_id) VALUES (71)");
+          await sql("shop", OTHER.replace("'a'", "'b'"));
+          const plan = await planOf();
+          const stopped = await withPlan(plan, ...take);
+          expect(stopped).toMatchObject({ code: 2, err: expect.stringContaining(`--take brings up what plan ${plan} did not show`) });
+          expect(stopped.err).toMatch(/notes\.product_id/);
+          expect((await withPlan(await planOf(...take), ...take)).code).toBe(0);
+        }, 60_000);
+      });
 
       it("names the plan where nobody can say yes", async () => {
         await begin(SHOP);

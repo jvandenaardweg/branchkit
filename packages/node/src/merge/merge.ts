@@ -86,8 +86,8 @@ export interface MergePlan {
 export interface Merge {
   /** Base was replaced since the branch was merged into it: what that brought over can be missing there. */
   isReplaced: boolean;
-  /** What the merge would do now, with `take` for the conflicts. Changes nothing. */
-  plan(take: Take): Promise<MergePlan>;
+  /** What the merge would do now, with each of `takes` for the conflicts, all by the same state of the target. Changes nothing. */
+  plan<Takes extends Take[]>(...takes: Takes): Promise<{ [K in keyof Takes]: MergePlan }>;
   /**
    * Does it, unless that leaves a conflict open, or gives one that is not in `shown`: `merged` is then false. With `isExact`,
    * also when it would do anything else than `shown`.
@@ -192,10 +192,22 @@ function explain(error: unknown, target: string): unknown {
 
 const conflictKey = ({ taken: _, ...conflict }: Conflict): string => JSON.stringify(conflict);
 
+/** What a warning about ids says, without which of them is the example: that can be any. */
+const looseKey = ({ column, of, rows, table }: LooseId): string => JSON.stringify({ column, of: of.toSorted(), rows, table });
+
+/**
+ * Whether `settled` has a conflict or a warning that `open` lacks, which is the same merge with its conflicts open. A row is held
+ * against the rules of the tables only once its conflict is settled, and one that then stays behind can be what others point at.
+ */
+export function bringsUpMore(open: MergePlan, settled: MergePlan): boolean {
+  const seen = new Set([...open.conflicts.map(conflictKey), ...open.loose.map(looseKey)]);
+  return [...settled.conflicts.map(conflictKey), ...settled.loose.map(looseKey)].some((one) => !seen.has(one));
+}
+
 /** `about`: what else tells one plan from another. */
 function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<MergePlan, "digest">, about: string[]): string {
-  // Postgres gives some of these in any order, and which example of a number is shown says nothing.
-  const ids = loose.map(({ column, of, rows, table }) => ({ column, of: of.toSorted(), rows, table }));
+  // Postgres gives some of these in any order.
+  const ids = loose.map(looseKey);
   const lists = [about, conflicts, held, ids, stayed, tables, warnings].map((list) => list.map((one) => JSON.stringify(one)).sort());
   return createHash("sha256").update(JSON.stringify(lists)).digest("hex");
 }
@@ -321,11 +333,17 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     return fn({
       isReplaced,
-      plan: async (take) => {
+      plan: async <Takes extends Take[]>(...takes: Takes) => {
         await target.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
         try {
           await createOwnIds(target, [...(await readIds(start, idsOf[into])), ...(await stoppedIds())]);
-          return (await work(new Map(loaded), take)).plan;
+          await target.query("SAVEPOINT planned");
+          const plans: MergePlan[] = [];
+          for (const take of takes) {
+            plans.push((await work(new Map(loaded), take)).plan);
+            await target.query("ROLLBACK TO SAVEPOINT planned");
+          }
+          return plans as { [K in keyof Takes]: MergePlan };
         } finally {
           await target.query("ROLLBACK");
         }

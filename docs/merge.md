@@ -71,8 +71,11 @@ branchkit merge add-sale --yes --plan 1a5522cc
 
 Suppose somebody deletes a product on the branch in the meantime. Then this writes nothing. It shows
 what the merge would do now, with a new code. The code stays the same when your dev database changes
-something else, and when you settle a conflict with `--take`. With `--yes` alone, you get whatever
-there is to merge at that moment.
+something else. With `--yes` alone, you get whatever there is to merge at that moment.
+
+When there is a [conflict](#when-both-sides-changed-a-row), add your choice to the same command:
+`--yes --plan 1a5522cc --take branch`. Your choice can bring up something new. With the branch's price
+comes its SKU, for example, and another product has that one already. Then the merge stops too, and shows you that first.
 
 Branchkit kept the data that the branch began with. It compares both databases with that, so it
 knows which side changed what. Suppose `add-sale` lowered two prices, and you gave a lamp another

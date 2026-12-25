@@ -332,8 +332,9 @@ id, what it needs and what it can't do.
 - `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
-  its new code, and exits 2. Pass the same `--skip` and `--ref`. `--take` doesn't change the code. A yes on a terminal is also
-  only for what was on the screen. `--yes` without `--plan` merges whatever is there at that moment.
+  its new code, and exits 2. Pass the same `--skip` and `--ref`. With the code of an open conflict, `--take` settles that conflict.
+  When this brings up a conflict or a warning that was not shown, it stops as well. A yes on a terminal is also only for what was
+  on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
 - `--skip audit,sessions` leaves tables alone, and `--ref activity.product_id=products` says what a column without a foreign
