@@ -16,7 +16,18 @@ const conflict = (fields: Partial<MergeConflict>): MergeConflict => ({
 const text = (fields: Partial<MergeResult>, fromBranch = true): string =>
   mergeLines(
     "title",
-    { conflicts: [], from: "shop_dev_a", heldBack: [], into: "shop", merged: false, stayed: [], tables: [], warnings: [], ...fields },
+    {
+      conflicts: [],
+      from: "shop_dev_a",
+      heldBack: [],
+      into: "shop",
+      merged: false,
+      plan: null,
+      stayed: [],
+      tables: [],
+      warnings: [],
+      ...fields,
+    },
     fromBranch,
     false
   ).join("\n");

@@ -20,8 +20,11 @@ export interface Io {
     choices: Array<{ label: string; note?: string; value: T }>,
     initial?: number
   ): Promise<T | null>;
-  /** Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on. */
-  confirm(prompt: string, question?: string): Promise<boolean>;
+  /**
+   * Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on, and then names the
+   * flags that say yes (`--yes` unless given).
+   */
+  confirm(prompt: string, question?: string, flags?: string): Promise<boolean>;
   err(line: string): void;
   /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
   interactive?: boolean;
@@ -65,9 +68,9 @@ export function progress(io: Io): OnEvent {
   };
 }
 
-/** Gate a destructive command: `--yes`, or an explicit yes on a terminal. */
-export async function confirmed(globals: Globals, io: Io, prompt: string): Promise<boolean> {
-  if (globals.yes || (await io.confirm(prompt))) {
+/** Gate a destructive command: `--yes`, or an explicit yes on a terminal. `flags`: what to pass for a yes to just this. */
+export async function confirmed(globals: Globals, io: Io, prompt: string, flags?: string): Promise<boolean> {
+  if (globals.yes || (await io.confirm(prompt, undefined, flags))) {
     return true;
   }
   io.err("aborted");

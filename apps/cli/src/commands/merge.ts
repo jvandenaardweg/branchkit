@@ -18,7 +18,7 @@ import {
 import { findBranchDb } from "@branchkit/node/checkout";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
-import { type MergePlan, withMerge } from "@branchkit/node/merge/merge";
+import { bringsUpMore, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
 import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
@@ -35,6 +35,7 @@ import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target
 
 export interface MergeOptions {
   dryRun?: boolean;
+  plan?: string;
   ref?: string[];
   skip?: string[];
   take?: string[];
@@ -203,6 +204,9 @@ function looseText({ column, direct, example, of, rows, table }: LooseId, into: 
   return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${parent}`)}` : said;
 }
 
+/** The code for `--plan`. It has to tell a plan from what that turns into, and not from any other, so a part of the digest will do. */
+const codeOf = ({ digest }: MergePlan): string => digest.slice(0, 8);
+
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
 function resultOf(plan: MergePlan, { branchDb, from, getBase, sharesIds }: Place, base: string, merged: boolean): MergeResult {
   const target: MergeSide = from === "branch" ? "base" : "branch";
@@ -229,6 +233,7 @@ function resultOf(plan: MergePlan, { branchDb, from, getBase, sharesIds }: Place
     heldBack: plan.held,
     into,
     merged,
+    plan: merged ? null : codeOf(plan),
     stayed: plan.stayed,
     tables: plan.tables,
     warnings: [...(about === null ? [] : [about]), ...plan.warnings, ...plan.loose.map((loose) => looseText(loose, into))],
@@ -341,7 +346,8 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
       const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
       ctx.onEvent({ ...finding, type: "step:start" });
       return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
-        const plan = await merge.plan(take);
+        // The second one is what a dry run without --take shows.
+        const [plan, open] = await merge.plan(take, ...(opts.plan !== undefined && takes.length > 0 ? [() => null] : []));
         ctx.onEvent({ ...finding, type: "step:done" });
         const planned = resultOf(plan, place, base, false);
         const { from: fromDb, into, tables } = planned;
@@ -358,7 +364,25 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         };
         // Settling a conflict can change no row, and still says what the next merges do.
         const isNothing = ({ conflicts, tables: changed }: MergeResult): boolean => conflicts.length + changed.length === 0;
-        await assertChoicesFit(choices, planned, async () => resultOf(await merge.plan(() => null), place, base, false));
+        const refuseOther = (now: MergePlan, why: string): never => {
+          const result = { ...resultOf(now, place, base, false), plan: null };
+          for (const line of mergeLines(isNothing(result) ? nothing(result) : title, result, from === "branch", io.color)) {
+            io.err(line);
+          }
+          throw new RefusalError(
+            `nothing is merged, as ${why}. Show the user what it does now, and pass --yes --plan ${codeOf(now)} once they agree to that`
+          );
+        };
+        const noLonger = `this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --take, --skip or --ref is another`;
+        if (opts.plan !== undefined && opts.plan !== codeOf(plan)) {
+          // Its conflicts were shown, and `--take` is the answer to them. Nobody saw what comes up only then.
+          if (open === undefined || opts.plan !== codeOf(open)) {
+            refuseOther(plan, noLonger);
+          } else if (bringsUpMore(open, plan)) {
+            refuseOther(plan, `--take brings up what plan ${opts.plan} did not show`);
+          }
+        }
+        await assertChoicesFit(choices, planned, async () => resultOf((await merge.plan(() => null))[0], place, base, false));
         if (isLost) {
           io.err(aboutReplaced(place, base));
         }
@@ -382,7 +406,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
               ? ` When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${into}.`
               : "";
           const prompt = `This writes these changes to ${into}. \`branchkit merge --undo\` takes them back.\nMerge is experimental.${simple}`;
-          if (!(await confirmed(globals, io, prompt))) {
+          if (!(await confirmed(globals, io, prompt, `--yes --plan ${codeOf(plan)}`))) {
             return 0;
           }
         }
@@ -391,10 +415,15 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
             io.err(`warning: ${escaped(looseText(loose, into))}`);
           }
         }
-        const write = (): ReturnType<typeof merge.write> => merge.write(take, plan);
+        // Without a plan, `--yes` is a yes to whatever is there to merge.
+        const isExact = opts.plan !== undefined || !globals.yes;
+        const write = (): ReturnType<typeof merge.write> => merge.write(take, plan, isExact);
         const { merged, ...written } = await (tables.length > 0 ? step(ctx, "write-changes", `write to ${into}`, write) : write());
         const result = resultOf(written, place, base, merged);
         if (!merged) {
+          if (opts.plan !== undefined) {
+            refuseOther(written, noLonger);
+          }
           show(`${title}: nothing is merged yet, as ${into} changed in the meantime`, result);
           return 2;
         }
@@ -414,7 +443,7 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
   if (name !== undefined) {
     throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
   }
-  const flags = { "--dry-run": opts.dryRun, "--ref": opts.ref, "--skip": opts.skip, "--take": opts.take };
+  const flags = { "--dry-run": opts.dryRun, "--plan": opts.plan, "--ref": opts.ref, "--skip": opts.skip, "--take": opts.take };
   const given = Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
   if (given.length > 0) {
     throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);

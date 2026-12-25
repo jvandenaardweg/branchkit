@@ -100,8 +100,8 @@ function withAdvice(program: Command, error: string): string {
 }
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
-const refuseToAsk = (prompt: string): Promise<never> =>
-  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Pass --yes once the user has agreed to this`));
+const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
+  Promise.reject(new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`));
 
 const EXAMPLES = `
 Examples:
@@ -118,13 +118,13 @@ export function defaultIo(): Io {
     },
     color,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
-    async confirm(prompt, question = "Continue?") {
+    async confirm(prompt, question, flags) {
       if (!process.stdin.isTTY) {
-        return refuseToAsk(prompt);
+        return refuseToAsk(prompt, question, flags);
       }
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question} [y/N] `)).trim());
+        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question ?? "Continue?"} [y/N] `)).trim());
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;
@@ -315,6 +315,7 @@ export function buildProgram(io: Io): Command {
     .helpGroup("Everyday:")
     .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")
+    .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
     .option("--undo", "take the last merge into this checkout's database back")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
     .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. products.supplier=suppliers", collect)

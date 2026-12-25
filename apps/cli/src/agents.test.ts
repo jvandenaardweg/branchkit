@@ -76,6 +76,10 @@ describe("agent setup", () => {
     }
   });
 
+  it("says in the note where to get the command, for a teammate or agent without it", () => {
+    expect(AGENT_NOTE).toMatch(/ask the user to install it\s+from https:\/\/branchkit\.dev\.\n/);
+  });
+
   it("creates AGENTS.md and a CLAUDE.md that imports it when the repo has neither", () => {
     expect(writeNote(dir)).toEqual(["AGENTS.md", "CLAUDE.md"]);
     expect(read("AGENTS.md")).toBe(`${AGENT_NOTE}\n`);
