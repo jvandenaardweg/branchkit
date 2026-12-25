@@ -477,6 +477,8 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
       ? withStartCopies(ctx, branch, (copy) => hasMerge(connectionString, copy, merge), takeBack)
       : takeBack([{ dbName: (await privateStart(ctx, branch)).dbName, usedBy: [branch] }])
   );
-  const human = [`took the merge of ${mergedFrom} out of ${into}`, "", ...changedTables(tables, painter(io.color))];
-  print(globals, io, { from: mergedFrom, into, tables, undone: true }, human.join("\n"));
+  const title = `took the merge of ${mergedFrom} out of ${into}`;
+  const human =
+    tables.length === 0 ? `${title}: no row had to change` : [title, "", ...changedTables(tables, painter(io.color))].join("\n");
+  print(globals, io, { from: mergedFrom, into, tables, undone: true }, human);
 }

@@ -368,7 +368,9 @@ in: `branchkit merge feature/coupons` in the primary checkout writes the branch'
 `promote` is simpler. [Merge the data of a branch](../../docs/merge.md) explains all of it: conflicts, new rows with the same
 id, what it needs and what it can't do.
 
-- `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database.
+- `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database. That puts back only
+  the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
+  values changed again, it changes nothing, says which one and exits 2.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
   its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
@@ -825,7 +827,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `MERGE_FAILED` | The merge stopped halfway, and nothing was written. |
 | `MERGE_NOT_NOTED` | The rows were merged, and only that could not be noted. Merge once more. |
 | `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge to undo, or what the undo needs is gone. |
-| `CHANGED_SINCE_MERGE` | An undo would lose what was written after the merge. |
+| `CHANGED_SINCE_MERGE` | What was written after the merge is in the way of the undo. Nothing was changed. |
 | **The rest** | |
 | `CANT_UPDATE`, `UPDATE_FAILED` | This `branchkit` was not installed by `install.sh`, or the update did not work. |
 | `NO_PROGRAM` | A program that it has to start is not installed. |

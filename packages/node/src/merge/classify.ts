@@ -7,7 +7,7 @@ import type { Client } from "pg";
 import { queryRow } from "../snapshot-sync";
 import { plain } from "./catalog";
 import { type Change, createRows, indexRows, keyColumns } from "./changes";
-import { columnList, contentCounts, hashOf, queryRows, rowHash, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
+import { columnList, contentCounts, hashOf, isOneOf, queryRows, rowHash, rowKey, rowOrder, rowText, sameKey, sameValue } from "./session";
 import { IS_NEW } from "./stays";
 
 /** Whose version to use: the one of the database the changes come from, or go to. */
@@ -163,7 +163,7 @@ export async function compareVersions(target: Client, change: Change, isReplaced
 /** Makes a conflict of the rows that the target would get back, when it deleted them itself: `ids` are the hashes of their keys. */
 export async function askForDeleted(target: Client, { merged, table }: Change, ids: string[]): Promise<void> {
   const isKeyed = table.key.length > 0;
-  const isDeleted = `${isKeyed ? rowHash("m", table) : hashOf(`ARRAY[m.${CONTENT}::text]`)} IN (SELECT unnest($1::bigint[]))`;
+  const isDeleted = isOneOf(isKeyed ? rowHash("m", table) : hashOf(`ARRAY[m.${CONTENT}::text]`));
   await target.query(
     `UPDATE ${merged} m SET ${KIND} = 'replaced-added', ${isKeyed ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`}
       WHERE ${isKeyed ? `${KIND} = 'insert'` : `${KIND} = 'count' AND ${MORE}`} AND ${isDeleted}`,
@@ -236,7 +236,7 @@ export async function readVersions(
     target,
     `SELECT m.${NUMBER}::int AS number, ${version("a")} AS source, ${version("b")} AS start, ${version("t")} AS target FROM ${merged} m
       LEFT JOIN ${after} a ON ${sameKey("a", "m", key)} LEFT JOIN ${before} b ON ${sameKey("b", "m", key)}
-      LEFT JOIN ${from} t ON ${sameKey("t", "m", key)} WHERE m.${NUMBER} = ANY ($1)`,
+      LEFT JOIN ${from} t ON ${sameKey("t", "m", key)} WHERE ${isOneOf(`m.${NUMBER}`)}`,
     [numbers]
   );
   return new Map(
@@ -253,7 +253,7 @@ export async function settle(target: Client, { after, merged, table }: Change, n
   if (key.length === 0) {
     return; // The target keeps what it has.
   }
-  const chosen = `m.${NUMBER} = ANY ($1)`;
+  const chosen = isOneOf(`m.${NUMBER}`);
   if (side === "target") {
     // Of a row that both changed, the columns that don't clash still come over.
     await target.query(
@@ -303,10 +303,10 @@ export async function planRows(target: Client, change: Change): Promise<void> {
 /** Leaves the rows `numbers` of `merged` as they are in the target. */
 export async function leaveOut(target: Client, { added, gone, merged, table }: Change, numbers: number[]): Promise<void> {
   for (const rows of [added, gone]) {
-    await target.query(`DELETE FROM ${rows} WHERE ${NUMBER} = ANY ($1)`, [numbers]);
+    await target.query(`DELETE FROM ${rows} WHERE ${isOneOf(NUMBER)}`, [numbers]);
   }
   await target.query(
-    `UPDATE ${merged} SET ${table.key.length > 0 ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`} WHERE ${NUMBER} = ANY ($1)`,
+    `UPDATE ${merged} SET ${table.key.length > 0 ? `${ACTION} = NULL` : `${WANTED} = ${THERE}`} WHERE ${isOneOf(NUMBER)}`,
     [numbers]
   );
 }
@@ -330,9 +330,9 @@ export async function ownRows(target: Client, { after, merged, table }: Change, 
     target,
     table.key.length > 0
       ? `SELECT m.${NUMBER}::int AS number, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS counted, a.${IS_NEW} AS "isNew", ${rowHash("a", table)}::text AS id, ${hashOf(rowText("a", table))}::text AS version
-          FROM ${merged} m JOIN ${after} a ON ${sameKey("a", "m", table.key)} WHERE m.${NUMBER} = ANY ($1) AND m.${KIND} <> 'replaced-changed'`
+          FROM ${merged} m JOIN ${after} a ON ${sameKey("a", "m", table.key)} WHERE ${isOneOf(`m.${NUMBER}`)} AND m.${KIND} <> 'replaced-changed'`
       : `SELECT m.${NUMBER}::int AS number, NULL AS counted, true AS "isNew", ${hashOf(`ARRAY[m.${CONTENT}::text]`)}::text AS id, a.rows::text AS version
-          FROM ${merged} m JOIN ${contentCounts(after, table)} a ON a.content = m.${CONTENT} WHERE m.${NUMBER} = ANY ($1) AND m.${MORE} AND m.${KIND} <> 'replaced-added'`,
+          FROM ${merged} m JOIN ${contentCounts(after, table)} a ON a.content = m.${CONTENT} WHERE ${isOneOf(`m.${NUMBER}`)} AND m.${MORE} AND m.${KIND} <> 'replaced-added'`,
     [numbers]
   );
   return new Map(rows.map(({ number, ...row }) => [number, row]));
@@ -342,7 +342,7 @@ export async function ownRows(target: Client, { after, merged, table }: Change, 
 export async function forgetRows(target: Client, { after, before, merged, table }: Change, numbers: number[]): Promise<void> {
   const isSame = table.key.length > 0 ? sameKey("t", "m", table.key) : `m.${CONTENT} = ${rowText("t", table)}`;
   for (const rows of [before, after]) {
-    await target.query(`DELETE FROM ${rows} t USING ${merged} m WHERE m.${NUMBER} = ANY ($1) AND ${isSame}`, [numbers]);
+    await target.query(`DELETE FROM ${rows} t USING ${merged} m WHERE ${isOneOf(`m.${NUMBER}`)} AND ${isSame}`, [numbers]);
   }
 }
 

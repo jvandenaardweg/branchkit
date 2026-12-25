@@ -208,8 +208,21 @@ Run this where you ran the merge:
 branchkit merge --undo
 ```
 
-It takes back the last merge. If somebody changed the merged rows since, it changes nothing and
-names those rows.
+It puts back every value that the last merge wrote, takes out the rows it added and brings back the
+rows it deleted. What was written since stays, also in another column of the same row: when the merge
+changed a price and you changed the name after that, the price goes back and the name stays.
+
+When a value that the merge wrote changed again, it changes nothing and says which one:
+
+```text
+error: what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)
+```
+
+In a table without a primary key, Branchkit can't tell which row became which. There it stops as soon
+as there are more or fewer of a row than the merge left, also when you put one back yourself.
+
+It also stops when something new needs a row that would go, such as an order of a customer that the
+merge added.
 
 You can do this until the next merge or migration of that branch. After a `reset`, `rm` or `promote`
 of the branch, or after you go back to one of its checkpoints from before the merge, it's too late.
