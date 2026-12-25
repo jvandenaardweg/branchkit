@@ -159,13 +159,15 @@ describe("rows that stay behind", () => {
   });
 
   it("come with what to do about them", () => {
-    const about = (reason: string): string | null =>
-      aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, "branchkit merge main");
+    const about = (reason: string, sharesIds = true): string | null =>
+      aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, "branchkit merge main", sharesIds);
     const only = "what stays behind is only in shop_dev_a, and goes when that is dropped or reset";
-    expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, "")).toBeNull();
-    expect(about("its email is taken")).toBe(only);
-    expect(about("its number is taken")).toBe(
-      `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that shop did not give out yet`
+    expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, "", false)).toBeNull();
+    expect(about("its email is taken", false)).toBe(only);
+    const taken = `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that shop did not give out yet`;
+    expect(about("its number is taken")).toBe(taken);
+    expect(about("its number is taken", false)).toBe(
+      `${taken}. Or have new branches take their ids from shop, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``
     );
   });
 });

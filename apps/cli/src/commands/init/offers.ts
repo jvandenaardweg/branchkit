@@ -7,7 +7,7 @@ import { dirname, posix } from "node:path";
 import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "../../agents";
-import { plural } from "../../output/text";
+import { plural, wrap } from "../../output/text";
 import { installSkill, skillInstalled } from "../../skill";
 import type { Moved } from "./init";
 import { movedText } from "./init-view";
@@ -110,6 +110,36 @@ export async function offerIgnore(setup: Setup, screen: Screen): Promise<string 
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
   return path;
+}
+
+/**
+ * Offer to have branches take their ids from the base, once, and only when it has ids that count up. Returns whether they
+ * will. No is what happens without an answer too, but then the next `init` asks again.
+ */
+export async function offerSharedIds(setup: Setup, screen: Screen): Promise<boolean> {
+  if (setup.draft.sharedIds !== undefined || !(await setup.canShareIds())) {
+    return false;
+  }
+  const base = setup.baseName;
+  const about = [
+    "Branches that add rows side by side give them the same ids, and a merge then leaves rows behind.",
+    `With one branch at a time, \`branchkit promote\` is enough: it replaces ${base} with a copy.`,
+    `This adds a hidden function to ${base}, and a role to your Postgres server that can only count.`,
+  ];
+  const picked = await screen.choose(
+    "Give new rows ids that no other branch uses? (experimental)",
+    about.flatMap((text) => wrap(text, screen.width - 1)),
+    [
+      { label: "No", note: "adds nothing, and `branchkit config --shared-ids on` turns it on later", value: false },
+      { label: "Yes", note: `branches that you make from now on take their ids from ${base}`, value: true },
+    ]
+  );
+  if (picked === null) {
+    return false;
+  }
+  setup.draft.sharedIds = picked;
+  setup.save();
+  return picked;
 }
 
 /**

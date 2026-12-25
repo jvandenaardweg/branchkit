@@ -87,8 +87,20 @@ const isOwn = (table: Table, { column }: Counted, target: Client): string =>
 const isThere = (table: Table): string =>
   `EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)} AND ${rowText("t", table)} = ${rowText("a", table)})`;
 
-/** Marks the new rows whose number is another row in the target. */
-async function markTaken(target: Client, { after, table }: Change, changes: Map<string, Change>, links: Link[]): Promise<void> {
+/** Per table that takes its numbers from the base's counter, the last one from before the branch began: see ../shared-counters. */
+export type SharedFrom = Map<string, string>;
+
+/**
+ * Marks the new rows whose number is another row in the target. Past `sharedFrom` where its counter is says nothing: the number
+ * was given to this row.
+ */
+async function markTaken(
+  target: Client,
+  { after, table }: Change,
+  changes: Map<string, Change>,
+  links: Link[],
+  sharedFrom: SharedFrom
+): Promise<void> {
   const { counted } = table;
   if (counted === null) {
     return;
@@ -106,7 +118,7 @@ async function markTaken(target: Client, { after, table }: Change, changes: Map<
   });
   // One at a time, so that Postgres can match all rows at once.
   for (const isGiven of [
-    `a.${column} ${down ? ">=" : "<="} (SELECT last_value FROM ${sequence} WHERE is_called)`,
+    `a.${column} ${down ? ">=" : "<="} ${sharedFrom.get(table.name) ?? `(SELECT last_value FROM ${sequence} WHERE is_called)`}`,
     `EXISTS (SELECT FROM ${table.from} t WHERE t.${column} = a.${column})`,
   ]) {
     for (const isOther of [`NOT ${isThere(table)}`, ...more]) {
@@ -161,6 +173,7 @@ export async function reserveIds(
   target: Client,
   changes: Map<string, Change>,
   links: Link[],
+  sharedFrom: SharedFrom,
   given: (table: string, column: string) => string | null
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
@@ -171,7 +184,7 @@ export async function reserveIds(
     if (counted === null) {
       continue;
     }
-    await markTaken(target, change, changes, links);
+    await markTaken(target, change, changes, links, sharedFrom);
     const { column, down, sequence } = counted;
     const free = await queryRows<{ id: string; identical: boolean }>(
       target,
@@ -188,7 +201,9 @@ export async function reserveIds(
     const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
     const last = await moveCounter(target, { down, sequence }, numbers);
     reserved.push(
-      rows.filter(({ byHand, id, identical }) => identical || !(byHand || isGiven(id, last, down))).map(({ id, table }) => ({ id, table }))
+      rows
+        .filter(({ byHand, id, identical, table }) => identical || !(byHand || isGiven(id, sharedFrom.get(table) ?? last, down)))
+        .map(({ id, table }) => ({ id, table }))
     );
   }
   await addOwnIds(target, reserved.flat());
@@ -223,12 +238,13 @@ export async function leaveBehind(
   target: Client,
   changes: Map<string, Change>,
   skipped: Map<string, Change>,
-  links: Link[]
+  links: Link[],
+  sharedFrom: SharedFrom
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
   for (const change of [...changes.values(), ...skipped.values()]) {
     const { after, table } = change;
-    await markTaken(target, change, changes, links);
+    await markTaken(target, change, changes, links, sharedFrom);
     if (skipped.has(table.name)) {
       await target.query(`UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT ${hasRow(table.from, "a", table)}`);
     }

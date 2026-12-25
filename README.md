@@ -72,7 +72,8 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Documentation
 
-- [Everyday commands](docs/commands.md): undo a bad migration, compare a branch, merge it, clean up
+- [Everyday commands](docs/commands.md): undo a bad migration, compare a branch, clean up
+- [Merge the data of a branch](docs/merge.md): bring the data of several branches together
 - [AI agents](docs/ai-agents.md): what the skill does, and how to share it with your team
 - [Working without worktrees](apps/cli/README.md#branches-without-worktrees): switching branches in one folder
 - [Full reference](apps/cli/README.md): every command and setting, how it works and the known limits

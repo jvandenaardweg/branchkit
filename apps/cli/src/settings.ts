@@ -30,6 +30,8 @@ export interface CliSettings {
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;
+  /** Whether new branch databases take their ids from the base's counters. Undefined while nobody answered that, and then they don't. */
+  sharedIds?: boolean;
   /** The base database's connection string. */
   url: string;
 }
@@ -94,6 +96,7 @@ export function readSettings(path: string): CliSettings | null {
     injection: injection.data as EnvSettings,
     merge: mergeSettings(parsed.merge),
     pgBinDir: typeof parsed.pgBinDir === "string" ? parsed.pgBinDir : undefined,
+    sharedIds: typeof parsed.sharedIds === "boolean" ? parsed.sharedIds : undefined,
     url: url.data,
   };
 }

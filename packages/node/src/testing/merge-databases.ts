@@ -8,6 +8,7 @@ import { type MergePlan, type MergeRequest, withMerge } from "../merge/merge";
 import type { TablePlan } from "../merge/plan";
 import type { MergeSide } from "../merge/state";
 import { undoMerge } from "../merge/undo";
+import { keepCounters, shareCounters } from "../shared-counters";
 import { POINT_SQL } from "../snapshot-sync";
 
 /** An own server to run these tests on, instead of a container. */
@@ -48,19 +49,21 @@ export type MergeOptions = Partial<Pick<MergeRequest, "refs" | "remembered" | "s
 };
 
 export class MergeDatabases {
+  private readonly isShared: boolean;
   readonly names: Record<Which, string>;
   private readonly original: string;
   readonly url: string;
 
-  private constructor(url: string, name: string) {
+  private constructor(url: string, name: string, isShared: boolean) {
     this.url = url;
+    this.isShared = isShared;
     this.original = `${name}_original`;
     this.names = { base: `${name}_base`, branch: `${name}_branch`, start: `${name}_start` };
   }
 
-  /** Makes them the way `branchkit new` does. */
-  static async create(url: string, name: string, schema: string): Promise<MergeDatabases> {
-    const databases = new MergeDatabases(url, name);
+  /** Makes them the way `branchkit new` does. `isShared`: the branch takes its numbers from the base's counters. */
+  static async create(url: string, name: string, schema: string, { isShared = false } = {}): Promise<MergeDatabases> {
+    const databases = new MergeDatabases(url, name, isShared);
     await databases.drop();
     await databases.admin(`CREATE DATABASE ${databases.original}`);
     await databases.query(databases.original, schema);
@@ -76,6 +79,12 @@ export class MergeDatabases {
     const [{ database, xid }] = await this.run("base", POINT_SQL);
     await this.admin(`CREATE DATABASE ${start} TEMPLATE ${this.original}`);
     await this.admin(`CREATE DATABASE ${branch} TEMPLATE ${this.original}`);
+    if (this.isShared) {
+      const reason = await shareCounters(this.url, base, branch);
+      if (reason !== null) {
+        throw new Error(reason);
+      }
+    }
     await this.admin(`COMMENT ON DATABASE ${start} IS '${JSON.stringify({ startId: "s", syncPoint: `${database}/${xid}/schema` })}'`);
     await this.admin(
       `COMMENT ON DATABASE ${branch} IS '${JSON.stringify({ start: "s", startPoint: `${String(database).split("/")[0]}/${xid}` })}'`
@@ -84,8 +93,12 @@ export class MergeDatabases {
 
   /** Puts another database in base's place, as it was when the branch began: a promote or a restore does that. */
   async replaceBase(): Promise<void> {
-    await this.dropAll([this.names.base]);
-    await this.admin(`CREATE DATABASE ${this.names.base} TEMPLATE ${this.original}`);
+    const { base } = this.names;
+    const next = `${base}_next`;
+    await this.admin(`CREATE DATABASE ${next} TEMPLATE ${this.original}`);
+    await keepCounters(this.url, base, next);
+    await this.dropAll([base]);
+    await this.admin(`ALTER DATABASE ${next} RENAME TO ${base}`);
   }
 
   /** What the comment of a database says. */
