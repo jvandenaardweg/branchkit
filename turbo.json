@@ -19,7 +19,7 @@
     },
     "test:coverage": {
       "dependsOn": ["dependencies"],
-      "outputs": ["coverage/**"]
+      "outputs": ["coverage/**", ".vitest/blob/**"]
     },
     "dev": {
       "cache": false,
