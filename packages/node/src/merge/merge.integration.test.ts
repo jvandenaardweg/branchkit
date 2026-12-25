@@ -1869,6 +1869,20 @@ suite("a merge on a real Postgres", () => {
     });
   });
 
+  it("leaves a hundred thousand rows behind that can't come over next to others", { timeout: 60_000 }, async () => {
+    const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code int UNIQUE);");
+    await db.run("base", "INSERT INTO logs SELECT g, g FROM generate_series(1, 130000) g");
+    await db.run("branch", "INSERT INTO logs SELECT 130000 + g, g FROM generate_series(1, 130000) g");
+    expect((await db.plan("branch", { take: () => "target" })).stayed).toHaveLength(130_000);
+  });
+
+  it("brings a hundred thousand rows over after a merge that was killed when the counter had moved", { timeout: 60_000 }, async () => {
+    const db = await shop("CREATE TABLE logs (id serial PRIMARY KEY, code text);");
+    await db.run("branch", "INSERT INTO logs (code) SELECT 'branch' FROM generate_series(1, 130000)");
+    expect(await killedAt(SETTLES, 2, () => db.merge("branch"))).toBe(true);
+    expect(await db.plan("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 130_000 }] });
+  });
+
   it("does not wake up an event trigger with its own work", async () => {
     const db = await shop(`CREATE TABLE changes (tag text); CREATE FUNCTION log_change() RETURNS event_trigger LANGUAGE plpgsql AS
       $$ BEGIN INSERT INTO public.changes VALUES (tg_tag); END $$; CREATE EVENT TRIGGER log_change ON ddl_command_end EXECUTE FUNCTION log_change();`);

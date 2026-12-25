@@ -219,7 +219,7 @@ export async function reserveIds(
  * Not when the app drew them for nothing, but then they are free as well.
  */
 export async function findReserved(target: Client, { tables }: Catalog, ids: RowId[]): Promise<RowId[]> {
-  const reserved: RowId[] = [];
+  const reserved: RowId[][] = [];
   for (const sequence of new Set(ids.map(({ table }) => tables.get(table)?.counted?.sequence))) {
     const counting = [...tables.values()].flatMap(({ counted, from, name }) =>
       counted !== null && counted.sequence === sequence ? [{ ...counted, from, name }] : []
@@ -233,10 +233,10 @@ export async function findReserved(target: Client, { tables }: Catalog, ids: Row
           FROM ${sequence}`,
         [rows.map(({ id }) => id)]
       );
-      reserved.push(...(isReserved ? rows : []));
+      reserved.push(isReserved ? rows : []);
     }
   }
-  return reserved;
+  return reserved.flat();
 }
 
 /**

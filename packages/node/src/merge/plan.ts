@@ -229,7 +229,9 @@ export async function planChanges(
   for (const change of changes.values()) {
     const rows = left.get(change);
     if (rows !== undefined) {
-      all.push(...rows.values());
+      for (const row of rows.values()) {
+        all.push(row);
+      }
       await forgetRows(target, change, [...rows.keys()]);
       if (!(await hasRows(target, change))) {
         changes.delete(change.table.name);
