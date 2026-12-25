@@ -57,7 +57,7 @@ async function describeBroken(target: Client, found: Found[]): Promise<void> {
 }
 
 /** Why the target can't take a row, when that is not for its number. */
-function reasonOf({ because = { columns: [], table: "" }, kind }: Conflict): string {
+export function reasonOf({ because = { columns: [], table: "" }, kind }: Conflict): string {
   const columns = because.columns.join(", ");
   switch (kind) {
     case "broken-check":

@@ -126,13 +126,14 @@ suite("the commands when something is off", () => {
       "the database of a branch as the base": "bad-base, exit 2",
     });
 
-    // What was merged, changed in the base since, and then an undo.
+    // An undo that has to put a row back that the base can't have any more.
     expect(await codeOf(repo, "merge", "feature", "--dry-run")).toBe("tables-differ, exit 2");
     await sql("shop", "DROP TABLE clicks");
-    await sql(own, "INSERT INTO item VALUES (100)");
+    await sql(own, "INSERT INTO item VALUES (100); DELETE FROM item WHERE id = 1");
     await ok("merge", "feature", "--yes", "--worktree", repo);
-    await sql("shop", "DELETE FROM item WHERE id = 100");
+    await sql("shop", "ALTER TABLE item ADD CONSTRAINT no_first CHECK (id > 1)");
     expect(await codeOf(repo, "merge", "--undo", "--yes")).toBe("changed-since-merge, exit 2");
+    await sql("shop", "ALTER TABLE item DROP CONSTRAINT no_first");
     await sql(own, "INSERT INTO item VALUES (101)");
     expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("plan-changed, exit 2");
 
@@ -958,6 +959,38 @@ suite("the commands when something is off", () => {
       expect({ code, out }).toEqual({ code: 2, out: expect.stringContaining("nothing is merged yet, as shop changed in the meantime") });
       expect(out).toContain("price 1: both changed it");
       expect(await sql("shop", "SELECT amount FROM price")).toEqual([{ amount: 30 }]);
+    }, 60_000);
+
+    it("--undo puts back what the merge wrote, keeps what was written since, and refuses once that is the same value", async () => {
+      await begin(
+        "CREATE TABLE products (id serial PRIMARY KEY, name text, price int); INSERT INTO products (name, price) VALUES ('Lamp', 10)"
+      );
+      const product = async (): Promise<unknown> => (await sql("shop", "SELECT name, price FROM products"))[0];
+      const undo = ["--undo", "--yes"];
+      await sql(own, "UPDATE products SET price = 50 WHERE id = 1");
+      expect((await merge(project.repo, ["feature", "--yes"])).code).toBe(0);
+      await sql("shop", "UPDATE products SET name = 'Lamp2' WHERE id = 1");
+      expect(await merge(project.repo, undo)).toMatchObject({
+        code: 0,
+        out: `took the merge of ${own} out of shop\n\n  TABLE     ROWS\n  products  1 changed`,
+      });
+      expect(await product()).toEqual({ name: "Lamp2", price: 10 });
+
+      expect((await merge(project.repo, ["feature", "--yes"])).code).toBe(0);
+      expect(await product()).toEqual({ name: "Lamp2", price: 50 });
+      await sql("shop", "UPDATE products SET price = 60 WHERE id = 1");
+      const error = "what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)";
+      const { code, out } = await merge(project.repo, [...undo, "--json"]);
+      expect({ code, json: JSON.parse(out) }).toEqual({ code: 2, json: { code: "changed-since-merge", error, refused: true } });
+      expect(await product()).toEqual({ name: "Lamp2", price: 60 });
+
+      // Put back by hand already.
+      await sql("shop", "UPDATE products SET price = 10 WHERE id = 1");
+      expect(await merge(project.repo, undo)).toMatchObject({
+        code: 0,
+        out: `took the merge of ${own} out of shop: no row had to change`,
+      });
+      expect((await merge(project.repo, undo)).err).toContain("there is no merge into shop to undo");
     }, 60_000);
 
     describe("with --plan", () => {

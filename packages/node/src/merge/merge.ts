@@ -55,7 +55,7 @@ import {
   type StayedRow,
 } from "./stays";
 import { moveStart } from "./undo";
-import { keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
+import { brokenRule, keepQuiet, keepsOldRows, keptIds, lockTables, noteMerge, readNotes, writeRows } from "./write";
 
 export interface MergeRequest {
   base: string;
@@ -148,24 +148,15 @@ export function known<T, R>(items: T[], fn: (item: T) => R): R[] {
   });
 }
 
-/** SQLSTATEs of a rule that a row breaks: a unique index on an expression or a part of the rows, an exclusion constraint, a CHECK, NOT NULL. */
-const BROKEN_RULE = new Set(["23502", "23505", "23514", "23P01"]);
-
 /** A change to the target that Postgres refused, in words that say what to do. */
 function explain(error: unknown, target: string): unknown {
-  const { code, column, constraint, detail, table } = error as Partial<
-    Record<"code" | "column" | "constraint" | "detail" | "table", string>
-  >;
-  if (code !== undefined && BROKEN_RULE.has(code)) {
-    const rule = constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`);
-    // For the other two it is the whole row, with everything in it.
-    const which = code === "23505" || code === "23P01" ? `${detail} ` : "";
-    return new RefusalError(
-      `the merged rows of ${table} would break ${rule} in ${target}, so nothing was changed. ${which}Change one of the two rows, and merge again`,
-      { cause: error, code: "breaks-rule" }
-    );
+  const rule = brokenRule(error);
+  if (rule === null) {
+    return error;
   }
-  return error;
+  const what = `the merged rows of ${rule.table} would break ${rule.name} in ${target}, so nothing was changed.`;
+  const words = [what, rule.rows, "Change one of the two rows, and merge again"].filter((part) => part !== "");
+  return new RefusalError(words.join(" "), { cause: error, code: "breaks-rule" });
 }
 
 const conflictKey = ({ taken: _, ...conflict }: Conflict): string => JSON.stringify(conflict);

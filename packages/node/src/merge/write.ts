@@ -80,6 +80,25 @@ export async function writeRows(target: Client, { added, gone, table }: Change):
   }
 }
 
+/** SQLSTATEs of a rule that a row breaks: a unique index on an expression or a part of the rows, an exclusion constraint, a CHECK, NOT NULL. */
+const BROKEN_RULE = new Set(["23502", "23505", "23514", "23P01"]);
+
+/** The rule of a table that a write broke. `rows`: which ones, where the error says so. Null for any other error. */
+export function brokenRule(error: unknown): { name: string; rows: string; table: string } | null {
+  const { code, column, constraint, detail, table } = error as Partial<
+    Record<"code" | "column" | "constraint" | "detail" | "table", string>
+  >;
+  if (code === undefined || !BROKEN_RULE.has(code)) {
+    return null;
+  }
+  return {
+    name: constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`),
+    // For the other two it is the whole row, with everything in it.
+    rows: code === "23505" || code === "23P01" ? String(detail) : "",
+    table: String(table),
+  };
+}
+
 /** The numbers of the rows that the source deleted and the target keeps. Should one come back, it is still the same row. */
 export async function keptIds(target: Client, { after, before, gone, table }: Change): Promise<RowId[]> {
   if (table.counted === null || table.key.length === 0) {

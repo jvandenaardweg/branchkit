@@ -5,8 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { hasServer, MergeDatabases, startServer } from "../testing/merge-databases";
 import { findTable, readCatalog } from "./catalog";
 import { changeOf, createRows, loadChange } from "./changes";
+import { compareVersions, countRows, planRows } from "./classify";
 import { withClients } from "./session";
-import { changedSince } from "./undo";
 import { replaceRows } from "./write";
 
 const suite = hasServer() ? describe : describe.skip;
@@ -122,20 +122,23 @@ suite("loading what changed", () => {
   it("takes a merge back by reading each row a few times, however many there are", async () => {
     await withClients(server.url, [db.names.base], async (client) => {
       const change = changeOf(findTable(await readCatalog(client), "thing"), 0);
-      const { added, gone, table } = change;
+      const { added, after, before, gone, merged, table } = change;
       const half = ROWS / 2;
-      await createRows(client, table, [gone, added]);
-      await client.query(`INSERT INTO ${gone} (id, name) SELECT id, name FROM public.thing WHERE id <= ${half};
-        INSERT INTO ${added} (id, name) SELECT id, 'before' FROM public.thing WHERE id > ${half}; ANALYZE ${gone}; ANALYZE ${added}`);
+      await createRows(client, table, [before, after]);
+      // It changed the first half, and took as many rows out.
+      await client.query(`INSERT INTO ${before} (id, name) SELECT id, name FROM public.thing WHERE id <= ${half};
+        INSERT INTO ${after} (id, name) SELECT id, 'before' FROM public.thing WHERE id <= ${half};
+        INSERT INTO ${after} (id, name) SELECT id + ${ROWS}, 'before' FROM public.thing WHERE id <= ${half}; ANALYZE ${before}; ANALYZE ${after}`);
       // As if there are many more rows than it has memory for.
       await client.query("SET work_mem = 64");
       await client.query("BEGIN");
-      // Somebody wrote to none of the first half.
-      expect(await changedSince(client, change)).toHaveLength(half);
-      expect(await replaceRows(client, table, [gone, added], added)).toEqual({ added: half, gone: ROWS });
+      await compareVersions(client, change, false);
+      await planRows(client, change);
+      expect(await countRows(client, change)).toEqual({ deleted: 0, inserted: half, updated: half });
+      expect(await replaceRows(client, table, [gone], added)).toEqual({ added: ROWS, gone: half });
       const { rows } = await client.query<{ read: number }>(
         "SELECT sum(pg_stat_get_xact_tuples_returned(name::regclass))::int AS read FROM unnest($1::text[]) name",
-        [[added, gone, "public.thing"]]
+        [[added, after, before, gone, merged, "public.thing"]]
       );
       expect(rows[0].read).toBeLessThan(15 * ROWS);
       await client.query("ROLLBACK");

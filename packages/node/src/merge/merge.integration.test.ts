@@ -1368,24 +1368,202 @@ suite("a merge on a real Postgres", () => {
     }
   });
 
-  it("does not undo a merge when that would lose what was written since", async () => {
+  it("puts back only the values that the merge wrote, and keeps what was written since next to them", async () => {
     const db = await shop();
-    await db.run("branch", "UPDATE orders SET total = 0 WHERE id < 4; INSERT INTO customers (email, name) VALUES ('new@x.dev', 'New')");
+    await db.run(
+      "branch",
+      `UPDATE orders SET total = 0 WHERE id IN (1, 2, 3); UPDATE customers SET plan = 'pro' WHERE id <= 2;
+        INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); DELETE FROM orders WHERE id IN (8, 9)`
+    );
     await db.merge("branch");
-    await db.run("base", "UPDATE orders SET total = 123 WHERE id = 2");
+    await db.run(
+      "base",
+      `UPDATE orders SET status = 'paid' WHERE id = 1; UPDATE orders SET total = 20 WHERE id = 2; DELETE FROM customers WHERE id = 70;
+        UPDATE customers SET name = 'Later', updated_at = '2040-01-01' WHERE id = 1; INSERT INTO orders VALUES (9, 10, 'new', 90)`
+    );
+    // Order 2 has its total from before already, customer 70 is gone already, and order 9 is back already.
+    expect(await db.undo("base")).toEqual([
+      { deleted: 0, inserted: 0, table: "customers", updated: 2 },
+      { deleted: 0, inserted: 1, table: "orders", updated: 2 },
+    ]);
+    const orders = "SELECT id, status, total::int FROM orders WHERE id IN (1, 2, 3, 8, 9) ORDER BY id";
+    const now = [
+      { id: 1, status: "paid", total: 10 },
+      { id: 2, status: "new", total: 20 },
+      { id: 3, status: "new", total: 30 },
+      { id: 8, status: "new", total: 80 },
+      { id: 9, status: "new", total: 90 },
+    ];
+    expect(await db.run("base", orders)).toEqual(now);
+    const customers =
+      "SELECT id, name, plan, extract(year FROM updated_at)::int > 2039 AS late FROM customers WHERE id IN (1, 2, 70) ORDER BY id";
+    expect(await db.run("base", customers)).toEqual([
+      { id: 1, late: true, name: "Later", plan: "free" },
+      { id: 2, late: false, name: "Customer 2", plan: "free" },
+    ]);
+
+    // The branch still has its changes, which the next merge brings again. What base wrote is a change of base.
+    const again = await db.merge("branch");
+    expect(again).toMatchObject({
+      conflicts: [],
+      tables: [
+        { deleted: 0, inserted: 1, table: "customers", updated: 2 },
+        { deleted: 2, inserted: 0, table: "orders", updated: 3 },
+      ],
+    });
+    await db.merge("base");
+    for (const which of ["base", "branch"] as const) {
+      expect(await db.run(which, orders)).toEqual([
+        { id: 1, status: "paid", total: 0 },
+        { id: 2, status: "new", total: 0 },
+        { id: 3, status: "new", total: 0 },
+      ]);
+      expect(await db.run(which, "SELECT name, plan FROM customers WHERE id = 1")).toEqual([{ name: "Later", plan: "pro" }]);
+    }
+  });
+
+  it("undoes a merge into the branch in the same way", async () => {
+    const db = await shop();
+    await db.run("base", "UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("base");
+    await db.run("branch", "UPDATE orders SET status = 'paid' WHERE id = 1");
+    expect(await db.undo("branch")).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+    expect(await db.run("branch", "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "paid", total: 10 }]);
+    expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+    expect((await db.merge("base")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
+    for (const which of ["base", "branch"] as const) {
+      expect(await db.run(which, "SELECT status, total::int FROM orders WHERE id = 1")).toEqual([{ status: "paid", total: 0 }]);
+    }
+  });
+
+  it("does not undo a merge when a value that it wrote changed again, and says which", async () => {
+    const db = await shop("CREATE TABLE lines (line text); INSERT INTO lines VALUES ('one'), ('one'), ('two');");
+    await db.run(
+      "branch",
+      `UPDATE orders SET total = 0, status = 'paid' WHERE id < 5; DELETE FROM orders WHERE id = 9;
+        INSERT INTO customers (id, email, name) VALUES (70, 'new@x.dev', 'New'); INSERT INTO lines VALUES ('one'), ('three'); DELETE FROM lines WHERE line = 'two'`
+    );
+    await db.merge("branch");
+    const refusal = (what: string): object => ({
+      code: "changed-since-merge",
+      message: `what the merge wrote changed again after it, so undoing it would lose that: ${what}`,
+    });
+    const steps: Array<[since: string, what: string, back: string]> = [
+      ["UPDATE orders SET total = 123 WHERE id = 2", "orders 2 (total)", "UPDATE orders SET total = 0 WHERE id = 2"],
+      [
+        "UPDATE orders SET total = 1, status = 'x' WHERE id = 3",
+        "orders 3 (status, total)",
+        "UPDATE orders SET total = 0, status = 'paid' WHERE id = 3",
+      ],
+      ["DELETE FROM orders WHERE id = 4", "orders 4 (deleted)", "INSERT INTO orders VALUES (4, 5, 'paid', 0)"],
+      ["INSERT INTO orders VALUES (9, 1, 'new', 7)", "orders 9 (added)", "DELETE FROM orders WHERE id = 9"],
+      ["UPDATE customers SET name = 'Newer' WHERE id = 70", "customers 70 (name)", "UPDATE customers SET name = 'New' WHERE id = 70"],
+      // Without a key, what changed is how many there are.
+      [
+        "INSERT INTO lines VALUES ('one')",
+        "lines (one)",
+        "DELETE FROM lines WHERE ctid = (SELECT max(ctid) FROM lines WHERE line = 'one')",
+      ],
+      ["DELETE FROM lines WHERE line = 'one'", "lines (one)", "INSERT INTO lines VALUES ('one'), ('one'), ('one')"],
+      ["INSERT INTO lines VALUES ('two'), ('two')", "lines (two)", "DELETE FROM lines WHERE line = 'two'"],
+    ];
+    const contents = (): Promise<unknown[]> =>
+      Promise.all(["customers", "orders", "lines"].map((table) => db.run("base", `SELECT * FROM ${table} ORDER BY 1`)));
+    const merged = await contents();
+    for (const [since, what, back] of steps) {
+      await db.run("base", since);
+      const before = await contents();
+      await expect(db.undo("base"), what).rejects.toMatchObject(refusal(what));
+      expect(await contents(), what).toEqual(before);
+      await db.run("base", back);
+      expect(await contents(), back).toEqual(merged);
+    }
+    await db.run("base", "UPDATE orders SET total = 5 WHERE id = 1; UPDATE customers SET name = 'Newer' WHERE id = 70");
+    await expect(db.undo("base")).rejects.toMatchObject(refusal("customers 70 (name), orders 1 (total)"));
+  });
+
+  it("does not undo a merge when a row that it puts back or takes out would then break a rule", async () => {
+    const db =
+      await shop(`CREATE TABLE seats (id int PRIMARY KEY, code text UNIQUE, low int DEFAULT 1, high int DEFAULT 9, CONSTRAINT in_order CHECK (low < high), holder text);
+      CREATE UNIQUE INDEX one_holder ON seats (lower(holder)); INSERT INTO seats (id, code, holder) VALUES (1, 'a', 'Ann'), (2, 'b', 'Bob');`);
+    await db.run(
+      "branch",
+      `INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); UPDATE orders SET customer_id = 1 WHERE id = 9; DELETE FROM customers WHERE id = 10;
+        UPDATE seats SET code = 'c', low = 0, holder = NULL WHERE id = 1`
+    );
+    await db.merge("branch");
+    const steps: Array<[since: string, what: RegExp | string, back: string]> = [
+      [
+        "INSERT INTO orders (id, customer_id) VALUES (90, 70)",
+        "customers 70 (orders.customer_id points at it)",
+        "DELETE FROM orders WHERE id = 90",
+      ],
+      ["INSERT INTO seats (id, code) VALUES (3, 'a')", "seats 1 (its code is taken)", "DELETE FROM seats WHERE id = 3"],
+      ["UPDATE seats SET high = 1 WHERE id = 1", "seats 1 (it breaks the rule in_order)", "UPDATE seats SET high = 9 WHERE id = 1"],
+      [
+        "INSERT INTO seats (id, holder) VALUES (3, 'ANN')",
+        /one_holder of seats.* Key \(lower\(holder\)\)=\(ann\) already exists/,
+        "DELETE FROM seats WHERE id = 3",
+      ],
+    ];
+    const contents = (): Promise<unknown[]> =>
+      Promise.all(["customers", "orders", "seats"].map((table) => db.run("base", `SELECT * FROM ${table} ORDER BY 1`)));
+    for (const [since, what, back] of steps) {
+      await db.run("base", since);
+      const before = await contents();
+      await expect(db.undo("base"), since).rejects.toMatchObject({
+        code: "changed-since-merge",
+        message:
+          typeof what === "string"
+            ? `undoing the merge would break a rule of the tables, by what was written after it: ${what}`
+            : expect.stringMatching(what),
+      });
+      expect(await contents(), since).toEqual(before);
+      await db.run("base", back);
+    }
+    expect((await db.undo("base")).map(({ table }) => table)).toEqual(["customers", "orders", "seats"]);
+  });
+
+  it("does not undo a merge when a table that it did not touch points at what would go", async () => {
+    const db = await shop();
+    await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev')");
+    await db.merge("branch");
+    await db.run("base", "INSERT INTO orders (id, customer_id) VALUES (90, 70)");
+    const refusal = "undoing the merge would break a rule of the tables, by what was written after it: ";
+    await expect(db.undo("base")).rejects.toThrow(`${refusal}customers 70 (orders.customer_id points at it)`);
+    expect(await db.run("base", "SELECT id FROM customers WHERE id = 70")).toEqual([{ id: 70 }]);
+    await db.run("base", "DELETE FROM orders WHERE id = 90");
+    expect(await db.undo("base")).toEqual([{ deleted: 1, inserted: 0, table: "customers", updated: 0 }]);
+  });
+
+  it("does not undo a merge when what a row pointed at before is gone since, from a table that the merge did not touch", async () => {
+    const db = await shop(
+      "INSERT INTO customers (id, email) VALUES (50, 'c50@x.dev'); INSERT INTO orders (id, customer_id) VALUES (50, 50);"
+    );
+    await db.run("branch", "UPDATE orders SET customer_id = 1 WHERE id = 50");
+    await db.merge("branch");
+    await db.run("base", "DELETE FROM customers WHERE id = 50");
     await expect(db.undo("base")).rejects.toMatchObject({
       code: "changed-since-merge",
-      message: expect.stringContaining("these rows were written after the merge, so undoing it would lose that: orders 2"),
+      message:
+        "undoing the merge would break a rule of the tables, by what was written after it: orders 50 (its customer_id points at a row that is not there)",
     });
-    await db.run("base", "UPDATE orders SET total = 0 WHERE id = 2; INSERT INTO orders (customer_id, total) VALUES (11, 1)");
-    await expect(db.undo("base")).rejects.toThrow(
-      "rows that were added after the merge need these ones, so it can't be undone: customers 11 (orders.customer_id)"
+    expect(await db.run("base", "SELECT customer_id FROM orders WHERE id = 50")).toEqual([{ customer_id: 1 }]);
+  });
+
+  it("changes nothing when something else goes wrong while it undoes a merge, and passes that on", async () => {
+    const db = await shop();
+    await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 1; UPDATE orders SET total = 0 WHERE id = 1");
+    await db.merge("branch");
+    await db.run(
+      "base",
+      `CREATE FUNCTION closed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'the books are closed'; END $$;
+        CREATE TRIGGER closed BEFORE INSERT OR UPDATE OR DELETE ON orders FOR EACH ROW EXECUTE FUNCTION closed(); ALTER TABLE orders ENABLE ALWAYS TRIGGER closed`
     );
-    expect(await db.run("base", "SELECT total::int FROM orders WHERE id < 4 ORDER BY id")).toEqual([
-      { total: 0 },
-      { total: 0 },
-      { total: 0 },
-    ]);
+    await expect(db.undo("base")).rejects.toThrow(/^the books are closed$/);
+    expect(await db.run("base", "SELECT plan FROM customers WHERE id = 1")).toEqual([{ plan: "pro" }]);
+    await db.run("base", "DROP TRIGGER closed ON orders");
+    expect((await db.undo("base")).map(({ table }) => table)).toEqual(["customers", "orders"]);
   });
 
   it("names the first of many rows that an undo would lose", async () => {
@@ -1393,9 +1571,9 @@ suite("a merge on a real Postgres", () => {
     await db.run("branch", "UPDATE orders SET total = 0");
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 1");
-    await expect(db.undo("base")).rejects.toThrow(/orders 1, orders 10, .*orders 17, orders 18, and 30 more$/);
+    await expect(db.undo("base")).rejects.toThrow(/orders 1 \(total\), orders 2 \(total\), .*orders 10 \(total\), and 30 more$/);
     await db.run("base", "UPDATE orders SET total = 0 WHERE id > 10");
-    await expect(db.undo("base")).rejects.toThrow(/orders 1, orders 10, .*orders 8, orders 9$/);
+    await expect(db.undo("base")).rejects.toThrow(/orders 1 \(total\), .*orders 9 \(total\), orders 10 \(total\)$/);
   });
 
   it("undoes the merge that was asked about, not one that came in since", async () => {
