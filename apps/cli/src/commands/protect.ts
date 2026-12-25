@@ -1,5 +1,5 @@
 /**
- * `branchkit pin` and `branchkit unpin`: keep a branch's database from being dropped or replaced.
+ * `branchkit protect` and `branchkit unprotect`: keep a branch's database from being dropped or replaced.
  */
 import { RefusalError } from "@branchkit/core/errors";
 import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
@@ -14,7 +14,7 @@ async function meantDb(target: Target, name: string | undefined, verb: string): 
     return ownDb(target, verb);
   }
   if (await isBaseName(target, name)) {
-    throw new RefusalError(`${target.naming.baseDbName} is the base: only the database of a branch can be pinned`);
+    throw new RefusalError(`${target.naming.baseDbName} is the base: only the database of a branch can be protected`);
   }
   const { branches, dbName, exists } = await findBranchDb(target.ctx, target.mainWorktreeRoot, name);
   if (!exists) {
@@ -24,16 +24,16 @@ async function meantDb(target: Target, name: string | undefined, verb: string): 
   return dbName;
 }
 
-/** `pin` and `unpin`: whether `rm`, `reset`, `prune` and a merge into it refuse the database. */
-export function runPin(globals: Globals, io: Io, name: string | undefined, pinned: boolean): Promise<void> {
+/** `protect` and `unprotect`: whether `rm`, `reset`, `prune` and a merge into it refuse the database. */
+export function runProtect(globals: Globals, io: Io, name: string | undefined, pinned: boolean): Promise<void> {
   return withTarget(globals, io, async (target) => {
-    const database = await meantDb(target, name, pinned ? "pin" : "unpin");
+    const database = await meantDb(target, name, pinned ? "protect" : "unprotect");
     await setWorktreeDbProtected(target.ctx.connector, target.naming, database, pinned);
     print(
       globals,
       io,
       { database, pinned },
-      pinned ? `pinned ${database}: nothing drops or replaces it until \`branchkit unpin\`` : `unpinned ${database}`
+      pinned ? `protected ${database}: nothing drops or replaces it until \`branchkit unprotect\`` : `unprotected ${database}`
     );
   });
 }

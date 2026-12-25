@@ -273,7 +273,7 @@ async function assertExpendable(connector: PgConnector, dbName: string, expected
 
 function assertNotPinned(dbName: string, { protectedAt }: DbMeta): void {
   if (protectedAt) {
-    throw new RefusalError(`refusing to operate on "${dbName}": it is protected (pinned) — unpin it first`);
+    throw new RefusalError(`refusing to operate on "${dbName}": it is protected — unprotect it first`);
   }
 }
 
@@ -1494,7 +1494,7 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
   // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
   if (shadowMeta?.shadowOf === dbName) {
     if (shadowMeta.protectedAt) {
-      log(ctx, `keeping ${shadowName} — protected (pinned)`);
+      log(ctx, `keeping ${shadowName} — protected`);
     } else {
       await dropDatabase(ctx.connector, shadowName, opts.force);
     }

@@ -55,7 +55,7 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
       db.orphan ? "no worktree" : db.doubt ? (db.doubt.reason === "switched" ? "branch deleted" : "no worktree here") : db.branch,
       db.orphan || db.doubt ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
-      db.pinned && "pinned",
+      db.pinned && "protected",
     ],
     checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
     snapshot: ["snapshot", age && `refreshed ${age}`],

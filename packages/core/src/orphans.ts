@@ -58,7 +58,7 @@ export function skipMessage(reason: Exclude<SkipReason, "in-use">, where: string
     absent: `its worktree ${where} is locked, and its folder is not there now`,
     clone: where === null ? "another clone of the repo may use it too" : `made for a worktree of another clone: ${where}`,
     older: "nothing records which clone it was made in, as with an older Branchkit",
-    pinned: "pinned",
+    pinned: "protected",
     primary: `the main checkout is on its branch: ${where}`,
     project: `belongs to another project, whose base is ${where}`,
     switched: `its branch was deleted, but its worktree is still there, on another branch: ${where}`,

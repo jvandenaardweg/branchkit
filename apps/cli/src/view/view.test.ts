@@ -72,7 +72,7 @@ describe("actionsFor", () => {
   });
 
   it("labels the pin key by the database's state", () => {
-    expect(actionsFor(byName("shop_dev_pinned"), dbs, provisioned).find((a) => a.id === "pin")?.label).toBe("unpin");
+    expect(actionsFor(byName("shop_dev_pinned"), dbs, provisioned).find((a) => a.id === "pin")?.label).toBe("unprotect");
   });
 
   it("offers new and fork only to a linked worktree that has no database yet", () => {
@@ -488,7 +488,7 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (e fixes it)"
     );
-    expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  pinned");
+    expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  protected");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");

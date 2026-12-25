@@ -138,11 +138,11 @@ branchkit prune
 This finds the databases of worktrees and branches that no longer exist, shows them, and drops them
 once you say yes.
 
-To keep a database whatever happens, pin it. Nothing drops or replaces it until you run
-`branchkit unpin`:
+To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
+`branchkit unprotect`:
 
 ```bash
-branchkit pin
+branchkit protect
 ```
 
 ## Switch branches in one folder

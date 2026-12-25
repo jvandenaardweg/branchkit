@@ -175,7 +175,7 @@ describe("a pinned database", () => {
   it("is refused to whoever asks before a destructive operation of their own", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
     pg.comments.set(DB, PINNED);
-    await expect(assertNotProtectedDb(pg, DB)).rejects.toThrow(`refusing to operate on "${DB}": it is protected (pinned)`);
+    await expect(assertNotProtectedDb(pg, DB)).rejects.toThrow(`refusing to operate on "${DB}": it is protected`);
     expect(await assertNotProtectedDb(pg, "app_dev_wt_y")).toBeUndefined();
   });
 });

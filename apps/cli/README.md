@@ -27,7 +27,7 @@ branchkit diff add-sale          # in the primary checkout: the same for that br
 branchkit reset                  # fresh clone of the snapshot
 branchkit merge main             # bring what the base got in the meantime into this database
 branchkit merge add-sale         # in the primary checkout: bring what that branch changed into the base
-branchkit pin                    # nothing drops or replaces this database, until `branchkit unpin`
+branchkit protect                # nothing drops or replaces this database, until `branchkit unprotect`
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
@@ -51,7 +51,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `reset` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
 | `rm` | Drop this database and its checkpoints. | yes |
-| `pin [branch]`, `unpin [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unpin`. `tree` shows which ones are pinned. | no |
+| `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `tree` shows which ones are protected. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
 | `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
@@ -129,7 +129,7 @@ move through (↑/↓ or j/k) and act on. The footer lists the keys the selected
 | base | `c` copy its connection string · `b` back up |
 | snapshot | `r` refresh from base |
 | backup | `r` restore over base · `d` drop |
-| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` pin/unpin · `d` drop (with its checkpoints) |
+| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` protect/unprotect · `d` drop (with its checkpoints) |
 | checkpoint | `r` roll its database back to it · `d` drop |
 | worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
 | any other row | `n` create this worktree's database, or that of the branch in the primary checkout, while it has none |
@@ -445,7 +445,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 ```
 
 - It only drops a database that was made for a worktree of this clone, when git no longer has that. It leaves alone,
-  and says why, one that is pinned, in use, made or also used in another clone of the repo, or of the branch that
+  and says why, one that is protected, in use, made or also used in another clone of the repo, or of the branch that
   the main checkout is on now. One that was [made in the primary checkout](#branches-without-worktrees) goes only once its branch is deleted.
 - When you deleted the branch while its worktree goes on with another one, it says where that is, and drops the database only
   by name: the app in that worktree can still work on it.
@@ -462,7 +462,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
   with the others, names the one that failed and exits 1.
 - To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
-  (a pinned one first needs `p`, or `branchkit unpin <branch>`).
+  (a protected one first needs `p`, or `branchkit unprotect <branch>`).
 
 Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
@@ -736,7 +736,7 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   the backup; `diff` is null when the comparison failed.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
-- `pin` and `unpin` → `{database, pinned}`.
+- `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
 - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error}]}`: `leftBehind` of
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.

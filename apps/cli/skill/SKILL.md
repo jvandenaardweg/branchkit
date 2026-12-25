@@ -57,7 +57,7 @@ your own work, pass `--yes`.
 - **Data goes to the base only when the user asks for it**, with `branchkit merge <branch> --worktree <primary checkout>` and never
   with SQL of your own. It brings over what the branch changed. `promote` replaces the whole base with the branch's
   database: wait for a yes to the rows that this loses, also when they asked for it.
-- **A pinned database**: the user wants to keep it. `branchkit unpin` only on their word, not to get past a refusal.
+- **A protected database**: the user wants to keep it. `branchkit unprotect` only on their word, not to get past a refusal.
 - **Both sides changed a row**: show both values, and the user picks. Pass on each warning, and ask when the code doesn't answer it.
 - **The base lacks a migration**: ask whether to merge the code first and run its migrations on the base. On a yes, do both.
 

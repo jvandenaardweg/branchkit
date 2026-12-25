@@ -25,7 +25,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
     // Where you are is the interactive view's gutter marker (⌂), not a status.
-    const marks = db.pinned ? "pinned" : "";
+    const marks = db.pinned ? "protected" : "";
     return {
       age: db.at === null ? "–" : shortAge(db.at, options.now),
       db,

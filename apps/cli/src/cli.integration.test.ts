@@ -1920,17 +1920,17 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("does not write to a branch database that is pinned", async () => {
-      const pin = async (verb: "pin" | "unpin"): Promise<void> => {
+    it("does not write to a branch database that is protected", async () => {
+      const change = async (verb: "protect" | "unprotect"): Promise<void> => {
         expect(await cli(verb, "--worktree", worktree, "--url", uriFor(BASE))).toMatchObject({ code: 0, json: { database: branchDb } });
       };
-      await pin("pin");
+      await change("protect");
       try {
         const { code, err } = await mergeIn(worktree, "main", "--take", "branch", "--yes");
-        expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected (pinned)") });
+        expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected") });
         expect((await mergeIn(worktree, "main", "--dry-run")).code).toBe(0);
       } finally {
-        await pin("unpin");
+        await change("unprotect");
       }
     });
 
