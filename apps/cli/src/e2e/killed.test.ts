@@ -22,8 +22,8 @@ import { systemPgMajor } from "../testing/system-pg";
 const major = systemPgMajor();
 
 /**
- * What outlives the connection or can take long, as a query on its way to the server: `Q`, four bytes with its length, and the SQL.
- * The rest reads, or is undone without a COMMIT.
+ * What can take long, or outlives the connection, as a query on its way to the server: `Q`, four bytes with its length, and the SQL.
+ * The rest reads, or is undone without a COMMIT. Not in here: a query with parameters, which has another form.
  */
 const LASTS = /^Q[^]{4}(?:COMMIT|COPY public|[^]*(?:COMMENT ON|(?:ALTER|CREATE|DROP) (?:DATABASE|SCHEMA)))/;
 

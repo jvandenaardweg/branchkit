@@ -94,9 +94,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       expect(await rows(saleDb, "customer")).toBe("1 Ada, 2 Grace");
       expect(await rows(taxDb, "product")).toBe("1 lamp 10, 2 chair 20, 3 rug 30");
       expect(await rows(taxDb, "customer")).toBe("1 Ada null, 2 Grace null");
-      await tool.check(computer, shop);
-      await tool.check(computer, sale);
-      await tool.check(computer, tax, "branchkit run -- ");
+      await Promise.all([tool.check(computer, shop), tool.check(computer, sale), tool.check(computer, tax, "branchkit run -- ")]);
       expect(await json(sale, "status")).toMatchObject({ migrations: { state: "ahead" } });
 
       // A database that goes back to before the migration takes it once more.
