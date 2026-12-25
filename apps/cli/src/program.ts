@@ -15,7 +15,7 @@ import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { VERSION } from "./version";
 
-/** Ends a command that did its work, and printed what came of it, with a code of its own. */
+/** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
   override readonly name = "ExitWithError";
   readonly code: number;
@@ -125,6 +125,13 @@ export function defaultIo(): Io {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
         return /^y(es)?$/i.test((await rl.question(`${prompt} ${question} [y/N] `)).trim());
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          throw error;
+        }
+        // Left with ctrl+c or ctrl+d. The code is what a shell gives for the first.
+        process.stderr.write("\n");
+        throw new ExitWithError(130);
       } finally {
         rl.close();
       }
