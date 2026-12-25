@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { readDbMeta } from "@branchkit/core/db-meta";
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { askGit } from "@branchkit/node/git";
@@ -21,7 +22,9 @@ import {
   assertBaseUrl,
   type ConnectionCandidate,
   connectionCandidates,
+  derivedBaseError,
   detectMigration,
+  isDerivedDb,
   locateRepo,
   migrationsProblem,
   migrationToolName,
@@ -96,7 +99,7 @@ export interface Config {
   problem: string | null;
   /** What of `merge` the project's file says. */
   projectMerge: MergeSettings;
-  /** Why the commands refuse this connection (a remote host, say); null when they take it. The server is then not contacted. */
+  /** Why the commands refuse this connection (a remote host, say, or a branch database); null when they take it. The server is only contacted for what it alone can tell. */
   refused: string | null;
   saved: boolean;
   /** `version`: the server's major, null when it could not be reached. */
@@ -109,9 +112,13 @@ export interface Config {
 
 const SERVER_WAIT_MS = 2000;
 
-/** The server's major version, or null when it does not answer soon: `config` must not wait on a server. */
-const serverMajor = (url: string): Promise<number | null> =>
-  Promise.race([serverMajorVersion(createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS })), sleep(SERVER_WAIT_MS, null, { ref: false })]);
+/** What the server says of itself and of the database `base`; nothing when it does not answer soon: `config` must not wait on a server. */
+async function askServer(url: string, base: string): Promise<{ isDerived: boolean; version: number | null }> {
+  const connector = createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS });
+  const answers = Promise.all([serverMajorVersion(connector), readDbMeta(connector, base).then(isDerivedDb, () => false)]);
+  const [version, isDerived] = await Promise.race([answers, sleep(SERVER_WAIT_MS, [null, false] as const, { ref: false })]);
+  return { isDerived, version };
+}
 
 /** `place`: where the command runs, when the caller knows. */
 export async function readConfig(globals: Globals, place?: RepoPlace): Promise<Config> {
@@ -163,17 +170,22 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   // The guard every command applies: a host it refuses is never contacted, not even for its version.
   let refused: string | null = null;
   let url: string | null = null;
+  let version: number | null = null;
   try {
     if (candidate) {
-      assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
+      const name = assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
       // Refuses what can't be done as asked.
       tlsOptions(candidate.url);
       ({ url } = candidate);
+      const server = await askServer(url, name);
+      ({ version } = server);
+      if (server.isDerived) {
+        throw derivedBaseError(name);
+      }
     }
   } catch (error) {
     refused = messageOf(error);
   }
-  const version = url === null ? null : await serverMajor(url);
   /** A choice that is off until it is made. */
   const choice = (value: boolean | undefined): Config["autoPrune"] => ({
     source: value === undefined ? "default" : "saved",

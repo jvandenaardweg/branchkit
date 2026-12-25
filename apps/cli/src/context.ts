@@ -335,6 +335,13 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 /** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
 export const isDerivedDb = (meta: DbMeta): boolean => hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
 
+/** Why `name`, for which {@link isDerivedDb} holds, can't be the base. */
+export const derivedBaseError = (name: string): RefusalError =>
+  new RefusalError(
+    `"${name}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`,
+    { code: "BAD_BASE" }
+  );
+
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {
   const naming = namingFor(dbNameFromConnectionString(baseUrl) ?? "");
@@ -455,10 +462,7 @@ export async function buildContext(
   const baseMeta = await readDbMeta(connector, baseDbName);
   if (isDerivedDb(baseMeta)) {
     await connector.end();
-    throw new RefusalError(
-      `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`,
-      { code: "BAD_BASE" }
-    );
+    throw derivedBaseError(baseDbName);
   }
   tools.serverMajor = await serverMajorVersion(connector);
   return {

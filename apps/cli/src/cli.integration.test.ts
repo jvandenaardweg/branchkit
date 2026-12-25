@@ -941,6 +941,10 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.code).toBe(2);
     expect(result.err.join("\n")).toMatch(/is a Branchkit branch database, not your base/);
     expect((await dbNames()).filter((name) => name.startsWith(`${FEATURE_DB}_`))).toEqual([]);
+
+    const shown = await cli("config", "--worktree", feature, "--url", uriFor(FEATURE_DB));
+    expect(shown.code).toBe(0);
+    expect(shown.json).toMatchObject({ refused: (result.json as { error: string }).error, server: { version: expect.any(Number) } });
   });
 
   it("ls from a detached HEAD still finds the worktree's database through its link", async () => {
