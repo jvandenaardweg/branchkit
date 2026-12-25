@@ -47,10 +47,11 @@ jobs:
               -F per_page=1 --jq '.workflow_runs[0].id')"
             [[ "$newest" == "$RUN" ]] || leave "a newer push has a run of its own"
           else
-            # It would make the older release the latest one again.
-            latest="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)"
-            is="$(gh api "repos/$GH_REPO/compare/$(of .head_sha)...$latest" --jq .status)"
-            [[ "$is" != ahead ]] || leave "$latest is a newer release"
+            # It would make the older release the latest one again. The newer one counts from when it is made, so also while it
+            # is a prerelease that waits for this one.
+            newest="$(gh api "repos/$GH_REPO/releases" --jq '[.[].tag_name | select(startswith("v"))][0]')"
+            is="$(gh api "repos/$GH_REPO/compare/$(of .head_sha)...$newest" --jq .status)"
+            [[ "$is" != ahead ]] || leave "$newest is a newer release"
           fi
 
           gh run rerun "$RUN" --failed
