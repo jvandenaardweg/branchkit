@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { holdersOf } from "@branchkit/core/branch-id";
+import { listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
 import type { DbMeta } from "@branchkit/core/db-meta";
 import { FakePg } from "@branchkit/core/testing/fake-pg";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
@@ -14,7 +15,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Checkout,
   findBranchDb,
+  judgeCheckout,
   listedWorktreeDb,
+  listHolders,
   readCheckout,
   refusalAt,
   settleCheckout,
@@ -567,6 +570,39 @@ describe("the desktop app's lookups", () => {
     }
     return server;
   }
+
+  it("listHolders says which worktree has which database, also with the same name for two branches and another clone's in the list", async () => {
+    const wt = worktree("feat");
+    await give(wt, "app_dev_feat");
+    worktree("other", "-b", "Feat!");
+    const none = worktree("none");
+    const clone = join(dir, "clone");
+    execFileSync("git", ["clone", "-q", repo, clone]);
+    const theirs = join(dir, "theirs");
+    git(clone, "worktree", "add", "-q", "-b", "none", theirs);
+    await give(theirs, "app_dev_none");
+    await settleCheckout(ctx, theirs);
+
+    const { dbs, holders, links, naming, worktrees } = await listHolders(repo, NAMING, listWorktreeDbsWithMeta(pg, NAMING));
+    expect([...holders].map(([name, { path }]) => [name, path])).toEqual([["app_dev_feat", wt]]);
+    expect(dbs.find(({ name }) => name === "app_dev_none")).toMatchObject({ usedElsewhere: true });
+    expect(new Set(worktrees.map(({ branch }) => branch))).toEqual(new Set(["main", "feat", "Feat!", "none"]));
+    // It is also what a checkout is judged by.
+    const identity = await readWorktreeIdentity(none);
+    expect(() => judgeCheckout(identity, { dbs, links, naming })).toThrow("in another clone");
+  });
+
+  it("listHolders asks git after the databases are there, so one that is made meanwhile has its worktree", async () => {
+    const listed = async () => {
+      await give(worktree("late"), "app_dev_late");
+      return listWorktreeDbsWithMeta(pg, NAMING);
+    };
+    const { dbs, holders } = await listHolders(repo, NAMING, listed());
+    expect(holders.get("app_dev_late")?.branch).toBe("late");
+    expect(dbs.find(({ branchDeleted }) => branchDeleted)).toBeUndefined();
+    await expect(listHolders(repo, NAMING, Promise.reject(new Error("no server")))).rejects.toThrow("no server");
+    await expect(listHolders(dir, NAMING, Promise.resolve([]))).rejects.toThrow();
+  });
 
   it("listedWorktreeDb follows the link of a listed worktree, and has none when another holds its name", async () => {
     const a = join(dir, "a");
