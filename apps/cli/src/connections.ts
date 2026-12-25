@@ -243,7 +243,8 @@ export function judge(opts: {
   if (all.every((client) => client.databases !== null)) {
     return result(seen.includes(expected) ? "ok" : "none");
   }
-  const open = [...new Set(backends.map((backend) => backend.database))];
+  // The health check of a container opens a connection every few seconds, only to ask whether the server is up.
+  const open = [...new Set(backends.filter(({ application }) => application !== "pg_isready").map(({ database }) => database))];
   if (open.length === 0) {
     return result("none");
   }

@@ -74,6 +74,13 @@ describe("judging a worktree's connections", () => {
     expect(verdict([], [socket(10)]).state).toBe("none");
   });
 
+  it("with ports hidden, the health check of the server's container is no app", () => {
+    const health = { ...backend("postgres", 99), application: "pg_isready" };
+    expect(verdict([backend("shop_dev_feature", 90), health], [socket(10)]).state).toBe("ok");
+    expect(verdict([backend("shop", 90), health], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
+    expect(verdict([backend("shop", 90), backend("postgres", 99)], [socket(10)]).state).toBe("unknown");
+  });
+
   it("with ports hidden, the name `run` gave says which connections are this worktree's, unless some lack it", () => {
     const named = (database: string, port: number): Backend => ({ ...backend(database, port), application: runTag("shop_dev_feature") });
     expect(verdict([named("shop_dev_feature", 90), backend("shop", 91)], [socket(10)])).toMatchObject({
