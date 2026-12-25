@@ -5,19 +5,23 @@
 
 ### Features
 
-* **cli:** add an experimental setting for ids that no other branch uses ([#102](https://github.com/jvandenaardweg/branchkit/issues/102)) ([e715b87](https://github.com/jvandenaardweg/branchkit/commit/e715b875c1ac32f1a27b109abc6420ee5512fdbe))
-* **cli:** add an option to drop left-over databases after 7 days ([#109](https://github.com/jvandenaardweg/branchkit/issues/109)) ([bceccd4](https://github.com/jvandenaardweg/branchkit/commit/bceccd406606e0358858bc4b9dcf050a60198a0d))
-* **cli:** protect a branch's database, and say what a diff leaves out ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** add an option, off by default, that lets new drop left-over databases 7 days after it first sees that their worktree or branch is gone ([#109](https://github.com/jvandenaardweg/branchkit/issues/109)) ([bceccd4](https://github.com/jvandenaardweg/branchkit/commit/bceccd406606e0358858bc4b9dcf050a60198a0d))
+* **cli:** say in new how many databases are left over from removed worktrees and branches ([#109](https://github.com/jvandenaardweg/branchkit/issues/109)) ([bceccd4](https://github.com/jvandenaardweg/branchkit/commit/bceccd406606e0358858bc4b9dcf050a60198a0d))
+* **cli:** add protect and unprotect, which keep a branch's database from being dropped or replaced (the interactive view called this pin) ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** say in diff and promote what is not compared, such as views, functions and triggers ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** start the agent skill also when something can't connect to the database or finds no DATABASE_URL ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** add an experimental setting, off by default, that lets branches share ids with the base, so that merge can bring over new rows of several branches ([#102](https://github.com/jvandenaardweg/branchkit/issues/102)) ([e715b87](https://github.com/jvandenaardweg/branchkit/commit/e715b875c1ac32f1a27b109abc6420ee5512fdbe))
+* **cli:** call merge experimental, and explain all of it in docs/merge.md ([#102](https://github.com/jvandenaardweg/branchkit/issues/102)) ([e715b87](https://github.com/jvandenaardweg/branchkit/commit/e715b875c1ac32f1a27b109abc6420ee5512fdbe))
 
 
 ### Bug Fixes
 
-* **cli:** bring new rows over after a merge that was killed ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
-* **cli:** end without an error on ctrl+c at a yes/no question ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
-* **cli:** fix shared ids after a Drizzle check and in nested partitions ([#110](https://github.com/jvandenaardweg/branchkit/issues/110)) ([463ac90](https://github.com/jvandenaardweg/branchkit/commit/463ac90e78805c1e4d998efd667aec548958ba75))
-* **cli:** fix shared ids during a promote and in tables with two counters ([#105](https://github.com/jvandenaardweg/branchkit/issues/105)) ([a96b860](https://github.com/jvandenaardweg/branchkit/commit/a96b860edf7cd884f0ff2ca1123049dc618fd79a))
-* **cli:** show the error when the disk is full during a merge ([#101](https://github.com/jvandenaardweg/branchkit/issues/101)) ([afc948c](https://github.com/jvandenaardweg/branchkit/commit/afc948c15da74551920b26aaf509a72561ae9566))
-* **cli:** take q right after an action in the view is done ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+* **cli:** make checkpoint save and new --from work while an app keeps connecting ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** print a line for a shared git hook file that does nothing for people without branchkit ([#104](https://github.com/jvandenaardweg/branchkit/issues/104)) ([309793e](https://github.com/jvandenaardweg/branchkit/commit/309793ef31fba1fab32f50a9c6942e955bac40be))
+* **cli:** show the error when the disk is full during a merge, instead of waiting forever ([#101](https://github.com/jvandenaardweg/branchkit/issues/101)) ([afc948c](https://github.com/jvandenaardweg/branchkit/commit/afc948c15da74551920b26aaf509a72561ae9566))
+* **cli:** bring new rows over after a merge that was killed ([#111](https://github.com/jvandenaardweg/branchkit/issues/111)) ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+* **cli:** take q right after an action in the view is done ([#111](https://github.com/jvandenaardweg/branchkit/issues/111)) ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
+* **cli:** end without an error on ctrl+c at a yes/no question ([#111](https://github.com/jvandenaardweg/branchkit/issues/111)) ([154774c](https://github.com/jvandenaardweg/branchkit/commit/154774ced7fd4747a8e3cb7ff4a0ff3a2dba7faa))
 
 ## [0.4.0](https://github.com/jvandenaardweg/branchkit/compare/v0.3.0...v0.4.0) (2026-12-24)
 
