@@ -62,6 +62,13 @@ suite("the interactive view against a real Postgres", () => {
   }
   const at = (row: string): { row: string } => ({ row });
 
+  it("shows a worktree whose branchkit.json can't be used too, and says that once something is done there", async () => {
+    writeFileSync(join(project.feature, "branchkit.json"), "{");
+    const { frames, last } = await view(project.repo, [at("feature"), ...key("e")]);
+    expect(frames.length).toBeGreaterThan(1);
+    expect(last).toContain("branchkit.json is not valid JSON");
+  });
+
   /** A server that answers nothing from `close` to `open`, and is gone from `fail` on. */
   function server(): { change(context: CliContext): CliContext; close(): void; fail(): void; open(): void } {
     let opened = Promise.resolve();

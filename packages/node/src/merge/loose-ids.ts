@@ -5,14 +5,14 @@
 import { escapeRegExp } from "@branchkit/core/env-injection";
 import type { Client } from "pg";
 
-import { type Catalog, type Link, plain, type Table } from "./catalog";
+import { type Catalog, plain, type Table } from "./catalog";
 import type { Change } from "./changes";
 import { queryRows } from "./session";
 import type { RowId } from "./state";
 
 export interface LooseId {
   column: string;
-  /** The column holds nothing but such numbers: as a link, it can be followed. */
+  /** The column holds nothing but such numbers: it can have a foreign key. */
   direct: boolean;
   example: string;
   /** The tables that the numbers seem to be of. More than one when only the number tells. */
@@ -60,8 +60,6 @@ interface Stayed {
 
 /** What a column is compared with. */
 interface Search {
-  /** The columns of a table that the user said points at another one, with that one. */
-  refs: Map<string, string>;
   stayed: Stayed[];
   /** What a row can be called, of all tables. */
   words: Set<string>;
@@ -89,11 +87,7 @@ interface Reader {
   typeColumn?: string;
 }
 
-function readerOf(table: Table, column: string, { refs, stayed, words }: Search): Reader {
-  const parent = refs.get(column);
-  if (parent !== undefined) {
-    return { direct: false, tablesIn: () => stayed.filter(({ name }) => name === parent) };
-  }
+function readerOf(table: Table, column: string, { stayed, words }: Search): Reader {
   if ([...words].some((word) => isIdOf(column, word))) {
     const named = stayed.filter(({ names }) => names.some((name) => isIdOf(column, name)));
     return { direct: true, tablesIn: () => named };
@@ -130,7 +124,6 @@ export async function findLooseIds(
   target: Client,
   { foreignKeys, tables }: Catalog,
   changes: Iterable<Change>,
-  links: Link[],
   rows: RowId[]
 ): Promise<LooseId[]> {
   if (rows.length === 0) {
@@ -148,20 +141,18 @@ export async function findLooseIds(
     return { ids, label: table.label, name, names, written };
   });
   const words = new Set([...tables.values()].flatMap(namesOf));
-  const foreign = new Set<Link>(foreignKeys);
   const loose = new Map<string, LooseId>();
   for (const { after, table } of changes) {
-    const own = links.filter(({ child }) => child === table.name);
-    const refs = new Map(own.filter((link) => !foreign.has(link)).map((link) => [plain(link.childColumns[0]), link.parent]));
     // Postgres sees to those with a foreign key.
-    const known = new Set([...own.filter((link) => foreign.has(link)).flatMap((link) => link.childColumns), table.counted?.column]);
+    const own = foreignKeys.filter(({ child }) => child === table.name).flatMap(({ childColumns }) => childColumns);
+    const known = new Set([...own, table.counted?.column]);
     const columns = table.columns.filter(
       (column) => !known.has(column) && /^(integer|bigint|text|character varying|jsonb?)/.test(String(table.types.get(column)))
     );
     if (columns.length === 0) {
       continue;
     }
-    const readers = columns.map((column) => ({ column: plain(column), ...readerOf(table, plain(column), { refs, stayed, words }) }));
+    const readers = columns.map((column) => ({ column: plain(column), ...readerOf(table, plain(column), { stayed, words }) }));
     const types = new Set(readers.map(({ typeColumn }) => typeColumn));
     // The one that says which table it is can have any type.
     const read = table.columns.filter((column) => columns.includes(column) || types.has(plain(column)));

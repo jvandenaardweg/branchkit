@@ -13,7 +13,7 @@ import { assertBaseUrl } from "../../context";
 import { plural, tilde } from "../../output/text";
 import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
-import { injectionProblem } from "../../settings";
+import { injectionProblem, SETTINGS_FILENAME } from "../../settings";
 import { isEnter, type Terminal } from "../../terminal";
 import type { InitOutcome } from "./init";
 import { type Choice, summaryLines } from "./init-view";
@@ -229,27 +229,35 @@ async function chooseRemote(setup: Setup, screen: Screen): Promise<boolean> {
   return true;
 }
 
+/** What can be changed, by its place in the steps of {@link changeSomething}: all but what the project's file says. */
+function changeChoices(setup: Setup, tools: string): Array<Choice<number>> {
+  const { base, envFile, envKey } = setup.draft;
+  const { fromProject } = setup;
+  return [
+    { label: "Base database", note: base?.name ?? "not found", value: 0 },
+    ...(fromProject.envFile ? [] : [{ label: "Env file", note: envFile ?? `detected, ${setup.envFileShown()} here`, value: 1 }]),
+    ...(fromProject.envKey ? [] : [{ label: "Variable", note: envKey, value: 2 }]),
+    { label: "pg tools", note: tools, value: 3 },
+    { label: "Remote hosts", note: setup.allowsRemote(base?.source ?? "picked") ? "allowed" : "refused", value: 4 },
+  ];
+}
+
 async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
   let last = 0;
   for (;;) {
-    const { base, envFile, envKey, pgBinDir } = setup.draft;
+    const { pgBinDir } = setup.draft;
     const steps = [pickBase, chooseEnvFile, chooseEnvKey, chooseTools, chooseRemote];
     const found = installedToolMajors(setup.toolsFrom(pgBinDir));
     const tools = process.env.BRANCHKIT_PG_DIR
       ? "from $BRANCHKIT_PG_DIR"
       : `${found.length > 0 ? `version ${found.join(", ")}` : "none found"}${pgBinDir ? `, with ${tilde(pgBinDir, homedir())}` : ""}`;
+    const { envFile, envKey } = setup.fromProject;
+    const choices = [...changeChoices(setup, tools), { label: "Done", value: steps.length }];
     const picked = await screen.choose<number>(
       "What do you want to change?",
-      [],
-      [
-        { label: "Base database", note: base?.name ?? "not found", value: 0 },
-        { label: "Env file", note: envFile ?? `detected, ${setup.envFileShown()} here`, value: 1 },
-        { label: "Variable", note: envKey, value: 2 },
-        { label: "pg tools", note: tools, value: 3 },
-        { label: "Remote hosts", note: setup.allowsRemote(base?.source ?? "picked") ? "allowed" : "refused", value: 4 },
-        { label: "Done", value: steps.length },
-      ],
-      last
+      envFile || envKey ? [`What is from ${SETTINGS_FILENAME} is for everyone who works on this project: change it in that file.`] : [],
+      choices,
+      choices.map(({ value }) => value).indexOf(last)
     );
     if (picked === null || picked === steps.length) {
       return;

@@ -232,7 +232,7 @@ branchkit merge add-sale --skip sessions,audit
 
 New rows that point at a new row in one of those tables stay behind too. Branchkit remembers the
 tables for the next merge. `branchkit config` shows them, and `branchkit config --forget audit` ends
-it for one.
+it for one. To leave them out for your whole team, [share your settings](commands.md#share-settings-with-your-team).
 
 ## Ids without a foreign key
 
@@ -240,14 +240,8 @@ Some columns hold the id of another row, but Postgres doesn't know that, as ther
 If that other row stays behind, the id would point at the wrong one. Branchkit goes by the names of
 columns, like `product_id` or `created_by`, and warns you before it writes.
 
-If the warning is right, say what the column is:
-
-```bash
-branchkit merge add-sale --ref activity.product_id=products
-```
-
-New rows that point at a product that stays behind then stay behind with it. This is remembered as
-well, and `branchkit config --forget activity.product_id` ends it.
+If the warning is right, you can leave the table out with `--skip activity`. Or give the column a real
+foreign key, in a migration. Then a new row stays behind only when the row it points at does.
 
 ## Good to know
 

@@ -24,19 +24,18 @@ import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
-import { type CliContext, mainBranch } from "../context";
+import { type CliContext, mainBranch, migrationsProblem } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
 import { aboutStayed, cameOver, changedTables, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { type MergeSettings, readSettings, shownSettingsPath, writeSettings } from "../settings";
+import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
   dryRun?: boolean;
   plan?: string;
-  ref?: string[];
   skip?: string[];
   take?: string[];
   undo?: boolean;
@@ -68,20 +67,6 @@ export function parseTake(typed: string[]): Choices {
     }
   }
   return choices;
-}
-
-export function parseRefs(typed: string[]): Record<string, string> {
-  return Object.fromEntries(
-    typed
-      .flatMap((text) => text.split(","))
-      .map((one) => {
-        const [column, table, ...rest] = one.split("=");
-        if (!(column.includes(".") && table) || rest.length > 0) {
-          throw new RefusalError(`--ref ${quoted(one)} does not say what points where: give <table>.<column>=<table>`);
-        }
-        return [column, table];
-      })
-  );
 }
 
 /** What a conflict's row is called in `--take`. */
@@ -145,6 +130,10 @@ async function resolvePlace(context: Target, name: string | undefined): Promise<
 /** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
+  const problem = migrationsProblem(context.migration, context.settings.main);
+  if (problem !== null) {
+    throw new RefusalError(`refusing to merge: ${problem}`);
+  }
   const migrations = await compareMigrations(context, branchDb, journals);
   if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
     return;
@@ -196,8 +185,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
 
 function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
   const said = `${table}.${column} seems to hold the id of a row of ${of.join(" or ")} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
-  const parent = of.length === 1 ? of[0] : "<table>";
-  return direct ? `${said}. If it is one, merge with --ref ${quoted(`${table}.${column}=${parent}`)}` : said;
+  return `${said}. If it is one, leave the table out with --skip ${quoted(table)}${direct ? ", or give the column a foreign key" : ""}`;
 }
 
 /** The code for `--plan`. It has to tell a plan from what that turns into, and not from any other, so a part of the digest will do. */
@@ -273,36 +261,40 @@ function aboutReplaced({ branchDb, branchPath }: Place, base: string): string {
 const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
   tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
-/** Remembers `refs` and `skip` in the saved setup, and says so. */
-function remember(context: CliContext, { refs, skip }: MergeSettings, io: Io): void {
-  if (Object.keys(refs).length + skip.length === 0) {
+/** Remembers those of `typed` in the saved setup that the project's file says nothing of, and says so. */
+function remember(context: CliContext, typed: MergeSettings, io: Io): void {
+  const { project } = context.settings.at(context.worktreePath).merge;
+  const own = mergeSettingsBeside(typed, project);
+  if (mergeFlags(own).length === 0) {
     return;
   }
-  const saved = readSettings(context.settingsFile);
-  if (saved === null) {
-    io.err("note: --skip and --ref hold for this merge only. `branchkit init` saves a setup, and then they are remembered in it");
-    return;
-  }
-  const merge = { refs: { ...saved.merge?.refs, ...refs }, skip: [...new Set([...(saved.merge?.skip ?? []), ...skip])] };
-  writeSettings(context.settingsFile, { ...saved, merge });
-  io.err(`note: --skip and --ref are remembered in ${shownSettings(context)}, until \`branchkit config --forget <table or column>\``);
+  const isSaved = changeSettings(context.settingsFile, ({ merge }) => ({ merge: mergedSettings(merge, own) }));
+  io.err(
+    isSaved
+      ? `note: --skip is remembered in ${shownSettings(context)}, until \`branchkit config --forget <table>\`. To give it to your team: \`branchkit config --share\``
+      : "note: --skip holds for this merge only. `branchkit init` saves a setup, and then it is remembered in that"
+  );
 }
 
-/** What earlier merges remembered. It is said every time: nobody typed it now. */
-function recall(context: CliContext, io: Io): MergeSettings | undefined {
-  const merge = readSettings(context.settingsFile)?.merge;
-  if (merge !== undefined) {
-    const forget = "`branchkit config --forget <table or column>` ends that";
-    io.err(`note: with ${mergeFlags(merge).join(" ")}, as remembered in ${shownSettings(context)}. ${forget}`);
+/** What the project says of merges, and what earlier ones remembered. It is said every time: nobody typed it now. */
+function recall(context: CliContext, io: Io): MergeSettings {
+  const { project, saved } = context.settings.at(context.worktreePath).merge;
+  const [theirs, own] = [project, saved].map((merge) => mergeFlags(merge).join(" "));
+  if (theirs !== "") {
+    io.err(`note: with ${theirs}, from the project's ${SETTINGS_FILENAME}`);
   }
-  return merge;
+  if (own !== "") {
+    const forget = "`branchkit config --forget <table>` ends that";
+    io.err(`note: with ${own}, as remembered in ${shownSettings(context)}. ${forget}`);
+  }
+  return mergedSettings(project, saved);
 }
 
 /** `merge <name>`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. */
 export function runMerge(globals: Globals, io: Io, name: string | undefined, opts: MergeOptions): Promise<number> {
-  const { ref = [], skip: skipped = [], take: takes = [] } = opts;
+  const { skip: skipped = [], take: takes = [] } = opts;
   const choices = parseTake(takes);
-  const [refs, skip] = [parseRefs(ref), skipped.flatMap((text) => text.split(","))];
+  const skip = skipped.flatMap((text) => text.split(","));
   return withTarget(globals, io, async (context) => {
     if (opts.undo) {
       await undo(globals, io, context, name, opts);
@@ -330,10 +322,10 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         base,
         branch,
       });
-      const remembered = recall(context, io);
+      const { skip: remembered } = recall(context, io);
       const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
       ctx.onEvent({ ...finding, type: "step:start" });
-      return withMerge({ base, branch, connectionString, from, refs, remembered, skip, start }, async (merge) => {
+      return withMerge({ base, branch, connectionString, from, remembered, skip, start }, async (merge) => {
         // The second one is what a dry run without --take shows.
         const [plan, open] = await merge.plan(take, ...(opts.plan !== undefined && takes.length > 0 ? [() => null] : []));
         ctx.onEvent({ ...finding, type: "step:done" });
@@ -361,7 +353,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
             `nothing is merged, as ${why}. Show the user what it does now, and pass --yes --plan ${codeOf(now)} once they agree to that`
           );
         };
-        const noLonger = `this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --take, --skip or --ref is another`;
+        const noLonger = `this is not plan ${opts.plan} any more: ${fromDb} or ${into} changed since, or --take or --skip is another`;
         if (opts.plan !== undefined && opts.plan !== codeOf(plan)) {
           // Its conflicts were shown, and `--take` is the answer to them. Nobody saw what comes up only then.
           if (open === undefined || opts.plan !== codeOf(open)) {
@@ -418,7 +410,7 @@ export function runMerge(globals: Globals, io: Io, name: string | undefined, opt
         if (from === "branch") {
           await noteLeftBehind(ctx, branch, result.stayed.length);
         }
-        remember(context, { refs, skip }, io);
+        remember(context, { skip }, io);
         show(isNothing(result) ? nothing(result) : `merged ${fromDb} into ${into}${cameOver(result)}`, result);
         return 0;
       });
@@ -431,7 +423,7 @@ async function undo(globals: Globals, io: Io, context: Target, name: string | un
   if (name !== undefined) {
     throw new RefusalError("--undo takes back the last merge into this checkout's database, whatever that merged: leave the name out");
   }
-  const flags = { "--dry-run": opts.dryRun, "--plan": opts.plan, "--ref": opts.ref, "--skip": opts.skip, "--take": opts.take };
+  const flags = { "--dry-run": opts.dryRun, "--plan": opts.plan, "--skip": opts.skip, "--take": opts.take };
   const given = Object.entries(flags).flatMap(([flag, value]) => (value === undefined ? [] : [flag]));
   if (given.length > 0) {
     throw new RefusalError(`--undo takes back all of the last merge: leave ${given.join(", ")} out`);

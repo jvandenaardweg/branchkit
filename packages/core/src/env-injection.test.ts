@@ -412,6 +412,14 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(main, ".env"), "utf8")).toBe("DATABASE_URL=base\n");
   });
 
+  it("sees that git tracks a file with a name that is a pattern to git", async () => {
+    const dir = await repo();
+    await mkdir(join(dir, ":"));
+    await writeFile(join(dir, ":", "t.env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", "-A"]);
+    expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
+  });
+
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {
     const dir = await repo();
     await writeFile(join(dir, ".env.development"), "A=1\n");
@@ -428,6 +436,25 @@ describe("files a connection string must not be written to", () => {
     await symlink("../.env", join(dir, "api", ".env"));
     await execFileAsync("git", ["-C", dir, "add", "api/.env"]);
     expect(envFileProblem(dir, "api/.env")).toBeNull();
+  });
+
+  it("never writes into git's own files, however they are reached", async () => {
+    const dir = await tmp();
+    execFileSync("git", ["init", "-q", dir]);
+    const config = await readFile(join(dir, ".git", "config"), "utf8");
+    await symlink(".git/config", join(dir, ".env.local"));
+    await symlink(".git/hooks", join(dir, "conf"));
+    for (const targetFile of [".git/config", ".GIT/new", ".env.local", "conf/post-merge", "packages/shop/.git"]) {
+      expect(envFileProblem(dir, targetFile)).toBe(`${targetFile} is a file of git itself, which would break the repository`);
+      const injection = { format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile } as const;
+      await expect(injectConnection(injection, dir, "postgres://x/db")).rejects.toSatisfy(isRefusalError);
+    }
+    expect(await readFile(join(dir, ".git", "config"), "utf8")).toBe(config);
+    expect(detectInjectionTarget(dir).targetFile).toBe(".env.local");
+    await expect(injectConnection({ autoDetect: true, key: "DATABASE_URL", mode: "file" }, dir, "postgres://x/db")).rejects.toThrow(
+      /git itself/
+    );
+    expect(envFileProblem(dir, ".github/.env")).toBeNull();
   });
 
   it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {

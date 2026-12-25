@@ -16,8 +16,10 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
   `view.ts` is the loop. All but `execute.ts` and `view.ts` are pure.
 - `output/`: how things are written, as lines of text. It never reads a database, a file or git.
 - `project-tree.ts`: every database of the project with its worktree and migrations, for `tree`, `status` and the view.
-- The other files at the top each know one thing: the connection (`context.ts`), the saved setup (`settings.ts`), env files
-  (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools (`pg-tools.ts`), and so on.
+- The other files at the top each know one thing: the connection (`context.ts`), what can be set and how that is saved
+  (`settings.ts`), which settings hold in a checkout (`checkout-settings.ts`: the project's own `branchkit.json` over what
+  `init` saved), env files (`env-refs.ts`), the migration folders that are not checked (`migration-folders.ts`), the pg tools
+  (`pg-tools.ts`), and so on.
 - `testing/`: what the tests share. Most tests call the commands in their own process. Those in `e2e/` run them as a user does,
   typed in a shell or in a real terminal, for what only shows there. Only `test:e2e` runs those.
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
@@ -33,4 +35,6 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
 - With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to
   that. "JSON output" in `README.md` has the keys of the commands that a script reads, and the integration tests fail when a
   result has others.
+- Anyone who can push a branch can change a project's `branchkit.json`, so it only has facts about the code. Nothing in it may
+  connect to another server, drop anything or run a command, and the base is looked up with the main branch's copy.
 - What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.

@@ -274,7 +274,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
-    .option("--forget <name>", "a table or column that `merge` remembers from --skip or --ref, e.g. audit or products.supplier", collect)
+    .option("--forget <name>", "a table that `merge` remembers from --skip, e.g. audit", collect)
     .addOption(
       new Option(
         "--shared-ids <on|off>",
@@ -287,8 +287,12 @@ export function buildProgram(io: Io): Command {
         "whether `new` drops branch databases by itself, once their worktree or branch has been gone for 7 days"
       ).choices(["on", "off"])
     )
+    .option(
+      "--share",
+      "put the variable, the env file and what `merge` remembers in branchkit.json, for you to commit: your team then has the same"
+    )
     .action(
-      run<[{ autoPrune?: "off" | "on"; forget?: string[]; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
+      run<[{ autoPrune?: "off" | "on"; forget?: string[]; share?: boolean; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
         await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );
@@ -314,7 +318,6 @@ export function buildProgram(io: Io): Command {
     .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
     .option("--undo", "take the last merge into this checkout's database back")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
-    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. products.supplier=suppliers", collect)
     .action(
       run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
         (await import("./commands/merge")).runMerge(globals, io, name, opts)

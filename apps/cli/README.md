@@ -59,7 +59,7 @@ branchkit rm                     # drop the database and its checkpoints
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also what `merge` remembers of `--skip` and `--ref`, which `--forget <table or column>` takes back. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
+| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also the tables that `merge` remembers of `--skip`, which `--forget <table>` takes back. `--share` puts what a team can share in `branchkit.json`. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
 
 ### If you know git
 
@@ -77,7 +77,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch`, `git log --graph` | `ls`, `tree` | |
 | `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a flag that `merge` remembers, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
+| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
 
 Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
 the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
@@ -114,7 +114,46 @@ worktree, never committed. `branchkit config` shows it, with where each value co
 without it. `new` and `use-base` save it too when you give them a `--url` that no env file here has, as the next command
 could not find the base without it.
 
-Off a terminal, or with `--json` or `--yes`, it asks nothing: it takes `--url`,
+### Settings for your team
+
+A project can have a `branchkit.json` of its own, in its top folder and committed with the code, for what is true for everyone
+who works on it. Then a teammate runs `branchkit new` without any setup. Every line is optional, and most projects need no file:
+when the app reads `DATABASE_URL` from an env file, Branchkit finds that by itself.
+
+```json
+{
+  "envKey": "POSTGRES_URL",
+  "envFile": "apps/web/.env.local",
+  "migrations": "packages/db/prisma/migrations",
+  "merge": { "skip": ["audit"] }
+}
+```
+
+| Setting | What it says |
+|---|---|
+| `envKey` | The variable that the app reads. |
+| `envFile` | The env file that each worktree gets its URL in. Leave it out to have Branchkit find that in each worktree. Git has to ignore the file for everyone, by a line in `.gitignore`: `new` refuses to write a password to it without. |
+| `migrations` | The folder with the migrations that Branchkit compares, in a project where it finds the wrong one. While there are none in it, `promote` and `merge` refuse. In a project with several folders `promote` still refuses, as it can check only one. |
+| `merge` | The tables that every `merge` leaves alone (`skip`). |
+
+`branchkit config --share` writes the variable, the env file and what `merge` remembers from your own setup into the file, for you
+to commit. What is there already stays.
+
+- **It wins over your own setup** in `.git/branchkit.json`, which stays as it is: `init` always saved a variable, also when nobody
+  chose one. `init` shows what is from the file and does not offer to change it. The tables for `merge` of both are added together.
+- **A worktree goes by the copy on its own branch**, so a branch that renames the variable works right away. A branch from before the
+  file goes by the one on the main branch. The base and the migrations are always looked up with the main branch's copy: nobody
+  else's branch decides which database is your base.
+- **It only has facts about the code.** The connection string, `--allow-remote`, `--auto-prune`, `--shared-ids` and the folder of
+  the pg tools are your own: in this file they do nothing, and a warning says so. So does a setting that your version does not know.
+  A value that can't be used is refused, such as an env file outside the project or in `.git`, or a variable
+  without a word such as `URL` or `DATABASE` in its name.
+- After the file starts to name another variable or env file, run `branchkit new` again in the worktrees that you have.
+  Versions up to 0.5.0 don't read the file, and neither does the desktop app.
+
+### Without questions
+
+Off a terminal, or with `--json` or `--yes`, `init` asks nothing: it takes `--url`,
 `--env-path`, `--env-key` and `--no-snapshot`, detects the rest, and exits 2 without
 saving when something can't be used. It never edits a worktree's env file: after a switch
 of env file or variable it names the lines that stay, on stderr: `new` in a worktree writes
@@ -332,14 +371,13 @@ id, what it needs and what it can't do.
 - `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
-  its new code, and exits 2. Pass the same `--skip` and `--ref`. With the code of an open conflict, `--take` settles that conflict.
+  its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
   When this brings up a conflict or a warning that was not shown, it stops as well. A yes on a terminal is also only for what was
   on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
-- `--skip audit,sessions` leaves tables alone, and `--ref activity.product_id=products` says what a column without a foreign
-  key points at. Both are remembered in the saved setup (see [Setup](#setup)): `config` shows them, and
-  `config --forget audit` or `config --forget activity.product_id` ends that.
+- `--skip audit,sessions` leaves tables alone. They are remembered in the saved setup (see [Setup](#setup)): `config` shows
+  them, and `config --forget audit` ends that. For your whole team, put them in [`branchkit.json`](#settings-for-your-team).
 
 **`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
 rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
@@ -717,8 +755,9 @@ that got nowhere prints `{error, refused}`: why, and whether it refused (exit 2)
   that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one
   before the last update, or null when that is not known: `changes` then has the installed version only.
-- `config` → the setup in use, each value with its `source` (`saved`, `flag`, `env`, `dotenv`, `detected`, `found`,
-  `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip, refs}`, what `merge` remembers; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
+- `config` → the setup in use, each value with its `source` (`saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`,
+  `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip}`, what every `merge` goes by, of which `projectMerge` is
+  from `branchkit.json`. `problem` says why a file can't be read, and `warnings` what in `branchkit.json` does nothing; it needs no server and never contains the connection string. `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 
 ## Agent skill
 
@@ -845,8 +884,9 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
 ## How it resolves everything
 
 - **Repo** — git, from the worktree.
-- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL` in the primary checkout's `.env`, or else its
-  `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
+- **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL`, or the variable that `init` saved or
+  [`branchkit.json`](#settings-for-your-team) names, in an env file of the primary checkout: the one that `branchkit.json` names, or else
+  `.env`, `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
   names a branch database is passed over.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_dev` → `shop_snapshot`, `shop_dev_<branch>`).
