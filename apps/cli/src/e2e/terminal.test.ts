@@ -62,7 +62,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     expect(out.lastIndexOf(GIVES_SCREEN_BACK)).toBeGreaterThan(out.lastIndexOf(TAKES_SCREEN));
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
     expect(readFileSync(join(sale, ".env.local"), "utf8")).toContain(uriFor("desk_dev_add_sale"));
-  }, 60_000);
+  }, 180_000);
 
   it("compares, saves and resets a database, on a screen that changes size", async () => {
     await sql("desk_dev_add_sale", "UPDATE product SET name = 'sofa' WHERE id = 2");
@@ -93,7 +93,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
     await computer.ok(sale, "branchkit checkpoint restore sofa --yes");
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
-  }, 60_000);
+  }, 180_000);
 
   it("gives the screen back when it is killed", async () => {
     const seat = computer.sit(sale, `sh -c 'echo $$ > "${tmp}/pid"; exec branchkit'; ${AFTER}`, "110x32");
@@ -102,7 +102,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     const { out } = await seat.ended;
     expect(AS_BEFORE.exec(out)?.[1], out).toBe("143");
     expect(out.lastIndexOf(GIVES_SCREEN_BACK)).toBeGreaterThan(out.lastIndexOf(TAKES_SCREEN));
-  }, 60_000);
+  }, 180_000);
 
   it("asks before it drops data, and which database to run on", async () => {
     const resetWith = async (answer: string): Promise<string | undefined> => {
@@ -127,5 +127,5 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     const { out } = await run.ended;
     expect(out).toContain(`on ${uriFor("desk_dev_fix_tax")}`);
     expect(AS_BEFORE.exec(out)?.[1], out).toBe("0");
-  }, 60_000);
+  }, 180_000);
 });

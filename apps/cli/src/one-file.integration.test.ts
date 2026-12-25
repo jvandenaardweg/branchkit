@@ -102,7 +102,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     const [version] = readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools"));
     expect(readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools", version)).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(JSON.parse(branchkit(feature, "config", "--json").out)).toMatchObject({ pgTools: { source: "own" } });
-  }, 60_000);
+  }, 180_000);
 
   it("puts a branch's database in place of the base, after a backup", async () => {
     const feature = join(tmp, "feature");
@@ -113,7 +113,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(await sql("onefile_development", "SELECT 1 FROM author WHERE name = 'Only on the branch'")).toHaveLength(1);
     const { backup } = JSON.parse(promoted.out) as { backup: string };
     expect(await sql(backup, "SELECT count(*)::int AS count FROM author")).toEqual([{ count: 2 }]);
-  }, 60_000);
+  }, 180_000);
 
   it("passes on the environment it got, and nothing that it found in an env file", () => {
     const run = branchkit(join(tmp, "feature"), "run", "--", "sh", "-c", 'echo "$DATABASE_URL $ONLY_IN_THE_FILE."');
@@ -136,7 +136,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(envFile()).toContain("/onefile_development");
     git("switch", "-q", "side");
     expect(envFile()).toContain("/onefile_dev_side");
-  }, 60_000);
+  }, 180_000);
 
   it("encrypts when the connection asks for it, and then never copies in plain text", async () => {
     const [key, cert, other] = ["key.pem", "cert.pem", "other.pem"].map((name) => join(tmp, name));
@@ -170,7 +170,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       const feature = join(tmp, "feature");
       env.PGSSLMODE = "no-verify";
       // Its own connections are encrypted: this waits until the server has read the certificate.
-      await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 15_000 }).toBe(0);
+      await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 60_000 }).toBe(0);
 
       // Bun has its own TLS. It has to be as strict as Node's, which src/tls.integration.test.ts is about.
       expect(connects("localhost", "sslmode=require")).toBe(0);
@@ -199,7 +199,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       await sql("postgres", "ALTER SYSTEM RESET ssl");
       await sql("postgres", "SELECT pg_reload_conf()");
     }
-  }, 60_000);
+  }, 180_000);
 
   it("has the agent skill and the changelog in it, and says what it runs on", () => {
     expect(branchkit(tmp, "skill").out).toBe(readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8"));

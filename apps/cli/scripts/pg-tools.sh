@@ -56,7 +56,7 @@ build_mac() {
   export MACOSX_DEPLOYMENT_TARGET=11.0
   case $target in
     darwin-x64) compile --host=x86_64-apple-darwin CC="clang -arch x86_64" CFLAGS=-Os ;;
-    *) compile CC="clang -arch arm64" CFLAGS=-Os ;;
+    *) compile --host=aarch64-apple-darwin CC="clang -arch arm64" CFLAGS=-Os ;;
   esac
   # Once more, with libpq inside instead of as a library beside it.
   lib=$PWD/src
