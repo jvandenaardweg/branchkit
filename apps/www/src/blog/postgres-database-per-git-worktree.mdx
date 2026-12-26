@@ -238,7 +238,7 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 
 <H2 id="agents">Give every coding agent its own database</H2>
 
-Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database.
+Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and without it Prisma 7, for example, finds no database.
 
 Branchkit’s skill is a short text that agents such as Claude Code and Codex read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
 
