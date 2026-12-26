@@ -13,19 +13,10 @@ import { type MergeStart, step } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { connectionStringForDb } from "../pg-client";
-import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
+import { copyRows, groupSql, inGroups, queryRow, writeSequences } from "../snapshot-sync";
 import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
-import {
-  type BeforeRows,
-  FEW_ROWS,
-  followNumbers,
-  keepOldRows,
-  noteRows,
-  readBeforeRows,
-  resetCounters,
-  sortOutRows,
-} from "./migrated-rows";
+import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -107,7 +98,7 @@ async function runMigration(client: Client, { schema }: MigrationAdapter, name: 
       throw error;
     }
     await client.query("ROLLBACK");
-    await resetCounters(client, before.counters);
+    await writeSequences(client, before.sequences);
     if (!NEEDS_NO_TRANSACTION.has(String((error as { code?: unknown }).code))) {
       throw error;
     }

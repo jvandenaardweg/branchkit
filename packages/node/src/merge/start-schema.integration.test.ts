@@ -615,6 +615,21 @@ suite("the start of a branch, and migrations", () => {
       });
     });
 
+    it("does not take a new row for one that a migration added when it points at another one", async () => {
+      const db = await create(`CREATE TABLE users (id text PRIMARY KEY); INSERT INTO users VALUES ('u1'), ('u2');
+        CREATE TABLE teams (id text PRIMARY KEY, name text); INSERT INTO teams VALUES ('t1', 'first');
+        CREATE TABLE members (team_id text REFERENCES teams, user_id text REFERENCES users, role text, PRIMARY KEY (team_id, user_id));`);
+      const sql = `INSERT INTO teams SELECT gen_random_uuid()::text, 'support';
+        INSERT INTO members SELECT id, 'u1', 'member' FROM teams WHERE name = 'support'`;
+      await migrate(db, ["base", "branch"], "20260210000000_support", sql);
+      await db.run("branch", "INSERT INTO members VALUES ('t1', 'u2', 'member')");
+      await bringAlong(db);
+      const [{ id }] = await db.run("branch", "SELECT id FROM teams WHERE name = 'support'");
+      const { warnings } = await db.merge("branch");
+      expect(warnings.join("\n")).toContain(`${id}/u1`);
+      expect(warnings.join("\n")).not.toContain("t1/u2");
+    });
+
     it("knows a row again for which the migration says the id, where others get a random one", async () => {
       const db = await create("CREATE TABLE teams (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text);");
       const sql = "INSERT INTO teams VALUES ('00000000-0000-4000-8000-000000000001', 'support')";
@@ -675,12 +690,12 @@ suite("the start of a branch, and migrations", () => {
 
     it("gives a row the same number when its migration has to run twice", async () => {
       const db = await create(`CREATE TABLE roles (id serial PRIMARY KEY, name text); INSERT INTO roles (name) VALUES ('owner'), ('reader');
-        CREATE TABLE levels (id serial PRIMARY KEY, name text);`);
+        CREATE TABLE levels (id serial PRIMARY KEY, name text); INSERT INTO levels VALUES (6, 'high'); SELECT setval('levels_id_seq', 7, false);`);
       const sql = "DO $$ BEGIN INSERT INTO roles (name) VALUES ('auditor'); INSERT INTO levels (name) VALUES ('low'); COMMIT; END $$";
       await migrate(db, ["base", "branch"], "20260210000000_auditor", sql);
       await bringAlong(db);
       expect(await db.run("start", "SELECT id FROM roles ORDER BY id")).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
-      expect(await db.run("start", "SELECT id FROM levels")).toEqual([{ id: 1 }]);
+      expect(await db.run("start", "SELECT id FROM levels ORDER BY id")).toEqual([{ id: 6 }, { id: 7 }]);
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [] });
     });
 
