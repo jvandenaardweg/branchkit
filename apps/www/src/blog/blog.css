@@ -132,6 +132,8 @@
 .code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; color: var(--ink); }
 /* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
 .code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .prose .whole { white-space: nowrap; }
+/* A word in a command stays in one piece, unless it is longer than a line on a phone, such as the path of a file. */
+.code .whole { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; }
 .code:not(.out) .line:first-child { padding-right: 40px; }   /* room for the button */
 .code .copy { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--quiet); }
 .copy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
