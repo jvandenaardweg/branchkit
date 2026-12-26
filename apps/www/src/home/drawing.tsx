@@ -8,7 +8,7 @@ import type { CSSProperties, ReactNode } from "react";
  */
 
 /** Quiet, white, green for what belongs to a branch, red for what breaks or was removed, amber for what still has to run. */
-type Ink = "q" | "w" | "g" | "r" | "a";
+export type Ink = "q" | "w" | "g" | "r" | "a";
 
 const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
 const time = (at?: number, takes?: number) =>
@@ -183,13 +183,15 @@ const ICONS = {
   clock: "M12 7.500V12l3 2M20 12a8 8 0 1 1-16 0a8 8 0 0 1 16 0",
   cloud: "M7.500 18.500a4 4 0 0 1-.5-8a5.500 5.500 0 0 1 10.500 1a3.500 3.500 0 0 1 0 7z",
   copy: "M9 9h11v11H9zM15 9V4H4v11h5",
+  cross: "M7 7l10 10M17 7L7 17",
   file: "M6 3.500h8l4 4v13H6zM14 3.500v4h4",
   folder: "M3.500 18.500v-13h6l2 2.500h9v10.500z",
   lock: "M8 11V8a4 4 0 0 1 8 0v3M5.500 11h13v9h-13zM12 14.500v2",
   prompt: "M5 7l5 5-5 5M13 17h6",
   spark:
     "M12 3.500c.8 5.300 3.200 7.700 8.500 8.500c-5.300 .8-7.700 3.200-8.500 8.500c-.8-5.300-3.200-7.700-8.500-8.500c5.300-.8 7.700-3.200 8.500-8.500z",
-  table: "M4 5h16v14H4zM4 10h16M10 10v9",
+  table: "M4 5h16v14H4zM4 10h16M10 10v9M4 14.500h16",
+  window: "M3 5h18v14.500H3zM3 9.500h18M5.700 7.250h.01M8 7.250h.01",
 };
 export type IconName = keyof typeof ICONS | "database";
 export const ICON_NAMES = ["database", ...Object.keys(ICONS)] as IconName[];

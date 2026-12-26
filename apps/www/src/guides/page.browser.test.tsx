@@ -1,14 +1,13 @@
-/** A guide in a real Chrome, used as a visitor does. */
-import { act } from "react";
+/** The guides in a real Chrome, used as a visitor does. */
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
-import { WorktreeCover } from "./cover";
-import { GUIDES } from "./guides";
-import { GuidePage } from "./page";
+import { GUIDES, type Guide } from "./guides";
+import { GuidePage, GuidesPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
 
 import "../styles/app.css";
@@ -29,6 +28,18 @@ const block = (command: string): HTMLElement => {
   return found;
 };
 
+/** Guides that don't exist: one that changed later and one to begin with, about two subjects. */
+const made = (count: number): Guide[] =>
+  Array.from({ length: count }, (_, i) => ({
+    ...GUIDES.worktrees,
+    slug: `guide-${i + 1}`,
+    title: `Guide ${i + 1}`,
+    subject: i % 2 ? "Data" : "Branches",
+    first: i === 2,
+  }));
+const titles = (selector = ".g-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
+const show = (node: ReactNode) => act(() => root.render(node));
+
 beforeEach(async () => {
   counted = [];
   const real = window.fetch.bind(window);
@@ -42,7 +53,7 @@ beforeEach(async () => {
   const place = document.createElement("div");
   document.body.append(place);
   root = createRoot(place);
-  await act(() => root.render(<GuidePage guide={GUIDES.worktrees} cover={<WorktreeCover />} text={text} />));
+  await show(<GuidePage guide={GUIDES.worktrees} text={text} />);
 });
 
 afterEach(async () => {
@@ -50,6 +61,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await act(() => root.unmount());
   document.body.replaceChildren();
+  history.replaceState(null, "", location.pathname);
+  await page.viewport(1280, 800);
 });
 
 it("copies a block of commands as it is written, and says so for two seconds", async () => {
@@ -105,4 +118,154 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
   const code = (words: string): Element | undefined => $$(".prose p code, .prose li code").find(({ textContent }) => textContent === words);
   expect(code("add-sale")?.className).toBe("whole");
   expect(code("branchkit merge --undo")?.className).toBe("");
+});
+
+it("starts with the answer, right under the title", () => {
+  const first = $(".prose").firstElementChild as HTMLElement;
+  expect($("h2", first).textContent).toBe("Key takeaways");
+  expect($$("li", first).length).toBeGreaterThan(2);
+});
+
+describe("a heading", () => {
+  it("has a link to itself, which also copies its address", async () => {
+    const link = $("#undo .to-here");
+    expect(link.getAttribute("aria-label")).toBe("Copy link to: Undo a mistake");
+    await userEvent.click(link);
+    await expect.poll(() => link.classList.contains("copied")).toBe(true);
+    expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#undo`);
+    expect(location.hash).toBe("#undo");
+  });
+
+  it("is called what it says, without the link", () => {
+    for (const heading of $$(".prose :is(h2, h3)[aria-labelledby]")) {
+      expect($(`#${heading.getAttribute("aria-labelledby")}`).textContent).toBe(heading.textContent);
+    }
+  });
+});
+
+describe("the figures", () => {
+  it("have a line of text for every number in the drawing", () => {
+    expect($$(".fig")).toHaveLength(5);
+    for (const figure of $$(".fig")) {
+      const lines = $$("figcaption li", figure).map((_, i) => String(i + 1));
+      for (const drawing of $$(".pic", figure)) {
+        expect([...new Set($$(".num text", drawing).map(({ textContent }) => textContent))].toSorted()).toEqual(lines);
+      }
+    }
+  });
+
+  it("have their colors on paper, also when nobody scrolled to them", () => {
+    const last = $$(".fig .pic").at(-1);
+    expect(last?.classList.contains("in")).toBe(false);
+    dispatchEvent(new Event("beforeprint"));
+    expect(last?.classList.contains("in")).toBe(true);
+  });
+});
+
+describe("the contents of a guide", () => {
+  const names = text.contents.map(({ name }) => name);
+  /** What is marked as read, and where the reader is. */
+  const marked = (nav: string) => ({
+    past: $$(`${nav} .past`).map(({ textContent }) => textContent),
+    now: $$(`${nav} [aria-current]`).map(({ textContent }) => textContent),
+  });
+  const read = () => Number($(".graph").style.getPropertyValue("--read"));
+
+  it("follow the reader on a large screen", async () => {
+    expect(marked(".graph")).toEqual({ past: [], now: [] });
+    expect(read()).toBe(0);
+    for (const at of [0, 4, names.length - 1]) {
+      $$(".graph a")[at].click();
+      await expect.poll(() => marked(".graph")).toEqual({ past: names.slice(0, at), now: [names[at]] });
+      expect(read()).toBeGreaterThan(at / names.length);
+    }
+    scrollTo(0, document.documentElement.scrollHeight);
+    await expect.poll(read).toBe(1);
+  });
+
+  it("are a bar that says where the reader is on a phone", async () => {
+    await page.viewport(390, 800);
+    const button = $(".where button");
+    expect(button.textContent).toBe("In this guide: In this guide");
+    for (const at of [1, 3, names.length - 1]) {
+      await userEvent.click(button);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      await userEvent.click($$(".where a")[at]);
+      await expect.poll(() => $(".where .now").textContent).toBe(names[at]);
+      expect(marked(".where")).toEqual({ past: names.slice(0, at), now: [names[at]] });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      // The heading is right below the bar, not under it.
+      const gap = $(`#${text.contents[at].id}`).getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+      expect(gap).toBeGreaterThan(0);
+    }
+  });
+
+  it("close with Escape and with a tap on something else", async () => {
+    await page.viewport(390, 800);
+    const button = $(".where button");
+    const isOpen = () => button.getAttribute("aria-expanded") === "true";
+    await userEvent.click(button);
+    $$(".where a")[2].focus();
+    await userEvent.keyboard("{Shift}");
+    expect(isOpen()).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await userEvent.click(button);
+    await userEvent.click($(".top"), { position: { x: 4, y: 4 } });
+    expect(isOpen()).toBe(false);
+  });
+});
+
+describe("below a guide", () => {
+  it("is nothing to read next while there is no other one", () => {
+    expect($$(".next-head")).toEqual([]);
+  });
+
+  it("are at most three others, first the ones about the same subject", async () => {
+    const [guide, ...others] = made(6);
+    await show(<GuidePage guide={guide} text={text} guides={[guide, ...others]} />);
+    expect(titles()).toEqual(["Guide 3", "Guide 5", "Guide 2"]);
+    expect($$(".three .g-card")).toHaveLength(3);
+    await show(<GuidePage guide={guide} text={text} guides={[guide, others[0]]} />);
+    expect($$(".two .g-card")).toHaveLength(1);
+  });
+
+  it("says when the guide was updated, only if that was later", async () => {
+    expect($(".g-head .meta").textContent).not.toContain("Updated");
+    await show(<GuidePage guide={{ ...GUIDES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
+    expect($(".g-head .meta").textContent).toContain("on 12 January 2027. Updated on 20 May 2027");
+  });
+});
+
+describe("the overview", () => {
+  it("has one large card, without a filter, while there is one guide", async () => {
+    await show(<GuidesPage />);
+    expect(titles(".big")).toEqual([GUIDES.worktrees.title]);
+    expect($$(".filter, .g-card .small")).toEqual([]);
+  });
+
+  it("has the guide to begin with on top, and says so", async () => {
+    await show(<GuidesPage guides={made(5)} />);
+    expect(titles()).toEqual(["Guide 3", "Guide 1", "Guide 2", "Guide 4", "Guide 5"]);
+    expect(titles(".big")).toEqual(["Guide 3"]);
+    expect($(".big .small").textContent).toBe("Start here");
+    expect($$(".filter")).toEqual([]);
+  });
+
+  it("shows the guides about one subject", async () => {
+    await show(<GuidesPage guides={made(7)} />);
+    const [all, branches, data, ...rest] = $$(".filter button");
+    expect(rest).toEqual([]);
+    expect($(".filter .sr").textContent).toBe("All 7 guides");
+    await userEvent.click(data);
+    expect(titles()).toEqual(["Guide 2", "Guide 4", "Guide 6"]);
+    expect($(".filter .sr").textContent).toBe("3 guides about data");
+    expect([all, branches, data].map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+    await userEvent.click(all);
+    expect(titles()).toHaveLength(7);
+    await show(<GuidesPage guides={made(7).map((guide, i) => ({ ...guide, subject: i ? "Branches" : "Migrations" }))} />);
+    await userEvent.click($$(".filter button")[2]);
+    expect($(".filter .sr").textContent).toBe("1 guide about migrations");
+  });
 });

@@ -1,9 +1,21 @@
+import type { Scene } from "./scene";
+
+/** The filter on the overview has them in this order. */
+export const SUBJECTS = ["Branches", "Migrations", "Coding agents", "Data"] as const;
+export type Subject = (typeof SUBJECTS)[number];
+
 export interface Guide {
   slug: string;
   title: string;
   /** Under the title, and what search engines show. */
   description: string;
-  /** The day it went live, and the last day that everything in it was checked. Also in public/sitemap.xml: the build compares them. */
+  /** Under the title on its card. */
+  summary: string;
+  subject: Subject;
+  /** One to begin with. These are on top of the overview, whatever their date. */
+  first?: boolean;
+  cover: Scene;
+  /** The day it went live, and the last day that its text really changed. Also in public/sitemap.xml: the build compares them. */
   published: string;
   updated: string;
 }
@@ -23,7 +35,21 @@ export const GUIDES = {
     title: "A separate Postgres database for every git worktree",
     description:
       "Git worktrees share one local Postgres database, so one branch can break the others. Give every worktree its own copy: by hand, or with one command.",
-    published: "2026-12-24",
-    updated: "2026-12-24",
+    summary: "Worktrees share one local database, so one branch can break the others. Give each its own copy.",
+    subject: "Branches",
+    first: true,
+    cover: {
+      things: [
+        ["database", 0.1, 0.5, "w", 1],
+        ["database", 0.86, 0.12, "g", 2],
+        ["database", 0.86, 0.88, "g", 3],
+      ],
+      lines: [
+        [0, 1, "g"],
+        [0, 2, "g"],
+      ],
+    },
+    published: "2026-12-26",
+    updated: "2026-12-26",
   },
 } satisfies Record<string, Guide>;

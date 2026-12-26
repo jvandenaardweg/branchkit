@@ -1,36 +1,40 @@
-{/* Every command here was run as written, on the versions in `tested`. Run them again before you change one, and change the dates in guides.ts too. */}
+{/* Every command here was run as written. Run them again before you change one, and set `updated` in guides.ts. */}
 
 export const contents = [
   { id: "problem", name: "What goes wrong" },
   { id: "by-hand", name: "The old way: by hand" },
   { id: "branchkit", name: "The new way: Branchkit" },
-  { id: "setup", name: "Set it up", step: 1 },
-  { id: "new", name: "Start a branch", step: 2 },
-  { id: "undo", name: "Undo a mistake", step: 3 },
-  { id: "merge", name: "Merge your data", step: 4 },
-  { id: "clean", name: "Clean up", step: 5 },
+  { id: "setup", name: "Set it up", inside: true },
+  { id: "new", name: "Start a branch", inside: true },
+  { id: "undo", name: "Undo a mistake", inside: true },
+  { id: "merge", name: "Merge your data", inside: true },
+  { id: "clean", name: "Clean up", inside: true },
   { id: "agents", name: "With coding agents" },
   { id: "compare", name: "Both ways compared" },
 ];
 
-export const tested = [
-  ["Branchkit", "0.3.0"],
-  ["Postgres", "18.4"],
-  ["Prisma", "7.10.1"],
-];
-
 export const sources = [
   ["Branchkit: documentation", "https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md"],
+  ["Branchkit: merging data", "https://github.com/jvandenaardweg/branchkit/blob/main/docs/merge.md"],
   ["Git: worktrees", "https://git-scm.com/docs/git-worktree"],
   ["Postgres: copying a database", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
-  ["Prisma: drift and resets", "https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production"],
+  ["Prisma 7: drift and resets", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/development-and-production"],
 ];
+
+<Takeaways>
+
+- Give every git worktree its own copy of your dev database, by hand or with Branchkit.
+- On a shared database, a migration in one branch can break the app in all the others.
+- By hand you do four steps for every branch. With Branchkit it’s one command.
+- Branchkit can also undo a mistake, and merge the rows you changed into your dev database.
+
+</Takeaways>
 
 With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still uses the same local database: your dev database. When one branch changes it, it changes for all the others too.
 
-The fix is to give every worktree its own copy of your dev database. You can do that by hand, or let Branchkit do it for you. This guide shows both.
+This guide first shows how to give a branch its own copy by hand, so you can follow that part without installing anything.
 
-<h2 id="problem">What goes wrong when worktrees share a database</h2>
+<H2 id="problem">What goes wrong when worktrees share a database</H2>
 
 Say your project is a shop, and you have two worktrees. In the branch `add-sale` you lower some prices. In the branch `fix-tax` you rename the column `price` to `net_price`, and run the migration.
 
@@ -40,7 +44,15 @@ That renames the column in your dev database, which both branches use. The app i
 \e[31merror:\e[0m column "price" does not exist
 ```
 
-You did nothing wrong in `add-sale`. But if you now run a migration there, for example with Prisma, it gets worse:
+<Figure of="shared-database" title="Two branches, one database">
+
+1. `fix-tax` renames `price`
+2. Your dev database, which both branches use
+3. `add-sale` still asks for `price`, and breaks
+
+</Figure>
+
+You did nothing wrong in `add-sale`. But if you now run a migration there, for example with Prisma 7, it gets worse:
 
 ```ansi
 \e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
@@ -49,9 +61,9 @@ You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-Prisma found a change that this branch knows nothing about, and its advice is to start over. If you or your coding agent follow it, you lose the data of both branches.
+Prisma found a change that this branch knows nothing about, and its advice is to start over. If you or your coding agent follow it, you lose the data of both branches. Prisma 8 doesn’t ask you to start over any more, but it won’t run your migration on this database either.
 
-<h2 id="by-hand">The old way: copy the database by hand</h2>
+<H2 id="by-hand">The old way: copy the database by hand</H2>
 
 Say you’re about to start on `add-sale`. The folder of your project is `shop`, and your dev database is `shop_dev`. You create the worktree, and copy your `.env` to it:
 
@@ -65,7 +77,7 @@ Now it needs its own database. By hand, that takes four steps:
 1. Stop your app. Postgres can’t copy a database while something is connected to it.
 2. Run `createdb --template=shop_dev shop_add_sale` to make the copy.
 3. Open the new `.env`, and change `shop_dev` to `shop_add_sale`.
-4. Start your app again.
+4. Start your app again, and start the one in the new folder too.
 
 You do this again for every branch. And it leaves you with more to think about:
 
@@ -74,13 +86,11 @@ You do this again for every branch. And it leaves you with more to think about:
 - When you merge the branch, git brings over your code. The data you changed stays behind in the copy.
 - Old copies stay on your disk until you remember to delete them.
 
-<h2 id="branchkit">The new way: let Branchkit do it</h2>
+<H2 id="branchkit">The new way: let Branchkit do it</H2>
 
-Branchkit is a free command-line tool that takes care of all of this. It works with the Postgres you already have. Here is the same branch again, from start to finish.
+Branchkit is a free command-line tool that takes care of all of this. It works on macOS and Linux, with the Postgres you already have, also in Docker. Here is the same branch again, from start to finish.
 
-<h3 id="setup">
-  <b>1.</b> Set it up once
-</h3>
+<H3 id="setup">Set it up once</H3>
 
 Install Branchkit:
 
@@ -94,13 +104,11 @@ Then open a new terminal in the folder of your project, and run:
 branchkit init
 ```
 
-It finds the dev database that your main branch uses, and shows you what it found. Press Enter if it’s right. It also asks if it may set up your coding agents, which you can skip. You only do this once for a project.
+It finds the dev database that your main branch uses, and shows you what it found. Press Enter if it’s right. Then it asks a few more questions, for example about your coding agents. If you’re not sure about one, pick the first answer. You only do this once for a project.
 
-<h3 id="new">
-  <b>2.</b> Start a branch with its own database
-</h3>
+<H3 id="new">Start a branch with its own database</H3>
 
-Create the worktree in the same way as before, and go to its folder:
+Create the worktree in the same way as before, and go to its folder. If you already made one by hand, use another name for the branch and the folder here, because `add-sale` already exists:
 
 ```sh
 git worktree add -b add-sale ../shop_add_sale
@@ -122,17 +130,27 @@ branchkit new
 
 The branch has a full copy of your dev database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
 
-Start the app in the new folder, and it uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working.
+Install your packages in the new folder, for example with `npm install`, and start the app. It uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working.
 
-<h3 id="undo">
-  <b>3.</b> Undo a mistake
-</h3>
+Do you already have a worktree? You don’t need to make it again. Go to its folder and run `branchkit new` there. It copies your dev database as it is now, so if another branch already changed that, the copy has the change too.
+
+<Figure of="own-copies" title="Every branch has its own copy">
+
+1. Your dev database
+2. A copy for `add-sale`, and one for `fix-tax`
+3. The app in each worktree, with its own data
+
+</Figure>
+
+<H3 id="undo">Undo a mistake</H3>
 
 Save a checkpoint before you or your agent try something risky:
 
 ```sh
 branchkit checkpoint save before-sale
 ```
+
+This disconnects your app from the database for a moment. If the app stops, start it again.
 
 Say you want to lower the price of 2 products, but your script does it for all 240. Go back to the checkpoint:
 
@@ -142,14 +160,25 @@ branchkit checkpoint restore before-sale
 
 It asks if you’re sure, and then your data is back to how it was. You can do this as often as you like, because it’s only the database of this branch.
 
-<h3 id="merge">
-  <b>4.</b> Merge your code and your data
-</h3>
+<Figure of="checkpoint" title="Back to the checkpoint">
 
-When the branch is done, go back to the folder of your project. Git merges the code into `main`, and Branchkit merges the data into your dev database:
+1. The checkpoint `before-sale`
+2. The script that changes all 240 prices
+3. The restore, which brings your data back
+
+</Figure>
+
+<H3 id="merge">Merge your code and your data</H3>
+
+When the branch is done, go back to the folder of your project, and let git merge the code into `main`:
 
 ```sh
 git merge add-sale
+```
+
+If the branch has new migrations, run them now. Then Branchkit merges the data into your dev database:
+
+```sh
 branchkit merge add-sale
 ```
 
@@ -160,13 +189,21 @@ shop_dev_add_sale into shop_dev
   products  \e[33m2 changed\e[0m
 ```
 
-It first shows you what will change, and asks if you want to go on. After that, both products have their new price in your dev database too. If your branch has new migrations, run them between the two merges.
+It first shows you what will change, and asks if you want to go on. After that, both products have their new price in your dev database too.
 
-Branchkit only brings over the rows you changed on the branch. If someone added a product to your dev database in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes it all back.
+Branchkit only brings over the rows you changed on the branch. If someone added a product to your dev database in the meantime, it’s still there. If both sides changed the same row, you choose which one to keep. How that works is in [the documentation about merging](https://github.com/jvandenaardweg/branchkit/blob/main/docs/merge.md). And if you change your mind, `branchkit merge --undo` takes it all back.
 
-<h3 id="clean">
-  <b>5.</b> Clean up
-</h3>
+Merging data is still experimental. With `branchkit merge add-sale --dry-run` you only see what it would do.
+
+<Figure of="changed-rows" title="Only the rows you changed">
+
+1. The database of `add-sale`
+2. The 2 changed rows in `products`
+3. Your dev database, which keeps the rest
+
+</Figure>
+
+<H3 id="clean">Clean up</H3>
 
 Stop the app in the worktree, and remove the worktree. Branchkit then finds the database that nobody needs any more:
 
@@ -177,17 +214,24 @@ branchkit prune
 
 It shows you what it found, and asks before it deletes anything.
 
-<h2 id="agents">With coding agents</h2>
+<H2 id="agents">With coding agents</H2>
 
 Worktrees are a good way to let several coding agents work at the same time. That is also when a shared database goes wrong the fastest.
 
-Your agents got a skill when you installed Branchkit. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself.
+The installer also adds a skill: a short text that your coding agents can read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself.
 
-<h2 id="compare">Both ways compared</h2>
+<Figure of="agents" title="Every agent has its own database">
+
+1. Two agents, each in its own worktree
+2. The database of that worktree
+
+</Figure>
+
+<H2 id="compare">Both ways compared</H2>
 
 <Table
   caption="What you do for every branch"
-  head={["", "By hand", "With Branchkit"]}
+  head={["By hand", "With Branchkit"]}
   rows={[
     [
       "Copy the database",

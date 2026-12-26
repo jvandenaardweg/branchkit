@@ -1,28 +1,29 @@
-import { AppWindow, Dash, DatabaseTile, Dot, Label, Line, Picture } from "../home/drawing";
+import { Picture } from "../home/drawing";
+import { Box, Lines, Mark, round, Sheet } from "./scene";
+import type { Place, Scene } from "./scene";
 
-/** The dev database, and a copy of it for each of two branches. Every database has the name of its branch. */
-export function WorktreeCover() {
+const SIZE: [number, number] = [480, 360];
+const place: Place = (x, y) => [round(96 + x * 288), round(104 + y * 152)];
+
+/** The picture of a guide, on its card and at the top of its page. It is a still: only the figures in the text move. */
+export function Cover({ scene }: { scene: Scene }) {
   return (
-    <Picture size={[650, 304]} className="cover">
-      <Dash d="M0 150H56M110 0V96M110 226V300M328 0V26M328 124V176M328 274V300M610 75H650M610 225H650M540 0V26M540 124V176M540 274V300" />
-      <Line d="M164 150C222 150 222 75 279 75H470" ink="g" />
-      <Line d="M164 150C222 150 222 225 279 225H470" ink="g" />
-      <AppWindow app="add-sale" x={540} y={75} width={140} height={98} />
-      <AppWindow app="fix-tax" x={540} y={225} width={140} height={98} />
-      <DatabaseTile x={110} y={150} size={108} ink="w" />
-      <DatabaseTile x={328} y={75} size={98} ink="g" />
-      <DatabaseTile x={328} y={225} size={98} ink="g" />
-      <Dot x={164} y={150} ink="w" />
-      {[75, 225].flatMap((y) => [279, 377, 470].map((x) => <Dot key={`${x} ${y}`} x={x} y={y} ink="g" />))}
-      <Label x={110} y={228} ink="w">
-        main
-      </Label>
-      <Label x={328} y={146} ink="w">
-        add-sale
-      </Label>
-      <Label x={328} y={296} ink="w">
-        fix-tax
-      </Label>
+    <Picture size={SIZE} className="cover still in">
+      <Sheet size={SIZE} edge={14} />
+      <Lines scene={scene} place={place} />
+      {scene.things.map(([icon, left, top, ink, number]) => {
+        const [x, y] = place(left, top);
+        const [right, down] = [left < 0.5 ? -1 : 1, top > 0.6 ? 1 : -1];
+        return (
+          <g key={number}>
+            <Box icon={icon} x={x} y={y} size={66} ink={ink} />
+            <path className="q" d={`M${x + right * 30} ${y + down * 14}l${right * 22} ${down * 20}`} />
+            <Mark x={x + right * 61} y={y + down * 39} r={11}>
+              {number}
+            </Mark>
+          </g>
+        );
+      })}
     </Picture>
   );
 }

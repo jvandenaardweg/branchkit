@@ -22,15 +22,28 @@ in `scripts/og-image.mjs`.
 
 ## The guides
 
-`/guides` lists the guides in `src/guides/guides.ts`. Each one is an `.mdx` file in `src/guides`: text,
-code blocks and a table. It also exports what goes next to the text: the contents, the versions it was tested
-with and its sources. [Shiki](https://shiki.style) colors the code while the site is built, with the
-colors in `highlight.ts`. A ` ```sh ` block gets a copy button. An ` ```ansi ` block shows
-what a terminal prints, where `\e[31m` starts red text and `\e[0m` ends it.
+`/guides` lists the guides in `src/guides/guides.ts`, newest first. A guide with `first` is one to begin
+with, so it is on top. From six guides on, visitors can filter them by subject. Below a guide are at most
+three others, first those about the same subject.
 
-To add one, write the file, add it to `guides.ts`, give it a route next to the other one in `src/routes`
-and a picture in `cover.tsx`, and put its address in `public/sitemap.xml` and `public/index.md`. The build
-fails when one of those two misses a guide or has another date. Run every command before you publish it.
+Each guide is an `.mdx` file in `src/guides`. It exports its sources and its contents, and uses these in its text:
+
+- `<Takeaways>`: the answer in a few bullets, before anything else.
+- `<H2 id>` and `<H3 id>`: a heading with a link to itself. Every one is also in `contents`, where `inside`
+  makes it a part of the one before it.
+- ` ```sh `: commands, with a copy button. ` ```ansi ` shows what a terminal prints, where `\e[31m` starts red
+  text and `\e[0m` ends it. [Shiki](https://shiki.style) colors both while the site is built, with the colors in
+  `highlight.ts`.
+- `<Figure of title>`: a drawing from `figures.ts`, with a numbered list that says what each number in it is.
+- `<Table>`: ways of working next to each other.
+
+Drawings are data: things, the lines between them, and the number of each thing. The `cover` of a guide in
+`guides.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.
+Figures draw themselves when they come into view.
+
+To add a guide, write the file, add it to `guides.ts`, give it a route next to the other one in `src/routes`,
+and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of those two misses
+a guide or has another date. Run every command before you publish it.
 
 ## Fonts
 
