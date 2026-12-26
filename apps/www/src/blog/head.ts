@@ -8,8 +8,9 @@ function pageHead({
   title,
   description,
   type,
+  image,
   about,
-}: Record<"path" | "title" | "description" | "type", string> & { about: object[] }) {
+}: Record<"path" | "title" | "description" | "type", string> & { image: { url: string; alt: string }; about: object[] }) {
   const url = `${SITE}${path}`;
   return {
     meta: [
@@ -21,10 +22,10 @@ function pageHead({
       { property: "og:url", content: url },
       { property: "og:title", content: title },
       { property: "og:description", content: description },
-      { property: "og:image", content: `${SITE}/og.png` },
+      { property: "og:image", content: image.url },
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
-      { property: "og:image:alt", content: "Branchkit: database branching for your local Postgres" },
+      { property: "og:image:alt", content: image.alt },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
@@ -42,22 +43,26 @@ export const blogHead = () =>
     description:
       "How to work on more than one branch at a time with one local Postgres, with commands you can copy. Each one was run first.",
     type: "website",
+    image: { url: `${SITE}/og.png`, alt: "Branchkit: database branching for your local Postgres" },
     about: [{ "@type": "Blog", name: "Branchkit blog", url: `${SITE}/blog`, isPartOf: { "@id": `${SITE}/#website` } }],
   });
 
 export function articleHead({ slug, title, description, published, updated }: Article) {
   const path = articlePath(slug);
+  // Made by scripts/article-images.mjs.
+  const image = `${SITE}/og/${slug}.png`;
   return pageHead({
     path,
     title,
     description,
     type: "article",
+    image: { url: image, alt: `${title}, by ${AUTHOR.name}` },
     about: [
       {
         "@type": "Article",
         headline: title,
         description,
-        image: `${SITE}/og.png`,
+        image,
         datePublished: published,
         dateModified: updated,
         mainEntityOfPage: `${SITE}${path}`,
