@@ -5,7 +5,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { createConnector } from "@branchkit/node/pg-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -409,14 +409,18 @@ suite("the commands when something is off", () => {
 
   it("new and reset: warn while git would take the connection string into a commit", async () => {
     const { hotfix, repo } = project;
-    writeFileSync(join(hotfix, ".gitignore"), ".env\n");
+    // The second rule names a folder that the worktree is in, not one inside it.
+    writeFileSync(join(hotfix, ".gitignore"), `.env\n${basename(dirname(hotfix))}/\n`);
     const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
     const made = await ok("new", "--json", "--worktree", hotfix);
     expect(made.err).toContain(warning);
     expect(JSON.parse(made.out)).toMatchObject({ created: true, envFile: join(hotfix, ".env.local") });
     expect((await ok("reset", "--yes", "--worktree", hotfix)).err).toContain(warning);
-    writeFileSync(join(hotfix, ".gitignore"), ".env*\n");
-    expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+    // `/.env.local` is what `init` writes.
+    for (const rule of [".env*", "/.env.local"]) {
+      writeFileSync(join(hotfix, ".gitignore"), `${rule}\n`);
+      expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+    }
 
     git("switch", "-q", "-c", "prices");
     writeFileSync(join(repo, ".gitignore"), "");

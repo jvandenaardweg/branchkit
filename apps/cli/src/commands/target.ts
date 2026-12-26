@@ -160,8 +160,8 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
 /** {@link reportRedirect} for a database that was made for this checkout, and a warning when a commit would take its URL along. */
 export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io): void {
   reportRedirect(made, made.database, io);
-  if (!isIgnored(worktreePath, made.envFile)) {
-    const file = relative(worktreePath, made.envFile);
+  const file = relative(worktreePath, made.envFile);
+  if (!isIgnored(worktreePath, file)) {
     io.err(escaped(`warning: git does not ignore ${file}, which has the connection string: add it to .gitignore before you commit`));
   }
 }
