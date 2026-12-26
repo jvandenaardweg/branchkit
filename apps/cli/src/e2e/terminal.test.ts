@@ -95,6 +95,11 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
   }, 180_000);
 
+  it("says the version with the system, and to a pipe only the version", async () => {
+    const { out } = await computer.sit(sale, "branchkit --version; branchkit -v | cat", "80x24").ended;
+    expect(out).toMatch(/^(\S+) \((?:macOS|Linux) \d+\.\d+[\d.]*, \w+\)\s+\1\s*$/);
+  }, 180_000);
+
   it("gives the screen back when it is killed", async () => {
     const seat = computer.sit(sale, `sh -c 'echo $$ > "${tmp}/pid"; exec branchkit'; ${AFTER}`, "110x32");
     await seat.sees("save checkpoint");
