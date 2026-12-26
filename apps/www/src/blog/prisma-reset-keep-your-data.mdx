@@ -1,0 +1,344 @@
+{/* Every command here was run as written. Run them again before you change one, and set `updated` in articles.ts. */}
+
+export const contents = [
+  { id: "takeaways", name: "Key takeaways" },
+  { id: "message", name: "What Prisma says" },
+  { id: "backup", name: "Make a backup" },
+  { id: "cause", name: "Find the cause" },
+  { id: "fix", name: "Fix it by hand" },
+  { id: "branch", name: "Another branch", inside: true },
+  { id: "failed", name: "A failed migration", inside: true },
+  { id: "edited", name: "A changed file", inside: true },
+  { id: "list", name: "No list", inside: true },
+  { id: "drift", name: "No migration", inside: true },
+  { id: "prisma-8", name: "Prisma 8" },
+  { id: "branchkit", name: "Prevent it with Branchkit" },
+  { id: "setup", name: "Set it up", inside: true },
+  { id: "new", name: "Start a branch", inside: true },
+  { id: "reset", name: "Get unstuck", inside: true },
+  { id: "compare", name: "Both ways compared" },
+];
+
+export const sources = [
+  ["Prisma 7: troubleshooting in development", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/troubleshooting"],
+  ["Prisma 7: baselining", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/baselining"],
+  ["Prisma 7: migration histories", "https://www.prisma.io/docs/orm/v7/prisma-migrate/understanding-prisma-migrate/migration-histories"],
+  ["Prisma 8: rollbacks and recovery", "https://www.prisma.io/docs/orm/migrations/rollbacks-and-recovery"],
+  ["Postgres: pg_dump", "https://www.postgresql.org/docs/current/app-pgdump.html"],
+  ["Branchkit: documentation", "https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md"],
+];
+
+<H2 id="takeaways">Key takeaways</H2>
+
+- Don’t run `prisma migrate reset`, and don’t let a coding agent run it: your rows are still there, and you can keep them.
+- If another branch ran a migration, merge that branch, or undo its migration by hand.
+- If you changed a migration file, put the old one back and make a new migration.
+- Branchkit, the free command-line tool I made, gives each branch its own database, so other branches can’t cause this.
+
+You run `npx prisma migrate dev`, and Prisma wants to reset your database. It’s only a dev database, but you’d still lose every product, user and order you made to test with.
+
+At Promptwatch, where I work, we ran into this all the time. It mostly happened when I was doing several things at once, with AI agents in git worktrees. One of them had run a migration in its worktree. Then I started something new from `main`, with a migration of its own, and Prisma said “Drift detected”. All those worktrees used the same database, so it had a change that my new branch knew nothing about.
+
+There are other causes too, and you can fix each one without the reset. This guide is for Prisma 7, and for a dev database only, never for production. With Prisma 8, make the backup first, and then read [the Prisma 8 section](#prisma-8).
+
+<Ways
+  byHand={{
+    to: "#cause",
+    picture: "one-for-all",
+    title: "Fix it by hand",
+    text: "Find what Prisma misses, and repair your database without losing a row.",
+  }}
+  branchkit={{
+    picture: "one-each",
+    title: "Prevent it with Branchkit",
+    text: "Give every branch its own database, so other branches can’t cause this.",
+  }}
+/>
+
+<H2 id="message">What Prisma says when it wants a reset</H2>
+
+Prisma wants a reset when your migration files, its own list of the migrations that ran, and your tables don’t match.
+
+It says first what’s different, and you need that part to fix it. Take a small shop, with the dev database `shop_dev`. On the branch `fix-tax`, an agent renamed the column `price` to `net_price`. You start `add-sale` from `main`, run `npx prisma migrate dev`, and get this:
+
+```ansi
+- Drift detected: Your database schema is not in sync with your migration history.
+
+[*] Changed the `products` table
+  [-] Removed column `price`
+  [+] Added column `net_price`
+
+- The following migration(s) are applied to the database but missing from the local migrations directory: 0005_rename_price
+
+We need to reset the "public" schema at "localhost:5432"
+
+You may use prisma migrate reset to drop the development database.
+\e[31mAll data will be lost.\e[0m
+```
+
+<Figure of="prisma-compares" title="What Prisma compares">
+
+Prisma’s list and the table both have the rename from `fix-tax`. The files of `add-sale` don’t.
+
+</Figure>
+
+Another branch is one of five causes that we tested with Prisma 7.10.1, on a table with 240 rows. After every one of these messages, all 240 were still there. If you already ran the reset, only an older backup has them. Versions before 6.5.0 ask if you want to reset, so answer no.
+
+Prisma starts the name of a migration with a date and a time. We left those out in names like `0005_rename_price`, so use the full names of yours.
+
+<H2 id="backup">Make a backup before you fix anything</H2>
+
+Copy your database to a file first, so you can always go back. `pg_dump` comes with Postgres, and does this while your app is running. The name of your database is in `DATABASE_URL`, after the last slash. If that address has another user or port than your Postgres commands use, add them with `-U` and `-p`.
+
+```sh
+pg_dump -Fc shop_dev -f shop_dev.dump
+pg_restore -l shop_dev.dump
+```
+
+The second command shows what’s in the file. You should see your tables there, each with a line that says `TABLE DATA`.
+
+If a fix goes wrong, stop your app and go back to the backup. You lose the changes you made after it.
+
+```sh
+dropdb shop_dev
+createdb shop_dev
+pg_restore -d shop_dev shop_dev.dump
+```
+
+With Postgres in Docker, put `docker exec my-postgres` before each command, also before `psql` later on, and add `-U postgres`. To read or write the file, do it like this:
+
+```sh
+docker exec my-postgres pg_dump -U postgres -Fc shop_dev > shop_dev.dump
+docker exec -i my-postgres pg_restore -U postgres -d shop_dev < shop_dev.dump
+```
+
+<H2 id="cause">Find the line that says what’s wrong</H2>
+
+Now go back to what Prisma said, and look for these words above “We need to reset”. If you see more than one, take the first one in this table:
+
+<Table
+  caption="What Prisma says"
+  head={["What happened", "How to fix it"]}
+  rows={[
+    [
+      "“missing from” or “diverge from” the local migrations directory",
+      "Another branch ran a migration",
+      <a href="#branch">Merge it, or undo it</a>,
+    ],
+    ["“failed”", "A migration stopped halfway", <a href="#failed">Clean up and rerun it</a>],
+    ["“was modified after it was applied”", "A migration file changed after it ran", <a href="#edited">Put the old file back</a>],
+    [
+      "“If you are running this the first time on an existing database”",
+      "The database has no list of migrations",
+      <a href="#list">Write the list</a>,
+    ],
+    ["“Drift detected”, and nothing else", "The tables changed without a migration", <a href="#drift">Write the migration now</a>],
+  ]}
+/>
+
+Don’t use `prisma migrate status` for this. With three of these five problems it told us that the database was up to date.
+
+<H2 id="fix">Fix the cause by hand</H2>
+
+None of these fixes empties your database, and we warn you where one can delete a column or a table. Afterwards, run `npx prisma migrate dev` again. It worked if Prisma says “Already in sync” or “Your database is now in sync with your schema”. If it names another cause, go back to the table.
+
+The first cause comes from another branch. The other four can happen on any branch, also when you work alone.
+
+<H3 id="branch">Another branch ran a migration</H3>
+
+Merge the other branch to keep its change, or undo its migration in your database. This is the one we had all the time at Promptwatch: two branches with migrations, and one database. In the shop, Prisma misses `0005_rename_price` on `add-sale`. Look up which branch has it:
+
+```sh
+git log --all --source --oneline -- prisma/migrations/0005_rename_price
+```
+
+The answer names the branch, here `fix-tax`. If it says `origin/fix-tax`, use that name in the commands below. To keep the change, run `git merge fix-tax`. To take it out of your database, undo it by hand, because Prisma 7 has no command to revert a migration that worked:
+
+1. Read what the migration did. This one renamed the column `price` to `net_price`.
+
+   ```sh
+   git show fix-tax:prisma/migrations/0005_rename_price/migration.sql
+   ```
+
+2. Do the opposite. If the migration added a column or a table, this deletes what’s in it. If it deleted one, that data is already gone, and only an older backup has it.
+
+   ```sh
+   psql shop_dev -c 'alter table products rename column net_price to price'
+   ```
+
+3. Delete the migration from Prisma’s list:
+
+   ```sh
+   psql shop_dev -c "delete from _prisma_migrations where migration_name = '0005_rename_price'"
+   ```
+
+The app on `fix-tax` breaks now, unless that branch gets its own database. When you merge it later, Prisma runs its migration again.
+
+If `git log` finds nothing, run `git fetch` and try again. If nobody committed the migration, do step 2 for what Prisma lists under “Drift detected”, and then step 3. If you deleted the folder yourself, `git restore prisma/migrations/0004_add_stock` brings it back.
+
+<H3 id="failed">A migration failed halfway</H3>
+
+Undo what the migration already did, correct its file, and let Prisma run it again. Say `0004_add_stock` adds a column `supplier`, and then a required column `stock` without a default. If the table has rows, Postgres refuses the second line. But the first line already ran, and Prisma shows `supplier` under “Drift detected”.
+
+1. Undo only what this migration changed, here with `alter table products drop column supplier` in `psql`. If Prisma lists nothing, skip this step.
+2. Fix the migration file. A required column needs a default, such as `ADD COLUMN "stock" INTEGER NOT NULL DEFAULT 0`.
+3. Give the field the same default in `schema.prisma`, here `@default(0)`.
+4. Run `npx prisma migrate resolve --rolled-back 0004_add_stock`, so Prisma tries it again the next time.
+
+<H3 id="edited">A migration file changed after it ran</H3>
+
+Put the old file back, and make your change in a new migration. Prisma remembers what each migration looked like when it ran, so even a new comment counts as a change.
+
+1. Copy the change you made, because the next step throws it away.
+2. Run `git restore prisma/migrations/0004_add_stock`. If you already committed the change, add `--source` with the commit before it, such as `--source=HEAD~1`.
+3. Make your change in `schema.prisma` instead.
+4. Run `npx prisma migrate dev --name stock_default`, which writes it to a new migration. For SQL that doesn’t fit in `schema.prisma`, add `--create-only`, and paste it in the new file.
+
+<H3 id="list">The database has no list of migrations</H3>
+
+Tell Prisma which migrations already ran. It keeps that list in the table `_prisma_migrations`, and your database doesn’t have that table. If your project has migrations, this puts all of them in the list. If one of them never ran on this database, leave it out, and `migrate dev` runs it for you.
+
+```sh
+for m in prisma/migrations/*/; do
+  npx prisma migrate resolve --applied "$(basename "$m")"
+done
+```
+
+This doesn’t change your tables.
+
+If your project never had migrations, make the first one from the tables you have. Commit `schema.prisma` before you start, because `db pull` rewrites it to match your tables:
+
+```sh
+npx prisma db pull
+npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script -o prisma/migrations/0_init/migration.sql
+npx prisma migrate resolve --applied 0_init
+```
+
+<H3 id="drift">The tables changed without a migration</H3>
+
+Write a migration for the change now, or undo it. This happens after a `prisma db push`, or when someone changes a table by hand, for example to add the column `on_sale`. To keep the change:
+
+1. Get the schema from your last commit:
+
+   ```sh
+   git show HEAD:prisma/schema.prisma > old.prisma
+   ```
+
+2. Write what’s different in your database to a new migration. Start its name with the date and time of now, because Prisma runs migrations in the order of their names:
+
+   ```sh
+   npx prisma migrate diff --from-schema old.prisma --to-config-datasource --script -o prisma/migrations/20261226183704_add_sale/migration.sql
+   ```
+
+3. Open the new `migration.sql`. It should have only the change you want to keep. If it’s empty, the change was already in your last commit, so start again with an older one, such as `HEAD~1`.
+4. If the change was made by hand, add it to `schema.prisma` too. After a `db push` it’s already there.
+5. Tell Prisma that this migration already ran, and delete the old schema:
+
+   ```sh
+   npx prisma migrate resolve --applied 20261226183704_add_sale
+   rm old.prisma
+   ```
+
+To undo the change instead, use `psql`, for example with `alter table products drop column on_sale`. That deletes what’s in the column.
+
+<H2 id="prisma-8">What Prisma 8 does instead of a reset</H2>
+
+Prisma 8 has no reset command any more. We only cover a migration of another branch here. Prisma 8 then stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, and doesn’t run your migration.
+
+Be careful with the `prisma db update` command that it suggests. After the rename in our example, it wanted to delete the column `net_price` and create `price` again, with a 0 in all 240 rows. It asks before it deletes a column, so say no.
+
+In Prisma 8.0.1, these steps kept every price:
+
+1. Undo what the other branch renamed, here with `alter table products rename column net_price to price` in `psql`. If it only added something, skip this step.
+2. Run `npx prisma db sign 20261226T1815_init`, with the name of the last migration that both branches have. This tells Prisma that your database is at that point.
+3. Run `npx prisma db migrate`. It worked if Prisma says “Applied”, with the number of migrations your branch adds.
+
+<Opening>
+
+<H2 id="branchkit">Prevent it with Branchkit: a database for every branch</H2>
+
+Give every branch its own database, and the migration of one agent can’t get in the way of another. Otherwise you repair your dev database today, and the next worktree with a migration breaks it again. That’s why I made Branchkit.
+
+</Opening>
+
+Run `branchkit new` on a branch, and it gets its own copy of your dev database, with `.env` pointing to it. This works the same in Prisma 7 and 8.
+
+Branchkit is open source. You need macOS or Linux, and Postgres 13 or newer. Postgres in Docker works too. Our guide about [a database for every worktree](/blog/postgres-database-per-git-worktree) says how you merge the data of a branch, delete old copies, and how much disk space they take.
+
+<H3 id="setup">Set up Branchkit once for your project</H3>
+
+1. Install Branchkit. Let your coding agent do it, or run the command yourself. Both also add a skill, a short text that tells your agents to ask you before they change your dev database:
+
+   <Install />
+
+2. Open a new terminal in the folder of your project, and run this. Press Enter if it found the right dev database:
+
+   ```sh
+   branchkit init
+   ```
+
+3. Let `.env` follow when you switch branches:
+
+   ```sh
+   branchkit hook install
+   ```
+
+Without step 3, `.env` still has the database of the last branch after a switch. In our test that brought the reset message right back.
+
+Every copy starts from your dev database, so that one has to work first. If it still has the migration of `fix-tax`, run `branchkit new` on that branch now, so it keeps its change. Then take the migration out of the dev database by hand.
+
+<H3 id="new">Start a branch with its own database</H3>
+
+Run `branchkit new` once on every new branch, before its first migration. This is the shop again, with you on `add-sale`:
+
+```sh
+git checkout -b add-sale
+branchkit new
+```
+
+```ansi
+.env: DATABASE_URL → shop_dev_add_sale
+\e[32mcreated shop_dev_add_sale\e[0m
+  a copy of shop_dev as of just now
+```
+
+Restart your app, and run your migrations as you always do. The agent on `fix-tax` gets a worktree and a database of its own. Git leaves `.env` out of a new worktree, so copy it first:
+
+```sh
+git worktree add ../shop-fix-tax -b fix-tax main
+cp .env ../shop-fix-tax/.env
+cd ../shop-fix-tax
+branchkit new
+```
+
+Install the packages in the new folder, for example with `npm install`, and the agent can start. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
+
+<H3 id="reset">Get a branch unstuck without a repair</H3>
+
+A changed file, a `db push` or a failed migration can still happen on a branch with its own database. Then a fresh copy is enough, but you lose the data you changed on that branch.
+
+1. Correct the migration file or `schema.prisma`.
+2. Run `branchkit reset`, and answer yes. It replaces the branch’s database with a new copy of your dev database.
+3. Run `npx prisma migrate dev`.
+
+Prisma’s own reset leaves you with empty tables. After `branchkit reset`, all 240 rows were there again, and Prisma ran the corrected migration on them.
+
+To keep that data too, run `branchkit checkpoint save before-tax` before a migration you don’t trust. `branchkit checkpoint restore before-tax` takes the branch back to that moment.
+
+<H2 id="compare">Fixing it by hand and Branchkit compared</H2>
+
+Fix it by hand if it happens once, or if you need the data that you changed on a branch. Use Branchkit if you often switch between branches with migrations.
+
+<Table
+  caption="What went wrong"
+  head={["By hand", "On a branch with its own database"]}
+  rows={[
+    ["Another branch ran a migration", "Merge it, or undo it", "Doesn’t happen"],
+    ["A migration failed halfway", "Clean up, and mark it as rolled back", <code>branchkit reset</code>],
+    ["A migration file changed", "Put it back, and write a new one", <code>branchkit reset</code>],
+    ["The database has no list of migrations", "Mark them as applied", "The same, by hand"],
+    ["The tables changed without a migration", "Compare, and write the migration", <code>branchkit reset</code>],
+  ]}
+/>
+
+We tested all of this on 26 December 2026, on a Mac with Postgres 18.4, Prisma 7.10.1 and 8.0.1, and Branchkit 0.6.0.

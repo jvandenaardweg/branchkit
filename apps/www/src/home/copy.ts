@@ -1,15 +1,15 @@
 import { INSTALL, PROMPT } from "./commands";
+import type { CopyKind } from "./commands";
 import { $ } from "./stage";
 import type { Stage } from "./stage";
 
 /** One sentence on one line. A narrow panel leaves out the end of it, see home.css. */
 const sentence = (start: string, more: string, most: string) =>
   `${start}<span class="more">${more}<span class="most">${most}</span></span>.`;
-const COPIES = {
+const COPIES: Record<CopyKind, { text: string; next: string }> = {
   prompt: { text: PROMPT, next: sentence("Prompt copied", ", ready to paste", " into your coding agent") },
   install: { text: INSTALL, next: sentence("Command copied", ", ready to run", " in your terminal") },
 };
-export type CopyKind = keyof typeof COPIES;
 
 /** For places that block the clipboard API, such as a page inside a frame. */
 function copyOld(text: string) {
@@ -29,13 +29,22 @@ function copyOld(text: string) {
   return done;
 }
 
-async function copyText(text: string) {
+export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
     return copyOld(text);
   }
+}
+
+/** For a screen reader, which only says what changes. */
+export function say(text: string) {
+  const live = $("#live");
+  live.textContent = "";
+  setTimeout(() => {
+    live.textContent = text;
+  }, 60);
 }
 
 /** Cloudflare counts the requests to each address, so this is how many clicks each button gets. See the README. */
@@ -84,9 +93,8 @@ function breakable(text: string) {
   return parts;
 }
 
-/** Copy buttons, and the panel that shows what was copied under the button that copied it. */
+/** Copy buttons, and the panel that shows what was copied under the button that copied it. In an article the text is already there. */
 export function startCopy({ reduced, signal }: Stage) {
-  const live = $("#live");
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
   let panel: HTMLElement | null = null;
   let leave = 0;
@@ -120,7 +128,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }, 12_000);
   };
 
-  const copy = async (button: HTMLElement, host: HTMLElement) => {
+  const copy = async (button: HTMLElement, host: HTMLElement | null) => {
     const kind = button.dataset.copy as CopyKind;
     const { text, next } = COPIES[kind];
     const ok = await copyText(text);
@@ -140,6 +148,16 @@ export function startCopy({ reduced, signal }: Stage) {
     }, 2000);
     labels.set(button, label);
 
+    if (!host) {
+      close();
+      if (!ok) {
+        getSelection()?.selectAllChildren($("code", button.parentElement as HTMLElement));
+      }
+      const words = document.createElement("p");
+      words.innerHTML = title;
+      say(words.textContent);
+      return;
+    }
     clearTimeout(leave);
     panel?.remove();
     const said = document.createElement("div");
@@ -162,10 +180,7 @@ export function startCopy({ reduced, signal }: Stage) {
     if (!ok) {
       getSelection()?.selectAllChildren(code);
     }
-    live.textContent = "";
-    setTimeout(() => {
-      live.textContent = $(".said-head b", said).textContent;
-    }, 60);
+    say($(".said-head b", said).textContent);
     linger();
   };
 
@@ -199,10 +214,9 @@ export function startCopy({ reduced, signal }: Stage) {
         return;
       }
       const button = at.closest<HTMLElement>("[data-copy]");
-      const host = button?.closest<HTMLElement>(".duo, .install, .row, .top");
-      if (button && host) {
+      if (button) {
         count(button.dataset);
-        copy(button, host);
+        copy(button, button.closest<HTMLElement>(".duo, .install, .row, .top"));
       }
     },
     { signal }

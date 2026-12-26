@@ -8,7 +8,7 @@ import type { CSSProperties, ReactNode } from "react";
  */
 
 /** Quiet, white, green for what belongs to a branch, red for what breaks or was removed, amber for what still has to run. */
-type Ink = "q" | "w" | "g" | "r" | "a";
+export type Ink = "q" | "w" | "g" | "r" | "a";
 
 const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
 const time = (at?: number, takes?: number) =>
@@ -189,7 +189,8 @@ const ICONS = {
   prompt: "M5 7l5 5-5 5M13 17h6",
   spark:
     "M12 3.500c.8 5.300 3.200 7.700 8.500 8.500c-5.300 .8-7.700 3.200-8.500 8.500c-.8-5.300-3.200-7.700-8.500-8.500c5.300-.8 7.700-3.200 8.500-8.500z",
-  table: "M4 5h16v14H4zM4 10h16M10 10v9",
+  table: "M4 5h16v14H4zM4 10h16M10 10v9M4 14.500h16",
+  window: "M3 5h18v14.500H3zM3 9.500h18M5.700 7.250h.01M8 7.250h.01",
 };
 export type IconName = keyof typeof ICONS | "database";
 export const ICON_NAMES = ["database", ...Object.keys(ICONS)] as IconName[];

@@ -51,11 +51,11 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-right: auto; font-weight: 550; font-size: 18px; letter-spacing: -.015em; text-decoration: none; }
 .brand svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .top .btn { min-height: 44px; padding: 0 18px; }
-.top .gh { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 16px; color: var(--quiet); text-decoration: none; white-space: nowrap; }
-@media (hover: hover) { .top .gh:hover { color: var(--ink); } }
-.top.ready .btn, .top.ready .gh { transition: opacity .2s, visibility .2s, translate .25s, background-color .15s, color .15s; }
+.top :is(.gh, .nav) { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 16px; color: var(--quiet); text-decoration: none; white-space: nowrap; }
+.top .nav[aria-current] { color: var(--ink); } @media (hover: hover) { .top :is(.gh, .nav):hover { color: var(--ink); } }
+.top.ready :is(.btn, .gh, .nav) { transition: opacity .2s, visibility .2s, translate .25s, background-color .15s, color .15s; }
 /* 187px is the button's width and gap; start.ts measures it once the script runs. */
-.top.at-top .btn { opacity: 0; visibility: hidden; } .top.at-top .gh { translate: var(--away, 187px) 0; }
+.top.at-top .btn { opacity: 0; visibility: hidden; } .top.at-top :is(.gh, .nav) { translate: var(--away, 187px) 0; }
 
 /* ---------- Hero ---------- */
 /* Above the page under it, for the panel that opens under its buttons. */
@@ -157,6 +157,18 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
+
+/* ---------- The newest articles, above the footer: one, two or three next to each other ---------- */
+.from-blog { margin: 0 var(--gutter); font-size: 16px; }
+.from-blog > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; padding: 0 30px; }
+.from-blog h2 { font: 500 16px/1.4 var(--sans); letter-spacing: 0; }
+.from-blog div a { padding-block: 11px; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
+.from-blog ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -1px; padding-right: 1px; } .from-blog li { margin-right: -1px; }
+.from-blog li a { display: block; height: 100%; padding: 24px 30px 28px; text-decoration: none; transition: background-color .15s; } .from-blog li a:focus-visible { outline-offset: -4px; }
+.from-blog span { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 15px; color: var(--quiet); } .from-blog time { white-space: nowrap; }
+.from-blog b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+.from-blog li a:active { background: #181816; }
+@media (hover: hover) { .from-blog div a:hover { text-decoration-color: currentColor; } .from-blog li a:hover { background: var(--panel); } .from-blog li a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -287,7 +299,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said.failed .said-head svg { stroke: var(--coral); }
 /* The panel under the install command shows it in full, without the layout of the command above it. */
 .install .said code { padding: 0; text-indent: 0; white-space: normal; }
-@media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready .btn, .top.ready .gh, .agent-line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top.ready :is(.btn, .gh, .nav), .agent-line { transition: none; } }
 
 /* ---------- A page that doesn't exist ---------- */
 .lost { display: grid; place-content: center; justify-items: center; gap: 32px; min-height: 100svh; padding: 24px; text-align: center; }
@@ -304,6 +316,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { height: 100%; border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
+@media (max-width: 999px) { .from-blog ul:has(li:nth-child(3)) { grid-auto-flow: row; } .from-blog ul:has(li:nth-child(3)) li + li { margin-top: -1px; } }
 @media (max-width: 800px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 @media (min-width: 761px) { .install wbr { display: none; } } @media (min-width: 761px) and (max-width: 999px) { .demo { --rows: 1; } }
 @media (max-width: 760px) {
@@ -320,22 +333,25 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   /* The whole install command, over as many lines as it needs. */
   .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px 28px; font-size: 14px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; } .install .said { width: calc(100% + 2px); }
 }
+@media (max-width: 760px) { .from-blog ul { grid-auto-flow: row; } .from-blog li + li { margin-top: -1px; } .from-blog > div { padding-inline: 20px; } .from-blog li a { padding: 18px 20px 20px; } }
 @media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
 @media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card p { margin-top: 8px; font-size: clamp(16px, 6cqi, 17px); } }
 @media (max-width: 600px) {
   .duo { flex-direction: column; align-self: stretch; margin-top: 28px; } .agent-line ul { gap: 14px; }
   /* The GitHub link makes room for the copy button after the first screen. It is also in the footer. */
-  .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top .gh { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
+  .top { padding: 0 16px; } .top .gh { padding: 0; } .top .btn { position: absolute; right: 16px; } .top.at-top :is(.gh, .nav) { translate: none; } .top:not(.at-top) .gh { opacity: 0; visibility: hidden; }
+  .brand { margin-right: 0; } .top .nav { margin-right: auto; padding: 0 8px; }
   .foot { padding-inline: 20px; gap: 0 14px; }
   .said { font-size: 16px; } .said-text { font-size: 14px; line-height: 1.55; } .top .said { right: 16px; } .row .said { left: 20px; right: 20px; width: auto; }
 }
+@media (max-width: 430px) { .top .btn { padding: 0 13px; font-size: 15px; } } @media (max-width: 380px) { .top { gap: 2px; } .top .btn { padding: 0 10px; } .brand { gap: 7px; } }
 @media (max-width: 480px) { .sec-head br { display: none; } h2, .beside h2 { font-size: min(29px, 7.2vw); } .lead h2 { font-size: min(34px, 8.2vw); }   /* small enough for each sentence on a line of its own */ }
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
 @media (max-width: 389px) { .window { font-size: 12.5px; } .demo { --rows: 3; } } @media (max-width: 370px) { .window { font-size: 12px; } }
 @media (max-width: 359px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s var(--at) both; } }
 /* Very narrow, which is also what a phone shows when someone zooms in. */
+@media (max-width: 350px) { .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; } }
 @media (max-width: 330px) {
-  .top .btn { display: none; } .top:not(.at-top) .gh { opacity: 1; visibility: visible; }
   .row > p code { white-space: normal; } .duo .btn, .install .btn, .row .btn { min-width: 0; padding: 8px 10px; white-space: normal; line-height: 1.2; }
 }
 @media (max-width: 280px) { .gh span { display: none; } }

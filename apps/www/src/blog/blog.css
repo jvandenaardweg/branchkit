@@ -1,0 +1,259 @@
+/* The pages under /blog. They come after home.css, which has the colors, the frame, the top bar and the footer. */
+
+/* From the lines of the frame to the text. Everything on these pages starts at this distance. */
+.blog { --in: 44px; }
+@media (max-width: 1099px) { .blog { --in: 30px; } }
+@media (max-width: 640px) { .blog { --in: 20px; } }
+@media (max-width: 480px) { .blog { --in: 16px; } }
+
+/* ---------- Top bar and footer ---------- */
+.blog .top .btn { margin-left: 6px; }
+.blog .foot { padding-inline: var(--in); }
+/* Unlike on the homepage, the button is always there. GitHub is also in the footer. */
+@media (max-width: 600px) { .blog .top .btn { position: static; } .blog .top .gh { display: none; } }
+@media (max-width: 380px) { .blog .top .btn { margin: 0; } }
+
+/* ---------- Opening ---------- */
+.a-head { padding: 56px var(--in) 48px; }
+/* The top corners are behind the bar, so only half of them would show. */
+.a-head::after { clip-path: inset(12px 0 0); }
+.a-head h1 { max-width: 15em; font-size: clamp(44px, 5vw, 64px); } .a-head .over + h1 { margin-top: 18px; font-size: clamp(34px, 4.2vw, 56px); }
+.a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
+.with-cover { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; column-gap: 30px; padding: 0; }
+.with-cover > div { padding: 60px var(--in); } .with-cover .over + h1 { font-size: clamp(34px, 3.6vw, 46px); }
+.with-cover .cover { --panel: var(--ground); padding-right: 30px; }
+.over { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
+.over a { display: inline-block; margin: -13px -10px; padding: 13px 10px; }   /* easy to tap, and the text stays where it was */
+/* Below the title: who wrote it, and a button to copy the article, with the other ways to take it along behind the arrow. */
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: -1px; padding: 14px var(--in); }
+.copy-page { position: relative; display: flex; }
+.copy-page .btn { min-height: 44px; gap: 10px; padding: 0 14px; font-size: 15px; } .copy-page .btn span { min-width: 76px; text-align: left; }
+.copy-page .btn:first-child { border-radius: 4px 0 0 4px; } .copy-page .btn + .btn { width: 44px; margin-left: -1px; padding: 0; border-radius: 0 4px 4px 0; }
+.copy-page svg { flex: none; width: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .copy-page [aria-expanded=true] svg { rotate: 180deg; }
+.copy-page ul { position: absolute; z-index: 14; top: calc(100% + 8px); right: 0; width: 320px; max-width: calc(100vw - 2 * var(--in)); padding: 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .copy-page [hidden] { display: none; }
+.copy-page li > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.4; text-align: left; text-decoration: none; }
+.copy-page li span { color: var(--quiet); } .copy-page li b { display: block; font-size: 16px; font-weight: 500; color: var(--ink); }
+.copy-page li > :active { background: #2a2a28; } @media (hover: hover) { .copy-page li > :hover { background: #232321; } }
+.by { display: flex; align-items: center; gap: 14px; } .by .meta { text-wrap: balance; }
+.meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
+.author { flex: none; border-radius: 50%; }
+.small { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
+.blog :is(.prose, .meta, .trust, .over) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
+@media (hover: hover) { .blog :is(.prose, .meta, .trust, .over) a:hover { text-decoration-color: currentColor; } }
+
+/* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
+.cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
+.still, .still * { animation: none !important; } .still { pointer-events: none; }
+
+/* ---------- Overview ---------- */
+.filter { margin-top: -1px; }
+.filter > div { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px calc(var(--in) - 16px); }
+.filter button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: none; color: var(--quiet); font-size: 16px; }
+.filter [aria-pressed=true] { background: #232321; color: var(--ink); } @media (hover: hover) { .filter button:hover { color: var(--ink); } }
+
+.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > .cell { margin: 0 -1px -1px 0; }
+.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.a-card { display: flex; flex-direction: column; text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
+.a-card .panel { padding: 14px calc(var(--in) - 9px); border-bottom: 1px solid var(--line); }
+.a-card .txt { flex: 1; display: flex; flex-direction: column; padding: 26px var(--in); }
+.a-card :is(h2, h3) { font-size: 22px; line-height: 1.25; letter-spacing: -.02em; }
+.a-card p { margin-top: 10px; font-size: 16px; color: var(--quiet); text-wrap: pretty; }
+.a-card .meta { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 16px; font-size: 15px; } .a-card .meta span { color: var(--ink); }
+.a-card .go { display: flex; margin-top: auto; padding-top: 24px; } .go .btn { min-height: 46px; }
+@media (hover: hover) { .a-card:hover :is(h2, h3) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } .a-card:hover .btn.line { background: #232321; box-shadow: inset 0 0 0 1px #6d6d67; } }
+.a-card { transition: background-color .15s; } .a-card:active { background: #181816; } .a-card:active .btn.line { background: #2a2a28; }
+.big .panel { padding-block: 24px; } .big .txt { padding-block: 34px 32px; }
+.big h2 { font-size: clamp(26px, 2.5vw, 34px); line-height: 1.15; letter-spacing: -.026em; }
+.big p:not(.meta) { margin-top: 14px; font-size: 18px; } .big .meta { font-size: 16px; }
+
+/* ---------- An article: the contents ---------- */
+.where { display: none; position: sticky; z-index: 12; top: 64px; margin-top: -1px; border: 1px solid var(--line); background: var(--ground); }
+.where button { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; height: 54px; padding: 0 calc(var(--in) - 6px) 0 var(--in); border: 0; background: none; font-size: 17px; text-align: left; }
+.where .now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where svg { flex: none; width: 24px; fill: none; stroke: var(--quiet); stroke-width: 1.5; } .where [aria-expanded=true] svg { rotate: 180deg; }
+/* It lies on the lower edge of the bar, and is full when the text ends. */
+.where button::after { content: ""; position: absolute; left: 0; bottom: -1px; width: calc(var(--read, 0) * 100%); height: 2px; background: var(--leaf); }
+.where ul { position: absolute; left: -1px; right: -1px; top: 100%; columns: 2; column-gap: 40px; max-height: calc(100svh - 140px); overflow-y: auto; overscroll-behavior: contain; padding: 16px 32px 24px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .where [hidden] { display: none; }
+.where li { break-inside: avoid; }
+.where a { display: flex; align-items: center; gap: 20px; min-height: 44px; padding: 0 20px; font-size: 17px; }
+.where a::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid var(--edge); border-radius: 50%; }
+.where a:is(.past, [aria-current])::before { border-color: var(--leaf); } .where .past::before { background: var(--leaf); }
+.where [aria-current] { border-radius: 6px; background: #232321; }
+.where .inside a { padding-left: 44px; } .where .inside [aria-current] { margin-left: 24px; padding-left: 20px; }
+:is(.where, .graph) a { color: var(--quiet); text-decoration: none; } :is(.where, .graph) a[aria-current] { color: var(--ink); }
+@media (hover: hover) { :is(.where, .graph) a:hover { color: var(--ink); } }
+
+/* On the right of the text, which starts below the title. It comes first in the page, so with a keyboard you get there before the text. */
+.with-side { display: grid; grid-template-columns: minmax(0, 1fr) 290px; margin-top: -1px; }
+.side { grid-area: 1 / 2; margin-left: -1px; padding: 56px 24px 56px 40px; } .with-side > .prose { grid-area: 1 / 1; }
+/* A row is as high as a link, and the line runs from the middle of one to the middle of the next. */
+.graph { --row: 40px; position: sticky; top: 112px; } .graph .small { margin-bottom: 14px; }
+.graph li { --s: clamp(0, var(--read, 0) * var(--n) - var(--i), 1); position: relative; }
+.graph a { display: flex; align-items: center; min-height: var(--row); padding-left: 28px; font-size: 16px; line-height: 1.3; transition: color .15s; } .graph .inside a { padding-left: 46px; }
+.graph svg { position: absolute; left: 0; top: calc(var(--row) / 2); width: 40px; height: var(--row); overflow: visible; fill: none; stroke: #3b3a36; stroke-width: 1.5; pointer-events: none; }
+.graph .read { stroke: var(--leaf); stroke-dasharray: var(--s) 2; }
+.graph li::after { content: ""; position: absolute; left: 0; top: calc(var(--row) / 2 - 5px); width: 10px; height: 10px; border: 1.5px solid #55544e; border-radius: 50%; background: var(--ground); transition: background .2s, border-color .2s; } .graph .inside::after { left: 20px; }
+.graph li:has(.past, [aria-current])::after { border-color: var(--leaf); } .graph li:has(.past)::after { background: var(--leaf); }
+@media (max-height: 640px) { .graph { --row: 30px; top: 80px; } }
+@media (prefers-reduced-motion: reduce) { .graph :is(a, li::after), .graph li::after { transition: none; } }
+
+/* ---------- Text to read: a little quieter than titles, about 70 characters on a line ---------- */
+.prose { container-type: inline-size; counter-reset: figure; padding: 40px var(--in) 84px; font-size: 18px; line-height: 1.7; color: #d6d5cd; }
+.prose > * { max-width: 740px; } .prose > :is(p, ul, ol) { max-width: 690px; }
+.prose :is(p, li) { text-wrap: pretty; } .prose > * + p { margin-top: 20px; }
+.prose :is(h2, h3) { position: relative; color: var(--ink); }
+.prose h2 { margin-top: 76px; font-size: 30px; line-height: 1.2; letter-spacing: -.024em; } .prose h2 + * { margin-top: 16px; } .prose > h2:first-child { margin-top: 0; }
+.prose h3 { margin-top: 52px; font-size: 23px; line-height: 1.3; letter-spacing: -.02em; } .prose h3 + p { margin-top: 12px; }
+.prose :is(ul, ol) { margin: 16px 0 0; padding-left: 22px; } .prose ul { list-style: disc; } .prose li + li { margin-top: 8px; } .prose li::marker { color: var(--faint); } .prose li > .code { margin: 12px 0 20px; }
+.prose :not(pre) > code { padding: 2px 5px; border-radius: 3px; background: #20201e; color: var(--ink); font-size: .86em; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* The link of a heading, in the room on its left. Not where there is no room, or nothing to point with. */
+.prose .to-here { position: absolute; top: 0; left: -34px; display: grid; place-items: center; width: 34px; height: 1lh; color: var(--quiet); opacity: 0; transition: opacity .12s, color .12s; }
+.to-here svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.prose .to-here:is(:focus-visible, .copied) { opacity: 1; } .prose .to-here.copied { color: var(--leaf); }
+@media (hover: hover) { .prose :is(h2, h3):hover .to-here { opacity: 1; } .prose .to-here:not(.copied):hover { color: var(--ink); } }
+@media (max-width: 640px), (hover: none) { .prose .to-here { display: none; } }
+
+.prose table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: 16px; line-height: 1.45; } .prose caption { padding-bottom: 12px; text-align: left; color: var(--quiet); }
+.prose :is(th, td) { padding: 14px 20px 14px 0; border-block: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; } .prose thead th { padding-top: 0; border-top: 0; color: var(--quiet); }
+.prose tbody th { color: var(--ink); } .prose td { color: var(--quiet); } .prose td:last-child { padding-right: 0; color: var(--leaf); } .prose td code { padding: 0; background: none; color: inherit; }
+/* The first column has the same words. */
+@media (min-width: 601px) { .prose caption { position: absolute; clip-path: inset(50%); } }
+@media (max-width: 600px) {
+  .prose thead { position: absolute; clip-path: inset(50%); } .prose tr { display: block; padding: 14px 0; border-top: 1px solid var(--line); } .prose tbody :is(th, td) { display: block; padding: 0; border: 0; }
+  .prose tbody td { display: grid; grid-template-columns: 124px 1fr; column-gap: 14px; margin-top: 4px; } .prose td::before { content: attr(data-name); color: var(--quiet); }
+}
+
+/* ---------- Figures ---------- */
+.fig { counter-increment: figure; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 36px 0 40px; }
+/* The frame of the page, a little lighter and with its squares on the corners, so a drawing stands out from the text. */
+.plate { position: relative; margin: 6px 0; border: 1px solid #45443f; background: #151514; }
+.plate::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M.5.5h8v8h-8z' fill='%230f0f0e' stroke='%23a5a49c'/%3E%3C/svg%3E"); content: ""; position: absolute; inset: -5px; pointer-events: none; background: var(--m) 0 0, var(--m) 100% 0, var(--m) 0 100%, var(--m) 100% 100%; background-repeat: no-repeat; }
+/* There is one drawing for a phone and one for a desktop, so that its text is about as large as it says here on both. */
+.fig .pic { --text: 13px; max-width: 420px; margin: auto; } .fig .on-wide { --text: 14px; display: none; max-width: none; }
+@container (min-width: 640px) { .fig .on-narrow { display: none; } .fig .on-wide { display: block; } }
+.fig .tile { fill: var(--ground); } .fig text { stroke: none; }
+.fig figcaption { font-size: 16px; line-height: 1.5; color: var(--quiet); } .fig b { font-weight: 500; color: var(--ink); }
+.fig figcaption > :first-child::before { content: "Fig. " counter(figure); margin-right: 10px; font: 15px var(--mono); } .fig figcaption > p + p { margin-top: 6px; max-width: 60ch; text-wrap: balance; }
+
+/* ---------- Branchkit as the solution: solid green, as on the homepage ---------- */
+/* Right after the introduction: the two ways through the article. */
+.ways { display: grid; grid-template-columns: 1fr 1fr; margin-top: 40px; }
+.way { border: 1px solid var(--edge); border-radius: 6px 0 0 6px; background: var(--panel); } .blog .prose .way { text-decoration: none; }
+.way.own { border-color: var(--green); border-radius: 0 6px 6px 0; }
+.way .pic { margin-top: 12px; }
+.way span { display: block; padding: 6px 26px 28px; font-size: 16.5px; line-height: 1.5; color: var(--quiet); text-wrap: pretty; }
+.way b { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font: 480 21px/1.3 var(--head); letter-spacing: -.02em; color: var(--ink); }
+:is(.way b, .opening .name) svg { flex: none; width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.way:focus-visible { outline-offset: -4px; } @media (hover: hover) { .way:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
+
+/* The part about Branchkit begins on green, from one side of the text to the other. */
+.prose > .opening { max-width: none; margin: 84px calc(-1 * var(--in)) 48px; padding: 52px var(--in) 56px; background: var(--green); color: var(--quiet); }
+.opening .name { display: flex; align-items: center; gap: 10px; font: 550 20px/1.3 var(--sans); letter-spacing: -.015em; color: var(--ink); } .opening .name svg { width: 28px; }
+.prose .opening h2 { max-width: 15em; margin-top: 18px; scroll-margin-top: 24px; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.12; letter-spacing: -.028em; }
+.opening h2 + p { max-width: 640px; } .prose .opening code { background: rgb(0 0 0 / .28); } .prose .opening .copied { color: var(--ink); }
+
+/* ---------- Code ---------- */
+.code { position: relative; margin: 22px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
+.code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; color: var(--ink); }
+/* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
+.code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .prose .whole { white-space: nowrap; }
+/* A word in a command stays in one piece, unless it is longer than a line on a phone, such as the path of a file. */
+.code .whole { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; }
+.code:not(.out) .line:first-child { padding-right: 40px; }   /* room for the button */
+.code .copy { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--quiet); }
+.copy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.done-icon, .copied .copy-icon { display: none; } .copied .done-icon { display: inline; } .code .copied { color: var(--leaf); }
+@media (hover: hover) { .code .copy:not(.copied):hover { color: var(--ink); } }
+/* The prompt and the command that install Branchkit: one box, the same in every article. */
+.install-box { margin: 28px 0 26px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); line-height: 1.5; } li > .install-box { margin-top: 16px; }
+.install-box > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; padding: 18px 20px 20px; } .install-box > div + div { border-top: 1px solid var(--edge); }
+.install-box p { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; color: var(--ink); }
+.install-box svg { flex: none; width: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.prose .install-box code { display: block; padding: 0; background: none; font: 14px/1.65 var(--mono); letter-spacing: -.02em; text-wrap: pretty; } .install-box .stay { white-space: nowrap; } .install-box .program { color: var(--leaf); } .install-box .flag { color: var(--amber); } .install-box code:has(.program) { padding-left: 2ch; text-indent: -2ch; }
+.install-box .btn { grid-column: 2; grid-row: 1 / 3; min-width: 196px; min-height: 46px; padding: 0 14px; }
+/* What the terminal answers: no box to copy from. */
+.code.out { border-color: var(--line); background: none; } .code.out pre { color: #b9b8b0; } .code + .code.out { margin-top: -12px; }
+
+/* ---------- Who wrote it, where it comes from and what to read next ---------- */
+.trust { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-top: -1px; padding-right: 1px; }
+.trust > .cell { margin-right: -1px; padding: 30px var(--in) 32px; font-size: 16px; color: var(--quiet); }
+.trust .small { margin-bottom: 10px; color: var(--ink); } .trust .by { margin: 14px 0 16px; } .trust b { font-size: 17px; font-weight: 500; color: var(--ink); }
+.trust p { text-wrap: balance; } .trust p + p { margin-top: 10px; } .links { display: flex; gap: 14px; } .trust li { padding: 4px 0; }
+@media (max-width: 1099px), (hover: none) {
+  .trust li { padding: 0; } .trust :is(li, .links) a { display: inline-flex; align-items: center; min-height: 44px; } .trust ul { margin-top: 4px; } .trust p.links { gap: 22px; margin-top: 2px; }
+}
+.next-head { margin-top: -1px; padding: 34px var(--in); } .next-head h2 { font-size: 32px; }
+
+/* ---------- Large screens ---------- */
+@media (min-width: 1100px) {
+  .two > :not(:only-child) .panel { padding: 14px 90px; }
+  /* The sources are below the contents. */
+  .trust { grid-template-columns: minmax(0, 1fr) 290px; padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-left: -1px; padding-inline: 40px 24px; }
+}
+@media (min-width: 900px) { .trust > .cell > p { max-width: 580px; } }
+@media (min-width: 641px) {
+  /* A card of its own: the picture on the left, the text on the right. */
+  .two > :only-child { grid-column: 1 / -1; flex-direction: row; } .two > :only-child .panel { flex: 0 0 50%; padding: 14px; border-bottom: 0; border-right: 1px solid var(--line); }
+}
+
+/* ---------- Smaller screens ---------- */
+@media (max-width: 1099px) {
+  /* The bar with the contents is under the top bar. */
+  html:has(.where) { scroll-padding-top: 172px; }
+  .where { display: block; } .with-side { display: block; margin: 0; } .side { display: none; }
+  .prose { margin-top: -1px; padding-inline: max(44px, 50% - 360px); } .prose > :is(*, p, ul, ol) { max-width: 720px; }
+  .prose > .opening { max-width: 720px; margin-inline: 0; padding-inline: 44px; border-radius: 6px; }
+  .with-cover .cover { padding-right: 16px; }
+  .three .txt { padding-block: 22px; }
+}
+/* On a low screen the bars would take too much of it. */
+@media (max-width: 1099px) and (max-height: 480px) { html:has(.where) { scroll-padding-top: 112px; } .where { position: relative; top: 0; } .where ul { max-height: none; } }
+@media (max-width: 899px) {
+  .trust, .with-cover { grid-template-columns: minmax(0, 1fr); } .trust { padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-top: -1px; }
+  .with-cover > div { padding-block: 48px 12px; }
+  /* The line of the sheet is as far from the frame as the text is. */
+  .with-cover .cover { width: calc(100% - 2 * var(--in) + 5.9%); max-width: none; padding: 0; }
+  .prose { padding-inline: var(--in); } .prose > .opening { max-width: none; margin-inline: calc(-1 * var(--in)); padding-inline: var(--in); border-radius: 0; }
+  .three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 641px) and (max-width: 899px) {
+  .three > :last-child:nth-child(odd) { grid-column: span 2; flex-direction: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
+}
+@media (max-width: 760px) {
+  .a-head .sub { margin-top: 16px; font-size: 17px; }
+  .prose, .trust > .cell { padding-block: 30px 34px; } .prose h2 { margin-top: 60px; } .prose > .opening { margin-block: 64px 40px; padding-block: 40px 36px; }
+  .code pre { padding: 16px; font-size: 13.5px; }
+  .prose .install-box code { font-size: 13.5px; } .install-box > div { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 18px; } .install-box .btn { grid-area: auto; margin-top: 8px; } li > .install-box { margin-left: -22px; }
+  .where ul { max-height: calc(100svh - 230px); }
+}
+/* Phones: these pages use the whole width of the screen, without lines on the sides. */
+@media (max-width: 640px) {
+  .blog .body { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border-inline: 0; }
+  .blog .foot { margin-inline: 0; border-bottom: 0; }
+  .a-head:not(.with-cover) { padding-bottom: 44px; }
+  .filter > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: calc(var(--in) - 14px); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .filter button { flex: none; padding: 0 14px; } .filter button:last-child { margin-right: 28px; }
+  .two, .three { grid-template-columns: minmax(0, 1fr); }
+  /* The icon says it here. Its words are only for a screen reader. */
+  .strip { gap: 14px; } .strip .meta { font-size: 15px; } .strip .whole { display: block; } .strip .meta i { display: none; } .strip .author { width: 40px; height: 40px; } .strip .btn:first-child { width: 44px; padding: 0; } .strip .btn span { position: absolute; clip-path: inset(50%); }
+  .blog .panel { padding: 14px calc(var(--in) - 2.8%); } .blog .txt { padding: 22px var(--in) 24px; } .go .btn { width: 100%; }
+  .where { border-inline: 0; } .where ul { left: 0; right: 0; columns: 1; padding: 10px 8px 18px; border-inline: 0; }
+  .prose { font-size: 17px; line-height: 1.62; } .prose h2 { font-size: 26px; } .prose h3 { font-size: 21px; }
+  .ways { grid-template-columns: 1fr; margin-top: 30px; } .way { border-radius: 6px 6px 0 0; } .way.own { border-radius: 0 0 6px 6px; } .way span { padding: 0 18px 22px; } .way .pic { margin-top: 4px; }
+}
+
+/* ---------- High contrast mode: what is picked gets an outline ---------- */
+@media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
+
+/* ---------- On paper: dark text on white, and only the article itself ---------- */
+@media print {
+  :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
+  .blog :is(.top, .skip, .copy-page, .where, .side, .copy, .to-here, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
+  .blog :is(.body, .prose, .a-head:has(.over), .with-cover > div, .strip, .trust > .cell) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
+  .with-side, .with-cover, .trust { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
+  .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }
+  .own { --ink: #111; } .prose > .opening { margin: 28pt 0 14pt; padding: 0; background: none; }
+  .pic, .pic * { animation: none !important; }
+  .plate { background: none; } .plate::after, .install-box .btn { display: none; } .install-box > div { display: block; }
+  .code, .install-box, .fig, tr, .trust > .cell { break-inside: avoid; } h2, h3 { break-after: avoid; }
+}

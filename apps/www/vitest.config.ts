@@ -1,9 +1,14 @@
+import mdx from "@mdx-js/rollup";
+import rehypeShiki from "@shikijs/rehype";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { highlight } from "./src/blog/highlight.ts";
+
 export default defineConfig({
-  plugins: [react()],
+  // The articles are made into React as in vite.config.ts.
+  plugins: [{ enforce: "pre", ...mdx({ rehypePlugins: [[rehypeShiki, highlight]] }) }, react()],
   test: {
     projects: [
       { extends: true, test: { name: "server", environment: "node", include: ["src/**/*.test.ts"] } },

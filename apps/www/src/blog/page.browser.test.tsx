@@ -1,0 +1,392 @@
+/** The articles in a real Chrome, used as a visitor does. */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import { INSTALL, PROMPT } from "../home/commands";
+import { $, $$ } from "../home/stage";
+import { ARTICLES, type Article } from "./articles";
+import { articleMarkdown } from "./markdown";
+import { ArticlePage, BlogPage } from "./page";
+import * as text from "./postgres-database-per-git-worktree.mdx";
+
+import "../styles/app.css";
+import "../home/home.css";
+
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root;
+/** The addresses that were asked for to count a click. */
+let counted: string[];
+
+/** The block of commands that starts with `command`. */
+const block = (command: string): HTMLElement => {
+  const found = $$(".code:not(.out)").find(({ textContent }) => textContent.startsWith(command));
+  if (!found) {
+    throw new Error(`No block starts with ${command}`);
+  }
+  return found;
+};
+
+/** Articles that don't exist: one that changed later and one to begin with, about two subjects. */
+const made = (count: number): Article[] =>
+  Array.from({ length: count }, (_, i) => ({
+    ...ARTICLES.worktrees,
+    slug: `article-${i + 1}`,
+    title: `Article ${i + 1}`,
+    subject: i % 2 ? "Data" : "Branches",
+    first: i === 2,
+  }));
+const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
+/** What each card says on its button. */
+const buttons = (): string[] => $$(".a-card .btn").map(({ textContent }) => textContent);
+const show = (node: ReactNode) => act(() => root.render(node));
+
+beforeEach(async () => {
+  counted = [];
+  // Also stops a smooth scroll that the test before this one started.
+  scrollTo({ top: 0, behavior: "instant" });
+  const real = window.fetch.bind(window);
+  vi.spyOn(window, "fetch").mockImplementation((address, options) => {
+    if (!String(address).startsWith("/c/")) {
+      return real(address, options);
+    }
+    counted.push(String(address));
+    return Promise.resolve(new Response());
+  });
+  const place = document.createElement("div");
+  document.body.append(place);
+  root = createRoot(place);
+  await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await act(() => root.unmount());
+  document.body.replaceChildren();
+  history.replaceState(null, "", location.pathname);
+  await page.viewport(1280, 800);
+});
+
+it("copies a block of commands as it is written, and says so for two seconds", async () => {
+  const commands = block("git worktree add");
+  const button = $(".copy", commands);
+  await userEvent.click(button);
+  await expect.poll(() => button.classList.contains("copied")).toBe(true);
+  expect(await navigator.clipboard.readText()).toBe("git worktree add -b fix-tax ../shop-fix-tax\ncp .env ../shop-fix-tax/.env");
+  await expect.poll(() => $("#live").textContent).toBe("Copied.");
+  await expect.poll(() => button.classList.contains("copied"), { timeout: 3000 }).toBe(false);
+  // Only the buttons for the install command and the prompt are counted.
+  expect(counted).toEqual([]);
+});
+
+describe("the box to install Branchkit", () => {
+  const button = (kind: string): HTMLElement => $(`.install-box [data-copy=${kind}]`);
+
+  it.each([
+    ["prompt", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["install", INSTALL, "Command copied, ready to run in your terminal."],
+  ])("copies the %s, which is what it shows", async (kind, copied, said) => {
+    const label = button(kind).textContent;
+    await userEvent.click(button(kind));
+    await expect.poll(() => button(kind).textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(copied);
+    expect($("code", button(kind).parentElement as HTMLElement).textContent).toBe(copied);
+    expect(counted).toEqual([`/c/${kind}-article`]);
+    await expect.poll(() => $("#live").textContent).toBe(said);
+    // The text is next to the button, so there is no panel that says it again.
+    expect($$(".said")).toEqual([]);
+    await expect.poll(() => button(kind).textContent, { timeout: 3000 }).toBe(label);
+  });
+
+  it("selects the text when copying does not work", async () => {
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    await userEvent.click(button("install"));
+    await expect.poll(() => button("install").textContent).toBe("Copy failed");
+    expect(String(getSelection())).toBe(INSTALL);
+    await expect.poll(() => $("#live").textContent).toBe("Copying failed, so copy this text yourself.");
+  });
+});
+
+it("says so when copying does not work", async () => {
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+  vi.spyOn(document, "execCommand").mockReturnValue(false);
+  const button = $(".copy", block("branchkit init"));
+  await userEvent.click(button);
+  await expect.poll(() => $("#live").textContent).toBe("Copying did not work. Select the text and copy it.");
+  expect(button.classList.contains("copied")).toBe(false);
+});
+
+it("has nothing to copy on what a terminal prints", () => {
+  expect($$(".code.out").length).toBeGreaterThan(0);
+  expect($$(".code.out .copy")).toEqual([]);
+});
+
+it.each([
+  ["prompt", PROMPT],
+  ["install", INSTALL],
+])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
+  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
+  await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
+  expect(counted).toEqual([`/c/${kind}-blog`]);
+});
+
+it("names the column of every cell in the table, for phones", () => {
+  const [, ...columns] = $$("thead th").map(({ textContent }) => textContent);
+  for (const row of $$("tbody tr")) {
+    expect($$("td", row).map(({ dataset }) => dataset.name)).toEqual(columns);
+  }
+});
+
+it("keeps a name in the text on one line, and lets a command go on at the next word", () => {
+  const code = (words: string): Element | undefined => $$(".prose p code, .prose li code").find(({ textContent }) => textContent === words);
+  expect(code("add-sale")?.className).toBe("whole");
+  expect(code("branchkit merge --undo")?.className).toBe("");
+});
+
+describe("a heading", () => {
+  it("has a link to itself, which also copies its address", async () => {
+    const link = $("#merge .to-here");
+    expect(link.getAttribute("aria-label")).toBe("Copy link to: Merge your code and your data");
+    await userEvent.click(link);
+    await expect.poll(() => link.classList.contains("copied")).toBe(true);
+    expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#merge`);
+    expect(location.hash).toBe("#merge");
+  });
+
+  it("is called what it says, without the link", () => {
+    for (const heading of $$(".prose :is(h2, h3)[aria-labelledby]")) {
+      expect($(`#${heading.getAttribute("aria-labelledby")}`).textContent).toBe(heading.textContent);
+    }
+  });
+});
+
+describe("the button to copy the article", () => {
+  const [main, more] = [".copy-page .btn", ".copy-page [aria-expanded]"];
+  const isOpen = () => $("#copy-ways").checkVisibility();
+
+  it("copies it as markdown, the same as in its file", async () => {
+    await userEvent.click($(main));
+    await expect.poll(() => $(main).textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(articleMarkdown(ARTICLES.worktrees, text));
+    await expect.poll(() => $("#live").textContent).toBe("Copied.");
+    await expect.poll(() => $(main).textContent, { timeout: 3000 }).toBe("Copy page");
+  });
+
+  it("opens a list with the markdown file and the address", async () => {
+    expect(isOpen()).toBe(false);
+    await userEvent.click($(more));
+    expect(isOpen()).toBe(true);
+    expect($("#copy-ways a").getAttribute("href")).toBe("/blog/postgres-database-per-git-worktree.md");
+    await userEvent.click($("#copy-ways li:last-child button"));
+    await expect.poll(() => $(main).textContent).toBe("URL copied");
+    expect(await navigator.clipboard.readText()).toBe("https://branchkit.dev/blog/postgres-database-per-git-worktree");
+    // The list closes, and the keyboard goes on from the button that says what happened.
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe($(main));
+  });
+
+  it("closes the list with Escape", async () => {
+    await userEvent.click($(more));
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe($(more));
+  });
+
+  it("says so when copying does not work", async () => {
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    await userEvent.click($(main));
+    await expect.poll(() => $(main).textContent).toBe("Copy failed");
+    await expect.poll(() => $("#live").textContent).toBe("Copying did not work.");
+  });
+});
+
+describe("the figures", () => {
+  it("have one drawing for a phone and one for a desktop, which say the same", () => {
+    expect($$(".fig")).toHaveLength(3);
+    const words = (drawing: Element) => $$("text", drawing as HTMLElement).map(({ textContent }) => textContent);
+    for (const figure of $$(".fig")) {
+      const [phone, desktop] = $$(".pic", figure);
+      expect(words(phone).length).toBeGreaterThan(5);
+      expect(words(phone).toSorted()).toEqual(words(desktop).toSorted());
+      // And in words, for who can't see it.
+      expect($("figcaption > p + p", figure).textContent).not.toBe("");
+    }
+  });
+
+  it.each([320, 390, 1280])("have all their text in the picture on a screen of %d pixels", async (width) => {
+    await page.viewport(width, 800);
+    const drawings = $$(".plate .pic").filter((drawing) => drawing.checkVisibility());
+    expect(drawings).toHaveLength(3);
+    for (const drawing of drawings) {
+      const frame = drawing.getBoundingClientRect();
+      for (const line of $$("text", drawing)) {
+        const { left, right } = line.getBoundingClientRect();
+        expect(left).toBeGreaterThan(frame.left);
+        expect(right).toBeLessThan(frame.right);
+      }
+    }
+  });
+
+  it("have their colors on paper, also when nobody scrolled to them", () => {
+    const last = $$(".fig .pic").at(-1);
+    expect(last?.classList.contains("in")).toBe(false);
+    dispatchEvent(new Event("beforeprint"));
+    expect(last?.classList.contains("in")).toBe(true);
+  });
+});
+
+describe("the contents of an article", () => {
+  /** A smooth scroll through the whole article takes about a second. */
+  const SCROLL = { timeout: 4000 };
+  const names = text.contents.map(({ name }) => name);
+  /** What is marked as read, and where the reader is. */
+  const marked = (nav: string) => ({
+    past: $$(`${nav} .past`).map(({ textContent }) => textContent),
+    now: $$(`${nav} [aria-current]`).map(({ textContent }) => textContent),
+  });
+  const read = () => Number($(".graph").style.getPropertyValue("--read"));
+
+  it("follow the reader on a large screen", async () => {
+    expect(marked(".graph")).toEqual({ past: [], now: [] });
+    expect(read()).toBe(0);
+    for (const at of [0, 4, names.length - 1]) {
+      $$(".graph a")[at].click();
+      // Where `scroll-padding-top` puts it. A click before that gets lost here, though not on the website.
+      await expect.poll(() => Math.round($(`#${text.contents[at].id}`).getBoundingClientRect().top), SCROLL).toBe(112);
+      await expect.poll(() => marked(".graph")).toEqual({ past: names.slice(0, at), now: [names[at]] });
+      expect(read()).toBeGreaterThan(at / names.length);
+    }
+    scrollTo(0, document.documentElement.scrollHeight);
+    await expect.poll(read, SCROLL).toBe(1);
+  });
+
+  it("are a bar that says where the reader is on a phone", async () => {
+    await page.viewport(390, 800);
+    const button = $(".where button");
+    expect(button.textContent).toBe("In this article: In this article");
+    for (const at of [1, 3, names.length - 1]) {
+      await userEvent.click(button);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      await userEvent.click($$(".where a")[at]);
+      await expect.poll(() => $(".where .now").textContent, SCROLL).toBe(names[at]);
+      expect(marked(".where")).toEqual({ past: names.slice(0, at), now: [names[at]] });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      // The heading is right below the bar, not under it.
+      const gap = $(`#${text.contents[at].id}`).getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+      expect(gap).toBeGreaterThan(0);
+    }
+  });
+
+  it("close with Escape and with a tap on something else", async () => {
+    await page.viewport(390, 800);
+    const button = $(".where button");
+    const isOpen = () => button.getAttribute("aria-expanded") === "true";
+    await userEvent.click(button);
+    $$(".where a")[2].focus();
+    await userEvent.keyboard("{Shift}");
+    expect(isOpen()).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await userEvent.click(button);
+    await userEvent.click($(".top"), { position: { x: 4, y: 4 } });
+    expect(isOpen()).toBe(false);
+  });
+});
+
+describe("the picture of an article", () => {
+  const cover: Article["cover"] = {
+    things: [
+      ["file", 0.1, 0.12, "w", 1],
+      ["database", 0.86, 0.88, "g", 2],
+    ],
+    lines: [[0, 1, "g"]],
+  };
+
+  it("is on its card and at the top of its page", async () => {
+    const [first, ...others] = made(2);
+    const articles = [{ ...first, cover }, ...others];
+    await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
+    expect($$(".with-cover .cover")).toHaveLength(1);
+    await show(<BlogPage articles={articles} />);
+    expect($$(".a-card").map((card) => card.querySelectorAll(".panel .cover").length)).toEqual([1, 0]);
+  });
+
+  it("leaves no empty place when there is none", async () => {
+    const articles = made(2);
+    await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
+    expect($$(".with-cover, .cover, .panel")).toHaveLength(0);
+    await show(<BlogPage articles={articles} />);
+    expect($$(".cover, .panel")).toHaveLength(0);
+  });
+});
+
+describe("below an article", () => {
+  it("is nothing to read next while there is no other one", async () => {
+    await show(<ArticlePage article={ARTICLES.worktrees} text={text} articles={[ARTICLES.worktrees]} />);
+    expect($$(".next-head")).toEqual([]);
+  });
+
+  it("are at most three others, first the ones about the same subject", async () => {
+    const [article, ...others] = made(6);
+    await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
+    expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
+    expect($$(".three .a-card")).toHaveLength(3);
+    expect(buttons()).toEqual(Array.from({ length: 3 }, () => "Read the article"));
+    await show(<ArticlePage article={article} text={text} articles={[article, others[0]]} />);
+    expect($$(".two .a-card")).toHaveLength(1);
+  });
+
+  it("says when the article was updated, only if that was later", async () => {
+    expect($(".strip .meta").textContent).not.toContain("Updated");
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
+    expect($(".strip .meta").textContent).toBe("By Jordy van den Aardweg, creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
+  });
+});
+
+describe("the overview", () => {
+  it("has one large card, without a filter, while there is one article", async () => {
+    await show(<BlogPage articles={[ARTICLES.worktrees]} />);
+    expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
+    expect($$(".filter")).toEqual([]);
+    expect(buttons()).toEqual(["Read the article"]);
+  });
+
+  it("has every article of the website", async () => {
+    await show(<BlogPage />);
+    expect(titles().toSorted()).toEqual(
+      Object.values(ARTICLES)
+        .map(({ title }) => title)
+        .toSorted()
+    );
+  });
+
+  it("has the article to begin with on top", async () => {
+    await show(<BlogPage articles={made(5)} />);
+    expect(titles()).toEqual(["Article 3", "Article 1", "Article 2", "Article 4", "Article 5"]);
+    expect(titles(".big")).toEqual(["Article 3"]);
+    expect(buttons()).toEqual(Array.from({ length: 5 }, () => "Read the article"));
+    expect($$(".filter")).toEqual([]);
+  });
+
+  it("shows the articles about one subject", async () => {
+    await show(<BlogPage articles={made(7)} />);
+    const [all, branches, data, ...rest] = $$(".filter button");
+    expect(rest).toEqual([]);
+    expect($(".filter .sr").textContent).toBe("All 7 articles");
+    await userEvent.click(data);
+    expect(titles()).toEqual(["Article 2", "Article 4", "Article 6"]);
+    expect($(".filter .sr").textContent).toBe("3 articles about data");
+    expect([all, branches, data].map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+    await userEvent.click(all);
+    expect(titles()).toHaveLength(7);
+    await show(<BlogPage articles={made(7).map((article, i) => ({ ...article, subject: i ? "Branches" : "Migrations" }))} />);
+    await userEvent.click($$(".filter button")[2]);
+    expect($(".filter .sr").textContent).toBe("1 article about migrations");
+  });
+});
