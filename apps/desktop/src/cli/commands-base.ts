@@ -25,6 +25,7 @@ import { leftOverDbs } from "@branchkit/node/left-over";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
@@ -54,6 +55,8 @@ export interface CommandDeps {
    * checkout gets none) and the tokens of the repo's live worktrees.
    */
   linkState(worktreePath: string): Promise<WorktreeLinkState>;
+  /** The branch that is being rebased in a worktree, null when none is. Unlike `linkState` it writes nothing there. */
+  getRebasingBranch(worktreePath: string): Promise<string | null>;
   /** Whether stdin is a TTY — i.e. a human can answer a prompt. */
   isInteractive(): boolean;
   pathExists(path: string): boolean;
@@ -90,6 +93,11 @@ export const DEFAULT_DEPS: CommandDeps = {
   isInteractive: () => Boolean(process.stdin.isTTY),
   leftOver: leftOverDbs,
   linkState: worktreeLinkState,
+  getRebasingBranch: (path) =>
+    readWorktreeIdentity(path).then(
+      ({ branch }) => branch,
+      () => null
+    ),
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),
@@ -199,13 +207,23 @@ export function contextFor(
   return deps.buildCliContext(startDir, args.url, args.onEvent, mainRoot ? { mainWorktreeRoot: mainRoot } : undefined);
 }
 
+/** The root of the worktree that `path` is in, which can be a folder inside it; `path` itself when git lists none. */
+function worktreeRootOf(records: WorktreeRecord[], path: string): string {
+  const real = safeRealpath(path);
+  const roots = records.filter((record) => `${real}/`.startsWith(`${safeRealpath(record.path)}/`));
+  // A worktree can be in a folder of another one.
+  const [root] = roots.toSorted((a, b) => safeRealpath(b.path).length - safeRealpath(a.path).length);
+  return root === undefined || safeRealpath(root.path) === real ? path : root.path;
+}
+
 /** Resolve the target worktree, its cli context, and its database name. */
 export async function worktreeTarget(
   args: WorktreeCommandArgs,
   deps: CommandDeps
 ): Promise<{ branch: string; cli: CliContext; dbName: string; link: WorktreeLink | null; worktree: string }> {
-  const worktree = resolve(args.worktree ?? process.cwd());
-  const layout = await resolveWorktreeLayout(deps, worktree);
+  const from = resolve(args.worktree ?? process.cwd());
+  const layout = await resolveWorktreeLayout(deps, from);
+  const worktree = worktreeRootOf(layout.records, from);
   const cli = await contextFor(deps, worktree, layout.mainRoot, args);
   const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
   return { branch, cli, ...(await resolveTargetDb(deps, cli, worktree, branch, args.branch)), worktree };

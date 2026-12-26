@@ -218,7 +218,10 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
           db,
           `CREATE TABLE orders (id int PRIMARY KEY); INSERT INTO orders SELECT generate_series(1, 6);
            CREATE TABLE derived (id int PRIMARY KEY); INSERT INTO derived VALUES (1);
-           CREATE TABLE log (line text); INSERT INTO log VALUES ('a'), ('b')`
+           CREATE TABLE log (line text); INSERT INTO log VALUES ('a'), ('b');
+           CREATE TABLE visits (id int, day int, PRIMARY KEY (id, day)) PARTITION BY LIST (day);
+           CREATE TABLE visits_1 PARTITION OF visits FOR VALUES IN (1); CREATE TABLE visits_2 PARTITION OF visits FOR VALUES IN (2);
+           INSERT INTO visits VALUES (1, 1), (2, 2)`
         );
       }
       await run(
@@ -227,7 +230,9 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
          ALTER TABLE orders ADD COLUMN coupon text, ADD COLUMN paid bool NOT NULL DEFAULT false, ADD COLUMN code char(5) DEFAULT 'x',
            ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(), ADD COLUMN meta json DEFAULT '{"a": "it''s"}',
            ADD COLUMN tags text[] NOT NULL DEFAULT ARRAY['a,b', 'c'], ADD COLUMN state "Order State" DEFAULT 'it''s paid',
-           ADD COLUMN price numeric(6, 2) DEFAULT 1;
+           ADD COLUMN price numeric(6, 2) DEFAULT 1, ADD COLUMN area box DEFAULT '((0,0),(1,1))';
+         ALTER TABLE visits ADD COLUMN paid bool NOT NULL DEFAULT false;
+         CREATE TABLE visits_3 PARTITION OF visits FOR VALUES IN (3);
          ALTER TABLE derived ADD COLUMN double int GENERATED ALWAYS AS (id * 2) STORED;
          ALTER TABLE log ADD COLUMN level int DEFAULT 1`
       );
@@ -241,6 +246,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       expect(await compare("orders")).toEqual(same);
       expect(await compare("derived")).toEqual(same);
       expect(await compare("log")).toEqual(same);
+      expect(await compare("visits")).toEqual(same);
 
       await run(
         WT,
@@ -250,6 +256,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
          UPDATE orders SET meta = '{"a":1}', tags = '{}', state = 'Not Paid' WHERE id = 4;
          UPDATE orders SET created_at = '2020-01-01', price = 1.01 WHERE id = 5;
          UPDATE orders SET paid = false WHERE id = 6;
+         UPDATE visits SET paid = true WHERE id = 2;
          UPDATE log SET level = 2 WHERE line = 'a'`
       );
       expect(await compare("orders")).toEqual({
@@ -263,6 +270,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
         ],
         status: "differs",
       });
+      expect(await compare("visits")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, rows: [["2", "paid"]] });
       // Without a key it is only known that they differ.
       expect(await compare("log")).toEqual({ counts: null, rows: [], status: "differs" });
     },

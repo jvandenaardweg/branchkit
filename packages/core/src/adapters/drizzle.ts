@@ -17,18 +17,13 @@ import {
   type RefTreeReader,
 } from "./adapter";
 
-export type { ListDirEntries };
-
 /** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
 export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
 const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" ORDER BY created_at, id;`;
 
-// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
-export { DEFAULT_DRIZZLE_MIGRATIONS_PATH };
-
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
-export const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
+const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
 
 export const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
   migrate: "npx drizzle-kit migrate",
@@ -169,7 +164,11 @@ async function isDrizzleMigrationsDir(
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none.
  */
-export async function findDrizzleMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
+export async function findDrizzleMigrationsPath(
+  repoDir: string,
+  list: ListDirEntries = readDirEntries,
+  isListed = false
+): Promise<string | null> {
   // Probe the conventional location first — app-free installs re-run this on
   // every hook-triggered ensure, and the walk visits up to 2000 directories.
   // The probe applies the exact matcher the walk would.
@@ -181,7 +180,7 @@ export async function findDrizzleMigrationsPath(repoDir: string, list: ListDirEn
   ) {
     return DEFAULT_DRIZZLE_MIGRATIONS_PATH;
   }
-  return findRepoDir(repoDir, list, isDrizzleMigrationsDir);
+  return findRepoDir(repoDir, list, isDrizzleMigrationsDir, isListed);
 }
 
 /**

@@ -122,8 +122,6 @@ export interface RepoPlace {
   inPrimary: boolean;
   mainWorktreeRoot: string;
   settingsFile: string;
-  /** The primary checkout, on a branch that has no database of its own there. */
-  worksOnBase: boolean;
   /**
    * The top of the checkout `dir` is in: env files are found and written from there, also when a command runs in a
    * folder inside it. The git dir in a bare repository.
@@ -133,13 +131,12 @@ export interface RepoPlace {
 
 /** Where in its repo the checkout with this identity is. */
 export async function placeOf(identity: WorktreeIdentityInfo): Promise<RepoPlace> {
-  const { commonDir, isPrimary, path, worksOnBase } = identity;
+  const { commonDir, isPrimary, path } = identity;
   return {
     identity,
     inPrimary: isPrimary,
     mainWorktreeRoot: isPrimary ? path : await getMainWorktreeRoot(path),
     settingsFile: settingsIn(commonDir),
-    worksOnBase,
     worktreePath: path,
   };
 }

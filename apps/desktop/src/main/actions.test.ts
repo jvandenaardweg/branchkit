@@ -237,6 +237,21 @@ describe("runAction", () => {
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
+  it.each(["create", "drop", "promote"] as const)(
+    "%s refuses when the worktree has another database than the user was asked about",
+    async (kind) => {
+      const { ops, calls } = fakeOps();
+      const { onEvent } = collect();
+      const run = (dbName: string): Promise<void> =>
+        runAction(makeDeps(), { dbName, kind, worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+      await expect(run("app_dev_wt_before")).rejects.toThrow(/is on feature\/foo now, whose database is "app_dev_wt_feature_foo"/);
+      expect(calls).toEqual([]);
+      await run("app_dev_wt_feature_foo");
+      expect(calls).toHaveLength(1);
+    }
+  );
+
   it("drop requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
@@ -352,6 +367,17 @@ describe("runAction", () => {
     await runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev_wt_gone" }, onEvent, undefined, ops);
 
     expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
+  });
+
+  it("dropOrphan has rows that are nowhere else kept, unless the user asked for it", async () => {
+    const { ops } = fakeOps(["app_dev_wt_gone"]);
+    const kept: unknown[] = [];
+    ops.dropWorktreeDb = (_ctx, _dbName, opts) => Promise.resolve(kept.push(opts?.keepLeftBehind));
+    const { onEvent } = collect();
+    for (const unattended of [true, false]) {
+      await runAction(makeDeps(), { dbName: "app_dev_wt_gone", kind: "dropOrphan", unattended }, onEvent, undefined, ops);
+    }
+    expect(kept).toEqual([true, false]);
   });
 
   it("dropOrphan rejects a non-worktree-clone name without touching the catalog", async () => {

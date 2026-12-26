@@ -240,7 +240,7 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
       click: () =>
         confirmThenRun(
           projectId,
-          { kind: "create", worktreePath: wt.path },
+          { kind: "create", dbName: wt.dbName, worktreePath: wt.path },
           "Re-clone",
           `Re-clone "${wt.branch}" from the snapshot? This drops the branch's current database.`
         ),
@@ -248,7 +248,13 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
     sub.push({
       label: "Drop database…",
       enabled: !busy,
-      click: () => confirmThenRun(projectId, { kind: "drop", worktreePath: wt.path }, "Drop", `Drop the database for "${wt.branch}"?`),
+      click: () =>
+        confirmThenRun(
+          projectId,
+          { kind: "drop", dbName: wt.dbName, worktreePath: wt.path },
+          "Drop",
+          `Drop the database for "${wt.branch}"?`
+        ),
     });
   } else {
     sub.push({
@@ -265,7 +271,7 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
     click: () =>
       confirmThenRun(
         projectId,
-        { kind: "promote", worktreePath: wt.path },
+        { kind: "promote", dbName: wt.dbName, worktreePath: wt.path },
         "Promote",
         `Replace base with "${wt.branch}"? This overwrites the base and snapshot databases.`
       ),

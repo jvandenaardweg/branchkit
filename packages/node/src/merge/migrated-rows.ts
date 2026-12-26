@@ -6,7 +6,7 @@
 import { quoteIdent } from "@branchkit/core/data-diff";
 import type { Client } from "pg";
 
-import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
+import { copyRows, groupSql, inGroups, queryRow, readSequences, type Sequence } from "../snapshot-sync";
 import { type Catalog, catalogDifferences, type Counted, plain, qualified, readCatalog, STATE_SCHEMA as S, type Table } from "./catalog";
 import { type Change, keyColumns } from "./changes";
 import { columnList, hasRow, queryRows, rowKey, rowOrder, sameKey, sameValue } from "./session";
@@ -15,13 +15,19 @@ import { type Counter, IS_NEW, pointsAt, readCounters } from "./stays";
 /** What to know of the start before a migration adds rows to it. */
 export interface BeforeRows {
   counters: Counter[];
+  /** The same counters, also with what was set for one that gave out no number yet. */
+  sequences: Sequence[];
   /** The number of the first transaction that is not there yet. */
   since: string;
 }
 
 export async function readBeforeRows(client: Client): Promise<BeforeRows> {
-  const counters = await readCounters(client);
-  return { counters, ...(await queryRow<{ since: string }>(client, "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since")) };
+  const [counters, sequences] = [await readCounters(client), await readSequences(client)];
+  return {
+    counters,
+    sequences,
+    ...(await queryRow<{ since: string }>(client, "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since")),
+  };
 }
 
 /** Notes what was added since `before`, by one migration or by `several`. */
@@ -192,8 +198,10 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   await start.query("BEGIN");
   /** The tables that rows were taken out of. */
   const out = new Set<string>();
-  const takeOut = async ({ counted, from, name }: Table, where: string): Promise<boolean> => {
-    const ignored = [...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
+  /** Those of which a migration can have made up the keys. */
+  const madeUp = new Set<string>();
+  const takeOut = async ({ counted, from, name }: Table, where: string, ids: string[] = []): Promise<boolean> => {
+    const ignored = [...ids, ...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
     const { rowCount } = await start.query(
       `WITH gone AS (DELETE FROM ${from} t WHERE ${where} RETURNING t.*) INSERT INTO ${S}.added_rows SELECT $1, to_jsonb(gone) - $2::text[] FROM gone`,
       [name, ignored]
@@ -331,18 +339,30 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     const varies = varying.get(name) as Map<string, boolean>;
     const told = key.length === 0 && counted === null ? compared : keyColumns(table);
     const mine = ranges.filter(({ sequence }) => sequence === counted?.sequence);
-    if (told.some((column) => varies.has(column) && column !== counted?.column)) {
+    const isRandom = told.some((column) => varies.has(column) && column !== counted?.column);
+    // The migration can have made up the ids too: a table of Prisma has no default for a uuid.
+    if (isRandom || (key.length > 0 && mine.length === 0 && counted === null)) {
       // No row that was added here is in the others. One that isn't there may also have been deleted in both, which is as good as gone.
       if ((await queryRows(start, `SELECT FROM ${from} t WHERE ${isWritten} LIMIT 1`)).length > 0) {
         await load(table, told, "true");
-        const isThere = [IN_BASE, IN_BRANCH].map((copy) => hasRow(copy, "t", table));
-        await takeOut(table, `${isWritten} AND NOT (${isThere.join(" OR ")})`);
+        // One by one: Postgres goes through the whole copy for every row when it is NOT (… OR …).
+        const isGone = [IN_BASE, IN_BRANCH].map((copy) => `NOT ${hasRow(copy, "t", table)}`);
+        const pointing = new Set(catalog.foreignKeys.flatMap(({ child, childColumns }) => (child === name ? childColumns : [])));
+        madeUp.add(name);
+        await takeOut(table, [isWritten, ...isGone].join(" AND "), isRandom ? [] : told.filter((column) => !pointing.has(column)));
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
       }
     } else if (counted !== null && mine.length > 0) {
       await sortOutNumbers(table, counted, mine);
     }
     await evenOut(table);
+  }
+
+  for (const { child, childColumns, parent } of catalog.foreignKeys) {
+    if (out.has(parent) && madeUp.has(child)) {
+      // The row it points at has another key in the others.
+      await start.query(`UPDATE ${S}.added_rows SET row = row - $2::text[] WHERE name = $1`, [child, childColumns.map(plain)]);
+    }
   }
 
   // A row whose key has the number of one that is gone can't be told apart by that key.
@@ -352,7 +372,8 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       const [child, parent] = [foreignKey.child, foreignKey.parent].map((name) => catalog.tables.get(name) as Table);
       if (out.has(parent.name) && keyColumns(child).some((column) => foreignKey.childColumns.includes(column))) {
         const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
-        const isLeft = `${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
+        // What pointed at nothing before the migrations is not theirs.
+        const isLeft = `${isWritten} AND ${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
         more = (await takeOut(child, isLeft)) || more;
       }
     }

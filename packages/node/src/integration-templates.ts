@@ -44,26 +44,22 @@ export interface IntegrationTemplate {
   label: string;
   /** Config file, relative to the repo root (fixed constant — never renderer-supplied). */
   relativePath: string;
-  tool: IntegrationTool;
 }
 
 const TEMPLATES: Record<IntegrationTool, IntegrationTemplate> = {
   claude: {
-    tool: "claude",
     label: "Claude Code",
     description: "Creates the database branch when Claude Code creates a worktree; marks it when the worktree is removed.",
     relativePath: ".claude/settings.json",
     docsUrl: "https://code.claude.com/docs/en/hooks",
   },
   cursor: {
-    tool: "cursor",
     label: "Cursor",
     description: "Provisions the database branch in Cursor's worktree setup step (Agents window / parallel agents).",
     relativePath: ".cursor/worktrees.json",
     docsUrl: "https://cursor.com/docs/configuration/worktrees",
   },
   codex: {
-    tool: "codex",
     label: "Codex",
     description: "Provisions the database branch when Codex starts a session in a branchkit-managed worktree (SessionStart hook).",
     relativePath: ".codex/hooks.json",

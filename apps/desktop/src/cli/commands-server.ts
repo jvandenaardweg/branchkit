@@ -153,7 +153,12 @@ export async function runSweep(
   if (!(await confirmOrAbort(deps, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
     return;
   }
-  const result = await sweepOrphanDbs(cli.ctx, orphans);
+  // Asked again: while the question was open, somebody can have taken one of them into use.
+  const now = new Set((await computeOrphans(args, deps)).orphans);
+  const result = await sweepOrphanDbs(
+    cli.ctx,
+    orphans.filter((name) => now.has(name))
+  );
   print(
     args.json ? JSON.stringify(result) : `swept ${result.dropped.length} orphaned database(s), skipped ${result.skipped.length} protected`
   );

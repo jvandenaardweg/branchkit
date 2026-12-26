@@ -85,6 +85,8 @@ export interface MigrationAdapter {
    * be read (missing file, or a name that fails the adapter's safety/naming checks).
    */
   readMigrationSql(worktreeDir: string, name: string): Promise<string | null>;
+  /** The schema that the tool runs a migration in; without one, the database's own search_path says it. */
+  readonly schema?: string;
 }
 
 /**
@@ -149,26 +151,28 @@ const SEARCH_MAX_DIRS = 2000;
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none. `listChild` passed to `isMatch` lists entries of a
  * path relative to the directory under consideration, for matchers that need to
- * inspect subdirectories.
+ * inspect subdirectories. `isListed`: `list` knows its folders without a disk, so there is
+ * nothing to stay fast for, and no folder is too deep or one too many.
  */
 export async function findRepoDir(
   repoDir: string,
   list: ListDirEntries,
-  isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => MaybePromise<DirEntry[]>) => MaybePromise<boolean>
+  isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => MaybePromise<DirEntry[]>) => MaybePromise<boolean>,
+  isListed = false
 ): Promise<string | null> {
   const queue: Array<{ depth: number; name: string; rel: string }> = [{ depth: 0, name: "", rel: "" }];
   let visited = 0;
   while (queue.length > 0) {
     const dir = queue.shift();
     visited += 1;
-    if (!dir || visited > SEARCH_MAX_DIRS) {
+    if (!dir || (!isListed && visited > SEARCH_MAX_DIRS)) {
       break;
     }
     const entries = await list(dir.rel ? join(repoDir, dir.rel) : repoDir);
     if (dir.rel && (await isMatch(dir.name, entries, (rel) => list(join(repoDir, dir.rel, rel))))) {
       return dir.rel;
     }
-    if (dir.depth >= SEARCH_MAX_DEPTH) {
+    if (!isListed && dir.depth >= SEARCH_MAX_DEPTH) {
       continue;
     }
     for (const entry of entries) {

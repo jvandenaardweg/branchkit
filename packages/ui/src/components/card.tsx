@@ -1,14 +1,12 @@
 import { cn } from "@branchkit/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
-import type { ReactNode, Ref } from "react";
 
 /*
  * shadcn (base-nova) card with an app-customized root — do NOT `shadcn add
  * --overwrite` blindly. The root swaps upstream's single look for the app's
- * variant/padding axes and keeps `as`/`legend` polymorphism (project-form
- * fieldsets), plus `selected` (selection ring), `elevated` (screen-shell drop shadow)
- * and an `lg` padding. The header/title/… slots below are upstream.
+ * variant/padding axes, plus `selected` (selection ring), `elevated` (screen-shell
+ * drop shadow) and an `lg` padding. The header/title/… slots below are upstream.
  */
 
 const cardVariants = cva("text-card-foreground", {
@@ -44,40 +42,21 @@ const VARIANT_PADDING = {
   shell: "none",
 } as const satisfies Record<NonNullable<CardVariantProps["variant"]>, NonNullable<CardVariantProps["padding"]>>;
 
-interface CardProps extends React.HTMLAttributes<HTMLElement>, Pick<CardVariantProps, "padding"> {
+interface CardProps extends React.ComponentProps<"div">, Pick<CardVariantProps, "padding"> {
   elevated?: boolean;
   selected?: boolean;
-  as?: "div" | "fieldset" | "section";
-  /** Renders a `<legend>` — use with `as="fieldset"`. */
-  legend?: ReactNode;
-  ref?: Ref<HTMLElement>;
   variant?: keyof typeof VARIANT_PADDING;
 }
 
-function Card({
-  as: Tag = "div",
-  children,
-  className,
-  elevated = false,
-  legend,
-  padding,
-  ref,
-  selected = false,
-  variant = "default",
-  ...props
-}: CardProps) {
+function Card({ children, className, elevated = false, padding, selected = false, variant = "default", ...props }: CardProps) {
   return (
-    <Tag
+    <div
       className={cn(cardVariants({ variant, padding: padding ?? VARIANT_PADDING[variant], selected, elevated }), className)}
       data-slot="card"
-      // The `as` union makes JSX demand an intersection of all three tags' ref types,
-      // which no single Ref<T> satisfies — the public prop stays typed Ref<HTMLElement>.
-      ref={ref as never}
       {...props}
     >
-      {legend ? <legend className="px-1 text-muted-foreground text-xs">{legend}</legend> : null}
       {children}
-    </Tag>
+    </div>
   );
 }
 

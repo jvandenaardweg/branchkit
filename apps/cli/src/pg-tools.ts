@@ -84,7 +84,6 @@ export function majorOfTool(pgDump: string): number | null {
   }
 }
 
-/** What the tools are for. */
 export interface ToolsFor {
   /** The folder saved by `branchkit init`. */
   dir?: string;
@@ -187,7 +186,6 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   };
 }
 
-/** The {@link toolsIssue} of the tools found in `byMajor`. */
 function issueWith(byMajor: Map<number, string>, { serverMajor, url }: ToolsFor): ToolsIssue | null {
   const majors = [...byMajor.keys()].toSorted((a, b) => a - b);
   return toolsIssue(majors, serverMajor, onPath("brew") !== null, ownToolsLackTls(url));

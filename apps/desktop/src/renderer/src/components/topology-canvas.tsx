@@ -50,8 +50,6 @@ const nodeTypes = {
   summary: SummaryNode,
 };
 
-export type { SelectionId };
-
 interface TopologyCanvasProps {
   /** Naming-derived base DB name — the node's title while the DB is absent mid-promote. */
   baseName: string;

@@ -2,13 +2,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { ControlOption } from "@branchkit/ui/lib/control-option";
 import { cn } from "@branchkit/ui/lib/utils";
 
-type Variant = "default" | "inline";
-
 interface SimpleSelectProps<T extends string> {
   /** Label/hint/error wiring (from a LabeledField/SettingRow's useFieldControl) — forwarded to the trigger button. */
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
-  "aria-required"?: boolean;
   className?: string;
   disabled?: boolean;
   id?: string;
@@ -16,8 +13,6 @@ interface SimpleSelectProps<T extends string> {
   onValueChange: (value: T) => void;
   options: ReadonlyArray<ControlOption<T>>;
   value: T;
-  /** `inline` is a borderless trigger for composing inside a labeled shell. */
-  variant?: Variant;
 }
 
 /**
@@ -27,7 +22,6 @@ interface SimpleSelectProps<T extends string> {
 export function SimpleSelect<T extends string>({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
-  "aria-required": ariaRequired,
   className,
   disabled,
   id,
@@ -35,7 +29,6 @@ export function SimpleSelect<T extends string>({
   onValueChange,
   options,
   value,
-  variant = "default",
 }: SimpleSelectProps<T>) {
   return (
     <Select
@@ -48,17 +41,7 @@ export function SimpleSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger
-        aria-describedby={ariaDescribedBy}
-        aria-invalid={ariaInvalid}
-        aria-required={ariaRequired}
-        className={cn(
-          variant === "inline" && "border-0 bg-transparent px-3 shadow-none dark:bg-transparent dark:hover:bg-transparent",
-          mono && "font-mono",
-          className
-        )}
-        id={id}
-      >
+      <SelectTrigger aria-describedby={ariaDescribedBy} aria-invalid={ariaInvalid} className={cn(mono && "font-mono", className)} id={id}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>

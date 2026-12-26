@@ -28,7 +28,6 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Label } from "@branchkit/ui/components/label";
 import { LabeledField } from "@branchkit/ui/components/labeled-field";
 import { Notice } from "@branchkit/ui/components/notice";
-import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@branchkit/ui/components/popover";
 import { SegmentedControl } from "@branchkit/ui/components/segmented-control";
 import { SimpleSelect } from "@branchkit/ui/components/select-simple";
 import { Separator } from "@branchkit/ui/components/separator";
@@ -110,12 +109,9 @@ export function GalleryScreen({ onClose }: { onClose: () => void }) {
       <TabsSection />
       <ToggleSection />
       <MenuSection />
-      <PopoverSection />
       <CollapsibleSection />
       <MigrationDiffSection />
       <CardsSection />
-      <DangerZoneSection />
-      <JumpToLatestSection />
       <SettingsLayoutSection />
       <EmptyStateSection />
       <TooltipSection />
@@ -638,7 +634,6 @@ function FormRhfSection() {
 
 function SelectSection() {
   const [adapter, setAdapter] = useState<"none" | "prisma">("prisma");
-  const [inline, setInline] = useState<"a" | "b" | "c">("a");
   return (
     <Card>
       <SectionTitle>Select</SectionTitle>
@@ -652,22 +647,6 @@ function SelectSection() {
             ]}
             value={adapter}
           />
-        </LabeledField>
-        <LabeledField hint="Inline variant inside a labeled shell." label="Inline variant">
-          <div className="flex h-8 w-fit items-stretch overflow-hidden rounded-lg border border-border bg-surface-2">
-            <span className="flex items-center border-border border-r px-3 text-muted-foreground text-xs">Worktree</span>
-            <SimpleSelect
-              mono={false}
-              onValueChange={setInline}
-              options={[
-                { label: "feature/add-sale", value: "a" },
-                { label: "fix/login-loop", value: "b" },
-                { label: "main", value: "c" },
-              ]}
-              value={inline}
-              variant="inline"
-            />
-          </div>
         </LabeledField>
       </div>
     </Card>
@@ -726,7 +705,6 @@ function SegmentedSection() {
     <Card>
       <SectionTitle>SegmentedControl</SectionTitle>
       <SegmentedControl
-        leading="Show"
         onValueChange={setShow}
         options={[
           { label: "With DB", value: "db" },
@@ -838,37 +816,6 @@ function MenuSection() {
   );
 }
 
-function PopoverSection() {
-  return (
-    <Card>
-      <SectionTitle>Popover</SectionTitle>
-      <div className="flex items-center gap-3">
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button size="sm" variant="outline">
-                Open popover
-              </Button>
-            }
-          />
-          <PopoverContent align="start" className="max-h-64 w-72 overflow-y-auto">
-            <PopoverHeader>
-              <PopoverTitle>Popover title</PopoverTitle>
-              <PopoverDescription>Anchored below the trigger; the body scrolls once it overflows its max height.</PopoverDescription>
-            </PopoverHeader>
-            <div className="flex flex-col gap-1.5 text-muted-foreground text-xs">
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
-                <p key={n}>Scrollable row {n}</p>
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
-        <span className="text-muted-foreground text-xs">Click-triggered overlay for richer content; scrolls past its max height.</span>
-      </div>
-    </Card>
-  );
-}
-
 function CollapsibleSection() {
   return (
     <Card>
@@ -958,9 +905,6 @@ function CardsSection() {
       <Card variant="inset">
         <p className="text-muted-foreground text-xs">inset — nested panel surface (bg-surface-2, rounded-lg).</p>
       </Card>
-      <Card as="fieldset" legend="fieldset legend" variant="inset">
-        <p className="text-muted-foreground text-xs">as="fieldset" with a legend.</p>
-      </Card>
       <Card className="p-4" variant="shell">
         <p className="text-muted-foreground text-xs">shell — screen-level container (rounded-2xl, no default padding).</p>
       </Card>
@@ -970,48 +914,6 @@ function CardsSection() {
       <Card elevated padding="lg" variant="shell">
         <p className="text-muted-foreground text-xs">elevated + padding="lg" — the setup wizard's floating shell.</p>
       </Card>
-    </Card>
-  );
-}
-
-function JumpToLatestSection() {
-  return (
-    <Card>
-      <SectionTitle>Jump-to-latest pill</SectionTitle>
-      <p className="text-faint text-xs">
-        Appears over a scrolled-up log (e.g. the activity log) and scrolls back to the newest line on click. Focus-visible ring; the chevron
-        is decorative.
-      </p>
-      <div className="relative h-16 overflow-hidden rounded-lg border border-border bg-card">
-        <button
-          className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border-strong bg-surface-3 px-2.5 py-1 text-muted-foreground shadow-md outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          type="button"
-        >
-          <ChevronDownIcon className="size-3.5" />
-          New lines
-        </button>
-      </div>
-    </Card>
-  );
-}
-
-function DangerZoneSection() {
-  return (
-    <Card>
-      <SectionTitle>Danger zone block</SectionTitle>
-      <p className="text-faint text-xs">
-        Bordered, visually set-apart container for irreversible actions — used at the bottom of a settings section so a destructive control
-        never sits inline with ordinary rows.
-      </p>
-      <div className="flex flex-col gap-3 rounded-xl border border-red/40 p-4">
-        <div>
-          <h2 className="font-medium text-red text-sm">Danger zone</h2>
-          <p className="mt-0.5 text-muted-foreground text-xs">Deleting removes this project and drops every managed database.</p>
-        </div>
-        <Button className="self-start" variant="destructive">
-          Delete project…
-        </Button>
-      </div>
     </Card>
   );
 }
@@ -1230,8 +1132,8 @@ const SETTINGS_NAV: SettingsNavItem[] = [
   { value: "migrations", label: "Migrations", icon: MergeIcon },
   { value: "env", label: "Environment", icon: KeyRoundIcon },
   { value: "provisioning", label: "Provisioning", icon: RefreshIcon },
-  { value: "integrations", label: "Integrations", icon: PuzzleIcon, group: "more" },
-  { value: "danger", label: "Danger zone", icon: WarningIcon, group: "more" },
+  { value: "integrations", label: "Integrations", icon: PuzzleIcon },
+  { value: "danger", label: "Danger zone", icon: WarningIcon },
 ];
 
 const SAVE_STATES: SaveState[] = ["idle", "saving", "saved", "error"];
@@ -1259,7 +1161,7 @@ function SettingsLayoutSection() {
           <SettingsNav active={active} items={SETTINGS_NAV} onNavigate={setActive} />
         </div>
         <div className="min-w-0 flex-1">
-          <SettingsSection description="A flat section with hairline-divided rows." title="Naming">
+          <SettingsSection>
             <SettingRow
               control={<Input defaultValue="app_snapshot" />}
               description="Stacked layout puts the control full-width below the description."

@@ -187,7 +187,7 @@ describe("handleUpdate drops", () => {
 
     expect(h.runProjectAction).toHaveBeenCalledTimes(1);
     const call = h.runProjectAction.mock.calls[0][0];
-    expect(call.request).toEqual({ kind: "dropOrphan", dbName: "app_dev_wt_gone" });
+    expect(call.request).toEqual({ kind: "dropOrphan", dbName: "app_dev_wt_gone", unattended: true });
     expect(call.notify).toBe("drop-notify:app_dev_wt_gone");
     expect(call.runId).toMatch(/^auto_\d+$/);
     expect(call.onEvent()).toBeUndefined();

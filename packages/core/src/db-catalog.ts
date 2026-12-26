@@ -4,7 +4,9 @@
  * the app's topology poll and the CLI list/orphan commands.
  */
 import { type DbMeta, parseDbMeta } from "./db-meta";
+import { otherProjectOf } from "./orphans";
 import type { PgConnector } from "./pg-ports";
+import { isMadeForBranch } from "./worktree-link";
 import {
   backupDbPrefix,
   CHECKPOINT_DB_PREFIX,
@@ -123,10 +125,11 @@ export interface ManagedDb {
 
 /**
  * Every database this tool manages for a project EXCEPT base: the snapshot (and the
- * staging copies an interrupted refresh, promote or backup left behind), all
- * dev-prefix clones (shadows share the prefix, so they're included), promote
- * backups, ordered by name, then the starting copies — the enumeration behind
- * purgeProjectDbs and the delete-project preview.
+ * staging copies an interrupted refresh, promote or backup left behind), the
+ * branch databases with their shadows, promote backups, ordered by name, then the
+ * starting copies — the enumeration behind purgeProjectDbs and the delete-project
+ * preview. A name with the dev prefix is not enough: `shop_dev_tools` can be the
+ * base of another project than `shop`, and `shop_dev_test` one that the user made.
  */
 export async function listManagedDbs(connector: PgConnector, naming: NamingConfig): Promise<ManagedDb[]> {
   const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
@@ -138,7 +141,14 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
        WHERE datname <> $1 AND (datname = ANY($2) OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
       [naming.baseDbName, [naming.snapshotDbName, ...Object.values(stagingDbNames(naming))], devPattern, backupPattern]
     );
-    return rows.map((row) => ({ name: row.datname, pinned: Boolean(parseDbMeta(row.comment).protectedAt) }));
+    const dbs = rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.datname }));
+    return dbs
+      .filter(
+        (db) =>
+          !isWorktreeCloneDbName(db.name, naming) ||
+          ((isMadeForBranch(db) || db.meta.shadowOf !== undefined) && otherProjectOf(db, dbs, naming) === null)
+      )
+      .map(({ meta, name }) => ({ name, pinned: Boolean(meta.protectedAt) }));
   });
   return [...managed, ...startCopies.map(({ dbName }) => ({ name: dbName, pinned: false }))];
 }

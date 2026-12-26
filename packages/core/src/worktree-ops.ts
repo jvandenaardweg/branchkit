@@ -67,7 +67,6 @@ export {
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   type ManagedDb,
-  type StartCopy,
 } from "./db-catalog";
 export { type DbMeta, hasRecord, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 
@@ -1552,15 +1551,24 @@ export async function noteLeftOver(ctx: WorktreeOpsContext, { meta, name }: DbWi
 
 /**
  * Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any.
+ * With `keepLeftBehind` it refuses one with rows that a merge left only there, for when nobody was asked about them.
  * Resolves to whether the database was still there: another Branchkit can have dropped it just now.
  */
-export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<boolean> {
+export async function dropWorktreeDb(
+  ctx: WorktreeOpsContext,
+  dbName: string,
+  opts: { force?: boolean; keepLeftBehind?: boolean } = {}
+): Promise<boolean> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
   const wasThere = await withBranchLock(ctx, dbName, async () => {
     // Asked again: it can have been pinned while this one waited.
     await assertNotProtectedDb(ctx.connector, dbName);
+    // A merge holds this lock, and only notes at its end what it left behind.
+    if (opts.keepLeftBehind && (await readDbMeta(ctx.connector, dbName)).leftBehind !== undefined) {
+      throw new RefusalError(`keeping "${dbName}" — it has rows that its last merge left only there`, { code: "IN_USE" });
+    }
     // The shadow (if the project ever opted in) is useless without its parent — drop
     // it too, but ONLY a database whose provenance says it is this parent's shadow:
     // a branch literally named "<x>_shadow" legitimately owns the same name, and a
@@ -1585,16 +1593,32 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
 }
 
 /**
+ * The name of `dbName`'s shadow, and whether it is there. Refuses a database that is no shadow, such as that of a branch
+ * `x-shadow`: Prisma would empty it. Long names can share one ({@link shadowDbNameFor}).
+ */
+export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<{ exists: boolean; shadowName: string }> {
+  assertSafeIdentifier("database name", dbName);
+  const shadowName = shadowDbNameFor(dbName);
+  assertNotReservedDb(ctx.naming, shadowName);
+  const exists = await databaseExists(ctx.connector, shadowName);
+  if (exists && (await readDbMeta(ctx.connector, shadowName)).shadowOf === undefined) {
+    throw new RefusalError(
+      `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
+      { code: "NAME_TAKEN" }
+    );
+  }
+  return { exists, shadowName };
+}
+
+/**
  * Idempotent companion to ensureWorktreeDb for projects that opt into a per-branch
  * Prisma shadow database: create `<dbName>_shadow` EMPTY (Prisma resets it on every
  * `migrate dev`, so cloning data would be waste) with provenance pointing at its
  * parent. Returns the shadow's name.
  */
 export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<string> {
-  assertSafeIdentifier("database name", dbName);
-  const shadowName = shadowDbNameFor(dbName);
-  assertNotReservedDb(ctx.naming, shadowName);
-  if (await databaseExists(ctx.connector, shadowName)) {
+  const { exists, shadowName } = await findShadowDb(ctx, dbName);
+  if (exists) {
     return shadowName;
   }
   log(ctx, `creating shadow database ${shadowName} (empty)...`);

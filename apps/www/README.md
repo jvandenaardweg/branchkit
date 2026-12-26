@@ -34,8 +34,9 @@ fails when one of those two misses a guide or has another date. Run every comman
 
 ## Fonts
 
-The two fonts in `src/assets/fonts` have only the characters that the website uses, and Geist Mono
-only its regular weight. `pnpm build` fails when a page has a character that isn't in them. Add it to
+Headings are in Host Grotesk, all other text is in Geist, and code is in Geist Mono. The files in
+`src/assets/fonts` have only the characters that the website uses, and of Geist and Geist Mono only the
+weights it uses. `pnpm build` fails when a page has a character that isn't in them. Add it to
 the list in `scripts/fonts.mjs`, run `pnpm fonts` and commit the new fonts.
 
 ## The markdown version for agents

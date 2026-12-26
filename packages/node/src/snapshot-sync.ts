@@ -255,13 +255,13 @@ export function assertSyncable(tables: Table[], changed: Changed[]): void {
   }
 }
 
-interface Sequence {
+export interface Sequence {
   called: boolean;
   name: string;
   value: string;
 }
 
-async function readSequences(client: Client): Promise<Sequence[]> {
+export async function readSequences(client: Client): Promise<Sequence[]> {
   const { rows: sequences } = await client.query<{ name: string }>(
     "SELECT format('%I.%I', schemaname, sequencename) AS name FROM pg_sequences"
   );
@@ -276,13 +276,12 @@ async function readSequences(client: Client): Promise<Sequence[]> {
   return rows;
 }
 
-/** Sets the snapshot's sequences to where base's are. */
-async function copySequences(base: Client, snapshot: Client): Promise<void> {
-  const rows = await readSequences(base);
+/** Sets the sequences to where they were, or are in another database. */
+export async function writeSequences(client: Client, rows: Sequence[]): Promise<void> {
   if (rows.length === 0) {
     return;
   }
-  await snapshot.query(
+  await client.query(
     "SELECT setval(name::regclass, value, called) FROM unnest($1::text[], $2::bigint[], $3::bool[]) AS s(name, value, called)",
     [rows.map((row) => row.name), rows.map((row) => row.value), rows.map((row) => row.called)]
   );
@@ -346,7 +345,7 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
   for (const { name } of changed.filter(({ kind }) => kind === "materialized view")) {
     await snapshot.query(`REFRESH MATERIALIZED VIEW ${name}`);
   }
-  await copySequences(base, snapshot);
+  await writeSequences(snapshot, await readSequences(base));
   await snapshot.query("COMMIT");
   return now;
 }

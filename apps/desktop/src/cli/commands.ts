@@ -76,7 +76,7 @@ export async function runCreate(
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
-  await provision({ ...args, worktree }, deps, print, { destructive: true, target: { cli, dbName, link } });
+  await provision({ ...args, worktree }, deps, print, { destructive: true, target: { cli, dbName, link, worktree } });
 }
 
 /**
@@ -88,10 +88,12 @@ export async function provision(
   args: EnsureArgs,
   deps: CommandDeps,
   print: Print,
-  { destructive = false, target }: { destructive?: boolean; target?: { cli: CliContext; dbName: string; link: WorktreeLink | null } } = {}
+  {
+    destructive = false,
+    target,
+  }: { destructive?: boolean; target?: { cli: CliContext; dbName: string; link: WorktreeLink | null; worktree: string } } = {}
 ): Promise<ProvisionOutcome> {
-  const worktree = resolve(args.worktree);
-  const { cli, dbName, link } = target ?? (await worktreeTarget(args, deps));
+  const { cli, dbName, link, worktree } = target ?? (await worktreeTarget(args, deps));
   // Only a clone reads the snapshot: an existing database is kept as it is.
   if (destructive || !(await readDbMetas(cli.ctx.connector, [dbName])).has(dbName)) {
     if (args.fresh) {
@@ -411,7 +413,11 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   const isTarget = (r: WorktreeRecord): boolean => safeRealpath(r.path) === canonical;
   // A database linked to this worktree is its database whatever the branch is now called.
   const [dbs, state] = await Promise.all([listBranchDbs(cli.ctx.connector, cli.entry.naming, startDir), deps.linkState(startDir)]);
-  const linked = linkedRemovedDb(dbs, state, worktree, worktreeExists);
+  const [linked, ...more] = linkedRemovedDbs(dbs, state, worktree, worktreeExists);
+  if (more.length > 0) {
+    note(`${worktree} has several databases, and none is of the branch it is on — leaving cleanup to the app's orphan sweep`);
+    return { action: "skipped", reason: "several databases" };
+  }
   const usedElsewhere = (name: string): boolean => {
     const repo = dbs.find((db) => db.name === name)?.meta.worktreeRepo;
     return repo !== undefined && repo !== state.identity.repo;
@@ -424,7 +430,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     // It can have gone on to another branch since: the database is still that of the branch it was made for.
     const own = branchNow(dbs.find((db) => db.name === linked)?.meta ?? {}, state.context.localBranches);
     const root = worktreeExists ? safeRealpath(state.identity.path) : canonical;
-    const holder = records.find((r) => r.branch !== null && r.branch === own && safeRealpath(r.path) !== root);
+    const holder = (await withRebased(records, deps)).find((r) => r.branch !== null && r.branch === own && safeRealpath(r.path) !== root);
     if (holder) {
       note(`${linked} is the database of the branch ${own}, which is checked out in ${holder.path} — leaving it untouched`);
       return { action: "kept", dbName: linked, reason: "claimed by a live worktree" };
@@ -445,7 +451,13 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);
     return { action: "kept", dbName, reason: "claimed by a live worktree" };
   }
-  const owner = branchById(dbs.find((db) => db.name === dbName)?.meta ?? {}, state.context.localBranches);
+  const { meta = {} } = dbs.find((db) => db.name === dbName) ?? {};
+  const isOwn = worktreeExists && meta.worktreeToken === state.identity.token;
+  if (!isOwn && meta.worktreeToken !== undefined && state.context.liveWorktrees.has(meta.worktreeToken)) {
+    note(`${dbName} is the database of another worktree — leaving it untouched`);
+    return { action: "kept", dbName, reason: "claimed by a live worktree" };
+  }
+  const owner = branchById(meta, state.context.localBranches);
   if (owner !== undefined && owner !== branch) {
     note(`${dbName} is the database of the branch ${owner} — leaving it untouched`);
     return { action: "kept", dbName, reason: "belongs to another branch" };
@@ -457,18 +469,27 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
   return dropOrMarkRemoved(cli, dbName);
 }
 
+/** `records` with the branch of a worktree that is in the middle of a rebase, which git lists as detached. */
+const withRebased = (records: WorktreeRecord[], deps: CommandDeps): Promise<WorktreeRecord[]> =>
+  Promise.all(
+    records.map(async (record) =>
+      record.branch === null && deps.pathExists(record.path) ? { ...record, branch: await deps.getRebasingBranch(record.path) } : record
+    )
+  );
+
 /**
- * The database linked to the removed worktree, if any. While its directory exists the
- * worktree's own token says (preferring the database of its current branch). Once it is
+ * The databases linked to the removed worktree. While its directory exists the
+ * worktree's own token says: the database of its current branch, or else all it has. Once it is
  * gone, a recorded path is only trusted when exactly one database carries it and that
  * database's token belongs to no live worktree — paths go stale after `git worktree move`
  * and agent tools reuse them.
  */
-function linkedRemovedDb(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: string, worktreeExists: boolean): string | null {
+function linkedRemovedDbs(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: string, worktreeExists: boolean): string[] {
   if (worktreeExists) {
     const { branch, token } = state.identity;
     const mine = token === null ? [] : dbs.filter((db) => db.meta.worktreeToken === token);
-    return (mine.find((db) => branchNow(db.meta, state.context.localBranches) === branch) ?? mine[0])?.name ?? null;
+    const current = mine.find((db) => branchNow(db.meta, state.context.localBranches) === branch);
+    return (current ? [current] : mine).map(({ name }) => name);
   }
   const canonical = safeRealpath(worktree);
   const atPath = dbs.filter(
@@ -477,7 +498,7 @@ function linkedRemovedDb(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: 
       (meta.worktreePath === worktree || safeRealpath(meta.worktreePath) === canonical) &&
       (meta.worktreeToken === undefined || !state.context.liveWorktrees.has(meta.worktreeToken))
   );
-  return atPath.length === 1 ? atPath[0].name : null;
+  return atPath.length === 1 ? [atPath[0].name] : [];
 }
 
 /** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit, no rows that are only there) or mark it. */
@@ -499,7 +520,7 @@ async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<Remov
       await markWorktreeRemoved(cli.ctx, dbName);
       return { action: "marked", dbName, reason: "has the only copy of rows" };
     }
-    await dropWorktreeDb(cli.ctx, dbName);
+    await dropWorktreeDb(cli.ctx, dbName, { keepLeftBehind: true });
     return { action: "dropped", dbName };
   }
   await markWorktreeRemoved(cli.ctx, dbName);

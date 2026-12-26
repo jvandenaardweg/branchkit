@@ -9,8 +9,6 @@ interface SegmentedControlProps<T extends string> {
   "aria-labelledby"?: string;
   className?: string;
   id?: string;
-  /** Rendered inside the shell before the options (e.g. a "Show" label cell). */
-  leading?: ReactNode;
   onValueChange: (value: T) => void;
   options: ReadonlyArray<ControlOption<T, ReactNode>>;
   value: T;
@@ -26,7 +24,6 @@ export function SegmentedControl<T extends string>({
   "aria-labelledby": ariaLabelledBy,
   className,
   id,
-  leading,
   onValueChange,
   options,
   value,
@@ -46,7 +43,6 @@ export function SegmentedControl<T extends string>({
       spacing={0}
       value={[value]}
     >
-      {leading ? <span className="flex items-center border-border border-r px-3 text-muted-foreground">{leading}</span> : null}
       {options.map((option) => (
         <ToggleGroupItem
           className="flex h-auto items-center rounded-none px-3 text-muted-foreground text-xs hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset aria-pressed:bg-surface-3 aria-pressed:text-foreground"

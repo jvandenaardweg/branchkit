@@ -10,7 +10,7 @@
  */
 import { type InjectionOutcome, type InjectionSettings, injectConnection, shadowKeyFor } from "./env-injection";
 import type { WorktreeLink } from "./worktree-link";
-import { createWorktreeDb, ensureShadowDb, ensureWorktreeDb, type WorktreeOpsContext } from "./worktree-ops";
+import { createWorktreeDb, ensureShadowDb, ensureWorktreeDb, findShadowDb, type WorktreeOpsContext } from "./worktree-ops";
 
 export interface ProvisionRequest {
   /** Connection string for a given database on the project's server. */
@@ -31,6 +31,10 @@ export interface ProvisionOutcome extends InjectionOutcome {
 }
 
 export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: string, req: ProvisionRequest): Promise<ProvisionOutcome> {
+  if (req.shadowDb) {
+    // Before anything is made: a refusal must not leave a database that the env file doesn't name.
+    await findShadowDb(ctx, dbName);
+  }
   if (req.destructive) {
     await createWorktreeDb(ctx, dbName, req.link);
   } else {

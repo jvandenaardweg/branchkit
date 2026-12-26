@@ -25,15 +25,7 @@ import type {
 } from "@branchkit/core/project-schema";
 
 export { DEFAULT_PROVISIONING } from "@branchkit/core/project-schema";
-export type {
-  AutoFetchIntervalMinutes,
-  DrizzleMigrateStrategy,
-  MigrationSettings,
-  MigrationType,
-  PrismaMigrateStrategy,
-  ProjectInput,
-  ProvisioningSettings,
-};
+export type { AutoFetchIntervalMinutes, DrizzleMigrateStrategy, MigrationType, PrismaMigrateStrategy, ProjectInput, ProvisioningSettings };
 
 // Injection types are owned by @branchkit/core (the injector runs there, shared
 // with the CLI); re-exported like the naming/provenance types below. The source is
@@ -99,9 +91,6 @@ import type {
   RowDiff,
   RowDiffBucket,
   TableDataDiff,
-  TableDiffMode,
-  TableDiffStatus,
-  TableRowCounts,
 } from "@branchkit/core/data-diff";
 import type {
   MigrationDiff,
@@ -118,7 +107,7 @@ import type { SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 // helpers / the migration assessment). Imported for local use and re-exported so every
 // layer keeps a single import surface. These are type-only — no runtime dependency
 // reaches the renderer bundle (the migration-sql module is itself pure/dependency-free).
-import type { MainCheckoutDrift, MigrationState } from "@branchkit/core/worktree-migrations";
+import type { MainCheckoutDrift } from "@branchkit/core/worktree-migrations";
 import type { NamingConfig as NamingSettings } from "@branchkit/core/worktree-naming";
 import type { DbMeta, ManagedDb } from "@branchkit/core/worktree-ops";
 
@@ -128,13 +117,11 @@ export type {
   DataDiffProgress,
   DataDiffRowPage,
   DataDiffTableRef,
-  DbMeta,
   MainCheckoutDrift,
   MigrationDiff,
   MigrationDiffCounts,
   MigrationRelation,
   MigrationSqlSummary,
-  MigrationState,
   MigrationStatus,
   NamingSettings,
   RowDiff,
@@ -144,9 +131,6 @@ export type {
   SqlSeverity,
   SqlStatement,
   TableDataDiff,
-  TableDiffMode,
-  TableDiffStatus,
-  TableRowCounts,
 };
 
 export interface BaseLikeNode {
@@ -314,9 +298,14 @@ export type ActionKind =
 export interface ActionRequest {
   /** dropOrphan only: the user was told why the database may still be in use, and wants it dropped anyway. */
   acceptDoubt?: boolean;
-  /** Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. */
+  /**
+   * Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. For create/drop/promote the
+   * one that the user was asked about: the worktree can be on another branch, with another database, by the time they answer.
+   */
   dbName?: string;
   kind: ActionKind;
+  /** dropOrphan only: nobody was asked, so a database with rows that are nowhere else is kept. */
+  unattended?: boolean;
   /** Absolute worktree path; required for create/ensure/drop/promote. */
   worktreePath?: string;
 }
@@ -327,7 +316,6 @@ export interface ActionRequest {
  * renderer surface without a re-declared union drifting out of sync.
  */
 export type ActionEvent = import("@branchkit/core/pg-ports").WorktreeOpEvent;
-export type ActionEventType = ActionEvent["type"];
 
 /**
  * The authoritative outcome of an action, resolved from the action:run IPC reply.

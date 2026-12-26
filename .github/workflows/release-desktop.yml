@@ -215,8 +215,17 @@ jobs:
 
       # Signs, notarizes and writes the MERGED latest-mac.yml (arm64 + x64 entries).
       - name: Package (arm64 + x64, one invocation)
-        # `--` forwards the flags to the script's trailing electron-builder unambiguously.
-        run: pnpm --filter=@branchkit/desktop dist -- --publish never --mac --arm64 --x64
+        # Without a `--`: pnpm would pass it on, and electron-builder ignores every flag after it.
+        run: pnpm --filter=@branchkit/desktop dist --publish never --mac --arm64 --x64
+
+      - name: Assert there is a dmg and a zip for both archs
+        working-directory: apps/desktop
+        run: |
+          for arch in arm64 x64; do
+            for ext in dmg zip; do
+              compgen -G "dist/*-$arch.$ext" || { echo "::error::no $ext for $arch"; exit 1; }
+            done
+          done
 
       - uses: actions/upload-artifact@v7
         with:
@@ -298,7 +307,7 @@ jobs:
         run: pnpm turbo run build --filter=@branchkit/desktop...
 
       - name: Package (AppImage)
-        run: pnpm --filter=@branchkit/desktop dist -- --publish never --linux
+        run: pnpm --filter=@branchkit/desktop dist --publish never --linux
 
       - uses: actions/upload-artifact@v7
         with:

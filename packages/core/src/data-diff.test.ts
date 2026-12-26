@@ -120,7 +120,7 @@ class FakeDataPg implements PgConnector {
       const tables = this.dbs.get(db) ?? [];
       return { rows: tables.map((t) => ({ name: t.ref.table, schema: t.ref.schema })) };
     }
-    if (sql.includes("a.attmissingval")) {
+    if (sql.includes("attmissingval")) {
       const columns = (this.dbs.get(db) ?? []).flatMap(({ ref, columns: names, given = {} }) =>
         names.map((name) => ({ given: name in given ? `'${given[name]}'::text` : null, name, schema: ref.schema, tbl: ref.table }))
       );

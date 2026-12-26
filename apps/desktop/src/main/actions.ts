@@ -36,7 +36,7 @@ import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../
 export interface WorktreeOps {
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
-  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<unknown>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts?: { keepLeftBehind?: boolean }): Promise<unknown>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<unknown>;
@@ -101,11 +101,21 @@ async function currentLeftOver(deps: RunActionDeps, ops: WorktreeOps): Promise<R
 /**
  * The worktree's database — the one linked to it, so a renamed branch keeps its
  * database, else the name its branch derives — and the link to record on it; the
- * same resolution the CLIs use. Refuses a detached HEAD.
+ * same resolution the CLIs use. Refuses a detached HEAD, and another database than the one the user was `asked` about.
  */
-async function resolveActionDb(deps: RunActionDeps, worktreePath: string): Promise<{ dbName: string; link: WorktreeLink | null }> {
+async function resolveActionDb(
+  deps: RunActionDeps,
+  worktreePath: string,
+  asked?: string
+): Promise<{ dbName: string; link: WorktreeLink | null }> {
   const branch = await resolveWorktreeBranch(worktreePath, deps.getBranchForPath);
-  return worktreeDbAt(deps.ctx, worktreePath, branch, { readState: deps.linkState });
+  const found = await worktreeDbAt(deps.ctx, worktreePath, branch, { readState: deps.linkState });
+  if (asked !== undefined && asked !== found.dbName) {
+    throw new RefusalError(`${worktreePath} is on ${branch} now, whose database is "${found.dbName}" and not "${asked}" — try again`, {
+      code: "CHANGED_MEANWHILE",
+    });
+  }
+  return found;
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
@@ -197,7 +207,7 @@ export async function runAction(
     case "create":
     case "ensure": {
       const worktreePath = await requireProjectWorktree(deps, request, `${request.kind} requires a worktree`);
-      const { dbName, link } = await resolveActionDb(deps, worktreePath);
+      const { dbName, link } = await resolveActionDb(deps, worktreePath, request.dbName);
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
@@ -211,7 +221,7 @@ export async function runAction(
     }
     case "drop": {
       const worktreePath = await requireProjectWorktree(deps, request, "drop requires a worktree");
-      const { dbName } = await resolveActionDb(deps, worktreePath);
+      const { dbName } = await resolveActionDb(deps, worktreePath, request.dbName);
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -226,7 +236,7 @@ export async function runAction(
       if (doubt === undefined) {
         throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "IN_USE" });
       }
-      await ops.dropWorktreeDb(ctx, request.dbName);
+      await ops.dropWorktreeDb(ctx, request.dbName, { keepLeftBehind: request.unattended });
       break;
     }
     case "sweepOrphans": {
@@ -245,7 +255,7 @@ export async function runAction(
       break;
     case "promote": {
       const worktreePath = await requireProjectWorktree(deps, request, "promote requires a worktree");
-      const { dbName } = await resolveActionDb(deps, worktreePath);
+      const { dbName } = await resolveActionDb(deps, worktreePath, request.dbName);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       const what = { source: dbName, worktreePath };
       await ops.promoteWorktreeDb(ctx, await promoteRequest(ctx.migrations, mainWorktreePath, what, deps.resolveOriginMigrations));

@@ -6,8 +6,8 @@ import { createContext, type ReactNode, useContext, useId } from "react";
  * The label→control wiring a {@link LabeledField} (or a SettingRow) publishes to whatever control
  * it wraps: the generated control `id` (matched by the label's `htmlFor`), the label's own
  * id (for `aria-labelledby` on non-labelable roots like ToggleGroup), the ids of any
- * hint/error text to reference via `aria-describedby`, whether the field is invalid, and
- * whether it is required. A control reads it with {@link useFieldControl} and spreads the
+ * hint/error text to reference via `aria-describedby`, and whether the field is invalid.
+ * A control reads it with {@link useFieldControl} and spreads the
  * result onto itself.
  */
 export interface FieldControlContext {
@@ -15,7 +15,6 @@ export interface FieldControlContext {
   describedBy?: string;
   invalid: boolean;
   labelId?: string;
-  required?: boolean;
 }
 
 const FieldControlCtx = createContext<FieldControlContext | null>(null);
@@ -26,7 +25,7 @@ export function useFieldControlContext(): FieldControlContext | null {
 }
 
 /** Props a plain control spreads to associate itself with its LabeledField's label + hint/error. */
-export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"?: true; "aria-required"?: true; id?: string } {
+export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"?: true; id?: string } {
   const ctx = useContext(FieldControlCtx);
   if (!ctx) {
     return {};
@@ -34,7 +33,6 @@ export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"
   return {
     "aria-describedby": ctx.describedBy,
     "aria-invalid": ctx.invalid || undefined,
-    "aria-required": ctx.required || undefined,
     id: ctx.controlId,
   };
 }
@@ -50,8 +48,6 @@ interface LabeledFieldProps {
   error?: ReactNode;
   hint?: ReactNode;
   label: ReactNode;
-  /** Adds a required marker beside the label and puts aria-required on the wired control. */
-  required?: boolean;
 }
 
 /**
@@ -60,7 +56,7 @@ interface LabeledFieldProps {
  * control id and publishes it (plus hint/error describedBy + invalid) so a control
  * that calls {@link useFieldControl} is wired to the label and announces its error.
  */
-export function LabeledField({ children, className, error, hint, label, required }: LabeledFieldProps) {
+export function LabeledField({ children, className, error, hint, label }: LabeledFieldProps) {
   const uid = useId();
   const controlId = `${uid}-control`;
   const labelId = `${uid}-label`;
@@ -71,20 +67,13 @@ export function LabeledField({ children, className, error, hint, label, required
     <Field className={cn("gap-1.5", className)} data-invalid={error ? true : undefined}>
       <FieldLabel className="font-medium text-foreground text-sm" htmlFor={controlId} id={labelId}>
         {label}
-        {required ? (
-          <span aria-hidden className="text-red">
-            *
-          </span>
-        ) : null}
       </FieldLabel>
       {hint ? (
         <FieldDescription className="text-faint text-xs" id={hintId}>
           {hint}
         </FieldDescription>
       ) : null}
-      <FieldControlProvider value={{ controlId, describedBy, invalid: Boolean(error), labelId, required: Boolean(required) }}>
-        {children}
-      </FieldControlProvider>
+      <FieldControlProvider value={{ controlId, describedBy, invalid: Boolean(error), labelId }}>{children}</FieldControlProvider>
       {error ? (
         <FieldError className="text-red text-xs" id={errorId}>
           {error}

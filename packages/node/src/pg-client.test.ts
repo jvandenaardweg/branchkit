@@ -1,3 +1,5 @@
+import { userInfo } from "node:os";
+
 import { escapeLikePrefix } from "@branchkit/core/db-catalog";
 import type { PgConnector, SqlClient } from "@branchkit/core/pg-ports";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
@@ -242,10 +244,10 @@ describe("createConnector", () => {
     expect(pg.clientEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to localhost:5432/postgres when the URL omits host, port, and user", async () => {
+  it("falls back to localhost:5432 and the user of this computer when the URL omits host, port, and user", async () => {
     const connector = createConnector("postgres:///app_dev");
     await connector.withClient("app_dev", async () => "ok");
-    expect(pg.clientConfigs[0]).toMatchObject({ host: "localhost", port: 5432, user: "postgres" });
+    expect(pg.clientConfigs[0]).toMatchObject({ host: "localhost", port: 5432, user: process.env.PGUSER || userInfo().username });
   });
 
   it("passes the query timeout through to the client config", async () => {

@@ -229,7 +229,8 @@ function broken(text: string, width: number): string[] {
   const lines: string[] = [];
   let rest = text;
   while (textWidth(rest) > width) {
-    const fits = takeStart(rest, width);
+    // Letters that join the next ones are one character, however many there are.
+    const fits = takeStart(rest, width) || [...rest].slice(0, width / 2).join("");
     const line = rest[fits.length] === " " ? `${fits} ` : (/^.*[ ,]/.exec(fits)?.[0] ?? fits);
     lines.push(line);
     rest = rest.slice(line.length);
