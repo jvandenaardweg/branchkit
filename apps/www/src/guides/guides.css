@@ -199,7 +199,7 @@
   .g-head:not(.with-cover) { padding-bottom: 44px; }
   .filter > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: calc(var(--in) - 14px); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .filter button { flex: none; padding: 0 14px; } .filter button:last-child { margin-right: 28px; }
   .two, .three { grid-template-columns: minmax(0, 1fr); }
-  .guides .panel { padding: 14px calc(var(--in) - 2.8%); } .guides .txt { padding: 22px var(--in) 24px; }
+  .guides .panel { padding: 14px calc(var(--in) - 2.8%); } .guides .txt { padding: 22px var(--in) 24px; } .g-card:not(.big) .meta { padding-top: 18px; }
   .where { border-inline: 0; } .where ul { left: 0; right: 0; columns: 1; padding: 10px 8px 18px; border-inline: 0; }
   .prose { font-size: 17px; line-height: 1.62; } .prose h2 { font-size: 26px; } .prose h3 { font-size: 21px; }
 }

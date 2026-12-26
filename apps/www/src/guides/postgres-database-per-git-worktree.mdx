@@ -26,7 +26,7 @@ export const sources = [
 
 - Give every git worktree its own copy of your dev database, by hand or with Branchkit.
 - On a shared database, a migration in one branch can break the app in all the others.
-- By hand you copy it with `createdb`, and change `.env` yourself. With Branchkit you run `branchkit new`.
+- With Branchkit you run `branchkit new`, instead of copying the database with `createdb` and changing `.env` yourself.
 - Branchkit can also undo a mistake, and merge the rows you changed into your dev database.
 
 </Takeaways>
@@ -107,7 +107,7 @@ Then open a new terminal in the folder of your project, and run:
 branchkit init
 ```
 
-It finds the dev database that your main branch uses, and shows you what it found. Press Enter if it’s right. Then it asks a few more questions, for example about your coding agents. If you’re not sure about one, pick the first answer. You only do this once for a project.
+It finds the dev database that your main branch uses, and shows you what it found. Press Enter if it’s right. Then it asks a few more questions, for example about a note for your coding agents. You can say no to what you don’t need.
 
 <H3 id="new">Start a branch with its own database</H3>
 
@@ -135,9 +135,9 @@ branchkit new
 
 The branch has a full copy of your dev database, with all your tables and data. Your app kept running the whole time, and Branchkit already changed the `.env`.
 
-Install your packages in the new folder, for example with `npm install`, and start the app. If your first app is still running, this one may need another port. It uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working.
+Install your packages in the new folder, for example with `npm install`, and start the app. It uses its own database. If `fix-tax` gets one too, it can rename `price` there, and `add-sale` keeps working. Two apps can’t use the same port, so one of them may need another.
 
-If you already have a worktree that uses your dev database, go to its folder and run `branchkit new` there. The copy has everything your dev database has, so first undo what another branch already changed in it.
+If you already have a worktree that uses your dev database, go to its folder and run `branchkit new` there. It copies your dev database as it is now, including what other branches already changed in it.
 
 <Figure of="own-copies" title="Every branch has its own copy">
 
@@ -163,7 +163,7 @@ Say you want to lower the price of 2 products, but your script does it for all 2
 branchkit checkpoint restore before-sale
 ```
 
-It asks if you’re sure, and then your data is back to how it was. Fix the script, and run it again. You can do this as often as you like, because it’s only the database of this branch.
+It asks if you’re sure, and then your data is back to how it was. You can restore it as often as you like, because it’s only the database of this branch. Fix the script, and run it again.
 
 <Figure of="checkpoint" title="Back to the checkpoint">
 
