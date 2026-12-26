@@ -1,8 +1,8 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it or public/sitemap.xml misses an article, or when the build didn't write the markdown version of one.
+// when it misses an article, or when the build didn't write the sitemap or the markdown version of an article.
 import { readFileSync } from "node:fs";
 
-import { ARTICLES } from "../src/blog/articles.ts";
+import { ALL } from "../src/blog/articles.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -27,8 +27,8 @@ if (missing.length > 0) {
   throw new Error(`public/index.md differs from the homepage. It should say:\n${missing.join("\n")}`);
 }
 
-const sitemap = readFileSync(new URL("public/sitemap.xml", root), "utf-8").replaceAll(/\s/g, "");
-for (const { slug, title, updated } of Object.values(ARTICLES)) {
+const sitemap = built("sitemap.xml");
+for (const { slug, title } of ALL) {
   const url = `${SITE}/blog/${slug}`;
   if (!built(`blog/${slug}.md`).startsWith(`# ${title}\n`)) {
     throw new Error(`The build should write blog/${slug}.md. Does it have a route?`);
@@ -36,8 +36,8 @@ for (const { slug, title, updated } of Object.values(ARTICLES)) {
   if (!markdown.includes(`${url}.md`)) {
     throw new Error(`public/index.md should link to ${url}.md`);
   }
-  if (!sitemap.includes(`<loc>${url}</loc><lastmod>${updated}</lastmod>`)) {
-    throw new Error(`public/sitemap.xml should have ${url} with ${updated} as its lastmod`);
+  if (!sitemap.includes(`<loc>${url}</loc>`)) {
+    throw new Error(`The build should write sitemap.xml with ${url}`);
   }
 }
 console.log("public/index.md matches the homepage, and the sitemap has every article, which is there in markdown too");

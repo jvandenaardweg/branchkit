@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ARTICLES, AUTHOR } from "./blog/articles";
+import { ALL, ARTICLES, AUTHOR } from "./blog/articles";
 import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -50,9 +50,9 @@ describe("a page", () => {
     const html = await render("/");
     const [, block] = html.match(/<section class="from-blog"(.*?)<\/section>/) ?? [];
     expect(block).toContain('href="/blog"');
-    const days = Object.values(ARTICLES).map(({ published }) => published);
+    const days = ALL.map(({ published }) => published);
     expect(days).toEqual(days.toSorted().toReversed());
-    const newest = Object.values(ARTICLES).slice(0, 3);
+    const newest = ALL.slice(0, 3);
     expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
     for (const { title } of newest) {
       expect(block).toContain(`<b>${title}</b>`);
@@ -64,13 +64,13 @@ describe("a page", () => {
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);
     expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
     expect(structured(html)).toMatchObject([{ "@type": "Blog" }]);
-    for (const { slug, title } of Object.values(ARTICLES)) {
+    for (const { slug, title } of ALL) {
       expect(html).toContain(`href="/blog/${slug}"`);
       expect(html).toContain(`<h2>${title}</h2>`);
     }
   });
 
-  it.each(Object.values(ARTICLES))("says what the article $slug is, who wrote it and when", async ({ slug, title, published, updated }) => {
+  it.each(ALL)("says what the article $slug is, who wrote it and when", async ({ slug, title, published, updated }) => {
     const html = await render(`/blog/${slug}`);
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog/${slug}"/>`);
@@ -97,7 +97,7 @@ describe("a page", () => {
     // Every article starts with its answer, as bullets.
     const [, text] = html.split('<div class="cell prose">');
     // And offers both ways to install Branchkit, in the same words.
-    for (const { name, button } of INSTALLS) {
+    for (const { name, button } of Object.values(INSTALLS)) {
       expect(text).toContain(`</svg>${name}</p>`);
       expect(text).toContain(`>${button}</button>`);
     }
@@ -121,16 +121,29 @@ describe("a page", () => {
   });
 });
 
+/** What the route of a file answers, which is what the build writes to that file. */
+async function fileAt(path: string, type: string): Promise<string> {
+  const { getRouter } = await import("./router");
+  const route = getRouter().routesByPath[path as "/blog.md"];
+  const { handlers } = route.options.server as unknown as { handlers: { GET: () => Response } };
+  const answer = handlers.GET();
+  expect(answer.headers.get("content-type")).toBe(type);
+  return answer.text();
+}
+
+it("has every page in the sitemap, and says when an article last changed", async () => {
+  const found = [
+    ...(await fileAt("/sitemap.xml", "application/xml")).matchAll(/<url><loc>(.*?)<\/loc>(?:<lastmod>(.*?)<\/lastmod>)?<\/url>/g),
+  ];
+  expect(found.map(([, address, changed]) => [address, changed])).toEqual([
+    [`${SITE}/`, undefined],
+    [`${SITE}/blog`, undefined],
+    ...ALL.map(({ slug, updated }) => [`${SITE}/blog/${slug}`, updated]),
+  ]);
+});
+
 describe("a page under /blog in markdown", () => {
-  /** What the route of the file answers, which is what the build writes to that file. */
-  async function markdownOf(path: string): Promise<string> {
-    const { getRouter } = await import("./router");
-    const route = getRouter().routesByPath[path as "/blog.md"];
-    const { handlers } = route.options.server as unknown as { handlers: { GET: () => Response } };
-    const answer = handlers.GET();
-    expect(answer.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-    return answer.text();
-  }
+  const markdownOf = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
   /** The words, without tags, or without what makes it markdown. */
   const wordsOf = (html: string) =>
     html
@@ -147,7 +160,7 @@ describe("a page under /blog in markdown", () => {
   const unmarked = (markdown: string) => markdown.replaceAll(/\]\([^)]+\)|[`\\[]/g, "").replaceAll(/\s+/g, " ");
 
   it("is linked from the page and its head", async () => {
-    for (const path of ["/blog", ...Object.values(ARTICLES).map(({ slug }) => `/blog/${slug}`)]) {
+    for (const path of ["/blog", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       const html = await render(path);
       expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
       expect(html).toContain(`<a href="${path}.md">Markdown</a>`);
@@ -156,13 +169,13 @@ describe("a page under /blog in markdown", () => {
 
   it("lists every article", async () => {
     const markdown = await markdownOf("/blog.md");
-    for (const { slug, title, summary } of Object.values(ARTICLES)) {
+    for (const { slug, title, summary } of ALL) {
       expect(markdown).toContain(`## [${title}](${SITE}/blog/${slug}.md)`);
       expect(markdown).toContain(summary);
     }
   });
 
-  it.each(Object.values(ARTICLES))("has all the text of the article $slug", async ({ slug, title, description }) => {
+  it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
     const markdown = await markdownOf(`/blog/${slug}.md`);
     expect(markdown).toMatch(new RegExp(`^# ${title}\n\n${description}\n`));
     const html = await render(`/blog/${slug}`);
@@ -180,7 +193,7 @@ describe("a page under /blog in markdown", () => {
     // Nothing is left of the components, the comments or the colors of the terminal.
     expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);
     expect(markdown).not.toContain("\u001B");
-    for (const { name, text: what } of INSTALLS) {
+    for (const { name, text: what } of Object.values(INSTALLS)) {
       expect(text).toContain(unmarked(`${name}: \`\`\`${what === INSTALL ? "sh" : ""} ${what} \`\`\``));
     }
     // A link to a part of the article also works from a file.

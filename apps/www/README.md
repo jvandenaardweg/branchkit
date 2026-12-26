@@ -57,8 +57,8 @@ versions of an article come from its `.mdx` file, and `markdown.ts` writes the p
 some of the text.
 
 To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
-the page and its `.md`, and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of
-those misses an article or has another date. Then make its image. Run every command before you publish it.
+the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
+every article by itself. Then make its image. Run every command before you publish it.
 
 ### The image of an article
 
