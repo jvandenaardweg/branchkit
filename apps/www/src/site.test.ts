@@ -106,7 +106,9 @@ describe("a page under /blog in markdown", () => {
   /** The words, without tags, or without what makes it markdown. */
   const wordsOf = (html: string) =>
     html
-      .replaceAll(/<!-- -->|<[^>]+>/g, "")
+      .split("<")
+      .map((part) => part.slice(part.indexOf(">") + 1))
+      .join("")
       .replaceAll("&#x27;", "'")
       .replaceAll("&quot;", '"')
       .replaceAll("&lt;", "<")

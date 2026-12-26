@@ -34,17 +34,10 @@ export function timesOf({ things, lines }: Scene) {
   return { thing, line };
 }
 
-/** The sheet: a frame with a ruler along its top and its left side. */
-export function Sheet({ size: [width, height], edge }: { size: [number, number]; edge: number }) {
-  const ruler = (length: number, tick: (at: number, long: number) => string) =>
-    Array.from({ length: Math.floor((length - 2 * edge - 12) / 10) }, (_, i) => tick(edge + 10 + i * 10, i % 5 ? 5 : 10)).join("");
-  return (
-    <>
-      <rect className="q" x={edge} y={edge} width={width - 2 * edge} height={height - 2 * edge} rx={2} />
-      <path className="q" d={ruler(width, (x, long) => `M${x} ${edge}v${long}`) + ruler(height, (y, long) => `M${edge} ${y}h${long}`)} />
-    </>
-  );
-}
+/** The frame around a drawing. */
+export const Sheet = ({ size: [width, height], edge }: { size: [number, number]; edge: number }) => (
+  <rect className="q" x={edge} y={edge} width={width - 2 * edge} height={height - 2 * edge} rx={2} />
+);
 
 /** Without `at`, the lines don't wait for each other. */
 export function Lines({ scene: { things, lines }, place, at }: { scene: Scene<Thing | Numbered>; place: Place; at?: number[] }) {
