@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.7.0](https://github.com/jvandenaardweg/branchkit/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** a URL that names no user no longer connects as `postgres`. If your server only has that role, put it in the URL (`postgres://postgres@localhost/shop`) or in `$PGUSER`.
+
+### Features
+
+* **cli:** name the system in `branchkit -v` and in feedback ([#167](https://github.com/jvandenaardweg/branchkit/issues/167)) ([c7a56bf](https://github.com/jvandenaardweg/branchkit/commit/c7a56bf42e650b869eff128f7b22908eeb8de8d4))
+
+
+### Bug Fixes
+
+* **cli:** compare new columns of partitioned tables and of type box ([#158](https://github.com/jvandenaardweg/branchkit/issues/158)) ([990e428](https://github.com/jvandenaardweg/branchkit/commit/990e4288f1fa46c608f31e77e957bd6c3bcf03cb))
+* **cli:** connect as psql does with a URL that names no user ([#160](https://github.com/jvandenaardweg/branchkit/issues/160)) ([825f970](https://github.com/jvandenaardweg/branchkit/commit/825f970e4fafa0d9b1f6c6c84656a2a6aa23f855))
+* **cli:** keep backups of projects with long names apart ([#153](https://github.com/jvandenaardweg/branchkit/issues/153)) ([d4af56f](https://github.com/jvandenaardweg/branchkit/commit/d4af56f4eceb8250d2164bf592f96fef91672260))
+* **cli:** merge right after migrations that add rows or columns ([#156](https://github.com/jvandenaardweg/branchkit/issues/156)) ([49f3bfd](https://github.com/jvandenaardweg/branchkit/commit/49f3bfd7b7b7fc3d35e3aa4540ff1d917a56720b))
+* **cli:** never lose a new column when a merge is undone ([#152](https://github.com/jvandenaardweg/branchkit/issues/152)) ([9da6705](https://github.com/jvandenaardweg/branchkit/commit/9da6705126668d590494a50b052819e1477a81b4))
+* **cli:** refuse a promote over a migration folder deep in the repo ([#157](https://github.com/jvandenaardweg/branchkit/issues/157)) ([b3f61df](https://github.com/jvandenaardweg/branchkit/commit/b3f61df29d6dfba7f3afd7c2f9aeb94084c481e8))
+* **cli:** report a connection that is lost while shared ids are set up ([#159](https://github.com/jvandenaardweg/branchkit/issues/159)) ([4353b86](https://github.com/jvandenaardweg/branchkit/commit/4353b86b98c14dc6c2e8d29861f959bdb7b4a506))
+* **cli:** warn about an env file that git does not ignore only when that is so ([#147](https://github.com/jvandenaardweg/branchkit/issues/147)) ([6f8962a](https://github.com/jvandenaardweg/branchkit/commit/6f8962af4460aa741ffb31553709afa6682bba11))
+* **core:** leave the databases of other projects and branches alone ([#162](https://github.com/jvandenaardweg/branchkit/issues/162)) ([a60d3fd](https://github.com/jvandenaardweg/branchkit/commit/a60d3fdd38ae5cb26077b218f1535f88ee9a9761))
+* **desktop:** never drop another database than the one you were asked about ([#161](https://github.com/jvandenaardweg/branchkit/issues/161)) ([780f6ec](https://github.com/jvandenaardweg/branchkit/commit/780f6ec8d675bb6f3751d3e2b85f87d82fd7316b))
+
 ## [0.6.0](https://github.com/jvandenaardweg/branchkit/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
