@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
+import { leavesWorktree } from "@branchkit/core/env-injection";
 import { detectIntegration, mergeIntegration, removeIntegration } from "@branchkit/node/integration-config";
 import { INTEGRATION_TOOLS, type IntegrationTool, templateFor } from "@branchkit/node/integration-templates";
 
@@ -24,6 +25,15 @@ function configPathFor(repoDir: string, tool: IntegrationTool): string {
     throw new Error(`integration config path escapes the repo: ${filePath}`);
   }
   return filePath;
+}
+
+/** That path, for a change to it. Refuses one that a link leads out of the repo, such as a `.claude` that is `~/.claude`: its hooks count for every repo. */
+function writablePathFor(repoDir: string, tool: IntegrationTool): string {
+  const { relativePath } = templateFor(tool);
+  if (leavesWorktree(repoDir, relativePath)) {
+    throw new Error(`refusing to change ${relativePath}: it is a link to a file outside this repo, which other projects may use`);
+  }
+  return configPathFor(repoDir, tool);
 }
 
 function readIfExists(filePath: string): string | null {
@@ -59,7 +69,7 @@ export function getIntegrationsStatus(repoDir: string): IntegrationsStatus {
 }
 
 export function previewIntegration(repoDir: string, tool: IntegrationTool): IntegrationPreview {
-  const filePath = configPathFor(repoDir, tool);
+  const filePath = writablePathFor(repoDir, tool);
   const existing = readIfExists(filePath);
   const after = mergeIntegration(tool, existing);
   return {
@@ -71,7 +81,7 @@ export function previewIntegration(repoDir: string, tool: IntegrationTool): Inte
 }
 
 export function applyIntegration(repoDir: string, tool: IntegrationTool): IntegrationsStatus {
-  const filePath = configPathFor(repoDir, tool);
+  const filePath = writablePathFor(repoDir, tool);
   // Re-merge against the CURRENT file content — never trust a preview the
   // renderer held onto (TOCTOU: the file may have changed since).
   const after = mergeIntegration(tool, readIfExists(filePath));
@@ -82,7 +92,7 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
 
 /** Strip our hook entries from the tool's config file (reverse of apply). */
 export function removeIntegrationConfig(repoDir: string, tool: IntegrationTool): IntegrationsStatus {
-  const filePath = configPathFor(repoDir, tool);
+  const filePath = writablePathFor(repoDir, tool);
   const existing = readIfExists(filePath);
   // No file → nothing of ours to remove; don't create one just to write "{}".
   if (existing !== null) {

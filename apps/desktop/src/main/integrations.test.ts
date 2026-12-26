@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -106,6 +106,34 @@ describe("removeIntegrationConfig", () => {
 
     expect(status.tools.find((t) => t.tool === "claude")?.state).toBe("not-configured");
     await expect(readFile(join(repo, ".claude", "settings.json"), "utf8")).rejects.toThrow();
+  });
+});
+
+describe("a config that a link leads out of the repo", () => {
+  it.each(["folder", "file"])("is never changed: a link to a %s", async (kind) => {
+    const [repo, home] = [await tmpRepo(), await tmpRepo()];
+    const settings = join(home, "settings.json");
+    await writeFile(settings, "{}");
+    if (kind === "folder") {
+      await symlink(home, join(repo, ".claude"));
+    } else {
+      await mkdir(join(repo, ".claude"));
+      await symlink(settings, join(repo, ".claude", "settings.json"));
+    }
+    for (const change of [previewIntegration, applyIntegration, removeIntegrationConfig]) {
+      expect(() => change(repo, "claude")).toThrow("it is a link to a file outside this repo");
+    }
+    expect(await readFile(settings, "utf8")).toBe("{}");
+    expect(await readdir(home)).toEqual(["settings.json"]);
+    expect(getIntegrationsStatus(repo).tools).toHaveLength(3);
+  });
+
+  it("can be a link inside the repo", async () => {
+    const repo = await tmpRepo();
+    await mkdir(join(repo, "shared"));
+    await symlink("shared", join(repo, ".claude"));
+    applyIntegration(repo, "claude");
+    expect(await readFile(join(repo, "shared", "settings.json"), "utf8")).toContain("WorktreeCreate");
   });
 });
 

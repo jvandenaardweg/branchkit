@@ -112,7 +112,7 @@ function isGitTracked(worktreePath: string, targetFile: string): boolean {
  * a worktree's env file to the primary checkout's, and writing through that link would
  * point the base checkout at a branch database.
  */
-function leavesWorktree(worktreePath: string, targetFile: string): boolean {
+export function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
   try {
