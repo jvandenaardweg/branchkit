@@ -65,7 +65,7 @@ You may use \e[31mprisma migrate reset\e[0m to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
-Don’t run that reset, and don’t let a coding agent run it. It deletes the data of both branches. Prisma 8 doesn’t suggest a reset any more, but it stops with the error `MIGRATION.SIGNATURE_NOT_IN_GRAPH` and doesn’t run your migration.
+Don’t run that reset, and don’t let a coding agent run it. It deletes the data of both branches. Prisma 8 doesn’t suggest a reset any more, but it stops with the error `MIGRATION.SIGNATURE_NOT_IN_GRAPH` and doesn’t run your migration. Our guide about [what to do when Prisma wants a reset](/blog/prisma-reset-keep-your-data) covers the other causes too.
 
 <H3 id="repair">Take the migration out of the shared database</H3>
 
