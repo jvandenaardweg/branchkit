@@ -30,6 +30,27 @@ export const AUTHOR = {
 
 /** Newest first. An article is an .mdx file here with a route in src/routes. */
 export const ARTICLES = {
+  prismaReset: {
+    slug: "prisma-reset-keep-your-data",
+    title: "Prisma wants to reset your database: how to keep your data",
+    description:
+      "Prisma says it has to reset your database, and that all data will be lost. Find the line that says why, and fix it without losing a row.",
+    summary: "Why Prisma asks for a reset, and how to fix it without losing a row.",
+    subject: "Migrations",
+    cover: {
+      things: [
+        ["file", 0.1, 0.12, "w", 1],
+        ["file", 0.1, 0.88, "r", 2],
+        ["database", 0.86, 0.5, "g", 3],
+      ],
+      lines: [
+        [0, 2, "g"],
+        [1, 2, "r"],
+      ],
+    },
+    published: "2026-12-26",
+    updated: "2026-12-26",
+  },
   worktrees: {
     slug: "postgres-database-per-git-worktree",
     title: "A separate Postgres database for every git worktree",

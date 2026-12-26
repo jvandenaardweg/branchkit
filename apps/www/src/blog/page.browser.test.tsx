@@ -218,7 +218,8 @@ describe("the contents of an article", () => {
 });
 
 describe("below an article", () => {
-  it("is nothing to read next while there is no other one", () => {
+  it("is nothing to read next while there is no other one", async () => {
+    await show(<ArticlePage article={ARTICLES.worktrees} text={text} articles={[ARTICLES.worktrees]} />);
     expect($$(".next-head")).toEqual([]);
   });
 
@@ -240,9 +241,18 @@ describe("below an article", () => {
 
 describe("the overview", () => {
   it("has one large card, without a filter, while there is one article", async () => {
-    await show(<BlogPage />);
+    await show(<BlogPage articles={[ARTICLES.worktrees]} />);
     expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
     expect($$(".filter, .a-card .small")).toEqual([]);
+  });
+
+  it("has every article of the website", async () => {
+    await show(<BlogPage />);
+    expect(titles().toSorted()).toEqual(
+      Object.values(ARTICLES)
+        .map(({ title }) => title)
+        .toSorted()
+    );
   });
 
   it("has the article to begin with on top, and says so", async () => {

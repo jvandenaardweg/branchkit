@@ -7,6 +7,10 @@
     <loc>https://branchkit.dev/blog</loc>
   </url>
   <url>
+    <loc>https://branchkit.dev/blog/prisma-reset-keep-your-data</loc>
+    <lastmod>2026-12-26</lastmod>
+  </url>
+  <url>
     <loc>https://branchkit.dev/blog/postgres-database-per-git-worktree</loc>
     <lastmod>2026-12-26</lastmod>
   </url>

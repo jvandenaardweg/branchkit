@@ -51,4 +51,30 @@ export const FIGURES = {
       [1, 3, "g"],
     ],
   },
+  "prisma-compares": {
+    things: [
+      ["file", 0.04, 0.5, "w", 1],
+      ["table", 0.5, 0.5, "r", 2],
+      ["database", 0.96, 0.5, "w", 3],
+    ],
+    lines: [
+      [0, 1, "r"],
+      [1, 2, "w"],
+    ],
+  },
+  "own-migrations": {
+    things: [
+      ["database", 0.02, 0.5, "w", 1],
+      ["database", 0.52, 0, "g", 2],
+      ["database", 0.52, 1, "g", 2],
+      ["file", 0.98, 0, "g", 3],
+      ["file", 0.98, 1, "g", 3],
+    ],
+    lines: [
+      [0, 1, "g"],
+      [0, 2, "g"],
+      [1, 3, "g"],
+      [2, 4, "g"],
+    ],
+  },
 } satisfies Record<string, Scene>;

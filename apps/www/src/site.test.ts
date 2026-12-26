@@ -66,6 +66,10 @@ describe("a page", () => {
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
     expect(headings).toEqual([...links, "h-close"]);
+    // Without an empty line above a list in a <Figure>, the formatter makes it one line, with one number.
+    for (const [figure] of html.matchAll(/<figure.*?<\/figure>/gs)) {
+      expect(figure.match(/<li>/g)?.length).toBeGreaterThan(1);
+    }
     // Every article starts with its answer, as bullets.
     const [, text] = html.split('<div class="cell prose">');
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
