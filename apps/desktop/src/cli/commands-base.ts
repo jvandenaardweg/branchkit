@@ -25,6 +25,7 @@ import { leftOverDbs } from "@branchkit/node/left-over";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { availablePgMajorsAt } from "@branchkit/node/pg-tool-runner";
 import { detachedHeadError, resolveWorktreeBranch } from "@branchkit/node/worktree-db-name";
+import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { safeRealpath } from "./config";
 import { buildCliContext, type CliContext } from "./context";
@@ -54,6 +55,8 @@ export interface CommandDeps {
    * checkout gets none) and the tokens of the repo's live worktrees.
    */
   linkState(worktreePath: string): Promise<WorktreeLinkState>;
+  /** The branch that is being rebased in a worktree, null when none is. Unlike `linkState` it writes nothing there. */
+  getRebasingBranch(worktreePath: string): Promise<string | null>;
   /** Whether stdin is a TTY — i.e. a human can answer a prompt. */
   isInteractive(): boolean;
   pathExists(path: string): boolean;
@@ -90,6 +93,11 @@ export const DEFAULT_DEPS: CommandDeps = {
   isInteractive: () => Boolean(process.stdin.isTTY),
   leftOver: leftOverDbs,
   linkState: worktreeLinkState,
+  getRebasingBranch: (path) =>
+    readWorktreeIdentity(path).then(
+      ({ branch }) => branch,
+      () => null
+    ),
   pathExists: existsSync,
   pgToolsAvailable: () => availablePgMajorsAt(pgRootDirForCli()).length > 0,
   readStdin: () => readStream(process.stdin),

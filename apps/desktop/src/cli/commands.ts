@@ -473,9 +473,7 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
 const withRebased = (records: WorktreeRecord[], deps: CommandDeps): Promise<WorktreeRecord[]> =>
   Promise.all(
     records.map(async (record) =>
-      record.branch === null && deps.pathExists(record.path)
-        ? { ...record, branch: (await deps.linkState(record.path)).identity.branch }
-        : record
+      record.branch === null && deps.pathExists(record.path) ? { ...record, branch: await deps.getRebasingBranch(record.path) } : record
     )
   );
 

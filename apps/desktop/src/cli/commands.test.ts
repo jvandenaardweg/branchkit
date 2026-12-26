@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rename, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -11,6 +11,7 @@ import { worktreeLinkAt } from "@branchkit/node/worktree-link";
 import { describe, expect, it } from "vitest";
 
 import { runCreate, runDrop, runEnsure, runList, runPromote, runRemoved, runStatus } from "./commands";
+import { DEFAULT_DEPS } from "./commands-base";
 import type { CliContext } from "./context";
 import { collectPrint, entry, fakeDeps, seedServer, seedWorktreeDb } from "./testing";
 
@@ -269,10 +270,11 @@ describe("runRemoved", () => {
       gitResults: { "worktree list": "worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree /wt2\nHEAD b\ndetached\n" },
       paths: ["/wt", "/wt2"],
     });
+    deps.getRebasingBranch = (path) => Promise.resolve(path === "/wt2" ? "feature/foo" : null);
     deps.linkState = (path) =>
       Promise.resolve({
         context: { liveWorktrees: new Map([[MINE, "other"]]) },
-        identity: { branch: path === "/wt2" ? "feature/foo" : "other", path, token: path === "/wt" ? MINE : null },
+        identity: { branch: "other", path, token: MINE },
       });
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", {
@@ -286,6 +288,25 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("reads the branch of a rebase without writing anything in that worktree", async () => {
+    const root = await realpath(await tmpWorktree());
+    const git = (...args: string[]): string =>
+      execFileSync("git", ["-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "one");
+    const wt = join(root, "wt");
+    git("worktree", "add", "-q", "-b", "feature/foo", wt);
+    const adminDir = join(root, ".git", "worktrees", "wt");
+    git("-C", wt, "checkout", "-q", "--detach");
+    expect(await DEFAULT_DEPS.getRebasingBranch(wt)).toBeNull();
+    await mkdir(join(adminDir, "rebase-merge"));
+    await writeFile(join(adminDir, "rebase-merge", "head-name"), "refs/heads/feature/foo\n");
+    const before = await readdir(adminDir);
+    expect(await DEFAULT_DEPS.getRebasingBranch(wt)).toBe("feature/foo");
+    expect(await readdir(adminDir)).toEqual(before);
+    expect(await DEFAULT_DEPS.getRebasingBranch(join(root, "gone"))).toBeNull();
   });
 
   it("does not pick one when the worktree has several databases and none is of its branch", async () => {

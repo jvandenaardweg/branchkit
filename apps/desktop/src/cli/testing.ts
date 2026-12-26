@@ -87,6 +87,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       }
       return Promise.resolve(result ?? "");
     },
+    getRebasingBranch: () => Promise.resolve(null),
     isInteractive: () => options.interactive ?? false,
     leftOver: (_repoDir, _naming, dbs) =>
       Promise.resolve(new Map(Object.entries(options.leftOver ?? {}).filter(([name]) => dbs.some((db) => db.name === name)))),
