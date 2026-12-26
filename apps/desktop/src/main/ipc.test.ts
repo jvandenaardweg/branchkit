@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// All collaborators of ipc.ts are module-level imports, so every one is mocked here.
 const h = vi.hoisted(() => {
   const fn = () => vi.fn();
   return {
+    // electron
     ipcHandle: fn(),
     ipcOn: fn(),
     fromWebContents: fn(),
@@ -10,40 +12,58 @@ const h = vi.hoisted(() => {
     clipboardWrite: fn(),
     clipboardRead: fn(),
     openPath: fn(),
+    // node:fs
     existsSync: fn(),
     statSync: fn(),
+    // core
     isBackupDbName: fn(),
     backupBehindMain: fn(),
     listManagedDbs: fn(),
     setWorktreeDbProtected: fn(),
     detectInjectionTarget: fn(),
+    // ./store
     getConfigStore: fn(),
+    // ./app-url-policy
     appUrlPolicy: fn(),
     isAppRendererUrl: fn(),
+    // ./cli-config
     syncCliProjectsFile: fn(),
+    // ./cli-install
     getCliInstallStatus: fn(),
     installCliShim: fn(),
     uninstallCliShim: fn(),
+    // ./git
     getMainWorktreeRoot: fn(),
     listStaleWorktrees: fn(),
     listWorktrees: fn(),
     pruneWorktrees: fn(),
+    // ./integrations
     applyIntegration: fn(),
     assertIntegrationTool: fn(),
     getIntegrationsStatus: fn(),
     previewIntegration: fn(),
+    // ./login-items
     getLoginItemState: fn(),
     setOpenAtLogin: fn(),
+    // ./migration-diff
     worktreeMigrationDiff: fn(),
+    // ./migration-factory
     buildMigrationAdapter: fn(),
+    // ./pg-client
     createConnector: fn(),
     testConnection: fn(),
+    // ./pg-tools
     availablePgMajors: fn(),
+    // ./repo-inspect
     inspectRepoDir: fn(),
+    // ./action-service
     runProjectAction: fn(),
     cancel: fn(),
+    // ./fetch-service
     fetchRunNow: fn(),
+    // ./git-watcher-service
     watcherRearm: fn(),
+    // ./topology-service
     getAndWatch: fn(),
     refreshNow: fn(),
     setActiveProject: fn(),
@@ -196,6 +216,11 @@ describe("assertTrustedSender", () => {
 });
 
 describe("projects channels", () => {
+  it("projectsList returns the store list", () => {
+    store.list.mockReturnValue(["a"]);
+    expect(call(IPC.projectsList)).toEqual(["a"]);
+  });
+
   it("projectsAdd adds and syncs the CLI projects file", () => {
     store.add.mockReturnValue({ id: "p1" });
     expect(call(IPC.projectsAdd, { name: "x" })).toEqual({ id: "p1" });
@@ -240,6 +265,11 @@ describe("projects channels", () => {
     expect(h.listManagedDbs).toHaveBeenCalledWith({ connector: PROJECT.baseConnectionString }, PROJECT.naming);
   });
 
+  it("projectsPurgePreview throws when the project is missing", async () => {
+    store.get.mockReturnValue(undefined);
+    await expect(call(IPC.projectsPurgePreview, "nope")).rejects.toThrow(/project not found: nope/);
+  });
+
   it("projectsTestConnection tests with the available pg majors", () => {
     h.availablePgMajors.mockReturnValue([16]);
     h.testConnection.mockReturnValue("ok");
@@ -268,6 +298,16 @@ describe("projects channels", () => {
     await expect(call(IPC.projectsPreviewInjection, "p1")).resolves.toMatchObject({ willCreate: true, targetFile: ".env.local" });
   });
 
+  it("projectsPreviewInjection throws when the project is missing", async () => {
+    store.get.mockReturnValue(undefined);
+    await expect(call(IPC.projectsPreviewInjection, "nope")).rejects.toThrow(/project not found: nope/);
+  });
+
+  it("projectsGetLastActive returns the persisted id", () => {
+    store.getLastActiveProjectId.mockReturnValue("p1");
+    expect(call(IPC.projectsGetLastActive)).toBe("p1");
+  });
+
   it("projectsSetActive is a no-op when the id is unchanged", () => {
     store.getLastActiveProjectId.mockReturnValue("p1");
     call(IPC.projectsSetActive, "p1");
@@ -284,6 +324,11 @@ describe("projects channels", () => {
 });
 
 describe("backupsBehindMain", () => {
+  it("throws when the project is missing", async () => {
+    store.get.mockReturnValue(undefined);
+    await expect(call(IPC.backupsBehindMain, "nope", "app_dev_bak_1")).rejects.toThrow(/project not found/);
+  });
+
   it("throws when the name is not a backup database", async () => {
     h.isBackupDbName.mockReturnValue(false);
     await expect(call(IPC.backupsBehindMain, "p1", "app_dev_wt_x")).rejects.toThrow(/not a backup database: app_dev_wt_x/);
@@ -308,6 +353,11 @@ describe("backupsBehindMain", () => {
 });
 
 describe("migrationsDiff", () => {
+  it("throws when the project is missing", () => {
+    store.get.mockReturnValue(undefined);
+    expect(() => call(IPC.migrationsDiff, "nope", "/repo/wt")).toThrow(/project not found/);
+  });
+
   it("throws when the worktree path is not a string", () => {
     expect(() => call(IPC.migrationsDiff, "p1", 5)).toThrow(/worktreePath is required/);
   });
@@ -510,6 +560,11 @@ describe("dbSetProtected", () => {
 });
 
 describe("app settings channels", () => {
+  it("settingsGetRefreshInterval reads the store", () => {
+    store.getRefreshIntervalMs.mockReturnValue(15_000);
+    expect(call(IPC.settingsGetRefreshInterval)).toBe(15_000);
+  });
+
   it("settingsSetRefreshInterval persists, re-arms the poll, and returns the applied value", () => {
     store.getRefreshIntervalMs.mockReturnValue(30_000);
     expect(call(IPC.settingsSetRefreshInterval, 30_000)).toBe(30_000);
@@ -519,6 +574,11 @@ describe("app settings channels", () => {
 });
 
 describe("login-item channels", () => {
+  it("loginItemGet reads the OS state", () => {
+    h.getLoginItemState.mockReturnValue({ status: "on" });
+    expect(call(IPC.loginItemGet)).toEqual({ status: "on" });
+  });
+
   it("loginItemSet coerces the flag and returns the fresh state", () => {
     h.setOpenAtLogin.mockReturnValue({ status: "off" });
     expect(call(IPC.loginItemSet, true)).toEqual({ status: "off" });

@@ -40,7 +40,7 @@ vi.mock("./snapshot-run-state", () => ({ snapshotRuns: { start: h.snapStart, suc
 vi.mock("./store", () => ({ getConfigStore: () => ({ get: h.getConfigStoreGet }) }));
 vi.mock("./topology-service", () => ({ refreshNow: h.refreshNow }));
 
-import { isBusy, runProjectAction } from "./action-service";
+import { cancel, isBusy, runProjectAction } from "./action-service";
 
 const BASE_CONN = "postgres://u:p@localhost:5432/base";
 
@@ -117,6 +117,11 @@ describe("default action-service instance", () => {
     expect(h.connectorEnd).toHaveBeenCalledTimes(1);
     expect(h.clearAppliedMigrationsCache).toHaveBeenCalledTimes(1);
     expect(h.invalidateDataDiffCache).toHaveBeenCalledTimes(2);
+    expect(isBusy()).toBe(false);
+  });
+
+  it("delegates cancel to the default registry (no-op for unknown ids)", () => {
+    expect(() => cancel("nope")).not.toThrow();
     expect(isBusy()).toBe(false);
   });
 });

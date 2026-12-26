@@ -7,12 +7,16 @@ import type { ProjectConfig, ProvisioningSettings, TopologyGraph } from "../shar
 const h = vi.hoisted(() => {
   const fn = () => vi.fn();
   return {
+    // ./action-service
     isBusy: fn(),
     runProjectAction: fn(),
+    // ./auto-provision-model
     planAutoProvision: fn(),
     ensureNotification: fn(),
     dropNotification: fn(),
+    // ./store
     getConfigStore: fn(),
+    // ./topology-service
     subscribe: fn(),
     refreshNow: fn(),
   };
@@ -158,6 +162,8 @@ describe("handleUpdate ensures", () => {
     expect(first.request).toEqual({ kind: "ensure", worktreePath: "/wt/a" });
     expect(first.notify).toBe("ensure-notify:feature/a");
     expect(first.runId).toMatch(/^auto_\d+$/);
+    // The progress sink is a real no-op arrow — invoke it so it is exercised.
+    expect(first.onEvent()).toBeUndefined();
 
     const second = h.runProjectAction.mock.calls[1][0];
     expect(second.request).toEqual({ kind: "ensure", worktreePath: "/wt/missing" });
@@ -184,6 +190,7 @@ describe("handleUpdate drops", () => {
     expect(call.request).toEqual({ kind: "dropOrphan", dbName: "app_dev_wt_gone" });
     expect(call.notify).toBe("drop-notify:app_dev_wt_gone");
     expect(call.runId).toMatch(/^auto_\d+$/);
+    expect(call.onEvent()).toBeUndefined();
     expect(h.dropNotification).toHaveBeenCalledWith("app_dev_wt_gone");
     expect(h.refreshNow).toHaveBeenCalledTimes(1);
   });
