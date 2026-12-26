@@ -3,7 +3,7 @@
 export const contents = [
   { id: "takeaways", name: "Key takeaways" },
   { id: "problem", name: "What goes wrong" },
-  { id: "repair", name: "Undo the migration", inside: true },
+  { id: "repair", name: "Repair the database", inside: true },
   { id: "by-hand", name: "Copy it by hand" },
   { id: "look-after", name: "Look after the copy", inside: true },
   { id: "branchkit", name: "Let Branchkit do it" },
@@ -22,6 +22,7 @@ export const sources = [
   ["Postgres: createdb", "https://www.postgresql.org/docs/current/app-createdb.html"],
   ["Postgres: copying a database", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
   ["Prisma 7: drift and resets", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/development-and-production"],
+  ["Prisma 7: down migrations", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/generating-down-migrations"],
   ["Prisma 8: a database from another branch", "https://www.prisma.io/docs/orm/reference/error-reference#MIGRATION.SIGNATURE_NOT_IN_GRAPH"],
 ];
 
@@ -29,12 +30,12 @@ export const sources = [
 
 - Give every worktree its own copy of your dev database, with `createdb` or `branchkit new`.
 - On a shared database, a migration in one branch can break the app in all the others.
-- If that already happened, you can often undo the migration instead of losing your data.
+- If that already happened, you can often repair the database by hand and keep your data.
 - Branchkit can also merge the rows you changed on a branch, but that’s still experimental.
 
 Git gives every worktree its own folder, with its own files. But the app in each folder still uses the same local database: your dev database, the one your main branch uses. That goes well until two branches need different tables.
 
-If a branch already broke your dev database, start with [undoing its migration](#repair).
+If a branch already broke your dev database, [repair that first](#repair).
 
 <H2 id="problem">What goes wrong when worktrees share a database</H2>
 
@@ -65,9 +66,13 @@ You may use prisma migrate reset to drop the development database.
 
 Don’t run that reset, and don’t let a coding agent run it. It deletes the data of both branches. Prisma 8 doesn’t suggest a reset any more, but it stops with the error `MIGRATION.SIGNATURE_NOT_IN_GRAPH` and doesn’t run your migration.
 
-<H3 id="repair">Undo the migration instead of resetting</H3>
+<H3 id="repair">Take the migration out of the shared database</H3>
 
-You can often repair your dev database by reversing what the migration did. That works for a rename, or for a new table or column. If the migration deleted data, only a backup brings that back. Do this only in a dev database, never in production.
+Put your dev database back to how it was before the migration, and let `fix-tax` go on with the rename in a copy of its own. Then `add-sale` works again, and nobody loses data.
+
+You do this by hand, because Prisma 7 has no command to revert a migration that worked. A new migration that renames the column back doesn’t help either: it undoes the work in `fix-tax`, and `add-sale` still gets stuck, because it doesn’t have that migration.
+
+These steps work for a rename, or for a new table or column. If the migration deleted data, only a backup brings that back. Do this only in a dev database, never in production.
 
 1. Give `fix-tax`, the branch that ran the migration, its own copy first, [by hand](#by-hand) or [with Branchkit](#new). That copy has the new column.
 
