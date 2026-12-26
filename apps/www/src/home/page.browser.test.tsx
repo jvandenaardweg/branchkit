@@ -315,6 +315,25 @@ describe("the top bar", () => {
     await expect.poll(isVisible).toBe(false);
   });
 
+  it("has a link to the blog at every width, next to the button too", async () => {
+    await open();
+    const blog = $('.top [href="/blog"]');
+    for (const width of [1280, 600, 375, 320]) {
+      await page.viewport(width, 700);
+      for (const place of ["h1", "#cli"]) {
+        scrollTo(place);
+        await expect.poll(() => $(".top").classList.contains("at-top")).toBe(place === "h1");
+        const { left, right } = blog.getBoundingClientRect();
+        expect(blog.checkVisibility({ visibilityProperty: true })).toBe(true);
+        expect([left >= $(".brand").getBoundingClientRect().right, right <= innerWidth]).toEqual([true, true]);
+        if (place === "#cli" && width > 350) {
+          await expect.poll(() => blog.getBoundingClientRect().right <= button("header").getBoundingClientRect().left).toBe(true);
+        }
+      }
+    }
+    await page.viewport(1280, 800);
+  });
+
   it("keeps the place of its button free, whatever its size", async () => {
     await open();
     const away = (): string => $(".top").style.getPropertyValue("--away");

@@ -312,6 +312,9 @@ export function HomePage() {
         <External className="gh docs" href={DOCS}>
           Docs
         </External>
+        <a className="nav" href="/blog">
+          Blog
+        </a>
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
