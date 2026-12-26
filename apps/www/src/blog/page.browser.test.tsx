@@ -275,6 +275,15 @@ describe("the contents of an article", () => {
     await expect.poll(read, SCROLL).toBe(1);
   });
 
+  it("scroll smoothly only after a click, so that a reload can bring the reader back to their place", () => {
+    const html = document.documentElement;
+    html.classList.remove("smooth");
+    expect(getComputedStyle(html).scrollBehavior).toBe("auto");
+    expect(history.scrollRestoration).toBe("auto");
+    $(".graph a").click();
+    expect(getComputedStyle(html).scrollBehavior).toBe("smooth");
+  });
+
   it("all fit next to the text on a low screen", async () => {
     await page.viewport(1280, 560);
     $(`#${text.contents[4].id}`).scrollIntoView({ behavior: "instant" });

@@ -25,8 +25,9 @@
 
 /* ---------- Base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: 112px; -webkit-text-size-adjust: 100%; background: var(--ground); }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+html { scroll-padding-top: 112px; -webkit-text-size-adjust: 100%; background: var(--ground); }
+/* From the first click on (keepPlace in stage.ts). */
+@media (prefers-reduced-motion: no-preference) { html.smooth { scroll-behavior: smooth; } }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }

@@ -23,12 +23,20 @@ function attempt(label: string, fn: () => void) {
   }
 }
 
-/** Brings a static page to life: everything in `parts` starts, and the browser keeps the place of the reader. Returns how to stop it. */
-export function startAll(parts: Record<string, (stage: Stage) => void>) {
+/**
+ * After a reload, the browser brings the reader back to where they were. Not the router (router.tsx), and nothing scrolls smoothly before
+ * the first click: Safari on a phone would then end at the part that they picked last, or somewhere else.
+ */
+function keepPlace({ signal }: Stage) {
   history.scrollRestoration = "auto";
+  addEventListener("click", () => document.documentElement.classList.add("smooth"), { capture: true, once: true, signal });
+}
+
+/** Brings a static page to life: everything in `parts` starts. Returns how to stop it. */
+export function startAll(parts: Record<string, (stage: Stage) => void>) {
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
-  for (const [label, start] of Object.entries(parts)) {
+  for (const [label, start] of Object.entries({ keepPlace, ...parts })) {
     attempt(label, () => start(stage));
   }
   return () => controller.abort();

@@ -7,8 +7,8 @@ import { routeTree } from "./routeTree.gen";
 export function getRouter() {
   return createRouter({
     routeTree,
-    // Every link is a plain one, so the browser itself can keep the place of the reader (startAll turns that on). The router would go
-    // back to the last part that they picked in the contents of an article when they reload the page.
+    // Every link is a plain one, so the browser itself can keep the place of the reader (keepPlace in stage.ts). The router would go back
+    // to the last part that they picked in the contents of an article when they reload the page.
     scrollRestoration: () => false,
     defaultPreload: "intent",
   });
