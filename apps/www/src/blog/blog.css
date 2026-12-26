@@ -17,15 +17,15 @@
 .a-head { padding: 56px var(--in) 48px; }
 /* The top corners are behind the bar, so only half of them would show. */
 .a-head::after { clip-path: inset(12px 0 0); }
-.a-head h1 { max-width: 15em; }
+.a-head h1 { max-width: 15em; } .a-head:not(.with-cover) h1 { font-size: clamp(44px, 5vw, 64px); }
 .a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
 .with-cover { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; column-gap: 30px; padding: 0; }
-.with-cover > div { padding: 72px var(--in); } .with-cover h1 { margin-top: 18px; font-size: clamp(34px, 3.6vw, 46px); }
+.with-cover > div { padding: 60px var(--in); } .with-cover h1 { margin-top: 18px; font-size: clamp(34px, 3.6vw, 46px); }
 .with-cover .cover { --panel: var(--ground); padding-right: 30px; }
 .over { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .over a { display: inline-block; margin: -13px -10px; padding: 13px 10px; }   /* easy to tap, and the text stays where it was */
-/* At the end of that line: copy the article, and below it the other ways to take it along. */
-.a-bar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+/* Below the title: who wrote it, and a button to copy the article, with the other ways to take it along behind the arrow. */
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: -1px; padding: 14px var(--in); }
 .copy-page { position: relative; display: flex; }
 .copy-page .btn { min-height: 44px; gap: 10px; padding: 0 14px; font-size: 15px; } .copy-page .btn span { min-width: 76px; text-align: left; }
 .copy-page .btn:first-child { border-radius: 4px 0 0 4px; } .copy-page .btn + .btn { width: 44px; margin-left: -1px; padding: 0; border-radius: 0 4px 4px 0; }
@@ -34,8 +34,8 @@
 .copy-page li > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.4; text-align: left; text-decoration: none; }
 .copy-page li span { color: var(--quiet); } .copy-page li b { display: block; font-size: 16px; font-weight: 500; color: var(--ink); }
 .copy-page li > :active { background: #2a2a28; } @media (hover: hover) { .copy-page li > :hover { background: #232321; } }
-.by { display: flex; align-items: center; gap: 14px; margin-top: 26px; } .by .meta { text-wrap: balance; }
-.meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; }
+.by { display: flex; align-items: center; gap: 14px; } .by .meta { text-wrap: balance; }
+.meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
 .small { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .blog :is(.prose, .meta, .trust, .over) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
@@ -125,7 +125,9 @@
 
 /* ---------- Figures ---------- */
 .fig { counter-increment: figure; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 36px 0 40px; }
-.plate { border: 1px solid var(--edge); border-radius: 3px; }
+/* The frame of the page, a little lighter and with its squares on the corners, so a drawing stands out from the text. */
+.plate { position: relative; margin: 6px 0; border: 1px solid #45443f; background: #151514; }
+.plate::after { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Cpath d='M.5.5h8v8h-8z' fill='%230f0f0e' stroke='%23a5a49c'/%3E%3C/svg%3E"); content: ""; position: absolute; inset: -5px; pointer-events: none; background: var(--m) 0 0, var(--m) 100% 0, var(--m) 0 100%, var(--m) 100% 100%; background-repeat: no-repeat; }
 /* There is one drawing for a phone and one for a desktop, so that its text is about as large as it says here on both. */
 .fig .pic { --text: 13px; max-width: 420px; margin: auto; } .fig .on-wide { --text: 14px; display: none; max-width: none; }
 @container (min-width: 640px) { .fig .on-narrow { display: none; } .fig .on-wide { display: block; } }
@@ -162,8 +164,6 @@
 .copy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .done-icon, .copied .copy-icon { display: none; } .copied .done-icon { display: inline; } .code .copied { color: var(--leaf); }
 @media (hover: hover) { .code .copy:not(.copied):hover { color: var(--ink); } }
-/* What the terminal answers: no box to copy from. */
-.code.out { border-color: var(--line); background: none; } .code.out pre { color: #b9b8b0; } .code + .code.out { margin-top: -12px; }
 /* The prompt and the command that install Branchkit: one box, the same in every article. */
 .install-box { margin: 28px 0 26px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); line-height: 1.5; } li > .install-box { margin-top: 16px; }
 .install-box > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; padding: 18px 20px 20px; } .install-box > div + div { border-top: 1px solid var(--edge); }
@@ -171,6 +171,8 @@
 .install-box svg { flex: none; width: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .prose .install-box code { display: block; padding: 0; background: none; font: 14px/1.65 var(--mono); letter-spacing: -.02em; text-wrap: pretty; } .install-box .stay { white-space: nowrap; } .install-box .program { color: var(--leaf); } .install-box .flag { color: var(--amber); } .install-box code:has(.program) { padding-left: 2ch; text-indent: -2ch; }
 .install-box .btn { grid-column: 2; grid-row: 1 / 3; min-width: 196px; min-height: 46px; padding: 0 14px; }
+/* What the terminal answers: no box to copy from. */
+.code.out { border-color: var(--line); background: none; } .code.out pre { color: #b9b8b0; } .code + .code.out { margin-top: -12px; }
 
 /* ---------- Who wrote it, where it comes from and what to read next ---------- */
 .trust { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-top: -1px; padding-right: 1px; }
@@ -205,7 +207,7 @@
 @media (max-width: 1099px) and (max-height: 480px) { html:has(.where) { scroll-padding-top: 112px; } .where { position: relative; top: 0; } .where ul { max-height: none; } }
 @media (max-width: 899px) {
   .trust, .with-cover { grid-template-columns: minmax(0, 1fr); } .trust { padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-top: -1px; }
-  .with-cover > div { padding-block: 56px 12px; }
+  .with-cover > div { padding-block: 48px 12px; }
   /* The line of the sheet is as far from the frame as the text is. */
   .with-cover .cover { width: calc(100% - 2 * var(--in) + 5.9%); max-width: none; padding: 0; }
   .prose { padding-inline: var(--in); } .prose > .opening { max-width: none; margin-inline: calc(-1 * var(--in)); padding-inline: var(--in); border-radius: 0; }
@@ -218,9 +220,9 @@
   .a-head .sub { margin-top: 16px; font-size: 17px; }
   .prose, .trust > .cell { padding-block: 30px 34px; } .prose h2 { margin-top: 60px; } .prose > .opening { margin-block: 64px 40px; padding-block: 40px 36px; }
   .code pre { padding: 16px; font-size: 13.5px; }
+  .prose .install-box code { font-size: 13.5px; } .install-box > div { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 18px; } .install-box .btn { grid-area: auto; margin-top: 8px; } li > .install-box { margin-left: -22px; }
   .where ul { max-height: calc(100svh - 230px); }
 }
-  .prose .install-box code { font-size: 13.5px; } .install-box > div { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 18px; } .install-box .btn { grid-area: auto; margin-top: 8px; } li > .install-box { margin-left: -22px; }
 /* Phones: these pages use the whole width of the screen, without lines on the sides. */
 @media (max-width: 640px) {
   .blog .body { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border-inline: 0; }
@@ -228,6 +230,8 @@
   .a-head:not(.with-cover) { padding-bottom: 44px; }
   .filter > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: calc(var(--in) - 14px); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .filter button { flex: none; padding: 0 14px; } .filter button:last-child { margin-right: 28px; }
   .two, .three { grid-template-columns: minmax(0, 1fr); }
+  /* The icon says it here. Its words are only for a screen reader. */
+  .strip { gap: 14px; } .strip .meta { font-size: 15px; } .strip .whole { display: block; } .strip .meta i { display: none; } .strip .author { width: 40px; height: 40px; } .strip .btn:first-child { width: 44px; padding: 0; } .strip .btn span { position: absolute; clip-path: inset(50%); }
   .blog .panel { padding: 14px calc(var(--in) - 2.8%); } .blog .txt { padding: 22px var(--in) 24px; } .go .btn { width: 100%; }
   .where { border-inline: 0; } .where ul { left: 0; right: 0; columns: 1; padding: 10px 8px 18px; border-inline: 0; }
   .prose { font-size: 17px; line-height: 1.62; } .prose h2 { font-size: 26px; } .prose h3 { font-size: 21px; }
@@ -241,7 +245,7 @@
 @media print {
   :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
   .blog :is(.top, .skip, .copy-page, .where, .side, .copy, .to-here, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
-  .blog :is(.body, .prose, .with-cover > div, .trust > .cell) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
+  .blog :is(.body, .prose, .with-cover > div, .strip, .trust > .cell) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
   .with-side, .with-cover, .trust { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
   .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }
   .own { --ink: #111; } .prose > .opening { margin: 28pt 0 14pt; padding: 0; background: none; }

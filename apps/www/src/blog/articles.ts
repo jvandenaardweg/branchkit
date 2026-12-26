@@ -30,8 +30,8 @@ export const AUTHOR = {
 
 /** What the overview says at the top. */
 export const BLOG = {
-  title: "Several branches, one local Postgres.",
-  description: "How to work on more than one branch at a time, with commands you can copy. Each command was run before it was published.",
+  title: "Blog",
+  description: "Guides about git branches, migrations and coding agents on one local Postgres, with commands you can copy.",
 };
 
 /** Newest first. An article is an .mdx file here with a route in src/routes. */

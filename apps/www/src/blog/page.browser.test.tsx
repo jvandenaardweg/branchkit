@@ -129,7 +129,7 @@ it.each([
   ["prompt", PROMPT],
   ["install", INSTALL],
 ])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
-  await userEvent.click($(`[data-copy=${kind}]`));
+  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
   await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
   expect(counted).toEqual([`/c/${kind}-blog`]);
 });
@@ -316,11 +316,9 @@ describe("below an article", () => {
   });
 
   it("says when the article was updated, only if that was later", async () => {
-    expect($(".a-head .meta").textContent).not.toContain("Updated");
+    expect($(".strip .meta").textContent).not.toContain("Updated");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
-    expect($(".a-head .meta").textContent).toBe(
-      "By Jordy van den Aardweg, creator of Branchkit · 12 January 2027 · Updated on 20 May 2027"
-    );
+    expect($(".strip .meta").textContent).toBe("By Jordy van den Aardweg, creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
   });
 });
 

@@ -1,5 +1,5 @@
 import { SITE } from "../home/commands";
-import { articlePath, AUTHOR, markdownPath } from "./articles";
+import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
 /** What a page under /blog tells search engines and link previews about itself. */
@@ -34,8 +34,6 @@ function pageHead({
     scripts: [{ type: "application/ld+json", children: JSON.stringify({ "@context": "https://schema.org", "@graph": about }) }],
   };
 }
-
-const BLOG_NAME = "Blog";
 
 export const blogHead = () =>
   pageHead({
@@ -76,7 +74,7 @@ export function articleHead({ slug, title, description, published, updated }: Ar
       {
         "@type": "BreadcrumbList",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: BLOG_NAME, item: `${SITE}/blog` },
+          { "@type": "ListItem", position: 1, name: BLOG.title, item: `${SITE}/blog` },
           { "@type": "ListItem", position: 2, name: title },
         ],
       },

@@ -135,7 +135,7 @@ export function articleMarkdown({ slug, title, description, published, updated }
 
 export const blogMarkdown = (articles: Article[] = ALL) =>
   join([
-    `# ${BLOG.title}`,
+    "# Branchkit blog",
     BLOG.description,
     ...inOrder(articles).map(({ slug, title, summary, subject, published }) =>
       [`## [${title}](${SITE}${markdownPath(articlePath(slug))})`, `${subject}, ${dayOf(published)}`, summary].join("\n\n")

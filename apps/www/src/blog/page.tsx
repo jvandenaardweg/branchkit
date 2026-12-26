@@ -245,30 +245,32 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
       <article>
         <div className="cell a-head with-cover">
           <div>
-            <div className="a-bar">
-              <p className="over">
-                <a href="/blog">Blog</a>
-              </p>
-              <CopyPage article={article} text={text} />
-            </div>
+            <p className="over">
+              <a href="/blog">Blog</a>
+            </p>
             <h1>{article.title}</h1>
             <p className="sub">{article.description}</p>
-            <div className="by">
-              <Photo size={48} />
-              <p className="meta">
-                By <External href={AUTHOR.url}>{AUTHOR.name}</External>, creator of Branchkit{" "}
-                <span className="whole">
-                  · <Day date={article.published} />
-                </span>{" "}
-                {article.updated !== article.published && (
-                  <span className="whole">
-                    · Updated on <Day date={article.updated} />
-                  </span>
-                )}
-              </p>
-            </div>
           </div>
           <Cover scene={article.cover} />
+        </div>
+        <div className="cell strip">
+          <div className="by">
+            <Photo size={48} />
+            <p className="meta">
+              By <External href={AUTHOR.url}>{AUTHOR.name}</External>, creator of Branchkit{" "}
+              <span className="whole">
+                <i>· </i>
+                <Day date={article.published} />
+              </span>{" "}
+              {article.updated !== article.published && (
+                <span className="whole">
+                  <i>· </i>
+                  Updated on <Day date={article.updated} />
+                </span>
+              )}
+            </p>
+          </div>
+          <CopyPage article={article} text={text} />
         </div>
         <WithContents parts={contents}>
           <div className="cell prose">
