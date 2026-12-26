@@ -37,12 +37,14 @@ branch began with.
 - An id never changes, and no row is written while a conflict is open.
 - **A merge commits the target first, and then the start.** When it is cut short in between, the next one finishes it. An undo does
   it the other way around, so that it can be done again.
-- **What the target can't take doesn't go into the start either.** Otherwise the next merge the other way deletes it in the source.
+- **A row that the target can't take doesn't go into the start either.** Otherwise the next merge the other way deletes it in the
+  source. A deletion that the target can't take does go in: that is how the source gets the row back.
 - **A point says from when on rows can differ from the start**: `syncPoint` for those of the base, `startPoint` for those of the
   branch. Older rows count as unchanged. When something makes a point untrue, remove it: then all rows are compared.
 - **An undo has to know every later merge into that database, from any branch.** `merges` in the database's comment names them, and
   the undo refuses when the start of one of them no longer keeps it.
-- **`loose-ids.ts` guesses from names and numbers**, so it only warns and never stops a merge.
+- **`loose-ids.ts` guesses from names and numbers**, so it only warns and is never a conflict. Its warnings do count for `--plan`:
+  a merge that was approved without one stops when it comes up.
 - **A new rule goes into `testing/merge-oracle.ts` too.** That is a second merge that shares no code with this one, and
   `merge-random.integration.test.ts` compares the two. How to run that test for longer is at the top of it.
 - Its SQL has to work on Postgres 13, the oldest version we support. CI tests that.

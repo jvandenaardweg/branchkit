@@ -12,7 +12,7 @@ files say at the top what they are for.
 - All of `view/`, which is bare `branchkit`, is pure but `execute.ts` and `view.ts`.
 - `output/` never reads a database, a file or git.
 - `program.ts` decides the exit code. It imports a command only when it runs, so `--help` stays fast.
-- What only one app needs stays in that app. What the desktop app needs too goes to `packages/node` or `packages/core`.
+- What the desktop app needs too goes to `packages/node` or `packages/core`. The engine of `merge` is in `packages/node` as well.
 
 `output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other. No check
 looks at that.
@@ -22,8 +22,8 @@ looks at that.
 - A new command or flag goes into `README.md` in the same change, and into `docs/commands.md` when people use it every day.
 - Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
   branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
-- After a question, check that the database is still the one that was shown: another terminal can have replaced it. A command
-  asks with `askAbout` in `commands/target.ts`, which does that, and anything else calls `assertSameDbs`.
+- After a question, check that the database is still the one that was shown: another terminal can have replaced it. Ask with
+  `askAbout` in `commands/target.ts`, which does that, or call `assertSameDbs`. `prune` and `merge` have a check of their own.
 - With `--json`, nothing is asked and stdout is one object. When that is about one database, `database` is its name. "JSON output" in
   `README.md` has the keys of the commands that a script reads, and the integration tests fail when a result has others.
 - An error that a script can get is a `RefusalError` or a `CodedError` with a code of `ERROR_CODES` in core's `errors.ts`. A script

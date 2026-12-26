@@ -7,14 +7,15 @@ the top what they are for.
 
 Each of these takes the place of a shorter way that looks right and isn't.
 
-- **Which database a worktree has**: `matchWorktreeDb`, or `assignWorktreeDbs` for a list. Not `devDbNameForBranch` on its own:
-  a branch can be renamed, and then its database keeps the old name.
+- **Which database of its own a worktree has**: `matchWorktreeDb`, or `assignWorktreeDbs` for a list. Not `devDbNameForBranch` on
+  its own: a branch can be renamed, and then its database keeps the old name. They don't know when a checkout works on the base:
+  outside core, use `checkout.ts` in `packages/node`.
 - **What the branch of a database is called now**: `branchNow`. Not `worktreeBranch` in its record, which is the name from when that
   was written.
 - **Which databases may be dropped together**: `judgeOrphans`, which skips one when in doubt. `findOrphanDbNames` only says that no
   live worktree claims a database, and that can be wrong for a moment.
-- **What kind of database it is**: `kindOf`, not its name. Only the base and backups can be without a record: those go by
-  `baseDbName` and `isBackupDbName`.
+- **What kind of database it is**: compare with `baseDbName` and ask `isBackupDbName` first, as the base and a backup can have no
+  record, or an old one. Then `kindOf`, and not the name: a database without a record can be the user's own.
 - **Giving a worktree its database**: `provisionWorktreeDb`, also from a hook, so that they all do the same.
 - **Whether a promote is allowed**: `assertPromoteSafe`. `readMigrationStatus` is for showing how the migrations stand, with the
   words and colors of `promote-presentation.ts`.
@@ -32,7 +33,7 @@ Each of these takes the place of a shorter way that looks right and isn't.
 - **The snapshot is also the data that branches began with**, and a merge compares with that. So when its data changes, it gets a new
   `startId`, and the old data is kept as `start_…` for as long as a branch or checkpoint refers to it. Call `dropUnusedStarts` after
   whatever removes such a reference. Other branches can have begun with the same data, so a merge changes it only through
-  `privateStart`, and an undo through `withStartCopies`.
+  `privateStart`. Only the undo of a merge into the base changes it for all of them, with `withStartCopies`.
 - **A copy doesn't have everything.** What `ALTER DATABASE … SET` put on a database is in no copy, and neither are its own owner and
   privileges. A dump also leaves out those of everything in it. `copyDbSettings` and `db-grants.ts` put them back.
 - **What drops or replaces a branch's database leaves a pinned one alone, and refuses the names of the base and the snapshot.** Only
