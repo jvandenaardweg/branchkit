@@ -122,7 +122,7 @@ function devPrefixOf(baseDbName: string): string | null {
  * The base of another project that `db` belongs to: with `shop` and `shop_dev_tools` on one server, the branch
  * databases of the second (`shop_dev_tools_dev_…`) start with the first one's prefix too. Null when it is this project's.
  */
-function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], naming: NamingConfig): string | null {
+export function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], naming: NamingConfig): string | null {
   if (db.meta.clonedFrom === naming.snapshotDbName) {
     return null;
   }

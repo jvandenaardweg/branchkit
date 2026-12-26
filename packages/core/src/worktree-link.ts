@@ -233,10 +233,11 @@ function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConf
 
 /**
  * Whether Branchkit made `db` for a branch, going by its record. One without any can be the user's own: of `app_development` a
- * test database is easily called `app_dev_test`, the name that a branch `test` makes.
+ * test database is easily called `app_dev_test`, the name that a branch `test` makes. The shadow of `x` has the name that a
+ * branch `x-shadow` makes, but Prisma empties it.
  */
 export function isMadeForBranch({ meta }: DbWithMeta): boolean {
-  return hasRecord(meta) && ["branch", "shadow", undefined].includes(kindOf(meta));
+  return hasRecord(meta) && ["branch", undefined].includes(kindOf(meta));
 }
 
 const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalError =>
@@ -330,6 +331,11 @@ export function matchWorktreeDb(
   }
   if (otherBase !== undefined) {
     throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`, {
+      code: "NAME_TAKEN",
+    });
+  }
+  if (existing.meta.shadowOf !== undefined) {
+    throw new RefusalError(`refusing to use "${dbName}": it is the shadow database of "${existing.meta.shadowOf}" — rename this branch`, {
       code: "NAME_TAKEN",
     });
   }

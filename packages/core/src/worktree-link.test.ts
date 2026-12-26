@@ -172,9 +172,15 @@ describe("matchWorktreeDb", () => {
   });
 
   it("adopts an unlinked database by its derived name when its record says that Branchkit made it", () => {
-    for (const meta of [{ clonedFrom: NAMING.snapshotDbName }, { clonedAt: "2026-01-01T00:00:00.000Z" }, { shadowOf: "app_dev_x" }]) {
+    for (const meta of [{ clonedFrom: NAMING.snapshotDbName }, { clonedAt: "2026-01-01T00:00:00.000Z" }]) {
       expect(matchWorktreeDb(wt("feat"), [db("app_dev_feat", meta)], live, NAMING)).toEqual({ dbName: "app_dev_feat", kind: "adopted" });
     }
+  });
+
+  it("never takes the shadow database of another branch, which Prisma empties", () => {
+    expect(() => matchWorktreeDb(wt("x-shadow"), [db("app_dev_x_shadow", { shadowOf: "app_dev_x" })], live, NAMING)).toThrow(
+      'refusing to use "app_dev_x_shadow": it is the shadow database of "app_dev_x" — rename this branch'
+    );
   });
 
   it("never takes one that another clone still uses, by its name or by a token that a copy of the repo has as well", () => {
