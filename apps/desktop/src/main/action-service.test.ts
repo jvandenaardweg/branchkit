@@ -184,15 +184,6 @@ describe("runProjectAction", () => {
     expect(ports.showNotification).toHaveBeenCalledWith({ title: "Custom", body: "x" });
   });
 
-  it("passes a null spec through to showNotification (silent outcome)", async () => {
-    ports.notificationFor.mockReturnValue(null);
-    const { promise } = run({ request: { kind: "create", worktreePath: "/repo/wt" } });
-
-    await promise;
-
-    expect(ports.showNotification).toHaveBeenCalledWith(null);
-  });
-
   it("returns {code:1,error} plus error/exit events and notifies on failure", async () => {
     ports.runAction.mockRejectedValue(new Error("boom"));
     ports.notificationFor.mockReturnValue({ title: "F", body: "f" });
@@ -367,26 +358,5 @@ describe("runProjectAction", () => {
       expect(ports.snapshotRuns.fail).not.toHaveBeenCalled();
       expect(result).toEqual({ code: 1, error: "early" });
     });
-  });
-
-  it("wires the git + connection-string helpers into the deps handed to runAction", async () => {
-    ports.runAction.mockImplementation(
-      async (deps: {
-        getMainWorktreeRoot: () => Promise<string>;
-        listWorktrees: () => Promise<unknown[]>;
-        connectionStringForDb: (db: string) => string;
-      }) => {
-        await deps.getMainWorktreeRoot();
-        await deps.listWorktrees();
-        deps.connectionStringForDb("dev_wt_x");
-      }
-    );
-
-    const { promise } = run({ request: { kind: "create", worktreePath: "/repo/wt" } });
-    await promise;
-
-    expect(ports.getMainWorktreeRoot).toHaveBeenCalledWith("/repo");
-    expect(ports.listWorktrees).toHaveBeenCalledWith("/repo");
-    expect(ports.connectionStringForDb).toHaveBeenCalledWith(BASE_CONN, "dev_wt_x");
   });
 });

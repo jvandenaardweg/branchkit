@@ -8,7 +8,7 @@
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { RefusalError } from "@branchkit/core/errors";
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createConnector } from "../pg-client";
 import { readShared } from "../shared-counters";
@@ -45,7 +45,6 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  vi.restoreAllMocks();
   await server?.stop();
 }, 120_000);
 

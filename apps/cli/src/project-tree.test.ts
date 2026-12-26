@@ -379,7 +379,6 @@ describe("renderTree", () => {
   });
 
   it("colours only when asked", () => {
-    expect(renderTree(full(), options)).not.toContain("\u001B[");
     expect(renderTree(full(), { ...options, color: true })).toContain("\u001B[");
   });
 

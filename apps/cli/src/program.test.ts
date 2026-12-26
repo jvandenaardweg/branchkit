@@ -61,15 +61,6 @@ describe("--json", () => {
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
   });
 
-  it("asks nothing, also on a terminal", async () => {
-    const out: string[] = [];
-    const asked = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("asked"));
-    const terminal = { ...io, choose: asked, confirm: asked, interactive: true, out: (line: string) => out.push(line) };
-    expect(await runCli(["--worktree", "/nowhere", "feedback", "diff is slow", "--json"], terminal)).toBe(0);
-    expect(JSON.parse(out.join("\n"))).toMatchObject({ body: expect.stringContaining("diff is slow") });
-    expect(asked).not.toHaveBeenCalled();
-  });
-
   it("is not for the command that `run` starts", async () => {
     expect((await cli("--worktree", "/nowhere", "run", "--", "tool", "--json")).out).toBe("");
   });

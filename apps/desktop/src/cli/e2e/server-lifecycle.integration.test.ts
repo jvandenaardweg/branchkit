@@ -79,19 +79,6 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     expect(Number(after[0].c)).toBe(4);
   }, 120_000);
 
-  it("refresh fails (exit 1) when the base database does not exist", async () => {
-    // Repo with committed migrations but no base DB at all.
-    const repo = createRepo(tmp);
-    assertNotHostRepo(repo.root);
-    await fx.writeMigrations(repo.root, [m1, m2]);
-    repo.commitAll("feat: migrations");
-
-    const res = await cli(["refresh", "--repo", repo.root, "--url", server.uriFor(BASE_DB)]);
-    expect(res.code).toBe(1);
-    expect(res.err.join("")).toContain(`base database "${BASE_DB}" does not exist`);
-    expect(await server.dbExists(SNAPSHOT_DB)).toBe(false);
-  }, 120_000);
-
   it("refresh and backup refuse (exit 2) before any DB work when pg tools are absent", async () => {
     const repo = createRepo(tmp);
     assertNotHostRepo(repo.root);

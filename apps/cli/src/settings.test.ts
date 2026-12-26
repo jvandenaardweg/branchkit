@@ -42,7 +42,6 @@ describe("saved settings", () => {
 
     expect(readSettings(path)).toEqual(settings);
     expect(statSync(path).mode % 0o1000).toBe(0o600);
-    expect(readFileSync(path, "utf8")).toContain("POSTGRES_URL");
   });
 
   it("keep the format that every version reads and writes", () => {

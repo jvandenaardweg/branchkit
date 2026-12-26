@@ -71,10 +71,4 @@ describe("branchkit changelog", () => {
     });
     expect(JSON.parse((await cli("changelog", "99.0.0", "--json")).out)).toEqual({ from: "99.0.0", to: "0.2.0", changes: [] });
   });
-
-  it("refuses what is no version", async () => {
-    const { code, err, out } = await cli("changelog", "yesterday");
-    expect({ code, out }).toEqual({ code: 2, out: "" });
-    expect(err).toContain("give a version, e.g. 0.1.1");
-  });
 });

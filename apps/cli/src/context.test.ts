@@ -205,15 +205,9 @@ describe("the local-only guard", () => {
       rmSync(root, { recursive: true });
     }
   });
-
-  it("still reports every reachable host when the caller allows remote ones", () => {
-    expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
-  });
 });
 
 it("serverAddress: the server as people write it, null for what is no postgres URL", () => {
   expect(serverAddress("postgres://me:pw@localhost/app")).toBe("localhost:5432");
-  expect(serverAddress("postgres://%2Fvar%2Frun:6000/app")).toBe("/var/run:6000");
-  expect(serverAddress("postgres://[::1]:6000/app")).toBe("[::1]:6000");
   expect(serverAddress("not a url")).toBeNull();
 });

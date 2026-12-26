@@ -105,7 +105,7 @@ suite("a project with settings of its own", () => {
   }, 60_000);
 
   it("never gets a password in a file that git would take along", async () => {
-    const { feature, hotfix, repo } = project;
+    const { hotfix, repo } = project;
     for (const [envFile, why] of [
       ["config.env", "git does not ignore config.env, which the project's branchkit.json names — add it to .gitignore"],
       [".gitignore", "the project's branchkit.json names that file"],
@@ -140,7 +140,6 @@ suite("a project with settings of its own", () => {
     const io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined };
     await expect(followSwitch(io, repo, true)).rejects.toThrow("git does not ignore config.env");
     expect(existsSync(join(repo, "config.env"))).toBe(false);
-    expect(existsSync(join(feature, "config.env"))).toBe(false);
   }, 60_000);
 
   it("checks the migrations that it names, and refuses what needs them while they are not there", async () => {

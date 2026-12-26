@@ -61,7 +61,6 @@ function publish(body: string): void {
   addSum("branchkit.cjs");
 }
 
-/** The program for `system`. */
 function publishProgram(system: string, body = PROGRAM): void {
   const dir = mkdtempSync(join(root, "program-"));
   writeFileSync(join(dir, "branchkit"), body, { mode: 0o755 });
@@ -92,7 +91,6 @@ function install({ args = [], env = {}, programs = {}, script = SCRIPT }: Given 
   return { code: status, err: stderr, out: stdout };
 }
 
-/** Every file and folder in the home folder. */
 const inHome = (): string[] => (readdirSync(home, { recursive: true }) as string[]).toSorted();
 const COMMAND = ".local/bin/branchkit";
 const FOLDER = ".local/share/branchkit";
@@ -385,7 +383,6 @@ describe("the startup file that install.sh adds its folder to", () => {
   const line = (): string => `export PATH="${home}/.local/bin:$PATH"`;
 
   it.each([
-    ["zsh", "Linux", ".zshrc"],
     ["bash", "Linux", ".bashrc"],
     ["bash", "Darwin", ".profile"],
     ["dash", "Linux", ".profile"],

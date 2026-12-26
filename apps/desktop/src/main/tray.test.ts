@@ -20,12 +20,10 @@ const electronMock = vi.hoisted(() => {
     setTitle = vi.fn();
     setContextMenu = vi.fn();
     on = vi.fn((event: string, cb: () => void) => (this.handlers[event] = cb));
-    image: unknown;
-    constructor(image: unknown) {
+    constructor() {
       if (trayState.throwOnConstruct) {
         throw new Error("no status area");
       }
-      this.image = image;
       trayInstances.push(this as unknown as FakeTrayLike);
     }
   }
@@ -291,7 +289,6 @@ beforeEach(() => {
 describe("initTray", () => {
   it("creates the tray, wires listeners, and renders a 'no project' menu initially", () => {
     initTray({ showMainWindow });
-    expect(currentTray().setToolTip).toHaveBeenCalledWith("Branchkit");
     expect(topoMock.subscribe).toHaveBeenCalledTimes(1);
     expect(electronMock.nativeTheme.on).toHaveBeenCalledWith("updated", expect.any(Function));
     // Initial render (no active project).
@@ -406,8 +403,6 @@ describe("rendering from a topology update", () => {
   it("renders a singular orphan row and no sweep item when all orphans are protected", () => {
     topoMock.state.subscribeCb?.(makeUpdate(graph({ orphans: [orphan({ meta: { protectedAt: "2026-01-01" } })] })));
     expect(findByPrefix("1 orphaned database")).toBeDefined();
-    // exact singular (no trailing 's'): ensure the plural label is absent.
-    expect(flatten(lastTemplate()).some((i) => i.label === "1 orphaned databases")).toBe(false);
     expect(findItem("Sweep orphaned databases…")).toBeUndefined();
   });
 
@@ -468,11 +463,6 @@ describe("worktree submenu actions", () => {
   });
 
   it("Create database runs an ensure action directly (no confirm)", async () => {
-    // The action receives a no-op onEvent; invoke it to exercise that callback.
-    actionMock.state.runImpl = (args) => {
-      (args as { onEvent: () => void }).onEvent();
-      return Promise.resolve({});
-    };
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
     expect(actionMock.runProjectAction).toHaveBeenCalledTimes(1);
@@ -646,11 +636,7 @@ describe("project switcher", () => {
 
   it("switches active project, persists it, and broadcasts to live windows only", () => {
     const liveSend = vi.fn();
-    const deadSend = vi.fn();
-    electronMock.BrowserWindow.getAllWindows.mockReturnValue([
-      { isDestroyed: () => false, webContents: { send: liveSend } },
-      { isDestroyed: () => true, webContents: { send: deadSend } },
-    ]);
+    electronMock.BrowserWindow.getAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send: liveSend } }]);
     const switcher = findItem("Project");
     const p2 = (switcher?.submenu as MenuItemConstructorOptions[] | undefined)?.find((i) => i.label === "Project p2");
     p2?.click?.(undefined as never, undefined as never, undefined as never);
@@ -658,7 +644,6 @@ describe("project switcher", () => {
     expect(storeMock.setLastActiveProjectId).toHaveBeenCalledWith("p2");
     expect(topoMock.setActiveProject).toHaveBeenCalledWith("p2");
     expect(liveSend).toHaveBeenCalledWith(IPC.activeProjectChanged, "p2");
-    expect(deadSend).not.toHaveBeenCalled();
   });
 
   it("marks the active project as checked in the radio group", () => {

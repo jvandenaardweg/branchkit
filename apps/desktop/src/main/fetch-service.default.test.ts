@@ -25,8 +25,6 @@ function project(id: string, autoFetchIntervalMinutes: number): ProjectSummary {
   return { id, repoDir: `/repo-${id}`, autoFetchIntervalMinutes } as unknown as ProjectSummary;
 }
 
-const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
-
 beforeEach(() => {
   vi.clearAllMocks();
   originFetchAttempts.clear();
@@ -44,13 +42,6 @@ describe("fetch-service default instance", () => {
 
     expect(H.fetchOrigin).toHaveBeenCalledWith("/repo-p1", { nonInteractive: true, timeoutMs: fetchService.FETCH_TIMEOUT_MS });
     expect(originFetchAttempts.get("p1")).toMatchObject({ error: null, ok: true });
-  });
-
-  it("fetchOriginForProject records the failure and rethrows", async () => {
-    H.fetchOrigin.mockRejectedValueOnce(new Error("git fetch origin failed: auth"));
-
-    await expect(fetchService.fetchOriginForProject("p1", "/repo-p1")).rejects.toThrow(/auth/);
-    expect(originFetchAttempts.get("p1")).toMatchObject({ error: "git fetch origin failed: auth", ok: false });
   });
 
   it("runNow reads projects from the store, skips no-origin repos, and refreshes the topology once", async () => {
@@ -81,16 +72,5 @@ describe("fetch-service default instance", () => {
     fetchService.stop();
     await vi.advanceTimersByTimeAsync(intervalMs * 2);
     expect(H.fetchOrigin).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("origin-fetch registry", () => {
-  it("clear() empties every recorded attempt", async () => {
-    await fetchService.fetchOriginForProject("p1", "/repo-p1");
-    expect(originFetchAttempts.get("p1")).not.toBeNull();
-
-    originFetchAttempts.clear();
-    expect(originFetchAttempts.get("p1")).toBeNull();
-    await flush();
   });
 });

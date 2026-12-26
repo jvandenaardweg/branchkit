@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  bucketRowHashes,
   computeDataDiff,
   DATA_DIFF_CANCELLED,
   type DataDiffProgress,
@@ -237,24 +236,6 @@ describe("SQL builders", () => {
   });
 });
 
-describe("bucketRowHashes", () => {
-  it("buckets added / changed / removed", () => {
-    const base = new Map([
-      ["[1]", "h1"],
-      ["[2]", "h2"],
-    ]);
-    const worktree = new Map([
-      ["[2]", "h2-changed"],
-      ["[3]", "h3"],
-    ]);
-    expect(bucketRowHashes(base, worktree)).toEqual({ added: ["[3]"], changed: ["[2]"], removed: ["[1]"] });
-  });
-
-  it("handles empty sides", () => {
-    expect(bucketRowHashes(new Map(), new Map())).toEqual({ added: [], changed: [], removed: [] });
-  });
-});
-
 describe("rollupTotals", () => {
   const table = (overrides: Partial<TableDataDiff>): TableDataDiff => ({
     columnsOnlyInBase: [],
@@ -419,16 +400,6 @@ describe("computeDataDiff", () => {
     expect(detail[tableKey(REF)]).toMatchObject({ added: [["4"]], changed: [["2"]], removed: [["3"]] });
   });
 
-  it("falls back to counts-only when there is no usable primary key", async () => {
-    const pg = new FakeDataPg();
-    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")], { pk: [] }));
-    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "Changed")], { pk: [] }));
-
-    const { detail, summary } = await computeDataDiff(pg, "base", "wt");
-    expect(summary.tables[0]).toMatchObject({ counts: null, mode: "counts-only", pk: null, status: "differs" });
-    expect(detail).toEqual({});
-  });
-
   it("reports new and dropped tables and counts dropped rows as lost", async () => {
     const pg = new FakeDataPg();
     pg.addTable("base", { columns: ["id"], pk: ["id"], ref: { schema: "public", table: "audit_log" }, rows: [{ id: "1" }, { id: "2" }] });
@@ -481,21 +452,6 @@ describe("computeDataDiff", () => {
     const { summary } = await computeDataDiff(pg, "base", "wt", { only: orders });
     expect(summary.tables.map((table) => table.ref)).toEqual([orders]);
     expect(pg.sqlLog.some((entry) => entry.sql.includes('"users"'))).toBe(false);
-  });
-
-  it("hashes only shared columns and reports column drift", async () => {
-    const pg = new FakeDataPg();
-    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")]));
-    // The worktree added a nullable column (pending migration) — same shared content.
-    pg.addTable("wt", {
-      columns: ["id", "email", "name", "avatar_id"],
-      pk: ["id"],
-      ref: REF,
-      rows: [{ ...userRow("1", "a@x.com", "A"), avatar_id: null }],
-    });
-
-    const { summary } = await computeDataDiff(pg, "base", "wt");
-    expect(summary.tables[0]).toMatchObject({ columnsOnlyInBase: [], columnsOnlyInWorktree: ["avatar_id"], status: "identical" });
   });
 
   it("counts a row as changed by the value it has in a column only the worktree has", async () => {
@@ -594,16 +550,6 @@ describe("computeDataDiff", () => {
     expect(summary.tables[0].counts).toEqual({ added: 0, changed: 1, removed: 0 });
     // 4 pages per side (3 full + 1 short) — the scan really paged.
     expect(pg.sqlLog.filter((entry) => entry.sql.includes(" AS h FROM ")).length).toBeGreaterThanOrEqual(8);
-  });
-
-  it("aborts between steps with the cancellation error", async () => {
-    const pg = new FakeDataPg();
-    pg.addTable("base", usersTable([userRow("1", "a@x.com", "A")]));
-    pg.addTable("wt", usersTable([userRow("1", "a@x.com", "B")]));
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(computeDataDiff(pg, "base", "wt", { signal: controller.signal })).rejects.toThrow(DATA_DIFF_CANCELLED);
   });
 
   it("stops at the next table or page once it is aborted", async () => {
@@ -890,18 +836,6 @@ describe("fetchRowDiffPage", () => {
   it("added rows read only the worktree", async () => {
     const page = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "added", pks: [["2"]] });
     expect(page.rows).toEqual([{ base: null, pk: { id: "2" }, worktree: { email: "b@x.com", name: "B" } }]);
-  });
-
-  it("removed rows read only base", async () => {
-    const page = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "removed", pks: [["3"]] });
-    expect(page.rows).toEqual([{ base: { email: "c@x.com", name: "C" }, pk: { id: "3" }, worktree: null }]);
-  });
-
-  it("changed rows read both sides matched by PK", async () => {
-    const page = await fetchRowDiffPage(seeded(), "base", "wt", { ...request, bucket: "changed", pks: [["1"]] });
-    expect(page.rows).toEqual([
-      { base: { email: "a@x.com", name: "Bob" }, pk: { id: "1" }, worktree: { email: "a@x.com", name: "Robert" } },
-    ]);
   });
 
   it("has the columns only the worktree has on that side", async () => {

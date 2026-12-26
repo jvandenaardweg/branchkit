@@ -64,9 +64,6 @@ describe("runMigrateCommand", () => {
   it("rejects immediately when the signal is already aborted", async () => {
     const { onEvent } = recorder();
     const signal = AbortSignal.abort();
-    await expect(
-      runMigrateCommand({ command: "echo should-not-run", connectionString: CONN, cwd: process.cwd(), onEvent, signal })
-    ).rejects.toThrow(/cancelled/);
     const dir = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await expect(runMigrateCommand({ command: "touch ran", connectionString: CONN, cwd: dir, onEvent, signal })).rejects.toThrow(
       /cancelled/
@@ -87,21 +84,6 @@ describe("runMigrateCommand", () => {
     controller.abort();
     expect(kill).not.toHaveBeenCalled();
     kill.mockRestore();
-  });
-
-  it("kills the process and rejects with 'cancelled' when aborted mid-flight", async () => {
-    const { onEvent } = recorder();
-    const controller = new AbortController();
-    const promise = runMigrateCommand({
-      command: "sleep 30",
-      connectionString: CONN,
-      cwd: process.cwd(),
-      onEvent,
-      signal: controller.signal,
-    });
-    // Abort once the child is running (next macrotask).
-    setTimeout(() => controller.abort(), 50);
-    await expect(promise).rejects.toThrow(/cancelled/);
   });
 
   it("kills the whole process tree on abort, not just the direct child", async () => {

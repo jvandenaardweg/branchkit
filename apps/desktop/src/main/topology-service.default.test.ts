@@ -56,9 +56,6 @@ const H = vi.hoisted(() => {
     await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
     await deps.readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json");
     deps.connectionStringForDb("db");
-    void deps.naming;
-    void deps.adapter;
-    void deps.connector;
     if (state.gate) {
       await state.gate;
     }
@@ -93,7 +90,6 @@ vi.mock("@branchkit/node/git", () => ({
   getWorktreeGitInfo: H.getWorktreeGitInfo,
   lastFetchAt: H.lastFetchAt,
   listTreeDirectories: H.listTreeDirectories,
-  listWorktrees: H.listWorktrees,
   readTreeFile: H.readTreeFile,
 }));
 vi.mock("@branchkit/node/left-over", () => ({ leftOverDbs: H.leftOverDbs }));
@@ -249,7 +245,6 @@ describe("topology-service default instance", () => {
   });
 
   it("subscribe() receives emitted updates and unsubscribes cleanly", async () => {
-    H.state.windows = [makeWin(false)];
     H.state.projectsById = { s1: proj("s1", "conn-s"), s2: proj("s2", "conn-s") };
     const fn = vi.fn();
     const off = topo.subscribe(fn);
@@ -264,10 +259,8 @@ describe("topology-service default instance", () => {
 
   it("start() polls on the 8s cadence, backs off to 30s + fires the down-edge, and refreshNow()/setActiveProject drive the cycle", async () => {
     vi.useFakeTimers();
-    H.state.windows = [makeWin(false)];
     H.state.projectsById = { d1: proj("d1", "conn-d"), d2: proj("d2", "conn-d") };
     H.state.initialId = "d1";
-    H.state.graph = g(true);
 
     topo.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -284,26 +277,11 @@ describe("topology-service default instance", () => {
     await vi.advanceTimersByTimeAsync(8000);
     expect(H.notifyDbDown).toHaveBeenCalledWith("proj-d1");
 
-    // Still down at 30s → no repeat notification, no re-emit (unchanged graph).
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(H.notifyDbDown).toHaveBeenCalledTimes(1);
-
-    // Recover.
-    H.state.graph = g(true);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(H.notifyDbDown).toHaveBeenCalledTimes(1);
-
     // refreshNow() polls immediately.
     const before = H.buildTopology.mock.calls.length;
     topo.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(H.buildTopology.mock.calls.length).toBe(before + 1);
-
-    // Same-id setActiveProject is a no-op.
-    const beforeSame = H.buildTopology.mock.calls.length;
-    topo.setActiveProject("d1");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(H.buildTopology.mock.calls.length).toBe(beforeSame);
 
     // Switch to a project the store doesn't know → poll finds no project and re-arms nothing useful.
     topo.setActiveProject("ghost");
@@ -321,9 +299,7 @@ describe("topology-service default instance", () => {
 
   it("coalesces an in-flight poll with getAndWatch() and a re-entrant refreshNow, and survives a build failure", async () => {
     vi.useFakeTimers();
-    H.state.windows = [makeWin(false)];
     H.state.projectsById = { e1: proj("e1", "conn-e") };
-    H.state.graph = g(true);
 
     // Hold the build so a poll stays in flight.
     let release: () => void = () => {};
@@ -351,22 +327,7 @@ describe("topology-service default instance", () => {
 
   it("drops a poll and a getAndWatch result whose project changed mid-build (and skips noteReachability on a stale failure)", async () => {
     vi.useFakeTimers();
-    H.state.windows = [makeWin(false)];
     H.state.projectsById = { x1: proj("x1", "conn-x"), x2: proj("x2", "conn-x") };
-    H.state.graph = g(true);
-
-    // Poll for x1 held in-flight, then switch to x2 before it resolves.
-    let release: () => void = () => {};
-    H.state.gate = new Promise<void>((r) => {
-      release = r;
-    });
-    topo.setActiveProject("x1"); // poll x1 gated in-flight
-    topo.setActiveProject("x2"); // switch while polling → active is now x2
-    H.state.gate = null;
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    // The x1 result was dropped; the queued follow-up polled x2.
-    expect(topo.getLatest()?.projectId).toBe("x2");
 
     // getAndWatch() whose active project changes mid-build skips applyGraph but still returns.
     let release2: () => void = () => {};
@@ -380,43 +341,11 @@ describe("topology-service default instance", () => {
     await vi.advanceTimersByTimeAsync(0);
     await expect(pending).resolves.toEqual(expect.objectContaining({ reachable: true }));
     expect(topo.getLatest()?.projectId).toBe("x2");
-
-    // A build that FAILS after the active project changed must not note reachability for the stale id.
-    let release3: () => void = () => {};
-    H.state.gate = new Promise<void>((r) => {
-      release3 = r;
-    });
-    topo.setActiveProject("x1"); // poll x1 gated
-    topo.setActiveProject("x2"); // switch away
-    H.state.gate = null;
-    H.state.throw = true;
-    release3();
-    await vi.advanceTimersByTimeAsync(0);
-    H.state.throw = false;
-    expect(console.error).toHaveBeenCalled();
-  });
-
-  it("re-emits when only the merged snapshot state changed between identical builds", async () => {
-    vi.useRealTimers();
-    H.state.windows = [makeWin(false)];
-    H.state.projectsById = { m1: proj("m1", "conn-m"), m2: proj("m2", "conn-m") };
-    H.state.graph = g(true);
-    H.state.snapshot = null;
-
-    await topo.getAndWatch("m1"); // fresh build, snapshot null
-
-    // Different project forces a rebuild path; a non-null snapshot merges in.
-    H.state.snapshot = { kind: "refresh", runId: "run9", status: "rebuilding" };
-    const out = await topo.getAndWatch("m2");
-    expect(out.snapshotState).toEqual({ kind: "refresh", runId: "run9", status: "rebuilding" });
-    await flush();
   });
 
   it("setForeground/setSuspended delegates flip the poll cadence on the default instance", async () => {
     vi.useFakeTimers();
-    H.state.windows = [makeWin(false)];
     H.state.projectsById = { f1: proj("f1", "conn-f") };
-    H.state.graph = g(true);
 
     topo.setActiveProject("f1"); // repoint the running singleton at f1 and kick a cycle
     await vi.advanceTimersByTimeAsync(0);

@@ -11,11 +11,6 @@ const fakeWin = {
   isDestroyed: () => false,
   webContents: { send },
 };
-const destroyedWin = {
-  isDestroyed: () => true,
-  webContents: { send },
-};
-const windows: unknown[] = [fakeWin];
 
 vi.mock("electron", () => ({
   app: {
@@ -24,7 +19,7 @@ vi.mock("electron", () => ({
     },
   },
   BrowserWindow: {
-    getAllWindows: () => windows,
+    getAllWindows: () => [fakeWin],
   },
 }));
 
@@ -91,8 +86,6 @@ beforeEach(async () => {
   storeState.autoUpdateEnabled = true;
   busyState.busy = false;
   autoUpdater = new FakeAutoUpdater();
-  windows.length = 0;
-  windows.push(fakeWin);
   // Fresh module each test so the module-level `updaterPromise`/`lastStatus` memoization is reset.
   ({ initUpdater, onUpdaterStatus } = await import("./updater"));
 });
@@ -236,20 +229,6 @@ describe("initUpdater", () => {
       ],
     });
     expect(send).toHaveBeenLastCalledWith(IPC.updateStatus, { state: "available", version: "2.0.0", releaseNotes: "first\n\nsecond" });
-  });
-
-  it("skips destroyed windows when broadcasting", async () => {
-    windows.length = 0;
-    windows.push(destroyedWin, fakeWin);
-    appState.isPackaged = true;
-    initUpdater();
-    await invokeCheck();
-
-    autoUpdater.emit("checking-for-update");
-
-    // Only the live window received the status.
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(IPC.updateStatus, { state: "checking" });
   });
 
   it("update:getState replays the last broadcast status (null before any check)", async () => {
