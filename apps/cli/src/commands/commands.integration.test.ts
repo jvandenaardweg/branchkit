@@ -4,8 +4,8 @@
  * pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { createConnector } from "@branchkit/node/pg-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -409,14 +409,26 @@ suite("the commands when something is off", () => {
 
   it("new and reset: warn while git would take the connection string into a commit", async () => {
     const { hotfix, repo } = project;
-    writeFileSync(join(hotfix, ".gitignore"), ".env\n");
+    // The second rule names a folder that the worktree is in, not one inside it.
+    writeFileSync(join(hotfix, ".gitignore"), `.env\n${basename(dirname(hotfix))}/\n`);
     const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
     const made = await ok("new", "--json", "--worktree", hotfix);
     expect(made.err).toContain(warning);
     expect(JSON.parse(made.out)).toMatchObject({ created: true, envFile: join(hotfix, ".env.local") });
     expect((await ok("reset", "--yes", "--worktree", hotfix)).err).toContain(warning);
-    writeFileSync(join(hotfix, ".gitignore"), ".env*\n");
+    // `/.env.local` is what `init` writes.
+    for (const rule of [".env*", "/.env.local"]) {
+      writeFileSync(join(hotfix, ".gitignore"), `${rule}\n`);
+      expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+    }
+    // Through a link, the password ends up in the file that it leads to.
+    renameSync(join(hotfix, ".env.local"), join(hotfix, "shared.txt"));
+    symlinkSync("shared.txt", join(hotfix, ".env.local"));
+    expect((await ok("new", "--worktree", hotfix)).err).toContain("warning: git does not ignore shared.txt, which");
+    writeFileSync(join(hotfix, ".gitignore"), "/shared.txt\n");
     expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+    rmSync(join(hotfix, ".env.local"));
+    rmSync(join(hotfix, "shared.txt"));
 
     git("switch", "-q", "-c", "prices");
     writeFileSync(join(repo, ".gitignore"), "");

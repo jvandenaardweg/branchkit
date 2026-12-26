@@ -126,8 +126,9 @@ function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   }
 }
 
-/** The file that a write to `targetFile` changes, relative to the worktree at `base`: a link, also one to its folder, leads elsewhere. */
-function writtenFile(base: string, targetFile: string): string {
+/** The file that a write to `targetFile` changes, relative to the worktree: a link, also one to its folder, leads elsewhere. */
+export function writtenFile(worktreePath: string, targetFile: string): string {
+  const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
   const dir = dirname(filePath);
   if (existsSync(filePath)) {
@@ -138,7 +139,7 @@ function writtenFile(base: string, targetFile: string): string {
 
 /** Whether that is one of git's own files, such as `.git/config`. In a linked worktree `.git` is itself a file. */
 const isGitsOwn = (worktreePath: string, targetFile: string): boolean =>
-  writtenFile(realpathSync(worktreePath), targetFile)
+  writtenFile(worktreePath, targetFile)
     .split(sep)
     .some((name) => name.toLowerCase() === ".git");
 
@@ -156,7 +157,7 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
   if (existsSync(filePath) && !statSync(filePath).isFile()) {
     return `${targetFile} is not a regular file`;
   }
-  const written = writtenFile(base, targetFile);
+  const written = writtenFile(worktreePath, targetFile);
   if (!isGitTracked(base, written)) {
     return null;
   }

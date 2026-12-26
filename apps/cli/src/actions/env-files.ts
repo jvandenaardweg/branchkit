@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 
-import { envFileProblem, injectConnection } from "@branchkit/core/env-injection";
+import { envFileProblem, injectConnection, writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { readDbMetas } from "@branchkit/core/worktree-ops";
 import { recordedBranchDbs } from "@branchkit/node/worktree-link";
@@ -112,7 +112,7 @@ export function assertEnvWritable({ settings }: EnvContext, worktreePath: string
   // Nobody here chose that file, and a commit would take the password along. Whoever did can have git ignore it for everyone.
   if (envFile.source === "project" && !isIgnored(worktreePath, file)) {
     throw new RefusalError(
-      `refusing to write the connection string: git does not ignore ${file}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`,
+      `refusing to write the connection string: git does not ignore ${writtenFile(worktreePath, file)}, which the project's ${SETTINGS_FILENAME} names — add it to .gitignore`,
       { code: "BAD_ENV_FILE" }
     );
   }
