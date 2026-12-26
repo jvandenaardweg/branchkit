@@ -411,6 +411,20 @@ describe("the pictures", () => {
     expect(new Set(shown("#agents .either .if-own"))).toEqual(new Set(["hidden"]));
   });
 
+  it("keep an answer from before the script started", async () => {
+    await open();
+    // Without an event, like a browser that brings back the answer after a reload.
+    ($("#agents [value=shared]") as HTMLInputElement).checked = true;
+    scrollTo("#agents .pic");
+    await expect.poll(() => $$("#agents .pic.in").length).toBe(3);
+    expect(
+      $(".pick")
+        .getAnimations()
+        .filter((animation) => animation instanceof CSSAnimation)
+    ).toEqual([]);
+    await expect.poll(() => getComputedStyle($(".pick span")).color).toBe(getComputedStyle($("#h-agents")).color);
+  });
+
   it("play again for the same answer, and for a tap on the question", async () => {
     await open();
     scrollTo("#agents .pic");

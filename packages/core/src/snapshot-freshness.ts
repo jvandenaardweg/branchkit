@@ -9,7 +9,8 @@
  * database without touching base. The snapshot records base's counter when it is
  * taken; any increase since means base changed. The counter is reset by
  * pg_stat_reset() and after a crash restart, so a counter LOWER than the recorded one
- * means "can't tell", and the row count is approximate either way.
+ * means "can't tell", and the row count is approximate either way. It also runs some
+ * seconds behind, so this is only for showing: never skip the sync before a clone for it.
  */
 import type { DbMeta } from "./db-meta";
 import { readDbMetas } from "./db-meta";

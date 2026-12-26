@@ -1,221 +1,96 @@
-# CLAUDE.md
+# Branchkit
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Branchkit gives every git branch or worktree its own copy of a local Postgres database. It is a database tool, not a
+worktree manager: git only tells it which database belongs where. Worktrees are the user's to create and remove, and can be
+outside the repo's folder. The two places where the desktop app does touch them, its `claude-create` hook and its prune action,
+are deliberate.
 
-## What this is
+Two products share `packages/core` and `packages/node`:
 
-Branchkit is a **database branching tool for local Postgres** — not a worktree
-manager. Every git worktree/branch gets its own database, instantly cloned from an idle
-snapshot of a base database, so parallel branches never stomp each other's schema or
-migration history (Prisma or Drizzle). Git worktrees/branches are only how databases are named and
-discovered — the tool never creates or removes worktrees, with two deliberate exceptions:
-the `claude-create` hook runs `git worktree add` (Claude Code's `WorktreeCreate` hook
-replaces git's own creation), and the app's prune action runs `git worktree prune`
-(which only clears records whose directories are already gone).
+- **The CLI**, `branchkit` in `apps/cli`, is the main product. The root README and the `vX.Y.Z` releases are about it.
+- **The desktop app** in `apps/desktop` is a beta. Its own CLI, `branchkit-desktop`, is there for the app's hooks: new CLI
+  features go into `apps/cli`.
 
-There are two separate products on the same shared packages:
+They never import each other, the CLI doesn't use `packages/ui`, and their commands, docs and releases stay apart.
 
-- **The CLI** (`apps/cli`, command `branchkit`) is the main product: how people and their AI
-  agents use Branchkit. It launches first, and releases and the root README are about it.
-- **The desktop app** (`apps/desktop`) is a **beta**, not released yet: a multi-project
-  Electron app that runs all DB operations in-process against bundled
-  `pg_dump`/`pg_restore` (no Docker). It has its own CLI, `branchkit-desktop`, for its hooks.
+The apps and packages have a `CLAUDE.md` with their own rules, and `packages/ui` has `.claude/rules/ui-conventions.md`. Those hold
+what the code doesn't show, such as a trap or the reason for a choice. Where one of these files describes the code and the
+code says otherwise, go by the code and correct the file in the same change.
 
-Neither imports the other. Keep their commands, docs and releases apart: the CLI owns the
-`vX.Y.Z` tags and GitHub's "latest" release; the app goes to its own `desktop-beta`
-prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
-
-## Layout
-
-| Workspace | Purpose | Details |
-|---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`protect`/`unprotect`/`hook`/`skill`/`update`/`changelog`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/CLAUDE.md`, `apps/cli/README.md` |
-| `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
-| `apps/www` | Website (TanStack Start on Cloudflare Workers), and the shop example it uses | `apps/www/README.md`, `apps/www/CLAUDE.md` |
-| `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
-| `packages/node` | Electron-free Node infra (git, pg connector, pg-tools runner, adapter factory, hook templates) shared by both CLIs and the app's main process | `packages/node/CLAUDE.md` |
-| `packages/ui` | Shared shadcn/Base UI design system (`@branchkit/ui`) | `.claude/rules/ui-conventions.md` |
-
-## Commands
-
-Node >= 24 (`nvm use` reads `.nvmrc`), pnpm workspaces + Turborepo. Run from repo root:
+## Check your work
 
 ```bash
-pnpm install
-cp .env.example .env      # point DATABASE_URL at your local Postgres
-pnpm desktop              # start the Electron app (electron-vite dev)
-
-pnpm type-check           # tsc --noEmit across workspaces
-pnpm lint                 # oxlint --fix across workspaces
-pnpm format               # oxfmt across workspaces
-pnpm test                 # vitest (core, node, cli, desktop and www), and the end-to-end tests of the CLI
+pnpm type-check
+pnpm lint                  # also fixes what it can
+pnpm format
+pnpm test:coverage         # with the coverage limits of CI
+pnpm turbo run test:e2e    # when the CLI is affected
 ```
 
-Before you call a change done, run `pnpm test:coverage`, which has the coverage limits of CI, and `pnpm turbo run
-test:e2e` when the CLI is affected. Turborepo runs only the packages that the change can affect and replays the last
-passing result of the others, also when that ran in another worktree. So don't start `vitest` in one package after
-another for this: that runs everything each time. `--filter=@branchkit/cli` limits it to one package. Docker has to be
-running: without it the tests on a real Postgres are skipped, and that pass is replayed too. `--force` runs everything
-again, after a run without Docker or when you suspect a test that only passes sometimes.
-
-Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):
+While you work, one test file and the CLI from source:
 
 ```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
-pnpm --filter=@branchkit/core exec vitest run -t "assessMigrationStatus"   # by name
+pnpm --filter=@branchkit/cli exec tsx src/index.ts <command> --worktree <path>
 ```
 
-Run the CLI from source with
-`pnpm --filter=@branchkit/cli exec tsx src/index.ts <cmd> --worktree <path>`. What gets released
-is one program per system, with Bun and its own pg tools in it (`node apps/cli/scripts/one-file.mjs`),
-and the same CLI as one file for Node (`bundle`), which must run on Node 22 (CI checks that).
-Both carry the licenses of the npm packages in them, so a dependency without a license fails the build.
+- Run the first block before you call a change done. Turborepo tests only the packages that the change can affect and
+  replays the last passing result of the others, also from another worktree. For one package, add `--filter=@branchkit/cli`. Don't
+  start `vitest` in one package after another: that runs everything each time.
+- Docker has to be running. Without it the tests on a real Postgres are skipped, and that pass is replayed later too.
+  `--force` runs everything again, for after a run without Docker or when a test only passes sometimes.
+- Start what takes longer than about 30 seconds in the background and go on with work that doesn't need it. You are told when
+  it ends, so don't look at its log in a loop. The same goes for the checks of a pull request: when nothing else reports
+  them to you, start one `gh pr checks <number> --watch --fail-fast` in the background.
 
-**Waiting for something slow**: start a command that can take longer than about 30 seconds, such as a whole test suite or a
-build, in the background, and go on with work that doesn't need it. You are told when it ends, so don't look at its log in a
-loop with `sleep`. The same goes for the checks of a pull request: when nothing else reports them to you, start one
-`gh pr checks <number> --watch --fail-fast` in the background instead of asking again and again.
+## Rules that protect people's databases
 
-The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
-not via the turbo `build` task.
+- **Database names, migration checks and provisioning come from `packages/core`.** This is the most important rule. A name
+  or a verdict that an app works out by itself can differ from what the operations in core do, and then the wrong database
+  is dropped or replaced.
+- **Both CLIs and the app share one guard for a promote**, `assertPromoteSafe` in core with the input of `promoteRequest` in
+  node. Change it there, so that they judge the migrations the same way. The one extra check, for a repo with several
+  migration folders, is only in `apps/cli`.
+- **Database names go into SQL as plain text.** So every name comes from `slugifyBranch` or passes `assertSafeIdentifier`.
+- **What drops or replaces a database refuses the names of the base and the snapshot**, unless those are what it is for.
+- **What Branchkit knows about a database is stored in that database**, as JSON in its comment (`db-meta.ts` in core). There is
+  no datastore and no migration for it, so code that reads a new field has to work without it on databases from before.
+- **Nothing fetches from origin unless the user asked for it**, with a button or a setting in the app or with
+  `branchkit-desktop … --fetch`. All of them go through `fetchOrigin` in node.
 
-The **desktop app's own CLI**, `branchkit-desktop`, lives in `apps/desktop/src/cli/`
-(commander-based) and ships inside the app. It is not the `branchkit` CLI: new CLI features go
-into `apps/cli`. Commands: `ensure | create | drop | promote | status | removed |
-list | refresh | backup [list|drop|restore] | orphans | sweep | hook | claude-create |
-claude-remove | codex-setup`. Every command takes `--json` except the agent-hook commands (`hook`,
-`claude-create`, `claude-remove`, `codex-setup`), whose stdout is a fixed contract; destructive ones confirm on a TTY and take
-`--yes`; dump/restore-based commands (refresh, backup, promote) need the app-bundled pg
-tools, and so do `ensure`/`create` when they must first rebuild a missing or drifted
-snapshot. Exit codes: 0 ok, 1 failed, 2 usage/guard refusal. Dev run:
-`pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <cmd>` — see
-`apps/desktop/CLAUDE.md`. Docker is now needed only by the testcontainers integration
-tests, and to build the CLI's pg tools for Linux (`apps/cli/scripts/pg-tools.sh`).
+What the base, the snapshot, a backup and a checkpoint are for is in `apps/cli/README.md`, under "How it works".
 
-## The five database roles (all on one local Postgres server)
+## Commits and pull requests
 
-| Role | Name pattern | Purpose |
-|---|---|---|
-| base | `app_development` | Authoritative live dev DB; source of truth for data. |
-| snapshot | `app_snapshot` | Idle point-in-time copy of base; exists only to be cloned. The CLI brings it up to date before every clone. |
-| worktree | `app_dev_<branch-slug>` | Clone for a worktree, or for a branch in the primary checkout (`CREATE DATABASE … TEMPLATE snapshot`). |
-| backup | `app_development_bak_<timestamp>` | Safety copy of base, taken automatically before a promote. |
-| start | `start_app_development_<id>` | An older snapshot, kept while a branch that began with its data exists. |
+release-please makes the CLI's next version and its changelog from the commits on `main`. A pull request is normally
+squashed into one, with its title as the subject. The commit hook doesn't check that title, so check it yourself:
 
-Worktree DBs clone from the **snapshot**, not base, because `CREATE … TEMPLATE` requires the
-template to have zero active connections and the dev server is always connected to base.
+- **Conventional Commits**: `type(scope): description`, lowercase, imperative, no period at the end, about 72 characters at
+  most. The scope is the app or package, `release` or `deps`, and only groups the changelog. The body says why.
+- **The type says what users of the CLI notice, not which files changed.** `feat`, `fix`, `perf` and `revert` make a release and are in
+  the changelog. All other types do neither, so a change that users notice would go out without a word as a `chore` or
+  `refactor`. For an update of dependencies that users need, use `fix(deps)`.
+- **What only touches `apps/desktop`, `apps/www` or `packages/ui` releases nothing.** One other file in the same pull request, such as
+  `pnpm-lock.yaml`, changes that: then a `feat` or `fix` for the website releases the CLI, so call it `chore(www)`.
+- **One logical change per commit on `main`**, so normally one per pull request: its subject is one line in the changelog.
+- **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
+  message that says what broke and what to do about it.
 
-## Words in docs and on the website
+Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread: nothing else
+marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`.
 
-The database that every copy starts from has one name per place. Don't mix them:
+## Docs, website and research
 
-- **"your dev database"** in sentences, on the website, in the root README and in `docs/`. Say once that it is the
-  one the main branch uses.
-- **`main`** as its label in a picture, because the other databases there have the name of their branch.
-- **"the base"** in the CLI, its README and its skill, which say once what that is.
-- **"the shared one"** only in the question an agent asks: "a branched database, or the shared one?"
-
-Never just "dev", which looks like a branch, or "main database", which sounds like production. The
-example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
-of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
-
-## The README and `docs/`
-
-The root README is for someone who hears about Branchkit for the first time. In this order, it says what
-problem it solves, how to install it, the first commands, how AI agents use it and where to read on.
-Everything else has one home, and the other places link to it:
-
-| What | Its home |
-|---|---|
-| What Branchkit is, installing it, the first commands | `README.md` |
-| How to do one thing, with an example | a page in `docs/` |
-| Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
-| Building and releasing | `CONTRIBUTING.md` |
-
-- **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
-  those are hard to read on a phone. To add something, move something else to `docs/`.
-- **A new command or flag goes into `apps/cli/README.md`**, and into `docs/commands.md` when people use it
-  every day. The README changes when the install, the first commands or what Branchkit is changes.
-- **Write as you would explain it to a colleague.** Start with what the reader wants to do, then give the
-  command, then say what happens. Use "you", short sentences and everyday words, and leave out how it
-  works inside. Join sentences with a full stop or a comma where you would put a dash. Read it aloud: when
-  it sounds like an advertisement or a manual, rewrite it.
-- **Run every command you show**, in a throwaway repo and Postgres. Paste its real output, and leave out
-  lines that don't help the reader.
-- **Keep the headings of `apps/cli/README.md` that others link to.** The website, `docs/` and every released
-  `install.sh` (`#uninstall`) do. Search for the anchor before you rename one.
-
-## Conventions and invariants
-
-- **Never guess database names or reimplement migration logic in the app.** Import from
-  `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in `branchkit`, `branchkit-desktop` and the app** via `assessMigrationStatus` (the
-  `none` adapter skips the guard with a "schema safety unverified" warning): it is
-  refused when the worktree DB is `ahead`, `behind`, `behind_origin` (origin's default branch —
-  as last fetched — has migrations missing everywhere locally; the fix is pulling the main
-  checkout), or has `pending` on-disk-but-unapplied migrations. Promote-safety is compared
-  against the **primary worktree**, not the process's cwd, and while that is on a branch with its own database, against
-  what is committed on the main branch. The CLI also refuses in a repo with several migration folders, since it checks
-  only one; origin state is resolved best-effort
-  by callers (`@branchkit/node/origin-migrations`) and its absence degrades to today's
-  local-only behavior. The tool never fetches **implicitly** — origin state refreshes only via
-  the per-project opt-in background fetch (configurable cadence), the manual Fetch now action, or the CLI's
-  explicit `--fetch`, all through `@branchkit/node/git`'s `fetchOrigin`.
-- **DB names are string-interpolated into SQL**, so every name must pass `assertSafeIdentifier`
-  / originate from `slugifyBranch`, and destructive ops must refuse the base/snapshot names.
-  Preserve these guards when touching `worktree-naming.ts` or `worktree-ops.ts`.
-- **Provenance is stored in the databases themselves** as a JSON `COMMENT ON DATABASE`
-  (read via `shobj_description`) — there is no datastore and no migrations for the tool itself.
-- **The managed repo can differ from where the tool runs**: `--repo` (server commands) /
-  `--worktree` selects it, the connection comes from `DATABASE_URL`, and the target worktree is addressed
-  by `--worktree <path>` (worktrees may live outside the repo, e.g. under `~/.cursor/worktrees`).
-- **The desktop app runs locally only.** IPC handlers in `src/main` have no auth (they trust
-  the local renderer); the renderer reaches them exclusively through the `window.api` bridge.
-  Keep IPC sinks that touch the shell/FS constrained (`openExternal` is http(s)-only,
-  reveal opens directories only).
-- Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
-  overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
-  140, double quotes, semicolons. **Vitest** for tests.
-- **Tests on the live website say who they are.** Anything you run against branchkit.dev, such as a
-  page check, a speed test or an install test, has `branchkit-test` in its user agent
-  (`curl -A branchkit-test …`), so that it can be left out of the visitor numbers. A browser that
-  can't change its user agent is for a quick look only. How to set it: `apps/www/README.md`.
-- **Keep research out of the repo.** Research notes, reports and their results go in the
-  maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
-  even if a skill says to save a Markdown file here, and don't paste them into issues or pull
-  requests. If you can't reach that folder, give the result in your reply.
+- **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`, the reference in
+  `apps/cli/README.md`, the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write.
 - **Follow the writing guide for every guide, blog post and comparison on the website.** Before you write
-  or change one, read the Google Doc "How we write articles for Branchkit" in that same `Branchkit` folder,
-  and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,
+  or change one, read the Google Doc "How we write articles for Branchkit" in the maintainer's `Branchkit` folder in Google
+  Drive, and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,
   an issue or a pull request, and give the score only in your reply. If you can't open it, say so and stop.
   Don't guess the rules.
-
-## Commit conventions
-
-Commits on `main` are the release contract: **release-please parses every commit subject**
-to derive the standalone CLI's next version + `CHANGELOG.md` (commits that only touch
-`apps/desktop`, `apps/www` or `packages/ui` release nothing), and a lefthook `commit-msg` hook runs
-**commitlint** (`@commitlint/config-conventional`) so a non-conforming subject can't land.
-Follow these when committing:
-
-- **Subject is Conventional Commits**: `type(scope): description` — lowercase type,
-  lowercase description, imperative mood, no trailing period, ≤ ~72 chars. Body (the *why*)
-  after a blank line; footers (`BREAKING CHANGE:`, `Refs:`) last.
-- **Choose the type by user impact, not by which files changed.** Releasing + shown in the
-  changelog: `feat` (minor bump), `fix`/`perf`/`revert` (patch). Housekeeping — **no
-  release, hidden from the changelog**: `docs`, `style`, `refactor`, `test`, `build`, `ci`,
-  `chore`, `deps` (use `fix(deps)` when users need the update). Never bury a user-facing
-  change under `chore`/`refactor` — it ships invisibly.
-- **Breaking changes**: add `!` after the type (`feat!:`) **and** a `BREAKING CHANGE: <what
-  broke + migration>` footer. While the version is 0.x that is a minor bump, like a `feat`
-  (`bump-minor-pre-major`); from `1.0.0` on it is a major one. **Flag it and confirm with the
-  user before committing `!`.** Going to `1.0.0` is a separate decision, made with `Release-As`.
-- **One logical change per commit** — the subject becomes a changelog line, so it must stand
-  alone (no "wip", "address review", or feature+refactor bundled together).
-- **Scope is cosmetic here** (single package): use `cli`/`desktop`/`core`/`ui`/`release`/`deps` for
-  changelog grouping; it does not affect the version or tag.
-- Force a specific version with a `Release-As: X.Y.Z` footer. Bypass the hook only when truly
-  necessary with `git commit --no-verify`.
-
-Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread:
-nothing else marks it as fixed.
+- **Keep research out of the repo.** Research notes, reports and their results go in that same `Branchkit` folder, one
+  Google Doc per topic. Don't commit them, even if a skill says to save a Markdown file here, and don't paste them into
+  issues or pull requests. If you can't reach that folder, give the result in your reply.
+- **Tests on the live website say who they are.** Anything you run against branchkit.dev, such as a page check, a speed test or
+  an install test, has `branchkit-test` in its user agent (`curl -A branchkit-test …`), so that it can be left out of the
+  visitor numbers. A browser that can't change its user agent is for a quick look only. How to set it: `apps/www/README.md`.

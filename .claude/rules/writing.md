@@ -1,0 +1,53 @@
+---
+paths:
+  - "README.md"
+  - "docs/**"
+  - "apps/cli/README.md"
+  - "apps/cli/skill/**"
+  - "apps/www/**"
+---
+
+# Text that users read
+
+## What we call the databases
+
+The database that every copy starts from has one name per place. Don't mix them:
+
+- **"your dev database"** in sentences, on the website, in the root README and in `docs/`. Say once that it is the
+  one the main branch uses.
+- **`main`** as its label in a picture, because the other databases there have the name of their branch.
+- **"the base"** in the CLI, its README and its skill, which say once what that is.
+- **"the shared one"** only in the question an agent asks: "a branched database, or the shared one?"
+
+Never just "dev", which looks like a branch, or "main database", which sounds like production. The
+example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
+of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
+
+## Where each thing goes
+
+The root README is for someone who hears about Branchkit for the first time. In this order, it says what
+problem it solves, how to install it, the first commands, how AI agents use it and where to read on.
+Everything else has one home, and the other places link to it:
+
+| What | Its home |
+|---|---|
+| What Branchkit is, installing it, the first commands | `README.md` |
+| How to do one thing, with an example | a page in `docs/` |
+| Commands that people use every day | `docs/commands.md` |
+| Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
+| Building and releasing | `CONTRIBUTING.md` |
+
+- **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
+  those are hard to read on a phone. To add something, move something else to `docs/`. It changes only when the
+  install, the first commands or what Branchkit is changes.
+- **Keep the headings of `apps/cli/README.md` that others link to.** The website, `docs/` and every released
+  `install.sh` (`#uninstall`) do. Search for the anchor before you rename one.
+
+## How we write
+
+- **Write as you would explain it to a colleague.** Start with what the reader wants to do, then give the
+  command, then say what happens. Use "you", short sentences and everyday words, and leave out how it
+  works inside. Join sentences with a full stop or a comma where you would put a dash. Read it aloud: when
+  it sounds like an advertisement or a manual, rewrite it.
+- **Run every command you show**, in a throwaway repo and Postgres. Paste its real output, and leave out
+  lines that don't help the reader.
