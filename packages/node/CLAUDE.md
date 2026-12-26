@@ -16,12 +16,16 @@ top what they are for.
 - **Running git**: `execGit`, or `askGit` for a question that may fail.
 - **A context for core's operations**: `createWorktreeOpsContext`, so that the CLIs and the app are set up the same.
 
+Only a command that links a database gives a branch an id. One that only looks writes none.
+
 No command fails because a token or an id can't be written to git: then the branch's name decides. `branch.<name>.branchkitdb`
 is the exception, as a branch in the primary checkout has no other link to its database.
 
 `snapshot-sync.ts`, `shared-counters.ts` and `merge/` are only used by `apps/cli`. Core has to work without them, as it does in the app.
 
 ## Shared counters
+
+Experimental, and off unless the user turned it on.
 
 - An insert never fails because of them, and nothing of them shows up in a dump of the schema.
 - The triggers run with the rights of whoever adds the row. What needs a superuser is in functions that touch no table of the project.

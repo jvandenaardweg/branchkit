@@ -26,9 +26,10 @@ the databases that another clone still uses, or whose branch was deleted.
 
 - **Never fill a database under the name that people use.** Finish the copy under a staging name, then rename it in one
   transaction, as `swapInBase` and `installCopy` do. When that fails or is killed, the old database is still there.
-- **Two locks, always in this order.** What copies or replaces a branch's database holds `withBranchLock`. What builds, replaces
-  or clones the snapshot holds `withSnapshotLock`. Neither can be taken twice, so code inside one calls the functions without a
-  lock, such as `refreshSnapshotLocked`.
+- **There are two locks, and `withBranchLock` always comes first**, with `withSnapshotLock` inside it. What copies or replaces a branch's
+  database holds the first, what builds, replaces or clones the snapshot the second. The other way around, two commands can wait
+  for each other forever. Neither can be taken twice, so code inside one calls the functions without a lock, such as
+  `refreshSnapshotLocked`.
 - **The snapshot is also the data that branches began with**, and a merge compares with that. So when its data changes, it gets a new
   `startId`, and the old data is kept for as long as a branch or checkpoint refers to it. Call `dropUnusedStarts` after
   whatever removes such a reference, and let a merge write only to what `privateStart` gives it.
