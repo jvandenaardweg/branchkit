@@ -8,7 +8,9 @@ import { INSTALL, SITE } from "../src/home/commands.ts";
 const root = new URL("../", import.meta.url);
 const built = (path) => readFileSync(new URL(`.cloudflare/output/v1/workers/default/assets/${path}`, root), "utf-8");
 const page = built("index.html")
-  .replaceAll(/<[^>]+>/g, "")
+  .split("<")
+  .map((part) => part.slice(part.indexOf(">") + 1))
+  .join("")
   .replaceAll(/\s/g, " ");
 const markdown = readFileSync(new URL("public/index.md", root), "utf-8").replaceAll("`", "");
 
