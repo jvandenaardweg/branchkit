@@ -368,6 +368,29 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     expect((await base.query("SELECT FROM pg_proc WHERE proname LIKE 'branchkit%'")).rowCount).toBe(0);
   });
 
+  it("survives that the server ends a connection that waits for the other one", async () => {
+    await setUp(USERS);
+    const other = await connect("postgres");
+    const query = Client.prototype.query;
+    const ended: unknown[] = [];
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(async function end(this: Client, ...args: unknown[]) {
+      if (args[0] === "BEGIN") {
+        const { rows } = (await Reflect.apply(query, other, [
+          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'base' AND application_name = 'branchkit'",
+        ])) as { rows: unknown[] };
+        ended.push(...rows);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return Reflect.apply(query, this, args) as unknown;
+    } as never);
+    try {
+      expect(await shareCounters(url, "base", "a")).toMatch(/Client|[Cc]onnection/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(ended).toHaveLength(1);
+  });
+
   it("says why it can't, and then leaves the branch as it was", async () => {
     await admin("CREATE ROLE owner LOGIN CREATEDB PASSWORD 'secret'");
     const { a, base } = await setUp(USERS);
