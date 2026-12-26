@@ -135,15 +135,6 @@ pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 
 ## Architecture invariants
 
-- **Never guess database names or reimplement migration logic in the app** — import from
-  `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in `branchkit`, the desktop app and `branchkit-desktop`** via `assessMigrationStatus`,
-  compared against the primary worktree.
-- **DB names are string-interpolated into SQL**, so every name must pass
-  `assertSafeIdentifier` / originate from `slugifyBranch`, and destructive ops must refuse
-  the base/snapshot names.
-- **Provenance lives in the databases** as a JSON `COMMENT ON DATABASE` — there is no
-  datastore and no migrations for the tool itself.
-
-The rules for the whole repo are in [CLAUDE.md](CLAUDE.md). The apps and packages have their own with
-the details, such as [that of core](packages/core/CLAUDE.md).
+The most important one: database names, migration checks and provisioning come from `packages/core`, and an app never works
+them out by itself. The others are in [CLAUDE.md](CLAUDE.md#rules-that-protect-peoples-databases), with the other rules for the
+whole repo. The apps and packages have their own with the details, such as [that of core](packages/core/CLAUDE.md).

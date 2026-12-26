@@ -1,8 +1,9 @@
 # Branchkit
 
 Branchkit gives every git branch or worktree its own copy of a local Postgres database. It is a database tool, not a
-worktree manager: git only tells it which database belongs where, and worktrees are the user's to create and remove. The
-two places where the desktop app does touch them, its `claude-create` hook and its prune action, are deliberate.
+worktree manager: git only tells it which database belongs where. Worktrees are the user's to create and remove, and can be
+outside the repo's folder. The two places where the desktop app does touch them, its `claude-create` hook and its prune action,
+are deliberate.
 
 Two products share `packages/core` and `packages/node`:
 
@@ -24,15 +25,18 @@ pnpm lint                  # also fixes what it can
 pnpm format
 pnpm test:coverage         # with the coverage limits of CI
 pnpm turbo run test:e2e    # when the CLI is affected
+```
 
-# While you work: one test file, and the CLI from source
+While you work, one test file and the CLI from source:
+
+```bash
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
 pnpm --filter=@branchkit/cli exec tsx src/index.ts <command> --worktree <path>
 ```
 
 - Run the first block before you call a change done. Turborepo tests only the packages that the change can affect and
-  replays the last passing result of the others, also from another worktree. Starting `vitest` in one package after another
-  runs everything each time.
+  replays the last passing result of the others, also from another worktree. For one package, add `--filter=@branchkit/cli`. Don't
+  start `vitest` in one package after another: that runs everything each time.
 - Docker has to be running. Without it the tests on a real Postgres are skipped, and that pass is replayed later too.
   `--force` runs everything again, for after a run without Docker or when a test only passes sometimes.
 - Start what takes longer than about 30 seconds in the background and go on with work that doesn't need it. You are told when
@@ -47,14 +51,14 @@ pnpm --filter=@branchkit/cli exec tsx src/index.ts <command> --worktree <path>
 - **Both CLIs and the app share one guard for a promote**, `assertPromoteSafe` in core with the input of `promoteRequest` in
   node. Change it there, so that they judge the migrations the same way. The one extra check, for a repo with several
   migration folders, is only in `apps/cli`.
-- **Database names go into SQL as plain text.** So every name comes from `slugifyBranch` or passes `assertSafeIdentifier`, and
-  an operation that destroys a branch's database refuses the names of the base and the snapshot. Keep those guards.
+- **Database names go into SQL as plain text.** So every name comes from `slugifyBranch` or passes `assertSafeIdentifier`.
+- **What drops or replaces a database refuses the names of the base and the snapshot**, unless those are what it is for.
 - **What Branchkit knows about a database is stored in that database**, as JSON in its comment (`db-meta.ts` in core). There is
   no datastore and no migration for it, so code that reads a new field has to work without it on databases from before.
 - **Nothing fetches from origin unless the user asked for it**, with a button or a setting in the app or with
   `branchkit-desktop … --fetch`. All of them go through `fetchOrigin` in node.
 
-What the base, the snapshot and the other databases are for is in `apps/cli/README.md`, under "How it works".
+What the base, the snapshot, a backup and a checkpoint are for is in `apps/cli/README.md`, under "How it works".
 
 ## Commits and pull requests
 
@@ -63,11 +67,11 @@ squashed into one, with its title as the subject. The commit hook doesn't check 
 
 - **Conventional Commits**: `type(scope): description`, lowercase, imperative, no period at the end, about 72 characters at
   most. The scope is the app or package, `release` or `deps`, and only groups the changelog. The body says why.
-- **The type says what users notice, not which files changed.** `feat`, `fix`, `perf` and `revert` make a release and are in
+- **The type says what users of the CLI notice, not which files changed.** `feat`, `fix`, `perf` and `revert` make a release and are in
   the changelog. All other types do neither, so a change that users notice would go out without a word as a `chore` or
   `refactor`. For an update of dependencies that users need, use `fix(deps)`.
 - **What only touches `apps/desktop`, `apps/www` or `packages/ui` releases nothing.** One other file in the same pull request, such as
-  `pnpm-lock.yaml`, changes that: then a `feat(www)` or `fix(www)` releases the CLI, so call it `chore(www)`.
+  `pnpm-lock.yaml`, changes that: then a `feat` or `fix` for the website releases the CLI, so call it `chore(www)`.
 - **One logical change per commit on `main`**, so normally one per pull request: its subject is one line in the changelog.
 - **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
   message that says what broke and what to do about it.

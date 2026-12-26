@@ -1,27 +1,26 @@
 # packages/node
 
 What reads git, connects to Postgres and runs its tools, for both CLIs and the desktop app. It is bundled into both CLIs, so it
-never imports Electron. Core doesn't import `pg`: what needs that is here. Most files in `src/` say at the
-top what they are for.
+never imports Electron. Core doesn't import `pg` outside its tests: what needs that is here. Most files in `src/` say at the top
+what they are for.
 
 ## Which function to use
 
 - **Which database a checkout uses**: `settleCheckout` in `checkout.ts` for a command that acts on it, `readCheckout` for one that
-  only looks, `judgeCheckout` when you have the lists already. Don't work it out from a branch, a token or a file.
-- **Which databases are left over**: `leftOverDbs`. Before you give a list of databases to core's `matchWorktreeDb`,
-  `assignWorktreeDbs` or `judgeOrphans`, put it through `seenFromClone`: that marks the ones that another clone still uses,
-  or whose branch was deleted.
-- **Which worktrees there are**: `worktree-records.ts` when something gets dropped, as it throws on a record it can't read. The
-  listings in `worktree-link.ts` leave such a worktree out, so they are only for showing.
+  only looks, `judgeCheckout` when you have the lists already. Don't work it out from a branch, a token or a file. `worktreeDbAt` and
+  `listedWorktreeDb` are only for the desktop app and its CLI.
+- **Which databases are left over**: `leftOverDbs` to show them, also those that are pinned or in use. `judgeBranchDbs` leaves those
+  out when you give it the open connections: the CLI goes by that one before it drops any.
+- **Whether a worktree is gone**: `worktree-records.ts`, which throws on a record it can't read. The lists of `worktree-link.ts` go
+  on without it, so don't conclude from those that a worktree is gone.
 - **Running git**: `execGit`, or `askGit` for a question that may fail.
 - **A context for core's operations**: `createWorktreeOpsContext`, so that the CLIs and the app are set up the same.
 
-Only a command that links a database gives a branch an id. One that only looks writes none.
+A sandbox can keep us from writing a token or an id to git. A command then goes on by the name of the branch. The exception is a
+branch in the primary checkout: only git says which database it has, so `recordBranchDb` throws.
 
-No command fails because a token or an id can't be written to git: then the branch's name decides. `branch.<name>.branchkitdb`
-is the exception, as a branch in the primary checkout has no other link to its database.
-
-`snapshot-sync.ts`, `shared-counters.ts` and `merge/` are only used by `apps/cli`. Core has to work without them, as it does in the app.
+`snapshot-sync.ts`, `shared-counters.ts` and `merge/` are only for `apps/cli`. Don't import them in `worktree-ops-factory.ts`, which the
+desktop app uses too: it would then bundle `pg-copy-streams` for nothing. Core has to work without them.
 
 ## Shared counters
 
@@ -32,13 +31,18 @@ Experimental, and off unless the user turned it on.
 
 ## Merge
 
-- An id never changes, and nothing is written while a conflict is open.
-- **The target commits before the start does.** A merge that is cut short in between is finished by the next one.
+A merge brings the changes of the source to the target. What changed is what differs from the start: the copy of the data that the
+branch began with.
+
+- An id never changes, and no row is written while a conflict is open.
+- **A merge commits the target first, and then the start.** When it is cut short in between, the next one finishes it. An undo does
+  it the other way around, so that it can be done again.
 - **What the target can't take doesn't go into the start either.** Otherwise the next merge the other way deletes it in the source.
-- **Rows from before `syncPoint` in the start or `startPoint` on the branch are taken to be unchanged, without reading them.** When
-  something makes that untrue, remove the point: then all rows are compared.
+- **A point says from when on rows can differ from the start**: `syncPoint` for those of the base, `startPoint` for those of the
+  branch. Older rows count as unchanged. When something makes a point untrue, remove it: then all rows are compared.
 - **An undo has to know every later merge into that database, from any branch.** `merges` in the database's comment names them, and
   the undo refuses when the start of one of them no longer keeps it.
+- **`loose-ids.ts` guesses from names and numbers**, so it only warns and never stops a merge.
 - **A new rule goes into `testing/merge-oracle.ts` too.** That is a second merge that shares no code with this one, and
   `merge-random.integration.test.ts` compares the two. How to run that test for longer is at the top of it.
 - Its SQL has to work on Postgres 13, the oldest version we support. CI tests that.
