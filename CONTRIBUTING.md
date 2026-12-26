@@ -108,7 +108,7 @@ Releases are automated end-to-end (see `.github/workflows/`):
 - **Conventional Commits are required on `main`.** [release-please](https://github.com/googleapis/release-please)
   derives the next version and the changelog from commit prefixes: `fix:` → patch, `feat:` →
   minor, `feat!:` / a `BREAKING CHANGE:` footer → major, or minor while the version is 0.x.
-  `1.0.0` comes only from a `Release-As: 1.0.0` footer. `chore:` / `docs:` / `refactor:` /
+  A `Release-As: X.Y.Z` footer forces a version, and `1.0.0` comes only from that. `chore:` / `docs:` / `refactor:` /
   `test:` / `deps:` don't bump the version. A commit that doesn't move a version is fine — just
   keep the prefix.
 - Releases are those of the standalone CLI (`apps/cli`). Commits that only touch
@@ -135,14 +135,6 @@ pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 
 ## Architecture invariants
 
-- **Never guess database names or reimplement migration logic in the app** — import from
-  `@branchkit/core`. This is the single most important rule.
-- **Promote is guarded identically in `branchkit`, the desktop app and `branchkit-desktop`** via `assessMigrationStatus`,
-  compared against the primary worktree.
-- **DB names are string-interpolated into SQL**, so every name must pass
-  `assertSafeIdentifier` / originate from `slugifyBranch`, and destructive ops must refuse
-  the base/snapshot names.
-- **Provenance lives in the databases** as a JSON `COMMENT ON DATABASE` — there is no
-  datastore and no migrations for the tool itself.
-
-The full architecture notes and renderer/UI conventions live in [CLAUDE.md](CLAUDE.md).
+The most important one: database names, migration checks and provisioning come from `packages/core`, and an app never works
+them out by itself. The others are in [CLAUDE.md](CLAUDE.md#rules-that-protect-peoples-databases), with the other rules for the
+whole repo. The apps and packages have their own with the details, such as [that of core](packages/core/CLAUDE.md).

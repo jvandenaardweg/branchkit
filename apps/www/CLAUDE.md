@@ -1,7 +1,7 @@
 # apps/www
 
-The website. How it is built and deployed is in [README.md](README.md). The words for the databases
-are in the root `CLAUDE.md`, under "Words in docs and on the website".
+The website. How it is built and deployed is in [README.md](README.md). The words for the databases, and
+how we write, are in `.claude/rules/writing.md`.
 
 ## The example: a shop
 
