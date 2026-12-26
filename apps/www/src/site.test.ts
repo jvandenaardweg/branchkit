@@ -94,6 +94,9 @@ describe("a page", () => {
       expect(text).toContain(`</svg>${name}</p>`);
       expect(text).toContain(`>${button}</button>`);
     }
+    // Only another site opens in a new tab.
+    const newTabs = [...text.matchAll(/<a [^>]*target="_blank"[^>]*>/g)].map(([link]) => link.match(/href="(.*?)"/)?.[1]);
+    expect(newTabs.filter((href) => !href?.startsWith("https://"))).toEqual([]);
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
   });
 

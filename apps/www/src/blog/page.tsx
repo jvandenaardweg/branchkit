@@ -214,8 +214,12 @@ const heading = (Tag: "h2" | "h3") =>
     );
   };
 
+/** Another site opens in a new tab. A part of this article and another article stay in this one. */
+const TextLink = ({ href, children }: { href: string; children: ReactNode }) =>
+  href.startsWith("http") ? <External href={href}>{children}</External> : <a href={href}>{children}</a>;
+
 const ELEMENTS = {
-  a: External,
+  a: TextLink,
   code: InlineCode,
   pre: Code,
   Table,
