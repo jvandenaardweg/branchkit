@@ -1,9 +1,7 @@
 // Icons come straight from lucide-react; re-exported here under the app's `…Icon`
 // names so call sites import from one place.
 export {
-  Archive as ArchiveIcon,
   ArrowDown as ArrowDownIcon,
-  ArrowLeft as ArrowLeftIcon,
   ArrowUp as ArrowUpIcon,
   Ban as BlockedIcon,
   Bot as BotIcon,
@@ -17,7 +15,6 @@ export {
   Database as DatabaseIcon,
   Download as DownloadIcon,
   Ellipsis as EllipsisIcon,
-  ExternalLink as ExternalLinkIcon,
   GitBranch as BranchIcon,
   Info as InfoIcon,
   KeyRound as KeyRoundIcon,
@@ -34,7 +31,6 @@ export {
   Tag as TagIcon,
   Terminal as TerminalIcon,
   TriangleAlert as WarningIcon,
-  Unlink as UnlinkIcon,
   Upload as UploadIcon,
   X as XIcon,
   ZoomIn as ZoomInIcon,

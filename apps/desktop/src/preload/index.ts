@@ -73,7 +73,6 @@ const api: Api = {
     // dropped — that's fine, because the reply itself carries the authoritative outcome.
     done.finally(() => ipcRenderer.removeListener(channel, listener));
     return {
-      runId,
       done,
       cancel: () => send(IPC.actionCancel, runId),
     };

@@ -7,7 +7,7 @@
  * can never drift.
  */
 
-import { Badge, type Tone } from "@branchkit/ui/components/badge";
+import { Badge } from "@branchkit/ui/components/badge";
 import { Button } from "@branchkit/ui/components/button";
 import { Card } from "@branchkit/ui/components/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@branchkit/ui/components/dropdown-menu";
@@ -18,13 +18,6 @@ import { type ReactNode, useState } from "react";
 import { useCopiedFlash } from "../hooks/use-copied-flash";
 import { ClaudeBrandIcon, CodexBrandIcon, CursorBrandIcon } from "./brand-icons";
 import { CheckIcon, EllipsisIcon } from "./icons";
-
-export const STATE_BADGE: Record<IntegrationStatus["state"], { label: string; tone: Tone }> = {
-  configured: { label: "configured", tone: "green" },
-  "not-configured": { label: "not configured", tone: "muted" },
-  stale: { label: "needs update", tone: "amber" },
-  manual: { label: "manual setup", tone: "amber" },
-};
 
 const BRAND_ICONS: Record<IntegrationStatus["tool"], ReactNode> = {
   claude: <ClaudeBrandIcon className="size-5 text-claude" />,
@@ -162,7 +155,7 @@ export function HookToolRow({
         <span className="font-medium text-foreground text-sm">{status.label}</span>
         {status.detected ? <span className="text-faint text-xs">detected</span> : null}
         <div className="ml-auto flex items-center gap-2">
-          {isManual ? <Badge tone={STATE_BADGE.manual.tone}>{STATE_BADGE.manual.label}</Badge> : null}
+          {isManual ? <Badge tone="amber">manual setup</Badge> : null}
           {isConfigured ? (
             <span className="flex items-center gap-1.5 text-green text-xs">
               <CheckIcon className="size-3.5 shrink-0" />

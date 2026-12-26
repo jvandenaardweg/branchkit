@@ -7,11 +7,8 @@ import {
   migrationPillLabel,
   migrationSqlSummary,
   migrationSummaryLine,
-  type PromoteSafety,
   promoteSafety,
-  type SnapshotDriftStatus,
   type StatusTone,
-  severityTone,
   snapshotDriftStatus,
   unmergedMigrationsWarning,
   type WorktreeVerdict,
@@ -26,7 +23,7 @@ import type { ComponentType, ReactNode, SVGProps } from "react";
 import { plural } from "../lib/plural";
 import { ArrowDownIcon, ArrowUpIcon, BlockedIcon, CheckIcon, InfoIcon, MinusIcon, WarningIcon } from "./icons";
 
-export type { MainCheckoutDriftStatus, PromoteSafety, SnapshotDriftStatus, StatusTone, WorktreeVerdict };
+export type { MainCheckoutDriftStatus, StatusTone, WorktreeVerdict };
 // The promote/drift/migration presentation logic is framework-agnostic and lives in
 // core so every UI derives the same verdict from the same data. Re-exported here so
 // renderer components keep a single local import surface for status presentation.
@@ -39,22 +36,10 @@ export {
   migrationSqlSummary,
   migrationSummaryLine,
   promoteSafety,
-  severityTone,
   snapshotDriftStatus,
   unmergedMigrationsWarning,
   worktreeVerdict,
 };
-
-export function MigrationPill({ migrations }: { migrations: MigrationStatus }) {
-  const { glyph, text, tone } = migrationPillLabel(migrations);
-  return (
-    <Badge tone={tone}>
-      {/* `glyph` is empty only for the default (no database / no adapter) state, which stays icon-free. */}
-      {glyph ? <StatusToneIcon className="size-3" state={migrations.state} tone={tone} /> : null}
-      {text}
-    </Badge>
-  );
-}
 
 export function StatusDot({ title, tone }: { title: string; tone: StatusTone }) {
   // role=img + aria-label: the dot is the only status signal in several places, and a
@@ -168,20 +153,6 @@ export function NodeMetaLine({ children, connections, sizeLabel }: { children?: 
       {connections > 0 ? <span>{connectionsActiveLabel(connections)}</span> : null}
       {children}
     </div>
-  );
-}
-
-export function PromotePill({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
-  const safety = promoteSafety(migrations, dbExists);
-  // Focusable: the WHY of a blocked promote lives in the tooltip and must be reachable by keyboard.
-  return (
-    <Tooltip content={safety.title}>
-      {/* The "N ahead" status drops its icon — it reads as noise beside the count; the red tone already carries the severity. */}
-      <Badge focusable tone={safety.tone}>
-        {migrations.ahead.length > 0 ? null : <StatusToneIcon className="size-3" state={migrations.state} tone={safety.tone} />}
-        {safety.label}
-      </Badge>
-    </Tooltip>
   );
 }
 

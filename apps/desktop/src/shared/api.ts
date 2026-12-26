@@ -314,13 +314,12 @@ export interface DataDiffHandle {
   done: Promise<DataDiffPayload | null>;
 }
 
-/** Live handle for a running action — exposes the runId + cancel synchronously. */
+/** Live handle for a running action — exposes cancel synchronously. */
 export interface ActionHandle {
   /** Request cancellation (aborts the in-process op / kills spawned tools). */
   cancel(): void;
   /** Resolves with the outcome (code 0 = success; `error` carries the failure message). */
   done: Promise<ActionResult>;
-  runId: string;
 }
 
 export interface Api {

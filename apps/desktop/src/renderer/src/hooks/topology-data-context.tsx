@@ -7,8 +7,6 @@ interface TopologyDataValue {
   error: string | null;
   graph: TopologyGraph | null;
   loading: boolean;
-  /** The project the graph belongs to; null on non-topology screens (no subscription). */
-  projectId: string | null;
   refresh: () => Promise<void>;
 }
 
@@ -26,10 +24,7 @@ const TopologyDataContext = createContext<TopologyDataValue | null>(null);
  */
 export function TopologyDataProvider({ children, projectId }: { children: ReactNode; projectId: string | null }) {
   const { error, graph, loading, refresh } = useTopology(projectId);
-  const value = useMemo<TopologyDataValue>(
-    () => ({ error, graph, loading, projectId, refresh }),
-    [error, graph, loading, projectId, refresh]
-  );
+  const value = useMemo<TopologyDataValue>(() => ({ error, graph, loading, refresh }), [error, graph, loading, refresh]);
   return <TopologyDataContext.Provider value={value}>{children}</TopologyDataContext.Provider>;
 }
 

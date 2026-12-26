@@ -17,7 +17,6 @@ import { Route as ShellGalleryRouteImport } from "./routes/_shell/gallery";
 import { Route as ShellSettingsRouteImport } from "./routes/_shell/settings";
 import { Route as ShellProjectsProjectIdIndexRouteImport } from "./routes/_shell/projects/$projectId/index";
 import { Route as ShellProjectsProjectIdEditRouteImport } from "./routes/_shell/projects/$projectId/edit";
-import { Route as ShellProjectsProjectIdIntegrationsRouteImport } from "./routes/_shell/projects/$projectId/integrations";
 
 const IndexRoute = IndexRouteImport.update({
   id: "/",
@@ -60,12 +59,6 @@ const ShellProjectsProjectIdEditRoute =
     path: "/projects/$projectId/edit",
     getParentRoute: () => ShellRoute,
   } as any);
-const ShellProjectsProjectIdIntegrationsRoute =
-  ShellProjectsProjectIdIntegrationsRouteImport.update({
-    id: "/projects/$projectId/integrations",
-    path: "/projects/$projectId/integrations",
-    getParentRoute: () => ShellRoute,
-  } as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
@@ -74,7 +67,6 @@ export interface FileRoutesByFullPath {
   "/gallery": typeof ShellGalleryRoute;
   "/settings": typeof ShellSettingsRoute;
   "/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
-  "/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
   "/projects/$projectId/": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRoutesByTo {
@@ -84,7 +76,6 @@ export interface FileRoutesByTo {
   "/gallery": typeof ShellGalleryRoute;
   "/settings": typeof ShellSettingsRoute;
   "/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
-  "/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
   "/projects/$projectId": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRoutesById {
@@ -96,7 +87,6 @@ export interface FileRoutesById {
   "/_shell/gallery": typeof ShellGalleryRoute;
   "/_shell/settings": typeof ShellSettingsRoute;
   "/_shell/projects/$projectId/edit": typeof ShellProjectsProjectIdEditRoute;
-  "/_shell/projects/$projectId/integrations": typeof ShellProjectsProjectIdIntegrationsRoute;
   "/_shell/projects/$projectId/": typeof ShellProjectsProjectIdIndexRoute;
 }
 export interface FileRouteTypes {
@@ -108,7 +98,6 @@ export interface FileRouteTypes {
     | "/gallery"
     | "/settings"
     | "/projects/$projectId/edit"
-    | "/projects/$projectId/integrations"
     | "/projects/$projectId/";
   fileRoutesByTo: FileRoutesByTo;
   to:
@@ -118,7 +107,6 @@ export interface FileRouteTypes {
     | "/gallery"
     | "/settings"
     | "/projects/$projectId/edit"
-    | "/projects/$projectId/integrations"
     | "/projects/$projectId";
   id:
     | "__root__"
@@ -129,7 +117,6 @@ export interface FileRouteTypes {
     | "/_shell/gallery"
     | "/_shell/settings"
     | "/_shell/projects/$projectId/edit"
-    | "/_shell/projects/$projectId/integrations"
     | "/_shell/projects/$projectId/";
   fileRoutesById: FileRoutesById;
 }
@@ -198,13 +185,6 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellProjectsProjectIdEditRouteImport;
       parentRoute: typeof ShellRoute;
     };
-    "/_shell/projects/$projectId/integrations": {
-      id: "/_shell/projects/$projectId/integrations";
-      path: "/projects/$projectId/integrations";
-      fullPath: "/projects/$projectId/integrations";
-      preLoaderRoute: typeof ShellProjectsProjectIdIntegrationsRouteImport;
-      parentRoute: typeof ShellRoute;
-    };
   }
 }
 
@@ -212,7 +192,6 @@ interface ShellRouteChildren {
   ShellGalleryRoute: typeof ShellGalleryRoute;
   ShellSettingsRoute: typeof ShellSettingsRoute;
   ShellProjectsProjectIdEditRoute: typeof ShellProjectsProjectIdEditRoute;
-  ShellProjectsProjectIdIntegrationsRoute: typeof ShellProjectsProjectIdIntegrationsRoute;
   ShellProjectsProjectIdIndexRoute: typeof ShellProjectsProjectIdIndexRoute;
 }
 
@@ -220,8 +199,6 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellGalleryRoute: ShellGalleryRoute,
   ShellSettingsRoute: ShellSettingsRoute,
   ShellProjectsProjectIdEditRoute: ShellProjectsProjectIdEditRoute,
-  ShellProjectsProjectIdIntegrationsRoute:
-    ShellProjectsProjectIdIntegrationsRoute,
   ShellProjectsProjectIdIndexRoute: ShellProjectsProjectIdIndexRoute,
 };
 
