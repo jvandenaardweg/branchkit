@@ -59,14 +59,6 @@ There are other causes too, and you can fix each one without the reset. This gui
 
 Prisma wants a reset when your migration files, its own list of the migrations that ran, and your tables don’t match.
 
-<Figure of="prisma-compares" title="What Prisma compares">
-
-1. The migration files in your branch
-2. Prisma’s list of the migrations that ran
-3. The tables in your database
-
-</Figure>
-
 It says first what’s different, and you need that part to fix it. Take a small shop, with the dev database `shop_dev`. On the branch `fix-tax`, an agent renamed the column `price` to `net_price`. You start `add-sale` from `main`, run `npx prisma migrate dev`, and get this:
 
 ```ansi
@@ -83,6 +75,12 @@ We need to reset the "public" schema at "localhost:5432"
 You may use prisma migrate reset to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
+
+<Figure of="prisma-compares" title="What Prisma compares">
+
+Prisma’s list and the table both have the rename from `fix-tax`. The files of `add-sale` don’t.
+
+</Figure>
 
 Another branch is one of five causes that we tested with Prisma 7.10.1, on a table with 240 rows. After every one of these messages, all 240 were still there. If you already ran the reset, only an older backup has them. Versions before 6.5.0 ask if you want to reset, so answer no.
 
@@ -316,14 +314,6 @@ branchkit new
 ```
 
 Install the packages in the new folder, for example with `npm install`, and the agent can start. In our test both branches ran their own migration, and Prisma didn’t ask for a reset on either of them.
-
-<Figure of="own-migrations" title="Every branch has its own database">
-
-1. Your dev database
-2. A copy for `add-sale`, and one for `fix-tax`
-3. The migrations of that branch, which run only there
-
-</Figure>
 
 <H3 id="reset">Get a branch unstuck without a repair</H3>
 

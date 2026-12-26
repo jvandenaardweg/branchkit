@@ -33,16 +33,17 @@ Each article is an `.mdx` file in `src/blog`. It exports its sources and its con
 - ` ```sh `: commands, with a copy button. ` ```ansi ` shows what a terminal prints, where `\e[31m` starts red
   text and `\e[0m` ends it. [Shiki](https://shiki.style) colors both while the site is built, with the colors in
   `highlight.ts`.
-- `<Figure of title>`: a drawing from `figures.ts`, with a numbered list that says what each number in it is.
+- `<Figure of title>`: a drawing from `figures.tsx`, with a sentence or two that say the same without the picture.
+  Each drawing has the tables and names of the shop, and is there in two sizes, for a phone and for a desktop.
 - `<Table>`: ways of working next to each other.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
-  small pictures are in `figures.ts` too.
+  small pictures are in `ways.tsx`.
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
   the homepage.
 
-Drawings are data: things, the lines between them, and the number of each thing. The `cover` of an article in
-`articles.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.
-Figures draw themselves when they come into view.
+Figures draw themselves when they come into view. The `cover` of an article in `articles.ts` never moves. It is
+the picture on its card and at the top of its page, as data: things, the lines between them, and the number of
+each thing.
 
 Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button

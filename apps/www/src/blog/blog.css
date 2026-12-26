@@ -124,16 +124,14 @@
 }
 
 /* ---------- Figures ---------- */
-.fig { counter-increment: figure; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 36px 0 40px; }
-/* The sheet has 8 units around it, for its line. It is that much wider than the text, so that the line is right at the edge of it. */
-.fig .pic { width: calc(100% * 480 / 464); margin-inline: calc(-100% * 8 / 464); } .fig .on-wide { display: none; }
-@container (min-width: 500px) { .fig .on-narrow { display: none; } .fig .on-wide { display: block; width: calc(100% * 720 / 704); margin-inline: calc(-100% * 8 / 704); } }
-.fig .num text { font: 500 17px var(--sans); }
+.fig { counter-increment: figure; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 36px 0 40px; }
+.plate { border: 1px solid var(--edge); border-radius: 3px; }
+/* There is one drawing for a phone and one for a desktop, so that its text is about as large as it says here on both. */
+.fig .pic { --text: 13px; max-width: 420px; margin: auto; } .fig .on-wide { --text: 14px; display: none; max-width: none; }
+@container (min-width: 640px) { .fig .on-narrow { display: none; } .fig .on-wide { display: block; } }
+.fig .tile { fill: var(--ground); } .fig text { stroke: none; }
 .fig figcaption { font-size: 16px; line-height: 1.5; color: var(--quiet); } .fig b { font-weight: 500; color: var(--ink); }
-.fig figcaption p::before { content: "Fig. " counter(figure); margin-right: 10px; font: 15px var(--mono); }
-.prose .fig ol { display: grid; gap: 10px; margin-top: 14px; padding: 0; list-style: none; }
-.prose .fig li { position: relative; margin: 0; padding-left: 36px; }
-.fig li::before { content: counter(list-item); position: absolute; left: 0; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--edge); border-radius: 50%; font-size: 13px; color: var(--ink); }
+.fig figcaption > :first-child::before { content: "Fig. " counter(figure); margin-right: 10px; font: 15px var(--mono); } .fig figcaption > p + p { margin-top: 6px; max-width: 60ch; text-wrap: balance; }
 
 /* ---------- Branchkit as the solution: solid green, as on the homepage ---------- */
 /* Right after the introduction: the two ways through the article. */

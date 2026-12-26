@@ -66,10 +66,6 @@ describe("a page", () => {
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
     expect(headings).toEqual([...links, "h-close"]);
-    // Without an empty line above a list in a <Figure>, the formatter makes it one line, with one number.
-    for (const [figure] of html.matchAll(/<figure.*?<\/figure>/gs)) {
-      expect(figure.match(/<li>/g)?.length).toBeGreaterThan(1);
-    }
     // The two ways through the article are links to parts of it, and the part about Branchkit begins on green.
     const [, ways] = html.match(/<nav class="ways"(.*?)<\/nav>/) ?? [];
     expect(headings).toEqual(expect.arrayContaining([...ways.matchAll(/href="#(.*?)"/g)].map(([, id]) => id)));

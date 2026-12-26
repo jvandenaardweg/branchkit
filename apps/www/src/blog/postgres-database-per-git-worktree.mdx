@@ -63,9 +63,7 @@ Say your project is a shop with two worktrees. In the branch `add-sale` you lowe
 
 <Figure of="shared-database" title="Two branches, one database">
 
-1. `fix-tax` renames `price`
-2. Your dev database, which both branches use
-3. `add-sale` still asks for `price`, and breaks
+The column has a new name for both branches, but only the code of `fix-tax` uses it.
 
 </Figure>
 
@@ -205,9 +203,7 @@ branchkit check
 
 <Figure of="own-copies" title="Every branch has its own copy">
 
-1. Your dev database
-2. A copy for `add-sale`, and one for `fix-tax`
-3. The app in each worktree, with its own data
+`add-sale` has the lower prices, and `fix-tax` has the new name of the column. Your dev database, `main` in this picture, has neither.
 
 </Figure>
 
@@ -238,9 +234,7 @@ Merging data is still experimental. A new row can stay behind, for example, when
 
 <Figure of="changed-rows" title="Only the rows you changed">
 
-1. The database of `add-sale`
-2. The 2 changed rows in `products`
-3. Your dev database, which keeps the rest
+The two lower prices go to your dev database. Its other rows stay as they are.
 
 </Figure>
 
@@ -260,13 +254,6 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database.
 
 Branchkit’s skill is a short text that agents such as Claude Code and Codex read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
-
-<Figure of="agents" title="Every agent has its own database">
-
-1. Two agents, each in its own worktree
-2. The database of that worktree
-
-</Figure>
 
 <H2 id="compare">Copying by hand and Branchkit compared</H2>
 

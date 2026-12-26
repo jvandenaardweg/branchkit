@@ -184,12 +184,28 @@ describe("the button to copy the article", () => {
 });
 
 describe("the figures", () => {
-  it("have a line of text for every number in the drawing", () => {
-    expect($$(".fig")).toHaveLength(4);
+  it("have one drawing for a phone and one for a desktop, which say the same", () => {
+    expect($$(".fig")).toHaveLength(3);
+    const words = (drawing: Element) => $$("text", drawing as HTMLElement).map(({ textContent }) => textContent);
     for (const figure of $$(".fig")) {
-      const lines = $$("figcaption li", figure).map((_, i) => String(i + 1));
-      for (const drawing of $$(".pic", figure)) {
-        expect([...new Set($$(".num text", drawing).map(({ textContent }) => textContent))].toSorted()).toEqual(lines);
+      const [phone, desktop] = $$(".pic", figure);
+      expect(words(phone).length).toBeGreaterThan(5);
+      expect(words(phone).toSorted()).toEqual(words(desktop).toSorted());
+      // And in words, for who can't see it.
+      expect($("figcaption > p + p", figure).textContent).not.toBe("");
+    }
+  });
+
+  it.each([320, 390, 1280])("have all their text in the picture on a screen of %d pixels", async (width) => {
+    await page.viewport(width, 800);
+    const drawings = $$(".plate .pic").filter((drawing) => drawing.checkVisibility());
+    expect(drawings).toHaveLength(3);
+    for (const drawing of drawings) {
+      const frame = drawing.getBoundingClientRect();
+      for (const line of $$("text", drawing)) {
+        const { left, right } = line.getBoundingClientRect();
+        expect(left).toBeGreaterThan(frame.left);
+        expect(right).toBeLessThan(frame.right);
       }
     }
   });
