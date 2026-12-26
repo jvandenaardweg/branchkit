@@ -11,9 +11,8 @@ promote-safety verdict that differs from what the actual DB operations do.
   `PgToolRunner`, progress via `onEvent` (log lines plus `step:start`/`step:done`/
   `progress` events that renderers turn into checklists). Refuses to touch
   base/snapshot and honors pins — except `purgeProjectDbs` (delete-project cleanup),
-  which deliberately drops the snapshot and pinned databases too, selecting by name
-  prefix alone (no provenance check), so it only ever runs behind the delete-project
-  confirm. Re-exports the split-out provenance/catalog modules,
+  which deliberately drops the snapshot and pinned databases too, so it only ever runs
+  behind the delete-project confirm. Re-exports the split-out provenance/catalog modules,
   so importers keep one surface.
   A promote or restore makes both copies (`<snapshot>_next`, `<snapshot>_next_base`) while base stays
   in use, then `swapInBase` renames base to the backup and the copy to base. Keep that ONE query

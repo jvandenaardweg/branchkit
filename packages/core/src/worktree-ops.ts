@@ -1595,6 +1595,12 @@ export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): P
   const shadowName = shadowDbNameFor(dbName);
   assertNotReservedDb(ctx.naming, shadowName);
   if (await databaseExists(ctx.connector, shadowName)) {
+    if ((await readDbMeta(ctx.connector, shadowName)).shadowOf !== dbName) {
+      throw new RefusalError(
+        `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
+        { code: "NAME_TAKEN" }
+      );
+    }
     return shadowName;
   }
   log(ctx, `creating shadow database ${shadowName} (empty)...`);

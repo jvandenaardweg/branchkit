@@ -528,6 +528,16 @@ describe("ensureShadowDb", () => {
   });
 });
 
+describe("ensureShadowDb with a branch that has the name of the shadow", () => {
+  it("refuses that branch's database", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { clonedFrom: "app_snap", worktreeBranch: "x-shadow" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await expect(ensureShadowDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is not one, and Prisma would empty it/);
+  });
+});
+
 describe("noteLeftBehind", () => {
   it("remembers how many rows a merge left behind, until one leaves none, and keeps the rest", async () => {
     const pg = new FakePg();
@@ -794,7 +804,7 @@ describe("listManagedDbs", () => {
     for (const n of ["app_dev", "app_snap", "app_dev_wt_x", "app_dev_wt_x_shadow", "app_dev_bak_20260101000000", "unrelated", "postgres"]) {
       pg.dbs.add(n);
     }
-    pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", protectedAt: "2026-01-01T00:00:00.000Z" });
     pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
 
     const managed = await listManagedDbs(pg, NAMING);
@@ -804,6 +814,24 @@ describe("listManagedDbs", () => {
     // A non-pin comment and no comment both read as unpinned.
     expect(managed.find((d) => d.name === "app_dev_wt_x_shadow")?.pinned).toBe(false);
     expect(managed.find((d) => d.name === "app_snap")?.pinned).toBe(false);
+  });
+
+  it("leaves out the databases of a project whose names start the same, and those that Branchkit did not make", async () => {
+    const pg = new FakePg();
+    const naming: NamingConfig = { backupInfix: "_bak_", baseDbName: "shop", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
+    const theirs = {
+      shop_dev_test: {},
+      shop_dev_tools: {},
+      shop_dev_tools_dev_feat: { clonedFrom: "shop_dev_tools_snapshot" },
+      shop_dev_tools_dev_feat_shadow: { shadowOf: "shop_dev_tools_dev_feat" },
+      shop_dev_tools_snapshot: { clonedFrom: "shop_dev_tools", snapshotAt: "2026-01-01T00:00:00.000Z" },
+    };
+    const mine = { shop_dev_feat: { clonedFrom: "shop_snapshot" }, shop_snapshot: {} };
+    for (const [name, meta] of Object.entries({ ...theirs, ...mine, shop: {} })) {
+      pg.dbs.add(name);
+      pg.comments.set(name, meta);
+    }
+    expect((await listManagedDbs(pg, naming)).map(({ name }) => name)).toEqual(Object.keys(mine));
   });
 
   it("includes the staging copies that an interrupted refresh, promote or backup left behind", async () => {
@@ -830,7 +858,9 @@ describe("purgeProjectDbs", () => {
     ]) {
       pg.dbs.add(n);
     }
-    pg.comments.set("app_dev_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap" });
+    pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
+    pg.comments.set("app_dev_wt_pinned", { clonedFrom: "app_snap", protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
 
     const dropped = await purgeProjectDbs(ctx);
@@ -879,7 +909,9 @@ describe("purgeProjectDbs", () => {
         fn({
           query: <R extends Record<string, unknown>>(text: string) => {
             if (text.startsWith("SELECT datname, pg_catalog.shobj_description")) {
-              return Promise.resolve({ rows: [{ comment: null, datname: 'app_dev_wt_evil"; DROP' }] as unknown as R[] });
+              return Promise.resolve({
+                rows: [{ comment: '{"clonedFrom":"app_snap"}', datname: 'app_dev_wt_evil"; DROP' }] as unknown as R[],
+              });
             }
             if (text.startsWith("DROP DATABASE")) {
               drops.push(text);
