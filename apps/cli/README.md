@@ -716,7 +716,8 @@ the desktop app, its UI package or the website release nothing.
 ## JSON output
 
 With `--json`, stdout is exactly one JSON object, and what goes on meanwhile is on stderr. Only `run`, `skill`, `--help` and
-`--version` print text. `database` is the name of the database the command is about, or null where it says so below. A command
+`--version` print text, and `--version` names your system too on a terminal, but prints only the number to a script.
+`database` is the name of the database the command is about, or null where it says so below. A command
 that got nowhere prints `{error, code, refused}`: why, [one of these codes](#error-codes) for a script to go by, and whether it
 refused (exit 2) or failed (exit 1).
 

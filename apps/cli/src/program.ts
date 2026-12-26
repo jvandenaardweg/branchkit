@@ -13,7 +13,7 @@ import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
-import { VERSION } from "./version";
+import { systemName, VERSION } from "./version";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -173,7 +173,7 @@ export function buildProgram(io: Io): Command {
 
   program
     .name("branchkit")
-    .version(VERSION, "-v, --version", "print the version")
+    .option("-v, --version", "print the version")
     .description(
       "Database branching for local Postgres: any git worktree or branch can get its own database, cloned from your dev database."
     )
@@ -191,7 +191,13 @@ export function buildProgram(io: Io): Command {
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
     })
-    .addHelpText("after", EXAMPLES);
+    .addHelpText("after", EXAMPLES)
+    // Not commander's own `version`, which would need the text at every launch.
+    .on("option:version", () => {
+      // Only the number for a script. `update` of every release compares that too, before it installs the next one.
+      io.out(io.columns === undefined ? VERSION : `${VERSION} (${systemName()})`);
+      throw new ExitWithError(0);
+    });
 
   program
     .commandsGroup("Setup:")
