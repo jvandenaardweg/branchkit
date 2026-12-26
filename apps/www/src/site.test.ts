@@ -93,6 +93,86 @@ describe("a page", () => {
   });
 });
 
+describe("a page under /blog in markdown", () => {
+  /** What the route of the file answers, which is what the build writes to that file. */
+  async function markdownOf(path: string): Promise<string> {
+    const { getRouter } = await import("./router");
+    const route = getRouter().routesByPath[path as "/blog.md"];
+    const { handlers } = route.options.server as unknown as { handlers: { GET: () => Response } };
+    const answer = handlers.GET();
+    expect(answer.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    return answer.text();
+  }
+  /** The words, without tags, or without what makes it markdown. */
+  const wordsOf = (html: string) =>
+    html
+      .replaceAll(/<!-- -->|<[^>]+>/g, "")
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&quot;", '"')
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&")
+      .replaceAll(/\s+/g, " ")
+      .trim();
+  const unmarked = (markdown: string) => markdown.replaceAll(/\]\([^)]+\)|[`\\[]/g, "").replaceAll(/\s+/g, " ");
+
+  it("is linked from the page and its head", async () => {
+    for (const path of ["/blog", ...Object.values(ARTICLES).map(({ slug }) => `/blog/${slug}`)]) {
+      const html = await render(path);
+      expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
+      expect(html).toContain(`<a href="${path}.md">Markdown</a>`);
+    }
+  });
+
+  it("lists every article", async () => {
+    const markdown = await markdownOf("/blog.md");
+    for (const { slug, title, summary } of Object.values(ARTICLES)) {
+      expect(markdown).toContain(`## [${title}](${SITE}/blog/${slug}.md)`);
+      expect(markdown).toContain(summary);
+    }
+  });
+
+  it.each(Object.values(ARTICLES))("has all the text of the article $slug", async ({ slug, title, description }) => {
+    const markdown = await markdownOf(`/blog/${slug}.md`);
+    expect(markdown).toMatch(new RegExp(`^# ${title}\n\n${description}\n`));
+    const html = await render(`/blog/${slug}`);
+    const [, prose] = html.match(/<div class="cell prose">(.*)<div class="trust">/s) ?? [];
+    const text = unmarked(markdown);
+    // An item of a list can have commands in it, which are a part of their own.
+    const parts = ["h2", "h3", "p", "th", "td", "pre", "li"]
+      .flatMap((tag) => [...prose.matchAll(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`, "gs"))])
+      .map((found) => found[1])
+      .filter((part) => !/<(?:p|pre)\b/.test(part))
+      .map(wordsOf);
+    expect(parts.length).toBeGreaterThan(50);
+    expect(parts.filter((part) => !text.includes(unmarked(part)))).toEqual([]);
+    // Nothing is left of the components, the comments or the colors of the terminal.
+    expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);
+    expect(markdown).not.toContain("\u001B");
+    // A link to a part of the article also works from a file.
+    expect(markdown).not.toContain("](#");
+  });
+
+  it("keeps characters that mean something in markdown", async () => {
+    const text = {
+      default: () => [
+        createElement("p", null, "3 * 4 * 5 is [not] a _link_"),
+        createElement("Table", { caption: "a | b", head: [], rows: [[createElement("code", null, "x | y")]] } as object),
+        createElement("ol", null, createElement("li", null, createElement("p", null, "First"), createElement("pre", null, "one\n\ntwo\n"))),
+      ],
+      contents: [],
+      sources: [],
+    };
+    const { articleMarkdown } = await import("./blog/markdown");
+    const changed = { ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" };
+    const markdown = articleMarkdown(changed, text as unknown as typeof import("*.mdx"));
+    expect(markdown).toContain("creator of Branchkit · 12 January 2027 · Updated on 20 May 2027\n");
+    expect(markdown).toContain(String.raw`3 \* 4 \* 5 is \[not\] a \_link\_`);
+    expect(markdown).toContain("| a \\| b |\n| --- |\n| `x \\| y` |");
+    expect(markdown).toContain("1. First\n\n   ```\n   one\n\n   two\n   ```\n");
+  });
+});
+
 describe("the Worker", () => {
   /** What is in public/ and what the build made. */
   function assets(files: Record<string, string>) {

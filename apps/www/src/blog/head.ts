@@ -1,5 +1,5 @@
 import { SITE } from "../home/commands";
-import { AUTHOR } from "./articles";
+import { articlePath, AUTHOR, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
 /** What a page under /blog tells search engines and link previews about itself. */
@@ -27,7 +27,10 @@ function pageHead({
       { property: "og:image:alt", content: "Branchkit: database branching for your local Postgres" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: url }],
+    links: [
+      { rel: "canonical", href: url },
+      { rel: "alternate", type: "text/markdown", href: markdownPath(path) },
+    ],
     scripts: [{ type: "application/ld+json", children: JSON.stringify({ "@context": "https://schema.org", "@graph": about }) }],
   };
 }
@@ -45,7 +48,7 @@ export const blogHead = () =>
   });
 
 export function articleHead({ slug, title, description, published, updated }: Article) {
-  const path = `/blog/${slug}`;
+  const path = articlePath(slug);
   return pageHead({
     path,
     title,

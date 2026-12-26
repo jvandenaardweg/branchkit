@@ -44,9 +44,14 @@ Drawings are data: things, the lines between them, and the number of each thing.
 `articles.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.
 Figures draw themselves when they come into view.
 
-To add an article, write the file, add it to `articles.ts`, give it a route next to the other one in `src/routes`,
-and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of those two misses
-an article or has another date. Run every command before you publish it.
+Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
+versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button
+“Copy page” copies. A new component needs its own lines in `markdown.ts`: the tests fail when the markdown misses
+some of the text.
+
+To add an article, write the file, add it to `articles.ts`, give it two routes next to the others in `src/routes`,
+the page and its `.md`, and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of
+those misses an article or has another date. Run every command before you publish it.
 
 ## Fonts
 

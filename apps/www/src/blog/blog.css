@@ -27,6 +27,16 @@
 .with-cover .cover { --panel: var(--ground); padding-right: 30px; }
 .over { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .over a { display: inline-block; margin: -13px -10px; padding: 13px 10px; }   /* easy to tap, and the text stays where it was */
+/* At the end of that line: copy the article, and below it the other ways to take it along. */
+.a-bar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.copy-page { position: relative; display: flex; }
+.copy-page .btn { min-height: 44px; gap: 10px; padding: 0 14px; font-size: 15px; } .copy-page .btn span { min-width: 76px; text-align: left; }
+.copy-page .btn:first-child { border-radius: 4px 0 0 4px; } .copy-page .btn + .btn { width: 44px; margin-left: -1px; padding: 0; border-radius: 0 4px 4px 0; }
+.copy-page svg { flex: none; width: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .copy-page [aria-expanded=true] svg { rotate: 180deg; }
+.copy-page ul { position: absolute; z-index: 14; top: calc(100% + 8px); right: 0; width: 320px; max-width: calc(100vw - 2 * var(--in)); padding: 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .copy-page [hidden] { display: none; }
+.copy-page li > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.4; text-align: left; text-decoration: none; }
+.copy-page li span { color: var(--quiet); } .copy-page li b { display: block; font-size: 16px; font-weight: 500; color: var(--ink); }
+.copy-page li > :active { background: #2a2a28; } @media (hover: hover) { .copy-page li > :hover { background: #232321; } }
 .by { display: flex; align-items: center; gap: 14px; margin-top: 26px; } .by .meta { text-wrap: balance; }
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; }
 .author { flex: none; border-radius: 50%; }
@@ -227,7 +237,7 @@
 /* ---------- On paper: dark text on white, and only the article itself ---------- */
 @media print {
   :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
-  .blog :is(.top, .skip, .where, .side, .copy, .to-here, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
+  .blog :is(.top, .skip, .copy-page, .where, .side, .copy, .to-here, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
   .blog :is(.body, .prose, .with-cover > div, .trust > .cell) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
   .with-side, .with-cover, .trust { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
   .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }

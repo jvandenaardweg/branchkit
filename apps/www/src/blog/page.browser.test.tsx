@@ -7,6 +7,7 @@ import { page, userEvent } from "vitest/browser";
 import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
 import { ARTICLES, type Article } from "./articles";
+import { articleMarkdown } from "./markdown";
 import { ArticlePage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
 
@@ -141,6 +142,47 @@ describe("a heading", () => {
   });
 });
 
+describe("the button to copy the article", () => {
+  const [main, more] = [".copy-page .btn", ".copy-page [aria-expanded]"];
+  const isOpen = () => $("#copy-ways").checkVisibility();
+
+  it("copies it as markdown, the same as in its file", async () => {
+    await userEvent.click($(main));
+    await expect.poll(() => $(main).textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(articleMarkdown(ARTICLES.worktrees, text));
+    await expect.poll(() => $("#live").textContent).toBe("Copied.");
+    await expect.poll(() => $(main).textContent, { timeout: 3000 }).toBe("Copy page");
+  });
+
+  it("opens a list with the markdown file and the address", async () => {
+    expect(isOpen()).toBe(false);
+    await userEvent.click($(more));
+    expect(isOpen()).toBe(true);
+    expect($("#copy-ways a").getAttribute("href")).toBe("/blog/postgres-database-per-git-worktree.md");
+    await userEvent.click($("#copy-ways li:last-child button"));
+    await expect.poll(() => $(main).textContent).toBe("URL copied");
+    expect(await navigator.clipboard.readText()).toBe("https://branchkit.dev/blog/postgres-database-per-git-worktree");
+    // The list closes, and the keyboard goes on from the button that says what happened.
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe($(main));
+  });
+
+  it("closes the list with Escape", async () => {
+    await userEvent.click($(more));
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe($(more));
+  });
+
+  it("says so when copying does not work", async () => {
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    await userEvent.click($(main));
+    await expect.poll(() => $(main).textContent).toBe("Copy failed");
+    await expect.poll(() => $("#live").textContent).toBe("Copying did not work.");
+  });
+});
+
 describe("the figures", () => {
   it("have a line of text for every number in the drawing", () => {
     expect($$(".fig")).toHaveLength(4);
@@ -238,7 +280,9 @@ describe("below an article", () => {
   it("says when the article was updated, only if that was later", async () => {
     expect($(".a-head .meta").textContent).not.toContain("Updated");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
-    expect($(".a-head .meta").textContent).toContain("on 12 January 2027. Updated on 20 May 2027");
+    expect($(".a-head .meta").textContent).toBe(
+      "By Jordy van den Aardweg, creator of Branchkit · 12 January 2027 · Updated on 20 May 2027"
+    );
   });
 });
 

@@ -38,6 +38,15 @@ export async function copyText(text: string) {
   }
 }
 
+/** For a screen reader, which only says what changes. */
+export function say(text: string) {
+  const live = $("#live");
+  live.textContent = "";
+  setTimeout(() => {
+    live.textContent = text;
+  }, 60);
+}
+
 /** Cloudflare counts the requests to each address, so this is how many clicks each button gets. See the README. */
 function count({ copy, place }: DOMStringMap) {
   // Past the browser's cache, or a second click would not be counted.
@@ -86,7 +95,6 @@ function breakable(text: string) {
 
 /** Copy buttons, and the panel that shows what was copied under the button that copied it. */
 export function startCopy({ reduced, signal }: Stage) {
-  const live = $("#live");
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
   let panel: HTMLElement | null = null;
   let leave = 0;
@@ -162,10 +170,7 @@ export function startCopy({ reduced, signal }: Stage) {
     if (!ok) {
       getSelection()?.selectAllChildren(code);
     }
-    live.textContent = "";
-    setTimeout(() => {
-      live.textContent = $(".said-head b", said).textContent;
-    }, 60);
+    say($(".said-head b", said).textContent);
     linger();
   };
 

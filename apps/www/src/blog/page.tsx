@@ -3,10 +3,11 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { REPO } from "../home/commands";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
-import { AUTHOR, ARTICLES, SUBJECTS } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, SUBJECTS } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
+import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
 import { Figure } from "./figure";
 import { startBlog } from "./start";
@@ -14,12 +15,10 @@ import { Opening, Ways } from "./ways";
 
 import "./blog.css";
 
-const Day = ({ date }: { date: string }) => (
-  <time dateTime={date}>{new Date(date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>
-);
+const Day = ({ date }: { date: string }) => <time dateTime={date}>{dayOf(date)}</time>;
 
 /** The bar at the top, the footer and the buttons of every page under /blog. */
-function BlogLayout({ children, inside = false }: { children: ReactNode; inside?: boolean }) {
+function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: string }) {
   useEffect(startBlog, []);
   return (
     <div className="blog">
@@ -31,7 +30,7 @@ function BlogLayout({ children, inside = false }: { children: ReactNode; inside?
           <Logo />
           Branchkit
         </a>
-        <a className="nav" href="/blog" aria-current={inside ? "true" : "page"}>
+        <a className="nav" href="/blog" aria-current={path === "/blog" ? "page" : "true"}>
           Blog
         </a>
         <External className="gh" href={REPO}>
@@ -45,7 +44,7 @@ function BlogLayout({ children, inside = false }: { children: ReactNode; inside?
         <div className="body">{children}</div>
       </main>
       <Install place="blog" />
-      <Footer />
+      <Footer markdown={markdownPath(path)} />
       <div className="sr" role="status" aria-live="polite" id="live" />
     </div>
   );
@@ -58,7 +57,7 @@ interface CardProps {
 }
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
 const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
-  <a className={big ? "cell a-card big" : "cell a-card"} href={`/blog/${article.slug}`}>
+  <a className={big ? "cell a-card big" : "cell a-card"} href={articlePath(article.slug)}>
     <div className="panel">
       <Cover scene={article.cover} />
     </div>
@@ -76,16 +75,13 @@ const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
   </a>
 );
 
-const ALL: Article[] = Object.values(ARTICLES);
 /** With fewer articles there is nothing to filter. */
 const FILTER_FROM = 6;
 
 export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
   const [subject, setSubject] = useState<Subject>();
   const filter = articles.length >= FILTER_FROM;
-  const list = [...articles.filter(({ first }) => first), ...articles.filter(({ first }) => !first)].filter(
-    (article) => !subject || article.subject === subject
-  );
+  const list = inOrder(articles).filter((article) => !subject || article.subject === subject);
   // One, two or four articles fill the page best as large cards.
   const all = [1, 2, 4].includes(list.length);
   const isBig = ({ first }: Article) => all || (first && !subject);
@@ -96,10 +92,8 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
   return (
     <BlogLayout>
       <div className="cell a-head">
-        <h1>Several branches, one local Postgres.</h1>
-        <p className="sub">
-          How to work on more than one branch at a time, with commands you can copy. Each command was run before it was published.
-        </p>
+        <h1>{BLOG.title}</h1>
+        <p className="sub">{BLOG.description}</p>
       </div>
       {filter && (
         <div className="cell filter">
@@ -235,26 +229,29 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
   const others = articles.filter(({ slug }) => slug !== article.slug);
   const next = [...others.filter(isRelated), ...others.filter((other) => !isRelated(other))].slice(0, 3);
   return (
-    <BlogLayout inside>
+    <BlogLayout path={articlePath(article.slug)}>
       <article>
         <div className="cell a-head with-cover">
           <div>
-            <p className="over">
-              <a href="/blog">Blog</a>
-            </p>
+            <div className="a-bar">
+              <p className="over">
+                <a href="/blog">Blog</a>
+              </p>
+              <CopyPage article={article} text={text} />
+            </div>
             <h1>{article.title}</h1>
             <p className="sub">{article.description}</p>
             <div className="by">
               <Photo size={48} />
               <p className="meta">
-                By <External href={AUTHOR.url}>{AUTHOR.name}</External>, who makes Branchkit, on <Day date={article.published} />
+                By <External href={AUTHOR.url}>{AUTHOR.name}</External>, creator of Branchkit{" "}
+                <span className="whole">
+                  · <Day date={article.published} />
+                </span>{" "}
                 {article.updated !== article.published && (
-                  <>
-                    .{" "}
-                    <span className="whole">
-                      Updated on <Day date={article.updated} />
-                    </span>
-                  </>
+                  <span className="whole">
+                    · Updated on <Day date={article.updated} />
+                  </span>
                 )}
               </p>
             </div>

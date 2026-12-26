@@ -28,6 +28,12 @@ export const AUTHOR = {
   company: { name: "Promptwatch", url: "https://promptwatch.com" },
 };
 
+/** What the overview says at the top. */
+export const BLOG = {
+  title: "Several branches, one local Postgres.",
+  description: "How to work on more than one branch at a time, with commands you can copy. Each command was run before it was published.",
+};
+
 /** Newest first. An article is an .mdx file here with a route in src/routes. */
 export const ARTICLES = {
   prismaReset: {
@@ -74,3 +80,14 @@ export const ARTICLES = {
     updated: "2026-12-26",
   },
 } satisfies Record<string, Article>;
+
+export const ALL: Article[] = Object.values(ARTICLES);
+
+export const articlePath = (slug: string) => `/blog/${slug}`;
+/** Where a page under /blog is in plain markdown. */
+export const markdownPath = (path: string) => `${path}.md`;
+
+/** The ones to begin with come first. */
+export const inOrder = (articles: Article[]) => [...articles.filter(({ first }) => first), ...articles.filter(({ first }) => !first)];
+
+export const dayOf = (date: string) => new Date(date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });

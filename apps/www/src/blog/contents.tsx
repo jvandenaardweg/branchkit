@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { $, $$ } from "../home/stage";
+import { useDisclosure } from "./disclosure";
 
 /** A part of an article. One that is `inside` belongs to the last part that isn't, and is one step in. */
 export interface Part {
@@ -51,34 +52,9 @@ const Entry = ({ part: { id, name }, order }: { part: Part; order: number }) => 
 
 /** On small screens: a bar that stays on top and says which part this is. All of it opens the list. */
 function Bar({ parts, at }: NavProps) {
-  const nav = useRef<HTMLElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    const onKey = ({ key }: KeyboardEvent) => {
-      if (key === "Escape") {
-        setOpen(false);
-        button.current?.focus({ preventScroll: true });
-      }
-    };
-    /** A tap, or the focus, on something else on the page. */
-    const onOther = ({ target }: Event) => {
-      if (!nav.current?.contains(target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey, { signal });
-    document.addEventListener("pointerdown", onOther, { signal });
-    document.addEventListener("focusin", onOther, { signal });
-    return () => controller.abort();
-  }, [open]);
+  const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
   return (
-    <nav className="where" aria-label="In this article" ref={nav}>
+    <nav className="where" aria-label="In this article" ref={box}>
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
         <span className="sr">In this article: </span>
         <span className="now">{parts[at]?.name ?? "In this article"}</span>

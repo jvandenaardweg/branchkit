@@ -1,4 +1,4 @@
-import { copyText, startCopy } from "../home/copy";
+import { copyText, say, startCopy } from "../home/copy";
 import { $, $$, attempt } from "../home/stage";
 import type { Stage } from "../home/stage";
 import { startPictures } from "../home/start";
@@ -8,7 +8,6 @@ import { startPictures } from "../home/start";
  * heading also copies its own address.
  */
 function startCodeCopy({ signal }: Stage) {
-  const live = $("#live");
   for (const button of $$(".prose :is(.copy, .to-here)")) {
     let timer = 0;
     button.addEventListener(
@@ -17,11 +16,7 @@ function startCodeCopy({ signal }: Stage) {
         const text = button instanceof HTMLAnchorElement ? button.href : $("code", button.parentElement as HTMLElement).textContent;
         const ok = await copyText(text);
         button.classList.toggle("copied", ok);
-        live.textContent = "";
-        // A screen reader only says what changes.
-        setTimeout(() => {
-          live.textContent = ok ? "Copied." : "Copying did not work. Select the text and copy it.";
-        }, 60);
+        say(ok ? "Copied." : "Copying did not work. Select the text and copy it.");
         clearTimeout(timer);
         timer = window.setTimeout(() => button.classList.remove("copied"), 2000);
       },

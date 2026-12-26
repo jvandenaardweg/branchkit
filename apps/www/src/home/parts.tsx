@@ -65,7 +65,8 @@ export function Install({ place }: { place: string }) {
   );
 }
 
-export function Footer() {
+/** `markdown` is the address of the page it is on, in plain markdown. */
+export function Footer({ markdown = "/index.md" }: { markdown?: string }) {
   return (
     <footer className="cell foot">
       <span>Branchkit</span>
@@ -75,7 +76,7 @@ export function Footer() {
       <External href={`${REPO}/releases`}>Releases</External>
       <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
       <External href={`${REPO}/blob/main/LICENSE`}>License</External>
-      <a href="/index.md">Markdown</a>
+      <a href={markdown}>Markdown</a>
     </footer>
   );
 }
