@@ -83,8 +83,9 @@
 :is(.where, .graph) a { color: var(--quiet); text-decoration: none; } :is(.where, .graph) a[aria-current] { color: var(--ink); }
 @media (hover: hover) { :is(.where, .graph) a:hover { color: var(--ink); } }
 
-.with-side { display: grid; grid-template-columns: 290px minmax(0, 1fr); margin-top: -1px; }
-.side { margin-right: -1px; padding: 56px 24px 56px 44px; }
+/* On the right of the text, which starts below the title. It comes first in the page, so with a keyboard you get there before the text. */
+.with-side { display: grid; grid-template-columns: minmax(0, 1fr) 290px; margin-top: -1px; }
+.side { grid-area: 1 / 2; margin-left: -1px; padding: 56px 24px 56px 40px; } .with-side > .prose { grid-area: 1 / 1; }
 /* A row is as high as a link, and the line runs from the middle of one to the middle of the next. */
 .graph { --row: 40px; position: sticky; top: 112px; } .graph .small { margin-bottom: 14px; }
 .graph li { --s: clamp(0, var(--read, 0) * var(--n) - var(--i), 1); position: relative; }
@@ -97,7 +98,7 @@
 @media (prefers-reduced-motion: reduce) { .graph :is(a, li::after), .graph li::after { transition: none; } }
 
 /* ---------- Text to read: a little quieter than titles, about 70 characters on a line ---------- */
-.prose { container-type: inline-size; counter-reset: figure; padding: 40px 70px 84px; font-size: 18px; line-height: 1.7; color: #d6d5cd; }
+.prose { container-type: inline-size; counter-reset: figure; padding: 40px var(--in) 84px; font-size: 18px; line-height: 1.7; color: #d6d5cd; }
 .prose > * { max-width: 740px; } .prose > :is(p, ul, ol) { max-width: 690px; }
 .prose :is(p, li) { text-wrap: pretty; } .prose > * + p { margin-top: 20px; }
 .prose :is(h2, h3) { position: relative; color: var(--ink); }
@@ -147,7 +148,7 @@
 .way:focus-visible { outline-offset: -4px; } @media (hover: hover) { .way:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
 
 /* The part about Branchkit begins on green, from one side of the text to the other. */
-.prose > .opening { max-width: none; margin: 84px -70px 48px; padding: 52px 70px 56px; background: var(--green); color: var(--quiet); }
+.prose > .opening { max-width: none; margin: 84px calc(-1 * var(--in)) 48px; padding: 52px var(--in) 56px; background: var(--green); color: var(--quiet); }
 .opening .name { display: flex; align-items: center; gap: 10px; font: 550 20px/1.3 var(--sans); letter-spacing: -.015em; color: var(--ink); } .opening .name svg { width: 28px; }
 .prose .opening h2 { max-width: 15em; margin-top: 18px; scroll-margin-top: 24px; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.12; letter-spacing: -.028em; }
 .opening h2 + p { max-width: 640px; } .prose .opening code { background: rgb(0 0 0 / .28); } .prose .opening .copied { color: var(--ink); }
@@ -185,8 +186,11 @@
 .next-head { margin-top: -1px; padding: 34px var(--in); } .next-head h2 { font-size: 32px; }
 
 /* ---------- Large screens ---------- */
-@media (min-width: 1100px) { .two > :not(:only-child) .panel { padding: 14px 90px; } }
-@media (min-width: 1100px) and (max-width: 1279px) { .prose { padding-inline: 40px; } .prose > .opening { margin-inline: -40px; padding-inline: 40px; } }
+@media (min-width: 1100px) {
+  .two > :not(:only-child) .panel { padding: 14px 90px; }
+  /* The sources are below the contents. */
+  .trust { grid-template-columns: minmax(0, 1fr) 290px; padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-left: -1px; padding-inline: 40px 24px; }
+}
 @media (min-width: 900px) { .trust > .cell > p { max-width: 580px; } }
 @media (min-width: 641px) {
   /* A card of its own: the picture on the left, the text on the right. */
