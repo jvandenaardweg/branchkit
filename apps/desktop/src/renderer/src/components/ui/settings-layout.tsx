@@ -12,7 +12,6 @@ export type SaveState = "error" | "idle" | "saved" | "saving";
 /** One entry in the settings sub-nav. `error` lights a red dot so a hidden section's blocking error stays visible. */
 export interface SettingsNavItem {
   error?: boolean;
-  group?: "main" | "more";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   label: string;
   value: string;
@@ -71,7 +70,7 @@ export function SettingsLayout({ nav, active, onClose, onNavigate, title, descri
   );
 }
 
-/** The settings sub-nav list. Reuses the project-sidebar row pattern; a `more` group is set off by a gap. */
+/** The settings sub-nav list. Reuses the project-sidebar row pattern. */
 export function SettingsNav({
   items,
   active,
@@ -81,20 +80,11 @@ export function SettingsNav({
   active: string;
   onNavigate: (value: string) => void;
 }) {
-  const main = items.filter((item) => item.group !== "more");
-  const more = items.filter((item) => item.group === "more");
   return (
     <nav className="flex flex-col gap-1">
-      {main.map((item) => (
+      {items.map((item) => (
         <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
       ))}
-      {more.length > 0 ? (
-        <div className="mt-3 flex flex-col gap-1 border-border border-t pt-3">
-          {more.map((item) => (
-            <SettingsNavRow active={item.value === active} item={item} key={item.value} onNavigate={onNavigate} />
-          ))}
-        </div>
-      ) : null}
     </nav>
   );
 }
@@ -118,19 +108,9 @@ function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; a
   );
 }
 
-/** A `<section>` heading block: title + optional description above its rows. */
-export function SettingsSection({ title, description, children }: { title?: ReactNode; description?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="flex flex-col">
-      {title || description ? (
-        <div className="mb-3">
-          {title ? <h2 className="font-medium text-foreground text-sm">{title}</h2> : null}
-          {description ? <p className="mt-0.5 text-muted-foreground text-xs">{description}</p> : null}
-        </div>
-      ) : null}
-      {children}
-    </section>
-  );
+/** The rows of one section. */
+export function SettingsSection({ children }: { children: ReactNode }) {
+  return <section className="flex flex-col">{children}</section>;
 }
 
 interface SettingRowProps {

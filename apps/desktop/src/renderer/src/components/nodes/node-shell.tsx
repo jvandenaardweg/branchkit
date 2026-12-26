@@ -64,12 +64,8 @@ export function NodeShell({
           flowEdge()/e-promote in topology-canvas.tsx) so an edge never binds to whichever
           same-type handle registered first. */}
       <Handle className="!border-0 !bg-transparent" id="target-top" position={Position.Top} type="target" />
-      <Handle className="!border-0 !bg-transparent" id="source-top" position={Position.Top} type="source" />
-      <Handle className="!border-0 !bg-transparent" id="target-bottom" position={Position.Bottom} type="target" />
       <Handle className="!border-0 !bg-transparent" id="source-left" position={Position.Left} type="source" />
-      <Handle className="!border-0 !bg-transparent" id="source-right" position={Position.Right} type="source" />
       <Handle className="!border-0 !bg-transparent" id="target-left" position={Position.Left} type="target" />
-      <Handle className="!border-0 !bg-transparent" id="target-right" position={Position.Right} type="target" />
       <div className="flex items-center gap-3 px-3.5 py-3">
         <div className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", TONES[accent])}>{icon}</div>
         <div className="min-w-0 flex-1">

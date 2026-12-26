@@ -446,7 +446,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     provisioning: Boolean(errors.provisioning),
     integrations: false,
   };
-  const sectionMeta: { value: ProjectSection; label: string; description: string; icon: SettingsNavItem["icon"]; group?: "more" }[] = [
+  const sectionMeta: { value: ProjectSection; label: string; description: string; icon: SettingsNavItem["icon"] }[] = [
     {
       value: "project",
       label: "General",
@@ -494,7 +494,6 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     value: meta.value,
     label: meta.label,
     icon: meta.icon,
-    group: meta.group,
     error: sectionError[meta.value],
   }));
   const activeMeta = sectionMeta.find((meta) => meta.value === section) ?? sectionMeta[0];
