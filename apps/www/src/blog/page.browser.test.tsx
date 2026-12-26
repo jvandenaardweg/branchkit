@@ -282,6 +282,36 @@ describe("the contents of an article", () => {
     }
   });
 
+  it("open below the menu on a phone, with every part in reach", async () => {
+    await page.viewport(390, 700);
+    const [bar, list] = [$(".where"), $(".where .list")];
+    const links = $$(".where a");
+    const isInView = (link: HTMLElement) => {
+      const [a, b] = [link, list].map((part) => part.getBoundingClientRect());
+      return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+    };
+    expect(bar.getBoundingClientRect().top).toBeGreaterThan(300);
+    await userEvent.click($(".where button"));
+    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBe($(".top").offsetHeight);
+    expect(list.getBoundingClientRect().bottom).toBeLessThan(innerHeight);
+    expect(isInView(links[0])).toBe(true);
+    // The last one is there after a scroll down, and not off the side.
+    expect(isInView(links.at(-1) as HTMLElement)).toBe(false);
+    list.scrollTop = list.scrollHeight;
+    expect(isInView(links.at(-1) as HTMLElement)).toBe(true);
+    // A tap next to the list closes it, and does nothing to what is behind it.
+    const behind = document.elementFromPoint(20, innerHeight - 4);
+    expect(behind).toBe(bar);
+    behind?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await expect.poll(() => list.hidden).toBe(true);
+    // Next time it opens at the part the reader is in.
+    location.hash = text.contents[names.length - 2].id;
+    await expect.poll(() => $(".where .now").textContent, SCROLL).toBe(names.at(-2));
+    await userEvent.click($(".where button"));
+    expect(isInView(links.at(-2) as HTMLElement)).toBe(true);
+    location.hash = "";
+  });
+
   it("close with Escape and with a tap on something else", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");

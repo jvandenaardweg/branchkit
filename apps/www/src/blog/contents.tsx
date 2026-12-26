@@ -53,6 +53,16 @@ const Entry = ({ part: { id, name }, order }: { part: Part; order: number }) => 
 /** On small screens: a bar that stays on top and says which part this is. All of it opens the list. */
 function Bar({ parts, at }: NavProps) {
   const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && box.current && list.current) {
+      // At the top of an article the bar is halfway down the screen. Right below the menu there is room for the list.
+      scrollBy(0, box.current.getBoundingClientRect().top - $(".top").offsetHeight);
+      // The part the reader is in is in the middle of a long list.
+      const now = list.current.querySelector<HTMLElement>("[aria-current]");
+      list.current.scrollTop = now ? now.offsetTop - (list.current.clientHeight - now.offsetHeight) / 2 : 0;
+    }
+  }, [open, box]);
   return (
     <nav className="where" aria-label="In this article" ref={box}>
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
@@ -62,13 +72,15 @@ function Bar({ parts, at }: NavProps) {
           <path d="m7 10 5 5 5-5" />
         </svg>
       </button>
-      <ul id="parts" hidden={!open} onClick={() => setOpen(false)}>
-        {parts.map((part, i) => (
-          <li className={part.inside ? "inside" : undefined} key={part.id}>
-            <Entry part={part} order={i - at} />
-          </li>
-        ))}
-      </ul>
+      <div className="list" id="parts" hidden={!open} ref={list}>
+        <ul onClick={() => setOpen(false)}>
+          {parts.map((part, i) => (
+            <li className={part.inside ? "inside" : undefined} key={part.id}>
+              <Entry part={part} order={i - at} />
+            </li>
+          ))}
+        </ul>
+      </div>
     </nav>
   );
 }
