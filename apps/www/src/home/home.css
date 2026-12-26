@@ -187,10 +187,14 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .ask fieldset { position: absolute; left: 10.68%; top: 22.14%; width: 57.28%; height: 55.72%; display: grid; grid-auto-rows: calc(100% / 3); align-content: end; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 9px; box-shadow: inset 0 0 0 1.5px #55544e; background: var(--ground); font-size: clamp(13.5px, 3.95cqw, 16px); line-height: 1.2; }
 .ask legend, .ask label { display: flex; align-items: center; padding: 0 0 0 12.6cqw; white-space: nowrap; }
 /* Out of the grid: Safari would draw it on the top edge of the box. */
-.ask legend { position: absolute; top: 0; height: calc(100% / 3); } .ask legend svg { position: absolute; left: 4cqw; width: 5.8cqw; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.ask label { position: relative; border: 1.5px solid transparent; color: var(--quiet); cursor: pointer; } .ask label:last-child { border-radius: 0 0 9px 9px; } .ask label::before { content: "❯"; position: absolute; left: 4.6cqw; font-family: var(--mono); opacity: 0; }
+.ask legend { position: absolute; top: 0; height: calc(100% / 3); } .ask legend .w { color: inherit; } .ask legend svg { position: absolute; left: 4cqw; width: 5.8cqw; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.ask label { position: relative; border: 1.5px solid transparent; color: var(--quiet); cursor: pointer; } .ask label:last-child { border-radius: 0 0 9px 9px; }
+/* What is picked: one box that moves to the other answer. The span in it is its color, on top of a gray outline. */
+.pick { position: absolute; top: calc(100% / 3); left: 0; display: flex; align-items: center; width: 100%; height: calc(100% / 3); padding-left: 4.6cqw; border: 1.5px solid var(--wait); color: var(--leaf); pointer-events: none; } .pick::before { content: "❯"; z-index: 1; font-family: var(--mono); }
+.pick span { position: absolute; inset: -1.5px; border: 1.5px solid; border-radius: inherit; background: color-mix(in srgb, currentColor 13%, var(--ground)); }
+.ask:has([value=shared]:checked) .pick { translate: 0 100%; border-radius: 0 0 9px 9px; color: var(--ink); }
 .ask input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } .ask label:has(:focus-visible) { outline: 2px solid var(--leaf); outline-offset: 2px; }
-.ask label:has(:checked) { border-color: var(--leaf); background: rgb(47 191 125 / .13); color: var(--leaf); } .ask label:has([value=shared]:checked) { border-color: var(--ink); background: #2b2b28; color: var(--ink); } .ask label:has(:checked)::before { opacity: 1; }
+.ask label:has(:checked) { color: var(--leaf); } .ask label:has([value=shared]:checked) { color: var(--ink); }
 @media (hover: hover) { .ask label:not(:has(:checked)):hover { color: var(--ink); } }
 /* The answer decides which half of a picture and which of two texts shows. A hidden text keeps its place, so nothing moves. */
 .pic .if-shared, #agents:has([value=shared]:checked) .pic .if-own { display: none; } #agents:has([value=shared]:checked) .pic .if-shared { display: inline; }
@@ -224,10 +228,14 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
   .fold { transition: grid-template-rows .3s, visibility .3s; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
-  /* Nobody has answered yet when it comes into view. A moment later, "Its own copy" is picked. */
-  .plays #agents:not(.answered) .pic:not(.in) + fieldset { opacity: .5; } #agents:not(.answered) .pic.in + fieldset { animation: wake .45s both; }
-  .plays #agents:not(.answered) .pic:not(.in) + fieldset label { border-color: transparent; background: none; color: var(--quiet); } .plays #agents:not(.answered) .pic:not(.in) + fieldset label::before { opacity: 0; }
-  #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: unanswered .9s steps(1) both; } #agents:not(.answered) .pic.in + fieldset label:has([value=own])::before { animation: fade .9s steps(1) both; }
+  /* Nobody has answered yet when it comes into view: the question is gray, like its picture. Then the color runs through "Its own copy", 236 units
+     at 320 a second, and the lines leave when it gets to the edge. */
+  .plays #agents:not(.answered) .pic:not(.in) + fieldset { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } #agents:not(.answered) .pic.in + fieldset { animation: asked .45s backwards; }
+  .plays #agents:not(.answered) .pic:not(.in) + fieldset :is(label, .pick) { color: var(--wire); } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick span { opacity: 0; }
+  #agents:not(.answered) .pic.in + fieldset label { animation: lit-text .45s backwards; } #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: answer 1.2s linear backwards; }
+  #agents:not(.answered) .pic.in + fieldset .pick { animation: lit-text .2s .5s backwards; } #agents:not(.answered) .pic.in + fieldset .pick span { color: var(--leaf); animation: fill .74s .46s linear backwards; }
+  /* Another answer: the box moves there, and then the lines leave. */
+  .pick { transition: translate .25s, color .25s, border-radius .25s; } .ask label { transition: color .25s; }
 }
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
 @keyframes type { from { clip-path: inset(0 calc(100% - 100% / var(--n)) 0 0); } to { clip-path: inset(0 calc(-100% / var(--n)) 0 0); } }
@@ -241,15 +249,17 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes lit-text { from { color: var(--wire); } }
 @keyframes deep { from { fill: var(--panel); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
-@keyframes unanswered { from { border-color: transparent; background: none; color: var(--quiet); } }
-.answered .card:first-child { --o: -1.2s; }
+@keyframes asked { from { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } }
+@keyframes answer { from { color: var(--wire); } 38%, 50% { color: var(--quiet); } 75% { color: var(--leaf); } }
+@keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.answered .card:first-child { --o: -.95s; }
 /* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {
   .steps .card:nth-child(2) { --o: 1s; } .steps .card:nth-child(3) { --o: 3s; }
   #start .card:nth-child(2) { --o: 1.12s; } #start .card:nth-child(3) { --o: 2.4s; }
   /* 1.2 seconds for the question, then every picture starts when the line leaves the one before it: 132 and 412 units at 320 a second. */
   #agents .card:nth-child(2) { --o: 1.61s; } #agents .card:nth-child(3) { --o: 2.9s; }
-  #agents.answered .card:nth-child(2) { --o: .41s; } #agents.answered .card:nth-child(3) { --o: 1.7s; }
+  #agents.answered .card:nth-child(2) { --o: .66s; } #agents.answered .card:nth-child(3) { --o: 1.95s; }
   #keep .card:nth-child(2) { --o: 1.4s; } #keep .card:nth-child(3) { --o: 3s; }
 }
 
