@@ -20,7 +20,8 @@ The desktop app, a beta: one window and a tray icon for the databases of several
   fake Electron.
 - **`src/cli` never imports `src/main`**, as it runs without Electron. Share code through `packages/node`.
 - **The output of the hook commands is fixed**: `hook`, `claude-create`, `claude-remove` and `codex-setup` have no `--json`. An agent's
-  session must not fail because of them. Only `claude-create` may, when it can't make the worktree. All other commands have `--json`, with progress on stderr.
+  session must not fail because of them. Only `claude-create` may, when it can't make the worktree. All other commands have `--json`, with
+  progress on stderr.
 - **The CLI takes a project's names and settings from `cli-projects.json`**, so that it uses the same databases as the app. Defaults are
   only for a project that isn't in there.
 
