@@ -126,7 +126,8 @@ jobs:
           retention-days: 3
 
   # Each version of Postgres on a runner of its own, as one after the other they take several times as long. The whole suite sends
-  # its commands to the program, and the end-to-end tests do on the first version. ci.yml tests on Postgres 18.
+  # its commands to the program, and the end-to-end tests do on the first version. ci.yml tests on Postgres 18 and 13, so a pull
+  # request does not wait here for the second version of each system: `main` and a release do.
   test:
     name: test (${{ matrix.target }}, ${{ matrix.tests }}, Postgres ${{ matrix.postgres }}, ${{ matrix.shard }})
     needs: linux
@@ -138,7 +139,7 @@ jobs:
         shard: [1/2, 2/2]
         target: [linux-x64, linux-arm64]
         tests: [integration, src/e2e]
-        postgres: [19, 13, 14, 16]
+        postgres: ${{ fromJSON(github.event_name == 'pull_request' && '[19, 14]' || '[19, 13, 14, 16]') }}
         exclude:
           - { target: linux-x64, postgres: 14 }
           - { target: linux-x64, postgres: 16 }
