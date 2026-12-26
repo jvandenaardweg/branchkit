@@ -152,7 +152,7 @@ describe("a page under /blog in markdown", () => {
     const markdown = await markdownOf(`/blog/${slug}.md`);
     expect(markdown).toMatch(new RegExp(`^# ${title}\n\n${description}\n`));
     const html = await render(`/blog/${slug}`);
-    const [, prose] = html.match(/<div class="cell prose">(.*)<div class="trust">/s) ?? [];
+    const [, prose] = html.match(/<div class="cell prose">(.*)<div class="cell trust">/s) ?? [];
     const text = unmarked(markdown);
     // An item of a list can have commands in it, which are a part of their own.
     const parts = ["h2", "h3", "p", "th", "td", "pre", "li"]
