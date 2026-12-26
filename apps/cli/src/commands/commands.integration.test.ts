@@ -4,7 +4,7 @@
  * pg_dump/pg_restore on PATH; skips (never fails) without them.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { createConnector } from "@branchkit/node/pg-client";
@@ -421,6 +421,14 @@ suite("the commands when something is off", () => {
       writeFileSync(join(hotfix, ".gitignore"), `${rule}\n`);
       expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
     }
+    // Through a link, the password ends up in the file that it leads to.
+    renameSync(join(hotfix, ".env.local"), join(hotfix, "shared.txt"));
+    symlinkSync("shared.txt", join(hotfix, ".env.local"));
+    expect((await ok("new", "--worktree", hotfix)).err).toContain("warning: git does not ignore shared.txt, which");
+    writeFileSync(join(hotfix, ".gitignore"), "/shared.txt\n");
+    expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
+    rmSync(join(hotfix, ".env.local"));
+    rmSync(join(hotfix, "shared.txt"));
 
     git("switch", "-q", "-c", "prices");
     writeFileSync(join(repo, ".gitignore"), "");
