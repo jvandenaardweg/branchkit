@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
@@ -180,7 +180,7 @@ describe("createPgToolRunnerAt", () => {
       "-p",
       "5432",
       "-U",
-      "postgres",
+      process.env.PGUSER || userInfo().username,
       "--no-password",
       "-Fc",
       "--compress=0",
