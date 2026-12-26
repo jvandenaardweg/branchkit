@@ -323,7 +323,7 @@ describe("createConnector", () => {
 describe("createPooledConnector", () => {
   it("configures a max-1 idle pool on the postgres maintenance DB", () => {
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
-    expect(pg.poolConfigs[0]).toMatchObject({ database: "postgres", max: 1, idleTimeoutMillis: 30_000 });
+    expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, database: "postgres", max: 1, idleTimeoutMillis: 30_000 });
     expect(pg.poolErrorHandlers).toHaveLength(1);
     return connector.end();
   });
@@ -405,7 +405,7 @@ function routeTestConnectionQuery(opts: {
   rolsuper?: boolean;
   dbExists?: boolean;
   prisma?: "present" | "missing" | "error";
-  drizzle?: "present" | "missing" | "error";
+  drizzle?: "present" | "missing";
 }) {
   return async (text: string) => {
     if (text.startsWith("SHOW server_version_num")) {
