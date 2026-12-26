@@ -542,6 +542,23 @@ suite("a merge of what is hard on a real Postgres", () => {
       await app.end();
     });
 
+    it("does not undo a merge when a migration adds a column while it waits, and keeps what is in that", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      await db.merge("branch");
+      const app = await db.connect("base");
+      await app.query("BEGIN; ALTER TABLE orders ADD COLUMN note text; UPDATE orders SET note = 'kept'");
+      const refused = expect(db.undo("base")).rejects.toMatchObject({
+        code: "CHANGED_MEANWHILE",
+        message: expect.stringMatching(/the tables of .*_base changed just now, so nothing was undone/),
+      });
+      await waiting(db, "base");
+      await app.query("COMMIT");
+      await refused;
+      await app.end();
+      expect(await db.run("base", "SELECT total::int, note FROM orders WHERE id = 1")).toEqual([{ note: "kept", total: 0 }]);
+    });
+
     it("changes nothing when the connection is lost while it writes", async () => {
       const db = await shop();
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 0 WHERE name = 'P1'");
