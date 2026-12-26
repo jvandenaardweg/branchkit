@@ -40,7 +40,10 @@ describe("a page", () => {
     expect(html).toContain(`<link rel="canonical" href="${SITE}/"/>`);
     expect(html).toContain('<link rel="alternate" type="text/markdown" href="/index.md"/>');
     expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
-    expect(structured(html)).toMatchObject([{ "@type": "WebSite" }, { "@type": "SoftwareApplication", offers: { price: 0 } }]);
+    expect(structured(html)).toMatchObject([
+      { "@type": "WebSite" },
+      { "@type": "SoftwareApplication", offers: { price: 0 }, author: { name: AUTHOR.name } },
+    ]);
   });
 
   it("links to the newest articles from the homepage", async () => {
@@ -75,9 +78,11 @@ describe("a page", () => {
     const image = `${SITE}/og/${slug}.png`;
     expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
     expect(html).toContain(`<meta property="og:image:alt" content="${title}, by Jordy van den Aardweg"/>`);
+    expect(html).toContain(`<meta property="article:published_time" content="${published}"/>`);
+    expect(html).toContain(`<meta property="article:modified_time" content="${updated}"/>`);
     const author = { name: "Jordy van den Aardweg" };
     expect(structured(html)).toMatchObject([
-      { "@type": "Article", headline: title, datePublished: published, dateModified: updated, image, author },
+      { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image, author },
       { "@type": "BreadcrumbList" },
     ]);
     // What the contents link to is there.

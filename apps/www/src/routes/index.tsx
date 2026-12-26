@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { PERSON } from "../blog/head";
 import { REPO, SITE } from "../home/commands";
 import { HomePage } from "../home/page";
 
@@ -23,6 +24,7 @@ const STRUCTURED_DATA = {
       operatingSystem: "macOS, Linux",
       license: `${REPO}/blob/main/LICENSE`,
       sameAs: REPO,
+      author: PERSON,
       offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
     },
   ],

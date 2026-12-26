@@ -2,15 +2,26 @@ import { SITE } from "../home/commands";
 import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
+/** Who made Branchkit and writes the articles. The homepage has it too, so search engines know that this is one person. */
+export const PERSON = {
+  "@type": "Person",
+  "@id": `${SITE}/#author`,
+  name: AUTHOR.name,
+  url: AUTHOR.url,
+  sameAs: [AUTHOR.linkedin],
+  jobTitle: AUTHOR.job,
+  worksFor: { "@type": "Organization", ...AUTHOR.company },
+};
+const BLOG_ID = `${SITE}/blog#blog`;
+
+interface PageHead extends Record<"path" | "title" | "description" | "type", string> {
+  image: { url: string; alt: string };
+  about: object[];
+  /** More properties for link previews. */
+  more?: { property: string; content: string }[];
+}
 /** What a page under /blog tells search engines and link previews about itself. */
-function pageHead({
-  path,
-  title,
-  description,
-  type,
-  image,
-  about,
-}: Record<"path" | "title" | "description" | "type", string> & { image: { url: string; alt: string }; about: object[] }) {
+function pageHead({ path, title, description, type, image, about, more = [] }: PageHead) {
   const url = `${SITE}${path}`;
   return {
     meta: [
@@ -27,6 +38,7 @@ function pageHead({
       { property: "og:image:height", content: "630" },
       { property: "og:image:alt", content: image.alt },
       { name: "twitter:card", content: "summary_large_image" },
+      ...more,
     ],
     links: [
       { rel: "canonical", href: url },
@@ -39,12 +51,20 @@ function pageHead({
 export const blogHead = () =>
   pageHead({
     path: "/blog",
-    title: "Blog: several branches, one local Postgres | Branchkit",
-    description:
-      "How to work on more than one branch at a time with one local Postgres, with commands you can copy. Each one was run first.",
+    title: "Blog: git branches, migrations and local Postgres | Branchkit",
+    description: BLOG.description,
     type: "website",
     image: { url: `${SITE}/og.png`, alt: "Branchkit: database branching for your local Postgres" },
-    about: [{ "@type": "Blog", name: "Branchkit blog", url: `${SITE}/blog`, isPartOf: { "@id": `${SITE}/#website` } }],
+    about: [
+      {
+        "@type": "Blog",
+        "@id": BLOG_ID,
+        name: "Branchkit blog",
+        description: BLOG.description,
+        url: `${SITE}/blog`,
+        isPartOf: { "@id": `${SITE}/#website` },
+      },
+    ],
   });
 
 export function articleHead({ slug, title, description, published, updated }: Article) {
@@ -57,24 +77,22 @@ export function articleHead({ slug, title, description, published, updated }: Ar
     description,
     type: "article",
     image: { url: image, alt: `${title}, by ${AUTHOR.name}` },
+    more: [
+      { property: "article:published_time", content: published },
+      { property: "article:modified_time", content: updated },
+      { property: "article:author", content: AUTHOR.url },
+    ],
     about: [
       {
-        "@type": "Article",
+        "@type": "BlogPosting",
         headline: title,
         description,
         image,
         datePublished: published,
         dateModified: updated,
         mainEntityOfPage: `${SITE}${path}`,
-        isPartOf: { "@id": `${SITE}/#website` },
-        author: {
-          "@type": "Person",
-          name: AUTHOR.name,
-          url: AUTHOR.url,
-          sameAs: [AUTHOR.linkedin],
-          jobTitle: AUTHOR.job,
-          worksFor: { "@type": "Organization", ...AUTHOR.company },
-        },
+        isPartOf: { "@id": BLOG_ID },
+        author: PERSON,
       },
       {
         "@type": "BreadcrumbList",
