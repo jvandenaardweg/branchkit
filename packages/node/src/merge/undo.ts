@@ -8,7 +8,16 @@ import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { POINT_SQL, queryRow } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, isSameCatalog, plain, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA as U } from "./catalog";
+import {
+  type Catalog,
+  catalogDifferences,
+  isSameCatalog,
+  plain,
+  readCatalog,
+  STATE_SCHEMA as S,
+  type Table,
+  UNDO_SCHEMA as U,
+} from "./catalog";
 import { type Change, changeOf, createRows } from "./changes";
 import { brokenChecks, brokenReferences, duplicates } from "./checks";
 import { compareVersions, countRows, dataConflicts, planRows } from "./classify";
