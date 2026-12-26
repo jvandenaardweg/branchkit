@@ -42,6 +42,10 @@ const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").rep
 
 async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
   const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
+  for (const client of clients) {
+    // The query that runs into a lost connection reports it; an idle one must not crash the process.
+    client.on("error", () => {});
+  }
   try {
     await Promise.all(clients.map((client) => client.connect()));
     // Not the project's own: we can be a superuser, and must not run a function or operator that somebody else put there.
