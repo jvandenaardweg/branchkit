@@ -107,10 +107,9 @@ jobs:
         run: for target in $TARGETS; do node apps/cli/scripts/one-file.mjs "$target"; done
 
       # Before the tests, so that nothing they start can change it. A release still waits for them.
-      - &upload
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: programs-${{ matrix.runner || 'macos-15-intel' }}
+          name: programs-${{ matrix.runner }}
           path: apps/cli/out/*.tar.gz
           if-no-files-found: error
           retention-days: 3
@@ -177,9 +176,19 @@ jobs:
   # those freeze halfway, and then no limit works and nothing starts the job again.
   # https://github.com/actions/runner-images/issues/15596
   mac:
-    name: programs (darwin-x64 darwin-arm64)
+    name: ${{ matrix.uploads && 'programs (darwin-x64 darwin-arm64)' || format('test (darwin-x64, {0})', matrix.tests) }}
     runs-on: macos-15-intel
     timeout-minutes: 25
+    # Two Macs side by side, as the tests take twice as long on one. Both build the programs: a Mac that waits for those of another
+    # one gains nothing. A release has one Mac, so that all tests get exactly the program that people download.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(inputs.tag && '[{ "uploads": true, "tests": "" }]' || '[
+            { "uploads": true, "tests": "one-file e2e/terminal e2e/earlier-releases" },
+            { "uploads": false, "tests": "e2e/killed" }
+          ]') }}
     env:
       TARGETS: darwin-x64 darwin-arm64
     steps:
@@ -190,10 +199,16 @@ jobs:
       - *install
       - *pg-tools
       - *build
-      - *upload
+      - uses: actions/upload-artifact@v7
+        if: matrix.uploads
+        with:
+          name: programs-macos-15-intel
+          path: apps/cli/out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Test on a Mac
-        run: apps/cli/scripts/test-on-mac.sh darwin-x64
+        run: apps/cli/scripts/test-on-mac.sh darwin-x64 ${{ matrix.tests }}
 
   # The other program for a Mac. A pull request does not wait for this kind of Mac: often GitHub has none free, and cancels
   # the job after 15 minutes. A release does, and restart-lost-jobs.yml starts it again.
