@@ -42,12 +42,12 @@ function replay(row: HTMLElement[]) {
     return;
   }
   // Not with a transition in the stylesheet: after an animation, Chrome skips it.
-  const parts = $$(".pic, .pic *, .term li, fieldset, label").filter((part) =>
+  const parts = $$(".pic, .pic *, .term li, fieldset, fieldset *").filter((part) =>
     row.some((picture) => picture.parentElement?.contains(part))
   );
   const before = parts.map((part) => {
-    const { color, fill, opacity, filter, borderColor, backgroundColor } = getComputedStyle(part);
-    return { color, fill, opacity, filter, borderColor, backgroundColor };
+    const { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow } = getComputedStyle(part);
+    return { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow };
   });
   for (const picture of row) {
     picture.classList.remove("in");
