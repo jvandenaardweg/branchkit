@@ -28,17 +28,6 @@ export const FIGURES = {
       [2, 4, "g"],
     ],
   },
-  checkpoint: {
-    things: [
-      ["database", 0.1, 0.72, "g", 1],
-      ["cross", 0.9, 0.72, "r", 2],
-    ],
-    lines: [
-      [0, 1, "r"],
-      [1, 0, "g", -0.95],
-    ],
-    mark: [0.5, -0.23, 3],
-  },
   "changed-rows": {
     things: [
       ["database", 0.04, 0.5, "g", 1],

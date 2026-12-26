@@ -42,6 +42,8 @@ const show = (node: ReactNode) => act(() => root.render(node));
 
 beforeEach(async () => {
   counted = [];
+  // Also stops a smooth scroll that the test before this one started.
+  scrollTo({ top: 0, behavior: "instant" });
   const real = window.fetch.bind(window);
   vi.spyOn(window, "fetch").mockImplementation((address, options) => {
     if (!String(address).startsWith("/c/")) {
@@ -70,7 +72,7 @@ it("copies a block of commands as it is written, and says so for two seconds", a
   const button = $(".copy", commands);
   await userEvent.click(button);
   await expect.poll(() => button.classList.contains("copied")).toBe(true);
-  expect(await navigator.clipboard.readText()).toBe("git worktree add -b add-sale ../shop_add_sale\ncp .env ../shop_add_sale/.env");
+  expect(await navigator.clipboard.readText()).toBe("git worktree add -b fix-tax ../shop-fix-tax\ncp .env ../shop-fix-tax/.env");
   await expect.poll(() => $("#live").textContent).toBe("Copied.");
   await expect.poll(() => button.classList.contains("copied"), { timeout: 3000 }).toBe(false);
   // Only the buttons for the install command and the prompt are counted.
@@ -122,12 +124,12 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
-    const link = $("#undo .to-here");
-    expect(link.getAttribute("aria-label")).toBe("Copy link to: Undo a mistake with a checkpoint");
+    const link = $("#merge .to-here");
+    expect(link.getAttribute("aria-label")).toBe("Copy link to: Merge your code and your data");
     await userEvent.click(link);
     await expect.poll(() => link.classList.contains("copied")).toBe(true);
-    expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#undo`);
-    expect(location.hash).toBe("#undo");
+    expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#merge`);
+    expect(location.hash).toBe("#merge");
   });
 
   it("is called what it says, without the link", () => {
@@ -139,7 +141,7 @@ describe("a heading", () => {
 
 describe("the figures", () => {
   it("have a line of text for every number in the drawing", () => {
-    expect($$(".fig")).toHaveLength(5);
+    expect($$(".fig")).toHaveLength(4);
     for (const figure of $$(".fig")) {
       const lines = $$("figcaption li", figure).map((_, i) => String(i + 1));
       for (const drawing of $$(".pic", figure)) {
@@ -157,6 +159,8 @@ describe("the figures", () => {
 });
 
 describe("the contents of a guide", () => {
+  /** A smooth scroll through the whole guide takes about a second. */
+  const SCROLL = { timeout: 4000 };
   const names = text.contents.map(({ name }) => name);
   /** What is marked as read, and where the reader is. */
   const marked = (nav: string) => ({
@@ -170,11 +174,13 @@ describe("the contents of a guide", () => {
     expect(read()).toBe(0);
     for (const at of [0, 4, names.length - 1]) {
       $$(".graph a")[at].click();
+      // Where `scroll-padding-top` puts it. A click before that gets lost here, though not on the website.
+      await expect.poll(() => Math.round($(`#${text.contents[at].id}`).getBoundingClientRect().top), SCROLL).toBe(112);
       await expect.poll(() => marked(".graph")).toEqual({ past: names.slice(0, at), now: [names[at]] });
       expect(read()).toBeGreaterThan(at / names.length);
     }
     scrollTo(0, document.documentElement.scrollHeight);
-    await expect.poll(read).toBe(1);
+    await expect.poll(read, SCROLL).toBe(1);
   });
 
   it("are a bar that says where the reader is on a phone", async () => {
@@ -185,7 +191,7 @@ describe("the contents of a guide", () => {
       await userEvent.click(button);
       expect(button.getAttribute("aria-expanded")).toBe("true");
       await userEvent.click($$(".where a")[at]);
-      await expect.poll(() => $(".where .now").textContent).toBe(names[at]);
+      await expect.poll(() => $(".where .now").textContent, SCROLL).toBe(names[at]);
       expect(marked(".where")).toEqual({ past: names.slice(0, at), now: [names[at]] });
       expect(button.getAttribute("aria-expanded")).toBe("false");
       // The heading is right below the bar, not under it.

@@ -16,11 +16,6 @@ function Drawing({ scene, wide = false }: { scene: Scene; wide?: boolean }) {
     const [x, y] = place(left, top);
     return { x: x + (left < 0.3 ? -36 : 36), y: y + (top > 0.6 ? 36 : -36), number, at: at.thing[i] };
   });
-  if (scene.mark) {
-    const [left, top, number] = scene.mark;
-    const [x, y] = place(left, top);
-    marks.push({ x, y, number, at: at.line[at.line.length - 1] + 0.3 });
-  }
   return (
     <Picture size={[width, height]} className={wide ? "on-wide" : "on-narrow"}>
       <Sheet size={[width, height]} edge={8} />
