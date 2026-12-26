@@ -89,6 +89,22 @@ describe("backupDbName length cap", () => {
     expect(isBackupDbName(name, naming)).toBe(true);
     expect(parseBackupTimestamp(name, naming)).toBe("2026-07-04T12:00:00.000Z");
   });
+
+  it("never takes the backup of another project for its own when their long names start the same", () => {
+    const start = "a_very_long_product_name_for_the_acme_office"; // 44: the longest that is not cut
+    const [short, billing, catalog] = [start, `${start}_billing`, `${start}_catalog`].map(defaultNamingForBase);
+    const stamp = "20260704120000";
+    expect(backupDbName(stamp, short)).toBe(`${start}_bak_${stamp}`);
+    expect(backupDbName(stamp, billing)).toMatch(/^a_very_long_product_name_for_the_ac_[0-9a-f]{8}_bak_20260704120000$/);
+    for (const [one, others] of [
+      [short, [billing, catalog]],
+      [billing, [short, catalog]],
+      [catalog, [short, billing]],
+    ] as const) {
+      expect(isBackupDbName(backupDbName(stamp, one), one)).toBe(true);
+      expect(others.map((other) => isBackupDbName(backupDbName(stamp, one), other))).toEqual([false, false]);
+    }
+  });
 });
 
 describe("parseBackupTimestamp", () => {

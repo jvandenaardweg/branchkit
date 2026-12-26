@@ -1015,9 +1015,9 @@ export async function repairCollation(ctx: WorktreeOpsContext): Promise<void> {
 function assertBackupDb(naming: NamingConfig, name: string, verb: "drop" | "restore"): void {
   assertNamingSafe(naming);
   assertSafeIdentifier("database name", name);
-  const { baseDbName, snapshotDbName, backupInfix } = naming;
+  const { baseDbName, snapshotDbName } = naming;
   if (!isBackupDbName(name, naming)) {
-    throw new RefusalError(`refusing to ${verb} "${name}" — not a backup database (expected ${baseDbName}${backupInfix}<timestamp>)`, {
+    throw new RefusalError(`refusing to ${verb} "${name}" — not a backup database (expected ${backupDbPrefix(naming)}<timestamp>)`, {
       code: "NOT_A_BRANCH_DATABASE",
     });
   }

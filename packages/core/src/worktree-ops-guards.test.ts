@@ -218,13 +218,11 @@ describe("a backup", () => {
   });
 
   it("is never the base, however long its name", async () => {
-    // The name of a backup keeps the first 44 characters of its base.
+    // It looks like a backup of a database with the name before that. Its own backups end in a hash of its whole name.
     const baseDbName = `${"b".repeat(44)}${NAMING.backupInfix}20260101000000`;
     const { changes, ctx } = setup([baseDbName], { baseDbName });
-    await expect(dropBackupDb(ctx, baseDbName)).rejects.toThrow(new RegExp(`^refusing to drop protected database "${baseDbName}"$`));
-    await expect(restoreBackupDb(ctx, baseDbName, "/main")).rejects.toThrow(
-      `refusing to restore protected database "${baseDbName}" onto itself`
-    );
+    await expect(dropBackupDb(ctx, baseDbName)).rejects.toThrow(`refusing to drop "${baseDbName}" — not a backup database`);
+    await expect(restoreBackupDb(ctx, baseDbName, "/main")).rejects.toThrow(`refusing to restore "${baseDbName}" — not a backup database`);
     expect(changes()).toEqual([]);
   });
 });
