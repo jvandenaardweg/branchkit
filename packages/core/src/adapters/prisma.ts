@@ -14,17 +14,12 @@ import {
   type RefTreeReader,
 } from "./adapter";
 
-export type { ListDirEntries };
-
 /** Prisma's migration bookkeeping table. */
 export const PRISMA_MIGRATIONS_TABLE = "_prisma_migrations";
 
 /** The table in `schema`, the one that Prisma is told in `?schema=`; without one, where the search_path finds it. */
 const migrationsTable = (schema: string | undefined): string =>
   schema ? `"${schema.replaceAll('"', '""')}"."${PRISMA_MIGRATIONS_TABLE}"` : PRISMA_MIGRATIONS_TABLE;
-
-// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
-export { DEFAULT_PRISMA_MIGRATIONS_PATH };
 
 // Prisma migration dirs are `<14-digit timestamp>_<name>`, but the name suffix is
 // optional (`prisma migrate dev` accepts an empty name), so a bare timestamp counts too.

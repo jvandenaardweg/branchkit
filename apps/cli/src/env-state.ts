@@ -8,7 +8,6 @@ import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { envSpot, familyOf, readEnvValue, spotDatabase } from "./env-refs";
 import type { EnvSettings } from "./settings";
 
-/** Whether a worktree's env file carries this database's URL. */
 export interface EnvState {
   /** The file `e` writes, relative to the worktree. */
   file: string;

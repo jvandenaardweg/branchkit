@@ -298,7 +298,6 @@ export function fetchAgeLabel(lastFetchedAt: number | null, now: number): string
 }
 
 export interface PromoteSafety {
-  icon: string;
   label: string;
   safe: boolean;
   title: string;
@@ -308,12 +307,11 @@ export interface PromoteSafety {
 /** Promote-safety derived from migration state: ready / pending / ahead / behind / no database. */
 export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): PromoteSafety {
   if (!dbExists) {
-    return { icon: "–", label: "no database", safe: false, title: "No database yet — nothing to promote.", tone: "muted" };
+    return { label: "no database", safe: false, title: "No database yet — nothing to promote.", tone: "muted" };
   }
   // No migration adapter: schema safety can't be verified, but promote is allowed.
   if (!migrations.guarded) {
     return {
-      icon: "!",
       label: "unverified",
       safe: true,
       title: "No migration adapter — promote allowed but schema safety is unverified.",
@@ -321,18 +319,17 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
     };
   }
   if (migrations.state === "unknown") {
-    return { icon: "–", label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
+    return { label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
   }
   const blocker = firstPromoteBlocker(migrations);
   if (blocker === null) {
-    return { icon: "✓", label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
+    return { label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
   }
   const count = blocker.migrations.length;
   switch (blocker.reason) {
     case "ahead":
       if (aheadIsFullyMergedUpstream(migrations)) {
         return {
-          icon: "⛔",
           label: `${count} merged upstream`,
           safe: false,
           title: `${count} migration(s) applied here are already on origin — pull the main checkout, then promote.`,
@@ -340,7 +337,6 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
         };
       }
       return {
-        icon: "⛔",
         label: `${count} ahead`,
         safe: false,
         title: `${count} migration(s) applied here but not on main — merge first.`,
@@ -348,7 +344,6 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
       };
     case "behind":
       return {
-        icon: "⛔",
         label: `${count} missing`,
         safe: false,
         title: `${count} migration(s) on main missing from this worktree — promoting would regress the schema. Merge/rebase from main first.`,
@@ -356,7 +351,6 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
       };
     case "behind_origin":
       return {
-        icon: "⛔",
         label: `${count} behind origin`,
         safe: false,
         title: `${count} migration(s) committed on origin are missing from the main checkout — pull main first.`,
@@ -364,7 +358,6 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
       };
     default: // "pending"
       return {
-        icon: "▲",
         label: `${count} pending`,
         safe: false,
         title: `${count} migration(s) on disk not applied — apply migrations first.`,

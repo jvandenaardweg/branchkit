@@ -16,10 +16,6 @@ import { z } from "zod";
 import { messageOf } from "./errors";
 import { assertNamingSafe, dbNameFromConnectionString } from "./worktree-naming";
 
-// ---------------------------------------------------------------------------
-// Naming
-// ---------------------------------------------------------------------------
-
 /**
  * The four per-project database identifiers. The cross-field rules (identifier
  * pattern, 63/40 length caps, prefix-vs-base/snapshot collision) all live in
@@ -40,10 +36,6 @@ export const namingSchema = z
       ctx.addIssue({ code: "custom", message: messageOf(error) });
     }
   });
-
-// ---------------------------------------------------------------------------
-// Connection string
-// ---------------------------------------------------------------------------
 
 /**
  * The connection message logic, shared by the schema below. Reproduces the two
@@ -84,10 +76,6 @@ export const connectionStringSchema = z
     }
   });
 
-// ---------------------------------------------------------------------------
-// Migration
-// ---------------------------------------------------------------------------
-
 const prismaMigrateStrategySchema = z.enum(["migrate-deploy", "migrate-dev", "db-push"]);
 /** Prisma-specific migration execution strategy. */
 export type PrismaMigrateStrategy = z.infer<typeof prismaMigrateStrategySchema>;
@@ -96,13 +84,13 @@ const drizzleMigrateStrategySchema = z.enum(["migrate", "push"]);
 /** Drizzle-specific migration execution strategy. */
 export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema>;
 
-/** Default Prisma migrations location relative to a worktree root (re-exported by the prisma adapter). */
+/** Default Prisma migrations location relative to a worktree root. */
 export const DEFAULT_PRISMA_MIGRATIONS_PATH = "prisma/migrations";
 
 /** Default Prisma 8 migrations location relative to a worktree root: the application's own, beside those of extensions. */
 export const DEFAULT_PRISMA_8_MIGRATIONS_PATH = "migrations/app";
 
-/** Default Drizzle migrations location relative to a worktree root (re-exported by the drizzle adapter). */
+/** Default Drizzle migrations location relative to a worktree root. */
 export const DEFAULT_DRIZZLE_MIGRATIONS_PATH = "drizzle";
 
 // A present-but-blank migrationsPath is a mistake; an absent one is fine (the adapter
@@ -139,10 +127,6 @@ export type MigrationType = MigrationSettings["type"];
 
 /** Every migration adapter type, for UI enums (ORM cards, flat form schemas) that must match {@link migrationSchema}. */
 export const MIGRATION_TYPES = ["prisma", "drizzle", "none"] as const satisfies readonly MigrationType[];
-
-// ---------------------------------------------------------------------------
-// Connection injection
-// ---------------------------------------------------------------------------
 
 /**
  * Renderer-safe absolute-path check. This schema is bundled into the sandboxed
@@ -193,10 +177,6 @@ export const injectionSchema = z
     }
   });
 
-// ---------------------------------------------------------------------------
-// Provisioning
-// ---------------------------------------------------------------------------
-
 export const provisioningSchema = z.object({
   autoDrop: z.boolean(),
   autoEnsure: z.boolean(),
@@ -218,10 +198,6 @@ export const DEFAULT_PROVISIONING: ProvisioningSettings = {
   notifyOnSuccess: true,
   shadowDb: false,
 };
-
-// ---------------------------------------------------------------------------
-// Project input (the whole form)
-// ---------------------------------------------------------------------------
 
 /** Allowed background `git fetch origin` cadences, in minutes; 0 = off. */
 export const AUTO_FETCH_INTERVAL_MINUTES = [0, 1, 5, 10, 15] as const;
