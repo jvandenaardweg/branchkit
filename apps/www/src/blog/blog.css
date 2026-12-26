@@ -1,7 +1,7 @@
 /* The pages under /blog. They come after home.css, which has the colors, the frame, the top bar and the footer. */
 
 /* From the lines of the frame to the text. Everything on these pages starts at this distance. */
-.blog { --in: 44px; }
+.blog { --in: 44px; --aside: 290px; }
 @media (max-width: 1099px) { .blog { --in: 30px; } }
 @media (max-width: 640px) { .blog { --in: 20px; } }
 @media (max-width: 480px) { .blog { --in: 16px; } }
@@ -84,7 +84,7 @@
 @media (hover: hover) { :is(.where, .graph) a:hover { color: var(--ink); } }
 
 /* On the right of the text, which starts below the title. It comes first in the page, so with a keyboard you get there before the text. */
-.with-side { display: grid; grid-template-columns: minmax(0, 1fr) 290px; margin-top: -1px; }
+.with-side { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside); margin-top: -1px; }
 .side { grid-area: 1 / 2; margin-left: -1px; padding: 56px 24px 56px 40px; } .with-side > .prose { grid-area: 1 / 1; }
 /* A row is as high as a link, and the line runs from the middle of one to the middle of the next. */
 .graph { --row: 40px; position: sticky; top: 112px; } .graph .small { margin-bottom: 14px; }
@@ -188,8 +188,9 @@
 /* ---------- Large screens ---------- */
 @media (min-width: 1100px) {
   .two > :not(:only-child) .panel { padding: 14px 90px; }
-  /* The sources are below the contents. */
-  .trust { grid-template-columns: minmax(0, 1fr) 290px; padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-left: -1px; padding-inline: 40px 24px; }
+  /* The button to copy the page and the sources are in the column of the contents, and begin where its text does. */
+  .copy-page { width: calc(var(--aside) - 41px - var(--in)); } .copy-page .btn:first-child { flex: 1; }
+  .trust { grid-template-columns: minmax(0, 1fr) var(--aside); padding: 0; } .trust > .cell { margin: 0; } .trust > .cell + .cell { margin-left: -1px; padding-inline: 40px 24px; }
 }
 @media (min-width: 900px) { .trust > .cell > p { max-width: 580px; } }
 @media (min-width: 641px) {
