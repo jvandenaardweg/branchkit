@@ -184,6 +184,11 @@ Everything else has one home, and the other places link to it:
   maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
   even if a skill says to save a Markdown file here, and don't paste them into issues or pull
   requests. If you can't reach that folder, give the result in your reply.
+- **Follow the writing guide for every guide, blog post and comparison on the website.** Before you write
+  or change one, read the Google Doc "How we write articles for Branchkit" in that same `Branchkit` folder,
+  and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,
+  an issue or a pull request, and give the score only in your reply. If you can't open it, say so and stop.
+  Don't guess the rules.
 
 ## Commit conventions
 
