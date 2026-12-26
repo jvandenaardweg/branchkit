@@ -24,13 +24,15 @@ The `branchkit` CLI. What each command does for its user is in `README.md`, what
   typed in a shell or in a real terminal, for what only shows there. Only `test:e2e` runs those.
 - `scripts/`: `one-file.mjs` makes the program that people install, one per system, with Bun and with pg tools of its own
   (`own-tools.ts`). `bundle.mjs` makes the file for Node, for systems without a program and for updates from 0.2.0, and lays
-  out the release. What only Bun understands stays in `one-file.mjs`, as the tests and the file for Node run on Node.
+  out the release. That file has to run on Node 22, which CI checks. What only Bun understands stays in `one-file.mjs`, as the
+  tests and the file for Node run on Node.
   `test-on-mac.sh` is how CI tests a program on a Mac, without Docker.
 
 `output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other.
 
 ## Rules
 
+- A new command or flag goes into `README.md` in the same change, and into `docs/commands.md` when people use it every day.
 - Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
   branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
 - With `--json`, stdout is one object, `database` is the name of the database it is about, and nothing is asked: `runCli` sees to

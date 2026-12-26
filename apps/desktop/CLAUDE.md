@@ -70,6 +70,8 @@ channel is `IpcInvokeContract`/`IpcSendContract` in `api.ts`, enforced on BOTH s
   light/dark appearance (`tray-icons.ts` + `scripts/make-tray-icons.mjs`) and
   re-selected on `nativeTheme` changes. The active project is persisted
   (`lastActiveProjectId`) so the tray works with the window closed.
+- **What reaches the shell or the file system** checks what the renderer sent first: `openExternal` takes
+  http(s) links only, and reveal opens only folders of known worktrees. Do the same in a new IPC handler.
 - **Hardening/misc**: `app-url-policy.ts` (single definition of the app's own renderer
   URL, shared by the navigation lock and IPC sender validation); `github-avatar.ts`
   (avatars fetched in main because the renderer CSP forbids remote images);
