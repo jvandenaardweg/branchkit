@@ -15,17 +15,6 @@ export const contents = [
   { id: "compare", name: "Both ways compared" },
 ];
 
-export const sources = [
-  ["Branchkit: documentation", "https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md"],
-  ["Branchkit: merging data", "https://github.com/jvandenaardweg/branchkit/blob/main/docs/merge.md"],
-  ["Git: worktrees", "https://git-scm.com/docs/git-worktree"],
-  ["Postgres: createdb", "https://www.postgresql.org/docs/current/app-createdb.html"],
-  ["Postgres: copying a database", "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html"],
-  ["Prisma 7: drift and resets", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/development-and-production"],
-  ["Prisma 7: down migrations", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/generating-down-migrations"],
-  ["Prisma 8: a database from another branch", "https://www.prisma.io/docs/orm/reference/error-reference#MIGRATION.SIGNATURE_NOT_IN_GRAPH"],
-];
-
 <H2 id="takeaways">Key takeaways</H2>
 
 - Give every worktree its own copy of your dev database, with `createdb` or `branchkit new`.
@@ -82,7 +71,7 @@ Don’t run that reset, and don’t let a coding agent run it. It deletes the da
 
 Put your dev database back to how it was before the migration, and let `fix-tax` go on with the rename in a copy of its own. Then `add-sale` works again, and nobody loses data.
 
-You do this by hand, because Prisma 7 has no command to revert a migration that worked. A new migration that renames the column back doesn’t help either: it undoes the work in `fix-tax`, and `add-sale` still gets stuck, because it doesn’t have that migration.
+You do this by hand, because Prisma 7 has no command to [revert a migration](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/generating-down-migrations) that worked. A new migration that renames the column back doesn’t help either: it undoes the work in `fix-tax`, and `add-sale` still gets stuck, because it doesn’t have that migration.
 
 These steps work for a rename, or for a new table or column. If the migration deleted data, only a backup brings that back. Do this only in a dev database, never in production.
 

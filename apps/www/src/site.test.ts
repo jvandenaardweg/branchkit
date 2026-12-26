@@ -180,7 +180,6 @@ describe("a page under /blog in markdown", () => {
         createElement("ol", null, createElement("li", null, createElement("p", null, "First"), createElement("pre", null, "one\n\ntwo\n"))),
       ],
       contents: [],
-      sources: [],
     };
     const { articleMarkdown } = await import("./blog/markdown");
     const changed = { ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" };

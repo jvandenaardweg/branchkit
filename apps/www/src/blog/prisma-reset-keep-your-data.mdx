@@ -19,15 +19,6 @@ export const contents = [
   { id: "compare", name: "Both ways compared" },
 ];
 
-export const sources = [
-  ["Prisma 7: troubleshooting in development", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/troubleshooting"],
-  ["Prisma 7: baselining", "https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/baselining"],
-  ["Prisma 7: migration histories", "https://www.prisma.io/docs/orm/v7/prisma-migrate/understanding-prisma-migrate/migration-histories"],
-  ["Prisma 8: rollbacks and recovery", "https://www.prisma.io/docs/orm/migrations/rollbacks-and-recovery"],
-  ["Postgres: pg_dump", "https://www.postgresql.org/docs/current/app-pgdump.html"],
-  ["Branchkit: documentation", "https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md"],
-];
-
 <H2 id="takeaways">Key takeaways</H2>
 
 - Don’t run `prisma migrate reset`, and don’t let a coding agent run it: your rows are still there, and you can keep them.
@@ -88,7 +79,7 @@ Prisma starts the name of a migration with a date and a time. We left those out 
 
 <H2 id="backup">Make a backup before you fix anything</H2>
 
-Copy your database to a file first, so you can always go back. `pg_dump` comes with Postgres, and does this while your app is running. The name of your database is in `DATABASE_URL`, after the last slash. If that address has another user or port than your Postgres commands use, add them with `-U` and `-p`.
+Copy your database to a file first, so you can always go back. [`pg_dump`](https://www.postgresql.org/docs/current/app-pgdump.html) comes with Postgres, and does this while your app is running. The name of your database is in `DATABASE_URL`, after the last slash. If that address has another user or port than your Postgres commands use, add them with `-U` and `-p`.
 
 ```sh
 pg_dump -Fc shop_dev -f shop_dev.dump
@@ -152,7 +143,7 @@ Merge the other branch to keep its change, or undo its migration in your databas
 git log --all --source --oneline -- prisma/migrations/0005_rename_price
 ```
 
-The answer names the branch, here `fix-tax`. If it says `origin/fix-tax`, use that name in the commands below. To keep the change, run `git merge fix-tax`. To take it out of your database, undo it by hand, because Prisma 7 has no command to revert a migration that worked:
+The answer names the branch, here `fix-tax`. If it says `origin/fix-tax`, use that name in the commands below. To keep the change, run `git merge fix-tax`. To take it out of your database, undo it by hand, because Prisma 7 has no command to [revert a migration](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/generating-down-migrations) that worked:
 
 1. Read what the migration did. This one renamed the column `price` to `net_price`.
 
@@ -243,7 +234,7 @@ To undo the change instead, use `psql`, for example with `alter table products d
 
 <H2 id="prisma-8">What Prisma 8 does instead of a reset</H2>
 
-Prisma 8 has no reset command any more. We only cover a migration of another branch here. Prisma 8 then stops with `MIGRATION.SIGNATURE_NOT_IN_GRAPH`, and doesn’t run your migration.
+Prisma 8 has no reset command any more. We only cover a migration of another branch here. Prisma 8 then stops with [`MIGRATION.SIGNATURE_NOT_IN_GRAPH`](https://www.prisma.io/docs/orm/migrations/rollbacks-and-recovery), and doesn’t run your migration.
 
 Be careful with the `prisma db update` command that it suggests. After the rename in our example, it wanted to delete the column `net_price` and create `price` again, with a 0 in all 240 rows. It asks before it deletes a column, so say no.
 

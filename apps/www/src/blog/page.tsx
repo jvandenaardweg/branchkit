@@ -237,7 +237,7 @@ interface ArticlePageProps {
   articles?: Article[];
 }
 export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps) {
-  const { default: Text, contents, sources } = text;
+  const { default: Text, contents } = text;
   // The ones about the same subject first.
   const isRelated = ({ subject }: Article) => subject === article.subject;
   const others = articles.filter(({ slug }) => slug !== article.slug);
@@ -279,35 +279,23 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
             <Text components={ELEMENTS} />
           </div>
         </WithContents>
-        <div className="trust">
-          <div className="cell">
-            <p className="small">Written by</p>
-            <div className="by">
-              <Photo size={64} />
-              <p>
-                <b>{AUTHOR.name}</b>
-                <br />
-                Creator of Branchkit
-              </p>
-            </div>
+        <div className="cell trust">
+          <p className="small">Written by</p>
+          <div className="by">
+            <Photo size={64} />
             <p>
-              Branchkit began as an internal tool at Promptwatch, where I’m the founding engineer. It kept our branches from breaking each
-              other’s databases. In July 2026 it became a project of its own, and I still use it at Promptwatch all the time.
-            </p>
-            <p className="links">
-              <External href={AUTHOR.url}>GitHub</External> <External href={AUTHOR.linkedin}>LinkedIn</External>
+              <b>{AUTHOR.name}</b>
+              <br />
+              Creator of Branchkit
             </p>
           </div>
-          <div className="cell">
-            <p className="small">Sources</p>
-            <ul>
-              {sources.map(([name, url]) => (
-                <li key={url}>
-                  <External href={url}>{name}</External>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <p>
+            Branchkit began as an internal tool at Promptwatch, where I’m the founding engineer. It kept our branches from breaking each
+            other’s databases. In July 2026 it became a project of its own, and I still use it at Promptwatch all the time.
+          </p>
+          <p className="links">
+            <External href={AUTHOR.url}>GitHub</External> <External href={AUTHOR.linkedin}>LinkedIn</External>
+          </p>
         </div>
       </article>
       {next.length > 0 && (

@@ -8,5 +8,4 @@ declare module "*.mdx" {
   const Text: ComponentType<{ components: Record<string, ComponentType<any>> }>;
   export default Text;
   export const contents: import("./blog/contents").Part[];
-  export const sources: [name: string, url: string][];
 }

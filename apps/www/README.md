@@ -26,7 +26,8 @@ in `scripts/og-image.mjs`.
 with, so it is on top. From six articles on, visitors can filter them by subject. Below an article are at most
 three others, first those about the same subject.
 
-Each article is an `.mdx` file in `src/blog`. It exports its sources and its contents, and uses these in its text:
+Each article is an `.mdx` file in `src/blog`. It exports its contents, links to its sources in
+the text itself, and uses these:
 
 - `<H2 id>` and `<H3 id>`: a heading with a link to itself. The first one is “Key takeaways”, with a few bullets.
   Every heading is also in `contents`, where `inside` makes it a part of the one before it.
