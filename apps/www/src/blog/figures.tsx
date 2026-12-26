@@ -6,7 +6,7 @@ import { round } from "./scene";
 
 /**
  * The drawings in the text of the articles, with the tables and names of the shop. Each is drawn twice, for a phone and for a
- * desktop, so its text is as large as the text around it on both.
+ * desktop, so its text is easy to read on both.
  */
 interface Size {
   wide: boolean;
@@ -24,7 +24,7 @@ interface Row {
   name: string;
   value?: string;
   ink?: TextInk;
-  /** The new value, that many seconds later. The old one stays next to it, crossed out in red. */
+  /** The new value, that many seconds later. An old one that differs stays next to it, crossed out in red. */
   change?: { to: string; at: number; ink: TextInk };
 }
 

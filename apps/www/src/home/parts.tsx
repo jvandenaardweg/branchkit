@@ -41,7 +41,7 @@ export function Logo() {
   );
 }
 
-/** The install command. It may go on at the next line after the last slash of its address, and nowhere else. */
+/** The install command. Inside its address, it only goes on at the next line after the last slash. */
 export function Command() {
   const [program, flag, address, ...rest] = INSTALL.split(" ");
   const file = address.lastIndexOf("/") + 1;
@@ -54,7 +54,7 @@ export function Command() {
   );
 }
 
-/** The last thing on a page. */
+/** How to install it, near the end of every page. */
 export function Install({ place }: { place: string }) {
   return (
     <section className="close" id="install" aria-labelledby="h-close">

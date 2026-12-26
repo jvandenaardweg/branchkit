@@ -4,7 +4,7 @@ const text = (value: string) => ({ type: "text" as const, value });
 
 /**
  * Colors the code in the articles with Shiki, while the site is built: a visitor gets the colored text and none of Shiki.
- * The colors are the ones in home.css.
+ * Green, amber, red and gray are the ones in home.css.
  */
 export const highlight: RehypeShikiOptions = {
   langs: ["sh"],

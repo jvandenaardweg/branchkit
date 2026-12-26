@@ -8,7 +8,7 @@ type Numbered = [...Thing, number: number];
 /** A line between two things, by their place in the list. */
 type Link = [from: number, to: number, ink: Ink];
 
-/** A picture as data, so the same one can be drawn on a small and on a wide sheet. */
+/** A picture as data: what is in it, and the lines between that. */
 export interface Scene<T = Numbered> {
   things: T[];
   lines: Link[];

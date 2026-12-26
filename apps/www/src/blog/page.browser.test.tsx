@@ -29,7 +29,7 @@ const block = (command: string): HTMLElement => {
   return found;
 };
 
-/** Articles that don't exist: one that changed later and one to begin with, about two subjects. */
+/** Articles that don't exist, about two subjects. The third is one to begin with. */
 const made = (count: number): Article[] =>
   Array.from({ length: count }, (_, i) => ({
     ...ARTICLES.worktrees,

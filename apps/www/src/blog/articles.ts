@@ -37,7 +37,7 @@ export const BLOG = {
   description: "Guides about git branches, migrations and coding agents on one local Postgres, with commands you can copy.",
 };
 
-/** Newest first. An article is an .mdx file here with a route in src/routes. */
+/** Newest first. An article is an .mdx file here, with a route for its page and one for its markdown in src/routes. */
 export const ARTICLES = {
   prismaReset: {
     slug: "prisma-reset-keep-your-data",

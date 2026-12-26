@@ -11,7 +11,8 @@ prerendered, so we can add dynamic routes later without changing the deploy mode
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
-who asked for less motion, they are simply finished.
+who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
+copy buttons, and `from-blog.tsx` shows the newest articles.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
@@ -39,7 +40,8 @@ the text itself, and uses these:
 - `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
   each. Every article has it. `only="prompt"` leaves out the command. Both texts come from `src/home/commands.ts`, also
   on the homepage, so don't type them in an article: a test fails when you do.
-- `<Table>`: ways of working next to each other.
+- `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
+  a row says what the row is about.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
   small pictures are in `ways.tsx`.
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
@@ -54,7 +56,7 @@ versions of an article come from its `.mdx` file, and `markdown.ts` writes the p
 “Copy page” copies. A new component needs its own lines in `markdown.ts`: the tests fail when the markdown misses
 some of the text.
 
-To add an article, write the file, add it to `articles.ts`, give it two routes next to the others in `src/routes`,
+To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
 the page and its `.md`, and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of
 those misses an article or has another date. Then make its image. Run every command before you publish it.
 
