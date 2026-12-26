@@ -39,7 +39,7 @@ async function foldersIn(root: string): Promise<string[]> {
   const list = (): ListDirEntries => listForPostgres(listing(root, files));
   for (const find of [findPrisma8MigrationsPath, findPrismaMigrationsPath, findDrizzleMigrationsPath]) {
     // Each finds the first one only: look again without that, until there is none left.
-    for (let found = await find(root, list()); found !== null; found = await find(root, list())) {
+    for (let found = await find(root, list(), true); found !== null; found = await find(root, list(), true)) {
       const inside = `${found}/`;
       folders.push(found);
       files = files.filter((file) => !file.startsWith(inside));

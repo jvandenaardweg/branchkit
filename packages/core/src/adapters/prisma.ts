@@ -55,7 +55,11 @@ function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
  * node_modules skipped, so the shallowest match wins; depth/size capped to stay fast
  * on huge trees. Returns the repo-relative path, or null when the repo has none.
  */
-export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
+export async function findPrismaMigrationsPath(
+  repoDir: string,
+  list: ListDirEntries = readDirEntries,
+  isListed = false
+): Promise<string | null> {
   // Probe the conventional location first — app-free installs re-run this on
   // every hook-triggered ensure, and the walk visits up to 2000 directories.
   // The probe applies the exact matcher the walk would.
@@ -63,7 +67,7 @@ export async function findPrismaMigrationsPath(repoDir: string, list: ListDirEnt
   if (isPrismaMigrationsDir("migrations", conventional)) {
     return DEFAULT_PRISMA_MIGRATIONS_PATH;
   }
-  return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries));
+  return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries), isListed);
 }
 
 /**

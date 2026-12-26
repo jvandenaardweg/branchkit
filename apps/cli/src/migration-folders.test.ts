@@ -84,7 +84,7 @@ describe("migrationFolders", () => {
     for (const named of [auth, "packages/auth"]) {
       expect((await folders(repo, named))?.checked).toBe(auth);
     }
-    expect((await folders(repo, auth))?.unchecked).toEqual(expect.arrayContaining(others(first, log)));
+    expect((await folders(repo, auth))?.unchecked).toEqual(others(dirname(dirname(deep)), first, log));
     expect((await folders(repo, log))?.checked).toBe(log);
     expect((await folders(repo, "apps/a/b/c/d/e/f/prisma/migrations"))?.checked).toBe("apps/a/b/c/d/e/f/prisma/migrations");
     expect(await folders(repo, "packages/au")).toBeNull();
