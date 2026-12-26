@@ -14,7 +14,8 @@ export interface Article {
   subject: Subject;
   /** One to begin with. These are on top of the overview, whatever their date. */
   first?: boolean;
-  cover: Scene;
+  /** The picture on its card and at the top of its page. Without one, both have only text. */
+  cover?: Scene;
   /** The day it went live, and the last day that its text really changed. Also in public/sitemap.xml: the build compares them. */
   published: string;
   updated: string;
@@ -43,17 +44,6 @@ export const ARTICLES = {
       "Prisma says it has to reset your database, and that all data will be lost. Find the line that says why, and fix it without losing a row.",
     summary: "Why Prisma asks for a reset, and how to fix it without losing a row.",
     subject: "Migrations",
-    cover: {
-      things: [
-        ["file", 0.1, 0.12, "w", 1],
-        ["file", 0.1, 0.88, "r", 2],
-        ["database", 0.86, 0.5, "g", 3],
-      ],
-      lines: [
-        [0, 2, "g"],
-        [1, 2, "r"],
-      ],
-    },
     published: "2026-12-26",
     updated: "2026-12-26",
   },
@@ -65,17 +55,6 @@ export const ARTICLES = {
     summary: "Worktrees share one local database, so one branch can break the others. Give each its own copy.",
     subject: "Branches",
     first: true,
-    cover: {
-      things: [
-        ["database", 0.1, 0.5, "w", 1],
-        ["database", 0.86, 0.12, "g", 2],
-        ["database", 0.86, 0.88, "g", 3],
-      ],
-      lines: [
-        [0, 1, "g"],
-        [0, 2, "g"],
-      ],
-    },
     published: "2026-12-26",
     updated: "2026-12-26",
   },

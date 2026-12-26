@@ -17,10 +17,10 @@
 .a-head { padding: 56px var(--in) 48px; }
 /* The top corners are behind the bar, so only half of them would show. */
 .a-head::after { clip-path: inset(12px 0 0); }
-.a-head h1 { max-width: 15em; } .a-head:not(.with-cover) h1 { font-size: clamp(44px, 5vw, 64px); }
+.a-head h1 { max-width: 15em; font-size: clamp(44px, 5vw, 64px); } .a-head .over + h1 { margin-top: 18px; font-size: clamp(34px, 4.2vw, 56px); }
 .a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
 .with-cover { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; column-gap: 30px; padding: 0; }
-.with-cover > div { padding: 60px var(--in); } .with-cover h1 { margin-top: 18px; font-size: clamp(34px, 3.6vw, 46px); }
+.with-cover > div { padding: 60px var(--in); } .with-cover .over + h1 { font-size: clamp(34px, 3.6vw, 46px); }
 .with-cover .cover { --panel: var(--ground); padding-right: 30px; }
 .over { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
 .over a { display: inline-block; margin: -13px -10px; padding: 13px 10px; }   /* easy to tap, and the text stays where it was */

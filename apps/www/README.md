@@ -44,9 +44,9 @@ Each article is an `.mdx` file in `src/blog`. It exports its sources and its con
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
   the homepage.
 
-Figures draw themselves when they come into view. The `cover` of an article in `articles.ts` never moves. It is
-the picture on its card and at the top of its page, as data: things, the lines between them, and the number of
-each thing.
+Figures draw themselves when they come into view. An article can also have a `cover` in `articles.ts`: the picture
+on its card and at the top of its page, which never moves. It is data: things, the lines between them, and the
+number of each thing. No article has one now, and without it both places have only text.
 
 Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button

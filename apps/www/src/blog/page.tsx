@@ -59,9 +59,11 @@ interface CardProps {
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
 const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={articlePath(article.slug)}>
-    <div className="panel">
-      <Cover scene={article.cover} />
-    </div>
+    {article.cover && (
+      <div className="panel">
+        <Cover scene={article.cover} />
+      </div>
+    )}
     <div className="txt">
       <p className="meta">
         <span>{article.subject}</span>
@@ -243,7 +245,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
   return (
     <BlogLayout path={articlePath(article.slug)}>
       <article>
-        <div className="cell a-head with-cover">
+        <div className={article.cover ? "cell a-head with-cover" : "cell a-head"}>
           <div>
             <p className="over">
               <a href="/blog">Blog</a>
@@ -251,7 +253,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
             <h1>{article.title}</h1>
             <p className="sub">{article.description}</p>
           </div>
-          <Cover scene={article.cover} />
+          {article.cover && <Cover scene={article.cover} />}
         </div>
         <div className="cell strip">
           <div className="by">

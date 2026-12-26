@@ -299,6 +299,33 @@ describe("the contents of an article", () => {
   });
 });
 
+describe("the picture of an article", () => {
+  const cover: Article["cover"] = {
+    things: [
+      ["file", 0.1, 0.12, "w", 1],
+      ["database", 0.86, 0.88, "g", 2],
+    ],
+    lines: [[0, 1, "g"]],
+  };
+
+  it("is on its card and at the top of its page", async () => {
+    const [first, ...others] = made(2);
+    const articles = [{ ...first, cover }, ...others];
+    await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
+    expect($$(".with-cover .cover")).toHaveLength(1);
+    await show(<BlogPage articles={articles} />);
+    expect($$(".a-card").map((card) => card.querySelectorAll(".panel .cover").length)).toEqual([1, 0]);
+  });
+
+  it("leaves no empty place when there is none", async () => {
+    const articles = made(2);
+    await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
+    expect($$(".with-cover, .cover, .panel")).toHaveLength(0);
+    await show(<BlogPage articles={articles} />);
+    expect($$(".cover, .panel")).toHaveLength(0);
+  });
+});
+
 describe("below an article", () => {
   it("is nothing to read next while there is no other one", async () => {
     await show(<ArticlePage article={ARTICLES.worktrees} text={text} articles={[ARTICLES.worktrees]} />);
