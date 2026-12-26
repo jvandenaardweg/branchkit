@@ -101,6 +101,8 @@ export const DetailPanel = memo(function DetailPanel({
     // A deep link can name the data tab for a worktree whose trigger is disabled
     // (no DB / unreachable) — coerce to Overview instead of rendering a dead diff.
     const dataTabEnabled = wt.dbExists && reachable;
+    // Another database closes an open question: what was asked was about the one before.
+    const dialogKey = `${wt.path}:${wt.dbName}`;
     const activeTab = tab === "data" && !dataTabEnabled ? "overview" : tab;
     return (
       <section className="flex min-h-0 flex-1 flex-col bg-card">
@@ -113,7 +115,7 @@ export const DetailPanel = memo(function DetailPanel({
                   branch={wt.branch ?? ""}
                   busy={busy}
                   busyHere={busyWorktreePath === wt.path}
-                  key={wt.path}
+                  key={dialogKey}
                   onConfirm={() => onAction({ kind: "promote", dbName: wt.dbName, worktreePath: wt.path })}
                   onReviewDiff={() => onTabChange("data")}
                   projectId={projectId}
@@ -125,7 +127,7 @@ export const DetailPanel = memo(function DetailPanel({
               ) : null}
               <WorktreeHeaderActions
                 busy={busy}
-                key={`menu:${wt.path}`}
+                key={`menu:${dialogKey}`}
                 onAction={onAction}
                 onSetProtected={onSetProtected}
                 reachable={reachable}
@@ -150,7 +152,7 @@ export const DetailPanel = memo(function DetailPanel({
             <WorktreeDetail
               busy={busy}
               busyWorktreePath={busyWorktreePath}
-              key={wt.path}
+              key={dialogKey}
               onAction={onAction}
               onOpenTab={onTabChange}
               projectId={projectId}

@@ -426,6 +426,18 @@ describe("dropWorktreeDb", () => {
     ]);
   });
 
+  it("keeps rows that a merge left only there, also when it notes them just before the drop", async () => {
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_x");
+    pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", leftBehind: "2" });
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
+    await expect(dropWorktreeDb(ctx, "app_dev_wt_x", { keepLeftBehind: true })).rejects.toThrow(/rows that its last merge left only there/);
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+    await dropWorktreeDb(ctx, "app_dev_wt_x");
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
+  });
+
   it("refuses to drop the base or snapshot database", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");

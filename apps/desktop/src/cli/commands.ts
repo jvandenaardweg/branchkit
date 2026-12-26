@@ -520,7 +520,7 @@ async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<Remov
       await markWorktreeRemoved(cli.ctx, dbName);
       return { action: "marked", dbName, reason: "has the only copy of rows" };
     }
-    await dropWorktreeDb(cli.ctx, dbName);
+    await dropWorktreeDb(cli.ctx, dbName, { keepLeftBehind: true });
     return { action: "dropped", dbName };
   }
   await markWorktreeRemoved(cli.ctx, dbName);

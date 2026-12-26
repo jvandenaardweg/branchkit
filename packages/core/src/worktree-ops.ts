@@ -1552,15 +1552,24 @@ export async function noteLeftOver(ctx: WorktreeOpsContext, { meta, name }: DbWi
 
 /**
  * Drop a worktree database and its shadow, disconnecting their clients; with `force: false` Postgres refuses while there are any.
+ * With `keepLeftBehind` it refuses one with rows that a merge left only there, for when nobody was asked about them.
  * Resolves to whether the database was still there: another Branchkit can have dropped it just now.
  */
-export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts: { force?: boolean } = {}): Promise<boolean> {
+export async function dropWorktreeDb(
+  ctx: WorktreeOpsContext,
+  dbName: string,
+  opts: { force?: boolean; keepLeftBehind?: boolean } = {}
+): Promise<boolean> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
   const wasThere = await withBranchLock(ctx, dbName, async () => {
     // Asked again: it can have been pinned while this one waited.
     await assertNotProtectedDb(ctx.connector, dbName);
+    // A merge holds this lock, and only notes at its end what it left behind.
+    if (opts.keepLeftBehind && (await readDbMeta(ctx.connector, dbName)).leftBehind !== undefined) {
+      throw new RefusalError(`keeping "${dbName}" — it has rows that its last merge left only there`, { code: "IN_USE" });
+    }
     // The shadow (if the project ever opted in) is useless without its parent — drop
     // it too, but ONLY a database whose provenance says it is this parent's shadow:
     // a branch literally named "<x>_shadow" legitimately owns the same name, and a

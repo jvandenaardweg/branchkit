@@ -17,7 +17,6 @@ import {
   promoteWorktreeDb,
   type PromoteRequest,
   purgeProjectDbs,
-  readDbMeta,
   refreshSnapshot,
   repairCollation,
   restoreBackupDb,
@@ -37,7 +36,7 @@ import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../
 export interface WorktreeOps {
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
-  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<unknown>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, opts?: { keepLeftBehind?: boolean }): Promise<unknown>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<unknown>;
@@ -237,10 +236,7 @@ export async function runAction(
       if (doubt === undefined) {
         throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "IN_USE" });
       }
-      if (request.unattended && (await readDbMeta(ctx.connector, request.dbName)).leftBehind !== undefined) {
-        throw new RefusalError(`keeping "${request.dbName}" — it has rows that its last merge left only there`, { code: "IN_USE" });
-      }
-      await ops.dropWorktreeDb(ctx, request.dbName);
+      await ops.dropWorktreeDb(ctx, request.dbName, { keepLeftBehind: request.unattended });
       break;
     }
     case "sweepOrphans": {

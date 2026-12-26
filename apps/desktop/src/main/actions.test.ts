@@ -369,25 +369,15 @@ describe("runAction", () => {
     expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
   });
 
-  it("dropOrphan keeps a database with rows that are nowhere else, unless the user asked for it", async () => {
-    const { ops, calls } = fakeOps(["app_dev_wt_gone"]);
+  it("dropOrphan has rows that are nowhere else kept, unless the user asked for it", async () => {
+    const { ops } = fakeOps(["app_dev_wt_gone"]);
+    const kept: unknown[] = [];
+    ops.dropWorktreeDb = (_ctx, _dbName, opts) => Promise.resolve(kept.push(opts?.keepLeftBehind));
     const { onEvent } = collect();
-    const pg = new FakePg();
-    pg.dbs.add("app_dev_wt_gone");
-    pg.comments.set("app_dev_wt_gone", { leftBehind: "2" });
-    const drop = (unattended: boolean): Promise<void> =>
-      runAction(
-        makeDeps({ ctx: { connector: pg } }),
-        { dbName: "app_dev_wt_gone", kind: "dropOrphan", unattended },
-        onEvent,
-        undefined,
-        ops
-      );
-
-    await expect(drop(true)).rejects.toThrow(/rows that its last merge left only there/);
-    expect(calls.some(([name]) => name === "drop")).toBe(false);
-    await drop(false);
-    expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
+    for (const unattended of [true, false]) {
+      await runAction(makeDeps(), { dbName: "app_dev_wt_gone", kind: "dropOrphan", unattended }, onEvent, undefined, ops);
+    }
+    expect(kept).toEqual([true, false]);
   });
 
   it("dropOrphan rejects a non-worktree-clone name without touching the catalog", async () => {
