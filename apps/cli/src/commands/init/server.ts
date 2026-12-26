@@ -37,11 +37,21 @@ export async function readServer(url: string): Promise<Server> {
   return { databases, major: await serverMajorVersion(connector) };
 }
 
+/** Whether `name` is a backup by Branchkit up to 0.6.0 of one of `databases`: it cut a long name without the hash that tells whose it is. */
+function isOldBackup(name: string, databases: ServerDb[]): boolean {
+  const cut = /^(.{44})_bak_\d{14}$/.exec(name)?.[1];
+  return cut !== undefined && databases.some((db) => db.name !== name && db.name.startsWith(cut));
+}
+
 /** The databases to choose a base from: not Postgres' own, nor any copy Branchkit made. */
 export function baseChoices(databases: ServerDb[]): ServerDb[] {
   const namings = databases.flatMap((db) => namingFor(db.name) ?? []);
   return databases.filter(
-    (db) => db.name !== "postgres" && !isDerivedDb(db.meta) && !namings.some((naming) => isBackupDbName(db.name, naming))
+    (db) =>
+      db.name !== "postgres" &&
+      !isDerivedDb(db.meta) &&
+      !namings.some((naming) => isBackupDbName(db.name, naming)) &&
+      !isOldBackup(db.name, databases)
   );
 }
 
