@@ -66,7 +66,7 @@ squashed into one, with its title as the subject. The commit hook doesn't check 
   the changelog. All other types do neither, so a change that users notice would go out without a word as a `chore` or
   `refactor`. For an update of dependencies that users need, use `fix(deps)`.
 - **What only touches `apps/desktop`, `apps/www` or `packages/ui` releases nothing.** One other file in the same pull request, such as
-  `pnpm-lock.yaml`, changes that: then a `feat(www)` releases the CLI, so call it `chore(www)`.
+  `pnpm-lock.yaml`, changes that: then a `feat(www)` or `fix(www)` releases the CLI, so call it `chore(www)`.
 - **One logical change per commit on `main`**, so normally one per pull request: its subject is one line in the changelog.
 - **Ask the user before you make a breaking change.** It gets a `!` after the type, and a `BREAKING CHANGE:` footer in the commit
   message that says what broke and what to do about it.
@@ -77,7 +77,7 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
 ## Docs, website and research
 
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`, the reference in
-  `apps/cli/README.md` or the website. It has what we call the databases, where each thing goes and how we write.
+  `apps/cli/README.md`, the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write.
 - **Follow the writing guide for every guide, blog post and comparison on the website.** Before you write
   or change one, read the Google Doc "How we write articles for Branchkit" in the maintainer's `Branchkit` folder in Google
   Drive, and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,
