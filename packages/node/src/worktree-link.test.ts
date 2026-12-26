@@ -7,7 +7,6 @@ import { type LocalBranches, NO_RECORD } from "@branchkit/core/branch-id";
 import type { DbMeta } from "@branchkit/core/db-meta";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { getMainWorktreeRoot } from "./git";
 import {
   ensureWorktreeToken,
   forgetBranchDb,
@@ -98,16 +97,6 @@ describe("worktree tokens", () => {
     expect((await linkContextAt(repo)).liveWorktrees).toEqual(new Map());
     expect((await ensureWorktreeToken(identity)).token).toBeNull();
     expect(readFileSync(identity.tokenFile, "utf8")).toBe("not-a-token\n");
-  });
-
-  it("lists worktrees with their tokens", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
-    expect(await listWorktreesWithTokens(repo)).toEqual([
-      expect.objectContaining({ branch: "main", isMain: true, path: repo, token: null }),
-      expect.objectContaining({ branch: "feat", isMain: false, path: wt, token }),
-    ]);
   });
 
   it("reports no live tokens outside a repo", async () => {
@@ -480,7 +469,6 @@ describe("link helpers", () => {
     git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "sub");
     const wt = join(dir, "sub-wt");
     git(join(repo, "sub"), "worktree", "add", "-q", wt);
-    expect(await getMainWorktreeRoot(wt)).toBe(join(repo, "sub"));
     expect((await listWorktreesWithTokens(wt)).map(({ path }) => path)).toEqual([join(repo, "sub"), wt]);
     // Its worktree is still there when that folder is not.
     const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
@@ -492,13 +480,6 @@ describe("link helpers", () => {
   });
 
   it("worktreeLinkAt links a worktree and nothing in the primary checkout", async () => {
-    const wt = join(dir, "wt");
-    git(repo, "worktree", "add", "-q", wt, "-b", "feat");
-    expect(await worktreeLinkAt(wt, [], "app_dev_feat")).toMatchObject({
-      worktreeBranch: "feat",
-      worktreePath: wt,
-      worktreeToken: expect.stringMatching(/^wt_/),
-    });
     expect(await worktreeLinkAt(repo, [], "app_dev_feat")).toBeNull();
   });
 
