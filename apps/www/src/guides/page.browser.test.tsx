@@ -121,9 +121,8 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 });
 
 it("starts with the answer, right under the title", () => {
-  const first = $(".prose").firstElementChild as HTMLElement;
-  expect($("h2", first).textContent).toBe("Key takeaways");
-  expect($$("li", first).length).toBeGreaterThan(2);
+  expect($(".prose > :first-child").textContent).toBe("Key takeaways");
+  expect($$(".prose > :first-child + ol > li").length).toBeGreaterThan(2);
 });
 
 describe("a heading", () => {

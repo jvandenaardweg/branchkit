@@ -214,15 +214,7 @@ const heading = (Tag: "h2" | "h3") =>
     );
   };
 
-/** The answer first, for who reads nothing else. It is not in the contents, since it is right above them. */
-const Takeaways = ({ children }: { children: ReactNode }) => (
-  <section className="takeaways" aria-labelledby="takeaways">
-    <h2 id="takeaways">Key takeaways</h2>
-    {children}
-  </section>
-);
-
-const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table, Figure, Takeaways, H2: heading("h2"), H3: heading("h3") };
+const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table, Figure, H2: heading("h2"), H3: heading("h3") };
 
 /** The name is always next to it, so the picture itself needs no text. */
 const Photo = ({ size }: { size: number }) => <img className="author" src={photo} width={size} height={size} alt="" />;

@@ -91,17 +91,12 @@
 /* ---------- Text to read: a little quieter than titles, about 70 characters on a line ---------- */
 .prose { container-type: inline-size; counter-reset: figure; padding: 40px 70px 84px; font-size: 18px; line-height: 1.7; color: #d6d5cd; }
 .prose > * { max-width: 740px; } .prose > :is(p, ul, ol) { max-width: 690px; }
-.prose p { text-wrap: pretty; } .prose > * + p { margin-top: 20px; }
+.prose :is(p, li) { text-wrap: pretty; } .prose > * + p { margin-top: 20px; }
 .prose :is(h2, h3) { position: relative; color: var(--ink); }
-.prose h2 { margin-top: 76px; font-size: 30px; line-height: 1.2; letter-spacing: -.024em; } .prose h2 + * { margin-top: 16px; }
+.prose h2 { margin-top: 76px; font-size: 30px; line-height: 1.2; letter-spacing: -.024em; } .prose h2 + * { margin-top: 16px; } .prose > h2:first-child { margin-top: 0; }
 .prose h3 { margin-top: 52px; font-size: 23px; line-height: 1.3; letter-spacing: -.02em; } .prose h3 + p { margin-top: 12px; }
 .prose :is(ul, ol) { margin: 16px 0 0; padding-left: 22px; } .prose ul { list-style: disc; } .prose li + li { margin-top: 8px; } .prose li::marker { color: var(--quiet); }
 .prose :not(pre) > code { padding: 2px 5px; border-radius: 3px; background: #20201e; color: var(--ink); font-size: .86em; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-
-/* The answer in a few lines, before the text. Its heading is small, like the ones at the end. */
-.prose .takeaways { max-width: 740px; margin-bottom: 32px; padding: 22px 24px 24px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-.prose .takeaways h2 { margin: 0; font: 14px/1.4 var(--mono); letter-spacing: -.02em; } .takeaways ul { margin-top: 12px; font-size: 17px; line-height: 1.55; color: var(--ink); text-wrap: pretty; }
-@media (max-width: 640px) { .prose .takeaways { padding: 18px 16px 20px; } .takeaways ul { font-size: 16px; } }
 
 /* The link of a heading, in the room on its left. Not where there is no room, or nothing to point with. */
 .prose .to-here { position: absolute; top: 0; left: -34px; display: grid; place-items: center; width: 34px; height: 1lh; color: var(--quiet); opacity: 0; transition: opacity .12s, color .12s; }
@@ -129,7 +124,7 @@
 .fig figcaption { font-size: 16px; line-height: 1.5; color: var(--quiet); } .fig b { font-weight: 500; color: var(--ink); }
 .fig figcaption p::before { content: "Fig. " counter(figure); margin-right: 10px; font: 15px var(--mono); }
 .prose .fig ol { display: grid; gap: 10px; margin-top: 14px; padding: 0; list-style: none; }
-.prose .fig li { position: relative; margin: 0; padding-left: 36px; text-wrap: pretty; }
+.prose .fig li { position: relative; margin: 0; padding-left: 36px; }
 .fig li::before { content: counter(list-item); position: absolute; left: 0; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--edge); border-radius: 50%; font-size: 13px; color: var(--ink); }
 
 /* ---------- Code ---------- */

@@ -1,6 +1,7 @@
 {/* Every command here was run as written. Run them again before you change one, and set `updated` in guides.ts. */}
 
 export const contents = [
+  { id: "takeaways", name: "Key takeaways" },
   { id: "problem", name: "What goes wrong" },
   { id: "by-hand", name: "The old way: by hand" },
   { id: "branchkit", name: "The new way: Branchkit" },
@@ -22,14 +23,12 @@ export const sources = [
   ["Prisma 8: a database from another branch", "https://www.prisma.io/docs/orm/reference/error-reference#MIGRATION.SIGNATURE_NOT_IN_GRAPH"],
 ];
 
-<Takeaways>
+<H2 id="takeaways">Key takeaways</H2>
 
-- Give every git worktree its own copy of your dev database, by hand or with Branchkit.
-- On a shared database, a migration in one branch can break the app in all the others.
-- With Branchkit you run `branchkit new`, instead of copying the database with `createdb` and changing `.env` yourself.
-- Branchkit can also undo a mistake, and merge the rows you changed into your dev database.
-
-</Takeaways>
+1. Give every git worktree its own copy of your dev database, by hand or with Branchkit.
+2. On a shared database, a migration in one branch can break the app in all the others.
+3. With Branchkit you run `branchkit new`, instead of copying the database with `createdb` and changing `.env` yourself.
+4. Branchkit can also undo a mistake, and merge the rows you changed into your dev database.
 
 With git worktrees you can work on several branches at the same time. Every branch gets its own folder, with its own files. But the app in each of those folders still uses the same local database: your dev database. When one branch changes it, it changes for all the others too.
 

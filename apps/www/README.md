@@ -28,9 +28,8 @@ three others, first those about the same subject.
 
 Each guide is an `.mdx` file in `src/guides`. It exports its sources and its contents, and uses these in its text:
 
-- `<Takeaways>`: the answer in a few bullets, before anything else.
-- `<H2 id>` and `<H3 id>`: a heading with a link to itself. Every one is also in `contents`, where `inside`
-  makes it a part of the one before it.
+- `<H2 id>` and `<H3 id>`: a heading with a link to itself. The first one is “Key takeaways”, with a short list.
+  Every heading is also in `contents`, where `inside` makes it a part of the one before it.
 - ` ```sh `: commands, with a copy button. ` ```ansi ` shows what a terminal prints, where `\e[31m` starts red
   text and `\e[0m` ends it. [Shiki](https://shiki.style) colors both while the site is built, with the colors in
   `highlight.ts`.

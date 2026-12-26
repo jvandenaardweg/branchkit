@@ -65,7 +65,7 @@ describe("a page", () => {
     const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
-    expect(headings).toEqual(["takeaways", ...links, "h-close"]);
+    expect(headings).toEqual([...links, "h-close"]);
   });
 
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {
