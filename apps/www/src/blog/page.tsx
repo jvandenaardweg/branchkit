@@ -2,21 +2,27 @@ import { useEffect, useId, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { REPO } from "../home/commands";
+import { startCopy } from "../home/copy";
+import { ICONS } from "../home/drawing";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, SUBJECTS } from "./articles";
+import { $, startAll } from "../home/stage";
+import { startPictures } from "../home/start";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, firstWhere, inOrder, markdownPath, SUBJECTS } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
-import { Figure } from "./figure";
+import { Figure } from "./figures";
 import { InstallBox } from "./install";
-import { startBlog } from "./start";
+import { useCopy } from "./use-copy";
 import { Opening, Ways } from "./ways";
 
 import "./blog.css";
 
 const Day = ({ date }: { date: string }) => <time dateTime={date}>{dayOf(date)}</time>;
+
+const startBlog = () => startAll({ pictures: startPictures, copy: startCopy });
 
 /** The bar at the top, the footer and the buttons of every page under /blog. */
 function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: string }) {
@@ -37,9 +43,7 @@ function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: 
         <External className="gh" href={REPO}>
           GitHub
         </External>
-        <CopyButton kind="prompt" place="blog">
-          Copy install prompt
-        </CopyButton>
+        <CopyButton kind="prompt" place="blog" />
       </header>
       <main id="main">
         <div className="body">{children}</div>
@@ -138,26 +142,36 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
   );
 }
 
-const CopyIcon = ({ d }: { d: string }) => (
+const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path className="copy-icon" d={d} />
-    <path className="done-icon" d="m5 12.500 4.500 4.500L19 7.500" />
+    <path className="copy-icon" d={ICONS[name]} />
+    <path className="done-icon" d={ICONS.check} />
   </svg>
 );
 
-/** A block of code, which Shiki already colored (highlight.ts). What a terminal prints is not there to copy. */
+/**
+ * A block of code, which Shiki already colored (highlight.ts). The button copies it as it is written, without the line breaks that a
+ * narrow screen adds. What a terminal prints is not there to copy.
+ */
 function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const id = useId();
+  const { result, copy } = useCopy("Copying did not work. Select the text and copy it.");
   const output = lang === "ansi";
   return (
     <div className={output ? "code out" : "code"}>
-      {/* A long line goes on under itself, so there is nothing to scroll with the keyboard. */}
-      <pre {...pre} id={id} tabIndex={undefined}>
+      <pre {...pre} id={id}>
         {children}
       </pre>
       {!output && (
-        <button className="copy" type="button" aria-label="Copy:" id={`${id}copy`} aria-labelledby={`${id}copy ${id}`}>
-          <CopyIcon d="M9 9h11v11H9zM15 9V4H4v11h5" />
+        <button
+          className={result?.ok ? "copy copied" : "copy"}
+          type="button"
+          aria-label="Copy:"
+          id={`${id}copy`}
+          aria-labelledby={`${id}copy ${id}`}
+          onClick={({ currentTarget }) => copy($("code", currentTarget.parentElement as HTMLElement).textContent)}
+        >
+          <CopyIcon name="copy" />
         </button>
       )}
     </div>
@@ -201,13 +215,19 @@ const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => 
   </code>
 );
 
-/** A heading with a link to itself on its left, which shows when you point at the heading. */
+/** A heading with a link to itself on its left, which shows when you point at the heading. A click on it also copies its address. */
 const heading = (Tag: "h2" | "h3") =>
   function Heading({ id, children }: { id: string; children: string }) {
+    const { result, copy } = useCopy();
     return (
       <Tag id={id} aria-labelledby={`${id}-text`}>
-        <a className="to-here" href={`#${id}`} aria-label={`Copy link to: ${children}`}>
-          <CopyIcon d="M10 14a5 5 0 0 0 7.100 0l3-3a5 5 0 0 0-7.100-7.100l-1.500 1.500M14 10a5 5 0 0 0-7.100 0l-3 3a5 5 0 0 0 7.100 7.100l1.500-1.500" />
+        <a
+          className={result?.ok ? "to-here copied" : "to-here"}
+          href={`#${id}`}
+          aria-label={`Copy link to: ${children}`}
+          onClick={({ currentTarget }) => copy(currentTarget.href)}
+        >
+          <CopyIcon name="link" />
         </a>
         <span id={`${id}-text`}>{children}</span>
       </Tag>
@@ -284,10 +304,8 @@ interface ArticlePageProps {
 }
 export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps) {
   const { default: Text, contents } = text;
-  // The ones about the same subject first.
-  const isRelated = ({ subject }: Article) => subject === article.subject;
   const others = articles.filter(({ slug }) => slug !== article.slug);
-  const next = [...others.filter(isRelated), ...others.filter((other) => !isRelated(other))].slice(0, 3);
+  const next = firstWhere(others, ({ subject }) => subject === article.subject).slice(0, 3);
   return (
     <BlogLayout path={articlePath(article.slug)}>
       <article>
@@ -304,19 +322,25 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
         <div className="cell strip">
           <div className="by">
             <Photo size={48} />
-            <p className="meta">
-              By <External href={AUTHOR.url}>{AUTHOR.name}</External>, creator of Branchkit{" "}
-              <span className="whole">
-                <i>· </i>
-                <Day date={article.published} />
-              </span>{" "}
-              {article.updated !== article.published && (
+            <div className="meta">
+              <p className="name">
+                <b>{AUTHOR.name}</b>
+                <Profiles />
+              </p>
+              <p>
+                Creator of Branchkit{" "}
                 <span className="whole">
                   <i>· </i>
-                  Updated on <Day date={article.updated} />
-                </span>
-              )}
-            </p>
+                  <Day date={article.published} />
+                </span>{" "}
+                {article.updated !== article.published && (
+                  <span className="whole">
+                    <i>· </i>
+                    Updated on <Day date={article.updated} />
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
           <CopyPage article={article} text={text} />
         </div>

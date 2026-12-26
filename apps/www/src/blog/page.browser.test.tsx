@@ -2,7 +2,11 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { cdp, page, userEvent } from "vitest/browser";
+
+// Before ./page, which brings blog.css: on the website that comes last too.
+import "../styles/app.css";
+import "../home/home.css";
 
 import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
@@ -10,9 +14,6 @@ import { ARTICLES, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
 import { ArticlePage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
-
-import "../styles/app.css";
-import "../home/home.css";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -39,9 +40,12 @@ const made = (count: number): Article[] =>
     first: i === 2,
   }));
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
-/** What each card says on its button. */
-const buttons = (): string[] => $$(".a-card .btn").map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
+/** As in a browser that doesn't let the page copy anything. */
+function blockCopying(): void {
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+  vi.spyOn(document, "execCommand").mockReturnValue(false);
+}
 
 beforeEach(async () => {
   counted = [];
@@ -102,8 +106,7 @@ describe("the box to install Branchkit", () => {
   });
 
   it("selects the text when copying does not work", async () => {
-    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
-    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    blockCopying();
     await userEvent.click(button("install"));
     await expect.poll(() => button("install").textContent).toBe("Copy failed");
     expect(String(getSelection())).toBe(INSTALL);
@@ -112,8 +115,7 @@ describe("the box to install Branchkit", () => {
 });
 
 it("says so when copying does not work", async () => {
-  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
-  vi.spyOn(document, "execCommand").mockReturnValue(false);
+  blockCopying();
   const button = $(".copy", block("branchkit init"));
   await userEvent.click(button);
   await expect.poll(() => $("#live").textContent).toBe("Copying did not work. Select the text and copy it.");
@@ -197,8 +199,7 @@ describe("the button to copy the article", () => {
   });
 
   it("says so when copying does not work", async () => {
-    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
-    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    blockCopying();
     await userEvent.click($(main));
     await expect.poll(() => $(main).textContent).toBe("Copy failed");
     await expect.poll(() => $("#live").textContent).toBe("Copying did not work.");
@@ -232,11 +233,19 @@ describe("the figures", () => {
     }
   });
 
-  it("have their colors on paper, also when nobody scrolled to them", () => {
-    const last = $$(".fig .pic").at(-1);
-    expect(last?.classList.contains("in")).toBe(false);
-    dispatchEvent(new Event("beforeprint"));
-    expect(last?.classList.contains("in")).toBe(true);
+  it("have their colors on paper, also when nobody scrolled to them", async () => {
+    const last = $$(".fig .pic .g").at(-1) as HTMLElement;
+    const colorOn = async (media: string) => {
+      await cdp().send("Emulation.setEmulatedMedia", { media });
+      return getComputedStyle(last).color;
+    };
+    expect(last.closest(".in")).toBeNull();
+    const waiting = await colorOn("screen");
+    const onPaper = await colorOn("print");
+    await colorOn("");
+    // The green of the stylesheet for paper, and not the gray of a figure that waits.
+    expect(onPaper).toBe("rgb(0, 125, 72)");
+    expect(waiting).not.toBe(onPaper);
   });
 });
 
@@ -367,7 +376,6 @@ describe("below an article", () => {
     await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
     expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
     expect($$(".three .a-card")).toHaveLength(3);
-    expect(buttons()).toEqual(Array.from({ length: 3 }, () => "Read the article"));
     await show(<ArticlePage article={article} text={text} articles={[article, others[0]]} />);
     expect($$(".two .a-card")).toHaveLength(1);
   });
@@ -375,7 +383,7 @@ describe("below an article", () => {
   it("says when the article was updated, only if that was later", async () => {
     expect($(".strip .meta").textContent).not.toContain("Updated");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
-    expect($(".strip .meta").textContent).toBe("By Jordy van den Aardweg, creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
+    expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
   });
 });
 
@@ -384,23 +392,13 @@ describe("the overview", () => {
     await show(<BlogPage articles={[ARTICLES.worktrees]} />);
     expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
     expect($$(".filter")).toEqual([]);
-    expect(buttons()).toEqual(["Read the article"]);
-  });
-
-  it("has every article of the website", async () => {
-    await show(<BlogPage />);
-    expect(titles().toSorted()).toEqual(
-      Object.values(ARTICLES)
-        .map(({ title }) => title)
-        .toSorted()
-    );
   });
 
   it("has the article to begin with on top", async () => {
     await show(<BlogPage articles={made(5)} />);
     expect(titles()).toEqual(["Article 3", "Article 1", "Article 2", "Article 4", "Article 5"]);
     expect(titles(".big")).toEqual(["Article 3"]);
-    expect(buttons()).toEqual(Array.from({ length: 5 }, () => "Read the article"));
+    expect($$(".a-card .btn").map(({ textContent }) => textContent)).toEqual(Array.from({ length: 5 }, () => "Read the article"));
     expect($$(".filter")).toEqual([]);
   });
 

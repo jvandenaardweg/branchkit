@@ -6,11 +6,14 @@
 @media (max-width: 640px) { .blog { --in: 20px; } }
 @media (max-width: 480px) { .blog { --in: 16px; } }
 
+/* The icons: lines, in the color of the text around them. */
+:is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
 /* ---------- Top bar and footer ---------- */
 .blog .top .btn { margin-left: 6px; }
 .blog .foot { padding-inline: var(--in); }
-/* Unlike on the homepage, the button is always there. GitHub is also in the footer. */
-@media (max-width: 600px) { .blog .top .btn { position: static; } .blog .top .gh { display: none; } }
+/* Unlike on the homepage, the button is there from the start. Next to it there is no room for GitHub, which is also in the footer. */
+@media (max-width: 600px) { .blog .top .btn { position: static; } } @media (min-width: 351px) and (max-width: 600px) { .blog .top .gh { display: none; } }
 @media (max-width: 380px) { .blog .top .btn { margin: 0; } }
 
 /* ---------- Opening ---------- */
@@ -29,15 +32,15 @@
 .copy-page { position: relative; display: flex; }
 .copy-page .btn { min-height: 44px; gap: 10px; padding: 0 14px; font-size: 15px; } .copy-page .btn span { min-width: 76px; text-align: left; }
 .copy-page .btn:first-child { border-radius: 4px 0 0 4px; } .copy-page .btn + .btn { width: 44px; margin-left: -1px; padding: 0; border-radius: 0 4px 4px 0; }
-.copy-page svg { flex: none; width: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .copy-page [aria-expanded=true] svg { rotate: 180deg; }
-.copy-page ul { position: absolute; z-index: 14; top: calc(100% + 8px); right: 0; width: 320px; max-width: calc(100vw - 2 * var(--in)); padding: 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .copy-page [hidden] { display: none; }
+.copy-page svg { flex: none; width: 20px; } .copy-page [aria-expanded=true] svg { rotate: 180deg; }
+.copy-page ul { position: absolute; z-index: 14; top: calc(100% + 8px); right: 0; width: 320px; max-width: calc(100vw - 2 * var(--in)); padding: 6px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
 .copy-page li > * { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 1.4; text-align: left; text-decoration: none; }
 .copy-page li span { color: var(--quiet); } .copy-page li b { display: block; font-size: 16px; font-weight: 500; color: var(--ink); }
 .copy-page li > :active { background: #2a2a28; } @media (hover: hover) { .copy-page li > :hover { background: #232321; } }
 .by { display: flex; align-items: center; gap: 14px; } .by .meta { text-wrap: balance; }
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
-.small { font: 14px/1.4 var(--mono); letter-spacing: -.02em; }
+.strip .name { display: flex; align-items: center; white-space: nowrap; } .strip .name b { font-size: 17px; } .strip .profiles { margin: -11px 0 -9px 6px; } .by b { font-weight: 500; color: var(--ink); }
 .blog :is(.prose, .meta, .over) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 @media (hover: hover) { .blog :is(.prose, .meta, .over) a:hover { text-decoration-color: currentColor; } }
 
@@ -75,7 +78,7 @@
 .where button::after { content: ""; position: absolute; left: 0; bottom: -1px; width: calc(var(--read, 0) * 100%); height: 2px; background: var(--leaf); }
 /* As high as fits below the bar. A longer list ends halfway a row, so that you see there is more. The columns are inside what scrolls:
    with a height of their own, the last parts would go into a column off the screen. */
-.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - 148px); max-height: calc(round(down, 100dvh - 180px, 44px) + 32px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .where [hidden] { display: none; }
+.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - 148px); max-height: calc(round(down, 100dvh - 180px, 44px) + 32px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
 .where ul { columns: 2; column-gap: 40px; }
 /* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
 .where:has([aria-expanded=true])::before { content: ""; position: absolute; top: 100%; left: 50%; width: 100vw; height: 100vh; translate: -50% 0; background: rgb(0 0 0 / .5); }
@@ -92,7 +95,7 @@
 .with-side { display: grid; grid-template-columns: minmax(0, 1fr) var(--aside); margin-top: -1px; }
 .side { grid-area: 1 / 2; margin-left: -1px; padding: 56px 24px 56px 40px; } .with-side > .prose { grid-area: 1 / 1; }
 /* A row is as high as a link, and the line runs from the middle of one to the middle of the next. */
-.graph { --row: 40px; position: sticky; top: 112px; } .graph .small { margin-bottom: 14px; }
+.graph { --row: 40px; position: sticky; top: 112px; } .graph .over { margin-bottom: 14px; }
 .graph li { --s: clamp(0, var(--read, 0) * var(--n) - var(--i), 1); position: relative; }
 .graph a { display: flex; align-items: center; min-height: var(--row); padding-left: 28px; font-size: 16px; line-height: 1.3; transition: color .15s; } .graph .inside a { padding-left: 46px; }
 .graph svg { position: absolute; left: 0; top: calc(var(--row) / 2); width: 40px; height: var(--row); overflow: visible; fill: none; stroke: #3b3a36; stroke-width: 1.5; pointer-events: none; }
@@ -100,7 +103,7 @@
 .graph li::after { content: ""; position: absolute; left: 0; top: calc(var(--row) / 2 - 5px); width: 10px; height: 10px; border: 1.5px solid #55544e; border-radius: 50%; background: var(--ground); transition: background .2s, border-color .2s; } .graph .inside::after { left: 20px; }
 .graph li:has(.past, [aria-current])::after { border-color: var(--leaf); } .graph li:has(.past)::after { background: var(--leaf); }
 @media (max-height: 640px) { .graph { --row: 30px; top: 80px; } }
-@media (prefers-reduced-motion: reduce) { .graph :is(a, li::after), .graph li::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .graph a, .graph li::after { transition: none; } }
 
 /* ---------- Text to read: a little quieter than titles, about 70 characters on a line ---------- */
 .prose { container-type: inline-size; counter-reset: figure; padding: 40px var(--in) 84px; font-size: 18px; line-height: 1.7; color: #d6d5cd; }
@@ -113,10 +116,10 @@
 .prose :not(pre) > code { padding: 2px 5px; border-radius: 3px; background: #20201e; color: var(--ink); font-size: .86em; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
 /* The link of a heading, in the room on its left. Not where there is no room, or nothing to point with. */
-.prose .to-here { position: absolute; top: 0; left: -34px; display: grid; place-items: center; width: 34px; height: 1lh; color: var(--quiet); opacity: 0; transition: opacity .12s, color .12s; }
-.to-here svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.prose .to-here { position: absolute; top: 0; left: -34px; display: grid; place-items: center; width: 34px; height: 1lh; opacity: 0; transition: opacity .12s; }
+.to-here svg { width: 18px; height: 18px; stroke-width: 1.8; }
 .prose .to-here:is(:focus-visible, .copied) { opacity: 1; } .prose .to-here.copied { color: var(--leaf); }
-@media (hover: hover) { .prose :is(h2, h3):hover .to-here { opacity: 1; } .prose .to-here:not(.copied):hover { color: var(--ink); } }
+@media (hover: hover) { .prose :is(h2, h3):hover .to-here { opacity: 1; } }
 @media (max-width: 640px), (hover: none) { .prose .to-here { display: none; } }
 
 .prose table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: 16px; line-height: 1.45; } .prose caption { padding-bottom: 12px; text-align: left; color: var(--quiet); }
@@ -149,7 +152,7 @@
 .way .pic { margin-top: 12px; }
 .way span { display: block; padding: 6px 26px 28px; font-size: 16.5px; line-height: 1.5; color: var(--quiet); text-wrap: pretty; }
 .way b { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font: 480 21px/1.3 var(--head); letter-spacing: -.02em; color: var(--ink); }
-:is(.way b, .opening .name) svg { flex: none; width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+:is(.way b, .opening .name) svg { flex: none; width: 22px; stroke-width: 1.8; }
 .way:focus-visible { outline-offset: -4px; } @media (hover: hover) { .way:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
 
 /* The part about Branchkit begins on green, from one side of the text to the other. */
@@ -160,31 +163,31 @@
 
 /* ---------- Code ---------- */
 .code { position: relative; margin: 22px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
-.code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; color: var(--ink); }
+.code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; }
 /* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
 .code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .prose .whole { white-space: nowrap; }
 /* A word in a command stays in one piece, unless it is longer than a line on a phone, such as the path of a file. */
 .code .whole { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; }
 .code:not(.out) .line:first-child { padding-right: 40px; }   /* room for the button */
 .code .copy { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--quiet); }
-.copy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.copy svg { width: 20px; height: 20px; }
 .done-icon, .copied .copy-icon { display: none; } .copied .done-icon { display: inline; } .code .copied { color: var(--leaf); }
 @media (hover: hover) { .code .copy:not(.copied):hover { color: var(--ink); } }
 /* The prompt and the command that install Branchkit: one box, the same in every article. */
 .install-box { margin: 28px 0 26px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); line-height: 1.5; } li > .install-box { margin-top: 16px; }
 .install-box > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 20px; padding: 18px 20px 20px; } .install-box > div + div { border-top: 1px solid var(--edge); }
 .install-box p { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; color: var(--ink); }
-.install-box svg { flex: none; width: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.install-box svg { flex: none; width: 21px; }
 .prose .install-box code { display: block; padding: 0; background: none; font: 14px/1.65 var(--mono); letter-spacing: -.02em; text-wrap: pretty; } .install-box .stay { white-space: nowrap; } .install-box .program { color: var(--leaf); } .install-box .flag { color: var(--amber); } .install-box code:has(.program) { padding-left: 2ch; text-indent: -2ch; }
 .install-box .btn { grid-column: 2; grid-row: 1 / 3; min-width: 196px; min-height: 46px; padding: 0 14px; }
 /* What the terminal answers: no box to copy from. */
-.code.out { border-color: var(--line); background: none; } .code.out pre { color: #b9b8b0; } .code + .code.out { margin-top: -12px; }
+.code.out { border-color: var(--line); background: none; } .code + .code.out { margin-top: -12px; }
 
 /* ---------- Who wrote it and what to read next ---------- */
 .written-by { max-width: 740px; margin-top: 60px; padding: 20px 22px 22px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
-.prose .written-by p { margin: 0; max-width: 640px; font-size: 16px; line-height: 1.6; color: var(--quiet); text-wrap: pretty; } .written-by .by { margin-bottom: 16px; } .prose .written-by .by p { line-height: 1.4; } .written-by b { font-weight: 500; color: var(--ink); }
+.prose .written-by p { margin: 0; max-width: 640px; font-size: 16px; line-height: 1.6; color: var(--quiet); text-wrap: pretty; } .written-by .by { margin-bottom: 16px; } .prose .written-by .by p { line-height: 1.4; }
 .profiles { display: inline-flex; } .written-by .profiles { margin: 0 -10px 0 auto; }
-.blog .profiles a { display: grid; place-items: center; width: 38px; height: 44px; border-radius: 4px; text-decoration: none; } .profiles svg { width: 22px; height: 22px; fill: currentColor; }
+.blog .profiles a { display: grid; place-items: center; width: 38px; height: 44px; border-radius: 4px; color: #fff; text-decoration: none; } .profiles svg { width: 22px; height: 22px; fill: currentColor; }
 @media (hover: hover) { .profiles a:hover { background: var(--raised); } }
 .next-head { margin-top: -1px; padding: 34px var(--in); } .next-head h2 { font-size: 32px; }
 
@@ -236,14 +239,17 @@
   .a-head:not(.with-cover) { padding-bottom: 44px; }
   .filter > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: calc(var(--in) - 14px); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .filter button { flex: none; padding: 0 14px; } .filter button:last-child { margin-right: 28px; }
   .two, .three { grid-template-columns: minmax(0, 1fr); }
-  /* The icon says it here. Its words are only for a screen reader. */
-  .strip { gap: 14px; } .strip .meta { font-size: 15px; } .strip .whole { display: block; } .strip .meta i { display: none; } .strip .author { width: 40px; height: 40px; } .strip .btn:first-child { width: 44px; padding: 0; } .strip .btn span { position: absolute; clip-path: inset(50%); }
+  /* The author gets the whole width, and the button to copy the page a row of its own. */
+  .strip { flex-wrap: wrap; gap: 12px; } .strip .by { flex: 0 0 100%; } .copy-page, .copy-page .btn:first-child { flex: 1; }
+  .strip .meta { font-size: 15px; } .strip .name b { font-size: 16px; } .strip .author { width: 40px; height: 40px; } .strip .whole + .whole { display: block; } .strip .whole + .whole i { display: none; }
   .blog .panel { padding: 14px calc(var(--in) - 2.8%); } .blog .txt { padding: 22px var(--in) 24px; } .go .btn { width: 100%; }
   .written-by { padding: 18px 16px 20px; } .written-by .by { gap: 12px; } .written-by .profiles { margin-right: -6px; } .written-by .profiles a { width: 34px; }
   .where { border-inline: 0; } .where .list { left: 0; right: 0; padding-inline: 8px; border-inline: 0; } .where ul { columns: auto; }
   .prose { font-size: 17px; line-height: 1.62; } .prose h2 { font-size: 26px; } .prose h3 { font-size: 21px; }
   .ways { grid-template-columns: 1fr; margin-top: 30px; } .way { border-radius: 6px 6px 0 0; } .way.own { border-radius: 0 0 6px 6px; } .way span { padding: 0 18px 22px; } .way .pic { margin-top: 4px; }
 }
+
+@media (max-width: 379px) { .strip .whole { display: block; } .strip .meta i { display: none; } .strip .name b { font-size: 15px; } .strip .profiles { margin-left: 2px; } .strip .profiles a { width: 30px; } }
 
 /* ---------- High contrast mode: what is picked gets an outline ---------- */
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
@@ -256,7 +262,6 @@
   .with-side, .with-cover { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
   .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }
   .own { --ink: #111; } .prose > .opening { margin: 28pt 0 14pt; padding: 0; background: none; }
-  .pic, .pic * { animation: none !important; }
   .plate { background: none; } .plate::after, .install-box .btn { display: none; } .install-box > div { display: block; }
   .code, .install-box, .fig, tr, .written-by { break-inside: avoid; } h2, h3 { break-after: avoid; }
 }
