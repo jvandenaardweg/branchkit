@@ -451,6 +451,9 @@ export function AskPicture() {
           </svg>
           Which database?
         </legend>
+        <span className="pick" aria-hidden="true">
+          <span />
+        </span>
         <label>
           <input type="radio" name="database" value="own" defaultChecked />
           Its own copy

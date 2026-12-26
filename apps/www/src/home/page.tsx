@@ -260,7 +260,7 @@ function Agents() {
       <div className="sec-head lead">
         <p className="over">AI agents</p>
         <h2 id="h-agents">
-          <span>Three agents at work.</span> <span>None of them waits.</span>
+          <span>All AI agents at work.</span> <span>None of them waits.</span>
         </h2>
         <p>Give every task its own copy of your database, and start the next one before the first is done.</p>
       </div>
@@ -273,14 +273,14 @@ function Agents() {
         </Step>
         <Step picture={<SideBySidePicture />} title={<Either own="They work side by side." shared="They share one." />}>
           <Either
-            own="Three branches, three databases. Nobody waits and nobody gets in the way."
-            shared="Three branches on one database. What one agent changes, the other two have to live with."
+            own="Every branch has its own database. Nobody waits and nobody gets in the way."
+            shared="Every branch on one database. What one agent changes, the others have to live with."
           />
         </Step>
         <Step picture={<OneFailsPicture />} title={<Either own="One can fail." shared="One fails, all stop." />}>
           <Either
             own="It goes back to its checkpoint and tries again. The others never notice."
-            shared="Going back would also undo the work of the other two."
+            shared="Going back would also undo the work of the others."
           />
         </Step>
       </ul>
