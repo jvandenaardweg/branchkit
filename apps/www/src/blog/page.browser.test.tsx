@@ -259,11 +259,11 @@ describe("the overview", () => {
     );
   });
 
-  it("has the article to begin with on top, and says so", async () => {
+  it("has the article to begin with on top", async () => {
     await show(<BlogPage articles={made(5)} />);
     expect(titles()).toEqual(["Article 3", "Article 1", "Article 2", "Article 4", "Article 5"]);
     expect(titles(".big")).toEqual(["Article 3"]);
-    expect(buttons()).toEqual(["Start here", ...Array.from({ length: 4 }, () => "Read the article")]);
+    expect(buttons()).toEqual(Array.from({ length: 5 }, () => "Read the article"));
     expect($$(".filter")).toEqual([]);
   });
 

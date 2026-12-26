@@ -54,11 +54,10 @@ function BlogLayout({ children, inside = false }: { children: ReactNode; inside?
 interface CardProps {
   article: Article;
   big?: boolean;
-  begin?: boolean;
   heading?: "h2" | "h3";
 }
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
-const Card = ({ article, big, begin, heading: Heading = "h2" }: CardProps) => (
+const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={`/blog/${article.slug}`}>
     <div className="panel">
       <Cover scene={article.cover} />
@@ -71,7 +70,7 @@ const Card = ({ article, big, begin, heading: Heading = "h2" }: CardProps) => (
       <Heading>{article.title}</Heading>
       <p>{article.summary}</p>
       <div className="go">
-        <span className="btn line">{begin ? "Start here" : "Read the article"}</span>
+        <span className="btn line">Read the article</span>
       </div>
     </div>
   </a>
@@ -127,7 +126,7 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
       {big.length > 0 && (
         <div className="grid two">
           {big.map((article) => (
-            <Card article={article} big begin={article.first && !subject && articles.length > 1} key={article.slug} />
+            <Card article={article} big key={article.slug} />
           ))}
         </div>
       )}
