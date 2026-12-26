@@ -151,6 +151,10 @@ describe("projectInputSchema", () => {
       expect(projectInputSchema.safeParse({ ...VALID, injection: { mode: "display" } }).success).toBe(true);
     });
 
+    it("rejects file injection missing the key", () => {
+      expect(firstError({ ...VALID, injection: { mode: "file", targetFile: "sub/.env", key: "  " } })).toMatch(/file injection requires/);
+    });
+
     it("rejects file injection missing the target file", () => {
       expect(firstError({ ...VALID, injection: { mode: "file", key: "DATABASE_URL" } })).toMatch(/file injection requires/);
     });
