@@ -66,6 +66,8 @@ describe("a page", () => {
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
     expect(headings).toEqual([...links, "h-close"]);
+    // Every guide starts with its answer, as bullets.
+    expect(html).toMatch(/<div class="cell prose"><h2 id="takeaways"(?:(?!<\/h2>).)*<\/h2>\s*<ul>/s);
   });
 
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {

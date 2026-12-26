@@ -120,11 +120,6 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
   expect(code("branchkit merge --undo")?.className).toBe("");
 });
 
-it("starts with the answer, right under the title", () => {
-  expect($(".prose > :first-child").textContent).toBe("Key takeaways");
-  expect($$(".prose > :first-child + ul > li").length).toBeGreaterThan(2);
-});
-
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
     const link = $("#undo .to-here");
