@@ -1,5 +1,3 @@
-// CONSTRAINT: electron-free — bundled into the standalone CLI (src/cli). Importing
-// "electron" here would break the shipped branchkit command (build-cli.mjs smoke-checks this).
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";

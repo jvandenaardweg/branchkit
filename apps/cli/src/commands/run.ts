@@ -138,7 +138,7 @@ export async function runRun(globals: Globals, io: Io, command: string[]): Promi
     (line) => io.err(line),
     async (identity) => {
       const now = await placeOf(identity);
-      return (now.worksOnBase ? baseEnv : ownEnv)({ ...globals, place: now }, io, command);
+      return (now.identity.worksOnBase ? baseEnv : ownEnv)({ ...globals, place: now }, io, command);
     }
   );
 }
@@ -197,7 +197,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
     print(globals, io, { database, env }, lines.join("\n"));
   };
   const place = await locateRepo(folderOf(globals));
-  if (place.worksOnBase) {
+  if (place.identity.worksOnBase) {
     show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
     return;
   }

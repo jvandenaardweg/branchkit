@@ -67,7 +67,6 @@ export {
   listWorktreeDbs,
   listWorktreeDbsWithMeta,
   type ManagedDb,
-  type StartCopy,
 } from "./db-catalog";
 export { type DbMeta, hasRecord, kindOf, parseDbMeta, readDbMeta, readDbMetas } from "./db-meta";
 

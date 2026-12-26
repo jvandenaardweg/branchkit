@@ -17,18 +17,13 @@ import {
   type RefTreeReader,
 } from "./adapter";
 
-export type { ListDirEntries };
-
 /** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
 export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
 const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" ORDER BY created_at, id;`;
 
-// Lives in the renderer-safe project-schema; re-exported so adapter imports keep working.
-export { DEFAULT_DRIZZLE_MIGRATIONS_PATH };
-
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
-export const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
+const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
 
 export const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
   migrate: "npx drizzle-kit migrate",

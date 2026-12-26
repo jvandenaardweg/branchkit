@@ -134,11 +134,6 @@ export class Setup {
     return this.saved !== null;
   }
 
-  /** The base's connection string as saved before this run; null when nothing was. */
-  get savedUrl(): string | null {
-    return this.saved?.url ?? null;
-  }
-
   /** The name of the base as saved before this run; null when nothing was. */
   get savedBase(): string | null {
     return this.saved && savedBaseName(this.saved.url);
@@ -206,7 +201,7 @@ export class Setup {
 
   /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
   async leftBy(next: Base): Promise<string | null> {
-    const from = this.savedUrl;
+    const from = this.saved?.url ?? null;
     if (from === null || next.problem !== null || [familyKey(from), this.switchAccepted].includes(familyKey(next.url))) {
       return null;
     }

@@ -1,6 +1,3 @@
-/**
- * The same databases as the table of the interactive view.
- */
 import { formatSize } from "@branchkit/core/format-size";
 
 import { rowLabel, type TreeDb } from "../project-tree";

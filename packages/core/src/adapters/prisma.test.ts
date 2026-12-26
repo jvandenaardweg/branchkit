@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { FakePg, fakeConnector } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
-import type { RefTreeReader } from "./adapter";
-import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
+import type { ListDirEntries, RefTreeReader } from "./adapter";
+import { detectPrismaMigrations, findPrismaMigrationsPath, PrismaMigrationAdapter } from "./prisma";
 
 describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
   it("returns applied migration names", async () => {

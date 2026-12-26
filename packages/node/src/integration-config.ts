@@ -53,10 +53,6 @@ function parseForEdit(content: string | null, file: string): Json {
   return parsed;
 }
 
-// ---------------------------------------------------------------------------
-// Claude Code — .claude/settings.json
-// ---------------------------------------------------------------------------
-
 const CLAUDE_EVENTS = ["WorktreeCreate", "WorktreeRemove"] as const;
 type ClaudeEvent = (typeof CLAUDE_EVENTS)[number];
 
@@ -207,10 +203,6 @@ export function removeClaude(content: string | null): string {
   return `${JSON.stringify(settings, null, 2)}\n`;
 }
 
-// ---------------------------------------------------------------------------
-// Cursor — .cursor/worktrees.json
-// ---------------------------------------------------------------------------
-
 const CURSOR_KEYS = ["setup-worktree", "setup-worktree-unix", "setup-worktree-windows"] as const;
 
 export function detectCursor(content: string | null): IntegrationState {
@@ -280,10 +272,6 @@ export function removeCursor(content: string | null): string {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
-// ---------------------------------------------------------------------------
-// Codex — .codex/hooks.json
-// ---------------------------------------------------------------------------
-
 const CODEX_EVENT = "SessionStart";
 
 export function detectCodex(content: string | null): IntegrationState {
@@ -326,10 +314,6 @@ export function removeCodex(content: string | null): string {
   pruneOurCommands(config, [CODEX_EVENT]);
   return `${JSON.stringify(config, null, 2)}\n`;
 }
-
-// ---------------------------------------------------------------------------
-// Generic dispatch
-// ---------------------------------------------------------------------------
 
 const DETECTORS: Record<IntegrationTool, (content: string | null) => IntegrationState> = {
   claude: detectClaude,
