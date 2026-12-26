@@ -393,12 +393,15 @@ async function listAllNames(client: SqlClient, sql: string): Promise<Map<string,
 }
 
 // Adding a column with a default leaves the rows that are there as they are: `attmissingval` is what they show in it.
+// A partitioned table has it in its partitions, where one that was rewritten or came later has none.
 // A generated column has no values of its own.
 const LIST_NEW_COLUMNS_SQL = [
   "SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS name,",
-  "  CASE WHEN a.atthasmissing THEN",
-  "    quote_literal((a.attmissingval::text::text[])[1]) || '::' || format_type(a.atttypid, a.atttypmod) || '::text'",
-  "  END AS given",
+  // Of an array with one value, so without the comma.
+  "  (SELECT CASE WHEN count(DISTINCT array_to_string(m.attmissingval, ',')) = 1 THEN",
+  "    quote_literal(min(array_to_string(m.attmissingval, ','))) || '::' || format_type(a.atttypid, a.atttypmod) || '::text' END",
+  "    FROM pg_attribute m WHERE m.attname = a.attname AND m.atthasmissing",
+  "      AND (m.attrelid = c.oid OR m.attrelid IN (SELECT relid FROM pg_partition_tree(c.oid)))) AS given",
   "FROM pg_attribute a",
   "JOIN pg_class c ON c.oid = a.attrelid",
   "JOIN pg_namespace n ON n.oid = c.relnamespace",

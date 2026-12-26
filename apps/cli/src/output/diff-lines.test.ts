@@ -474,6 +474,12 @@ describe("rowLines", () => {
     expect(lines({ v: "😀😀" }, { v: "" }, 10).slice(3, 5).join("")).toContain("😀");
   });
 
+  it("breaks one that is wider than its column: old Korean, where every letter joins the next", () => {
+    const drawn = lines({ v: "\u110F".repeat(40) }, { v: "\u110F".repeat(41) }, 60);
+    expect(drawn.join("").match(/\u110F/g)).toHaveLength(81);
+    expect(Math.max(...drawn.map((line) => textWidth(line)))).toBeLessThanOrEqual(60);
+  });
+
   it("never splits a character, and measures the wide ones", () => {
     const drawn = lines({ v: `${"😀".repeat(400)}a` }, { v: `${"😀".repeat(400)}b` }, 61);
 
