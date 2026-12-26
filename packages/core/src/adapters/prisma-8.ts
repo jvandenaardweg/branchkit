@@ -64,8 +64,12 @@ async function isPrisma8MigrationsDir(
  * Returns the repo-relative path, or null when the repo has none. A project that is being
  * upgraded has none until Prisma 8 writes its first migration; until then Prisma 7 owns them.
  */
-export async function findPrisma8MigrationsPath(repoDir: string, list: ListDirEntries = readDirEntries): Promise<string | null> {
-  const found = await findRepoDir(repoDir, list, isPrisma8MigrationsDir);
+export async function findPrisma8MigrationsPath(
+  repoDir: string,
+  list: ListDirEntries = readDirEntries,
+  isListed = false
+): Promise<string | null> {
+  const found = await findRepoDir(repoDir, list, isPrisma8MigrationsDir, isListed);
   return found === null ? null : `${found}/app`;
 }
 
