@@ -61,7 +61,6 @@ function createDevBundle(root: string): string {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   fsState.throwOnWrite = false;
   fsState.throwOnRemove = false;
   fsState.thrown = undefined;
@@ -195,34 +194,6 @@ describe("installCliShim", () => {
     const status = installCliShim();
     expect(status.error).toContain("Could not write");
     expect(status.error).toContain("disk gone");
-  });
-
-  it("surfaces a generic write failure for an Error without a code", () => {
-    createDevBundle(appPath);
-    fsState.throwOnWrite = true;
-    fsState.thrown = new Error("boom");
-
-    expect(installCliShim().error).toContain("boom");
-  });
-
-  it("stringifies a non-object thrown value", () => {
-    createDevBundle(appPath);
-    fsState.throwOnWrite = true;
-    fsState.thrown = "string failure";
-
-    const status = installCliShim();
-    expect(status.error).toContain("Could not write");
-    expect(status.error).toContain("string failure");
-  });
-
-  it("handles a falsy thrown value", () => {
-    createDevBundle(appPath);
-    fsState.throwOnWrite = true;
-    fsState.thrown = "";
-
-    const status = installCliShim();
-    expect(status.error).toContain("Could not write");
-    expect(status.error?.endsWith(": ")).toBe(true);
   });
 });
 

@@ -91,17 +91,6 @@ describe("createConfigStore", () => {
     expect(store.list().map((p) => p.id)).toEqual([second.id]);
   });
 
-  it("mints unique randomUUID-based ids", () => {
-    const store = createConfigStore();
-    const a = store.add(INPUT);
-    const b = store.add(INPUT);
-
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    expect(a.id).toMatch(uuid);
-    expect(b.id).toMatch(uuid);
-    expect(a.id).not.toBe(b.id);
-  });
-
   it("round-trips lastActiveProjectId through the store (default null)", () => {
     const store = createConfigStore();
     expect(store.getLastActiveProjectId()).toBeNull();

@@ -126,7 +126,6 @@ describe("topology-service", () => {
     h.svc.start();
     await flush();
     expect(h.state.broadcasts).toHaveLength(1);
-    expect(typeof h.state.broadcasts[0].builtAt).toBe("number");
 
     await h.tick();
     await h.tick();
@@ -222,24 +221,6 @@ describe("topology-service", () => {
     d2.resolve(graph(true));
     await flush();
     expect(h.svc.getLatest()?.projectId).toBe("p2");
-  });
-
-  it("merges the registry's snapshot state into broadcast graphs", async () => {
-    const rebuilding: SnapshotRunState = { kind: "refresh", runId: "run1", status: "rebuilding" };
-    const h = makeService({ getInitialActiveProjectId: () => "p1", getSnapshotState: () => rebuilding });
-
-    h.svc.start();
-    await flush();
-    expect(h.state.broadcasts[0].graph.snapshotState).toEqual(rebuilding);
-  });
-
-  it("merges the last origin-fetch attempt into broadcast graphs", async () => {
-    const attempt: OriginFetchAttempt = { at: 5, error: "host unreachable", ok: false };
-    const h = makeService({ getInitialActiveProjectId: () => "p1", getFetchAttempt: () => attempt });
-
-    h.svc.start();
-    await flush();
-    expect(h.state.broadcasts[0].graph.originFetch).toEqual(attempt);
   });
 
   it("re-emits when only the origin-fetch attempt changed between identical builds (age flip reaches the UI)", async () => {

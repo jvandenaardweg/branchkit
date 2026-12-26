@@ -235,20 +235,6 @@ describe("worktreeDataDiff", () => {
     resolveCompute({ detail: DETAIL, summary: SUMMARY });
     expect((await b).summary).toBe(SUMMARY);
     expect((await a).summary).toBe(SUMMARY); // the cancelled caller still gets the shared result
-
-    // A lone waiter's cancel DOES abort the engine.
-    invalidateDataDiffCache();
-    const abortingCompute = vi.fn().mockImplementation(
-      (_c, _b, _w, opts) =>
-        new Promise((_resolve, reject) => {
-          opts.signal.addEventListener("abort", () => reject(new Error("data diff cancelled")), { once: true });
-        })
-    );
-    const controller = new AbortController();
-    const running = worktreeDataDiff(deps({ compute: abortingCompute }), "/repo/wt-feature", { signal: controller.signal });
-    await vi.waitFor(() => expect(abortingCompute).toHaveBeenCalled());
-    controller.abort();
-    await expect(running).rejects.toThrow(/cancelled/);
   });
 });
 

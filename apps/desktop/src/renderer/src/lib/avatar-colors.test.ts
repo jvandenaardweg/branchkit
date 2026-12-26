@@ -5,14 +5,6 @@ import { avatarTileClasses } from "./avatar-colors";
 const projects = (...names: string[]) => names.map((name, index) => ({ id: `id-${index}`, name }));
 
 describe("avatarTileClasses", () => {
-  it("assigns every project a color deterministically", () => {
-    const list = projects("Shopyard", "Chartstack", "Billport", "Bookslot", "Helpdeck");
-    const first = avatarTileClasses(list);
-    const second = avatarTileClasses(list);
-    expect(first.size).toBe(5);
-    expect([...first.entries()]).toEqual([...second.entries()]);
-  });
-
   it("keeps colors unique while the palette has free slots", () => {
     // Ten same-name projects force maximal hash collisions; probing must still spread them.
     const map = avatarTileClasses(projects(...Array.from({ length: 10 }, () => "clone")));

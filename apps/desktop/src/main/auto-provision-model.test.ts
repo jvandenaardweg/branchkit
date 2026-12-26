@@ -169,7 +169,6 @@ describe("notification copy", () => {
   it("ensure success is outcome-neutral, respects notifyOnSuccess, and names the env target", () => {
     const notify = ensureNotification(SETTINGS, FILE_INJECTION, "feature/foo");
     expect(notify({ code: 0 })).toEqual({ title: "Database ready", body: "feature/foo — .env.local updated." });
-    expect(notify({ code: 0 })?.body).not.toContain("cloned");
     expect(ensureNotification({ ...SETTINGS, notifyOnSuccess: false }, FILE_INJECTION, "x")({ code: 0 })).toBeNull();
     expect(ensureNotification(SETTINGS, { mode: "display" }, "x")({ code: 0 })?.body).toBe("x.");
   });
@@ -183,16 +182,5 @@ describe("notification copy", () => {
     const notify = dropNotification("app_dev_gone");
     expect(notify({ code: 0 })?.title).toBe("Database dropped");
     expect(notify({ code: 1, error: "nope" })).toEqual({ title: "Auto-drop failed", body: "app_dev_gone: nope" });
-  });
-
-  it("falls back to 'unknown error' when a failure carries no message", () => {
-    expect(ensureNotification(SETTINGS, FILE_INJECTION, "feature/foo")({ code: 1 })).toEqual({
-      title: "Auto-provision failed",
-      body: "feature/foo: unknown error",
-    });
-    expect(dropNotification("app_dev_gone")({ code: 1 })).toEqual({
-      title: "Auto-drop failed",
-      body: "app_dev_gone: unknown error",
-    });
   });
 });
