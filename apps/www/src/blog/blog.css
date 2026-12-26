@@ -121,7 +121,7 @@
 @media (min-width: 601px) { .prose caption { position: absolute; clip-path: inset(50%); } }
 @media (max-width: 600px) {
   .prose thead { position: absolute; clip-path: inset(50%); } .prose tr { display: block; padding: 14px 0; border-top: 1px solid var(--line); } .prose tbody :is(th, td) { display: block; padding: 0; border: 0; }
-  .prose tbody td { display: grid; grid-template-columns: 124px 1fr; margin-top: 4px; } .prose td::before { content: attr(data-name); color: var(--quiet); }
+  .prose tbody td { display: grid; grid-template-columns: 124px 1fr; column-gap: 14px; margin-top: 4px; } .prose td::before { content: attr(data-name); color: var(--quiet); }
 }
 
 /* ---------- Figures ---------- */
@@ -178,7 +178,7 @@
 /* ---------- Who wrote it, where it comes from and what to read next ---------- */
 .trust { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-top: -1px; padding-right: 1px; }
 .trust > .cell { margin-right: -1px; padding: 30px var(--in) 32px; font-size: 16px; color: var(--quiet); }
-.trust .small { margin-bottom: 10px; color: var(--ink); } .trust .by { margin: 14px 0 16px; font-size: 17px; } .trust b { font-weight: 500; color: var(--ink); }
+.trust .small { margin-bottom: 10px; color: var(--ink); } .trust .by { margin: 14px 0 16px; } .trust b { font-size: 17px; font-weight: 500; color: var(--ink); }
 .trust p { text-wrap: balance; } .trust p + p { margin-top: 10px; } .links { display: flex; gap: 14px; } .trust li { padding: 4px 0; }
 @media (max-width: 1099px), (hover: none) {
   .trust li { padding: 0; } .trust :is(li, .links) a { display: inline-flex; align-items: center; min-height: 44px; } .trust ul { margin-top: 4px; } .trust p.links { gap: 22px; margin-top: 2px; }

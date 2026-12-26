@@ -286,6 +286,8 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
               <Photo size={64} />
               <p>
                 <b>{AUTHOR.name}</b>
+                <br />
+                Creator of Branchkit
               </p>
             </div>
             <p>
