@@ -3,6 +3,7 @@
  * of it be compared with one of today, and does a migration not look like a change that somebody made.
  */
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { quoteIdent } from "@branchkit/core/data-diff";
 import { CodedError, RefusalError } from "@branchkit/core/errors";
 import { runMigrateCommand } from "@branchkit/core/migration-runner";
 import { splitSqlStatements } from "@branchkit/core/migration-sql";
@@ -15,7 +16,16 @@ import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow } from "../snapshot-sync";
 import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
-import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
+import {
+  type BeforeRows,
+  FEW_ROWS,
+  followNumbers,
+  keepOldRows,
+  noteRows,
+  readBeforeRows,
+  resetCounters,
+  sortOutRows,
+} from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
@@ -81,7 +91,10 @@ async function noteCommand(client: Client, before: Before, several: boolean): Pr
 const NEEDS_NO_TRANSACTION = new Set(["25001", "2D000"]);
 
 /** Runs one migration, and notes that in the same transaction where that is possible. */
-async function runMigration(client: Client, name: string, sql: string): Promise<void> {
+async function runMigration(client: Client, { schema }: MigrationAdapter, name: string, sql: string): Promise<void> {
+  if (schema !== undefined) {
+    await client.query("SELECT set_config('search_path', $1, false)", [quoteIdent(schema)]);
+  }
   const before = await readBefore(client);
   // Without CONCURRENTLY, which can't be in a transaction: nobody else uses this copy.
   const script = sql.replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
@@ -90,10 +103,14 @@ async function runMigration(client: Client, name: string, sql: string): Promise<
   try {
     await client.query(isOpen ? `BEGIN;\n${script}` : script);
   } catch (error) {
-    if (!(isOpen && NEEDS_NO_TRANSACTION.has(String((error as { code?: unknown }).code)))) {
+    if (hasOwnTransactions) {
       throw error;
     }
     await client.query("ROLLBACK");
+    await resetCounters(client, before.counters);
+    if (!NEEDS_NO_TRANSACTION.has(String((error as { code?: unknown }).code))) {
+      throw error;
+    }
     await client.query(script);
     isOpen = false;
   }
@@ -186,7 +203,7 @@ export async function migrateStart(
         if (scripts !== null) {
           for (const { name, sql } of scripts) {
             // Each on its own connection: what one sets there is not for the next.
-            await withApp(connectionString, start.dbName, (own) => runMigration(own, name, sql));
+            await withApp(connectionString, start.dbName, (own) => runMigration(own, adapter, name, sql));
           }
           return { dbName: start.dbName };
         }
@@ -238,8 +255,10 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
   const [{ tables }, ...others] = [await readCatalog(inStart), await readCatalog(inBase), await readCatalog(inBranch)];
   for (const { column, number, table: name, tableId } of added) {
     const table = tables.get(name);
-    const isEverywhere = table !== undefined && others.every((other) => other.tables.get(name)?.types.has(column));
-    const own = isEverywhere && table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
+    if (table === undefined || !others.every((other) => other.tables.get(name)?.types.has(column))) {
+      continue; // Somebody changed the tables by hand, and can change them back. Until then a merge is refused.
+    }
+    const own = table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
     await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, tableId, number]);
   }
 

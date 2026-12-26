@@ -85,6 +85,8 @@ export interface MigrationAdapter {
    * be read (missing file, or a name that fails the adapter's safety/naming checks).
    */
   readMigrationSql(worktreeDir: string, name: string): Promise<string | null>;
+  /** The schema that the tool runs a migration in; without one, the database's own search_path says it. */
+  readonly schema?: string;
 }
 
 /**

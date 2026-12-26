@@ -193,6 +193,20 @@ suite("the start of a branch, and migrations", () => {
     });
   });
 
+  it("waits with that while the column has another name in one of the databases", async () => {
+    const db = await create();
+    const sql = "ALTER TABLE customers ADD COLUMN public_id uuid NOT NULL DEFAULT gen_random_uuid()";
+    await migrate(db, ["base", "branch"], "20260203000000_ids", sql);
+    await db.run("base", "ALTER TABLE customers RENAME COLUMN public_id TO pub");
+    await bringAlong(db);
+    await db.run("base", "ALTER TABLE customers RENAME COLUMN pub TO public_id");
+    await bringAlong(db);
+    expect(await db.plan("branch")).toMatchObject({
+      tables: [],
+      warnings: [expect.stringContaining("gave customers.public_id other values")],
+    });
+  });
+
   it("does not take a new column that people filled in for one that a migration did", async () => {
     const db = await create();
     await migrate(db, ["base", "branch"], "20260203000000_phone", "ALTER TABLE customers ADD COLUMN phone text");
@@ -588,6 +602,19 @@ suite("the start of a branch, and migrations", () => {
       expect((await db.merge("base")).warnings).toHaveLength(1);
     });
 
+    it("warns about rows whose random id the migration made up itself", async () => {
+      const db = await create("CREATE TABLE teams (id text PRIMARY KEY, name text); INSERT INTO teams VALUES ('t1', 'first');");
+      const sql = "INSERT INTO teams SELECT gen_random_uuid()::text, 'support'; INSERT INTO teams VALUES ('t2', 'second')";
+      await migrate(db, ["base", "branch"], "20260210000000_support", sql);
+      await bringAlong(db);
+      const [{ id }] = await db.run("branch", "SELECT id FROM teams WHERE name = 'support'");
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: [{ deleted: 0, inserted: 1, table: "teams" }],
+        warnings: [`a migration added teams ${id} to both databases, with another key in each, so ${db.names.base} can have it twice now`],
+      });
+    });
+
     it("knows a row again for which the migration says the id, where others get a random one", async () => {
       const db = await create("CREATE TABLE teams (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text);");
       const sql = "INSERT INTO teams VALUES ('00000000-0000-4000-8000-000000000001', 'support')";
@@ -630,6 +657,31 @@ suite("the start of a branch, and migrations", () => {
       await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
       await bringAlong(db);
       expect(await db.run("start", "SELECT role_id FROM notes")).toEqual([{ role_id: 99 }]);
+    });
+
+    it("keeps what already pointed at nothing before a migration added rows", async () => {
+      const db = await create(`CREATE TABLE roles (id serial PRIMARY KEY, name text); INSERT INTO roles (name) VALUES ('owner');
+        CREATE TABLE rights (role_id int PRIMARY KEY, note text); INSERT INTO rights VALUES (98, 'old'), (99, 'old');
+        ALTER TABLE rights ADD FOREIGN KEY (role_id) REFERENCES roles NOT VALID;`);
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", "INSERT INTO roles (name) VALUES ('auditor')");
+      await db.run("branch", "DELETE FROM rights WHERE role_id = 99");
+      await bringAlong(db);
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: expect.arrayContaining([{ deleted: 1, inserted: 0, table: "rights", updated: 0 }]),
+      });
+    });
+
+    it("gives a row the same number when its migration has to run twice", async () => {
+      const db = await create(`CREATE TABLE roles (id serial PRIMARY KEY, name text); INSERT INTO roles (name) VALUES ('owner'), ('reader');
+        CREATE TABLE levels (id serial PRIMARY KEY, name text);`);
+      const sql = "DO $$ BEGIN INSERT INTO roles (name) VALUES ('auditor'); INSERT INTO levels (name) VALUES ('low'); COMMIT; END $$";
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", sql);
+      await bringAlong(db);
+      expect(await db.run("start", "SELECT id FROM roles ORDER BY id")).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      expect(await db.run("start", "SELECT id FROM levels")).toEqual([{ id: 1 }]);
+      expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [], tables: [] });
     });
 
     it.each([
@@ -823,11 +875,13 @@ suite("the start of a branch, and migrations", () => {
       await db.run(which, "INSERT INTO _prisma_migrations (migration_name) VALUES ('20260206000000_gone')");
     }
     await expect(bringAlong(db)).rejects.toThrow(`its SQL is not in ${dir}`);
-    await migrate(db, [], "20260206000000_gone", "ALTER TABLE nothing ADD COLUMN x int");
-    await expect(bringAlong(db)).rejects.toMatchObject({
-      code: "MIGRATIONS_FAILED",
-      message: expect.stringMatching(/can't be run on the data it began with \(relation "nothing" does not exist\)/),
-    });
+    for (const sql of ["ALTER TABLE nothing ADD COLUMN x int", "BEGIN; ALTER TABLE nothing ADD COLUMN x int; COMMIT"]) {
+      await migrate(db, [], "20260206000000_gone", sql);
+      await expect(bringAlong(db)).rejects.toMatchObject({
+        code: "MIGRATIONS_FAILED",
+        message: expect.stringMatching(/can't be run on the data it began with \(relation "nothing" does not exist\)/),
+      });
+    }
   });
 
   it("has a tool without SQL files run its own command", async () => {
@@ -857,6 +911,18 @@ suite("the start of a branch, and migrations", () => {
     await rm(join(dir, "prisma/migrations/20260299000000_later"), { recursive: true });
     await bringAlong(db, adapter(runs(sql)));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
+  });
+
+  it("runs a migration in the schema of the connection string, as Prisma does", async () => {
+    const db = await create(`CREATE SCHEMA "my app"; ALTER TABLE _prisma_migrations SET SCHEMA "my app";
+      CREATE TABLE "my app".plans (name text PRIMARY KEY);`);
+    const [name, sql] = ["20260207000000_price", "ALTER TABLE plans ADD COLUMN price int; INSERT INTO plans VALUES ('team', 5)"];
+    await migrate(db, [], name, sql);
+    for (const which of ["base", "branch"] as const) {
+      await db.run(which, `SET search_path = "my app"; ${sql}; INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
+    }
+    await bringAlong(db, new PrismaMigrationAdapter(undefined, undefined, "my app"));
+    expect(await db.run("start", `SELECT * FROM "my app".plans`)).toEqual([{ name: "team", price: 5 }]);
   });
 
   it("does nothing in a project without migrations", async () => {

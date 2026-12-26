@@ -24,6 +24,16 @@ export async function readBeforeRows(client: Client): Promise<BeforeRows> {
   return { counters, ...(await queryRow<{ since: string }>(client, "SELECT pg_snapshot_xmax(pg_current_snapshot())::xid::text AS since")) };
 }
 
+/** Puts the counters back to where they were `before` a migration that was rolled back: that leaves them where they are. */
+export async function resetCounters(client: Client, before: Counter[]): Promise<void> {
+  for (const { last, oid } of before) {
+    await client.query("SELECT setval(seqrelid::regclass, coalesce($2, seqstart), $2 IS NOT NULL) FROM pg_sequence WHERE seqrelid = $1", [
+      oid,
+      last,
+    ]);
+  }
+}
+
 /** Notes what was added since `before`, by one migration or by `several`. */
 export async function noteRows(client: Client, before: BeforeRows, several: boolean): Promise<void> {
   await client.query(`INSERT INTO ${S}.migrated VALUES ($1)`, [before.since]);
@@ -192,8 +202,8 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   await start.query("BEGIN");
   /** The tables that rows were taken out of. */
   const out = new Set<string>();
-  const takeOut = async ({ counted, from, name }: Table, where: string): Promise<boolean> => {
-    const ignored = [...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
+  const takeOut = async ({ counted, from, name }: Table, where: string, ids: string[] = []): Promise<boolean> => {
+    const ignored = [...ids, ...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
     const { rowCount } = await start.query(
       `WITH gone AS (DELETE FROM ${from} t WHERE ${where} RETURNING t.*) INSERT INTO ${S}.added_rows SELECT $1, to_jsonb(gone) - $2::text[] FROM gone`,
       [name, ignored]
@@ -331,12 +341,14 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     const varies = varying.get(name) as Map<string, boolean>;
     const told = key.length === 0 && counted === null ? compared : keyColumns(table);
     const mine = ranges.filter(({ sequence }) => sequence === counted?.sequence);
-    if (told.some((column) => varies.has(column) && column !== counted?.column)) {
+    const isRandom = told.some((column) => varies.has(column) && column !== counted?.column);
+    // The migration can have made up the ids too: a table of Prisma has no default for a uuid.
+    if (isRandom || (key.length > 0 && mine.length === 0 && counted === null)) {
       // No row that was added here is in the others. One that isn't there may also have been deleted in both, which is as good as gone.
       if ((await queryRows(start, `SELECT FROM ${from} t WHERE ${isWritten} LIMIT 1`)).length > 0) {
         await load(table, told, "true");
         const isThere = [IN_BASE, IN_BRANCH].map((copy) => hasRow(copy, "t", table));
-        await takeOut(table, `${isWritten} AND NOT (${isThere.join(" OR ")})`);
+        await takeOut(table, `${isWritten} AND NOT (${isThere.join(" OR ")})`, isRandom ? [] : told);
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
       }
     } else if (counted !== null && mine.length > 0) {
@@ -352,7 +364,8 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       const [child, parent] = [foreignKey.child, foreignKey.parent].map((name) => catalog.tables.get(name) as Table);
       if (out.has(parent.name) && keyColumns(child).some((column) => foreignKey.childColumns.includes(column))) {
         const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
-        const isLeft = `${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
+        // What pointed at nothing before the migrations is not theirs.
+        const isLeft = `${isWritten} AND ${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
         more = (await takeOut(child, isLeft)) || more;
       }
     }
