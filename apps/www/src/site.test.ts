@@ -43,6 +43,17 @@ describe("a page", () => {
     expect(structured(html)).toMatchObject([{ "@type": "WebSite" }, { "@type": "SoftwareApplication", offers: { price: 0 } }]);
   });
 
+  it("links to the newest articles from the homepage", async () => {
+    const html = await render("/");
+    const [, block] = html.match(/<section class="from-blog"(.*?)<\/section>/) ?? [];
+    expect(block).toContain('href="/blog"');
+    const newest = Object.values(ARTICLES).slice(0, 3);
+    expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
+    for (const { title } of newest) {
+      expect(block).toContain(`<b>${title}</b>`);
+    }
+  });
+
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);

@@ -69,4 +69,7 @@ export const markdownPath = (path: string) => `${path}.md`;
 /** The ones to begin with come first. */
 export const inOrder = (articles: Article[]) => [...articles.filter(({ first }) => first), ...articles.filter(({ first }) => !first)];
 
-export const dayOf = (date: string) => new Date(date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
+const format = (date: string, dateStyle: "long" | "medium") => new Date(date).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
+export const dayOf = (date: string) => format(date, "long");
+/** With a short month, for where there is little room. */
+export const shortDayOf = (date: string) => format(date, "medium");
