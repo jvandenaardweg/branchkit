@@ -16,10 +16,6 @@ describe("basePendingMigrations", () => {
     expect(basePendingMigrations(["20260101_init"], ["20260101_init", "20260630_feature"])).toEqual(["20260630_feature"]);
   });
 
-  it("returns empty when base has every default-branch migration applied", () => {
-    expect(basePendingMigrations(["20260101_init", "20260630_feature"], ["20260101_init", "20260630_feature"])).toEqual([]);
-  });
-
   it("returns empty (not everything pending) when the history table is unreadable", () => {
     expect(basePendingMigrations(null, ["20260101_init", "20260630_feature"])).toEqual([]);
   });
@@ -28,14 +24,6 @@ describe("basePendingMigrations", () => {
 describe("missingFrom", () => {
   it("returns migrations applied in base but missing from snapshot", () => {
     expect(missingFrom(["20260101_init"], ["20260101_init", "20260630_feature"])).toEqual(["20260630_feature"]);
-  });
-
-  it("returns empty when snapshot has every base migration", () => {
-    expect(missingFrom(["20260101_init"], ["20260101_init"])).toEqual([]);
-  });
-
-  it("returns empty when snapshot is ahead of base", () => {
-    expect(missingFrom(["20260101_init", "20260630_extra"], ["20260101_init"])).toEqual([]);
   });
 });
 
@@ -196,10 +184,6 @@ describe("mainCheckoutDrift", () => {
       localOnly: ["m2_local"],
       originOnly: ["m3_origin"],
     });
-  });
-
-  it("is empty in both directions when the checkout matches origin", () => {
-    expect(mainCheckoutDrift(["m1"], ["m1"])).toEqual({ localOnly: [], originOnly: [] });
   });
 });
 

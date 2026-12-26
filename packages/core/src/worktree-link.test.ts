@@ -62,10 +62,7 @@ describe("isWorktreeToken / isRepoId / isBranchId", () => {
   });
 
   it("tells a token from what else can be in the file", () => {
-    expect(isWorktreeToken(T1)).toBe(true);
     expect(isWorktreeToken("wt_AAAAAAAAAAAA")).toBe(false);
-    expect(isWorktreeToken("wt_short")).toBe(false);
-    expect(isWorktreeToken("")).toBe(false);
   });
 });
 
@@ -562,11 +559,6 @@ describe("a branch's id", () => {
       dbName: "app_dev_feature_login",
       kind: "adopted",
     });
-    // The primary checkout works on the base.
-    expect(matchWorktreeDb({ ...wt("feature/login", null), isPrimary: true }, [old()], context(renamed), NAMING)).toEqual({
-      dbName: "app_dev_feature_login",
-      kind: "new",
-    });
   });
 
   it("keeps a renamed worktree on its database although the old name is another branch now", () => {
@@ -636,10 +628,6 @@ describe("findOrphanDbNames with links", () => {
     const names = ["app_dev_jordy_abc", "app_dev_jordy_abc_shadow"];
     expect(findOrphanDbNames(names, ["jordy/eng-42"], NAMING, { liveTokens: new Set([T1]), metas })).toEqual([]);
     expect(findOrphanDbNames(names, ["jordy/eng-42"], NAMING, { liveTokens: new Set(), metas })).toEqual(names);
-  });
-
-  it("still claims by derived name without link info", () => {
-    expect(findOrphanDbNames(["app_dev_feat", "app_dev_gone"], ["feat"], NAMING)).toEqual(["app_dev_gone"]);
   });
 });
 

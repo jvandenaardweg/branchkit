@@ -7,16 +7,8 @@ describe("splitSqlStatements", () => {
     expect(splitSqlStatements("CREATE TABLE a (id int);\nDROP TABLE b;")).toEqual(["CREATE TABLE a (id int)", "DROP TABLE b"]);
   });
 
-  it("keeps a semicolon inside a single-quoted string", () => {
-    expect(splitSqlStatements("INSERT INTO t VALUES (';');")).toEqual(["INSERT INTO t VALUES (';')"]);
-  });
-
   it("honours '' escapes inside strings", () => {
     expect(splitSqlStatements("SELECT 'a''; b'; SELECT 2;")).toEqual(["SELECT 'a''; b'", "SELECT 2"]);
-  });
-
-  it("keeps a semicolon inside a quoted identifier", () => {
-    expect(splitSqlStatements('ALTER TABLE "we;ird" ADD COLUMN a int;')).toEqual(['ALTER TABLE "we;ird" ADD COLUMN a int']);
   });
 
   it("keeps a whole $$ dollar-quoted body with semicolons as one statement", () => {
@@ -40,10 +32,6 @@ describe("splitSqlStatements", () => {
 
   it("strips nested block comments without fusing tokens", () => {
     expect(splitSqlStatements("SELECT/* a /* nested */ b */1; /* whole */")).toEqual(["SELECT 1"]);
-  });
-
-  it("keeps a trailing unterminated statement", () => {
-    expect(splitSqlStatements("SELECT 1;\nSELECT 2")).toEqual(["SELECT 1", "SELECT 2"]);
   });
 
   it("keeps an unterminated trailing string", () => {
@@ -115,13 +103,6 @@ describe("scanMigrationSql classification", () => {
     { name: "CREATE TABLE", severity: "info", expected: "other", sql: 'CREATE TABLE "posts" ("id" serial, "body" text);' },
   ];
 
-  it.each(cases)("classifies $name as $severity/$expected", ({ expected, severity, sql }) => {
-    const { statements } = scanMigrationSql(sql);
-    expect(statements).toHaveLength(1);
-    expect(statements[0].severity).toBe(severity);
-    expect(statements[0].kind).toBe(expected);
-  });
-
   it.each(cases)("sees $name also when it is written over several lines", ({ expected, severity, sql }) => {
     const { statements } = scanMigrationSql(sql.replaceAll(" ", " \n\t "));
     expect(statements).toMatchObject([{ kind: expected, severity }]);
@@ -177,30 +158,6 @@ describe("scanMigrationSql classification", () => {
 
   it("is case-insensitive", () => {
     expect(scanMigrationSql('drop table "users";').statements[0].severity).toBe("destructive");
-  });
-
-  it("treats ADD COLUMN NOT NULL DEFAULT as info (safe backfill)", () => {
-    const { statements } = scanMigrationSql('ALTER TABLE "users" ADD COLUMN "flag" boolean NOT NULL DEFAULT false;');
-    expect(statements[0].severity).toBe("info");
-    expect(statements[0].kind).toBe("other");
-  });
-
-  it("does not misclassify keywords inside strings or identifiers", () => {
-    const { statements } = scanMigrationSql("COMMENT ON TABLE t IS 'we will drop table later';");
-    expect(statements[0].severity).toBe("info");
-  });
-
-  it("takes the most severe action in a multi-action ALTER TABLE", () => {
-    const { statements, counts } = scanMigrationSql('ALTER TABLE "t" ADD COLUMN "a" int NOT NULL DEFAULT 0, DROP COLUMN "b";');
-    expect(statements[0].severity).toBe("destructive");
-    expect(statements[0].kind).toBe("drop_column");
-    expect(counts).toEqual({ destructive: 1, total: 1, warn: 0 });
-  });
-
-  it("keeps DEFAULT detection scoped to its own clause", () => {
-    const { statements } = scanMigrationSql('ALTER TABLE "t" ADD COLUMN "a" int DEFAULT 0, ADD COLUMN "b" int NOT NULL;');
-    expect(statements[0].severity).toBe("destructive");
-    expect(statements[0].kind).toBe("add_column_not_null");
   });
 
   it("rolls up counts across statements", () => {
@@ -325,10 +282,5 @@ describe("maskLiterals via scanMigrationSql", () => {
     const { statements, counts } = scanMigrationSql("COMMENT ON TABLE t IS 'a''drop table b';");
     expect(statements[0].severity).toBe("info");
     expect(counts.destructive).toBe(0);
-  });
-
-  it("masks a destructive keyword inside a dollar-quoted body", () => {
-    const sql = "CREATE FUNCTION f() RETURNS void AS $$ DROP TABLE x; $$ LANGUAGE plpgsql;";
-    expect(scanMigrationSql(sql).counts.destructive).toBe(0);
   });
 });

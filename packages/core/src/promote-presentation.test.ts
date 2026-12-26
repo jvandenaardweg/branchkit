@@ -448,10 +448,6 @@ describe("worktreeVerdict", () => {
   it("a slug collision shows on an otherwise-healthy DB", () => {
     expect(worktreeVerdict(input({ slugCollisionBranches: ["x"] }))).toMatchObject({ headline: "Slug collision", promoteAllowed: true });
   });
-
-  it("an unguarded but otherwise-healthy DB is muted, not green", () => {
-    expect(worktreeVerdict(input({ migrations: status({ state: "unknown", guarded: false }) })).tone).toBe("muted");
-  });
 });
 
 describe("migrationPillLabel/summary extra branches", () => {

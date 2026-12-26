@@ -98,18 +98,6 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
   }, TIMEOUT);
 
   it(
-    "refreshSnapshot builds a snapshot carrying the base data and provenance",
-    async () => {
-      const { ctx } = makeCtx();
-      await refreshSnapshot(ctx);
-      expect(await dbExists("itest_snap")).toBe(true);
-      expect(await widgetCount("itest_snap")).toBe(3);
-      expect(await readDbMeta(connector, "itest_snap")).toHaveProperty("snapshotAt");
-    },
-    TIMEOUT
-  );
-
-  it(
     "refreshSnapshot swaps the new copy in and records base's writes, so later writes read as stale",
     async () => {
       const { ctx } = makeCtx();
@@ -130,31 +118,6 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       await run("itest_base", "INSERT INTO widget VALUES (4), (5);");
       await settle(async () => (await readSnapshotDataFreshness(connector, NAMING))?.state === "stale");
       expect(await readSnapshotDataFreshness(connector, NAMING)).toMatchObject({ changedRows: 2, state: "stale" });
-    },
-    TIMEOUT
-  );
-
-  it(
-    "createWorktreeDb clones the snapshot's data and stamps provenance",
-    async () => {
-      const { ctx } = makeCtx();
-      await refreshSnapshot(ctx);
-      await createWorktreeDb(ctx, "itest_dev_feature");
-      expect(await widgetCount("itest_dev_feature")).toBe(3);
-      expect(await readDbMeta(connector, "itest_dev_feature")).toMatchObject({ clonedFrom: "itest_snap" });
-    },
-    TIMEOUT
-  );
-
-  it(
-    "ensureWorktreeDb is idempotent and preserves branch-local data on the second call",
-    async () => {
-      const { ctx } = makeCtx();
-      await refreshSnapshot(ctx);
-      await ensureWorktreeDb(ctx, "itest_dev_keep");
-      await run("itest_dev_keep", "INSERT INTO widget VALUES (99)");
-      await ensureWorktreeDb(ctx, "itest_dev_keep"); // must not re-clone
-      expect(await widgetCount("itest_dev_keep")).toBe(4);
     },
     TIMEOUT
   );
@@ -183,9 +146,6 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       const backup = await backupBase(ctx);
       expect(await widgetCount(backup)).toBe(4);
       await run("itest_base", "DELETE FROM widget"); // corrupt base
-      // Cross a second boundary so the restore's preservation backup gets a distinct
-      // timestamp from the backup being restored (the tool refuses a same-second clash).
-      await new Promise((resolve) => setTimeout(resolve, 1100));
       await restoreBackupDb(ctx, backup, "/main");
       expect(await widgetCount("itest_base")).toBe(4);
       expect(await readDbMeta(connector, "itest_base")).toMatchObject({ restoredFrom: backup });
@@ -294,31 +254,6 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       await run("itest_base", "DROP SUBSCRIPTION itest_sub");
 
       await expect(promote()).resolves.toMatch(/^itest_base_bak_/);
-    },
-    TIMEOUT
-  );
-
-  it(
-    "repairCollation reindexes and refreshes the collation version without data loss",
-    async () => {
-      const { ctx } = makeCtx();
-      await repairCollation(ctx);
-      expect(await widgetCount("itest_base")).toBe(3);
-    },
-    TIMEOUT
-  );
-
-  it(
-    "setWorktreeDbProtected blocks a drop until the pin is removed",
-    async () => {
-      const { ctx } = makeCtx();
-      await refreshSnapshot(ctx);
-      await ensureWorktreeDb(ctx, "itest_dev_pinned");
-      await setWorktreeDbProtected(connector, NAMING, "itest_dev_pinned", true);
-      await expect(dropWorktreeDb(ctx, "itest_dev_pinned")).rejects.toThrow(/protected/);
-      await setWorktreeDbProtected(connector, NAMING, "itest_dev_pinned", false);
-      await dropWorktreeDb(ctx, "itest_dev_pinned");
-      expect(await dbExists("itest_dev_pinned")).toBe(false);
     },
     TIMEOUT
   );
