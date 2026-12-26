@@ -23,8 +23,9 @@ function attempt(label: string, fn: () => void) {
   }
 }
 
-/** Brings a static page to life: everything in `parts` starts. Returns how to stop it. */
+/** Brings a static page to life: everything in `parts` starts, and the browser keeps the place of the reader. Returns how to stop it. */
 export function startAll(parts: Record<string, (stage: Stage) => void>) {
+  history.scrollRestoration = "auto";
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
   for (const [label, start] of Object.entries(parts)) {
