@@ -228,12 +228,12 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
   .fold { transition: grid-template-rows .3s, visibility .3s; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
-  /* Nobody has answered yet when it comes into view: the question is gray, like its picture. Then the color runs through "Its own copy", 236 units
-     at 320 a second, and the lines leave when it gets to the edge. */
+  /* Nobody has answered yet when it comes into view: the question is gray, like its picture. Then somebody picks "Its own copy", as in a terminal:
+     the box moves up to it, is pressed and turns green. The lines leave when it is back at its size, after 1.2 seconds. */
   .plays #agents:not(.answered) .pic:not(.in) + fieldset { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } #agents:not(.answered) .pic.in + fieldset { animation: asked .45s backwards; }
-  .plays #agents:not(.answered) .pic:not(.in) + fieldset :is(label, .pick) { color: var(--wire); } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick span { opacity: 0; }
-  #agents:not(.answered) .pic.in + fieldset label { animation: lit-text .45s backwards; } #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation: answer 1.2s linear backwards; }
-  #agents:not(.answered) .pic.in + fieldset .pick { animation: lit-text .2s .5s backwards; } #agents:not(.answered) .pic.in + fieldset .pick span { color: var(--leaf); animation: fill .74s .46s linear backwards; }
+  .plays #agents:not(.answered) .pic:not(.in) + fieldset :is(label, .pick) { color: var(--wire); } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick { translate: 0 100%; border-radius: 0 0 9px 9px; } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick span { opacity: 0; }
+  #agents:not(.answered) .pic.in + fieldset label { animation: passed 1.2s backwards; } #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation-name: answer; }
+  #agents:not(.answered) .pic.in + fieldset .pick { animation: pick 1.2s backwards; } #agents:not(.answered) .pic.in + fieldset .pick span { animation: fade .45s backwards; }
   /* Another answer: the box moves there, and then the lines leave. */
   .pick { transition: translate .25s, color .25s, border-radius .25s; } .ask label { transition: color .25s; }
 }
@@ -250,8 +250,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @keyframes deep { from { fill: var(--panel); } }
 @keyframes tip { from { stroke-dashoffset: var(--tip); opacity: 1; } 99% { opacity: 1; } to { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes asked { from { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } }
-@keyframes answer { from { color: var(--wire); } 38%, 50% { color: var(--quiet); } 75% { color: var(--leaf); } }
-@keyframes fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes pick { from { translate: 0 100%; border-radius: 0 0 9px 9px; color: var(--wire); } 30%, 46% { translate: 0 100%; border-radius: 0 0 9px 9px; color: var(--quiet); } 66%, 80% { translate: 0; border-radius: 0; scale: 1; color: var(--quiet); } 88% { scale: .96; color: var(--leaf); } }
+@keyframes answer { from { color: var(--wire); } 30%, 46% { color: var(--quiet); } 66%, 80% { color: var(--ink); } 88% { color: var(--leaf); } }
+@keyframes passed { from { color: var(--wire); } 30%, 46% { color: var(--ink); } 66% { color: var(--quiet); } }
 .answered .card:first-child { --o: -.95s; }
 /* Next to each other, the pictures play one after the other. In the start cards one line runs from card to card. */
 @media (min-width: 1000px) {

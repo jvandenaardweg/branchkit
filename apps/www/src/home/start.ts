@@ -46,8 +46,8 @@ function replay(row: HTMLElement[]) {
     row.some((picture) => picture.parentElement?.contains(part))
   );
   const before = parts.map((part) => {
-    const { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow } = getComputedStyle(part);
-    return { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow };
+    const { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow, translate } = getComputedStyle(part);
+    return { color, fill, opacity, filter, borderColor, backgroundColor, boxShadow, translate };
   });
   for (const picture of row) {
     picture.classList.remove("in");
