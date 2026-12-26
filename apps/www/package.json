@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.1",
+    "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/host-grotesk": "^5.3.1",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",

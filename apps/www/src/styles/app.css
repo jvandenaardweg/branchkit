@@ -1,6 +1,6 @@
-/* The text font is part of this stylesheet, so the first paint already has it. As a separate file it
-   arrived after the text was drawn in a system font, and lines moved or wrapped differently.
-   Both fonts have only the characters the website uses: scripts/fonts.mjs makes them. */
+/* The fonts of the headings and the text are part of this stylesheet, so the first paint already has them. As a
+   separate file, the text font arrived after the text was drawn in a system font, and lines moved or wrapped differently.
+   All fonts have only the characters the website uses: scripts/fonts.mjs makes them. */
 @font-face {
   font-family: "Host Grotesk Variable";
   font-style: normal;
@@ -9,7 +9,15 @@
   src: url("../assets/fonts/HostGrotesk.woff2?inline") format("woff2");
 }
 
-/* Geist Mono (Vercel, SIL OFL 1.1, see assets/fonts/LICENSE-GeistMono.txt), self-hosted like the text font. Only the regular weight. */
+@font-face {
+  font-family: "Geist Variable";
+  font-style: normal;
+  font-weight: 400 550;
+  font-display: block;
+  src: url("../assets/fonts/Geist.woff2?inline") format("woff2");
+}
+
+/* Geist Mono (Vercel, SIL OFL 1.1, see assets/fonts/LICENSE-GeistMono.txt), self-hosted like the other fonts. Only the regular weight. */
 @font-face {
   font-family: "Geist Mono";
   font-style: normal;

@@ -1,4 +1,4 @@
-// Makes the two fonts in src/assets/fonts from the full ones, with only the characters the website uses.
+// Makes the three fonts in src/assets/fonts from the full ones, with only the characters the website uses.
 // Run `pnpm fonts` after changing CHARACTERS or a weight, and commit the new fonts. With --check, the build
 // fails when a page has a character that isn't in the list: that one would show in another font.
 import { globSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,13 +8,19 @@ import { join } from "node:path";
 import subsetFont from "subset-font";
 
 const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCodePoint(32 + i)).join("");
-/** Neither font has the last two. They are here because the pages use them: they always show in a font of the visitor's own. */
+/** None of the fonts has the last two. They are here because the pages use them: they always show in a font of the visitor's own. */
 const CHARACTERS = `${ASCII}\u00A0·×–—‘’“”•…←↑→↓✓❯`;
 
-const HOST_GROTESK = "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2";
+const { resolve } = createRequire(import.meta.url);
 const FONTS = [
-  // Every weight. This one is inside the stylesheet, and so inside every page: each kilobyte counts.
-  { name: "HostGrotesk", source: createRequire(import.meta.url).resolve(HOST_GROTESK) },
+  // The first two are inside the stylesheet, and so inside every page: each kilobyte counts.
+  { name: "HostGrotesk", source: resolve("@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2") },
+  // Only the weights that text, buttons and the name in the top bar are in. All of them would be half as large again.
+  {
+    name: "Geist",
+    source: resolve("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"),
+    variationAxes: { wght: { min: 400, max: 550 } },
+  },
   // Only the regular weight, the one that commands and pictures are in. The license of the full font is the one in src/assets/fonts.
   { name: "GeistMono", source: join(import.meta.dirname, "fonts/GeistMono-Variable.woff2"), variationAxes: { wght: 400 } },
 ];
