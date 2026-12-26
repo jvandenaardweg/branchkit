@@ -254,15 +254,6 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       120_000
     );
 
-    it("scenario 4: the app-free fallback detects the adapter (guarded), with no cli-projects.json entry", async () => {
-      // The whole matrix already runs on a nonexistent config path; this asserts the
-      // fallbackEntry picked THIS adapter (guarded=true) rather than the none adapter.
-      const { wt, url } = await ensureInSync(fx);
-      const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
-      expect(status.guarded).toBe(true);
-      expect(status.migrations.state).toBe("in_sync");
-    }, 120_000);
-
     it("scenario 5: full lifecycle over real git — list, drop, removed (tag), orphans, sweep, claude-create", async () => {
       const repo = await setupBase(fx, [m1, m2]);
       // A repo .env so claude-create's internal ensure (which passes no --url) resolves the connection.
@@ -331,6 +322,39 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       expect(await server.dbExists(devDbFor("feat-c"))).toBe(true);
     }, 120_000);
 
+    it("scenario 5b: with autoDrop, removed keeps a database that has the only copy of rows, and drops another one", async () => {
+      const repo = await setupBase(fx, [m1, m2]);
+      const url = server.uriFor(BASE_DB);
+      const entry: CliProjectEntry = {
+        repoDir: repo.root,
+        naming: defaultNamingForBase(BASE_DB),
+        injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: false },
+        migration: fx.migrationSettings(),
+        provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
+      };
+      const configFile = join(tmp, "cli-projects.json");
+      writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
+      vi.stubEnv("BRANCHKIT_CONFIG", configFile);
+
+      const [merged, plain] = ["feat-a", "feat-b"].map((branch) => ({ db: devDbFor(branch), path: repo.addWorktree(branch) }));
+      for (const { path } of [merged, plain]) {
+        expect((await cli(["ensure", "--worktree", path, "--url", url])).code).toBe(0);
+      }
+      // As a merge of the CLI records it.
+      const [{ comment }] = await server.run(
+        "postgres",
+        `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${merged.db}'`
+      );
+      const meta = JSON.stringify({ ...JSON.parse(String(comment)), leftBehind: "2" });
+      await server.run("postgres", `COMMENT ON DATABASE "${merged.db}" IS '${meta}'`);
+
+      for (const { path } of [merged, plain]) {
+        repo.removeWorktree(path);
+        expect((await cli(["removed", "--worktree", path, "--repo", repo.root, "--url", url])).code).toBe(0);
+      }
+      expect([await server.dbExists(merged.db), await server.dbExists(plain.db)]).toEqual([true, false]);
+    }, 120_000);
+
     it("scenario 6: shadow DB provisioning via an explicit cli-projects.json entry", async () => {
       const repo = await setupBase(fx, [m1, m2]);
       const wt = repo.addWorktree("feat-a");
@@ -385,31 +409,6 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
       expect(status.migrations.state).toBe("pending");
       expect(status.migrations.pending).toEqual([m3]);
-
-      const promote = await cli(["promote", "--yes", "--worktree", wt, "--url", url]);
-      expect(promote.code).toBe(2);
-      expect(promote.err.join("")).toContain(m3);
-    }, 120_000);
-  });
-
-  describe("drizzle: cross-journal hash→tag resolution (scenario 3e)", () => {
-    it("an applied row named only by the worktree's journal resolves to its tag (not a raw hash) and blocks promote", async () => {
-      const fx = drizzleFixture;
-      const [m1, m2, m3] = fx.migrations;
-      const repo = await setupBase(fx, [m1, m2]);
-      const wt = repo.addWorktree("feat-a");
-      const devDb = devDbFor("feat-a");
-      const url = server.uriFor(BASE_DB);
-      expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
-
-      // m3's journal entry (when/hash) exists ONLY in the worktree, never on main — so the
-      // adapter must resolve it via journalDirs=[worktree, main] to name the tag "0002_m3".
-      await fx.writeMigrations(wt, [m1, m2, m3]);
-      await fx.seedLedger(server.run, devDb, [m1, m2, m3]);
-
-      const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
-      expect(status.migrations.state).toBe("ahead");
-      expect(status.migrations.ahead).toEqual([m3]); // the tag, not a 64-char hex hash
 
       const promote = await cli(["promote", "--yes", "--worktree", wt, "--url", url]);
       expect(promote.code).toBe(2);

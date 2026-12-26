@@ -72,20 +72,50 @@ export interface States {
   target: State;
 }
 
+/** What earlier merges have to say. */
+export interface Memory {
+  /** The rows that the branch deleted and base lost with them, by `rawName`. */
+  deleted: Set<string>;
+  /** What the source had in the rows that the target could not take, by `rawName`. */
+  known: Map<string, string>;
+  /** Tables of which the source is not the database that the target was merged into, so that what it changed or lacks is a conflict. */
+  replaced: Set<string>;
+}
+
+/** A row by the text of its key, as it is remembered: `Bug` is another one than `bug` here. */
+export const rawName = (table: OracleTable, values: Values): string =>
+  `${nameOf(table)} ${JSON.stringify((table.key.length > 0 ? table.key : table.columns).map((column) => values[column]))}`;
+
 /**
- * What the target should be after the merge, and every conflict as `kind table key`. Without a side, the target's is used
- * where they clash. `replaced`: tables of which the source is not the database that the target was merged into, so that
- * what it changed or lacks is a conflict.
+ * What the target and the start should be after the merge, and every conflict as `kind table key`. Without a side, a row in
+ * which they clash stays as it is in the target. `left`: what the source has in the rows that the target can't take, for
+ * the memory of the next merge, and `leftOut` those rows as `table key`.
  */
 export function mergeStates(
   schema: OracleSchema,
   { source, start, target }: States,
   side: Side | null,
-  replaced: Set<string>
-): { conflicts: string[]; result: State } {
+  { deleted, known, replaced }: Memory
+): { conflicts: string[]; left: Map<string, string>; leftOut: string[]; result: State; start: State } {
   const result: State = new Map();
   const touched = new Map<string, Set<string>>();
   const conflicts = new Set<string>();
+  const left = new Map<string, Set<string>>(schema.tables.map((table) => [nameOf(table), new Set()]));
+  /** Rows of which a new base has an older version. The start gets that one, also when the target can't take it. */
+  const older = new Set<string>();
+  /** What to remember of a row that the source has and the target can't take. Null for one that the source deleted. */
+  const versionOf = (name: string, key: string): [string, string] | null => {
+    const table = tableOf(schema, name);
+    const [now, was] = [source, start].map((state) => rowsOf(state, name).get(key));
+    if (now === undefined || older.has(`${name} ${key}`) || (table.key.length === 0 && now.count <= (was?.count ?? 0))) {
+      return null;
+    }
+    return [rawName(table, now.values), JSON.stringify(table.key.length > 0 ? now.values : now.count)];
+  };
+  const isKnown = (name: string, key: string): boolean => {
+    const [row, version] = versionOf(name, key) ?? [];
+    return row !== undefined && known.get(row) === version;
+  };
   for (const table of schema.tables) {
     const name = nameOf(table);
     const [before, after, there] = [start, source, target].map((state) => rowsOf(state, name));
@@ -118,7 +148,16 @@ export function mergeStates(
           continue;
         }
         if (have !== old && wanted > old !== have > old) {
-          conflict("both-changed", key);
+          if (!isKnown(name, key)) {
+            conflict("both-changed", key);
+          }
+          if (wanted > old && (side !== null || isKnown(name, key))) {
+            left.get(name)?.add(key);
+          }
+          continue;
+        }
+        if (replaced.has(name) && wanted > old && deleted.has(rawName(table, values))) {
+          conflict("replaced-added", key);
           continue;
         }
         const count = have === old ? wanted : wanted > old ? Math.max(wanted, have) : Math.min(wanted, have);
@@ -136,7 +175,13 @@ export function mergeStates(
       }
       if (was === undefined) {
         if (now && here === undefined) {
-          put(key, now.values);
+          const isAsked = replaced.has(name) && deleted.has(rawName(table, now.values));
+          if (isAsked) {
+            conflict("replaced-added", key);
+          }
+          if (!isAsked || side === "source") {
+            put(key, now.values);
+          }
         } else if (now && here && !isSame(table, now.values, here.values)) {
           conflict("both-added", key);
           if (side === "source") {
@@ -174,24 +219,37 @@ export function mergeStates(
           }
         }
         if (isClash) {
-          conflict(isSame(table, was.values, here.values) ? "replaced-changed" : "both-changed", key);
+          const isOlder = isSame(table, was.values, here.values);
+          conflict(isOlder ? "replaced-changed" : "both-changed", key);
+          if (isOlder) {
+            older.add(`${name} ${key}`);
+          }
         }
-        if (!isSame(table, merged, here.values)) {
+        if (!isSame(table, merged, here.values) && !(isClash && side === null)) {
           put(key, merged);
         }
       }
     }
   }
 
+  const open = new Set<string>();
   for (;;) {
-    const broken = brokenRules(schema, result, target, touched);
-    for (const [kind, name, key] of broken) {
+    const broken = brokenRules(schema, result, target, touched).filter((one) => !open.has(one.join(" ")));
+    // What was left out before is no question any more, and can answer another one.
+    const again = broken.filter(([, name, key]) => isKnown(name, key));
+    for (const [kind, name, key] of again.length > 0 ? [] : broken) {
       conflicts.add(`${kind} ${name} ${tableOf(schema, name).key.length > 0 ? key : ""}`);
+      if (side === null) {
+        open.add([kind, name, key].join(" "));
+      }
     }
-    if (broken.length === 0 || side === null) {
-      return { conflicts: [...conflicts].sort(), result };
+    if (broken.length === 0 || (again.length === 0 && side === null)) {
+      break;
     }
-    for (const [, name, key] of broken) {
+    for (const [, name, key] of again.length > 0 ? again : broken) {
+      if (versionOf(name, key) !== null) {
+        left.get(name)?.add(key);
+      }
       const here = rowsOf(target, name).get(key);
       if (here) {
         rowsOf(result, name).set(key, here);
@@ -201,6 +259,47 @@ export function mergeStates(
       touched.get(name)?.delete(key);
     }
   }
+
+  const rows = [...left].flatMap(([name, keys]) => [...keys].map((key) => ({ key, name })));
+  const moved: State = new Map([...source].map(([name, all]) => [name, new Map(all)]));
+  for (const { key, name } of rows) {
+    const was = rowsOf(start, name).get(key);
+    if (was) {
+      rowsOf(moved, name).set(key, was);
+    } else {
+      rowsOf(moved, name).delete(key);
+    }
+  }
+  return {
+    conflicts: [...conflicts].sort(),
+    left: new Map(rows.map(({ key, name }) => versionOf(name, key) as [string, string])),
+    leftOut: rows.map(({ key, name }) => `${name} ${tableOf(schema, name).key.length > 0 ? key : ""}`),
+    result,
+    start: moved,
+  };
+}
+
+/**
+ * Which rows are deleted after the start went from `before` to `after`: those that the branch deleted, until they are there again.
+ * Without a key: of which there are fewer.
+ */
+export function deletedAfter({ tables }: OracleSchema, deleted: Set<string>, before: State, after: State, isBranch: boolean): Set<string> {
+  const now = new Set(deleted);
+  for (const table of tables) {
+    const [old, rows] = [before, after].map((state) => rowsOf(state, nameOf(table)));
+    for (const [key, { count, values }] of old) {
+      if (isBranch && (rows.get(key)?.count ?? 0) < count) {
+        now.add(rawName(table, values));
+      }
+    }
+    for (const [key, { count, values }] of rows) {
+      const was = old.get(key);
+      if (was === undefined || (table.key.length > 0 ? !isSame(table, was.values, values) : was.count < count)) {
+        now.delete(rawName(table, values));
+      }
+    }
+  }
+  return now;
 }
 
 /** The written rows that break a rule, as [kind, table, key]. */
@@ -251,7 +350,7 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
 /**
  * Which rows of the source stay behind. `own`: `table id` of the numbers that are the same row on both sides; `last`
  * and `given`: where the target's and the source's counters are, null before their first number; `skip`: tables that
- * are left alone. Returns the source as the merge should see it, and the numbers it keeps from the target's apps.
+ * are left alone; `sharedFrom`: past these numbers both take theirs from one counter, so that only a row that is there takes one. Returns the source as the merge should see it, and the numbers it keeps from the target's apps.
  */
 export function keepBehind(
   schema: OracleSchema,
@@ -259,7 +358,8 @@ export function keepBehind(
   own: Set<string>,
   last: Map<string, bigint | null>,
   given: Map<string, bigint | null>,
-  skip: Set<string>
+  skip: Set<string>,
+  sharedFrom: Map<string, bigint>
 ): { free: string[]; held: string[]; source: State; stayed: string[] } {
   const free: string[] = [];
   const isNew = new Map<string, Set<string>>();
@@ -296,7 +396,7 @@ export function keepBehind(
       const counter = last.get(name) ?? null;
       const gave = (at: bigint | null | undefined): boolean => at != null && (counted?.down ? BigInt(id) >= at : BigInt(id) <= at);
       const isIdentical = here !== undefined && isSame(table, here.values, values) && !hasMore(table, values);
-      if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(counter))) {
+      if (own.has(`${name} ${id}`) || isIdentical || !(used.has(id) || gave(sharedFrom.get(name) ?? counter))) {
         if (!skip.has(name) && (isIdentical || gave(given.get(name)))) {
           free.push(`${name} ${id}`);
         }

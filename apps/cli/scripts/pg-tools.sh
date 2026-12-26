@@ -24,7 +24,8 @@ sha256() {
 }
 
 download() {
-  curl -fsSL --retry 3 "https://ftp.postgresql.org/pub/source/v$VERSION/postgresql-$VERSION.tar.bz2" -o "$work/source.tar.bz2"
+  # Without --retry-all-errors, curl gives up when a connection is refused or breaks off.
+  curl -fsSL --connect-timeout 20 --retry 5 --retry-all-errors "https://ftp.postgresql.org/pub/source/v$VERSION/postgresql-$VERSION.tar.bz2" -o "$work/source.tar.bz2"
   [ "$(sha256 "$work/source.tar.bz2")" = "$SHA256" ] || {
     echo "the source of PostgreSQL $VERSION does not match its checksum" >&2
     exit 1
@@ -56,7 +57,7 @@ build_mac() {
   export MACOSX_DEPLOYMENT_TARGET=11.0
   case $target in
     darwin-x64) compile --host=x86_64-apple-darwin CC="clang -arch x86_64" CFLAGS=-Os ;;
-    *) compile CC="clang -arch arm64" CFLAGS=-Os ;;
+    *) compile --host=aarch64-apple-darwin CC="clang -arch arm64" CFLAGS=-Os ;;
   esac
   # Once more, with libpq inside instead of as a library beside it.
   lib=$PWD/src

@@ -51,6 +51,7 @@ describe("the database views with wide characters in a path", () => {
     const view = tableView(dbs, { ...options, columns: width - 5 });
     for (const row of view.rows) {
       expect(textWidth(row.text)).toBeLessThanOrEqual(width - 5);
+      expect(row.text.includes("🔒")).toBe(row.db.pinned);
     }
     const { lines } = layoutFrame(
       {

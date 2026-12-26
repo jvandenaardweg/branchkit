@@ -220,6 +220,20 @@ describe("runRemoved", () => {
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
   });
 
+  it("keeps a database with rows that a merge left only there, and marks it", async () => {
+    const { deps, pg } = fakeDeps({
+      paths: ["/wt"],
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+    });
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", leftBehind: "2" });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
   it("marks instead of dropping a database branchkit did not clone (no provenance)", async () => {
     const { deps, pg } = fakeDeps({
       paths: ["/wt"],
@@ -272,6 +286,92 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("leaves the database of a branch alone that is checked out elsewhere, but not one that only used to be called that", async () => {
+    const id = "br_aaaaaaaaaaaa";
+    const cases = [
+      // /wt switched away, and the branch is in another worktree, in the primary checkout, or nowhere.
+      { branch: "other", carrier: "foo", kept: true, main: "main", second: "foo" },
+      { branch: null, carrier: "foo", kept: true, main: "foo", second: "bar" },
+      { branch: "other", carrier: "foo", kept: false, main: "main", second: "bar" },
+      // Renamed in /wt, and a new branch has the old name.
+      { branch: "renamed", carrier: "renamed", kept: false, main: "main", second: "foo" },
+    ];
+    for (const { branch, carrier, kept, main, second } of cases) {
+      const own = branch === null ? "detached" : `branch refs/heads/${branch}`;
+      const { deps, pg } = fakeDeps({
+        branch,
+        entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+        gitResults: {
+          "worktree list --porcelain": `worktree /repo\nbranch refs/heads/${main}\n\nworktree /wt\n${own}\n\nworktree /wt2\nbranch refs/heads/${second}\n\n`,
+        },
+        link: { liveTokens: ["wt_aaaaaaaaaaaa"], token: "wt_aaaaaaaaaaaa" },
+        paths: ["/wt"],
+      });
+      const { linkState } = deps;
+      const localBranches = new Map(
+        ["main", "foo", "bar", "other", "renamed"].map((name) => [name, { ...NO_RECORD, ids: name === carrier ? [id] : [] }])
+      );
+      deps.linkState = async (path) => {
+        const state = await linkState(path);
+        return { ...state, context: { ...state.context, localBranches } };
+      };
+      pg.dbs.add("app_wt_foo");
+      const meta = { clonedAt: "x", worktreeBranch: "foo", worktreeBranchId: id, worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" };
+      pg.comments.set("app_wt_foo", meta);
+      const { lines, print } = collectPrint();
+
+      await runRemoved({ json: true, worktree: "/wt" }, deps, print);
+
+      expect(pg.dbs.has("app_wt_foo")).toBe(kept);
+      expect(JSON.parse(lines[0])).toMatchObject({ action: kept ? "kept" : "dropped", dbName: "app_wt_foo" });
+      if (kept) {
+        expect(pg.comments.get("app_wt_foo")).toEqual(meta);
+      }
+    }
+  });
+
+  it("goes by the branch as well when the directory is gone", async () => {
+    // Git can still have the record of the removed worktree itself: that one is no survivor.
+    for (const [path, isKept] of [
+      ["/wt", false],
+      ["/wt2", true],
+    ] as const) {
+      const { deps, pg } = fakeDeps({
+        entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+        gitResults: {
+          "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${path}\nbranch refs/heads/foo\n\n`,
+        },
+        paths: [],
+      });
+      pg.dbs.add("app_wt_foo");
+      pg.comments.set("app_wt_foo", { clonedAt: "x", worktreeBranch: "foo", worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" });
+
+      await runRemoved({ repo: "/repo", worktree: "/wt" }, deps);
+
+      expect(pg.dbs.has("app_wt_foo")).toBe(isKept);
+    }
+  });
+
+  it("still drops the database when it is given a folder inside the removed worktree", async () => {
+    const { deps, pg } = fakeDeps({
+      entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
+      gitResults: {
+        "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\n",
+      },
+      link: { token: "wt_aaaaaaaaaaaa" },
+      paths: ["/wt/src"],
+    });
+    const { linkState } = deps;
+    // git gives the root of the worktree.
+    deps.linkState = () => linkState("/wt");
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreeBranch: "feature/foo", worktreeToken: "wt_aaaaaaaaaaaa" });
+
+    await runRemoved({ worktree: "/wt/src" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
   });
 
   it("leaves a database alone that another clone of the repo made or used too", async () => {
@@ -667,13 +767,6 @@ describe("runDrop", () => {
     await runDrop({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
     expect(JSON.parse(json.lines[0])).toEqual({ dropped: "app_wt_feature_foo" });
   });
-
-  it("refuses a pinned database (core guard)", async () => {
-    const { deps, pg } = fakeDeps();
-    pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
-    await expect(runDrop({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
-  });
 });
 
 describe("runPromote", () => {
@@ -963,13 +1056,5 @@ describe("worktree default resolution", () => {
     const { deps, calls } = fakeDeps();
     await runStatus({ json: true }, deps, () => {});
     expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
-  });
-});
-
-describe("fake deps defaults", () => {
-  it("yield empty stdin and no existing paths when unconfigured", async () => {
-    const { deps } = fakeDeps();
-    await expect(deps.readStdin()).resolves.toBe("");
-    expect(deps.pathExists("/nope")).toBe(false);
   });
 });

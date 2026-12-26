@@ -65,21 +65,17 @@ export interface Table {
   uniques: KeyColumn[][];
 }
 
-/** Columns that point at another table: a foreign key, or what the user says is one. */
-export interface Link {
+export interface ForeignKey {
   child: string;
   childColumns: string[];
-  /** One operator per column, for `parent <equals> child`; null when the two are of other types, and compared as text. */
-  equals: (string | null)[];
-  parent: string;
-  parentColumns: string[];
-}
-
-export interface ForeignKey extends Link {
   /** False for one that is NOT ENFORCED: its rows may point at nothing. */
   enforced: boolean;
+  /** One operator per column, for `parent <equals> child`. */
+  equals: string[];
   /** Either all of its columns are empty or none. */
   full: boolean;
+  parent: string;
+  parentColumns: string[];
   /** One per column, for `parent <parentEquals> parent`. */
   parentEquals: string[];
 }
@@ -338,7 +334,7 @@ export function findTable({ tables }: Catalog, typed: string): Table {
         .join(".")
     );
   if (found === undefined) {
-    throw new RefusalError(`there is no table ${typed} to merge`);
+    throw new RefusalError(`there is no table ${typed} to merge`, { code: "NOT_FOUND" });
   }
   return found;
 }

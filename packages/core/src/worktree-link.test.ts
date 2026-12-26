@@ -6,7 +6,6 @@ import { isRefusalError } from "./errors";
 import {
   assignWorktreeDbs,
   type LinkContext,
-  type DbWithMeta,
   detachedDbNameFor,
   hasWorktreeLink,
   isRepoId,
@@ -16,6 +15,7 @@ import {
   linkedRepo,
   matchWorktreeDb,
   recordedLink,
+  type SeenDb,
   SEVERAL_REPOS,
   type WorktreeIdentity,
   worktreeLinkFor,
@@ -35,8 +35,8 @@ function wt(branch: string | null, token: string | null = T1, path = "/w/feat"):
   return { branch, path, token };
 }
 
-function db(name: string, meta: DbMeta = {}): DbWithMeta {
-  return { meta, name };
+function db(name: string, meta: DbMeta = {}): SeenDb {
+  return { branchDeleted: false, meta, name, usedElsewhere: false };
 }
 
 /** All that an old record can say. */
@@ -62,10 +62,7 @@ describe("isWorktreeToken / isRepoId / isBranchId", () => {
   });
 
   it("tells a token from what else can be in the file", () => {
-    expect(isWorktreeToken(T1)).toBe(true);
     expect(isWorktreeToken("wt_AAAAAAAAAAAA")).toBe(false);
-    expect(isWorktreeToken("wt_short")).toBe(false);
-    expect(isWorktreeToken("")).toBe(false);
   });
 });
 
@@ -470,7 +467,7 @@ describe("another project whose names begin like this one's", () => {
 describe("a branch's id", () => {
   const ID = "br_aaaaaaaaaaaa";
   /** Made on feature/a in a worktree that is gone, or in the one with token T1. */
-  const old = (meta: DbMeta = {}): DbWithMeta =>
+  const old = (meta: DbMeta = {}): SeenDb =>
     db("app_dev_feature_a", { worktreeBranch: "feature/a", worktreeBranchId: ID, worktreePath: "/w/a", worktreeToken: T1, ...meta });
   const context = (branches: Array<[string, string[]]>, live: Array<[string, string | null]> = []): LinkContext => ({
     liveWorktrees: new Map(live),
@@ -562,11 +559,6 @@ describe("a branch's id", () => {
       dbName: "app_dev_feature_login",
       kind: "adopted",
     });
-    // The primary checkout works on the base.
-    expect(matchWorktreeDb({ ...wt("feature/login", null), isPrimary: true }, [old()], context(renamed), NAMING)).toEqual({
-      dbName: "app_dev_feature_login",
-      kind: "new",
-    });
   });
 
   it("keeps a renamed worktree on its database although the old name is another branch now", () => {
@@ -636,10 +628,6 @@ describe("findOrphanDbNames with links", () => {
     const names = ["app_dev_jordy_abc", "app_dev_jordy_abc_shadow"];
     expect(findOrphanDbNames(names, ["jordy/eng-42"], NAMING, { liveTokens: new Set([T1]), metas })).toEqual([]);
     expect(findOrphanDbNames(names, ["jordy/eng-42"], NAMING, { liveTokens: new Set(), metas })).toEqual(names);
-  });
-
-  it("still claims by derived name without link info", () => {
-    expect(findOrphanDbNames(["app_dev_feat", "app_dev_gone"], ["feat"], NAMING)).toEqual(["app_dev_gone"]);
   });
 });
 

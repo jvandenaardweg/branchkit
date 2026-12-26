@@ -10,7 +10,7 @@ import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSnapshotSync } from "./snapshot-sync";
+import { copyRows, createSnapshotSync } from "./snapshot-sync";
 
 const BASE = "sync_base";
 const SNAPSHOT = "sync_snapshot";
@@ -291,6 +291,27 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await expectSame();
   }, 60_000);
 
+  it("gives the error when rows can't be written, and leaves both connections usable", async () => {
+    const [source, target] = [await connect(BASE), await connect(SNAPSHOT)];
+    try {
+      await source.query("BEGIN");
+      await target.query("CREATE TEMP TABLE few (n int CHECK (n < 5), note text)");
+      // More than fits in what the two have waiting on the way.
+      const rows = "SELECT g, repeat('x', 1000) FROM generate_series(1, 20000) g";
+      await expect(copyRows(source, rows, target, "few")).rejects.toThrow("few_n_check");
+      for (const client of [source, target]) {
+        expect((await client.query("SELECT 1 AS one")).rows).toEqual([{ one: 1 }]);
+      }
+      // The other way round: what the source can't read is the error, and not that the target got no more.
+      const broken = "SELECT 1, (1 / (g - 20000))::text FROM generate_series(1, 20000) g";
+      await expect(copyRows(source, broken, target, "few")).rejects.toThrow("division by zero");
+      await source.query("ROLLBACK");
+      expect((await target.query("SELECT count(*)::int AS rows FROM few")).rows).toEqual([{ rows: 0 }]);
+    } finally {
+      await Promise.all([source.end(), target.end()]);
+    }
+  }, 10_000);
+
   it("waits for a lock on base", async () => {
     const migration = await connect(BASE);
     await migration.query("BEGIN");
@@ -344,7 +365,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
   it("refuses after an update of an extension, which the dump of a schema does not tell", async () => {
     await run(BASE, "CREATE EXTENSION pg_stat_statements VERSION '1.7'");
     point = await sync().readPoint(BASE);
-    expect(await sync().readPoint(BASE)).toBe(point);
+    await check(); // Not refused yet.
     await run(BASE, "ALTER EXTENSION pg_stat_statements UPDATE TO '1.8'");
     await expect(update()).rejects.toThrow("base's schema changed");
   }, 60_000);

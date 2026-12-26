@@ -60,11 +60,19 @@ export const hasRow = (rows: string, alias: string, table: Table): string =>
 export const contentCounts = (rows: string, table: Table): string =>
   `(SELECT ${rowText("t", table)} AS content, count(*) AS rows FROM ${rows} t GROUP BY 1)`;
 
+/** Whether `value` is one of `numbers`. For `= ANY` of a long list, Postgres 13 goes through all of it for every row. */
+export const isOneOf = (value: string, numbers = "$1"): string => `${value} IN (SELECT unnest(${numbers}::bigint[]))`;
+
 /** What tells the row `alias` apart, as a text array. */
 export const rowKey = (alias: string, table: Table): string =>
   table.key.length > 0
     ? `ARRAY[${table.key.map(({ name }) => `${alias}.${name}::text`).join(", ")}]`
     : `ARRAY[${rowText(alias, table)}::text]`;
+
+/** The row `alias` as one number, to know it by later. What `rowKey` gives can be too long for an index. */
+export const rowHash = (alias: string, table: Table): string => hashOf(rowKey(alias, table));
+
+export const hashOf = (value: string): string => `hashtextextended((${value})::text, 0)`;
 
 export const rowOrder = (alias: string, table: Table): string =>
   table.key.length > 0 ? table.key.map(({ name }) => `${alias}.${name}`).join(", ") : rowText(alias, table);

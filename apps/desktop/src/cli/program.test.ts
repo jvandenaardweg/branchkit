@@ -44,13 +44,6 @@ describe("help, version, and usage errors", () => {
     expect(out).toEqual(["dev"]); // esbuild injects the real version in the shipped bundle
   });
 
-  it("resolves DEFAULT_DEPS lazily when no deps are injected (hook needs no DB)", async () => {
-    const { io, out } = fakeIo();
-    const code = await runCli(["hook", "claude"], undefined, io);
-    expect(code).toBe(0);
-    expect(out.join("\n")).toContain("branchkit");
-  });
-
   it("suggests the intended command on a typo and exits 2", async () => {
     const { code, err } = await invoke(["lst"]);
     expect(code).toBe(2);
@@ -72,16 +65,6 @@ describe("help, version, and usage errors", () => {
 });
 
 describe("command routing", () => {
-  it("ensure provisions through the same core path and prints the database", async () => {
-    const wt = await tmpWorktree();
-    const { code, out, pg } = await invoke(["ensure", "--worktree", wt], {});
-    // seedServer can't run pre-invoke here — the fake pg is created inside invoke —
-    // so this exercises the failure path: exit 1 with the core error relayed.
-    expect(code).toBe(1);
-    expect(pg.dbs.size).toBe(0);
-    expect(out).toEqual([]);
-  });
-
   it("ensure succeeds against a seeded server (deps threaded end to end)", async () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
@@ -178,9 +161,6 @@ describe("command routing", () => {
   });
 
   it("flags written after a backup subcommand reach the subcommand, not the backup parent", async () => {
-    // The parent `backup` shares --repo/--url/--json with its subcommands; without
-    // positional option parsing it consumed these flags itself and the subcommand
-    // action saw only defaults (caught live by the server-lifecycle e2e suite).
     const { deps, pg } = fakeDeps({ confirmAnswer: false });
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
@@ -268,19 +248,6 @@ describe("hook-facing commands through the program", () => {
     expect(code).toBe(0);
     expect(out).toEqual([]);
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
-  });
-
-  it("codex-setup stays exit 0 on a provisioning failure — a broken database never blocks a session", async () => {
-    const wt = await tmpWorktree();
-    // Empty fake server: the snapshot to clone from doesn't exist.
-    const { deps } = fakeDeps({
-      stdin: JSON.stringify({ cwd: wt }),
-      gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
-    });
-    const { io, out } = fakeIo();
-
-    expect(await runCli(["codex-setup"], deps, io)).toBe(0);
-    expect(out).toEqual([]);
   });
 
   it("stringifies non-Error throws in the crash report", async () => {

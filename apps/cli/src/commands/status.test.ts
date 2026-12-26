@@ -25,6 +25,7 @@ const own: Status = {
     state: "ahead",
   },
   settings: [],
+  sharedIds: true,
   state: "own",
   uncheckedMigrations: [],
   worktree: "/code/shop-add-sale",
@@ -38,6 +39,7 @@ const none: Status = {
   database: null,
   from: null,
   migrations: null,
+  sharedIds: null,
   state: "undecided",
 };
 
@@ -46,7 +48,8 @@ const lines = (
   branchDbs = 1,
   inPrimary = false,
   onBase: Status["settings"] = [],
-  refusal: string | null = null
+  refusal: string | null = null,
+  sharesIds = true
 ): string[] =>
   statusLines(status, {
     branchDbs,
@@ -57,7 +60,9 @@ const lines = (
     naming: defaultNamingForBase("shop_development"),
     now: NOW,
     onBase,
+    pinned: false,
     refusal,
+    sharesIds,
   });
 /** What it says of the apps. */
 const app = (apps: Status["apps"]): string | undefined =>
@@ -66,6 +71,14 @@ const app = (apps: Status["apps"]): string | undefined =>
     .match(/^ {2}App +(.*)$/m)?.[1];
 
 describe("statusLines", () => {
+  it("says when a database gives out ids by itself, unless it is meant to", () => {
+    const alone = { ...own, sharedIds: false };
+    expect(lines(alone)).toContain(
+      "! this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit merge shop_development"
+    );
+    expect(lines(alone, 1, false, [], null, false)).toEqual(lines(own));
+  });
+
   it("says what this worktree's own database is and how it is doing", () => {
     expect(lines(own)).toEqual([
       "This worktree has its own database: shop_dev_feature_add_sale",

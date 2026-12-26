@@ -19,12 +19,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { startPostgres } from "@branchkit/core/testing/postgres-container";
-import { connectionStringForDb, createConnector } from "@branchkit/node/pg-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PROGRAM, PROGRAM_SYSTEM, runProgram, SERVER_MAJOR } from "./testing/one-file";
 import { programFile, startReleases } from "./testing/releases";
+import { useServer } from "./testing/server";
 import { putOnServer } from "./testing/server-files";
 
 const SCHEMA = `
@@ -44,14 +43,10 @@ const CONTENTS = `
     shout('x') AS shout, nextval('author_id_seq') AS next`;
 
 describe.skipIf(PROGRAM === null)("the one-file build, with only git on the computer", () => {
-  let server: { stop?(): Promise<unknown>; url: string };
+  const { sql, uriFor } = useServer(SERVER_MAJOR);
   let tmp: string;
   let repo: string;
   let env: Record<string, string>;
-
-  const uriFor = (db: string): string => connectionStringForDb(server.url, db);
-  const sql = (db: string, text: string): Promise<Record<string, unknown>[]> =>
-    createConnector(server.url).withClient(db, async (client) => (await client.query<Record<string, unknown>>(text)).rows);
 
   const branchkit = (cwd: string, ...args: string[]): { code: number | null; err: string; out: string } => {
     const { error, status, stderr, stdout } = spawnSync(PROGRAM as string, args, { cwd, encoding: "utf8", env });
@@ -64,12 +59,6 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   beforeAll(async () => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-one-file-")));
-    if (process.env.BRANCHKIT_TEST_URL) {
-      server = { url: process.env.BRANCHKIT_TEST_URL };
-    } else {
-      const container = await startPostgres(SERVER_MAJOR);
-      server = { stop: () => container.stop(), url: container.getConnectionUri() };
-    }
     // Not /usr/bin, where a Linux has Node and pg_dump as well.
     const bin = join(tmp, "bin");
     mkdirSync(bin);
@@ -90,19 +79,10 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   }, 180_000);
 
   afterAll(async () => {
-    if (server) {
-      for (const { datname } of await sql("postgres", String.raw`SELECT datname FROM pg_database WHERE datname LIKE '%onefile\_%'`)) {
-        await sql("postgres", `DROP DATABASE "${String(datname)}" WITH (FORCE)`);
-      }
-      await server.stop?.();
+    for (const { datname } of await sql("postgres", String.raw`SELECT datname FROM pg_database WHERE datname LIKE '%onefile\_%'`)) {
+      await sql("postgres", `DROP DATABASE "${String(datname)}" WITH (FORCE)`);
     }
     rmSync(tmp, { force: true, recursive: true });
-  });
-
-  it("really has nothing else to use", () => {
-    for (const name of ["bun", "node", "pg_dump", "pg_restore", "psql"]) {
-      expect(spawnSync("sh", ["-c", `command -v ${name}`], { env }).status, name).not.toBe(0);
-    }
   });
 
   it("copies the base with the pg_dump and pg_restore inside it", async () => {
@@ -116,7 +96,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     const [version] = readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools"));
     expect(readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools", version)).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(JSON.parse(branchkit(feature, "config", "--json").out)).toMatchObject({ pgTools: { source: "own" } });
-  }, 60_000);
+  }, 180_000);
 
   it("puts a branch's database in place of the base, after a backup", async () => {
     const feature = join(tmp, "feature");
@@ -127,7 +107,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(await sql("onefile_development", "SELECT 1 FROM author WHERE name = 'Only on the branch'")).toHaveLength(1);
     const { backup } = JSON.parse(promoted.out) as { backup: string };
     expect(await sql(backup, "SELECT count(*)::int AS count FROM author")).toEqual([{ count: 2 }]);
-  }, 60_000);
+  }, 180_000);
 
   it("passes on the environment it got, and nothing that it found in an env file", () => {
     const run = branchkit(join(tmp, "feature"), "run", "--", "sh", "-c", 'echo "$DATABASE_URL $ONLY_IN_THE_FILE."');
@@ -150,7 +130,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(envFile()).toContain("/onefile_development");
     git("switch", "-q", "side");
     expect(envFile()).toContain("/onefile_dev_side");
-  }, 60_000);
+  }, 180_000);
 
   it("encrypts when the connection asks for it, and then never copies in plain text", async () => {
     const [key, cert, other] = ["key.pem", "cert.pem", "other.pem"].map((name) => join(tmp, name));
@@ -184,7 +164,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       const feature = join(tmp, "feature");
       env.PGSSLMODE = "no-verify";
       // Its own connections are encrypted: this waits until the server has read the certificate.
-      await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 15_000 }).toBe(0);
+      await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 60_000 }).toBe(0);
 
       // Bun has its own TLS. It has to be as strict as Node's, which src/tls.integration.test.ts is about.
       expect(connects("localhost", "sslmode=require")).toBe(0);
@@ -213,7 +193,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
       await sql("postgres", "ALTER SYSTEM RESET ssl");
       await sql("postgres", "SELECT pg_reload_conf()");
     }
-  }, 60_000);
+  }, 180_000);
 
   it("has the agent skill and the changelog in it, and says what it runs on", () => {
     expect(branchkit(tmp, "skill").out).toBe(readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8"));

@@ -22,6 +22,7 @@ import {
   forkWorktreeDb,
   linkWorktreeDb,
   markWorktreeRemoved,
+  noteLeftOver,
   privateStart,
   promoteWorktreeDb,
   purgeProjectDbs,
@@ -77,6 +78,7 @@ const ON_A_BRANCH: [string, (ctx: WorktreeOpsContext, db: string) => Promise<unk
   ["linkWorktreeDb", (ctx, db) => linkWorktreeDb(ctx, db, LINK)],
   ["dropWorktreeDb", (ctx, db) => dropWorktreeDb(ctx, db)],
   ["markWorktreeRemoved", (ctx, db) => markWorktreeRemoved(ctx, db)],
+  ["noteLeftOver", (ctx, db) => noteLeftOver(ctx, { meta: {}, name: db }, "2026-01-01T00:00:00.000Z")],
   ["sweepOrphanDbs", (ctx, db) => sweepOrphanDbs(ctx, [DB, db])],
   ["setWorktreeDbProtected", (ctx, db) => setWorktreeDbProtected(ctx.connector, ctx.naming, db, true)],
   ["saveCheckpoint", (ctx, db) => saveCheckpoint(ctx, db, "good")],
@@ -124,7 +126,10 @@ describe("ensureShadowDb", () => {
   it("refuses a name that can't be one, and one whose shadow is the snapshot", async () => {
     const { changes, ctx } = setup([DB], { snapshotDbName: `${DB}_shadow` });
     await expect(ensureShadowDb(ctx, DB)).rejects.toThrow(/it is the snapshot database/);
-    await expect(ensureShadowDb(ctx, 'x"y')).rejects.toThrow(/^invalid database name/);
+    await expect(ensureShadowDb(ctx, 'x"y')).rejects.toMatchObject({
+      code: "BAD_NAME",
+      message: expect.stringMatching(/^invalid database name/),
+    });
     expect(changes()).toEqual([]);
   });
 });
@@ -175,7 +180,10 @@ describe("a pinned database", () => {
   it("is refused to whoever asks before a destructive operation of their own", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
     pg.comments.set(DB, PINNED);
-    await expect(assertNotProtectedDb(pg, DB)).rejects.toThrow(`refusing to operate on "${DB}": it is protected (pinned)`);
+    await expect(assertNotProtectedDb(pg, DB)).rejects.toMatchObject({
+      code: "PROTECTED",
+      message: expect.stringContaining(`refusing to operate on "${DB}": it is protected`),
+    });
     expect(await assertNotProtectedDb(pg, "app_dev_wt_y")).toBeUndefined();
   });
 });
@@ -210,13 +218,11 @@ describe("a backup", () => {
   });
 
   it("is never the base, however long its name", async () => {
-    // The name of a backup keeps the first 44 characters of its base.
+    // It looks like a backup of a database with the name before that. Its own backups end in a hash of its whole name.
     const baseDbName = `${"b".repeat(44)}${NAMING.backupInfix}20260101000000`;
     const { changes, ctx } = setup([baseDbName], { baseDbName });
-    await expect(dropBackupDb(ctx, baseDbName)).rejects.toThrow(new RegExp(`^refusing to drop protected database "${baseDbName}"$`));
-    await expect(restoreBackupDb(ctx, baseDbName, "/main")).rejects.toThrow(
-      `refusing to restore protected database "${baseDbName}" onto itself`
-    );
+    await expect(dropBackupDb(ctx, baseDbName)).rejects.toThrow(`refusing to drop "${baseDbName}" — not a backup database`);
+    await expect(restoreBackupDb(ctx, baseDbName, "/main")).rejects.toThrow(`refusing to restore "${baseDbName}" — not a backup database`);
     expect(changes()).toEqual([]);
   });
 });
@@ -343,6 +349,30 @@ describe("a copy that becomes a branch or a checkpoint", () => {
     expect(during).toEqual([true]);
     expect(pg.clients).not.toContain(DB);
     expect(pg.applied.get(DB)).toEqual(["one"]);
+  });
+
+  it("disconnects a client that connected just before the copy, while Postgres waits for it to leave", async () => {
+    const { ctx, pg } = branched();
+    let disconnects = 0;
+    let left = (): void => {};
+    const connector = interceptQueries(pg, async (query, text, values) => {
+      if (text.includes("pg_terminate_backend")) {
+        disconnects += 1;
+        if (disconnects === 2) {
+          throw new Error("no connection left for this");
+        }
+        left();
+      }
+      if (text.startsWith("CREATE DATABASE")) {
+        await new Promise<void>((resolve) => {
+          left = resolve;
+        });
+      }
+      return query(text, values);
+    });
+    await saveCheckpoint({ ...ctx, connector }, DB, "busy");
+    expect(disconnects).toBe(3);
+    expect(pg.dbs).toContain(CKPT.replace("good", "busy"));
   });
 
   it("is refused in the place of a database with a subscription, which Postgres does not drop", async () => {
@@ -760,8 +790,32 @@ describe("a copy on the oldest server that can choose how", () => {
 describe("linkWorktreeDb", () => {
   it("notes that the worktree of a current link is back", async () => {
     const { ctx, pg } = setup([DB]);
-    pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK, worktreeRemovedAt: "2026-01-01T00:00:00.000Z" });
-    await linkWorktreeDb(ctx, DB, LINK);
-    expect(await readDbMeta(pg, DB)).toEqual({ clonedFrom: "app_snap", kind: "branch", ...LINK });
+    for (const gone of ["leftOverSince", "worktreeRemovedAt"]) {
+      pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK, [gone]: "2026-01-01T00:00:00.000Z" });
+      await linkWorktreeDb(ctx, DB, LINK);
+      expect(await readDbMeta(pg, DB)).toEqual({ clonedFrom: "app_snap", kind: "branch", ...LINK });
+    }
+  });
+});
+
+describe("noteLeftOver", () => {
+  const SINCE = "2026-01-01T00:00:00.000Z";
+
+  it("keeps the rest of what the database says, and takes it back", async () => {
+    const { ctx, pg } = setup([DB]);
+    pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK });
+    const seen = await readDbMeta(pg, DB);
+    expect(await noteLeftOver(ctx, { meta: seen, name: DB }, SINCE)).toBe(true);
+    const noted = await readDbMeta(pg, DB);
+    expect(noted).toEqual({ ...seen, leftOverSince: SINCE });
+    expect(await noteLeftOver(ctx, { meta: noted, name: DB }, null)).toBe(true);
+    expect(await readDbMeta(pg, DB)).toEqual(seen);
+  });
+
+  it("changes nothing once a worktree has it", async () => {
+    const { changes, ctx, pg } = setup([DB]);
+    pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK });
+    expect(await noteLeftOver(ctx, { meta: { clonedFrom: "app_snap", kind: "branch" }, name: DB }, SINCE)).toBe(false);
+    expect(changes()).toEqual([]);
   });
 });

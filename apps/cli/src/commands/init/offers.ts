@@ -6,8 +6,9 @@ import { dirname, posix } from "node:path";
 
 import { execGit } from "@branchkit/node/exec-git";
 
+import { DAYS_KEPT } from "../../actions/left-over";
 import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "../../agents";
-import { plural } from "../../output/text";
+import { plural, wrap } from "../../output/text";
 import { installSkill, skillInstalled } from "../../skill";
 import type { Moved } from "./init";
 import { movedText } from "./init-view";
@@ -69,7 +70,7 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
       [
         {
           label: "Yes, add it",
-          note: targets.some((target) => target.create) ? `creates ${files}` : "seven lines at the end",
+          note: targets.some((target) => target.create) ? `creates ${files}` : "eight lines at the end",
           value: true,
         },
         { label: "No", value: false },
@@ -110,6 +111,65 @@ export async function offerIgnore(setup: Setup, screen: Screen): Promise<string 
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
   return path;
+}
+
+/**
+ * Offer to have branches take their ids from the base, once, and only when it has ids that count up. Returns whether they
+ * will. No is what happens without an answer too, but then the next `init` asks again.
+ */
+export async function offerSharedIds(setup: Setup, screen: Screen): Promise<boolean> {
+  if (setup.draft.sharedIds !== undefined || !(await setup.canShareIds())) {
+    return false;
+  }
+  const base = setup.baseName;
+  const about = [
+    "Branches that add rows side by side give them the same ids, and a merge then leaves rows behind.",
+    `With one branch at a time, \`branchkit promote\` is enough: it replaces ${base} with a copy.`,
+    `This adds a hidden function to ${base}, and a role to your Postgres server that can only count.`,
+  ];
+  const picked = await screen.choose(
+    "Give new rows ids that no other branch uses? (experimental)",
+    about.flatMap((text) => wrap(text, screen.width - 1)),
+    [
+      { label: "No", note: "adds nothing, and `branchkit config --shared-ids on` turns it on later", value: false },
+      { label: "Yes", note: `branches that you make from now on take their ids from ${base}`, value: true },
+    ]
+  );
+  if (picked === null) {
+    return false;
+  }
+  setup.draft.sharedIds = picked;
+  setup.save();
+  return picked;
+}
+
+/** Offer to have `new` drop the databases that are left over, once. Returns whether it will. Without an answer the next `init` asks again. */
+export async function offerAutoPrune(setup: Setup, screen: Screen): Promise<boolean> {
+  if (setup.draft.autoPrune !== undefined) {
+    return false;
+  }
+  const about = [
+    "When a worktree or branch is gone, its database stays behind and takes up space.",
+    "A database that is dropped is gone for good: there is no backup.",
+  ];
+  const picked = await screen.choose(
+    "Drop left-over databases automatically?",
+    about.flatMap((text) => wrap(text, screen.width - 1)),
+    [
+      {
+        label: "No",
+        note: "`branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
+        value: false,
+      },
+      { label: "Yes", note: `\`branchkit new\` drops one when its worktree or branch has been gone for ${DAYS_KEPT} days`, value: true },
+    ]
+  );
+  if (picked === null) {
+    return false;
+  }
+  setup.draft.autoPrune = picked;
+  setup.save();
+  return picked;
 }
 
 /**

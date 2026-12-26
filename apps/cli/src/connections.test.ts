@@ -74,6 +74,20 @@ describe("judging a worktree's connections", () => {
     expect(verdict([], [socket(10)]).state).toBe("none");
   });
 
+  it.each(["branchkit", "pg_dump", "pg_isready", "pg_restore"])("%s is no app, whatever it has open", (application) => {
+    const [onBase, elsewhere] = ["shop", "postgres"].map((database) => ({ ...backend(database, 99), application }));
+    for (const other of [onBase, elsewhere]) {
+      expect(verdict([backend("shop_dev_feature", 90), other], [socket(10)]).state).toBe("ok");
+      expect(verdict([backend("shop", 90), other], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
+    }
+    // Neither when it runs in this worktree, where somebody else has the base open.
+    const here = { ...socket(99, WORKTREE, 2), command: application };
+    expect(verdict([onBase], [here])).toEqual({ clients: [], state: "none", wrong: [] });
+    expect(verdict([backend("shop", 90), { ...elsewhere, port: 91 }], [here]).state).toBe("none");
+    // An app can have any other name.
+    expect(verdict([backend("shop", 90), { ...elsewhere, application: `${application}2` }], [socket(10)]).state).toBe("unknown");
+  });
+
   it("with ports hidden, the name `run` gave says which connections are this worktree's, unless some lack it", () => {
     const named = (database: string, port: number): Backend => ({ ...backend(database, port), application: runTag("shop_dev_feature") });
     expect(verdict([named("shop_dev_feature", 90), backend("shop", 91)], [socket(10)])).toMatchObject({
@@ -219,7 +233,10 @@ describe("listClientSockets", () => {
     it("needs lsof on a Mac, and says so; Linux does without", async () => {
       vi.stubEnv("PATH", programsIn(join(dir, "bin"), {}));
       restore = pretendPlatform("darwin");
-      await expect(listClientSockets(1, true)).rejects.toThrow("`check` needs `lsof` to see which process holds a connection");
+      await expect(listClientSockets(1, true)).rejects.toMatchObject({
+        code: "NO_PROGRAM",
+        message: expect.stringContaining("`check` needs `lsof` to see which process holds a connection"),
+      });
       restore();
       restore = pretendPlatform("linux");
       expect(await listClientSockets(1, true)).toEqual([]);

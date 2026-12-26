@@ -126,7 +126,7 @@ describe("createPgToolRunnerAt", () => {
 
   it("rejects when the bundled binary is missing from an otherwise-present major", async () => {
     mkdirSync(join(root, "16"));
-    await expect(copy()).rejects.toThrow(/bundled pg_dump not found/);
+    await expect(copy()).rejects.toMatchObject({ code: "NO_PG_TOOLS", message: expect.stringMatching(/bundled pg_dump not found/) });
   });
 
   it("copies with the tools of the server's version, and says what they say", async () => {
@@ -199,6 +199,14 @@ describe("createPgToolRunnerAt", () => {
     expect(written("pg_dump.password")).toBe("p@ss\n");
   });
 
+  it("lets the tools give their connections their own name, not the one that an app was given", async () => {
+    vi.stubEnv("PGAPPNAME", "branchkit:shop_dev_feature");
+    const keep = 'echo "name: $PGAPPNAME" > $0.name';
+    bundleMajor(16, { dump: `${keep}; echo data`, restore: `${keep}; cat > /dev/null` });
+    await copy();
+    expect([written("pg_dump.name"), written("pg_restore.name")]).toEqual(["name: \n", "name: \n"]);
+  });
+
   it("lets the tools find the libraries they come with", async () => {
     // macOS takes DYLD_ variables away from a shell script, so this one goes by that of Linux on every machine.
     bundleMajor(16, { dump: 'echo "$LD_LIBRARY_PATH" > $0.lib; echo data', lib: true });
@@ -209,7 +217,7 @@ describe("createPgToolRunnerAt", () => {
 
   it("rejects when pg_dump fails, also when pg_restore was happy with what it got", async () => {
     bundleMajor(16, { dump: "echo part; exit 3" });
-    await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
+    await expect(copy()).rejects.toMatchObject({ code: "PG_TOOLS_FAILED", message: expect.stringContaining("pg_dump exited with code 3") });
     // Its output ends before it does.
     bundleMajor(16, { dump: "echo part; exec >&-; sleep 0.3; exit 3" });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
@@ -281,8 +289,10 @@ describe("createPgToolRunnerAt", () => {
     bundleMajor(16, { dump: `trap 'touch $0.stopped; exit 1' TERM; touch $0.started; exec >&-; ${IDLE}`, restore: failing });
     await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
     await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped")), { timeout: 10_000 }).toBe(true);
-    bundleMajor(16, { dump: "exit 3", restore: `trap 'touch $0.stopped; exit 0' TERM; ${IDLE}` });
+    const dump = 'until [ -e "$(dirname "$0")/pg_restore.started" ]; do sleep 0.01; done; exit 3';
+    bundleMajor(16, { dump, restore: `trap 'touch $0.stopped; exit 0' TERM; touch $0.started; ${IDLE}` });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
+    await expect.poll(() => existsSync(join(root, "16/bin/pg_restore.stopped")), { timeout: 10_000 }).toBe(true);
   }, 20_000);
 
   it("rejects, and does not bring down the process, when pg_restore ends while pg_dump writes on", async () => {
@@ -301,7 +311,7 @@ describe("createPgToolRunnerAt", () => {
     await expect(copy()).rejects.toThrow("EACCES");
   });
 
-  it("stops both when it is cancelled, before or while they run", async () => {
+  it("stops both when it is cancelled", async () => {
     const wait = `trap 'touch $0.stopped; exit 0' TERM; touch $0.started; ${IDLE}`;
     bundleMajor(16, { dump: wait, restore: wait });
     const there = (what: string) => ["pg_dump", "pg_restore"].every((tool) => existsSync(join(root, "16/bin", `${tool}.${what}`)));
@@ -311,9 +321,13 @@ describe("createPgToolRunnerAt", () => {
     controller.abort();
     await expect(running).rejects.toThrow("action cancelled");
     await expect.poll(() => there("stopped"), { timeout: 10_000 }).toBe(true);
-
-    await expect(copy({ signal: AbortSignal.abort() })).rejects.toThrow("action cancelled");
   }, 20_000);
+
+  it("starts nothing when it was cancelled beforehand", async () => {
+    // There is no program to start, so a copy that tries to fails on that.
+    mkdirSync(join(root, "16/bin"), { recursive: true });
+    await expect(copy({ signal: AbortSignal.abort() })).rejects.toThrow("action cancelled");
+  });
 
   it("says how far it is, by the size of the source, and no more often than asked", async () => {
     bundleMajor(16, { dump: "head -c 1000 /dev/zero; sleep 0.2; head -c 500 /dev/zero" });
@@ -385,7 +399,10 @@ describe("dumpSchema", () => {
   it("rejects with what pg_dump said, else with the error itself", async () => {
     bundleMajor(16, { dump: "echo 'pg_dump: error: canceling statement due to lock timeout' >&2; exit 1" });
     const runner = createPgToolRunnerAt(root, URL);
-    await expect(runner.dumpSchema("app")).rejects.toThrow(/^pg_dump: error: canceling statement due to lock timeout$/);
+    await expect(runner.dumpSchema("app")).rejects.toMatchObject({
+      code: "PG_TOOLS_FAILED",
+      message: expect.stringMatching(/^pg_dump: error: canceling statement due to lock timeout$/),
+    });
     bundleMajor(16, { dump: "exit 1" });
     await expect(runner.dumpSchema("app")).rejects.toThrow("Command failed");
   });

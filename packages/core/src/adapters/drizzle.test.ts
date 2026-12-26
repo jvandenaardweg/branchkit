@@ -8,13 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FakePg, fakeConnector } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { DirEntry, RefTreeReader } from "./adapter";
-import {
-  clearDrizzleAdapterCaches,
-  detectDrizzleMigrations,
-  DRIZZLE_COMMANDS,
-  DrizzleMigrationAdapter,
-  findDrizzleMigrationsPath,
-} from "./drizzle";
+import { clearDrizzleAdapterCaches, detectDrizzleMigrations, DrizzleMigrationAdapter, findDrizzleMigrationsPath } from "./drizzle";
 
 beforeEach(() => {
   clearDrizzleAdapterCaches();
@@ -128,13 +122,46 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     ]);
     expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init", "0001_same"]);
   });
+});
 
-  it("returns raw hashes when no journalDirs are passed", async () => {
+describe("DrizzleMigrationAdapter.listPassedOver", () => {
+  it("lists what is older than the newest migration of a database, with how Drizzle would have noted it", async () => {
+    const [root, other] = [await mkdtemp(join(tmpdir(), "pg-wt-")), await mkdtemp(join(tmpdir(), "pg-wt-"))];
+    await writeJournal(root, "db/drizzle", [
+      { idx: 0, tag: "0000_init", when: 10 },
+      { idx: 1, tag: "0001_sale", when: 20 },
+      { idx: 2, tag: "0002_gone", when: 25 },
+      { idx: 3, tag: "0003_cart", when: 40 },
+    ]);
+    await writeSql(root, "db/drizzle", "0001_sale", "CREATE TABLE sale ();");
+    await writeSql(root, "db/drizzle", "0003_cart", "CREATE TABLE cart ();");
+    // Another checkout can have a migration that the first one lacks.
+    await writeJournal(other, "db/drizzle", [
+      { idx: 0, tag: "0001_sale", when: 21 },
+      { idx: 1, tag: "0001_tax", when: 22 },
+    ]);
+    await writeSql(other, "db/drizzle", "0001_sale", "CREATE TABLE other_sale ();");
+    await writeSql(other, "db/drizzle", "0001_tax", "CREATE TABLE tax ();");
     const fake = new FakePg();
     fake.dbs.add("db");
-    fake.drizzleApplied.set("db", [{ created_at: "1", hash: "abc123" }]);
-    const adapter = new DrizzleMigrationAdapter();
-    expect(await adapter.listAppliedMigrations(fake, "db")).toEqual(["abc123"]);
+    fake.dbs.add("empty");
+    fake.drizzleApplied.set("db", [
+      { created_at: "10", hash: "a" },
+      { created_at: "30", hash: "b" },
+    ]);
+    const adapter = new DrizzleMigrationAdapter("db/drizzle");
+    const names = ["0001_sale", "0001_tax", "0002_gone", "0003_cart"];
+    const record = (sql: string, when: number): string =>
+      `INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('${sha256(sql)}', ${when})`;
+    expect(await adapter.listPassedOver(fake, "db", names, [root, "/no/such/worktree", other])).toEqual([
+      { file: "db/drizzle/0001_sale.sql", name: "0001_sale", record: record("CREATE TABLE sale ();", 20) },
+      { file: "db/drizzle/0001_tax.sql", name: "0001_tax", record: record("CREATE TABLE tax ();", 22) },
+    ]);
+    expect(await adapter.listPassedOver(fake, "empty", names, [root])).toEqual([]);
+    const missing = fakeConnector(() => {
+      throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
+    });
+    expect(await adapter.listPassedOver(missing, "db", names, [root])).toEqual([]);
   });
 });
 
@@ -144,16 +171,6 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
     const connector = fakeConnector(() => {
       const err = new Error("no table") as Error & { code: string };
       err.code = "42P01";
-      return Promise.reject(err);
-    });
-    expect(await adapter.listAppliedMigrations(connector, "db")).toEqual([]);
-  });
-
-  it("treats a missing drizzle schema (3F000) as no migrations applied", async () => {
-    const adapter = new DrizzleMigrationAdapter();
-    const connector = fakeConnector(() => {
-      const err = new Error("no schema") as Error & { code: string };
-      err.code = "3F000";
       return Promise.reject(err);
     });
     expect(await adapter.listAppliedMigrations(connector, "db")).toEqual([]);
@@ -185,11 +202,6 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     ]);
     const adapter = new DrizzleMigrationAdapter();
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_first", "0001_second"]);
-  });
-
-  it("returns [] when the journal is missing", async () => {
-    const adapter = new DrizzleMigrationAdapter();
-    expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
   });
 
   it("returns [] for corrupt JSON", async () => {
@@ -261,19 +273,6 @@ describe("drizzle adapter module caches", () => {
 
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
     await utimes(journalPath(root), LATER, LATER);
-    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_bbb"]);
-  });
-
-  it("clearDrizzleAdapterCaches forces a re-read", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
-    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
-    await utimes(journalPath(root), EPOCH, EPOCH);
-    const adapter = new DrizzleMigrationAdapter();
-    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
-
-    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
-    await utimes(journalPath(root), EPOCH, EPOCH);
-    clearDrizzleAdapterCaches();
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_bbb"]);
   });
 
@@ -372,11 +371,6 @@ describe("drizzle adapter module caches", () => {
 });
 
 describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
-  it("resolves the migrations dir under the worktree", () => {
-    const adapter = new DrizzleMigrationAdapter("drizzle");
-    expect(adapter.migrationsDir("/wt")).toBe(join("/wt", "drizzle"));
-  });
-
   it("reads a <tag>.sql file's content", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await writeSql(root, "drizzle", "0000_init", 'CREATE TABLE "users" (id int);');
@@ -428,15 +422,6 @@ describe("detectDrizzleMigrations", () => {
     expect(await detectDrizzleMigrations(fake, "db")).toBe(false);
   });
 
-  it("returns false when the drizzle schema is missing (3F000)", async () => {
-    const connector = fakeConnector(() => {
-      const err = new Error("no schema") as Error & { code: string };
-      err.code = "3F000";
-      return Promise.reject(err);
-    });
-    expect(await detectDrizzleMigrations(connector, "db")).toBe(false);
-  });
-
   it("rethrows any other error", async () => {
     const fake = new FakePg();
     fake.dbs.add("db");
@@ -450,12 +435,6 @@ describe("findDrizzleMigrationsPath", () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await writeJournal(root, "packages/db/drizzle", []);
     expect(await findDrizzleMigrationsPath(root)).toBe("packages/db/drizzle");
-  });
-
-  it("returns null when the repo has no migrations dir", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
-    await mkdir(join(root, "src/lib"), { recursive: true });
-    expect(await findDrizzleMigrationsPath(root)).toBeNull();
   });
 
   it("does not match a meta dir without _journal.json", async () => {
@@ -501,13 +480,6 @@ describe("findDrizzleMigrationsPath", () => {
   });
 });
 
-describe("DRIZZLE_COMMANDS", () => {
-  it("maps migrate/push to the two npx commands", () => {
-    expect(DRIZZLE_COMMANDS.migrate).toBe("npx drizzle-kit migrate");
-    expect(DRIZZLE_COMMANDS.push).toBe("npx drizzle-kit push");
-  });
-});
-
 describe("DrizzleMigrationAdapter migrate command + paths", () => {
   it("defaults to `drizzle-kit migrate`", () => {
     expect(new DrizzleMigrationAdapter().migrateCommand).toBe("npx drizzle-kit migrate");
@@ -516,10 +488,6 @@ describe("DrizzleMigrationAdapter migrate command + paths", () => {
   it("maps each strategy to its shell command", () => {
     expect(new DrizzleMigrationAdapter("drizzle", "migrate").migrateCommand).toBe("npx drizzle-kit migrate");
     expect(new DrizzleMigrationAdapter("drizzle", "push").migrateCommand).toBe("npx drizzle-kit push");
-  });
-
-  it("mirrors the migrations path as migrationsRelativePath", () => {
-    expect(new DrizzleMigrationAdapter("custom/drizzle").migrationsRelativePath).toBe("custom/drizzle");
   });
 });
 

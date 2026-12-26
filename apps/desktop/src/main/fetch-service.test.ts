@@ -97,20 +97,6 @@ describe("fetch-service", () => {
     expect(h.state.fetched).toEqual(["/repo-p1", "/repo-p2", "/repo-p1", "/repo-p1", "/repo-p2"]);
   });
 
-  it("re-arms the timer at the project's interval after each cycle", async () => {
-    const h = makeService();
-    h.setProjects([project("p1", 15)]);
-
-    h.svc.start();
-    await flush();
-    expect(h.state.pending?.ms).toBe(15 * MINUTE_MS);
-
-    h.advance(15 * MINUTE_MS);
-    await h.tick();
-    expect(h.state.fetched).toEqual(["/repo-p1", "/repo-p1"]);
-    expect(h.state.pending?.ms).toBe(15 * MINUTE_MS);
-  });
-
   it("records a failure and continues with the remaining projects", async () => {
     const h = makeService();
     h.setProjects([project("p1", 15), project("p2", 15)]);

@@ -36,7 +36,7 @@ import type { ActionRequest, InjectionSettings, ProvisioningSettings } from "../
 export interface WorktreeOps {
   backupBase(ctx: WorktreeOpsContext): Promise<string>;
   dropBackupDb(ctx: WorktreeOpsContext, name: string): Promise<void>;
-  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<void>;
+  dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string): Promise<unknown>;
   listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]>;
   listWorktreeDbsWithMeta(connector: PgConnector, naming: NamingConfig): Promise<Array<{ meta: DbMeta; name: string }>>;
   promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<unknown>;
@@ -146,7 +146,9 @@ async function requireProjectWorktree(deps: RunActionDeps, request: ActionReques
   const target = resolve(request.worktreePath);
   const worktrees = await deps.listWorktrees();
   if (!worktrees.some((wt) => resolve(wt.path) === target)) {
-    throw new RefusalError(`refusing ${request.kind} for "${request.worktreePath}" — not a worktree of this project`);
+    throw new RefusalError(`refusing ${request.kind} for "${request.worktreePath}" — not a worktree of this project`, {
+      code: "WRONG_CHECKOUT",
+    });
   }
   return request.worktreePath;
 }
@@ -219,10 +221,10 @@ export async function runAction(
       }
       const doubt = (await currentLeftOver(deps, ops)).get(request.dbName);
       if (doubt && (doubt.reason === "unknown" || request.acceptDoubt !== true)) {
-        throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`);
+        throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`, { code: "IN_USE" });
       }
       if (doubt === undefined) {
-        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`);
+        throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "IN_USE" });
       }
       await ops.dropWorktreeDb(ctx, request.dbName);
       break;

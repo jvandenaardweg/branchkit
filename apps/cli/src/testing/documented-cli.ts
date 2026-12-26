@@ -1,19 +1,21 @@
 /**
- * The real `runCli()`, which with --json also holds what a command prints against what the agent skill says it prints.
+ * The real `runCli()`, which with --json also holds what a command prints against what the README says it prints.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { ERROR_CODES } from "@branchkit/core/errors";
 
 import type { Io } from "../io";
 import * as program from "../program";
 import { PROGRAM, runProgram } from "./one-file";
 
-/** The keys of an object, or of every object in a list; null where the skill says no more. */
+/** The keys of an object, or of every object in a list; null where the README says no more. */
 interface Shape {
   [key: string]: Shape | null;
 }
 
-/** `{a, b: [{c}], d: {e}}`, as the skill writes it. */
+/** `{a, b: [{c}], d: {e}}`, as the README writes it. */
 function parseShape(text: string): Shape {
   let at = 0;
   const read = (): Shape => {
@@ -22,7 +24,7 @@ function parseShape(text: string): Shape {
     while (text[at] !== "}") {
       const [, key, open] = /^[,\s]*(\w+)(?:: (\[?(?=\{)))?/.exec(text.slice(at)) ?? [];
       if (key === undefined) {
-        throw new Error(`the skill has a shape that can't be read: ${text}`);
+        throw new Error(`the README has a shape that can't be read: ${text}`);
       }
       at += (/^[,\s]*\w+(?:: \[?(?=\{))?/.exec(text.slice(at)) as RegExpExecArray)[0].length;
       shape[key] = open === undefined ? null : read();
@@ -34,10 +36,10 @@ function parseShape(text: string): Shape {
   return read();
 }
 
-const skill = readFileSync(join(import.meta.dirname, "..", "..", "skill", "SKILL.md"), "utf8").replaceAll(/\n +/g, " ");
+const readme = readFileSync(join(import.meta.dirname, "..", "..", "README.md"), "utf8").replaceAll(/\n +/g, " ");
 /** By command, with its arguments: `diff <table>`. One can have several names: `checkpoint save` and `checkpoint rm`. */
 export const documented = new Map(
-  [...skill.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
+  [...readme.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
     [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
   )
 );
@@ -53,7 +55,7 @@ function mismatches(shape: Shape, value: unknown, path = ""): string[] {
   const object = value as Record<string, unknown>;
   return [
     ...Object.keys(shape).flatMap((key) => (key in object ? [] : [`${path}.${key} is missing`])),
-    ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in the skill`])),
+    ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in the README`])),
     ...Object.entries(shape).flatMap(([key, inner]) => (inner && key in object ? mismatches(inner, object[key], `${path}.${key}`) : [])),
   ];
 }
@@ -61,7 +63,7 @@ function mismatches(shape: Shape, value: unknown, path = ""): string[] {
 /** The documented commands whose result was seen. */
 export const seen = new Set<string>();
 
-/** Throws when `text`, which `argv` printed, is not what the skill says. */
+/** Throws when `text`, which `argv` printed, is not what the README says. */
 function check(argv: string[], code: number, printed: string[]): void {
   const said = `${argv.join(" ")} printed ${printed.join("\n") || "nothing"}`;
   if (printed.length !== 1) {
@@ -69,7 +71,8 @@ function check(argv: string[], code: number, printed: string[]): void {
   }
   const result = JSON.parse(printed[0]) as Record<string, unknown>;
   if ("error" in result) {
-    if (Object.keys(result).toSorted().join(",") !== "error,refused" || result.refused !== (code === 2) || code === 0) {
+    const isCoded = ERROR_CODES.some((known) => known === result.code);
+    if (Object.keys(result).join(",") !== "error,code,refused" || !isCoded || result.refused !== (code === 2) || code === 0) {
       throw new Error(`not how a failure is told, with exit ${code}: ${said}`);
     }
     return;
@@ -82,18 +85,18 @@ function check(argv: string[], code: number, printed: string[]): void {
   const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
-    throw new Error(`the skill does not say what this prints: ${said}`);
+    throw new Error(`the README does not say what this prints: ${said}`);
   }
   const fits = wrong.find(({ found }) => found.length === 0);
   if (fits) {
     seen.add(fits.name);
   } else if (shapes.length > 0) {
-    throw new Error(`not what the skill says: ${wrong.map(({ found, name }) => `${name}: ${found.join(", ")}`).join("; ")}. ${said}`);
+    throw new Error(`not what the README says: ${wrong.map(({ found, name }) => `${name}: ${found.join(", ")}`).join("; ")}. ${said}`);
   }
 }
 
 const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
-/** An agent has no use for what these print. */
+/** A script has no use for what these print, so the README leaves it out. */
 const FOR_PEOPLE = new Set(["config", "feedback", "hook"]);
 /** Their stdout is not theirs, or not a result. */
 const OTHER_OUTPUT = new Set(["run", "skill"]);

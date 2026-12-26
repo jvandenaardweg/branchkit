@@ -4,6 +4,7 @@
   "private": true,
   "description": "Non-published fixture: the prisma-app fixture on Prisma 7 (prisma.config.ts, url-less schema), so the adapter is conformance-tested against both supported Prisma majors.",
   "devDependencies": {
+    "dotenv": "17.4.2",
     "prisma": "7.10.1"
   }
 }

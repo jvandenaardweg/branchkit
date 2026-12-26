@@ -14,6 +14,7 @@ A command works on the database of the branch or worktree you're in. The
 - [Bring the data back](#bring-the-data-back)
 - [Clean up](#clean-up)
 - [Switch branches in one folder](#switch-branches-in-one-folder)
+- [Share settings with your team](#share-settings-with-your-team)
 
 ## See all your databases
 
@@ -96,21 +97,7 @@ On your main branch, name the branch first: `branchkit diff add-sale products`.
 
 Merge the code first, and run its migrations on your main branch.
 
-Then, to keep only what the branch changed, run this on your main branch, in the folder you cloned:
-
-```bash
-branchkit merge add-sale
-```
-
-This writes the rows that `add-sale` changed to your dev database and leaves the rest alone. It
-shows what it will do and asks first. If both sides changed the same value, you choose which one
-wins. `branchkit merge --undo` takes the last merge back. Your Postgres role has to be a superuser
-for this, which the default one of a Homebrew or Docker Postgres is.
-
-It works the other way too. In a worktree, `branchkit merge main` brings in what your dev database
-got in the meantime.
-
-To keep everything in the branch's database instead, run this on the branch:
+When this is the only branch with data to keep, run this on the branch:
 
 ```bash
 branchkit promote
@@ -119,6 +106,19 @@ branchkit promote
 A copy of the branch's database becomes your new dev database. What only the old
 one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
 backup.
+
+With several branches, a second `promote` would replace what the first one brought in. Use `merge`
+then. Run it on your main branch, in the folder you cloned:
+
+```bash
+branchkit merge add-sale
+```
+
+It adds only what `add-sale` changed, and leaves the rest of your dev database alone. It shows what
+it will do and asks first, and `branchkit merge --undo` takes it back.
+
+Merging is experimental. Read [Merge the data of a branch](merge.md) before you use it. It says what
+happens when both sides changed a row, and why a new row can stay behind.
 
 ## Clean up
 
@@ -135,6 +135,22 @@ branchkit prune
 This finds the databases of worktrees and branches that no longer exist, shows them, and drops them
 once you say yes.
 
+`branchkit new` can also do this for you. It then drops a database once its worktree or branch has
+been gone for 7 days. That is off unless you say yes to it in `branchkit init`, or turn it on later:
+
+```bash
+branchkit config --auto-prune on
+```
+
+To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
+`branchkit unprotect`:
+
+```bash
+branchkit protect
+```
+
+`branchkit tree` shows a 🔒 after its name.
+
 ## Switch branches in one folder
 
 Without worktrees, your env file still points to the old database after you switch branches.
@@ -146,3 +162,24 @@ branchkit hook install
 ```
 
 [Branches without worktrees](../apps/cli/README.md#branches-without-worktrees) has the details.
+
+## Share settings with your team
+
+Most projects need no settings: Branchkit finds `DATABASE_URL` in your env file. If your app reads
+another variable, put its name in a file called `branchkit.json` and commit it. Then Branchkit works
+for everyone who clones the project:
+
+```json
+{
+  "envKey": "POSTGRES_URL"
+}
+```
+
+If you already set Branchkit up for yourself, it can write the file for you:
+
+```bash
+branchkit config --share
+```
+
+The [reference](../apps/cli/README.md#settings-for-your-team) lists what else can be in the file.
+Your connection string never goes in there.

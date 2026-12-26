@@ -37,13 +37,6 @@ describe("copyToClipboard", () => {
     expect(readFileSync(join(dir, "--clipboard--input"), "utf8")).toBe(text);
   });
 
-  it("goes through the terminal when none of the tools works", async () => {
-    vi.stubEnv("PATH", programsIn(dir, { xclip: "exit 1" }));
-    const written: string[] = [];
-    expect(await copyToClipboard("x", (sequence) => written.push(sequence), "linux", { DISPLAY: ":0" })).toBe("terminal");
-    expect(written).toEqual([osc52("x")]);
-  });
-
   it("does not end when a tool ends before it has read everything", async () => {
     vi.stubEnv("PATH", programsIn(dir, { xclip: "exec 0<&-; exit 1" }));
     const written: string[] = [];

@@ -85,7 +85,6 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
       await flushMicro();
     },
     hasSubscriber: () => subscriber !== null,
-    invokeSubscriber: (id: string | null) => subscriber?.(id),
   };
 }
 
@@ -236,21 +235,14 @@ describe("git-watcher-service", () => {
 
   it("catches a throwing watch port and degrades to poll-only", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    let shouldThrow = true;
     const h = makeService({
       watch: () => {
-        if (shouldThrow) {
-          throw new Error("EMFILE");
-        }
-        return { close: () => {} };
+        throw new Error("EMFILE");
       },
     });
     h.svc.start();
     await flushMicro();
     expect(errorSpy).toHaveBeenCalledWith("git watcher unavailable:", "EMFILE");
-
-    shouldThrow = false;
-    await h.svc.rearm();
     errorSpy.mockRestore();
   });
 

@@ -5,13 +5,14 @@
 import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
+import { isSharing } from "@branchkit/node/shared-counters";
 
 import type { Verdict } from "../connections";
 import { withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
-import { escaped, formatAge, plural } from "../output/text";
+import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
@@ -33,6 +34,8 @@ export interface Status {
   migrations: MigrationStatus | null;
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
+  /** Whether new rows get their ids from the base's counters. Null without a database of its own, or when it has no counters. */
+  sharedIds: boolean | null;
   state: CheckoutDb["state"];
   /** The migration folders that `migrations` says nothing about, for which a promote is refused. */
   uncheckedMigrations: string[];
@@ -57,13 +60,17 @@ export interface StatusOptions {
   now: number;
   /** The settings that lead an app to the base, although the worktree has a database of its own. */
   onBase: OtherSetting[];
+  /** Whether `branchkit protect` keeps the database it uses. */
+  pinned: boolean;
   /** Why this checkout can't get a database of its own, while it works on the base; null when it can. */
   refusal: string | null;
+  /** Whether branches are meant to share the base's counters: see `config`. */
+  sharesIds: boolean;
 }
 
 export function statusLines(
   status: Status,
-  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, refusal }: StatusOptions
+  { branchDbs, color, inPrimary, isMainBranch, leftOver, naming, now, onBase, pinned, refusal, sharesIds }: StatusOptions
 ): string[] {
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
@@ -72,7 +79,7 @@ export function statusLines(
   const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
   const [title, next] = {
     base: [`This worktree uses the shared database: ${paint("bold", base)}`, orWhyNot("Give it its own database: branchkit new")],
-    own: [`${holder} has its own database: ${paint("bold", uses)}`, "See what changed: branchkit diff"],
+    own: [`${holder} has its own database: ${paint("bold", uses)}${lock(pinned)}`, "See what changed: branchkit diff"],
     primary: [
       `This is the primary checkout, which works on the base database: ${paint("bold", base)}`,
       status.branch !== null && !isMainBranch
@@ -121,13 +128,19 @@ export function statusLines(
     status.uncheckedMigrations.length > 0
       ? [`not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder, so promote refuses`]
       : [];
-  const warnings = [...wrong, ...leftOver, ...unchecked].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
+  const alone =
+    sharesIds && status.sharedIds === false
+      ? [
+          `this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit merge ${base}`,
+        ]
+      : [];
+  const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
 export function runStatus(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
+    const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
@@ -150,6 +163,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
       settings,
+      sharedIds: own ? await isSharing(connectionStringForDb(own.name), own.name).catch(() => null) : null,
       state,
       uncheckedMigrations: own ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
       worktree: worktreePath,
@@ -165,7 +179,9 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       naming,
       now: Date.now(),
       onBase,
+      pinned: own?.pinned ?? false,
       refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
+      sharesIds: ctx.shareCounters !== undefined,
     };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });

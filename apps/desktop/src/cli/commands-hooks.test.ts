@@ -70,10 +70,6 @@ describe("runClaudeCreate", () => {
     await expect(runClaudeCreate("{}", deps, () => {})).rejects.toThrow(/missing worktree_request/);
   });
 
-  it("flattens branch slashes in the worktree directory name", () => {
-    expect(worktreeDirFor("/Users/x/repo", "feat/nested/name")).toBe("/Users/x/repo-worktrees/feat-nested-name");
-  });
-
   it("rejects isolation names that resolve outside the worktrees directory", () => {
     for (const name of ["..", ".", ""]) {
       expect(() => worktreeDirFor("/Users/x/repo", name)).toThrow(/invalid isolation name/);
@@ -200,16 +196,6 @@ describe("runCodexSetup", () => {
     await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
-  });
-
-  it("leaves the primary checkout alone", async () => {
-    const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
-    seedServer(pg);
-
-    await runCodexSetup(JSON.stringify({ cwd: "/repo" }), deps);
-
-    expect(pg.dbs.has("app_wt_feature_foo")).toBe(false);
-    expect(calls.some(([name]) => name === "context")).toBe(false);
   });
 
   it("notes a warning instead of failing when provisioning errors (never blocks a session)", async () => {

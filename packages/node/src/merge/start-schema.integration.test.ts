@@ -101,7 +101,10 @@ suite("the start of a branch, and migrations", () => {
         `customers.full_name is only in ${db.names.branch}; orders.priority is only in ${db.names.branch}; table coupons is only in ${db.names.branch}`
     );
     await migrate(db, ["base"], "20260201000000_priority", sql);
-    await expect(db.plan("branch")).rejects.toThrow(/the tables changed since .* in a way that no migration tells/);
+    await expect(db.plan("branch")).rejects.toMatchObject({
+      code: "TABLES_DIFFER",
+      message: expect.stringMatching(/the tables changed since .* in a way that no migration tells/),
+    });
 
     // A migration can give old rows other values in every database, so nothing may say from when on they can differ.
     expect(await bringAlong(db)).toEqual({ dbName: db.names.start });
@@ -210,6 +213,32 @@ suite("the start of a branch, and migrations", () => {
     const warning = `a migration gave customers.public_id other values in every database, so ${db.names.base} keeps its own`;
     expect(await db.plan("branch")).toMatchObject({ tables: [], warnings: [warning] });
     expect(await db.plan("branch", { skip: ["customers"] })).toMatchObject({ tables: [], warnings: [] });
+  });
+
+  it("has another digest once such a column changed in a row that the target does not have", async () => {
+    const db = await create("CREATE TABLE visits (what text); INSERT INTO visits SELECT 'v' || n FROM generate_series(1, 200) n;");
+    const column = "ADD COLUMN public_id uuid NOT NULL DEFAULT gen_random_uuid()";
+    await migrate(db, ["base", "branch"], "20260203000000_ids", `ALTER TABLE customers ${column}; ALTER TABLE visits ${column}`);
+    await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev'); UPDATE customers SET plan = 'pro' WHERE id <= 2");
+    await db.run("branch", "INSERT INTO visits (what) VALUES ('new'), ('new'), ('v1')");
+    await db.run("base", "DELETE FROM customers WHERE id = 1");
+    await bringAlong(db);
+    const seen = [(await db.plan("branch", { take: take("source") })).digest];
+    /** Whether a merge does something else once `public_id` is another one in `rows` of the branch. */
+    const isOther = async (rows: string): Promise<boolean> => {
+      await db.run("branch", `UPDATE ${rows}`);
+      const { digest } = await db.plan("branch", { take: take("source") });
+      const isNew = !seen.includes(digest);
+      seen.push(digest);
+      return isNew;
+    };
+    const other = "SET public_id = gen_random_uuid() WHERE";
+    expect(await isOther(`customers ${other} id = 70`), "a new row").toBe(true);
+    expect(await isOther(`customers ${other} id = 1`), "a row that base deleted").toBe(true);
+    expect(await isOther(`visits ${other} what = 'new'`), "a row without a key").toBe(true);
+    // Base keeps its own value of these.
+    expect(await isOther(`customers ${other} id = 2`), "a row that base has").toBe(false);
+    expect(await isOther(`customers ${other} id = 3`), "a row that does not come over").toBe(false);
   });
 
   it("asks about a new column when there are too few rows to tell who filled it in", async () => {
@@ -795,7 +824,10 @@ suite("the start of a branch, and migrations", () => {
     }
     await expect(bringAlong(db)).rejects.toThrow(`its SQL is not in ${dir}`);
     await migrate(db, [], "20260206000000_gone", "ALTER TABLE nothing ADD COLUMN x int");
-    await expect(bringAlong(db)).rejects.toThrow(/can't be run on the data it began with \(relation "nothing" does not exist\)/);
+    await expect(bringAlong(db)).rejects.toMatchObject({
+      code: "MIGRATIONS_FAILED",
+      message: expect.stringMatching(/can't be run on the data it began with \(relation "nothing" does not exist\)/),
+    });
   });
 
   it("has a tool without SQL files run its own command", async () => {
@@ -810,7 +842,10 @@ suite("the start of a branch, and migrations", () => {
         migrateCommand: command,
         migrationsDir: () => null,
       });
-    await expect(bringAlong(db, adapter("true"))).rejects.toThrow("true did not run 20260207000000_note on the data the branch began with");
+    await expect(bringAlong(db, adapter("true"))).rejects.toMatchObject({
+      code: "MIGRATIONS_FAILED",
+      message: expect.stringContaining("true did not run 20260207000000_note on the data the branch began with"),
+    });
     await expect(bringAlong(db, adapter("exit 3"))).rejects.toThrow(/exited with code 3/);
     // It would run this one too, which neither database has.
     await migrate(db, [], "20260299000000_later", "SELECT 1");

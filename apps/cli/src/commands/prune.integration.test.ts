@@ -10,16 +10,17 @@ import { clearGitCaches } from "@branchkit/node/git";
 import { Client } from "pg";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import type { Skipped } from "../actions/left-over";
 import type { Io } from "../io";
 import type { TreeDb } from "../project-tree";
 import { runCli } from "../testing/documented-cli";
 import { useShop } from "../testing/shop";
 import { systemPgMajor } from "../testing/system-pg";
-import type { Orphan, Skipped } from "./prune";
+import type { Orphan } from "./prune";
 
 interface Result {
   dropped: Array<{ checkpoints: string[]; name: string }>;
-  failed: Array<{ error: string; name: string }>;
+  failed: Array<{ code: string; error: string; name: string }>;
   orphans: Orphan[];
   skipped: Skipped[];
 }
@@ -79,6 +80,7 @@ suite("prune against a real Postgres", () => {
     const before = await branchDbs();
     expect(before).toEqual(["ckpt_shop_dev_fork_mine", "ckpt_shop_dev_old_before", "shop_dev_fork", "shop_dev_old"]);
 
+    await editMeta("shop_dev_old", { leftBehind: "80" });
     const listed = await prune("--dry-run");
     expect(listed).toMatchObject({ code: 0, dropped: [], failed: [], skipped: [] });
     expect(listed.orphans).toEqual([
@@ -87,6 +89,7 @@ suite("prune against a real Postgres", () => {
         branchExists: true,
         checkpoints: ["before"],
         clonedAt: expect.any(String),
+        leftBehind: 80,
         name: "shop_dev_old",
         renamedFrom: null,
         sizeBytes: expect.any(Number),
@@ -97,7 +100,7 @@ suite("prune against a real Postgres", () => {
     const refused = await cli(["prune", "--worktree", repo]);
     expect(refused).toMatchObject({ code: 2, out: "" });
     expect(refused.err).toMatch(
-      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n\nnote: `branchkit prune shop_dev_old --yes` drops only these\. Without names, `--yes` also drops what is left over by then\nThis DROPS 1 database and 1 checkpoint\./
+      /^1 database whose worktree or branch is gone:\n\n {2}shop_dev_old\n {4}.+ · created just now · branch old still exists\n {4}worktree was .+\/old\n {4}with its 1 checkpoint: before\n {4}warning: 80 rows are only in shop_dev_old: the last merge into shop_development left them behind\n\nnote: `branchkit prune shop_dev_old --yes` drops only these\. Without names, `--yes` also drops what is left over by then\nThis DROPS 1 database and 1 checkpoint\./
     );
     for (const [argv, more] of [
       [["prune", "shop_dev_old"], {}],
@@ -107,7 +110,11 @@ suite("prune against a real Postgres", () => {
     }
     const asJson = await cli(["prune", "--json", "--worktree", repo], { confirm: () => Promise.resolve(true) });
     expect(asJson.code).toBe(2);
-    expect(JSON.parse(asJson.out)).toEqual({ error: expect.stringContaining("pass --yes"), refused: true });
+    expect(JSON.parse(asJson.out)).toEqual({
+      error: expect.stringMatching(/This DROPS 1 database .* Pass --yes/),
+      code: "NEEDS_YES",
+      refused: true,
+    });
     expect(await cli(["prune", "--worktree", repo], { confirm: () => Promise.resolve(false) })).toMatchObject({ code: 0, out: "" });
     expect(await branchDbs()).toEqual(before);
 
@@ -416,8 +423,8 @@ suite("prune against a real Postgres", () => {
       { checkpoints: ["one"], name: "shop_dev_c" },
     ]);
     expect(result.failed).toEqual([
-      { error: "cannot drop a template database", name: "shop_dev_a" },
-      { error: "cannot drop a template database", name: "ckpt_shop_dev_b_one" },
+      { code: "POSTGRES_ERROR", error: "cannot drop a template database", name: "shop_dev_a" },
+      { code: "POSTGRES_ERROR", error: "cannot drop a template database", name: "ckpt_shop_dev_b_one" },
     ]);
     // Its checkpoint is kept with it.
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_a_one", "ckpt_shop_dev_b_one", "shop_dev_a"]);

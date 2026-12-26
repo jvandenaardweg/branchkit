@@ -29,7 +29,7 @@ prerelease from `desktop-vX.Y.Z` tags (`release-desktop.yml`, by hand only).
 
 | Workspace | Purpose | Details |
 |---|---|---|
-| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`hook`/`skill`/`update`/`changelog`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/CLAUDE.md`, `apps/cli/README.md` |
+| `apps/cli` | **The CLI** (`branchkit`): `init`/`new`/`use-base`/`run`/`env`/`status`/`check`/`diff`/`merge`/`config`/`tree`/`ls`/`rm`/`prune`/`reset`/`checkpoint`/`protect`/`unprotect`/`hook`/`skill`/`update`/`changelog`/`feedback`/`promote`, forks via `new --from`. Uses only core + node; never import `apps/desktop` or `packages/ui` from it | `apps/cli/CLAUDE.md`, `apps/cli/README.md` |
 | `apps/desktop` | **Desktop app (beta)**: Electron app (main + preload + React 19 renderer) + its own CLI (`branchkit-desktop`) | `apps/desktop/CLAUDE.md` |
 | `apps/www` | Website (TanStack Start on Cloudflare Workers), and the shop example it uses | `apps/www/README.md`, `apps/www/CLAUDE.md` |
 | `packages/core` | **All** naming/migration/provisioning logic + the DB operations engine | `packages/core/CLAUDE.md` |
@@ -48,8 +48,15 @@ pnpm desktop              # start the Electron app (electron-vite dev)
 pnpm type-check           # tsc --noEmit across workspaces
 pnpm lint                 # oxlint --fix across workspaces
 pnpm format               # oxfmt across workspaces
-pnpm test                 # turbo run test (vitest; core, node, cli, desktop and www)
+pnpm test                 # vitest (core, node, cli, desktop and www), and the end-to-end tests of the CLI
 ```
+
+Before you call a change done, run `pnpm test:coverage`, which has the coverage limits of CI, and `pnpm turbo run
+test:e2e` when the CLI is affected. Turborepo runs only the packages that the change can affect and replays the last
+passing result of the others, also when that ran in another worktree. So don't start `vitest` in one package after
+another for this: that runs everything each time. `--filter=@branchkit/cli` limits it to one package. Docker has to be
+running: without it the tests on a real Postgres are skipped, and that pass is replayed too. `--force` runs everything
+again, after a run without Docker or when you suspect a test that only passes sometimes.
 
 Single test (tests are co-located `*.test.ts` in `packages/core`, `packages/node`, `apps/cli`, `apps/desktop` and `apps/www`, where `*.browser.test.tsx` runs in the Chrome on your computer):
 
@@ -63,6 +70,11 @@ Run the CLI from source with
 is one program per system, with Bun and its own pg tools in it (`node apps/cli/scripts/one-file.mjs`),
 and the same CLI as one file for Node (`bundle`), which must run on Node 22 (CI checks that).
 Both carry the licenses of the npm packages in them, so a dependency without a license fails the build.
+
+**Waiting for something slow**: start a command that can take longer than about 30 seconds, such as a whole test suite or a
+build, in the background, and go on with work that doesn't need it. You are told when it ends, so don't look at its log in a
+loop with `sleep`. The same goes for the checks of a pull request: when nothing else reports them to you, start one
+`gh pr checks <number> --watch --fail-fast` in the background instead of asking again and again.
 
 The Electron app is built/packaged from `apps/desktop` (`compile` / `dist` scripts),
 not via the turbo `build` task.
@@ -117,7 +129,7 @@ Everything else has one home, and the other places link to it:
 |---|---|
 | What Branchkit is, installing it, the first commands | `README.md` |
 | How to do one thing, with an example | a page in `docs/` |
-| Every command, flag, setting and limit | `apps/cli/README.md` |
+| Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
 | Building and releasing | `CONTRIBUTING.md` |
 
 - **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
@@ -164,6 +176,10 @@ Everything else has one home, and the other places link to it:
 - Tooling: **Oxlint** for lint (`oxlint.config.mjs`, ultracite presets + repo rule
   overrides) and **oxfmt** for format (`oxfmt.config.mjs`) — 2-space indent, line width
   140, double quotes, semicolons. **Vitest** for tests.
+- **Tests on the live website say who they are.** Anything you run against branchkit.dev, such as a
+  page check, a speed test or an install test, has `branchkit-test` in its user agent
+  (`curl -A branchkit-test …`), so that it can be left out of the visitor numbers. A browser that
+  can't change its user agent is for a quick look only. How to set it: `apps/www/README.md`.
 - **Keep research out of the repo.** Research notes, reports and their results go in the
   maintainer's `Branchkit` folder in Google Drive, one Google Doc per topic. Don't commit them,
   even if a skill says to save a Markdown file here, and don't paste them into issues or pull
@@ -195,6 +211,9 @@ Follow these when committing:
   changelog grouping; it does not affect the version or tag.
 - Force a specific version with a `Release-As: X.Y.Z` footer. Bypass the hook only when truly
   necessary with `git commit --no-verify`.
+
+Claude reviews each new pull request once. When you fix a problem it found, resolve that comment's thread:
+nothing else marks it as fixed.
 
 ---
 

@@ -9,7 +9,7 @@
  * Docker is required. When it is unavailable the whole suite is skipped (so
  * Docker-less CI stays green); the fast fake-`pg` suites remain the coverage floor.
  */
-import type { Socket } from "node:net";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 
 import { listManagedDbs, listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
 import { readDbMeta, readDbMetas } from "@branchkit/core/db-meta";
@@ -40,7 +40,7 @@ const NAMING: NamingConfig = {
 const suite = hasDocker() ? describe : describe.skip;
 
 // The oldest Postgres that Branchkit works with, and the newest: some of what is read here is not there before 15.
-suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (major) => {
+suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (major) => {
   let container: StartedPostgreSqlContainer;
   let baseUri: string;
 
@@ -389,6 +389,28 @@ suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (m
     TIMEOUT
   );
 
+  it(
+    "keeps the error of a connection that is lost in a query, or that is not there because the pool is busy",
+    async () => {
+      const cut = (client: unknown) => (client as { connection: { stream: Socket } }).connection.stream.destroy();
+      const loses = createConnector(baseUri).withClient("postgres", (client) => {
+        const query = client.query("SELECT 1");
+        cut(client);
+        return query;
+      });
+      const pooled = createPooledConnector(baseUri);
+      const busy = pooled.withClient("postgres", (client) => client.query("SELECT pg_sleep(6)"));
+      const waits = pooled.withClient("postgres", (client) => client.query("SELECT 1"));
+      await Promise.all([
+        expect(loses).rejects.toThrow(/^Connection terminated unexpectedly$/),
+        expect(waits).rejects.toThrow(/^timeout exceeded when trying to connect$/),
+      ]);
+      await busy;
+      await pooled.end();
+    },
+    TIMEOUT
+  );
+
   it("createDbLock says plainly when the server is not running", async () => {
     await expect(
       createDbLock("postgres://u:p@127.0.0.1:1/base")(
@@ -397,5 +419,44 @@ suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (m
         () => undefined
       )
     ).rejects.toThrow("is the database running?");
+  });
+});
+
+/** What listens on a port, but is no Postgres. */
+const NO_POSTGRES: Record<string, (socket: Socket) => void> = {
+  "hangs up at once": (socket) => socket.end(),
+  "hangs up when we say something": (socket) => socket.once("data", () => socket.end()),
+  "resets the connection": (socket) => socket.once("data", () => socket.resetAndDestroy()),
+  "stays silent": () => undefined,
+};
+
+describe.each(Object.entries(NO_POSTGRES))("a server that %s", (_what, answer) => {
+  it("is one that can't be reached, however we connect", { timeout: 15_000 }, async () => {
+    const sockets: Socket[] = [];
+    const server = createServer((socket) => {
+      sockets.push(socket.on("error", () => undefined));
+      answer(socket);
+    });
+    await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+    const { port } = server.address() as AddressInfo;
+    const url = `postgres://u:p@127.0.0.1:${port}/base`;
+    const pooled = createPooledConnector(url);
+    const nothing = (): Promise<void> => Promise.reject(new Error("it connected"));
+    try {
+      const attempts = [
+        createConnector(url).withClient("base", nothing),
+        createConnector(url).withClient("postgres", nothing),
+        pooled.withClient("postgres", nothing),
+        createDbLock(url)("snapshot", nothing, () => undefined),
+      ];
+      const said = { code: "UNREACHABLE_SERVER", message: `Could not connect to Postgres at 127.0.0.1:${port} — is the database running?` };
+      await Promise.all(attempts.map((attempt) => expect(attempt).rejects.toMatchObject(said)));
+    } finally {
+      await pooled.end();
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      server.close();
+    }
   });
 });

@@ -7,7 +7,7 @@ import { dropBranchDb } from "../actions/branch-db";
 import { goneLines, otherSettings } from "../env-owner";
 import { type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { askAbout, pointBack, withTarget } from "./target";
+import { askAbout, pointBack, warnLeftBehind, withTarget } from "./target";
 
 /** `rm` — destructive: drop this worktree's database and its checkpoints. */
 export function runRm(globals: Globals, io: Io): Promise<void> {
@@ -25,6 +25,7 @@ export function runRm(globals: Globals, io: Io): Promise<void> {
       return;
     }
     const ask = await askAbout(target, globals, io, [dbName]);
+    await warnLeftBehind(target, io, dbName);
     if (!(await ask(`This DROPS database "${dbName}" and its checkpoints.`))) {
       return;
     }

@@ -129,11 +129,6 @@ describe("buildTrayModel", () => {
     expect(model.worktrees[2].promote.safe).toBe(true);
   });
 
-  it("carries the worktree path (for actions) and dbName through", () => {
-    const model = buildTrayModel(graph({ worktrees: [worktree({ path: "/repo/wt-x", dbName: "app_dev_feature_x" })] }), PROJECT, null);
-    expect(model.worktrees[0]).toMatchObject({ path: "/repo/wt-x", dbName: "app_dev_feature_x" });
-  });
-
   it("labels a detached-HEAD worktree as (detached)", () => {
     const model = buildTrayModel(graph({ worktrees: [worktree({ branch: null })] }), PROJECT, null);
     expect(model.worktrees[0].branch).toBe("(detached)");

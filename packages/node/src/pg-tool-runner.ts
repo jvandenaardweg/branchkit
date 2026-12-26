@@ -10,7 +10,7 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { CodedError, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent, PgToolRunner } from "@branchkit/core/pg-ports";
 
 import { pgConnectionParams } from "./pg-connection-url";
@@ -24,7 +24,7 @@ export function pgPlatformArchDir(platform: NodeJS.Platform = process.platform, 
   if (platform !== "darwin" && platform !== "linux") {
     // Mirror the vendor script's guard: a silent linux fallback would surface as a
     // misleading "pg binaries are missing for linux-x64" on e.g. win32.
-    throw new Error(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`);
+    throw new CodedError(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`, { code: "NO_PG_TOOLS" });
   }
   const a = arch === "arm64" ? "arm64" : "x64";
   return `${platform}-${a}`;
@@ -66,8 +66,9 @@ export function pgBinDirAt(pgRootDir: string, major: number): string {
 function toolPath(pgRootDir: string, tool: PgTool, major: number): string {
   const candidate = join(pgBinDirAt(pgRootDir, major), tool);
   if (!existsSync(candidate)) {
-    throw new Error(
-      `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${pgPlatformArchDir()}. Run \`pnpm vendor:pg\` on a matching host.`
+    throw new CodedError(
+      `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${pgPlatformArchDir()}. Run \`pnpm vendor:pg\` on a matching host.`,
+      { code: "NO_PG_TOOLS" }
     );
   }
   return candidate;
@@ -152,7 +153,9 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const { serverMajor = null, signal } = options;
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
   if (major === null) {
-    throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`);
+    throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`, {
+      code: "NO_PG_TOOLS",
+    });
   }
   const params = pgConnectionParams(connectionString);
   // A password that is missing is an error: nobody sees the question for it.
@@ -160,6 +163,8 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   const libDir = join(pgRootDir, String(major), "lib");
   const env = {
     ...process.env,
+    // That is the name of an app, when `branchkit run` started this. The tools have their own.
+    PGAPPNAME: undefined,
     // Without one, the tools look where the driver does: in $PGPASSWORD and the password file.
     ...(params.password && { PGPASSWORD: params.password }),
     ...tlsEnv(connectionString),
@@ -175,7 +180,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         execFile(toolPath(pgRootDir, "pg_dump", major), args, { env, maxBuffer: 1 << 28, signal }, (error, stdout, stderr) => {
           if (error) {
             // Not error.message: it repeats the whole command line.
-            reject(new Error(stderr.trim() || error.message));
+            reject(new CodedError(stderr.trim() || error.message, { code: "PG_TOOLS_FAILED" }));
           } else {
             resolve(stdout);
           }
@@ -195,6 +200,10 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
       );
       void sizeProbe;
       return new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new Error("action cancelled"));
+          return;
+        }
         // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
         const dumpArgs = [...server, "-Fc", "--compress=0", fromDb];
         const restoreArgs = [...server, "--no-owner", "--no-privileges", "-d", toDb];
@@ -216,13 +225,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           restore.kill("SIGTERM");
           fail(new Error("action cancelled"));
         };
-        if (signal) {
-          if (signal.aborted) {
-            onAbort();
-            return;
-          }
-          signal.addEventListener("abort", onAbort, { once: true });
-        }
+        signal?.addEventListener("abort", onAbort, { once: true });
 
         dump.on("error", fail);
         restore.on("error", fail);
@@ -262,7 +265,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           const isComplete = code === 0 || (tool === "pg_restore" && code === 1 && onlyTimeoutRefused(restoreErrors));
           if (!isComplete) {
             other.kill();
-            fail(new Error(`${tool} exited with code ${code}`));
+            fail(new CodedError(`${tool} exited with code ${code}`, { code: "PG_TOOLS_FAILED" }));
             return;
           }
           running.delete(tool);

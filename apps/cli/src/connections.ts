@@ -7,13 +7,23 @@ import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, sep } from "node:path";
 
+import { CodedError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { APPLICATION_NAME } from "@branchkit/node/pg-client";
 
 /**
  * The application name `run` gives what it starts, so that its connections are known on
  * the server's side too. Kept within the 63 bytes Postgres stores.
  */
 export const runTag = (database: string): string => `branchkit:${database.slice(-53)}`;
+
+/**
+ * Programs that have a database open and are no app: Branchkit, the tools that it copies with, and the health check of a
+ * container, which only asks whether the server is up. Each gives its connections its own name.
+ */
+const NO_APPS = new Set([APPLICATION_NAME, "pg_dump", "pg_isready", "pg_restore"]);
+
+export const isApp = (backend: Backend): boolean => !NO_APPS.has(backend.application);
 
 /** One client connection, as the server sees it. */
 export interface Backend {
@@ -47,7 +57,9 @@ function lsof(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile("lsof", ["-nP", "-w", ...args], { timeout: 10_000 }, (error, stdout) => {
       if (error && (error as NodeJS.ErrnoException).code === "ENOENT") {
-        reject(new Error("`check` needs `lsof` to see which process holds a connection — install it and try again"));
+        reject(
+          new CodedError("`check` needs `lsof` to see which process holds a connection — install it and try again", { code: "NO_PROGRAM" })
+        );
       } else {
         resolve(stdout);
       }
@@ -207,7 +219,9 @@ export function judge(opts: {
 }): Verdict {
   const { backends, expected, isProject } = opts;
   const byPort = new Map(backends.flatMap((backend) => (backend.port === null ? [] : [[backend.port, backend.database] as const])));
-  const mine = opts.sockets.filter((socket) => socket.cwd !== null && checkoutOf(socket.cwd, opts.checkouts) === opts.worktree);
+  const mine = opts.sockets.filter(
+    ({ command, cwd }) => !NO_APPS.has(command) && cwd !== null && checkoutOf(cwd, opts.checkouts) === opts.worktree
+  );
   const clients = new Map<number, Client>();
   for (const socket of mine) {
     const client = clients.get(socket.pid) ?? { command: socket.command, connections: 0, databases: [], pid: socket.pid };
@@ -240,7 +254,7 @@ export function judge(opts: {
   if (all.every((client) => client.databases !== null)) {
     return result(seen.includes(expected) ? "ok" : "none");
   }
-  const open = [...new Set(backends.map((backend) => backend.database))];
+  const open = [...new Set(backends.filter(isApp).map((backend) => backend.database))];
   if (open.length === 0) {
     return result("none");
   }

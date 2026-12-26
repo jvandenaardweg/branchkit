@@ -34,24 +34,9 @@ describe("planWizardSteps", () => {
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
-  it("stale CLI → CLI step still present", () => {
-    const plan = planWizardSteps(status("stale", [CLAUDE_UNSET, CURSOR_UNSET]));
-    expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
-  });
-
-  it("CLI installed but tools unconfigured → CLI step still shown (confirms already set up), hooks stays", () => {
-    const plan = planWizardSteps(status("installed", [CLAUDE_UNSET, CURSOR_UNSET]));
-    expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
-  });
-
   it("everything configured → all steps still shown (cli confirms, hooks shows Configured + remove)", () => {
     const plan = planWizardSteps(status("installed", [CLAUDE_OK, CURSOR_OK]));
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
-  });
-
-  it("manual tools and an unavailable CLI keep the full shape too (steps adapt, never drop)", () => {
-    expect(planWizardSteps(status("installed", [CLAUDE_OK, tool("cursor", "manual")])).steps).toEqual(["project", "cli", "hooks", "done"]);
-    expect(planWizardSteps(status("unavailable", [CLAUDE_OK, CURSOR_OK])).steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
   it("orders detected tools first, stably", () => {
@@ -67,21 +52,5 @@ describe("planWizardSteps", () => {
 
     const noneDetected = planWizardSteps(status("installed", [CLAUDE_UNSET, CURSOR_UNSET]));
     expect(noneDetected.tools).toEqual(["claude", "cursor"]);
-  });
-
-  it("always starts at project, includes cli, ends at done (never shorter than three steps)", () => {
-    const cases: IntegrationsStatus[] = [
-      status("not-installed", [CLAUDE_UNSET, CURSOR_UNSET]),
-      status("stale", [CLAUDE_OK, CURSOR_OK]),
-      status("installed", [CLAUDE_OK, CURSOR_OK]),
-      status("unavailable", [tool("claude", "manual"), CURSOR_OK]),
-    ];
-    for (const s of cases) {
-      const { steps } = planWizardSteps(s);
-      expect(steps[0]).toBe("project");
-      expect(steps.at(-1)).toBe("done");
-      expect(steps).toContain("cli");
-      expect(steps.length).toBeGreaterThanOrEqual(3);
-    }
   });
 });

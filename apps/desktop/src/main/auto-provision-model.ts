@@ -91,10 +91,13 @@ export function planAutoProvision(
 
   if (settings.autoDrop) {
     // Provenance-gated: only databases this tool cloned (meta.clonedAt), never
-    // pinned ones. dropWorktreeDb drops a parent's shadow alongside it, so a
-    // shadow whose parent is also being dropped is excluded to avoid a doomed
-    // second drop against an already-gone database.
-    const droppable = graph.orphans.filter((orphan) => !orphan.meta.protectedAt && orphan.meta.clonedAt);
+    // pinned ones, nor ones with rows that a merge left only there.
+    // dropWorktreeDb drops a parent's shadow alongside it, so a shadow whose
+    // parent is also being dropped is excluded to avoid a doomed second drop
+    // against an already-gone database.
+    const droppable = graph.orphans.filter(
+      (orphan) => !orphan.meta.protectedAt && orphan.meta.clonedAt && orphan.meta.leftBehind === undefined
+    );
     const droppableNames = new Set(droppable.map((o) => o.name));
     for (const orphan of droppable) {
       if (shadowParentOf(orphan.name, droppableNames) !== null) {

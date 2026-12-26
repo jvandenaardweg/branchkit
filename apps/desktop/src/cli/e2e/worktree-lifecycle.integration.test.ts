@@ -139,7 +139,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
       const res = await cli(["create", "--yes", "--worktree", wt, "--url", url]);
       expect(res.code).toBe(2);
-      expect(res.err.join("")).toContain("protected (pinned)");
+      expect(res.err.join("")).toContain("it is protected");
       // The guard fired before the drop — the branch-local row survived.
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
       expect(Number(widgets[0].c)).toBe(4);
@@ -177,13 +177,36 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       expect(await dbComment(devDb)).toContain("worktreeRemovedAt");
     }, 120_000);
 
-    it("autoDrop=true drops a branchkit-cloned, unpinned DB", async () => {
+    it("autoDrop keeps the DB of a branch that another worktree has checked out by now", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
       writeRepoEnv(repo, url);
       stubProjectConfig(repo, true);
+      const recorded = await dbComment(devDb);
+      expect(JSON.parse(recorded)).toMatchObject({ worktreeBranch: "feat-a", worktreeToken: expect.any(String) });
+      // The worktree went on to a branch without a database; the other one has not claimed feat-a's yet.
+      repo.git(["-C", wt, "switch", "-q", "-c", "other"]);
+      repo.git(["worktree", "add", "-q", join(repo.parent, "feat-a-again"), "feat-a"]);
 
-      const res = await cli(["claude-remove"], stdinPayload({ worktree_path: wt }));
+      const res = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wt }));
       expect(res.code).toBe(0);
+      expect(await server.dbExists(devDb)).toBe(true);
+      expect(res.notes).toContain("is checked out in");
+      expect(await dbComment(devDb)).toBe(recorded);
+    }, 120_000);
+
+    it("autoDrop keeps the DB of a detached worktree while the primary checkout is on its branch, and drops it after that", async () => {
+      const { repo, wt, devDb, url } = await ensureInSync();
+      writeRepoEnv(repo, url);
+      stubProjectConfig(repo, true);
+      repo.git(["-C", wt, "switch", "-q", "--detach"]);
+      repo.git(["switch", "-q", "feat-a"]);
+
+      expect((await cli(["claude-remove"], stdinPayload({ worktree_path: wt }))).code).toBe(0);
+      expect(await server.dbExists(devDb)).toBe(true);
+      expect(await dbComment(devDb)).not.toContain("worktreeRemovedAt");
+
+      repo.git(["switch", "-q", "main"]);
+      expect((await cli(["claude-remove"], stdinPayload({ worktree_path: wt }))).code).toBe(0);
       expect(await server.dbExists(devDb)).toBe(false);
     }, 120_000);
 

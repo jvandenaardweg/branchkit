@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Io } from "../io";
 import { runCli } from "../program";
-import { DEFAULT_ENV, settingsPath, writeSettings } from "../settings";
+import { settingsPath, writeSettings } from "../settings";
 import { followSwitch } from "./follow";
 
 // Nothing listens there: the hook has to do without the server.
@@ -36,7 +36,7 @@ beforeEach(async () => {
   writeFileSync(join(repo, ".gitignore"), ".env*\n");
   git(repo, "add", "-A");
   git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
-  writeSettings(await settingsPath(repo), { injection: DEFAULT_ENV, url: url("shop_development") });
+  writeSettings(await settingsPath(repo), { envKey: "DATABASE_URL", url: url("shop_development") });
   git(repo, "branch", "feature/a");
   await recordBranchDb(repo, "feature/a", [], DB);
 });
@@ -63,7 +63,7 @@ describe("branchkit run on the base, without the server", () => {
   });
 
   it("names the variables that say which database, not the ones about the connection", async () => {
-    writeSettings(await settingsPath(repo), { injection: DEFAULT_ENV, url: `${url("shop_development")}?sslmode=disable` });
+    writeSettings(await settingsPath(repo), { envKey: "DATABASE_URL", url: `${url("shop_development")}?sslmode=disable` });
     writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url(DB)}\n`);
     expect((await run()).said[1]).toBe(`${process.execPath} runs with DATABASE_URL, PGDATABASE set to the base`);
   });

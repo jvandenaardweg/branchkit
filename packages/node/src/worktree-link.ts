@@ -20,6 +20,7 @@ import {
   NO_RECORD,
   ownBranchId,
 } from "@branchkit/core/branch-id";
+import { CodedError } from "@branchkit/core/errors";
 import {
   type DbWithMeta,
   isRepoId,
@@ -420,7 +421,7 @@ const writeBranchDb = (repoDir: string, branch: string, dbName: string): Promise
 export async function recordBranchDb(repoDir: string, branch: string, dbs: readonly DbWithMeta[], dbName: string): Promise<void> {
   const isWritten = (await ensureBranchId(repoDir, branch, dbs, dbName)) !== undefined && (await writeBranchDb(repoDir, branch, dbName));
   if (!isWritten) {
-    throw new Error(`could not record the database of ${branch} in the git config of ${repoDir}`);
+    throw new CodedError(`could not record the database of ${branch} in the git config of ${repoDir}`, { code: "GIT_CONFIG" });
   }
 }
 

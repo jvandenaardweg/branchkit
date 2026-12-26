@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { detachedHeadError, resolveWorktreeBranch } from "./worktree-db-name";
+import { resolveWorktreeBranch } from "./worktree-db-name";
 
 describe("resolveWorktreeBranch", () => {
   it("returns the branch from the injected getter", async () => {
@@ -14,11 +14,5 @@ describe("resolveWorktreeBranch", () => {
     await expect(resolveWorktreeBranch("/repo/wt", getBranch)).rejects.toThrow(
       "worktree at /repo/wt is in detached HEAD state — cannot derive a database name"
     );
-  });
-});
-
-describe("detachedHeadError", () => {
-  it("names the worktree path", () => {
-    expect(detachedHeadError("/x").message).toContain("/x");
   });
 });

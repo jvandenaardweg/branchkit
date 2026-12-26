@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { RefusalError } from "@branchkit/core/errors";
+import { CodedError, RefusalError } from "@branchkit/core/errors";
 import { askGit } from "@branchkit/node/git";
 import { writeConfig } from "@branchkit/node/worktree-link";
 
@@ -16,9 +16,12 @@ const MARK = "branchkit hook post-checkout";
  * Nothing to do when git only checked out files (0). The exit code of this hook becomes that of `git switch`. A git app
  * that is no shell's child has a shorter PATH: `more` is added to its end.
  */
-const commandWith = (more = ""): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin"${more} ${MARK} "$@" || true`;
-/** For a hook file of the user's, which can be shared: nothing of this computer is in it. */
-const SHARED_COMMAND = commandWith();
+const commandWith = (more: string): string => `[ "$3" = 0 ] || PATH="$PATH:$HOME/.local/bin"${more} ${MARK} "$@" || true`;
+/**
+ * For a hook file of the user's, which can be shared: nothing of this computer is in it, and it is silent for a colleague
+ * without Branchkit. In a subshell, as the rest of that file has its own PATH.
+ */
+const SHARED_COMMAND = `(PATH="$PATH:$HOME/.local/bin"; [ "$3" = 0 ] || ! command -v branchkit >/dev/null || ${MARK} "$@" || true)`;
 
 const shellQuoted = (text: string): string => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 /**
@@ -42,7 +45,7 @@ async function hooksDir(repoDir: string): Promise<{ dir: string; isSet: boolean 
     askGit(repoDir, "config", "core.hooksPath"),
   ]);
   if (dir === null) {
-    throw new RefusalError(`${repoDir} is not inside a git repository`);
+    throw new RefusalError(`${repoDir} is not inside a git repository`, { code: "NO_REPOSITORY" });
   }
   return { dir, isSet: configured !== null };
 }
@@ -68,7 +71,7 @@ export async function installHook(repoDir: string): Promise<string> {
   const configured = await askGit(repoDir, "config", `${NAME}.command`);
   if (configured !== null && configured !== command) {
     if (!(await writeConfig(repoDir, ["--replace-all", `${NAME}.command`, command]))) {
-      throw new Error(`could not write to the git config of ${repoDir}`);
+      throw new CodedError(`could not write to the git config of ${repoDir}`, { code: "GIT_CONFIG" });
     }
     return "renewed the git hook";
   }
@@ -79,7 +82,7 @@ export async function installHook(repoDir: string): Promise<string> {
     const isAdded =
       (await writeConfig(repoDir, [`${NAME}.command`, command])) && (await writeConfig(repoDir, [`${NAME}.event`, "post-checkout"]));
     if (!isAdded) {
-      throw new Error(`could not write to the git config of ${repoDir}`);
+      throw new CodedError(`could not write to the git config of ${repoDir}`, { code: "GIT_CONFIG" });
     }
     return "added a git hook to the config of this repository: when you switch branches, the env file leads to the right database";
   }
@@ -87,7 +90,8 @@ export async function installHook(repoDir: string): Promise<string> {
   const file = join(dir, "post-checkout");
   if (isSet || existsSync(file)) {
     throw new RefusalError(
-      `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${SHARED_COMMAND}`
+      `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${SHARED_COMMAND}`,
+      { code: "GIT_HOOK" }
     );
   }
   mkdirSync(dir, { recursive: true });
@@ -104,7 +108,7 @@ export async function removeHook(repoDir: string): Promise<string> {
     rmSync(file);
   }
   if (await hasHook(repoDir)) {
-    throw new RefusalError(`the line with \`${MARK}\` was added to a hook file by hand: take it out there`);
+    throw new RefusalError(`the line with \`${MARK}\` was added to a hook file by hand: take it out there`, { code: "GIT_HOOK" });
   }
   return isInConfig || isFile ? "removed the git hook" : "there is no git hook to remove";
 }

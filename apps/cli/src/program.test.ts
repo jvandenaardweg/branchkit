@@ -43,31 +43,22 @@ describe("--json", () => {
     // No server listens there.
     expect(await failure("ls", "--json", "--url", "postgres://localhost:1/shop")).toEqual({
       code: 1,
-      result: { error: expect.stringContaining("Could not connect to Postgres"), refused: false },
+      result: { error: expect.stringContaining("Could not connect to Postgres"), code: "UNREACHABLE_SERVER", refused: false },
     });
     expect(await failure("--json", "run", "npm", "test")).toEqual({
       code: 2,
-      result: { error: "put -- before the command: branchkit run -- npm run dev", refused: true },
+      result: { error: "put -- before the command: branchkit run -- npm run dev", code: "USAGE", refused: true },
     });
   });
 
   it("does so for what commander refuses, with the same advice", async () => {
     expect(await failure("tre", "--json")).toEqual({
       code: 2,
-      result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", refused: true },
+      result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
     const { result } = await failure("new", "coupons", "--json");
-    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), refused: true });
-    expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { refused: true } });
-  });
-
-  it("asks nothing, also on a terminal", async () => {
-    const out: string[] = [];
-    const asked = vi.fn<() => Promise<never>>().mockRejectedValue(new Error("asked"));
-    const terminal = { ...io, choose: asked, confirm: asked, interactive: true, out: (line: string) => out.push(line) };
-    expect(await runCli(["--worktree", "/nowhere", "feedback", "diff is slow", "--json"], terminal)).toBe(0);
-    expect(JSON.parse(out.join("\n"))).toMatchObject({ body: expect.stringContaining("diff is slow") });
-    expect(asked).not.toHaveBeenCalled();
+    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), code: "USAGE", refused: true });
+    expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
   });
 
   it("is not for the command that `run` starts", async () => {
@@ -149,6 +140,7 @@ describe("help", () => {
     ["restore revert undo", ["checkpoint", "merge"]],
     ["fetch pull rebase sync push", ["merge"]],
     ["delete drop remove", ["rm", "prune"]],
+    ["lock pin", ["protect"]],
     ["clean cleanup gc", ["prune"]],
   ])("names a verb that exists instead of %s", async (words, instead) => {
     for (const word of words.split(" ")) {
@@ -195,6 +187,23 @@ describe("on the terminal that it is started from", () => {
     expect(await answer).toBe(agreed);
   });
 
+  it.each(["\u0003", "\u0004"])("ends the command without a word when the question is left with %j", async (typed) => {
+    tty = fakeTty();
+    const answer = defaultIo().confirm("This DROPS it.");
+    await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
+    tty.type(typed);
+    await expect(answer).rejects.toThrow("exited with code 130");
+    expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
+  });
+
+  it("says what is wrong when it can't ask", async () => {
+    tty = fakeTty();
+    vi.spyOn(process.stderr, "write").mockImplementation(() => {
+      throw new Error("write EIO");
+    });
+    await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
+  });
+
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");
@@ -205,7 +214,10 @@ describe("on the terminal that it is started from", () => {
 
     tty = fakeTty({ terminals: ["stdout", "stderr"] });
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow(
-      "refusing to proceed without confirmation in a non-interactive shell"
+      "nothing is done yet. This DROPS it. Pass --yes once the user has agreed to this"
+    );
+    await expect(defaultIo().confirm("This writes it.", undefined, "--yes --plan 1a2b3c4d")).rejects.toThrow(
+      "nothing is done yet. This writes it. Pass --yes --plan 1a2b3c4d once the user has agreed to this"
     );
     expect(tty.written()).toBe("");
   });

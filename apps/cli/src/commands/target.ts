@@ -4,18 +4,20 @@
  */
 import { relative } from "node:path";
 
+import { readDbMeta } from "@branchkit/core/db-meta";
+import { writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
+import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { listBackends } from "../connections";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
-import { escaped, plural, quoted } from "../output/text";
+import { escaped, leftBehindText, quoted } from "../output/text";
 
 export interface Target extends CliContext {
   /** What this checkout used when the command started. */
@@ -35,7 +37,7 @@ export async function orUseBase<T>(read: Promise<T>, inPrimary: boolean): Promis
     return await read;
   } catch (error) {
     throw error instanceof RefusalError && !inPrimary
-      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``)
+      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``, { code: error.code })
       : error;
   }
 }
@@ -75,6 +77,14 @@ export async function askAbout(target: Target, globals: Globals, io: Io, names: 
   };
 }
 
+/** Warns about those before `dbName` is dropped or replaced, also when nobody is asked. */
+export async function warnLeftBehind({ ctx, naming }: Target, io: Io, dbName: string): Promise<void> {
+  const text = leftBehindText(dbName, await readDbMeta(ctx.connector, dbName), naming.baseDbName);
+  if (text !== null) {
+    io.err(escaped(`warning: ${text}`));
+  }
+}
+
 /** This checkout's own database, for a command that can't do without: refuses to `what` when it has none. */
 export async function ownDb(target: Target, what: string): Promise<string> {
   const { checkout } = target;
@@ -97,7 +107,8 @@ export async function ownDb(target: Target, what: string): Promise<string> {
       ? `: it stays on the shared ${target.naming.baseDbName}, as was chosen. \`branchkit new\` would change that choice`
       : " — `branchkit new` creates one";
   throw new RefusalError(
-    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`
+    `this worktree has no database of its own to ${what}${refusal === null ? wayOn : `, and can't get one: ${refusal.message}`}`,
+    { code: "NO_DATABASE" }
   );
 }
 
@@ -121,16 +132,14 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   const question = `this worktree has no database of its own${
     io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
   }`;
-  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"));
+  throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "UNDECIDED" });
 }
 
 /** Run `fn`, which closes every connection to `dbName`, and say how many those were: many an app only connects again when it is restarted. */
 export async function closingClients<T>({ ctx }: Target, dbName: string, io: Io, fn: () => Promise<T>): Promise<T> {
-  // Only for what it says afterwards: nothing is left undone because this can't be seen.
-  const open = (await listBackends(ctx.connector).catch(() => [])).filter(({ database }) => database === dbName).length;
-  const result = await fn();
-  if (open > 0) {
-    io.err(`note: closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`);
+  const { closed, result } = await countingClosed(ctx.connector, dbName, fn);
+  if (closed !== null) {
+    io.err(`note: ${closed}`);
   }
   return result;
 }
@@ -152,17 +161,21 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
 /** {@link reportRedirect} for a database that was made for this checkout, and a warning when a commit would take its URL along. */
 export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io): void {
   reportRedirect(made, made.database, io);
-  if (!isIgnored(worktreePath, made.envFile)) {
-    const file = relative(worktreePath, made.envFile);
+  const file = writtenFile(worktreePath, relative(worktreePath, made.envFile));
+  if (!isIgnored(worktreePath, file)) {
     io.err(escaped(`warning: git does not ignore ${file}, which has the connection string: add it to .gitignore before you commit`));
   }
 }
 
 /** After a choice that the next commands go by: keep the `--url` it was made with, when no env file tells those where the base is. */
 export function rememberUrl(target: Target, { url }: Globals): void {
-  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, null).some(({ source }) => source === "dotenv");
+  const { main } = target.settings;
+  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null }).some(({ source }) => source === "dotenv");
   if (url !== undefined && !inFiles) {
-    saveSetup(target, `no env file here has a DATABASE_URL, and without that the next command could not find ${target.naming.baseDbName}`);
+    saveSetup(
+      target,
+      `no env file here has a ${main.envKey.value}, and without that the next command could not find ${target.naming.baseDbName}`
+    );
   }
 }
 
@@ -197,14 +210,12 @@ export async function namedBranchDb(
   const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name ?? context.naming.baseDbName);
   const others = branches.length > 0 ? `Branches that have a database: ${branches.join(", ")}` : "No branch has a database yet";
   if (name === undefined) {
-    throw new RefusalError(`${words.none}\n${others}`);
+    throw new RefusalError(`${words.none}\n${others}`, { code: "USAGE" });
   }
   if (exists) {
     return { dbName, path };
   }
-  throw new RefusalError(
-    (await isBaseName(context, name))
-      ? `this checkout works on ${context.naming.baseDbName} itself. ${words.base}`
-      : `branch "${name}" has no database to ${words.verb}\n${others}`
-  );
+  throw (await isBaseName(context, name))
+    ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "PRIMARY_CHECKOUT" })
+    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${others}`, { code: "NO_DATABASE" });
 }

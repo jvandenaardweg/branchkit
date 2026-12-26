@@ -17,7 +17,7 @@ export async function followSwitch(io: Io, dir: string, isBranchSwitch: boolean)
   }
   const identity = await readWorktreeIdentity(dir);
   const { branch, branchDb, isPrimary, records } = identity;
-  const context = isPrimary && branch !== null ? savedEnvContext(await placeOf(identity)) : null;
+  const context = isPrimary && branch !== null ? await savedEnvContext(await placeOf(identity)) : null;
   if (context === null) {
     return;
   }

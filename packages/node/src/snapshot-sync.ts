@@ -17,7 +17,7 @@
  * transaction. Whatever it can't do right it refuses, and core makes a full copy.
  */
 import { createHash } from "node:crypto";
-import { pipeline } from "node:stream/promises";
+import { finished, pipeline } from "node:stream/promises";
 
 import { messageOf } from "@branchkit/core/errors";
 import type { SnapshotSync } from "@branchkit/core/pg-ports";
@@ -143,7 +143,14 @@ export async function queryRow<R extends QueryResultRow>(client: Client, sql: st
 
 /** Copies the rows of `select`, run on `source`, into `table` of `target`. As text: types get other ids in another database. */
 export async function copyRows(source: Client, select: string, target: Client, table: string): Promise<void> {
-  await pipeline(source.query(copyTo(`COPY (${select}) TO STDOUT`)), target.query(copyFrom(`COPY ${table} FROM STDIN`)));
+  const rows = source.query(copyTo(`COPY (${select}) TO STDOUT`));
+  try {
+    await pipeline(rows.iterator({ destroyOnReturn: false }), target.query(copyFrom(`COPY ${table} FROM STDIN`)));
+  } catch (error) {
+    // The source sends all of them, whatever became of the target. Until those are read, its next query waits forever.
+    await finished(rows.resume()).catch(() => {});
+    throw error;
+  }
 }
 
 /** Empties a table of the snapshot and copies all of base's rows into it. */

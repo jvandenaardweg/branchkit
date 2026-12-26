@@ -131,7 +131,9 @@ export function detachedDbNameFor(worktreePath: string, token: string | null, cf
     return `${cfg.devDbPrefix}${DETACHED_INFIX}${dirSlug}`;
   }
   if (token === null) {
-    throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`);
+    throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`, {
+      code: "DETACHED_HEAD",
+    });
   }
   return tokenDbNameFor(token, cfg);
 }
@@ -143,12 +145,19 @@ function tokenDbNameFor(token: string, cfg: NamingConfig): string {
 
 /** A worktree database with its parsed provenance, as `listWorktreeDbsWithMeta` returns them. */
 export interface DbWithMeta {
-  /** The branch it was made for was deleted, for certain (`seenFromClone` in `@branchkit/node/worktree-records`). */
-  branchDeleted?: boolean;
   meta: DbMeta;
   name: string;
-  /** A checkout of another clone or project still has it (`seenFromClone` as well). */
-  usedElsewhere?: boolean;
+}
+
+/**
+ * The same as one clone has to see it. Only `seenFromClone` in `@branchkit/node/worktree-records` makes these: without its
+ * marks, a database of another clone looks free to take.
+ */
+export interface SeenDb extends DbWithMeta {
+  /** The branch it was made for was deleted, for certain. */
+  branchDeleted: boolean;
+  /** A checkout of another clone or project still has it. */
+  usedElsewhere: boolean;
 }
 
 export type WorktreeDbMatch =
@@ -182,11 +191,11 @@ export interface LinkContext {
 }
 
 /** Whether `db` is what a deleted branch left, for a worktree on `branch`: not when that is the same one, made again. */
-const isLeftOverFor = ({ branchDeleted, meta }: DbWithMeta, branch: string | null): boolean =>
-  branchDeleted === true && branch !== null && branch !== meta.worktreeBranch;
+const isLeftOverFor = ({ branchDeleted, meta }: SeenDb, branch: string | null): boolean =>
+  branchDeleted && branch !== null && branch !== meta.worktreeBranch;
 
 /** What the branches that were deleted left in the worktree of `identity`: linked to it, and not of the branch it is on now. */
-export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly DbWithMeta[]): DbWithMeta[] =>
+export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly SeenDb[]): SeenDb[] =>
   dbs.filter((db) => token !== null && db.meta.worktreeToken === token && !db.usedElsewhere && isLeftOverFor(db, branch));
 
 /**
@@ -194,7 +203,7 @@ export const leftOverIn = ({ branch, token }: WorktreeIdentity, dbs: readonly Db
  * the link was written under, its branch was renamed (the recorded one is gone, and nothing says that it
  * was deleted), or it is detached (a bisect, a checked-out commit).
  */
-function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext): boolean {
+function followsLink(db: SeenDb, branch: string | null, context: LinkContext): boolean {
   if (isLeftOverFor(db, branch)) {
     return false;
   }
@@ -203,7 +212,7 @@ function followsLink(db: DbWithMeta, branch: string | null, context: LinkContext
 }
 
 /** The database that belongs to `branch` by the id it carries: the one linked under its current name, else one from before a rename. */
-export function dbOfBranch(branch: string, dbs: readonly DbWithMeta[], localBranches?: LocalBranches): DbWithMeta | undefined {
+export function dbOfBranch<D extends DbWithMeta>(branch: string, dbs: readonly D[], localBranches?: LocalBranches): D | undefined {
   const own = dbs.filter((db) => branchById(db.meta, localBranches) === branch);
   return own.find((db) => db.meta.worktreeBranch === branch) ?? own[0];
 }
@@ -232,7 +241,8 @@ export function isMadeForBranch({ meta }: DbWithMeta): boolean {
 
 const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalError =>
   new RefusalError(
-    `refusing to use "${name}": it belongs to ${meta.worktreePath} (${meta.worktreeBranch ?? "no branch"}), in another clone or project — ${wayOn}`
+    `refusing to use "${name}": it belongs to ${meta.worktreePath} (${meta.worktreeBranch ?? "no branch"}), in another clone or project — ${wayOn}`,
+    { code: "NAME_TAKEN" }
   );
 
 /**
@@ -258,7 +268,7 @@ const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalE
  */
 export function matchWorktreeDb(
   identity: WorktreeIdentity,
-  dbs: readonly DbWithMeta[],
+  dbs: readonly SeenDb[],
   context: LinkContext,
   cfg: NamingConfig,
   branchOverride?: string
@@ -276,7 +286,8 @@ export function matchWorktreeDb(
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
       throw new RefusalError(
-        `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`
+        `the worktree at ${identity.path} is on a detached HEAD and has several databases (${linked.map((db) => db.name).join(", ")}) — check out the branch whose database you mean`,
+        { code: "DETACHED_HEAD" }
       );
     }
     // What the id says goes before the guess that a branch which is gone was renamed to this one.
@@ -318,11 +329,14 @@ export function matchWorktreeDb(
     return { dbName: tokenDbNameFor(token, cfg), kind: fallback ? "adopted" : "new" };
   }
   if (otherBase !== undefined) {
-    throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`);
+    throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`, {
+      code: "NAME_TAKEN",
+    });
   }
   if (!isMade) {
     throw new RefusalError(
-      `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`
+      `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`,
+      { code: "NAME_TAKEN" }
     );
   }
   if (existing.usedElsewhere) {
@@ -330,19 +344,23 @@ export function matchWorktreeDb(
   }
   if (isLeftOver) {
     throw new RefusalError(
-      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`
+      `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`,
+      { code: "NAME_TAKEN" }
     );
   }
   if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
-    throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`);
+    throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`, {
+      code: "NAME_TAKEN",
+    });
   }
   throw heldElsewhere(dbName, existing.meta);
 }
 
 const heldElsewhere = (dbName: string, { worktreeBranch, worktreePath }: DbMeta): RefusalError =>
   new RefusalError(
-    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`
+    `refusing to use "${dbName}": it belongs to the worktree at ${worktreePath ?? "?"} (${worktreeBranch ?? "another branch"}), whose branch derives the same name — rename this branch`,
+    { code: "NAME_TAKEN" }
   );
 
 /**
@@ -374,7 +392,7 @@ export function linkContextOf(worktrees: readonly ListedWorktree[], localBranche
  */
 export function assignWorktreeDbs<W extends ListedWorktree>(
   worktrees: readonly W[],
-  dbs: readonly DbWithMeta[],
+  dbs: readonly SeenDb[],
   cfg: NamingConfig,
   localBranches?: LocalBranches
 ): Map<string, W> {

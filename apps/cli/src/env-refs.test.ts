@@ -13,14 +13,16 @@ import {
   envSpotProblem,
   familyOf,
   findBeside,
+  isIgnored,
   isLeftover,
   readEnvValue,
   redirected,
   redirectEnvFiles,
   removeLeftover,
 } from "./env-refs";
-import { DEFAULT_ENV } from "./settings";
+import { injectionFor } from "./settings";
 
+const ANY_FILE = injectionFor(null, "DATABASE_URL");
 const BASE = "postgres://me:pw@localhost:5432/shop";
 const BRANCH = "shop_dev_feature";
 const family = familyOf(BASE, defaultNamingForBase("shop"));
@@ -41,7 +43,7 @@ function checkout(files: Record<string, string>, ...tracked: string[]): string {
 }
 const read = (root: string, file: string): string => readFileSync(join(root, file), "utf8");
 const redirect = (worktreePath: string, mainWorktreeRoot = worktreePath) =>
-  redirectEnvFiles({ database: BRANCH, family, injection: DEFAULT_ENV, mainWorktreeRoot, worktreePath });
+  redirectEnvFiles({ database: BRANCH, family, injection: ANY_FILE, mainWorktreeRoot, worktreePath });
 
 describe("which settings lead to the project", () => {
   it.each([
@@ -228,7 +230,7 @@ describe("redirecting a worktree's env files", () => {
     redirectEnvFiles({
       database: BRANCH,
       family: { ...family, others },
-      injection: DEFAULT_ENV,
+      injection: ANY_FILE,
       mainWorktreeRoot: root,
       worktreePath: root,
     });
@@ -264,7 +266,7 @@ describe("redirecting a worktree's env files", () => {
     const { changed, left } = redirectEnvFiles({
       database: BRANCH,
       family,
-      injection: DEFAULT_ENV,
+      injection: ANY_FILE,
       mainWorktreeRoot: main,
       worktreePath: root,
     });
@@ -579,6 +581,17 @@ describe("the line a switch of env file or variable leaves", () => {
     symlinkSync("shared.env", join(linked, ".env.local"));
     expect(removeLeftover(linked, old, otherFile, family)).toBe(true);
     expect(read(linked, ".env.local")).toBe("");
+  });
+});
+
+describe("isIgnored", () => {
+  it("looks at the file that a link leads to, also one to its folder", () => {
+    const root = checkout({ ".gitignore": "/.env.local\n/conf\n/real/.env\n", "real/.env": "", "shared.txt": "" });
+    symlinkSync("shared.txt", join(root, ".env.local"));
+    symlinkSync("real", join(root, "conf"));
+    expect(isIgnored(root, ".env.local")).toBe(false);
+    expect(isIgnored(root, "conf/.env")).toBe(true);
+    expect(isIgnored(root, "conf/.env.local")).toBe(false);
   });
 });
 

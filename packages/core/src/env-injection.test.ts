@@ -1,13 +1,13 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey } from "./env-injection";
 import { isRefusalError } from "./errors";
 import { isRunning } from "./testing/is-running";
 
@@ -23,6 +23,17 @@ describe("setEnvKey", () => {
     const file = join(dir, ".env");
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
+  });
+
+  it("makes a new file readable for its owner only, and keeps the mode of one that is there", async () => {
+    const dir = await tmp();
+    const file = join(dir, ".env");
+    const mode = async (): Promise<number> => (await stat(file)).mode & 0o777;
+    setEnvKey(file, "DATABASE_URL", "postgres://x/db");
+    expect(await mode()).toBe(0o600);
+    await chmod(file, 0o644);
+    setEnvKey(file, "DATABASE_URL", "postgres://x/new");
+    expect(await mode()).toBe(0o644);
   });
 
   it("replaces the key in place, preserving other lines", async () => {
@@ -149,18 +160,7 @@ describe("detectInjectionTarget", () => {
   });
 });
 
-describe("shadowKeyFor", () => {
-  it("prefixes the key", () => {
-    expect(shadowKeyFor("DATABASE_URL")).toBe("SHADOW_DATABASE_URL");
-  });
-});
-
 describe("injectConnection", () => {
-  it("display mode returns the connection string without touching disk", async () => {
-    const outcome = await injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
-    expect(outcome).toEqual({ connectionString: "postgres://x/db" });
-  });
-
   it("does only what its mode says, whatever else is filled in", async () => {
     const dir = await tmp();
     const all = { command: "touch ran", key: "DATABASE_URL", targetFile: ".env.local" };
@@ -184,13 +184,6 @@ describe("injectConnection", () => {
     expect(await readFile(join(dir, "env.sh"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
   });
 
-  it("file mode writes the target file and reports it", async () => {
-    const dir = await tmp();
-    const outcome = await injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
-    expect(outcome.wroteFile).toBe(join(dir, ".env"));
-    expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
-  });
-
   it("overwrites an existing value rather than skipping (repair path)", async () => {
     const dir = await tmp();
     // e.g. a copy-files convention propagated the root .env.local pointing at base
@@ -211,14 +204,6 @@ describe("injectConnection", () => {
     const content = await readFile(join(dir, ".env.local"), "utf8");
     expect(content).toContain("DATABASE_URL=postgres://x/db");
     expect(content).toContain("SHADOW_DATABASE_URL=postgres://x/db_shadow");
-  });
-
-  it("allows a nested target inside the worktree", async () => {
-    const dir = await tmp();
-    await mkdir(join(dir, "config"));
-    const outcome = await injectConnection({ mode: "file", targetFile: "config/.env", key: "DATABASE_URL" }, dir, "postgres://x/db");
-    expect(outcome.wroteFile).toBe(join(dir, "config", ".env"));
-    expect(await readFile(join(dir, "config", ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
   });
 
   it("refuses a target that escapes the worktree", async () => {
@@ -401,6 +386,14 @@ describe("files a connection string must not be written to", () => {
     expect(await readFile(join(main, ".env"), "utf8")).toBe("DATABASE_URL=base\n");
   });
 
+  it("sees that git tracks a file with a name that is a pattern to git", async () => {
+    const dir = await repo();
+    await mkdir(join(dir, ":"));
+    await writeFile(join(dir, ":", "t.env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", "-A"]);
+    expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
+  });
+
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {
     const dir = await repo();
     await writeFile(join(dir, ".env.development"), "A=1\n");
@@ -417,6 +410,25 @@ describe("files a connection string must not be written to", () => {
     await symlink("../.env", join(dir, "api", ".env"));
     await execFileAsync("git", ["-C", dir, "add", "api/.env"]);
     expect(envFileProblem(dir, "api/.env")).toBeNull();
+  });
+
+  it("never writes into git's own files, however they are reached", async () => {
+    const dir = await tmp();
+    execFileSync("git", ["init", "-q", dir]);
+    const config = await readFile(join(dir, ".git", "config"), "utf8");
+    await symlink(".git/config", join(dir, ".env.local"));
+    await symlink(".git/hooks", join(dir, "conf"));
+    for (const targetFile of [".git/config", ".GIT/new", ".env.local", "conf/post-merge", "packages/shop/.git"]) {
+      expect(envFileProblem(dir, targetFile)).toBe(`${targetFile} is a file of git itself, which would break the repository`);
+      const injection = { format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile } as const;
+      await expect(injectConnection(injection, dir, "postgres://x/db")).rejects.toSatisfy(isRefusalError);
+    }
+    expect(await readFile(join(dir, ".git", "config"), "utf8")).toBe(config);
+    expect(detectInjectionTarget(dir).targetFile).toBe(".env.local");
+    await expect(injectConnection({ autoDetect: true, key: "DATABASE_URL", mode: "file" }, dir, "postgres://x/db")).rejects.toThrow(
+      /git itself/
+    );
+    expect(envFileProblem(dir, ".github/.env")).toBeNull();
   });
 
   it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {

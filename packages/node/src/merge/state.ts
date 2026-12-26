@@ -31,24 +31,28 @@ export interface RowId {
 
 /**
  * Creates what is not there yet. `ids`: numbers that `side`'s counter is past, but that no other row got, so
- * a row with that number is the same row on both sides. `added_columns`: what migrations
- * added since the branch began, and whether every database filled it with values of its own; NULL while that
+ * a row with that number is the same row on both sides. `reserving`: those that a merge is about to move it past.
+ * `added_columns`: what migrations added since the branch began, and whether every database filled it with values of its own; NULL while that
  * is not known. `migrations`: those that were run on this copy, which the migration tool doesn't know of. `migrated`
  * and `numbers`: since when migrations added rows, and the numbers they gave out, until it is known which of those
  * rows are the same everywhere. `added_rows`: the ones that are not. See ./migrated-rows. `halfway`: what was there
  * before the tool's own command ran, until it is noted what that did. `old_` and a table's oid: what its rows were
  * like before the migrations in `migrated`. `merged`: per table, the database that is base, as
- * long as the start has what the branch brought there.
+ * long as the start has what the branch brought there. `known_rows`: rows to know again, by a hash of their key. With `base`
+ * or `branch`, one that this side has and the other could not take, and a hash of what was in it. With `deleted`, one that
+ * the branch deleted and base lost with it.
  */
 export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.ids (side text, name text, id bigint, PRIMARY KEY (side, name, id));
+  CREATE TABLE IF NOT EXISTS ${S}.reserving (side text, name text, ids bigint[]);
   CREATE TABLE IF NOT EXISTS ${S}.added_columns (table_id oid, number int2, own boolean, PRIMARY KEY (table_id, number));
   CREATE TABLE IF NOT EXISTS ${S}.migrations (name text PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS ${S}.migrated (since xid);
   CREATE TABLE IF NOT EXISTS ${S}.numbers (sequence oid, above bigint, upto bigint, is_new boolean, several boolean);
   CREATE TABLE IF NOT EXISTS ${S}.added_rows (name text, row jsonb);
   CREATE TABLE IF NOT EXISTS ${S}.halfway (before jsonb);
-  CREATE TABLE IF NOT EXISTS ${S}.merged (name text PRIMARY KEY, base text);`;
+  CREATE TABLE IF NOT EXISTS ${S}.merged (name text PRIMARY KEY, base text);
+  CREATE TABLE IF NOT EXISTS ${S}.known_rows (what text, name text, id bigint, version bigint, PRIMARY KEY (what, name, id));`;
 
 /** Null: only comparing all rows tells what changed on that side. */
 export type Points = Record<MergeSide, Point | null>;
@@ -119,6 +123,51 @@ export async function addIds(client: Client, side: string, ids: RowId[]): Promis
       ids.map(({ id }) => id),
     ]);
   }
+}
+
+/** Notes that a merge is about to move `side`'s counter past `ids`. Still there at the next one, it was stopped before `settleIds`. */
+export async function noteReserving(client: Client, side: string, ids: RowId[]): Promise<void> {
+  await client.query(
+    `INSERT INTO ${S}.reserving SELECT $1, name, array_agg(id) FROM unnest($2::text[], $3::bigint[]) AS i(name, id) GROUP BY name`,
+    [side, ids.map(({ table }) => table), ids.map(({ id }) => id)]
+  );
+}
+
+export function readReserving(client: Client, side: string): Promise<RowId[]> {
+  return queryRows(client, `SELECT name AS "table", unnest(ids)::text AS id FROM ${S}.reserving WHERE side = $1`, [side]);
+}
+
+/** Notes that `side`'s counter is past `ids`, and that nothing moves it any more. */
+export async function settleIds(client: Client, side: string, ids: RowId[]): Promise<void> {
+  // One statement, so that it needs no transaction.
+  await client.query(
+    `WITH old AS (DELETE FROM ${S}.reserving WHERE side = $1)
+      INSERT INTO ${S}.ids SELECT $1, * FROM unnest($2::text[], $3::bigint[]) ON CONFLICT DO NOTHING`,
+    [side, ids.map(({ table }) => table), ids.map(({ id }) => id)]
+  );
+}
+
+/** A row that is known again: a hash of its key, and of what was in it. */
+export interface KnownRow {
+  id: string;
+  table: string;
+  version: string | null;
+}
+
+/** `what`: the side that has them, while the other could not take them, or the rows that the branch `deleted`. */
+export function readKnownRows(client: Client, what: MergeSide | "deleted"): Promise<KnownRow[]> {
+  return queryRows(client, `SELECT name AS "table", id::text AS id, version::text AS version FROM ${S}.known_rows WHERE what = $1`, [what]);
+}
+
+/** Notes which rows of `side` the other could not take, in `tables`: all that a merge looked at. */
+export async function noteLeftOut(client: Client, side: MergeSide, tables: string[], rows: KnownRow[]): Promise<void> {
+  // One statement, so that it needs no transaction.
+  await client.query(
+    `WITH old AS (DELETE FROM ${S}.known_rows WHERE what = $1 AND name = ANY ($2) AND NOT (name, id) IN (SELECT * FROM unnest($3::text[], $4::bigint[])))
+      INSERT INTO ${S}.known_rows SELECT $1, * FROM unnest($3::text[], $4::bigint[], $5::bigint[])
+        ON CONFLICT (what, name, id) DO UPDATE SET version = EXCLUDED.version`,
+    [side, tables, rows.map(({ table }) => table), rows.map(({ id }) => id), rows.map(({ version }) => version)]
+  );
 }
 
 /** A column that a migration added since the branch began. */

@@ -30,10 +30,16 @@ export interface DbMeta {
    * promotes by other branches — the durable "already promoted" mark.
    */
   lastPromotedAt?: string;
+  /** On a worktree DB: how many of its rows the last merge into base left behind, which are nowhere else. Not there without any. */
+  leftBehind?: string;
+  /** On a worktree DB: when `branchkit new` first saw that its worktree or branch is gone. It drops such a one after a while, where that is turned on. */
+  leftOverSince?: string;
   /** When the last merge into this database was. */
   mergedAt?: string;
   /** The database whose changes that merge brought. */
   mergedFrom?: string;
+  /** When the merges into this database were that nobody undid, the last one at the end. Also one that found nothing to write. */
+  merges?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -80,13 +86,16 @@ export interface DbMeta {
  */
 const FIELDS = {
   backup: ["protectedAt"],
-  base: ["mergedAt", "mergedFrom", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
+  base: ["mergedAt", "mergedFrom", "merges", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
   branch: [
     "clonedAt",
     "clonedFrom",
     "lastPromotedAt",
+    "leftBehind",
+    "leftOverSince",
     "mergedAt",
     "mergedFrom",
+    "merges",
     "protectedAt",
     "restoredAt",
     "restoredFrom",
@@ -99,7 +108,7 @@ const FIELDS = {
     "worktreeRepo",
     "worktreeToken",
   ],
-  checkpoint: ["checkpointName", "checkpointOf", "clonedAt", "start", "startPoint"],
+  checkpoint: ["checkpointName", "checkpointOf", "clonedAt", "mergedAt", "mergedFrom", "merges", "start", "startPoint"],
   shadow: ["clonedAt", "protectedAt", "shadowOf"],
   snapshot: ["baseWrites", "clonedFrom", "snapshotAt", "startId", "syncPoint"],
 } as const satisfies Record<string, ReadonlyArray<keyof DbMeta>>;

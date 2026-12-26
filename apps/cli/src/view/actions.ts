@@ -78,7 +78,7 @@ export function actionsFor(db: TreeDb, dbs: TreeDb[], scope: Scope): Action[] {
         live && { id: "reset", key: "r", label: "reset" },
         // Only with a worktree: its migrations are judged against the main checkout's.
         live && { id: "promote", key: "b", label: "promote to base" },
-        { id: "pin", key: "p", label: db.pinned ? "unpin" : "pin" },
+        { id: "pin", key: "p", label: db.pinned ? "unprotect" : "protect" },
         { id: "drop", key: "d", label: "drop" }
       );
       break;

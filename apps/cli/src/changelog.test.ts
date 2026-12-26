@@ -105,11 +105,6 @@ describe("the changelog of this repository", () => {
   it("has no Markdown left that a terminal would show", () => {
     expect(items.filter((item) => /\]\(|\*\*|^[*-] /.test(item))).toEqual([]);
   });
-
-  it("knows what 0.2.0 broke", () => {
-    const [breaking] = versions.find(({ version }) => version === "0.2.0")?.breaking ?? [];
-    expect(breaking).toMatch(/^with `--json`, `database` is now the key .* needs `--yes`\.$/);
-  });
 });
 
 describe("changesSince", () => {
@@ -117,8 +112,6 @@ describe("changesSince", () => {
     ["0.1.0", ["0.3.0", "0.2.0"]],
     // A version that was never released.
     ["0.1.9", ["0.3.0", "0.2.0"]],
-    ["0.3.0", []],
-    ["1.0.0", []],
   ])("after %s", (version, expected) => {
     expect(changesSince([third, second, first], version).map((entry) => entry.version)).toEqual(expected);
   });

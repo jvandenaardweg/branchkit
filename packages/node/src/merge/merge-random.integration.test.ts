@@ -7,73 +7,68 @@
  */
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { RefusalError } from "@branchkit/core/errors";
-import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createConnector } from "../pg-client";
-import { hasServer, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
-import { countersAfter, differences, keepBehind, mergeStates, nameOf, readState, type Rows, type State } from "../testing/merge-oracle";
-import { createRandom, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
+import { readShared } from "../shared-counters";
+import { hasServer, killedAt, MergeDatabases, startServer, take, type Which } from "../testing/merge-databases";
+import {
+  countersAfter,
+  deletedAfter,
+  differences,
+  keepBehind,
+  mergeStates,
+  nameOf,
+  readState,
+  type Rows,
+  type State,
+  type States,
+} from "../testing/merge-oracle";
+import { createRandom, LOG_WORK, ORACLE_SCHEMA, RANDOM_SCHEMA, RANDOM_WORK, type Random, UNSEEN_WORK } from "../testing/merge-random-work";
 import type { MergePlan } from "./merge";
 import { migrateStart } from "./start-schema";
 import type { MergeSide } from "./state";
 
-const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 15);
+const SECONDS = Number(process.env.MERGE_RANDOM_SECONDS ?? 10);
 const FIRST_SEED = Number(process.env.MERGE_RANDOM_SEED ?? 1);
 const ROUNDS = 3;
+const COMMIT = /^COMMIT$/;
 
 const suite = hasServer() ? describe : describe.skip;
 
-suite("random work, merged", () => {
-  let server: Awaited<ReturnType<typeof startServer>>;
+let server: Awaited<ReturnType<typeof startServer>> | undefined;
+
+beforeAll(async () => {
+  // The oldest version that branchkit supports. The other suites run on a newer one.
+  server = hasServer() ? await startServer(13) : undefined;
+}, 120_000);
+
+afterAll(async () => {
+  await server?.stop();
+}, 120_000);
+
+suite.each([
+  { isShared: true, name: "ids from the base's counters" },
+  { isShared: false, name: "ids of its own" },
+])("random work, merged, in a branch with $name", ({ isShared }) => {
   let databases: MergeDatabases;
 
   beforeAll(async () => {
-    // The oldest version that branchkit supports. The other suites run on a newer one.
-    server = await startServer(13);
-    databases = await MergeDatabases.create(server.url, `random_${process.pid}`, RANDOM_SCHEMA);
+    databases = await MergeDatabases.create(server?.url as string, `random_${process.pid}`, RANDOM_SCHEMA, { isShared });
   }, 120_000);
 
   afterAll(async () => {
-    vi.restoreAllMocks();
     await databases?.drop();
-    await server?.stop();
   }, 120_000);
 
-  async function work(client: Client, random: Random, times: number): Promise<void> {
+  async function work(client: Client, random: Random, times: number, kinds = RANDOM_WORK): Promise<void> {
     for (let i = 0; i < times; i++) {
-      await client.query(random.pick(RANDOM_WORK)(random)).catch(() => {});
+      await client.query(random.pick(kinds)(random)).catch(() => {});
     }
     if (random.chance(0.15)) {
       await client.query(random.pick(UNSEEN_WORK));
     }
-  }
-
-  /** Runs `fn` as if the process died when it was about to commit for the `nth` time; true when it got that far. */
-  async function killedAt(nth: number, fn: () => Promise<unknown>): Promise<boolean> {
-    const query = Client.prototype.query;
-    let commits = 0;
-    let died = false;
-    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(this: Client, ...args: unknown[]) {
-      if (args[0] === "COMMIT" || died) {
-        commits += 1;
-        if (commits >= nth) {
-          died = true;
-          throw new Error("killed");
-        }
-      }
-      return Reflect.apply(query, this, args);
-    } as never);
-    try {
-      await fn();
-    } catch (error) {
-      if (!died) {
-        throw error;
-      }
-    } finally {
-      spy.mockRestore();
-    }
-    return died;
   }
 
   /** citext keys are in lower case in the oracle. */
@@ -91,6 +86,10 @@ suite("random work, merged", () => {
   interface Run {
     clients: Record<Which, Client>;
     count: (what: string, times?: number) => void;
+    /** The rows that the branch deleted and base lost with them. */
+    deleted: Set<string>;
+    /** What each side had in the rows that the other could not take. */
+    known: Record<MergeSide, Map<string, string>>;
     /** `table number` of every other row than the start's that is the same one in both databases, kept up here without asking the merge. */
     own: Record<MergeSide, Set<string>>;
     random: Random;
@@ -101,7 +100,8 @@ suite("random work, merged", () => {
   }
 
   /** Random work on both sides, and one merge with all that can go wrong. False when it was refused, for a reason that is known. */
-  async function runRound({ clients, count, own, random, replaced, shared }: Run, round: string): Promise<boolean> {
+  async function runRound(progress: Run, round: string): Promise<boolean> {
+    const { clients, count, known, own, random, replaced, shared } = progress;
     const read = (which: Which): Promise<State> => readState(clients[which], ORACLE_SCHEMA);
     const much = random.chance(0.2) ? 80 : 14;
     if (random.chance(0.15)) {
@@ -133,10 +133,10 @@ suite("random work, merged", () => {
     };
     const states = { source: await read(from), start: await read("start"), target: await read(into) };
     /** `table number` of the rows that a state has. */
-    const numbersOf = (state: State): Set<string> =>
+    const numbersOf = (rows: State): Set<string> =>
       new Set(
         ORACLE_SCHEMA.tables.flatMap(({ counted, ...table }) =>
-          counted ? [...(state.get(nameOf(table))?.values() ?? [])].map(({ values }) => `${nameOf(table)} ${values[counted.column]}`) : []
+          counted ? [...(rows.get(nameOf(table))?.values() ?? [])].map(({ values }) => `${nameOf(table)} ${values[counted.column]}`) : []
         )
       );
     const lastOf = async (which: Which, sequence: string): Promise<bigint | null> => {
@@ -161,17 +161,31 @@ suite("random work, merged", () => {
       return last;
     };
     const countersBefore = await otherCounters(into);
+    const counting = await readShared(clients.branch);
+    const sharedFrom = new Map(
+      ORACLE_SCHEMA.tables.flatMap((table) => {
+        const found = table.counted && counting.get(`"${table.schema ?? "public"}"."${table.name}"."${table.counted.column}"`);
+        return found ? [[nameOf(table), BigInt(found)] as const] : [];
+      })
+    );
+    expect(sharedFrom.size > 0).toBe(isShared);
     /** What the merge should do now. */
-    const expected = async (side: "source" | "target" | null): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
+    const expected = async (
+      side: "source" | "target" | null,
+      now: States = states
+    ): Promise<ReturnType<typeof keepBehind> & ReturnType<typeof mergeStates>> => {
       const kept = keepBehind(
         ORACLE_SCHEMA,
-        states,
-        own[into].union(numbersOf(states.start)),
+        now,
+        own[into].union(numbersOf(now.start)),
         await counters(into),
         await counters(from),
-        new Set(skip)
+        new Set(skip),
+        sharedFrom
       );
-      return { ...kept, ...mergeStates(ORACLE_SCHEMA, { ...states, source: kept.source }, side, from === "base" ? replaced : new Set()) };
+      const memory = { deleted: progress.deleted, known: known[from], replaced: from === "base" ? replaced : new Set<string>() };
+      const merged = mergeStates(ORACLE_SCHEMA, { ...now, source: kept.source }, side, memory);
+      return { ...kept, ...merged, stayed: unique([...kept.stayed, ...merged.leftOut]) };
     };
     const merge = (side: "source" | "target" | null): ReturnType<MergeDatabases["merge"]> =>
       databases.merge(from, { skip, take: side === null ? undefined : take(side) });
@@ -184,6 +198,7 @@ suite("random work, merged", () => {
     let wanted = await expected(null);
     const shown = await databases.plan(from, { skip });
     checkRows(shown, wanted);
+    expect((await databases.plan(from, { skip })).digest, label).toBe(shown.digest);
     const ofData = wanted.conflicts.filter(isAboutData);
     if (ofData.length > 0) {
       expect(conflictsOf(shown).filter(isAboutData), label).toEqual(ofData);
@@ -202,8 +217,9 @@ suite("random work, merged", () => {
     }
 
     if (random.chance(0.15)) {
-      // It dies before anything is written. The first COMMIT is that of the source, when it is read.
-      const died = await killedAt(1 + random.below(2), () => merge(side));
+      // It dies before anything is written. The first COMMIT is that of the source, when it is read. The counters move between the two of the ids.
+      const at = random.chance(0.5) ? COMMIT : /DELETE FROM branchkit_merge\.reserving/;
+      const died = await killedAt(at, 1 + random.below(2), () => merge(side));
       expect(differences(states.target, await read(into)), label).toEqual([]);
       if (died) {
         count("killed early");
@@ -213,7 +229,7 @@ suite("random work, merged", () => {
         wanted = await expected(side);
       }
     }
-    const isKilled = random.chance(0.15) && (await killedAt(3, () => merge(side)));
+    const isKilled = random.chance(0.15) && (await killedAt(COMMIT, 3, () => merge(side)));
     if (isKilled) {
       // The target is written, the start is not. Merging again only finishes that.
       count("killed late");
@@ -238,7 +254,7 @@ suite("random work, merged", () => {
     expect(got.merged, label).toBe(true);
     expect(differences(wanted.result, await read(into)), label).toEqual([]);
     expect(await otherCounters(into), label).toEqual(
-      countersAfter(ORACLE_SCHEMA, { source: wanted.source, start: states.start }, countersBefore, await otherCounters(from))
+      countersAfter(ORACLE_SCHEMA, { source: wanted.start, start: states.start }, countersBefore, await otherCounters(from))
     );
     if (!isKilled) {
       checkRows(got, wanted);
@@ -250,17 +266,16 @@ suite("random work, merged", () => {
     );
     count("stayed", got.stayed.length);
     count("held", got.held.length);
-    for (const row of wanted.free) {
-      own[into].add(row);
-    }
+    count("left out", wanted.left.size);
+    count("came back", wanted.conflicts.filter((conflict) => conflict.startsWith("replaced-added")).length);
     await checkPoints();
     // The start is now what the source is, without what stayed behind.
-    expect(differences(wanted.source, await read("start")), label).toEqual([]);
+    expect(differences(wanted.start, await read("start")), label).toEqual([]);
 
     if (!isKilled && got.tables.length > 0 && random.chance(0.3)) {
       count("undone");
       if (random.chance(0.4)) {
-        await killedAt(1 + random.below(2), () => databases.undo(into));
+        await killedAt(COMMIT, 1 + random.below(2), () => databases.undo(into));
         await checkPoints();
       }
       if (differences(states.target, await read(into)).length > 0) {
@@ -271,26 +286,57 @@ suite("random work, merged", () => {
       await checkPoints();
       expect((await merge(side)).merged, label).toBe(true);
       expect(differences(wanted.result, await read(into)), label).toEqual([]);
-      expect(differences(wanted.source, await read("start")), label).toEqual([]);
+      expect(differences(wanted.start, await read("start")), label).toEqual([]);
     }
-    // Should one that is only left in the target come back, it is the same row. A new base may never have had it.
-    const [inSource, inTarget] = [numbersOf(states.source), numbersOf(wanted.result)];
-    for (const row of numbersOf(states.start).difference(inSource).intersection(inTarget)) {
-      if (from === "branch" || !replaced.has(row.split(" ")[0])) {
-        own[from].add(row);
+    /** Keeps up what the merge has to remember, after one that did what `done` says. */
+    const remember = (now: States, done: Awaited<ReturnType<typeof expected>>): void => {
+      for (const row of done.free) {
+        own[into].add(row);
       }
-    }
-    const differs = (name: string): boolean =>
-      differences(new Map([[name, wanted.source.get(name) as Rows]]), new Map([[name, states.start.get(name) as Rows]])).length > 0;
-    for (const table of ORACLE_SCHEMA.tables.map(nameOf).filter((name) => !skip.includes(name))) {
-      if (from === "base") {
-        replaced.delete(table);
-      } else if (differs(table)) {
-        shared.add(table);
+      // Should one that is only left in the target come back, it is the same row. A new base may never have had it, and of a
+      // table that was left alone nothing is noted.
+      const [inSource, inTarget] = [numbersOf(now.source), numbersOf(done.result)];
+      for (const row of numbersOf(now.start).difference(inSource).intersection(inTarget)) {
+        const [table] = row.split(" ");
+        if (!skip.includes(table) && (from === "branch" || !replaced.has(table))) {
+          own[from].add(row);
+        }
       }
-    }
+      const differs = (name: string): boolean =>
+        differences(new Map([[name, done.start.get(name) as Rows]]), new Map([[name, now.start.get(name) as Rows]])).length > 0;
+      for (const table of ORACLE_SCHEMA.tables.map(nameOf).filter((name) => !skip.includes(name))) {
+        if (from === "base") {
+          replaced.delete(table);
+        } else if (differs(table)) {
+          shared.add(table);
+        }
+      }
+      progress.deleted = deletedAfter(ORACLE_SCHEMA, progress.deleted, now.start, done.start, from === "branch");
+      // Of a table that was left alone, nothing is known now that was not before.
+      const isSkipped = (row: string): boolean => skip.some((name) => row.startsWith(`${name} `));
+      known[from] = new Map([...[...known[from]].filter(([row]) => isSkipped(row)), ...done.left]);
+    };
+    remember(states, wanted);
+
+    // What was settled is settled, unless that could not be done as asked. A row can come over after all, when what was in
+    // its way was left out as well.
+    const now = { source: states.source, start: wanted.start, target: wanted.result };
+    const after = await expected(null, now);
     const again = await databases.merge(from, { skip });
-    expect({ conflicts: again.conflicts, tables: again.tables }, label).toEqual({ conflicts: [], tables: [] });
+    checkRows(again, after);
+    expect(conflictsOf(again), label).toEqual(after.conflicts);
+    if (again.merged) {
+      expect(differences(after.result, await read(into)), label).toEqual([]);
+      expect(differences(after.start, await read("start")), label).toEqual([]);
+      count("came later", again.tables.length);
+      remember(now, after);
+    } else {
+      expect(differences(wanted.result, await read(into)), label).toEqual([]);
+      count("asked again", after.conflicts.length);
+      for (const row of after.free) {
+        own[into].add(row);
+      }
+    }
     return true;
   }
 
@@ -304,9 +350,11 @@ suite("random work, merged", () => {
     const count = (what: string, times = 1): void => {
       stats[what] = (stats[what] ?? 0) + times;
     };
-    const state: Run = {
+    const progress: Run = {
       clients,
       count,
+      deleted: new Set(),
+      known: { base: new Map(), branch: new Map() },
       own: { base: new Set(), branch: new Set() },
       random: createRandom(seed),
       replaced: new Set(),
@@ -314,7 +362,7 @@ suite("random work, merged", () => {
     };
     try {
       for (let round = 1; round <= ROUNDS; round++) {
-        if (!(await runRound(state, `seed ${seed}, round ${round}`))) {
+        if (!(await runRound(progress, `seed ${seed}, round ${round}`))) {
           return;
         }
       }
@@ -336,6 +384,272 @@ suite("random work, merged", () => {
         console.log(`seeds ${FIRST_SEED} to ${seed - 1}: ${JSON.stringify(stats)}`);
       }
       expect(stats.merges).toBeGreaterThan(0);
+    },
+    (SECONDS + 60) * 1000
+  );
+
+  /** What a merge wrote, between `before` and `after`: of a row that was there, only the values that it changed. */
+  function writtenBetween(before: State, after: State): string[] {
+    const written = ORACLE_SCHEMA.tables.flatMap((table) => {
+      const [old, now] = [before, after].map((state) => state.get(nameOf(table)) as Rows);
+      return [...new Set([...old.keys(), ...now.keys()])].flatMap((key) => {
+        const [was, is] = [old.get(key), now.get(key)];
+        if (JSON.stringify(was) === JSON.stringify(is)) {
+          return [];
+        }
+        // The later of two times is taken whatever else happens, so that is not a part of it.
+        const values = Object.entries(is?.values ?? {}).filter(
+          ([column, value]) => was === undefined || (was.values[column] !== value && column !== "updated_at")
+        );
+        return [JSON.stringify([nameOf(table), key, was !== undefined, (is?.count ?? 0) - (was?.count ?? 0), values])];
+      });
+    });
+    return written.sort();
+  }
+
+  /** Whether a merge that writes something else, after a bit more work on one side, has another digest too. */
+  async function compareDigests(seed: number, stats: Record<"other" | "same", number>): Promise<void> {
+    const random = createRandom(seed);
+    await databases.reset();
+    const clients = { base: await databases.connect("base"), branch: await databases.connect("branch") };
+    try {
+      await work(clients.branch, random, 1 + random.below(14));
+      await work(clients.base, random, random.below(14));
+      const from = random.pick<MergeSide>(["base", "branch"]);
+      const into = from === "branch" ? "base" : "branch";
+      const options = { take: take(random.pick(["source", "target"])) };
+      const mergeOnce = async (): Promise<{ digest: string; written: string[] }> => {
+        const before = await readState(clients[into], ORACLE_SCHEMA);
+        const { digest, tables } = await databases.merge(from, options);
+        const written = writtenBetween(before, await readState(clients[into], ORACLE_SCHEMA));
+        if (tables.length > 0) {
+          await databases.undo(into);
+        }
+        return { digest, written };
+      };
+      const one = await mergeOnce();
+      expect((await databases.plan(from, options)).digest, `seed ${seed}, again`).toBe(one.digest);
+      await work(clients[random.pick<MergeSide>(["base", "branch"])], random, 1);
+      const other = await mergeOnce();
+      const isSame = one.digest === other.digest;
+      stats[isSame ? "same" : "other"] += 1;
+      if (isSame) {
+        expect(other.written, `seed ${seed}`).toEqual(one.written);
+      }
+    } catch (error) {
+      // As in `runRound`: a rule that the start can't follow.
+      if (!(error instanceof RefusalError && error.message.includes("took over a value"))) {
+        throw error;
+      }
+    } finally {
+      await Promise.all(Object.values(clients).map((client) => client.end()));
+    }
+  }
+
+  it(
+    "has another digest whenever it writes something else",
+    async () => {
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      const stats = { other: 0, same: 0 };
+      // On a busy computer the time can be over before there was one of each.
+      for (let seed = FIRST_SEED; Date.now() < until || Math.min(stats.other, stats.same) === 0; seed++) {
+        await compareDigests(seed, stats);
+      }
+      if (process.env.MERGE_RANDOM_SECONDS) {
+        console.log(`digests: ${JSON.stringify(stats)}`);
+      }
+    },
+    (SECONDS + 60) * 1000
+  );
+
+  /**
+   * An undo after more work in the database that was merged into. By the rules it is a merge as well: of what the database was
+   * before, into what it is now, as if both began with what the merge left there. Any conflict and it changes nothing.
+   */
+  async function undoAfterWork(seed: number, stats: Record<"refused" | "undone", number>): Promise<void> {
+    const random = createRandom(seed);
+    await databases.reset();
+    const from = random.pick<MergeSide>(["base", "branch"]);
+    const into = from === "branch" ? "base" : "branch";
+    const clients = { from: await databases.connect(from), into: await databases.connect(into), start: await databases.connect("start") };
+    const read = (client: Client): Promise<State> => readState(client, ORACLE_SCHEMA);
+    try {
+      await work(clients.from, random, 1 + random.below(14));
+      await work(clients.from, random, random.below(3), LOG_WORK);
+      await work(clients.into, random, random.below(14));
+      const [source, began] = [await read(clients.into), await read(clients.start)];
+      const { conflicts, tables } = await databases.merge(from, { take: take(random.pick(["source", "target"])) });
+      if (conflicts.length + tables.length === 0) {
+        return;
+      }
+      const start = await read(clients.into);
+      await work(clients.into, random, random.below(10));
+      await work(clients.into, random, random.below(3), LOG_WORK);
+      const target = await read(clients.into);
+      const nothing = { deleted: new Set<string>(), known: new Map<string, string>(), replaced: new Set<string>() };
+      const wanted = mergeStates(ORACLE_SCHEMA, { source, start, target }, null, nothing);
+      // Without a key a row can't be followed: one less of what the merge wrote can be a row that somebody changed.
+      const isRecounted = ORACLE_SCHEMA.tables
+        .filter(({ key }) => key.length === 0)
+        .some((table) => {
+          const [before, after, now] = [source, start, target].map((state) => state.get(nameOf(table)) as Rows);
+          return [...new Set([...before.keys(), ...after.keys()])].some((row) => {
+            const [was, merged, is] = [before, after, now].map((rows) => rows.get(row)?.count ?? 0);
+            return was !== merged && is !== merged;
+          });
+        });
+      const refusal = await databases.undo(into).then(
+        () => null,
+        (error: unknown) => error
+      );
+      const isRefused = isRecounted || wanted.conflicts.length > 0;
+      if (isRefused) {
+        expect(refusal, `seed ${seed}: ${wanted.conflicts.join(", ")}`).toMatchObject({ code: "CHANGED_SINCE_MERGE" });
+      } else {
+        expect(refusal, `seed ${seed}`).toBeNull();
+        expect(differences(began, await read(clients.start)), `seed ${seed}`).toEqual([]);
+        // However equal its rows are, a table without a key has as many fewer or more again as the merge made it have.
+        const undone = await read(clients.into);
+        for (const table of ORACLE_SCHEMA.tables.filter(({ key }) => key.length === 0)) {
+          const [was, merged, is, now] = [source, start, target, undone].map((state) =>
+            [...(state.get(nameOf(table)) as Rows).values()].reduce((sum, { count }) => sum + count, 0)
+          );
+          expect(now - is, `seed ${seed}`).toBe(was - merged);
+        }
+      }
+      expect(differences(isRefused ? target : wanted.result, await read(clients.into)), `seed ${seed}`).toEqual([]);
+      stats[isRefused ? "refused" : "undone"] += 1;
+    } catch (error) {
+      // As in `runRound`: a rule that the start can't follow.
+      if (!(error instanceof RefusalError && error.message.includes("took over a value"))) {
+        throw error;
+      }
+    } finally {
+      await Promise.all(Object.values(clients).map((client) => client.end()));
+    }
+  }
+
+  it(
+    "takes back only what a merge wrote, and nothing when that changed again",
+    async () => {
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      const stats = { refused: 0, undone: 0 };
+      for (let seed = FIRST_SEED; Date.now() < until || Math.min(stats.refused, stats.undone) === 0; seed++) {
+        await undoAfterWork(seed, stats);
+      }
+      if (process.env.MERGE_RANDOM_SECONDS) {
+        console.log(`undone: ${JSON.stringify(stats)}`);
+      }
+    },
+    (SECONDS + 60) * 1000
+  );
+
+  /** The values in which `after` is not `before`, by table, row and column, and by content for a table without a key. */
+  function changedValues(before: State, after: State): Set<string> {
+    return new Set(
+      ORACLE_SCHEMA.tables.flatMap((table) => {
+        const [old, now] = [before, after].map((state) => state.get(nameOf(table)) as Rows);
+        return [...new Set([...old.keys(), ...now.keys()])].flatMap((key) => {
+          const [was, is] = [old.get(key), now.get(key)];
+          if (table.key.length === 0) {
+            return was?.count === is?.count ? [] : [JSON.stringify([nameOf(table), key])];
+          }
+          return table.columns
+            .filter((column) => column !== "updated_at" && (!was || !is || was.values[column] !== is.values[column]))
+            .map((column) => JSON.stringify([nameOf(table), key, column]));
+        });
+      })
+    );
+  }
+
+  /** Several branches are merged into base, and one that is not the last is undone. What the later ones brought has to stay. */
+  async function undoOlder(branches: MergeDatabases[], seed: number, stats: Record<"refused" | "undone", number>): Promise<void> {
+    const label = `seed ${seed}`;
+    const random = createRandom(seed);
+    await branches[0].reset();
+    const base = await branches[0].connect("base");
+    const clients = await Promise.all(
+      branches.map(async (one) => ({ branch: await one.connect("branch"), start: await one.connect("start") }))
+    );
+    const read = (client: Client): Promise<State> => readState(client, ORACLE_SCHEMA);
+    try {
+      const merges: { after: State; before: State; brought: Set<string>; mergedAt: string; number: number; start: State }[] = [];
+      for (const [number, one] of branches.entries()) {
+        const { branch, start } = clients[number];
+        await work(branch, random, 1 + random.below(14));
+        await work(branch, random, random.below(3), LOG_WORK);
+        await work(base, random, random.below(4));
+        const [before, began] = [await read(base), await read(start)];
+        await one.merge("branch", { take: take(random.pick(["source", "target"])) });
+        const [last] = await one.keptOfAll();
+        if (last?.from === one.names.branch) {
+          const brought = changedValues(began, await read(start));
+          merges.push({ after: await read(base), before, brought, mergedAt: last.mergedAt, number, start: began });
+        }
+      }
+      if (merges.length < 2) {
+        return;
+      }
+      const listed = async (): Promise<string[]> => (await branches[0].keptOfAll()).map(({ mergedAt }) => mergedAt);
+      const all = merges.map(({ mergedAt }) => mergedAt).toReversed();
+      expect(await listed(), label).toEqual(all);
+
+      const chosen = random.below(merges.length - 1);
+      const { after, before, mergedAt, number, start } = merges[chosen];
+      const target = await read(base);
+      const wrote = changedValues(before, after);
+      const later = merges.slice(chosen + 1).map(({ brought }) => brought);
+      const nothing = { deleted: new Set<string>(), known: new Map<string, string>(), replaced: new Set<string>() };
+      const wanted = mergeStates(ORACLE_SCHEMA, { source: before, start: after, target }, null, nothing);
+      const changedAgain = changedValues(after, target);
+      const isRefused =
+        wanted.conflicts.length > 0 ||
+        later.some((brought) => !wrote.isDisjointFrom(brought)) ||
+        [...wrote].some((value) => !hasKey(JSON.parse(value)[0]) && changedAgain.has(value));
+      const refusal = await branches[number].undo("base", mergedAt).then(
+        () => null,
+        (error: unknown) => error
+      );
+      const undone = await read(base);
+      if (isRefused) {
+        expect(refusal, label).toMatchObject({ code: "CHANGED_SINCE_MERGE" });
+        expect(differences(target, undone), label).toEqual([]);
+      } else {
+        expect(refusal, label).toBeNull();
+        expect(differences(wanted.result, undone), label).toEqual([]);
+        expect(differences(start, await read(clients[number].start)), label).toEqual([]);
+        const taken = changedValues(target, undone);
+        expect(
+          later.flatMap((brought) => [...brought.intersection(taken)]),
+          label
+        ).toEqual([]);
+      }
+      expect(await listed(), label).toEqual(all.filter((time) => isRefused || time !== mergedAt));
+      stats[isRefused ? "refused" : "undone"] += 1;
+    } catch (error) {
+      // As in `runRound`: a rule that the start can't follow.
+      if (!(error instanceof RefusalError && error.message.includes("took over a value"))) {
+        throw error;
+      }
+    } finally {
+      await Promise.all([base, ...clients.flatMap(({ branch, start }) => [branch, start])].map((client) => client.end()));
+    }
+  }
+
+  it(
+    "undoes a merge without anything that a later one of another branch brought",
+    async () => {
+      const one = await MergeDatabases.create(server?.url as string, `several_${process.pid}`, RANDOM_SCHEMA, { isShared });
+      const branches = [one, await one.sibling(), await one.sibling()];
+      const until = Date.now() + (SECONDS * 1000) / 3;
+      const stats = { refused: 0, undone: 0 };
+      for (let seed = FIRST_SEED; Date.now() < until || Math.min(stats.refused, stats.undone) === 0; seed++) {
+        await undoOlder(branches, seed, stats);
+      }
+      if (process.env.MERGE_RANDOM_SECONDS) {
+        console.log(`undone, not the last: ${JSON.stringify(stats)}`);
+      }
+      await one.drop();
     },
     (SECONDS + 60) * 1000
   );
@@ -378,9 +692,10 @@ suite("random work, merged", () => {
       const touch = !isEmpty && random.chance(0.5) ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}` : "";
       migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}; ${touch}`);
       for (const side of ["base", "branch"] as const) {
+        await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name, finished_at) VALUES ('${name}', NULL)`);
         await add(side, name, rows);
         await mixed.run(side, touch);
-        await mixed.run(side, `INSERT INTO _prisma_migrations (migration_name) VALUES ('${name}')`);
+        await mixed.run(side, `UPDATE _prisma_migrations SET finished_at = now() WHERE migration_name = '${name}'`);
       }
     }
     await people(random.below(5));
@@ -446,10 +761,11 @@ suite("random work, merged", () => {
     "never takes a row that somebody added for one of a migration",
     async () => {
       const mixed = await MergeDatabases.create(
-        server.url,
+        server?.url as string,
         `mixed_${process.pid}`,
         `CREATE TABLE _prisma_migrations (migration_name text PRIMARY KEY, started_at timestamptz DEFAULT now(), finished_at timestamptz DEFAULT now(), rolled_back_at timestamptz);
-          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`
+          CREATE TABLE roles (id serial PRIMARY KEY, name text, level int, created_at timestamptz DEFAULT clock_timestamp()); INSERT INTO roles (name, level) VALUES ('a', 0), ('b', 0)`,
+        { isShared }
       );
       const until = Date.now() + (SECONDS * 1000) / 3;
       for (let seed = FIRST_SEED; Date.now() < until; seed++) {

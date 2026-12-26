@@ -209,7 +209,8 @@ async function checkoutOfBranch(deps: CommandDeps, startDir: string, branch: str
     return startDir;
   }
   throw new RefusalError(
-    `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`
+    `refusing to promote "${branch}": no worktree has it checked out, so its migrations cannot be checked — check it out first`,
+    { code: "WRONG_CHECKOUT" }
   );
 }
 
@@ -388,7 +389,7 @@ export interface RemovedArgs extends Omit<CommandArgs, "json"> {
  * Handle a removed worktree per the project's policy: `autoDrop` drops the DB,
  * otherwise the DB is kept and marked `worktreeRemovedAt` for a confident drop
  * from the app. Guards mirror the app's drop surfaces: a database a SURVIVING
- * branch still claims (slug collision), or that another clone of the repo may use,
+ * branch still claims (its own, or a slug collision), or that another clone of the repo may use,
  * is left untouched entirely, the drop is
  * provenance-gated to databases this tool cloned (the settings checkbox's exact
  * promise), and pinned databases are kept. Unresolvable situations are notes,
@@ -420,6 +421,14 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     return { action: "kept", dbName, reason: "another clone may use it" };
   };
   if (linked) {
+    // It can have gone on to another branch since: the database is still that of the branch it was made for.
+    const own = branchNow(dbs.find((db) => db.name === linked)?.meta ?? {}, state.context.localBranches);
+    const root = worktreeExists ? safeRealpath(state.identity.path) : canonical;
+    const holder = records.find((r) => r.branch !== null && r.branch === own && safeRealpath(r.path) !== root);
+    if (holder) {
+      note(`${linked} is the database of the branch ${own}, which is checked out in ${holder.path} — leaving it untouched`);
+      return { action: "kept", dbName: linked, reason: "claimed by a live worktree" };
+    }
     return usedElsewhere(linked) ? keptForClone(linked) : dropOrMarkRemoved(cli, linked);
   }
   const branch = worktreeExists ? await resolveWorktreeBranch(worktree, deps.getBranchForPath) : (records.find(isTarget)?.branch ?? null);
@@ -471,7 +480,7 @@ function linkedRemovedDb(dbs: DbWithMeta[], state: WorktreeLinkState, worktree: 
   return atPath.length === 1 ? atPath[0].name : null;
 }
 
-/** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit) or mark it. */
+/** The removal policy for a removed worktree's database: drop it (autoDrop, unpinned, cloned by branchkit, no rows that are only there) or mark it. */
 async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<RemovedResult> {
   if (cli.entry.provisioning.autoDrop) {
     const meta = await readDbMeta(cli.ctx.connector, dbName);
@@ -484,6 +493,11 @@ async function dropOrMarkRemoved(cli: CliContext, dbName: string): Promise<Remov
       note(`${dbName} was not cloned by branchkit — keeping it and marking the worktree as removed`);
       await markWorktreeRemoved(cli.ctx, dbName);
       return { action: "marked", dbName, reason: "not cloned by branchkit" };
+    }
+    if (meta.leftBehind !== undefined) {
+      note(`${dbName} has rows that its last merge left only there — keeping it and marking the worktree as removed`);
+      await markWorktreeRemoved(cli.ctx, dbName);
+      return { action: "marked", dbName, reason: "has the only copy of rows" };
     }
     await dropWorktreeDb(cli.ctx, dbName);
     return { action: "dropped", dbName };

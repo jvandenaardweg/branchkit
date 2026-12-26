@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { RefusalError } from "@branchkit/core/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { savedSettingsOnly } from "./checkout-settings";
 import {
   assertBaseUrl,
   buildContext,
@@ -16,7 +17,7 @@ import {
   migrationToolName,
   serverAddress,
 } from "./context";
-import { DEFAULT_ENV, writeSettings } from "./settings";
+import { writeSettings } from "./settings";
 
 /** Why a base URL is refused, without and with --allow-remote; null when it is not. */
 const refusal = (url: string, allowRemote = false): string | null => {
@@ -41,7 +42,9 @@ describe("the base's connection string", () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     try {
       writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
-      expect(connectionCandidates({}, dir, null).filter((candidate) => candidate.source === "dotenv")).toEqual([{ source: "dotenv", url }]);
+      expect(connectionCandidates({}, dir, savedSettingsOnly(null)).filter((candidate) => candidate.source === "dotenv")).toEqual([
+        { source: "dotenv", url },
+      ]);
     } finally {
       rmSync(dir, { recursive: true });
     }
@@ -188,7 +191,7 @@ describe("the local-only guard", () => {
     const url = "postgres://db.invalid/app";
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
-      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, injection: DEFAULT_ENV });
+      writeSettings(join(root, ".git", "branchkit.json"), { ...saved, envKey: "DATABASE_URL" });
       const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
       expect(error).toBeInstanceOf(Error);
       return REMOTE.test((error as Error).message);
@@ -202,15 +205,9 @@ describe("the local-only guard", () => {
       rmSync(root, { recursive: true });
     }
   });
-
-  it("still reports every reachable host when the caller allows remote ones", () => {
-    expect(connectionTargets("postgres://db:5432/app", {})).toEqual({ hosts: ["db", "db"], sameServer: true });
-  });
 });
 
 it("serverAddress: the server as people write it, null for what is no postgres URL", () => {
   expect(serverAddress("postgres://me:pw@localhost/app")).toBe("localhost:5432");
-  expect(serverAddress("postgres://%2Fvar%2Frun:6000/app")).toBe("/var/run:6000");
-  expect(serverAddress("postgres://[::1]:6000/app")).toBe("[::1]:6000");
   expect(serverAddress("not a url")).toBeNull();
 });

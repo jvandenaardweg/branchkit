@@ -1,7 +1,8 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import { buildTree, type TreeDb } from "../project-tree";
+import type { TreeDb } from "../project-tree";
+import { treeOf } from "../testing/tree";
 import { actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
 import { DETAIL_HEIGHT, DETAIL_LABELS, detailLines } from "./details";
 import { emptyHint, foldActions, type Frame, helpLines, layoutFrame, promoteLines, toolsIssueText, updateLines } from "./frame";
@@ -9,7 +10,7 @@ import { emptyHint, foldActions, type Frame, helpLines, layoutFrame, promoteLine
 const naming = defaultNamingForBase("shop_development");
 const meta = (fields: Record<string, string> = {}) => fields;
 
-const dbs: TreeDb[] = buildTree({
+const dbs: TreeDb[] = treeOf({
   catalog: [
     { meta: {}, name: "shop_development", sizeBytes: 1 },
     { meta: meta({ snapshotAt: "2026-12-15T10:00:00Z" }), name: "shop_snapshot", sizeBytes: 1 },
@@ -72,7 +73,7 @@ describe("actionsFor", () => {
   });
 
   it("labels the pin key by the database's state", () => {
-    expect(actionsFor(byName("shop_dev_pinned"), dbs, provisioned).find((a) => a.id === "pin")?.label).toBe("unpin");
+    expect(actionsFor(byName("shop_dev_pinned"), dbs, provisioned).find((a) => a.id === "pin")?.label).toBe("unprotect");
   });
 
   it("offers new and fork only to a linked worktree that has no database yet", () => {
@@ -156,14 +157,14 @@ describe("layoutFrame", () => {
   });
 
   it("says how to get a first branch database under the rows, only while there is room and none exists", () => {
-    const none = buildTree({
+    const none = treeOf({
       catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
       checkpoints: [],
       currentDb: "shop_development",
       naming,
       worktrees: [{ branch: "main", isMain: true, path: "/code/shop" }],
     });
-    const withWorktree = buildTree({
+    const withWorktree = treeOf({
       catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
       checkpoints: [],
       currentDb: "shop_development",
@@ -488,7 +489,7 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (e fixes it)"
     );
-    expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  pinned");
+    expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  🔒 protected");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");

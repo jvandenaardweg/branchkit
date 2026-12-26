@@ -31,7 +31,7 @@ async function cli(argv: string[], answer?: boolean): Promise<{ asked: string[];
   const result = await invoke(argv, {
     confirm(prompt) {
       asked.push(prompt);
-      return answer === undefined ? Promise.reject(new RefusalError("no terminal")) : Promise.resolve(answer);
+      return answer === undefined ? Promise.reject(new RefusalError("no terminal", { code: "NEEDS_YES" })) : Promise.resolve(answer);
     },
   });
   return { asked, ...result };
@@ -191,6 +191,7 @@ error: branchkit 0.4.0 has 1 breaking change: show the user what changes, and pa
     const { asked, code, err } = await cli(["update"], true);
     expect({ asked, code }).toEqual({ asked: [], code: 2 });
     expect(err).toContain("was not installed by install.sh");
+    expect(JSON.parse((await cli(["update", "--json"])).out)).toMatchObject({ code: "CANT_UPDATE" });
   });
 
   it("passes on what goes wrong with the question itself", async () => {

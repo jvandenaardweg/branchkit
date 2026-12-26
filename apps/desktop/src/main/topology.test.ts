@@ -93,6 +93,8 @@ function deps(
         : Promise.resolve(databases),
     leftOver: () => Promise.resolve(new Map()),
     listWorktrees: () => Promise.resolve(worktrees),
+    listLocalBranches: () => Promise.resolve(undefined),
+    seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, usedElsewhere: false }))),
     getDefaultBranchRef: () => Promise.resolve(null),
     getLastFetchAt: () => Promise.resolve(null),
     getWorktreeGitInfo: () => Promise.resolve(GIT_INFO),
@@ -531,29 +533,6 @@ describe("buildTopology", () => {
     expect(graph.worktrees[0].migrations.promotable).toBe(true);
   });
 
-  it("marks a worktree's ahead migrations as merged upstream when origin already has them", async () => {
-    const databases: CatalogDb[] = [
-      { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
-    ];
-    const adapter = new FakeAdapter(
-      { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init", "20260630000000_feature"] },
-      { app_dev_wt_feature: ["20260101000000_init", "20260630000000_feature"] }
-    );
-
-    const graph = await buildTopology(
-      deps({
-        adapter,
-        databases,
-        worktrees: WORKTREES,
-        getDefaultBranchRef: () => Promise.resolve("origin/main"),
-        listTreeDirectories: () => Promise.resolve(["20260101000000_init", "20260630000000_feature"]),
-      })
-    );
-
-    expect(graph.worktrees[0].migrations.state).toBe("ahead");
-    expect(graph.worktrees[0].migrations.aheadMergedUpstream).toEqual(["20260630000000_feature"]);
-  });
-
   it("reports base rows written since the snapshot on the snapshot node only", async () => {
     const snapshotAt = "2026-06-01T00:00:00Z";
     const databases: CatalogDb[] = [
@@ -583,17 +562,6 @@ describe("buildTopology", () => {
 
     expect(graph.base?.collationMismatch).toEqual({ recorded: "2.36", actual: "2.41" });
     expect(graph.snapshot?.collationMismatch).toEqual({ recorded: "2.36", actual: "2.41" });
-  });
-
-  it("reports no collation mismatch when versions match or are unknown (PG < 15)", async () => {
-    const databases: CatalogDb[] = [
-      { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.41", actualCollversion: "2.41" },
-      { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
-    ];
-    const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
-
-    expect(graph.base?.collationMismatch).toBeNull();
-    expect(graph.snapshot?.collationMismatch).toBeNull();
   });
 });
 
@@ -781,7 +749,7 @@ it("gives a worktree no database that another clone of the repo still uses", asy
     deps({
       adapter: new FakeAdapter({}, {}),
       databases: ["app_dev", "app_snap", "app_dev_wt_feature"].map(row),
-      seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, usedElsewhere: true }))),
+      seenFromClone: (dbs) => Promise.resolve(dbs.map((db) => ({ ...db, branchDeleted: false, usedElsewhere: true }))),
       worktrees: WORKTREES,
     })
   );

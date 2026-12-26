@@ -227,7 +227,7 @@ const HOOK_SNIPPETS: Record<HookTool, () => string> = {
 
 export function hookSnippet(tool: string): string {
   if (!isHookTool(tool)) {
-    throw new RefusalError(`unknown tool "${tool}" — expected ${HOOK_TOOLS_LABEL}`);
+    throw new RefusalError(`unknown tool "${tool}" — expected ${HOOK_TOOLS_LABEL}`, { code: "USAGE" });
   }
   return HOOK_SNIPPETS[tool]();
 }

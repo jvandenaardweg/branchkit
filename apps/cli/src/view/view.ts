@@ -7,15 +7,17 @@
 import { homedir } from "node:os";
 
 import { tableKey } from "@branchkit/core/data-diff";
-import { messageOf } from "@branchkit/core/errors";
+import { readDbMeta } from "@branchkit/core/db-meta";
+import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
+import { envFileFor } from "../actions/env-files";
 import { planPromote } from "../actions/promote";
 import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
 import { buildContext, type CliContext } from "../context";
 import { compareWithBase } from "../diff";
-import { envState } from "../env-state";
+import { type EnvState, envState } from "../env-state";
 import { editField, type Field } from "../field";
 import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
@@ -23,6 +25,7 @@ import { changeLines } from "../output/changelog-lines";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
+import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
@@ -30,7 +33,16 @@ import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
 import { VERSION } from "../version";
-import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, needsPgTools, touchedBy } from "./actions";
+import {
+  type Action,
+  type ActionId,
+  actionsFor,
+  canProvisionHere,
+  confirmationFor,
+  defaultCheckpointName,
+  needsPgTools,
+  touchedBy,
+} from "./actions";
 import { detailLines } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { execute, type Executed } from "./execute";
@@ -54,6 +66,19 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
+
+/** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
+function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string, found?: string): EnvState | null {
+  try {
+    return envState(settings.at(path).injection, path, database, url, naming, found);
+  } catch {
+    return null;
+  }
+}
+
+/** The env file of the primary checkout, the only one where that has to be looked up. Nothing when its settings can't be read. */
+const primaryEnvFile = (context: CliContext): Promise<string | undefined> =>
+  envFileFor({ ...context, worktreePath: context.mainWorktreeRoot }).catch(() => undefined);
 
 /** An action running in the background. */
 interface Job {
@@ -84,8 +109,8 @@ const UPDATES: Updates = {
  */
 export async function interact(context: CliContext, terminal: Terminal, opening?: string, updates: Updates = UPDATES): Promise<Job[]> {
   // The ids first: they and the tree take turns on one connection, so a database replaced in between has an id that is no longer right.
-  const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context)]);
-  let [ids, tree] = await load();
+  const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context), primaryEnvFile(context)]);
+  let [ids, tree, primaryFile] = await load();
   let rows: TreeDb[] = [];
   let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
@@ -129,7 +154,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const loaded = await load();
     if (own > landed) {
       landed = own;
-      [ids, tree] = loaded;
+      [ids, tree, primaryFile] = loaded;
     }
   };
 
@@ -176,7 +201,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env: hasEnv && db.path !== null && worksOn !== null ? envState(context.injection, db.path, worksOn, url, context.naming) : null,
+          env:
+            hasEnv && db.path !== null && worksOn !== null
+              ? envStateAt(context, db.path, worksOn, url, db.path === context.mainWorktreeRoot ? primaryFile : undefined)
+              : null,
           home: homedir(),
           now,
           url,
@@ -196,6 +224,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
     top = layout.top;
     terminal.write(`\u001B[H${layout.lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
+  };
+
+  /** What to ask before `id`, as the commands do: also when the database has the only copy of rows. Null when it needs no question. */
+  const questionFor = (id: ActionId, db: TreeDb): string | null => {
+    const { baseDbName } = context.naming;
+    const question = confirmationFor(id, db, tree.databases, baseDbName);
+    const only = leftBehindText(db.name, db, baseDbName);
+    return question === null || only === null ? question : `${only}. ${question}`;
   };
 
   const ask = async (question: string): Promise<boolean> => {
@@ -283,19 +319,20 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const finish = async (): Promise<void> => {
       try {
         const done = await work(reportingTo(job.activity));
-        report({ kind: "status", text: done, tone: "ok" });
         await after();
+        // Last, as it says that the next key can go ahead.
+        report({ kind: "status", text: done, tone: "ok" });
       } catch (error) {
         // The tools check refuses before anything is copied: say so with the fix, not the raw refusal.
         toolsIssue = context.toolsIssue();
         const refusedForTools = toolsIssue !== null && error instanceof Error && error.message === toolsIssue.message;
+        // What failed halfway can have changed the databases, such as a backup that is there now.
+        await reload().catch(() => undefined);
         report({
           kind: "status",
           text: refusedForTools && toolsIssue ? toolsIssueText(toolsIssue) : failureText(error, job.activity),
           tone: "error",
         });
-        // What failed halfway can have changed the databases, such as a backup that is there now.
-        await reload().catch(() => undefined);
       } finally {
         jobs.splice(jobs.indexOf(job), 1);
         draw();
@@ -317,6 +354,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       async (own) => {
         if (meant.length > 0) {
           await assertSameDbs(own, meant, shown);
+        }
+        if (db.role === "branch" && (id === "drop" || id === "reset")) {
+          // A merge can have left them since the question was asked, or since the tree was read for it.
+          const meta = await readDbMeta(own.ctx.connector, db.name);
+          const only = leftBehindText(db.name, meta, baseDbName);
+          if (only !== null && meta.leftBehind !== db.leftBehind) {
+            throw new RefusalError(`${only} — nothing done`, { code: "CHANGED_MEANWHILE" });
+          }
         }
         return execute(id, db, own, tree, terminal, input);
       },
@@ -566,7 +611,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const shown = ids;
-    const question = confirmationFor(id, db, tree.databases, context.naming.baseDbName);
+    const question = questionFor(id, db);
     const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
     if (!agreed) {
       prompt = hint("cancelled");

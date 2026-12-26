@@ -145,6 +145,11 @@ describe("planAutoProvision — drops", () => {
     expect(planAutoProvision(g, { ...SETTINGS, autoDrop: false }, {}, NOW).drops).toEqual([]);
   });
 
+  it("keeps a database with rows that a merge left only there", () => {
+    const g = graph({ orphans: [orphan("app_dev_merged", { clonedAt: "x", leftBehind: "2" }), orphan("app_dev_ours")] });
+    expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_ours"]);
+  });
+
   it("excludes a shadow whose parent is also being dropped (parent drop takes both)", () => {
     const g = graph({
       orphans: [orphan("app_dev_gone"), orphan("app_dev_gone_shadow", { shadowOf: "app_dev_gone", clonedAt: "x" })],

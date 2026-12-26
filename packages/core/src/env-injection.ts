@@ -9,7 +9,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
 import { gitEnv } from "./git-env";
@@ -68,7 +68,8 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   if (next === original) {
     return;
   }
-  writeFileSync(filePath, next);
+  // A new file is only for its owner: it holds the password. One that is there keeps its mode.
+  writeFileSync(filePath, next, { mode: 0o600 });
 }
 
 /**
@@ -97,7 +98,9 @@ export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat }
 /** True when git tracks `targetFile`; false outside a repo, or without git. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   try {
-    execFileSync("git", ["-C", worktreePath, "ls-files", "--error-unmatch", "--", targetFile], { env: gitEnv(), stdio: "ignore" });
+    // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
+    const args = ["-C", worktreePath, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", targetFile];
+    execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -123,10 +126,30 @@ function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   }
 }
 
+/** The file that a write to `targetFile` changes, relative to the worktree: a link, also one to its folder, leads elsewhere. */
+export function writtenFile(worktreePath: string, targetFile: string): string {
+  const base = realpathSync(worktreePath);
+  const filePath = resolve(base, targetFile);
+  const dir = dirname(filePath);
+  if (existsSync(filePath)) {
+    return relative(base, realpathSync(filePath));
+  }
+  return relative(base, existsSync(dir) ? join(realpathSync(dir), basename(filePath)) : filePath);
+}
+
+/** Whether that is one of git's own files, such as `.git/config`. In a linked worktree `.git` is itself a file. */
+const isGitsOwn = (worktreePath: string, targetFile: string): boolean =>
+  writtenFile(worktreePath, targetFile)
+    .split(sep)
+    .some((name) => name.toLowerCase() === ".git");
+
 /** Why a connection string (password included) must not, or can't, be written into `targetFile`, or null when it may. */
 export function envFileProblem(worktreePath: string, targetFile: string): string | null {
   if (leavesWorktree(worktreePath, targetFile)) {
     return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
+  }
+  if (isGitsOwn(worktreePath, targetFile)) {
+    return `${targetFile} is a file of git itself, which would break the repository`;
   }
   // What is written through a link ends up in the file it leads to.
   const base = realpathSync(worktreePath);
@@ -134,7 +157,7 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
   if (existsSync(filePath) && !statSync(filePath).isFile()) {
     return `${targetFile} is not a regular file`;
   }
-  const written = existsSync(filePath) ? relative(base, realpathSync(filePath)) : targetFile;
+  const written = writtenFile(worktreePath, targetFile);
   if (!isGitTracked(base, written)) {
     return null;
   }
@@ -203,13 +226,16 @@ export async function injectConnection(
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
     if (filePath !== base && !filePath.startsWith(base + sep)) {
-      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`);
+      throw new RefusalError(`refusing to write injection target "${targetFile}": it resolves outside the worktree`, {
+        code: "BAD_ENV_FILE",
+      });
     }
     // Detection already passes these over, so only its fallback can still be one. A file
-    // chosen explicitly may be tracked (the project's own call), but never lead elsewhere.
-    const problem = injection.autoDetect || leavesWorktree(base, targetFile) ? envFileProblem(base, targetFile) : null;
+    // chosen explicitly may be tracked (the project's own call), but never lead elsewhere or be git's own.
+    const isChecked = injection.autoDetect || leavesWorktree(base, targetFile) || isGitsOwn(base, targetFile);
+    const problem = isChecked ? envFileProblem(base, targetFile) : null;
     if (problem !== null) {
-      throw new RefusalError(`refusing to write the connection string: ${problem}`);
+      throw new RefusalError(`refusing to write the connection string: ${problem}`, { code: "BAD_ENV_FILE" });
     }
     setEnvKey(filePath, injection.key, connectionString, format);
     if (shadowConnectionString) {

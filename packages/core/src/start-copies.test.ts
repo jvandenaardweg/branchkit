@@ -171,6 +171,37 @@ describe("the start of a branch", () => {
     expect(copies()).toEqual([]);
   });
 
+  it("is where the server stands once the branch shares base's counters, which is before anybody else can know it", async () => {
+    const { ctx, pg } = project();
+    const shared: string[] = [];
+    const shareCounters = async (db: string): Promise<void> => {
+      shared.push(`${db} ${pg.dbs.has(db)} ${pg.dbs.has(A)}`);
+      await ctx.snapshotSync?.readStartPoint();
+    };
+    await createWorktreeDb({ ...ctx, shareCounters }, A);
+    expect(shared).toEqual([expect.stringMatching(/^(?!app_dev_wt_a )\S+ true false$/)]);
+    expect(pg.comments.get(A)?.startPoint).toBe("server/2");
+  });
+
+  it("has a new base go on with the counters of the one it replaces, before it is that", async () => {
+    const { ctx, pg } = project();
+    const kept: string[] = [];
+    const keepCounters = (from: string, to: string): Promise<void> => {
+      kept.push(`${from} ${to} ${pg.dbs.has(from) && pg.dbs.has(to)}`);
+      return to === "app_dev" ? Promise.reject(new Error("no connection")) : Promise.resolve();
+    };
+    await createWorktreeDb(ctx, A);
+    const backup = await promoteWorktreeDb({ ...ctx, keepCounters }, promoteRequest(A));
+    await restoreBackupDb({ ...ctx, keepCounters }, String(backup), "/main");
+    // The old one gives out numbers until the swap. After it, nothing that goes wrong undoes the rest.
+    expect(kept).toEqual([
+      expect.stringMatching(/^app_dev (?!app_dev )\S+ true$/),
+      `${backup} app_dev true`,
+      expect.stringMatching(/^app_dev (?!app_dev )\S+ true$/),
+      expect.stringMatching(/^app_dev_bak_\d+ app_dev true$/),
+    ]);
+  });
+
   it("is the new snapshot for the branch that was promoted, as of before it was dumped", async () => {
     const { changeBase, copies, ctx, pg, startData, startsOf } = project();
     await createWorktreeDb(ctx, A);
@@ -411,12 +442,18 @@ describe("the start a merge writes to", () => {
   it("is refused when there is none, saying what does work", async () => {
     const { copies, ctx, pg } = project();
     await createWorktreeDb({ ...ctx, snapshotSync: undefined }, A);
-    await expect(privateStart(ctx, A)).rejects.toThrow(/no record of the data app_dev_wt_a began with.*a promote works without/);
+    await expect(privateStart(ctx, A)).rejects.toMatchObject({
+      code: "NO_MERGE_START",
+      message: expect.stringMatching(/no record of the data app_dev_wt_a began with.*a promote works without/),
+    });
 
     await createWorktreeDb(ctx, B);
     const { dbName } = await privateStart(ctx, B);
     pg.dbs.delete(dbName);
-    await expect(privateStart(ctx, B)).rejects.toThrow(/the copy of the data app_dev_wt_b began with is gone/);
+    await expect(privateStart(ctx, B)).rejects.toMatchObject({
+      code: "NO_MERGE_START",
+      message: expect.stringMatching(/the copy of the data app_dev_wt_b began with is gone/),
+    });
     expect(copies()).toEqual([]);
     await expect(privateStart(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
   });

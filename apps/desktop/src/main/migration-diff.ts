@@ -12,7 +12,7 @@ import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { buildMigrationDiff, type MigrationDiff } from "@branchkit/core/migration-sql";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { readMigrationStatus } from "@branchkit/core/worktree-migrations";
-import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { listedWorktreeDb } from "@branchkit/node/checkout";
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { type OriginMigrations, resolveOriginMigrations } from "@branchkit/node/origin-migrations";
@@ -42,8 +42,11 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   if (!target.branch) {
     return EMPTY_DIFF;
   }
-  // The worktree's database (linked, else derived); none yet → the name it will get.
-  const dbName = (await listedWorktreeDb(deps.connector, deps.naming, worktrees, target)) ?? devDbNameForBranch(target.branch, deps.naming);
+  // None yet, or its name is another worktree's or clone's: nothing to compare (as in the data diff).
+  const dbName = await listedWorktreeDb(deps.connector, deps.naming, worktrees, target);
+  if (dbName === null) {
+    return EMPTY_DIFF;
+  }
 
   const mainWorktree = worktrees.find((wt) => wt.isMain);
   const mainDir = mainWorktree ? mainWorktree.path : await deps.getMainWorktreeRoot().catch(() => null);

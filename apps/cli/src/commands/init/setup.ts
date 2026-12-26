@@ -2,7 +2,7 @@
  * The setup as `init` has it so far: what was found, what was changed, and what is saved in the end.
  */
 import { homedir } from "node:os";
-import { basename } from "node:path";
+import { basename, posix } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
 import { detectInjectionTarget } from "@branchkit/core/env-injection";
@@ -11,8 +11,10 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
+import { canShare } from "@branchkit/node/shared-counters";
 
 import { familyAt, pointWorktreeAt } from "../../actions/env-files";
+import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
   type CliContext,
@@ -27,12 +29,20 @@ import {
   savedBaseName,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, removeLeftover } from "../../env-refs";
+import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
 import { loadTree } from "../../project-tree";
-import { type CliSettings, injectionFor, injectionProblem, readSettings, shownSettingsPath, writeSettings } from "../../settings";
+import {
+  DEFAULT_ENV_KEY,
+  injectionProblem,
+  readSettings,
+  type SavedSettings,
+  SETTINGS_FILENAME,
+  shownSettingsPath,
+  writeSettings,
+} from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
 import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
@@ -52,11 +62,15 @@ export async function checkEnvFile(
 
 /** The values being set up. */
 interface Draft {
+  /** Undefined while that was not asked, or not answered. */
+  autoPrune?: boolean;
   base: Base | null;
   /** Null: whichever env file each worktree has. */
   envFile: string | null;
   envKey: string;
   pgBinDir?: string;
+  /** Undefined while that was not asked, or not answered. */
+  sharedIds?: boolean;
 }
 
 /** A worktree that still has its connection string where the setup wrote it before a switch of env file or variable. */
@@ -65,10 +79,6 @@ interface OldLine extends MovedLine {
   database: string;
   path: string;
 }
-
-/** The env file a saved setup names; null when each worktree's own is detected. */
-const savedEnvFile = (saved: CliSettings | null): string | null =>
-  saved && !saved.injection.autoDetect ? (saved.injection.targetFile as string) : null;
 
 export class Setup {
   readonly draft: Draft;
@@ -85,13 +95,13 @@ export class Setup {
   private readonly globals: Globals;
   private readonly identity: RepoPlace["identity"];
   private readonly inPrimary: boolean;
-  /** The setup as saved before this run; null when nothing was. */
-  private readonly saved: CliSettings | null;
+  /** As they were before this run. */
+  private readonly settings: CloneSettings;
 
   constructor(
     globals: Globals,
     { identity, inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
-    saved: CliSettings | null,
+    settings: CloneSettings,
     draft: Draft
   ) {
     this.draft = draft;
@@ -100,8 +110,23 @@ export class Setup {
     this.inPrimary = inPrimary;
     this.mainWorktreeRoot = mainWorktreeRoot;
     this.path = settingsFile;
-    this.saved = saved;
+    this.settings = settings;
     this.worktreePath = worktreePath;
+  }
+
+  /** The setup as saved before this run; null when nothing was. */
+  private get saved(): SavedSettings | null {
+    return this.settings.saved;
+  }
+
+  /** What the project's file says, for everyone: that is not chosen here. */
+  get fromProject(): Summary["fromProject"] {
+    const { envFile, envKey } = this.settings.at(this.worktreePath);
+    return {
+      envFile: envFile.source === "project",
+      envKey: envKey.source === "project",
+      migrations: this.settings.main.migrations ?? null,
+    };
   }
 
   /** Whether a setup was saved for this repo before this run. */
@@ -132,19 +157,38 @@ export class Setup {
   static async open(globals: Globals, opts: InitOptions): Promise<Setup> {
     const dir = folderOf(globals);
     const place = await locateRepo(dir);
-    let saved: CliSettings | null = null;
+    let saved: SavedSettings | null = null;
     try {
       saved = readSettings(place.settingsFile);
     } catch {
       // A broken file is what running init again is for: start over from detection.
     }
-    const setup = new Setup(globals, place, saved, {
+    const settings = await loadSettings(place, saved);
+    const { envFile, envKey } = settings.at(place.worktreePath);
+    const flags = [
+      { flag: opts.envPath && posix.normalize(opts.envPath), name: "envFile", setting: envFile },
+      { flag: opts.envKey, name: "envKey", setting: envKey },
+    ];
+    for (const { flag, name, setting } of flags) {
+      if (setting.source === "project" && flag !== undefined && flag !== setting.value) {
+        throw new RefusalError(`${name} is ${setting.value} in the project's ${SETTINGS_FILENAME}. Change it there, for everyone`, {
+          code: "SET_BY_PROJECT",
+        });
+      }
+    }
+    const { problem } = envFile.source === "project" ? await checkEnvFile(place.worktreePath, String(envFile.value)) : { problem: null };
+    if (problem !== null) {
+      throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`, { code: "BAD_PROJECT_FILE" });
+    }
+    const setup = new Setup(globals, place, settings, {
+      autoPrune: saved?.autoPrune,
       base: null,
-      envFile: opts.envPath ?? savedEnvFile(saved),
-      envKey: opts.envKey ?? saved?.injection.key ?? "DATABASE_URL",
+      envFile: opts.envPath ?? envFile.value,
+      envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
+      sharedIds: saved?.sharedIds,
     });
-    const candidates = connectionCandidates({ envKey: setup.draft.envKey, url: globals.url }, place.mainWorktreeRoot, saved);
+    const candidates = connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
@@ -213,13 +257,14 @@ export class Setup {
   private currentIn(): string | undefined {
     const { base, envFile, envKey, pgBinDir } = this.draft;
     const { saved } = this;
+    const before = this.settings.at(this.worktreePath);
     // Against what the file holds: --env-path or --env-key makes the summary differ from it.
     const same =
       saved !== null &&
       !this.changed &&
       base?.source === "saved" &&
-      envFile === savedEnvFile(saved) &&
-      envKey === saved.injection.key &&
+      envFile === before.envFile.value &&
+      envKey === before.envKey.value &&
       pgBinDir === saved.pgBinDir;
     return same ? this.shownPath() : undefined;
   }
@@ -247,6 +292,12 @@ export class Setup {
     return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
   }
 
+  /** Whether branches of this base could take their ids from it, and that would help. */
+  canShareIds(): Promise<boolean> {
+    const { name, url } = this.draft.base as Base;
+    return canShare(url, name).catch(() => false);
+  }
+
   snapshotName(): string {
     return defaultNamingForBase(this.baseName).snapshotDbName;
   }
@@ -270,15 +321,19 @@ export class Setup {
       return null;
     }
     // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
-    const others = new Set(this.server.databases.flatMap(({ meta, name }) => (name === base.name || isDerivedDb(meta) ? [] : [name])));
-    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others };
-    const refs = findEnvRefs(this.mainWorktreeRoot, family).filter((ref) => ref.key !== envKey);
+    const onServer = new Set(this.server.databases.map(({ name }) => name));
+    const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
+    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others: new Set(own.map(({ name }) => name)) };
+    const found = findEnvRefs(this.mainWorktreeRoot, family);
+    const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
+    const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
   async summary(): Promise<Omit<Summary, "leave">> {
     const { base, envFile, envKey } = this.draft;
-    const migration = await detectMigration(this.mainWorktreeRoot);
+    const { fromProject } = this;
+    const migration = await detectMigration(this.mainWorktreeRoot, fromProject.migrations ?? undefined);
     const file = this.envFileShown();
     const invalid = injectionProblem(envFile, envKey);
     const checked = invalid === null ? await checkEnvFile(this.worktreePath, file) : { note: null, problem: invalid };
@@ -300,6 +355,7 @@ export class Setup {
       envFileProblem: checked.problem,
       envKey,
       firstTime: !this.hasSaved,
+      fromProject,
       migrations: migration.type === "none" ? null : { path: migration.migrationsPath, tool: migrationToolName(migration) },
       project: basename(this.mainWorktreeRoot),
       toolsIssue: base?.problem === null ? this.toolsIssue() : null,
@@ -307,15 +363,20 @@ export class Setup {
   }
 
   save(): void {
-    const { base, envFile, envKey, pgBinDir } = this.draft;
+    const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
+    const { fromProject, saved } = this;
     if (!base || base.problem !== null) {
-      throw new RefusalError(base?.problem ?? "no base database chosen");
+      throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "NO_CONNECTION_STRING" });
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
-      injection: injectionFor(envFile, envKey),
-      merge: this.saved?.merge,
+      autoPrune,
+      // A copy of what the project says would stay behind when that changes.
+      envFile: fromProject.envFile ? saved?.envFile : (envFile ?? undefined),
+      envKey: fromProject.envKey ? (saved?.envKey ?? DEFAULT_ENV_KEY) : envKey,
+      merge: saved?.merge,
       pgBinDir,
+      sharedIds,
       url: base.url,
     });
   }
@@ -325,9 +386,8 @@ export class Setup {
    * where it was written before, and can go. Best effort, like leftBy: without an answer nothing is offered.
    */
   async oldEnvLines(): Promise<OldLine[]> {
-    const before = this.saved?.injection ?? null;
-    const now = injectionFor(this.draft.envFile, this.draft.envKey);
-    if (before === null || (before.autoDetect === now.autoDetect && before.targetFile === now.targetFile && before.key === now.key)) {
+    const { envFile, envKey } = this.settings.at(this.worktreePath);
+    if (!this.hasSaved || (envFile.value === this.draft.envFile && envKey.value === this.draft.envKey)) {
       return [];
     }
     try {
@@ -337,7 +397,7 @@ export class Setup {
         const old: OldLine[] = [];
         for (const { database, path, usesBase } of (await loadTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
-          const line = { from: envSpot(path, before), to: envSpot(path, now) };
+          const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
           // A worktree that has not chosen was never written to: a line there is its user's.
           if (worksOn !== null && isLeftover({ ...line, family: await familyAt(context, worksOn, path), mainWorktreeRoot, root: path })) {
             old.push({ ...line, database: worksOn, path });

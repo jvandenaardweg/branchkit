@@ -61,7 +61,7 @@ jobs:
   # One runner per package: the suites start their own Postgres servers, and on one
   # runner they take about twice as long because they wait for each other.
   test:
-    name: test (${{ matrix.package }}${{ matrix.postgres && format(', Postgres {0}', matrix.postgres) || '' }})
+    name: test (${{ matrix.package }})
     # ubuntu, not macOS: the @testcontainers/postgresql suites need Docker, which is
     # present on ubuntu runners and absent on the macOS ones.
     runs-on: ubuntu-latest
@@ -70,39 +70,105 @@ jobs:
       fail-fast: false
       matrix:
         # test:coverage enforces the thresholds declared in each package's vitest config.
-        # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
-        include:
-          - { package: core, task: "test:coverage" }
-          - { package: node, task: "test:coverage" }
-          - { package: desktop, task: "test:coverage" }
-          - { package: cli, task: "test:coverage" }
-          - { package: www, task: "test:coverage" }
-          - { package: node, task: "test", postgres: 13 }
-          - { package: cli, task: "test", postgres: 13 }
+        package: [core, desktop, www]
+    env:
+      SUITE: run test:coverage --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+      ARGS: ""
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # A package whose files and workspace dependencies did not change replays its last
-      # passing run.
       - name: Cache turbo outputs
         uses: actions/cache@v6
         with:
           path: .turbo
-          key: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-test-${{ matrix.package }}-${{ matrix.postgres }}-${{ runner.os }}-
+          key: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-test:coverage-${{ matrix.package }}-${{ runner.os }}-
+
+      # Turbo wants pnpm to be there, also when it only replays a run.
+      - uses: pnpm/action-setup@v6
+
+      # Turbo knows without the dependencies whether a package, or what it uses, changed since a run that passed. If not, it
+      # replays that run here, and the rest of the job is skipped.
+      - &earlier
+        name: Look for an earlier run that passed
+        id: earlier
+        run: |
+          if [[ -n "${{ matrix.postgres }}" ]]; then
+            export TEST_POSTGRES=${{ matrix.postgres }}
+            echo "TEST_POSTGRES=$TEST_POSTGRES" >> "$GITHUB_ENV"
+          fi
+          version="$(sed -n "s/^  turbo@\([0-9.]*\):$/\1/p" pnpm-lock.yaml | head -n 1)"
+          turbo() { npx --yes "turbo@$version" "$@"; }
+          status="$(turbo $SUITE --dry=json -- $ARGS | jq -r '.tasks[] | select(.command | startswith("vitest")) | .cache.status')"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          [[ "$status" != HIT ]] || turbo $SUITE -- $ARGS
+
+      - &node-if-new
+        uses: actions/setup-node@v7
+        if: steps.earlier.outputs.status != 'HIT'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # Only what this package needs. Turbo is in the root. The fixtures are Prisma and Drizzle, for end-to-end tests.
+      - &install-if-new
+        if: steps.earlier.outputs.status != 'HIT'
+        run: >-
+          pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
+          ${{ (matrix.package == 'desktop' || matrix.task == 'test:e2e') && '--filter="./tests/fixtures/**"' || '' }}
+
+      # The end-to-end suites skip themselves without pg_dump, which must not pass for a
+      # green run here.
+      - &test-if-new
+        name: Test
+        if: steps.earlier.outputs.status != 'HIT'
+        run: |
+          pg_dump --version
+          pnpm turbo $SUITE -- $ARGS
+
+  # The longest suites, each on several runners. packages/core/src/testing/even-shards.ts divides the files.
+  parts:
+    name: ${{ matrix.package }}${{ matrix.task == 'test:e2e' && ' end to end' || '' }}${{ matrix.postgres && format(' (Postgres {0})', matrix.postgres) || '' }} part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # `postgres`: the oldest version that Branchkit works with. Without it a suite takes a version of its own choice.
+        include:
+          - { package: cli, task: "test:coverage", part: 1/3 }
+          - { package: cli, task: "test:coverage", part: 2/3 }
+          - { package: cli, task: "test:coverage", part: 3/3 }
+          - { package: cli, task: "test:e2e", part: 1/2 }
+          - { package: cli, task: "test:e2e", part: 2/2 }
+          - { package: cli, task: "test", postgres: 13, part: 1/2 }
+          - { package: cli, task: "test", postgres: 13, part: 2/2 }
+          - { package: node, task: "test:coverage", part: 1/2 }
+          - { package: node, task: "test:coverage", part: 2/2 }
+          - { package: node, task: "test", postgres: 13, part: 1/2 }
+          - { package: node, task: "test", postgres: 13, part: 2/2 }
+    env:
+      SUITE: run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+      # A part never covers everything: the job below checks the coverage of all of them together.
+      ARGS: --shard=${{ matrix.part }} ${{ matrix.task == 'test:coverage' && '--reporter=default --reporter=blob --coverage.thresholds.100=false' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache turbo outputs
+        uses: actions/cache@v6
+        with:
+          path: .turbo
+          key: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ matrix.task }}-${{ matrix.package }}-${{ matrix.postgres }}-${{ matrix.part }}-${{ runner.os }}-
+
+      - uses: pnpm/action-setup@v6
+      - *earlier
+      - *node-if-new
+      - *install-if-new
 
       # The CLI's suites start a server of the version that these tools have, the others go by the variable.
       - name: Install the tools of Postgres ${{ matrix.postgres }}
-        if: matrix.postgres
+        if: matrix.postgres && steps.earlier.outputs.status != 'HIT'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -110,19 +176,95 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-${{ matrix.postgres }}
           echo "/usr/lib/postgresql/${{ matrix.postgres }}/bin" >> "$GITHUB_PATH"
-          echo "TEST_POSTGRES=${{ matrix.postgres }}" >> "$GITHUB_ENV"
 
-      # The end-to-end suites skip themselves without pg_dump, which must not pass for a
-      # green run here.
-      - name: Test
+      - *test-if-new
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.task == 'test:coverage'
+        with:
+          name: coverage-${{ matrix.package }}-${{ strategy.job-index }}
+          path: ${{ matrix.package == 'cli' && 'apps' || 'packages' }}/${{ matrix.package }}/.vitest/blob
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # `main` asks for these names and the next ones. They run whatever happened before them: a job that is skipped counts as passed.
+  coverage:
+    name: test (${{ matrix.package }})
+    needs: parts
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [cli, node]
+    steps:
+      - &all-passed
+        name: Assert that every part passed
+        run: test "${{ needs.parts.result }}" = success
+
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter=branchkit --filter="@branchkit/${{ matrix.package }}..."
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-${{ matrix.package }}-*
+          path: ${{ matrix.package == 'cli' && 'apps' || 'packages' }}/${{ matrix.package }}/.vitest/blob
+          merge-multiple: true
+
+      # With the thresholds of its vitest.config.ts.
+      - name: Check the coverage of all parts together
+        run: pnpm --filter=@branchkit/${{ matrix.package }} exec vitest --mergeReports --coverage
+
+  postgres-13:
+    name: test (${{ matrix.package }}, Postgres 13)
+    needs: parts
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [cli, node]
+    steps:
+      - *all-passed
+
+  # Whether a pull request changes anything that pack-smoke packs, or how it does that. Compared with the first parent of
+  # the merge commit, which is `main`.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.diff.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - id: diff
         run: |
-          pg_dump --version
-          pnpm turbo run ${{ matrix.task }} --filter=@branchkit/${{ matrix.package }} --cache-dir=.turbo
+          if git diff --quiet HEAD^1 HEAD -- apps/desktop packages .github/workflows/ci.yml .nvmrc package.json \
+            pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json turbo.json; then
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # Vendors a real linux-x64 pg bundle and packs an unpacked linux build, asserting the
   # per-platform extraResources filter ships exactly the right pg tree. Catches vendor
   # script / electron-builder regressions long before a release build.
   pack-smoke:
+    needs: changes
+    # Skipped only when `changes` says so: it runs on `main`, and also when `changes` fails. A skipped job passes as a
+    # required check.
+    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

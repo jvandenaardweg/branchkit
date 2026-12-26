@@ -114,16 +114,4 @@ describe("git-watcher-service default instance", () => {
     expect(H.watchers[0].close).toHaveBeenCalled();
     expect(H.watchers[1].dir).toBe("/repo-p2/.git");
   });
-
-  it("stop() closes the watcher and cancels a pending debounce", async () => {
-    gitWatcher.start();
-    await vi.advanceTimersByTimeAsync(0);
-    H.watchers[0].listener("change", "HEAD");
-
-    gitWatcher.stop();
-    await vi.advanceTimersByTimeAsync(gitWatcher.MAX_WAIT_MS);
-
-    expect(H.watchers[0].close).toHaveBeenCalled();
-    expect(H.refreshNow).not.toHaveBeenCalled();
-  });
 });

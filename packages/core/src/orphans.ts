@@ -7,7 +7,7 @@
  * Pure: the git side is `@branchkit/node/worktree-records`.
  */
 import type { LocalBranches } from "./branch-id";
-import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree, SEVERAL_REPOS } from "./worktree-link";
+import { assignWorktreeDbs, type DbWithMeta, type ListedWorktree, type SeenDb, SEVERAL_REPOS } from "./worktree-link";
 import { defaultNamingForBase, findOrphanDbNames, type NamingConfig } from "./worktree-naming";
 
 /** A worktree git has a record of, whether or not its folder is there. */
@@ -58,7 +58,7 @@ export function skipMessage(reason: Exclude<SkipReason, "in-use">, where: string
     absent: `its worktree ${where} is locked, and its folder is not there now`,
     clone: where === null ? "another clone of the repo may use it too" : `made for a worktree of another clone: ${where}`,
     older: "nothing records which clone it was made in, as with an older Branchkit",
-    pinned: "pinned",
+    pinned: "protected",
     primary: `the main checkout is on its branch: ${where}`,
     project: `belongs to another project, whose base is ${where}`,
     switched: `its branch was deleted, but its worktree is still there, on another branch: ${where}`,
@@ -72,7 +72,7 @@ export interface OrphanInput {
   /** Databases a client is connected to, or to something that is dropped along with them. */
   connected: ReadonlySet<string>;
   /** Every database with the project's dev prefix. */
-  dbs: readonly DbWithMeta[];
+  dbs: readonly SeenDb[];
   /** What is still in the folder a database's worktree had, by database; nothing for one whose folder is empty or reused. */
   folders: ReadonlyMap<string, "clone" | "unreadable">;
   /** The clone's branches: a worktree on a renamed one claims the database it had before. */
@@ -86,14 +86,14 @@ export interface OrphanInput {
 
 /** The databases none of `worktrees` claims, by its link, by its branch's id or by the name it would get. */
 function unclaimed(
-  dbs: readonly DbWithMeta[],
+  dbs: readonly SeenDb[],
   worktrees: readonly WorktreeRecord[],
   { localBranches, naming }: Pick<OrphanInput, "localBranches" | "naming">
 ): Set<string> {
   const assigned = assignWorktreeDbs(worktrees, dbs, naming);
   // What a deleted branch left is no other branch's, also not of the one its worktree is on now, or of one that makes the same name.
-  const isLeftOver = ({ branchDeleted, meta }: DbWithMeta): boolean =>
-    branchDeleted === true && !worktrees.some(({ branch, token }) => branch === null && token !== null && token === meta.worktreeToken);
+  const isLeftOver = ({ branchDeleted, meta }: SeenDb): boolean =>
+    branchDeleted && !worktrees.some(({ branch, token }) => branch === null && token !== null && token === meta.worktreeToken);
   const orphans = findOrphanDbNames(
     dbs.map((db) => db.name),
     worktrees.flatMap((worktree) => (worktree.branch === null ? [] : [worktree.branch])),
@@ -149,11 +149,11 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     input
   );
   // Git still has a record of a worktree with this link, or on this branch.
-  const holderOf = (db: DbWithMeta): WorktreeRecord | undefined =>
+  const holderOf = (db: SeenDb): WorktreeRecord | undefined =>
     worktrees.find(({ folder, token }) => token !== null && token === db.meta.worktreeToken && !(db.branchDeleted && folder === "there")) ??
     worktrees.find((worktree) => (worktree.isMain || worktree.folder !== "there") && !unclaimed([db], [worktree], input).has(db.name));
 
-  const judge = (db: DbWithMeta): Omit<SkippedDb, "db"> | null => {
+  const judge = (db: SeenDb): Omit<SkippedDb, "db"> | null => {
     const { protectedAt, worktreePath, worktreeRepo, worktreeToken } = db.meta;
     const project = otherProjectOf(db, dbs, naming);
     if (project !== null) {

@@ -20,7 +20,6 @@ export interface PgTools {
   rootDir: string;
   /** All tool majors present under rootDir, ascending. */
   majors: number[];
-  source: "bundled" | "system";
 }
 
 /** `resources/pg/<platform>-<arch>` relative to this file (apps/desktop/src/cli/e2e → apps/desktop). */
@@ -52,7 +51,7 @@ export function resolvePgTools(): PgTools | null {
   const bundledRoot = bundledPgRoot();
   const bundledMajors = availablePgMajorsAt(bundledRoot);
   if (bundledMajors.length > 0) {
-    return { rootDir: bundledRoot, majors: bundledMajors, source: "bundled" };
+    return { rootDir: bundledRoot, majors: bundledMajors };
   }
 
   const pgDump = whichTool("pg_dump");
@@ -67,7 +66,7 @@ export function resolvePgTools(): PgTools | null {
   mkdirSync(binDir, { recursive: true });
   symlinkSync(pgDump, join(binDir, "pg_dump"));
   symlinkSync(pgRestore, join(binDir, "pg_restore"));
-  return { rootDir, majors: [major], source: "system" };
+  return { rootDir, majors: [major] };
 }
 
 /**

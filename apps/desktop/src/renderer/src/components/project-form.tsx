@@ -751,7 +751,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
             />
             <SettingRow
               control={<FormSwitch control={control} name="provisioning.autoDrop" />}
-              description="Only databases this app cloned; protected databases are never dropped."
+              description="Only databases this app cloned. Protected ones are never dropped, nor ones with rows that a merge left only there."
               label="Drop databases when their worktree disappears"
             />
             <SettingRow

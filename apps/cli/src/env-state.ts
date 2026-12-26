@@ -17,9 +17,23 @@ export interface EnvState {
   state: "elsewhere" | "here" | "unset";
 }
 
-/** Whether the env file `e` would write (the one `new` writes) leads to `database`, whatever way its URL is written. */
-export function envState(injection: EnvSettings, worktreePath: string, database: string, url: string, naming: NamingConfig): EnvState {
-  const spot = envSpot(worktreePath, injection);
+/**
+ * Whether the env file `e` would write (the one `new` writes) leads to `database`, whatever way its URL is written.
+ * `found`: the file that has the setting when the usual one doesn't (see `envFileFor`).
+ */
+export function envState(
+  injection: EnvSettings,
+  worktreePath: string,
+  database: string,
+  url: string,
+  naming: NamingConfig,
+  found?: string
+): EnvState {
+  let spot = envSpot(worktreePath, injection);
+  // A value in the usual file counts, also when it is not one of this project: the app goes by it.
+  if (found !== undefined && readEnvValue(join(worktreePath, spot.file), spot.key) === null) {
+    spot = { file: found, key: spot.key };
+  }
   const value = readEnvValue(join(worktreePath, spot.file), spot.key);
   if (value === null) {
     return { ...spot, state: "unset" };

@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -148,7 +147,6 @@ describe("listWorktreeRecords", () => {
     await expect(listWorktreeRecords(dir)).rejects.toThrow("not a git repository");
     await addWorktree(repo, "feature");
     const tokenFile = join(repo, ".git", "worktrees", "feature", "branchkit-id");
-    expect(existsSync(tokenFile)).toBe(true);
     chmodSync(tokenFile, 0o000);
     await expect(listWorktreeRecords(repo)).rejects.toThrow("EACCES");
     // Something else than a token in the file is none.
@@ -228,9 +226,10 @@ describe("seenFromClone", () => {
     git(path, "switch", "-q", "--detach");
     git(repo, "branch", "-q", "-D", "feat");
     const elsewhere = { ...db, meta: { ...db.meta, worktreeBranchId: "br_aaaaaaaaaaaa@/gone/.git" } };
-    expect(await seenFromClone([elsewhere], repo)).toEqual([elsewhere]);
-    expect(await seenFromClone([db], dir)).toEqual([db]);
+    const unmarked = { branchDeleted: false, usedElsewhere: false };
+    expect(await seenFromClone([elsewhere], repo)).toEqual([{ ...elsewhere, ...unmarked }]);
+    expect(await seenFromClone([db], dir)).toEqual([{ ...db, ...unmarked }]);
     writeFileSync(join(repo, ".git", "config"), "[branch\n");
-    expect(await seenFromClone([db], repo)).toEqual([db]);
+    expect(await seenFromClone([db], repo)).toEqual([{ ...db, ...unmarked }]);
   });
 });

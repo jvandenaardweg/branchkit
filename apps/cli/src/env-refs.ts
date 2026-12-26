@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
-import { detectInjectionTarget, envFileProblem, setEnvKey } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, envFileProblem, setEnvKey, writtenFile } from "@branchkit/core/env-injection";
 import { gitEnv } from "@branchkit/core/git-env";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
@@ -222,6 +222,17 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
   [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
 
+/**
+ * The databases that only the settings for tests name: `.env.test`, or a variable like `TEST_DATABASE_URL`. `spot`: where a
+ * worktree's connection string goes, which is for the app whatever it is called.
+ */
+export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: string; key: string }>, spot: EnvSpot): Set<string> {
+  const isForTests = ({ file = "", key }: { file?: string; key: string }): boolean =>
+    !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || /(?:^|_)TEST(?:_|$)/i.test(key));
+  const forApps = new Set(settings.filter((setting) => !isForTests(setting)).map(({ database }) => database));
+  return new Set(settings.flatMap(({ database }) => (forApps.has(database) ? [] : [database])));
+}
+
 /** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
 export function findBeside(root: string, spot: EnvSpot, family: Family, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
   const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));
@@ -333,9 +344,11 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
   return true;
 }
 
+/** Whether git ignores what a write to `file` changes: through a link, that is the file it leads to. */
 export function isIgnored(root: string, file: string): boolean {
   try {
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", file], { env: gitEnv(), stdio: "ignore" });
+    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
+    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", `./${writtenFile(root, file)}`], { env: gitEnv(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -358,6 +371,8 @@ export interface RedirectResult {
 export function redirectEnvFiles(opts: {
   database: string;
   family: Family;
+  /** The project names the env file, not somebody here: it gets no connection string unless git ignores it. */
+  fromProject?: boolean;
   injection: EnvSettings;
   mainWorktreeRoot: string;
   worktreePath: string;
@@ -404,7 +419,7 @@ export function redirectEnvFiles(opts: {
       // Overridden already, by the user and with a database that is not the project's: theirs to keep.
       continue;
     }
-    const writable = envFileProblem(root, targetFile) === null && (dir === "." || isIgnored(root, targetFile));
+    const writable = envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile));
     const done = there === database;
     if (writable && !done) {
       setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);

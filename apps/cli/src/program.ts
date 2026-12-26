@@ -6,8 +6,8 @@
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 
-import { isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
-import { Command, CommanderError, InvalidArgumentError } from "commander";
+import { codeOf, type ErrorCode, isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
+import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
@@ -15,7 +15,7 @@ import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { VERSION } from "./version";
 
-/** Ends a command that did its work, and printed what came of it, with a code of its own. */
+/** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
   override readonly name = "ExitWithError";
   readonly code: number;
@@ -63,6 +63,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
     ["delete", "drop", "remove"],
     "`branchkit rm` drops this branch's database, `branchkit prune` those of worktrees and branches that are gone",
   ],
+  [["lock", "pin"], "`branchkit protect` keeps a branch's database from being dropped or replaced"],
   [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees and branches that are gone"],
 ];
 
@@ -98,6 +99,12 @@ function withAdvice(program: Command, error: string): string {
   return `${error}It acts on the worktree it runs in: run it in the one of that branch, or pass --worktree <path>${gone}`;
 }
 
+/** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
+const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promise<never> =>
+  Promise.reject(
+    new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "NEEDS_YES" })
+  );
+
 const EXAMPLES = `
 Examples:
   branchkit                      browse this project's databases and act on them
@@ -113,13 +120,20 @@ export function defaultIo(): Io {
     },
     color,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
-    async confirm(prompt, question = "Continue?") {
+    async confirm(prompt, question, flags) {
       if (!process.stdin.isTTY) {
-        throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes");
+        return refuseToAsk(prompt, question, flags);
       }
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question} [y/N] `)).trim());
+        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question ?? "Continue?"} [y/N] `)).trim());
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") {
+          throw error;
+        }
+        // Left with ctrl+c or ctrl+d. The code is what a shell gives for the first.
+        process.stderr.write("\n");
+        throw new ExitWithError(130);
       } finally {
         rl.close();
       }
@@ -258,12 +272,30 @@ export function buildProgram(io: Io): Command {
       )
     );
 
+  const collect = (value: string, all: string[] = []): string[] => [...all, value];
   program
     .command("config")
     .description("show the setup every command uses, and where each value comes from; `init` changes it")
+    .option("--forget <name>", "a table that `merge` remembers from --skip, e.g. audit", collect)
+    .addOption(
+      new Option(
+        "--shared-ids <on|off>",
+        "whether new branch databases take the ids of new rows from the base's counters (experimental)"
+      ).choices(["on", "off"])
+    )
+    .addOption(
+      new Option(
+        "--auto-prune <on|off>",
+        "whether `new` drops branch databases by itself, once their worktree or branch has been gone for 7 days"
+      ).choices(["on", "off"])
+    )
+    .option(
+      "--share",
+      "put the variable, the env file and what `merge` remembers in branchkit.json, for you to commit: your team then has the same"
+    )
     .action(
-      run(async (globals) => {
-        await (await import("./commands/config")).runConfig(globals, io);
+      run<[{ autoPrune?: "off" | "on"; forget?: string[]; share?: boolean; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
+        await (await import("./commands/config")).runConfig(globals, io, opts);
       })
     );
 
@@ -277,16 +309,18 @@ export function buildProgram(io: Io): Command {
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
     .action(run(async (globals) => (await import("./commands/tree")).runTree(globals, io)));
 
-  const collect = (value: string, all: string[] = []): string[] => [...all, value];
   program
     .command("merge [name]")
-    .description("bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest")
+    .description(
+      "bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest (experimental)"
+    )
     .helpGroup("Everyday:")
     .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")
-    .option("--undo", "take the last merge into this checkout's database back")
+    .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
+    .option("--undo", "take the last merge into this checkout's database back, or in the primary checkout that of the branch you name")
+    .option("--list", "only show which merges can be undone")
     .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
-    .option("--ref <column=table>", "a column that points at a table without a foreign key, e.g. products.supplier=suppliers", collect)
     .action(
       run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
         (await import("./commands/merge")).runMerge(globals, io, name, opts)
@@ -345,6 +379,21 @@ export function buildProgram(io: Io): Command {
     .command("rm <name>")
     .description("drop a checkpoint (destructive)")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRm(globals, io, name)));
+
+  for (const [verb, description] of [
+    ["protect", "keep a branch's database from being dropped or replaced: this checkout's, or that of the branch you name"],
+    ["unprotect", "allow that again"],
+  ] as const) {
+    program
+      .command(`${verb} [branch]`)
+      .description(description)
+      .helpGroup("Everyday:")
+      .action(
+        run<[string | undefined]>(async (globals, name) =>
+          (await import("./commands/protect")).runProtect(globals, io, name, verb === "protect")
+        )
+      );
+  }
 
   const hook = program
     .command("hook")
@@ -507,9 +556,6 @@ function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<v
   };
 }
 
-const refuseToAsk = (): Promise<never> =>
-  Promise.reject(new RefusalError("refusing to proceed without confirmation, which --json does not ask for: pass --yes"));
-
 /** Whether `argv` asks for JSON, also when the rest of it makes no sense. What comes after `--` is for the command that `run` starts. */
 function wantsJson(argv: string[]): boolean {
   const dashes = argv.indexOf("--");
@@ -518,7 +564,7 @@ function wantsJson(argv: string[]): boolean {
 
 /**
  * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
- * the result, or `{error, refused}` when there is none.
+ * the result, or `{error, code, refused}` when there is none.
  */
 export async function runCli(argv: string[], given: Io = defaultIo()): Promise<number> {
   let hasResult = false;
@@ -532,9 +578,9 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     },
   };
   /** Says why there is no result, and gives the code to exit with. */
-  const fail = (message: string, refused: boolean): number => {
+  const fail = (message: string, code: ErrorCode, refused: boolean): number => {
     if (wantsJson(argv) && !hasResult) {
-      io.out(JSON.stringify({ error: message, refused }));
+      io.out(JSON.stringify({ error: message, code, refused }));
     }
     return refused ? 2 : 1;
   };
@@ -550,6 +596,7 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
         withAdvice(program, message)
           .trim()
           .replace(/^error: /, ""),
+        "USAGE",
         true
       );
     }
@@ -560,13 +607,13 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     const { escaped } = await import("./output/text");
     const message = messageOf(error).split("\n").map(escaped).join("\n");
     io.err(`error: ${message}`);
-    return fail(message, isRefusalError(error));
+    return fail(message, codeOf(error), isRefusalError(error));
   };
   const program = buildProgram(io);
   const noticeAtTheEnd = noticeUpdates(program, io);
   try {
     if (runsWithoutDashes(argv)) {
-      throw new RefusalError("put -- before the command: branchkit run -- npm run dev");
+      throw new RefusalError("put -- before the command: branchkit run -- npm run dev", { code: "USAGE" });
     }
     await program.parseAsync(argv, { from: "user" });
     await noticeAtTheEnd(false);

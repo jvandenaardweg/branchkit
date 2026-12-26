@@ -1,12 +1,12 @@
 /**
  * Everything one invocation needs, resolved with NO required configuration: the repo from
- * git, the connection from `--url` → what `branchkit init` saved (./settings) →
+ * git, the connection from `--url` → what `branchkit init` saved (./checkout-settings) →
  * `$DATABASE_URL` → the primary checkout's `.env`,
  * database names derived from the base database in that URL, and the migration
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix, relative } from "node:path";
 
 import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
@@ -20,15 +20,17 @@ import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeO
 import { findMainBranch, getMainWorktreeRoot } from "@branchkit/node/git";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
+import { keepCounters, shareCounters } from "@branchkit/node/shared-counters";
 import { createSnapshotSync } from "@branchkit/node/snapshot-sync";
 import { readWorktreeIdentity, type WorktreeIdentityInfo } from "@branchkit/node/worktree-link";
 import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
+import { type CheckoutSettings, type CloneSettings, loadSettings } from "./checkout-settings";
 import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
-import { type CliSettings, DEFAULT_ENV, type EnvSettings, notInRepoError, readSettings, settingsIn } from "./settings";
+import { notInRepoError, SETTINGS_FILENAME, settingsIn } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -39,12 +41,13 @@ export interface CliContext {
   dispose(): Promise<void>;
   /** Installed pg_dump/pg_restore that can't serve this server (re-checked on each call), or null. */
   toolsIssue(): ToolsIssue | null;
-  /** How a worktree database's URL reaches its worktree: saved by `init`, else the zero-config default. */
-  injection: EnvSettings;
   /** True in the repo's primary checkout. */
   inPrimary: boolean;
   mainWorktreeRoot: string;
+  /** The migrations that everything is checked with: those in the primary checkout. */
+  migration: FoundMigrations;
   naming: NamingConfig;
+  settings: CloneSettings;
   /** The setup saved by `init`, whether or not it exists. */
   settingsFile: string;
   /** The top of the checkout, wherever in it the command runs. */
@@ -57,7 +60,7 @@ export async function mainBranch({ mainWorktreeRoot }: Pick<CliContext, "mainWor
 }
 
 /** What it takes to point env files to a database: known without the server (`ctx`), once a setup is saved. */
-export type EnvContext = Pick<CliContext, "connectionStringForDb" | "injection" | "mainWorktreeRoot" | "naming" | "worktreePath"> &
+export type EnvContext = Pick<CliContext, "connectionStringForDb" | "mainWorktreeRoot" | "naming" | "settings" | "worktreePath"> &
   Partial<Pick<CliContext, "ctx">>;
 
 export interface ConnectionTargets {
@@ -153,14 +156,16 @@ export async function locateRepo(dir: string): Promise<RepoPlace> {
 export const savedBaseName = (url: string): string => dbNameFromConnectionString(url) as string;
 
 /** The context for the env files of a checkout, from the saved setup alone; null when none is saved. */
-export function savedEnvContext({ mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace): EnvContext | null {
-  const saved = readSettings(settingsFile);
+export async function savedEnvContext(place: RepoPlace): Promise<EnvContext | null> {
+  const { mainWorktreeRoot, worktreePath } = place;
+  const settings = await loadSettings(place);
+  const { saved } = settings;
   return (
     saved && {
       connectionStringForDb: (dbName) => connectionStringForDb(saved.url, dbName),
-      injection: saved.injection,
       mainWorktreeRoot,
       naming: defaultNamingForBase(savedBaseName(saved.url)),
+      settings,
       worktreePath,
     }
   );
@@ -198,21 +203,52 @@ export const listForPostgres =
     return (await isForOtherDatabase(path, entries)) ? [] : entries;
   };
 
-export async function detectMigration(repoDir: string): Promise<FoundMigrations> {
+type FindMigrations = (repoDir: string, list: ListDirEntries) => Promise<string | null>;
+
+/** `find` in `folder` of the repo alone, however deep that is. */
+async function findInFolder(find: FindMigrations, repoDir: string, folder: string, list: ListDirEntries): Promise<string | null> {
+  // Some are told by the folder that theirs is in: Prisma 8 has them in `migrations/app`.
+  const start = folder.split("/").slice(0, -2).join("/");
+  const found = await find(join(repoDir, start), async (path) => {
+    const at = relative(repoDir, path);
+    if (at === folder || at.startsWith(`${folder}/`)) {
+      return list(path);
+    }
+    const isOnTheWay = at === "" || folder.startsWith(`${at}/`);
+    const next = join(repoDir, folder)
+      .slice(path.length + 1)
+      .split("/")[0];
+    return isOnTheWay ? (await list(path)).filter(({ name }) => name === next) : [];
+  });
+  return found && posix.join(start, found);
+}
+
+/** The migrations of a repo: the first there are, or those in `folder`. */
+export async function detectMigration(repoDir: string, folder?: string): Promise<FoundMigrations> {
   const memo = memoizeListDirEntries(listForPostgres(readDirEntries));
+  const search = (find: FindMigrations): Promise<string | null> =>
+    folder === undefined ? find(repoDir, memo) : findInFolder(find, repoDir, folder, memo);
   const [prisma8, prisma, drizzle] = await Promise.all([
-    findPrisma8MigrationsPath(repoDir, memo),
-    findPrismaMigrationsPath(repoDir, memo),
-    findDrizzleMigrationsPath(repoDir, memo),
+    search(findPrisma8MigrationsPath),
+    search(findPrismaMigrationsPath),
+    search(findDrizzleMigrationsPath),
   ]);
   if (prisma8) {
-    return { migrationsPath: prisma8, prisma7MigrationsPath: prisma ?? undefined, type: "prisma", version: 8 };
+    // Those of Prisma 7, that the project comes from, are in a folder of their own.
+    const prisma7 = prisma ?? (await findPrismaMigrationsPath(repoDir, memo));
+    return { migrationsPath: prisma8, prisma7MigrationsPath: prisma7 ?? undefined, type: "prisma", version: 8 };
   }
   if (prisma) {
     return { migrationsPath: prisma, type: "prisma" };
   }
   return drizzle ? { migrationsPath: drizzle, type: "drizzle" } : { type: "none" };
 }
+
+/** Why nothing can be checked with the migrations that the project names; null when it can, or when it names none. */
+export const migrationsProblem = (migration: FoundMigrations, { migrations }: CheckoutSettings): string | null =>
+  migrations !== undefined && migration.type === "none"
+    ? `there are no Prisma or Drizzle migrations for Postgres in ${migrations}, which ${SETTINGS_FILENAME} names as their folder`
+    : null;
 
 /** What `config` and `init` call the migration tool. */
 export function migrationToolName(migration: Exclude<MigrationSettings, { type: "none" }>): string {
@@ -231,19 +267,24 @@ export interface ConnectionCandidate {
 /** The primary checkout's env files that can name the base, in order. */
 const BASE_ENV_FILES = [".env", ".env.local", ".env.development.local", ".env.development", ".envrc"];
 
-/** Every connection string on offer, in precedence order. */
+/** Those files, after the one that the project names: another app's can have the same variable. */
+const baseEnvFiles = ({ envFile: { source, value } }: CheckoutSettings): string[] => [
+  ...new Set([...(source === "project" && value !== null ? [value] : []), ...BASE_ENV_FILES]),
+];
+
+/** Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. */
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
-  saved: CliSettings | null
+  { main, saved }: Pick<CloneSettings, "main" | "saved">
 ): ConnectionCandidate[] {
   const all: Array<{ source: ConnectionCandidate["source"]; url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
     { source: "saved", url: saved?.url },
     { source: "env", url: process.env.DATABASE_URL },
-    ...BASE_ENV_FILES.map((file) => ({
+    ...baseEnvFiles(main).map((file) => ({
       source: "dotenv" as const,
-      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? "DATABASE_URL"),
+      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? main.envKey.value),
     })),
   ];
   return all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
@@ -262,22 +303,28 @@ export function namingFor(name: string): NamingConfig | null {
 export function assertBaseUrl(connectionString: string, allowRemote: boolean): string {
   const baseDbName = dbNameFromConnectionString(connectionString);
   if (!baseDbName) {
-    throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)");
+    throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)", {
+      code: "BAD_CONNECTION_STRING",
+    });
   }
   const targets = connectionTargets(connectionString);
   if (targets === null) {
-    throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25");
+    throw new RefusalError("the connection string can't be read — write a % in its user, password or parameters as %25", {
+      code: "BAD_CONNECTION_STRING",
+    });
   }
   if (!targets.sameServer) {
     throw new RefusalError(
-      "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database"
+      "the connection string is ambiguous — its host/port parameters (or $PGHOST/$PGPORT) send SQL and pg_dump/pg_restore to different servers. Put the host and port in the URL itself: postgres://host:port/database",
+      { code: "BAD_CONNECTION_STRING" }
     );
   }
   // Every verb here creates databases and disconnects clients, which is only ever
   // expected on a developer's own machine.
   if (!(allowRemote || isLocalTargets(targets))) {
     throw new RefusalError(
-      "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)"
+      "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)",
+      { code: "REMOTE_SERVER" }
     );
   }
   // A name the branch databases can't be derived from is refused here too, before anything relies on it.
@@ -287,6 +334,13 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
 
 /** A copy that Branchkit made to work with: a branch, checkpoint, shadow or snapshot database, never a base. */
 export const isDerivedDb = (meta: DbMeta): boolean => hasRecord(meta) && ![undefined, "backup", "base"].includes(kindOf(meta));
+
+/** Why `name`, for which {@link isDerivedDb} holds, can't be the base. */
+export const derivedBaseError = (name: string): RefusalError =>
+  new RefusalError(
+    `"${name}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`,
+    { code: "BAD_BASE" }
+  );
 
 /** Whether `name` is one a branch of the base in `baseUrl` would get: all that tells a branch database once it is dropped. */
 export function isBranchNameOf(name: string, baseUrl: string): boolean {
@@ -338,23 +392,39 @@ export async function buildContext(
   const place = opts.place ?? (await locateRepo(folderOf(opts)));
   const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
-  const saved = readSettings(settingsFile);
-  const candidates = connectionCandidates(opts, mainWorktreeRoot, saved);
+  const settings = await loadSettings(place);
+  const { main, saved } = settings;
+  for (const warning of settings.at(worktreePath).project?.warnings ?? []) {
+    onEvent({ data: `warning: ${warning}`, type: "log" });
+  }
+  const candidates = connectionCandidates(opts, mainWorktreeRoot, settings);
   const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
   if (!candidate) {
+    const { envKey } = main;
+    const here = settings.at(worktreePath).envKey;
+    const onlyHere =
+      here.source === "project" && here.value !== envKey.value
+        ? `. The ${here.value} of this branch's ${SETTINGS_FILENAME} only counts here once that is on the main branch: until then, run \`branchkit init --env-key ${here.value}\``
+        : "";
     throw new RefusalError(
-      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`
+      `no connection string found — run \`branchkit init\`, pass --url, set DATABASE_URL, or add a ${envKey.value} line to ${join(mainWorktreeRoot, baseEnvFiles(main)[0])}${onlyHere}`,
+      { code: "NO_CONNECTION_STRING" }
     );
   }
   const connectionString = candidate.url;
   const allowRemote = Boolean(opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote));
   const baseDbName = assertBaseUrl(connectionString, allowRemote);
   const naming = defaultNamingForBase(baseDbName);
+  const migration = await detectMigration(mainWorktreeRoot, main.migrations);
+  const problem = migrationsProblem(migration, main);
+  if (problem !== null) {
+    onEvent({ data: `warning: ${problem}. Until that is right, promote and merge refuse`, type: "log" });
+  }
   // The server is probed once the connector exists, below; tools are only resolved after that.
   const tools: ToolsFor = { dir: saved?.pgBinDir, serverMajor: null, url: connectionString };
   const { connector, ctx } = createWorktreeOpsContext({
     connectionString,
-    migration: await detectMigration(mainWorktreeRoot),
+    migration,
     naming,
     onEvent,
     // allowExitOnIdle: a parked maintenance connection must not hold the process open.
@@ -367,6 +437,24 @@ export async function buildContext(
       },
     },
   });
+  ctx.keepCounters = async (from, to) => {
+    const reason = await keepCounters(connectionString, from, to);
+    // Asked again after the swap, from the backup. It was said then.
+    if (reason !== null && from === baseDbName) {
+      onEvent({ data: `note: from now on, the branch databases that exist give out ids by themselves: ${reason}`, type: "log" });
+    }
+  };
+  if (saved?.sharedIds) {
+    ctx.shareCounters = async (dbName) => {
+      const reason = await shareCounters(connectionString, baseDbName, dbName);
+      if (reason !== null) {
+        onEvent({
+          data: `note: this database gives out ids by itself, so new rows can get an id that a row elsewhere has too: ${reason}. To not try this again: branchkit config --shared-ids off`,
+          type: "log",
+        });
+      }
+    };
+  }
   // `new` writes a BRANCH database's URL into .env.local, and whatever loads that file
   // into the shell (direnv, an agent harness) hands it back here as $DATABASE_URL.
   // Taking it as base would grow a nested family (a snapshot of the branch, then
@@ -374,9 +462,7 @@ export async function buildContext(
   const baseMeta = await readDbMeta(connector, baseDbName);
   if (isDerivedDb(baseMeta)) {
     await connector.end();
-    throw new RefusalError(
-      `"${baseDbName}" is a Branchkit branch database, not your base — the connection string must point at the base dev database (pass --url, or fix DATABASE_URL)`
-    );
+    throw derivedBaseError(baseDbName);
   }
   tools.serverMajor = await serverMajorVersion(connector);
   return {
@@ -385,10 +471,11 @@ export async function buildContext(
     ctx,
     toolsIssue: () => localToolsIssue(tools),
     dispose: () => connector.end(),
-    injection: saved?.injection ?? DEFAULT_ENV,
     inPrimary,
     mainWorktreeRoot,
+    migration,
     naming,
+    settings,
     settingsFile,
     worktreePath,
   };

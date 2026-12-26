@@ -25,6 +25,7 @@ const summary: Summary = {
   envFileProblem: null,
   envKey: "DATABASE_URL",
   firstTime: false,
+  fromProject: { envFile: false, envKey: false, migrations: null },
   leave: "cancel",
   migrations: { path: "prisma/migrations", tool: "Prisma" },
   project: "shop",

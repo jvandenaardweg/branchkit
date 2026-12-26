@@ -19,6 +19,7 @@ import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, onBaseAnyhow, resetBranchDb } from "../actions/branch-db";
+import { countingClosed } from "../actions/closed-connections";
 import { pointWorktreeAt } from "../actions/env-files";
 import { promoteBranchDb } from "../actions/promote";
 import type { CliContext } from "../context";
@@ -46,7 +47,8 @@ export async function execute(
 ): Promise<string> {
   const { ctx } = context;
   const home = homedir();
-  const envNote = (file: string): string => ` — ${context.injection.key} written to ${escaped(tilde(file, home))}`;
+  const keyAt = (path: string): string => context.settings.at(path).envKey.value;
+  const envNote = (path: string, file: string): string => ` — ${keyAt(path)} written to ${escaped(tilde(file, home))}`;
   const leftNote = ({ left }: RedirectResult): string =>
     left.length === 0 ? "" : ` — ${left.map((entry) => entry.key).join(", ")} could not be changed: start the app with \`branchkit run\``;
   // A worktree's row is no database: what it copies or writes is the base it shares.
@@ -61,7 +63,7 @@ export async function execute(
         await assertStillOn(context, worktreeOf(db), db.name);
       }
       const result = await pointWorktreeAt(context, worksOn, worktreeOf(db));
-      return `wrote ${context.injection.key} to ${escaped(tilde(result.envFile, home))}${leftNote(result)}`;
+      return `wrote ${keyAt(worktreeOf(db))} to ${escaped(tilde(result.envFile, home))}${leftNote(result)}`;
     }
     case "use-base": {
       const path = worktreeOf(db);
@@ -73,19 +75,21 @@ export async function execute(
     case "fork": {
       const checkout = await settleCheckout(ctx, db.role === "worktree" ? worktreeOf(db) : context.worktreePath);
       if (db.role !== "worktree" && !isStillHere(checkout, tree)) {
-        throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`);
+        throw new RefusalError(`${tilde(context.worktreePath, home)} is on another branch now — nothing done`, {
+          code: "CHANGED_MEANWHILE",
+        });
       }
       const result = await createBranchDb(context, checkout, { from: action === "fork" ? db.name : undefined });
       const hookNote = result.needsHook ? " — `branchkit hook install` has the env file follow when you switch branches" : "";
-      return `${result.database} ready${envNote(result.envFile)}${leftNote(result)}${hookNote}`;
+      return `${result.database} ready${envNote(checkout.identity.path, result.envFile)}${leftNote(result)}${hookNote}`;
     }
     case "checkpoint": {
       await saveCheckpoint(ctx, db.name, input);
       return `saved checkpoint "${slugifyCheckpointName(input)}" of ${db.name}`;
     }
     case "reset": {
-      const result = await resetBranchDb(context, db.name, worktreeOf(db));
-      return `${result.database} reset${envNote(result.envFile)}${leftNote(result)}`;
+      const { closed, result } = await countingClosed(ctx.connector, db.name, () => resetBranchDb(context, db.name, worktreeOf(db)));
+      return `${result.database} reset${envNote(worktreeOf(db), result.envFile)}${leftNote(result)}${closed === null ? "" : ` — ${closed}`}`;
     }
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
@@ -105,7 +109,7 @@ export async function execute(
       return `backed up to ${await backupBase(ctx)}`;
     case "pin":
       await setWorktreeDbProtected(ctx.connector, context.naming, db.name, !db.pinned);
-      return `${db.pinned ? "unpinned" : "pinned"} ${db.name}`;
+      return `${db.pinned ? "unprotected" : "protected"} ${db.name}`;
     case "drop":
       if (isCheckpoint(db)) {
         await dropCheckpoint(ctx, db.from, db.checkpoint);

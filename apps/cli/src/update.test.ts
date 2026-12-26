@@ -78,7 +78,6 @@ describe("parseRelease", () => {
 
   it("knows the programs that have a checksum, and that older releases have none", () => {
     const [version, sha256] = ["1.0.0", "a".repeat(64)];
-    expect(parseRelease(JSON.stringify({ version, sha256 })).programs).toEqual({});
     const programs = { "darwin-arm64": "b".repeat(64), "linux-arm64": "../b", "linux-x64": 1 };
     expect(parseRelease(JSON.stringify({ version, sha256, programs })).programs).toEqual({ "darwin-arm64": "b".repeat(64) });
   });

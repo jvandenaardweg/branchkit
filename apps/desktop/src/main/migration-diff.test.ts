@@ -1,7 +1,9 @@
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { FakePg } from "@branchkit/core/testing/fake-pg";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import type { DbMeta } from "@branchkit/core/worktree-ops";
 import type { WorktreeInfo } from "@branchkit/node/git";
 import { describe, expect, it } from "vitest";
 
@@ -44,7 +46,17 @@ class FakeAdapter implements MigrationAdapter {
   }
 }
 
-const CONNECTOR: PgConnector = { withClient: () => Promise.reject(new Error("connector should not be used")) };
+/** A server with these databases, all made by Branchkit. */
+function serverWith(dbs: Record<string, DbMeta>): FakePg {
+  const pg = new FakePg();
+  for (const [name, meta] of Object.entries(dbs)) {
+    pg.dbs.add(name);
+    pg.comments.set(name, { clonedFrom: "app_snap", ...meta });
+  }
+  return pg;
+}
+
+const CONNECTOR = serverWith({ app_dev_wt_feature: {} });
 
 const WORKTREES: WorktreeInfo[] = [
   { path: "/repo", branch: "main", isMain: true, head: "aaa" },
@@ -101,6 +113,23 @@ describe("worktreeMigrationDiff", () => {
     ];
     const diff = await worktreeMigrationDiff(deps(new FakeAdapter({}, {}), worktrees), "/repo/wt-detached");
     expect(diff).toEqual({ counts: { destructive: 0, total: 0, warn: 0 }, migrations: [] });
+  });
+
+  it("returns an empty diff, and reads no database, for a worktree without one of its own", async () => {
+    const worktrees = [
+      ...WORKTREES,
+      // Linked to the database whose name the branch of the first one derives.
+      { branch: "renamed", head: "ccc", isMain: false, path: "/repo/wt-renamed", token: "wt_aaaaaaaaaaaa" },
+    ];
+    const held = serverWith({
+      app_dev_wt_feature: { worktreeBranch: "renamed", worktreePath: "/repo/wt-renamed", worktreeToken: "wt_aaaaaaaaaaaa" },
+    });
+    for (const connector of [serverWith({}), held]) {
+      const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] });
+      const diff = await worktreeMigrationDiff({ ...deps(adapter, worktrees), connector }, "/repo/wt-feature");
+      expect(diff).toEqual({ counts: { destructive: 0, total: 0, warn: 0 }, migrations: [] });
+      expect(adapter.journalDirsByDb).toEqual({});
+    }
   });
 
   it("returns an empty diff with the none adapter (applied history unknown)", async () => {

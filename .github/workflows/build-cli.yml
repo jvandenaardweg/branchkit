@@ -5,8 +5,8 @@ name: Build CLI
 # the programs on their systems against a real Postgres. release-cli.yml calls it for a tag.
 
 on:
-  # GitHub often has no Mac free, so a pull request that only changes the lockfile or these docs does not wait for one:
-  # `main` builds it after the merge. The other Markdown files go into the program.
+  # A pull request that only changes the lockfile or these docs does not wait for this: `main` builds it after the merge.
+  # The other Markdown files go into the program.
   pull_request:
     paths:
       - .github/workflows/build-cli.yml
@@ -44,27 +44,31 @@ env:
 
 jobs:
   # They run code from npm packages, so they can't sign, publish or change the repository.
-  programs:
-    name: programs (${{ matrix.targets }})
+  linux:
+    name: programs (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        # ci.yml tests on Postgres 18.
         include:
-          - { runner: ubuntu-latest, targets: linux-x64, postgres: 13 19 }
-          - { runner: ubuntu-24.04-arm, targets: linux-arm64, postgres: 14 16 }
-          # For both kinds of Mac: Apple's tools build for Intel too, and Rosetta runs it.
-          - { runner: macos-latest, targets: darwin-arm64 darwin-x64, postgres: 17 }
+          - { runner: ubuntu-latest, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+    env:
+      TARGETS: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v7
+      # Some Macs lose their network for minutes. With these limits such a job fails early, and restart-lost-jobs.yml starts it
+      # again: one that comes to the limit of the whole job counts as stopped by somebody.
+      - &checkout
+        uses: actions/checkout@v7
+        timeout-minutes: 5
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
 
       # The signature names the commit this workflow runs from, so that has to be the one it builds.
-      - name: Assert the tag is the commit this runs from
+      - &assert-tag
+        name: Assert the tag is the commit this runs from
         if: inputs.tag
         run: |
           if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
@@ -72,28 +76,34 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@v6
+      - &pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 5
 
-      - uses: actions/setup-node@v7
+      - &node
+        uses: actions/setup-node@v7
+        timeout-minutes: 5
         with:
           node-version-file: .nvmrc
           # Other workflows fill that cache too, with the code of every package: a release takes nothing from it.
           cache: ${{ !inputs.tag && 'pnpm' || '' }}
 
       # Without the desktop app and its Electron.
-      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+      - &install
+        run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+        timeout-minutes: 5
 
       # A release builds them again from PostgreSQL's source.
-      - name: Cache pg_dump and pg_restore
+      - &pg-tools
+        name: Cache pg_dump and pg_restore
         if: ${{ !inputs.tag }}
         uses: actions/cache@v6
         with:
           path: apps/cli/out/pg-tools
-          key: pg-tools-${{ matrix.targets }}-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
+          key: pg-tools-${{ env.TARGETS }}-${{ hashFiles('apps/cli/scripts/pg-tools.sh') }}
 
-      - name: Build
-        env:
-          TARGETS: ${{ matrix.targets }}
+      - &build
+        name: Build
         run: for target in $TARGETS; do node apps/cli/scripts/one-file.mjs "$target"; done
 
       # Before the tests, so that nothing they start can change it. A release still waits for them.
@@ -104,36 +114,151 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # The whole suite sends its commands to the program.
-      - name: Test
-        if: runner.os == 'Linux'
-        env:
-          BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.targets }}/branchkit
-          VERSIONS: ${{ matrix.postgres }}
-        run: |
-          for version in $VERSIONS; do
-            BRANCHKIT_TEST_PG="$version" pnpm --filter=@branchkit/cli exec vitest run integration
-          done
+      # The tests use some of their own, beside the ones in the program. In an archive, as an artifact loses what may be run.
+      - name: Pack pg_dump and pg_restore
+        run: tar -czf pg-tools.tar.gz -C apps/cli/out pg-tools
 
-      # No Docker there, which the rest of the suite needs.
-      - name: Test on a Mac
-        if: runner.os == 'macOS'
-        env:
-          BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
-          BRANCHKIT_TEST_URL: postgres://postgres@127.0.0.1:55432/postgres
-          LC_ALL: en_US.UTF-8
-          TARGETS: ${{ matrix.targets }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg-tools-${{ matrix.target }}
+          path: pg-tools.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  # Each version of Postgres on a runner of its own, as one after the other they take several times as long. The whole suite sends
+  # its commands to the program, and the end-to-end tests do on the first version. ci.yml tests on Postgres 18 and 13, so a pull
+  # request does not wait here for the second version of each system: `main` and a release do.
+  test:
+    name: test (${{ matrix.target }}, ${{ matrix.tests }}, Postgres ${{ matrix.postgres }}, ${{ matrix.shard }})
+    needs: linux
+    runs-on: ${{ matrix.target == 'linux-x64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+        target: [linux-x64, linux-arm64]
+        tests: [integration, src/e2e]
+        postgres: ${{ fromJSON(github.event_name == 'pull_request' && '[19, 14]' || '[19, 13, 14, 16]') }}
+        exclude:
+          - { target: linux-x64, postgres: 14 }
+          - { target: linux-x64, postgres: 16 }
+          - { target: linux-arm64, postgres: 19 }
+          - { target: linux-arm64, postgres: 13 }
+          - { tests: src/e2e, postgres: 13 }
+          - { tests: src/e2e, postgres: 16 }
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+
+      # Prisma and Drizzle are for these tests only.
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..." --filter="./tests/fixtures/**"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{programs-${{ matrix.target == 'linux-x64' && 'ubuntu-latest' || 'ubuntu-24.04-arm' }},pg-tools-${{ matrix.target }}}"
+          path: apps/cli/out
+          merge-multiple: true
+
+      - name: Unpack the program
         run: |
-          brew install --quiet "postgresql@$BRANCHKIT_TEST_PG"
-          bin="$(brew --prefix "postgresql@$BRANCHKIT_TEST_PG")/bin"
-          "$bin/initdb" --username=postgres --auth=trust "$RUNNER_TEMP/pg" >/dev/null
-          "$bin/pg_ctl" --pgdata="$RUNNER_TEMP/pg" --options="-p 55432" --log="$RUNNER_TEMP/pg.log" --wait start
-          for target in $TARGETS; do
-            BRANCHKIT_BIN="$PWD/apps/cli/out/$target/branchkit" pnpm --filter=@branchkit/cli exec vitest run one-file
-          done
+          mkdir apps/cli/out/${{ matrix.target }}
+          tar -xzf apps/cli/out/branchkit-${{ matrix.target }}.tar.gz -C apps/cli/out/${{ matrix.target }}
+          tar -xzf apps/cli/out/pg-tools.tar.gz -C apps/cli/out
+
+      - name: Test
+        env:
+          BRANCHKIT_BIN: ${{ github.workspace }}/apps/cli/out/${{ matrix.target }}/branchkit
+          BRANCHKIT_TEST_PG: ${{ matrix.postgres }}
+        run: pnpm --filter=@branchkit/cli exec vitest run ${{ matrix.tests }} --shard=${{ matrix.shard }}
+
+  # GitHub has Intel Macs free far more often than the others. Apple's tools build for both kinds there. Not macOS 26: some of
+  # those freeze halfway, and then no limit works and nothing starts the job again.
+  # https://github.com/actions/runner-images/issues/15596
+  mac:
+    name: ${{ matrix.uploads && 'programs (darwin-x64 darwin-arm64)' || format('test (darwin-x64, {0})', matrix.tests) }}
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    # Two Macs side by side, as the tests take twice as long on one. Both build the programs: a Mac that waits for those of another
+    # one gains nothing. A release has one Mac, so that all tests get exactly the program that people download.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(inputs.tag && '[{ "uploads": true, "tests": "" }]' || '[
+            { "uploads": true, "tests": "one-file e2e/terminal e2e/earlier-releases" },
+            { "uploads": false, "tests": "e2e/killed" }
+          ]') }}
+    env:
+      TARGETS: darwin-x64 darwin-arm64
+    steps:
+      - *checkout
+      - *assert-tag
+      - *pnpm
+      - *node
+      - *install
+      - *pg-tools
+      - *build
+      - uses: actions/upload-artifact@v7
+        if: matrix.uploads
+        with:
+          name: programs-macos-15-intel
+          path: apps/cli/out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Test on a Mac
+        run: apps/cli/scripts/test-on-mac.sh darwin-x64 ${{ matrix.tests }}
+
+  # The other program for a Mac. A pull request does not wait for this kind of Mac: often GitHub has none free, and cancels
+  # the job after 15 minutes. A release does, and restart-lost-jobs.yml starts it again.
+  apple-silicon:
+    name: test (darwin-arm64)
+    needs: mac
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        timeout-minutes: 5
+
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ !inputs.tag && 'pnpm' || '' }}
+
+      - run: pnpm install --frozen-lockfile --filter="@branchkit/cli..."
+        timeout-minutes: 5
+
+      - uses: actions/download-artifact@v8
+        timeout-minutes: 5
+        with:
+          name: programs-macos-15-intel
+          path: apps/cli/out
+
+      - name: Unpack the program
+        run: |
+          mkdir apps/cli/out/darwin-arm64
+          tar -xzf apps/cli/out/branchkit-darwin-arm64.tar.gz -C apps/cli/out/darwin-arm64
+          codesign --verify --strict apps/cli/out/darwin-arm64/branchkit
+
+      # The tests use some of their own, beside the ones in the program.
+      - name: Build pg_dump and pg_restore
+        run: apps/cli/scripts/pg-tools.sh darwin-arm64
+
+      - name: Test
+        run: apps/cli/scripts/test-on-mac.sh darwin-arm64
 
   release-files:
-    needs: programs
+    needs: [linux, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

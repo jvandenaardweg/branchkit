@@ -130,6 +130,11 @@ export async function dropUnchanged(target: Client, { after, before, table }: Ch
       gone AS (DELETE FROM ${before} t USING same WHERE ${rowText("t", table)} = same.content)
       DELETE FROM ${after} t USING same WHERE ${rowText("t", table)} = same.content`);
   }
+  return hasRows(target, { after, before });
+}
+
+/** Whether the source changed anything, by what is left in `before` and `after`. */
+export async function hasRows(target: Client, { after, before }: Pick<Change, "after" | "before">): Promise<boolean> {
   const { some } = await queryRow<{ some: boolean }>(
     target,
     `SELECT EXISTS (SELECT FROM ${before}) OR EXISTS (SELECT FROM ${after}) AS some`
