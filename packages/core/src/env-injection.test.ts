@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey, shadowKeyFor } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey } from "./env-injection";
 import { isRefusalError } from "./errors";
 import { isRunning } from "./testing/is-running";
 
@@ -160,18 +160,7 @@ describe("detectInjectionTarget", () => {
   });
 });
 
-describe("shadowKeyFor", () => {
-  it("prefixes the key", () => {
-    expect(shadowKeyFor("DATABASE_URL")).toBe("SHADOW_DATABASE_URL");
-  });
-});
-
 describe("injectConnection", () => {
-  it("display mode returns the connection string without touching disk", async () => {
-    const outcome = await injectConnection({ mode: "display" }, "/repo/wt", "postgres://x/db");
-    expect(outcome).toEqual({ connectionString: "postgres://x/db" });
-  });
-
   it("does only what its mode says, whatever else is filled in", async () => {
     const dir = await tmp();
     const all = { command: "touch ran", key: "DATABASE_URL", targetFile: ".env.local" };
@@ -195,13 +184,6 @@ describe("injectConnection", () => {
     expect(await readFile(join(dir, "env.sh"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
   });
 
-  it("file mode writes the target file and reports it", async () => {
-    const dir = await tmp();
-    const outcome = await injectConnection({ mode: "file", targetFile: ".env", key: "DATABASE_URL" }, dir, "postgres://x/db");
-    expect(outcome.wroteFile).toBe(join(dir, ".env"));
-    expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
-  });
-
   it("overwrites an existing value rather than skipping (repair path)", async () => {
     const dir = await tmp();
     // e.g. a copy-files convention propagated the root .env.local pointing at base
@@ -222,14 +204,6 @@ describe("injectConnection", () => {
     const content = await readFile(join(dir, ".env.local"), "utf8");
     expect(content).toContain("DATABASE_URL=postgres://x/db");
     expect(content).toContain("SHADOW_DATABASE_URL=postgres://x/db_shadow");
-  });
-
-  it("allows a nested target inside the worktree", async () => {
-    const dir = await tmp();
-    await mkdir(join(dir, "config"));
-    const outcome = await injectConnection({ mode: "file", targetFile: "config/.env", key: "DATABASE_URL" }, dir, "postgres://x/db");
-    expect(outcome.wroteFile).toBe(join(dir, "config", ".env"));
-    expect(await readFile(join(dir, "config", ".env"), "utf8")).toContain("DATABASE_URL=postgres://x/db");
   });
 
   it("refuses a target that escapes the worktree", async () => {

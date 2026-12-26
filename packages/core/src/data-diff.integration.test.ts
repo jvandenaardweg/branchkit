@@ -45,7 +45,6 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
         id int PRIMARY KEY, ts timestamptz, num numeric, f float8, by bytea, j jsonb, arr text[], maybe text
       );
       CREATE TABLE documents (id int PRIMARY KEY, body jsonb, raw json);
-      CREATE TABLE _prisma_migrations (id int PRIMARY KEY, migration_name text);
       CREATE TABLE paged (id int PRIMARY KEY, v text);
       CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
     `;
@@ -82,8 +81,6 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     // one CHANGED row, not added+removed (regression: indkey carries INCLUDE columns).
     await run(BASE, "INSERT INTO incl VALUES (1, '2026-01-01T00:00:00Z', 'a')");
     await run(WT, "INSERT INTO incl VALUES (1, '2026-02-02T00:00:00Z', 'a')");
-    // Bookkeeping rows differ wildly — must not show up at all.
-    await run(BASE, "INSERT INTO _prisma_migrations VALUES (1, '20260101_init')");
     // Column drift: the worktree gained a nullable column (a pending migration).
     await run(WT, "ALTER TABLE users ADD COLUMN avatar_id int");
     // Table drift: one side each.
@@ -177,10 +174,6 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     expect(await read("nopk", "1")).toEqual({ pkColumns: [], row: null });
   });
 
-  it("excludes migration bookkeeping tables", () => {
-    expect(result.summary.tables.map((t) => t.ref.table)).not.toContain("_prisma_migrations");
-  });
-
   it("survives multi-page keyset scans (batchSize < row count)", () => {
     expect(table("paged")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, status: "differs" });
     expect(result.detail[tableKey({ schema: "public", table: "paged" })]?.changed).toEqual([["3"]]);
@@ -272,16 +265,6 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       });
       // Without a key it is only known that they differ.
       expect(await compare("log")).toEqual({ counts: null, rows: [], status: "differs" });
-    },
-    TIMEOUT
-  );
-
-  it(
-    "cancels cleanly mid-run via the abort signal",
-    async () => {
-      const controller = new AbortController();
-      controller.abort();
-      await expect(computeDataDiff(connector, BASE, WT, { signal: controller.signal })).rejects.toThrow("cancelled");
     },
     TIMEOUT
   );

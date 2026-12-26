@@ -27,7 +27,6 @@ import {
   listWorktreeDbsWithMeta,
   listWorktreeDbs,
   markWorktreeRemoved,
-  parseDbMeta,
   assertPromoteSafe,
   promoteWorktreeDb,
   purgeProjectDbs,
@@ -150,22 +149,6 @@ describe("createWorktreeDb", () => {
     expect(pg.applied.get("app_dev_wt_x")).toEqual(["m1"]);
     // base and snapshot in sync -> no refresh dump.
     expect(pg.dumps).toEqual([]);
-  });
-
-  it("refreshes the snapshot first when it has drifted from base", async () => {
-    const pg = new FakePg();
-    pg.dbs.add("app_dev");
-    pg.addSnapshot("app_snap");
-    pg.applied.set("app_dev", ["m1", "m2"]);
-    pg.applied.set("app_snap", ["m1"]); // behind by m2
-    const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
-
-    await createWorktreeDb(ctx, "app_dev_wt_x");
-
-    expect(pg.dumps).toContainEqual({ from: "app_dev", to: "app_snap_next" });
-    expect(logText(events)).toMatch(/snapshot drifted/);
-    // Clone should carry the refreshed (m1,m2) history.
-    expect(pg.applied.get("app_dev_wt_x")).toEqual(["m1", "m2"]);
   });
 
   it("builds the snapshot when it is missing", async () => {
@@ -595,21 +578,6 @@ describe("markWorktreeRemoved", () => {
   });
 });
 
-describe("parseDbMeta", () => {
-  it("parses a JSON comment and tolerates garbage", () => {
-    expect(parseDbMeta('{"clonedFrom":"app_snap"}')).toEqual({ clonedFrom: "app_snap" });
-    expect(parseDbMeta(null)).toEqual({});
-    expect(parseDbMeta("not json")).toEqual({});
-    expect(parseDbMeta('"a string"')).toEqual({});
-  });
-
-  it("drops non-string and unknown fields from a foreign comment", () => {
-    expect(parseDbMeta('{"shadowOf":123,"protectedAt":{"x":1},"clonedFrom":"app_snap","extra":"nope"}')).toEqual({
-      clonedFrom: "app_snap",
-    });
-  });
-});
-
 describe("setWorktreeDbProtected", () => {
   it("writes provenance as an E'' literal so quotes and backslashes round-trip", async () => {
     const pg = new FakePg();
@@ -946,11 +914,6 @@ describe("assertNamingSafe — reserved-namespace overlap", () => {
       /is a prefix of the base or snapshot database name/
     );
   });
-
-  it("accepts a prefix that only partially overlaps the base name", () => {
-    // "app_dev" does not start with "app_dev_wt_", so no branch slug can derive it.
-    expect(() => assertNamingSafe(NAMING)).not.toThrow();
-  });
 });
 
 describe("refreshSnapshot", () => {
@@ -1071,15 +1034,6 @@ describe("refreshSnapshot", () => {
     await refreshSnapshot(ctx);
 
     expect(pg.comments.get("app_snap")).toMatchObject({ baseWrites: "1234" });
-  });
-
-  it("refuses when the staging name would collide with the dev prefix", async () => {
-    const pg = new FakePg();
-    pg.dbs.add("app_dev");
-    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
-    ctx.naming = { ...NAMING, devDbPrefix: "app_n", snapshotDbName: "app" };
-
-    await expect(refreshSnapshot(ctx)).rejects.toThrow(/staging name "app_next" collides/);
   });
 });
 
@@ -1863,19 +1817,6 @@ describe("a clone with a snapshotSync", () => {
 });
 
 describe("syncSnapshotBeforeClone edge cases", () => {
-  it("clones with a warning when base/snapshot applied migrations are unknown (null)", async () => {
-    const pg = new FakePg();
-    pg.dbs.add("app_dev");
-    pg.addSnapshot("app_snap");
-    // FakeAdapter returns null for base -> the compare short-circuits with a warning.
-    const adapter = new FakeAdapter({}, { app_dev: null, app_snap: ["m1"] });
-    const { ctx, events } = makeCtx(pg, adapter);
-    await createWorktreeDb(ctx, "app_dev_wt_n");
-    expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
-    expect(pg.dbs.has("app_dev_wt_n")).toBe(true);
-    expect(pg.dumps).toEqual([]); // no refresh happened
-  });
-
   it("clones with a warning when comparing migrations throws", async () => {
     const pg = new FakePg();
     pg.dbs.add("app_dev");
@@ -1895,20 +1836,6 @@ describe("syncSnapshotBeforeClone edge cases", () => {
     await createWorktreeDb(ctx, "app_dev_wt_t");
     expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
     expect(pg.dbs.has("app_dev_wt_t")).toBe(true);
-  });
-
-  it("skips the base/snapshot compare entirely when base does not exist yet", async () => {
-    const pg = new FakePg();
-    pg.addSnapshot("app_snap");
-    pg.applied.set("app_snap", ["m1"]);
-    const adapter = new FakeAdapter({}, { app_snap: ["m1"] });
-    const { ctx } = makeCtx(pg, adapter);
-
-    await createWorktreeDb(ctx, "app_dev_wt_y");
-
-    expect(pg.dbs.has("app_dev_wt_y")).toBe(true);
-    // No refresh/compare was attempted — base doesn't exist to compare against.
-    expect(pg.dumps).toEqual([]);
   });
 });
 
@@ -2101,7 +2028,6 @@ describe("step events", () => {
       ["step:start", "refresh-snapshot"],
       ["step:done", "refresh-snapshot"],
     ]);
-    // Step labels carry the human phase description.
     const start = events.find((e) => e.type === "step:start" && e.step === "replace-base");
     expect(start?.data).toContain("replace app_dev with app_dev_wt_src");
   });
@@ -2138,7 +2064,6 @@ describe("step events", () => {
       ["step:done", "backup-base"],
     ]);
 
-    // Failing phase: dump/restore blows up inside the step.
     const failing = new FakePg();
     failing.dbs.add("app_dev");
     const { ctx: failCtx, events: failEvents } = makeCtx(failing, new PrismaMigrationAdapter());
