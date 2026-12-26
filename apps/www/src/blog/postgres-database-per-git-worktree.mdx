@@ -160,11 +160,9 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
 
 <H3 id="setup">Set up Branchkit once for your project</H3>
 
-1. Install Branchkit. This also adds a skill for your [coding agents](#agents):
+1. Install Branchkit. Let your [coding agent](#agents) do it, or run the command yourself. Both also add a skill for your agents:
 
-   ```sh
-   curl -fsSL https://branchkit.dev/install.sh | sh
-   ```
+   <Install />
 
 2. Open a new terminal in the folder of your project, and run:
 
@@ -254,6 +252,8 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database.
 
 Branchkit’s skill is a short text that agents such as Claude Code and Codex read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
+
+<Install only="prompt" />
 
 <H2 id="compare">Copying by hand and Branchkit compared</H2>
 

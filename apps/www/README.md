@@ -35,6 +35,9 @@ Each article is an `.mdx` file in `src/blog`. It exports its sources and its con
   `highlight.ts`.
 - `<Figure of title>`: a drawing from `figures.tsx`, with a sentence or two that say the same without the picture.
   Each drawing has the tables and names of the shop, and is there in two sizes, for a phone and for a desktop.
+- `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
+  each. Every article has it. `only="prompt"` leaves out the command. Both texts come from `src/home/commands.ts`, also
+  on the homepage, so don't type them in an article: a test fails when you do.
 - `<Table>`: ways of working next to each other.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
   small pictures are in `ways.tsx`.
@@ -79,7 +82,8 @@ Cloudflare's free plan. Past that, the homepage answers with an error until the 
 
 Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
 `/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`, and on the pages under
-`/blog` `/c/prompt-blog` or `/c/install-blog`. Cloudflare counts the requests to every
+`/blog` `/c/prompt-blog` or `/c/install-blog`, or `/c/prompt-article` and `/c/install-article` in the text of an
+article. Cloudflare counts the requests to every
 address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan keeps those for
 about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 

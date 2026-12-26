@@ -82,11 +82,33 @@ it("copies a block of commands as it is written, and says so for two seconds", a
   expect(counted).toEqual([]);
 });
 
-it("copies the install command without the place where its address may break", async () => {
-  const commands = block("curl");
-  expect($$("wbr", commands)).toHaveLength(1);
-  await userEvent.click($(".copy", commands));
-  await expect.poll(() => navigator.clipboard.readText()).toBe(INSTALL);
+describe("the box to install Branchkit", () => {
+  const button = (kind: string): HTMLElement => $(`.install-box [data-copy=${kind}]`);
+
+  it.each([
+    ["prompt", PROMPT, "Prompt copied, ready to paste into your coding agent."],
+    ["install", INSTALL, "Command copied, ready to run in your terminal."],
+  ])("copies the %s, which is what it shows", async (kind, copied, said) => {
+    const label = button(kind).textContent;
+    await userEvent.click(button(kind));
+    await expect.poll(() => button(kind).textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(copied);
+    expect($("code", button(kind).parentElement as HTMLElement).textContent).toBe(copied);
+    expect(counted).toEqual([`/c/${kind}-article`]);
+    await expect.poll(() => $("#live").textContent).toBe(said);
+    // The text is next to the button, so there is no panel that says it again.
+    expect($$(".said")).toEqual([]);
+    await expect.poll(() => button(kind).textContent, { timeout: 3000 }).toBe(label);
+  });
+
+  it("selects the text when copying does not work", async () => {
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    await userEvent.click(button("install"));
+    await expect.poll(() => button("install").textContent).toBe("Copy failed");
+    expect(String(getSelection())).toBe(INSTALL);
+    await expect.poll(() => $("#live").textContent).toBe("Copying failed, so copy this text yourself.");
+  });
 });
 
 it("says so when copying does not work", async () => {

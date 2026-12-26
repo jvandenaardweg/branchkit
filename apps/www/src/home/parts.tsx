@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-import { REPO, SITE } from "./commands";
-import type { CopyKind } from "./copy";
+import { INSTALL, REPO } from "./commands";
+import type { CopyKind } from "./commands";
 
 export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 
@@ -41,6 +41,19 @@ export function Logo() {
   );
 }
 
+/** The install command. It may go on at the next line after the last slash of its address, and nowhere else. */
+export function Command() {
+  const [program, flag, address, ...rest] = INSTALL.split(" ");
+  const file = address.lastIndexOf("/") + 1;
+  return (
+    <>
+      <span className="program">{program}</span> <span className="stay flag">{flag}</span> {address.slice(0, file)}
+      <wbr />
+      {address.slice(file)} <span className="stay">{rest.join(" ")}</span>
+    </>
+  );
+}
+
 /** The last thing on a page. */
 export function Install({ place }: { place: string }) {
   return (
@@ -49,8 +62,7 @@ export function Install({ place }: { place: string }) {
       <div className="install">
         <code>
           <span className="sigil">$ </span>
-          curl <span className="stay">-fsSL</span> {SITE}/<wbr />
-          install.sh <span className="stay">| sh</span>
+          <Command />
         </code>
         <CopyButton kind="install" place={place}>
           Copy install command

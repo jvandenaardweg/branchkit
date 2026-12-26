@@ -1,11 +1,13 @@
 /** The site as the build renders it, and what the Worker answers. */
+import { readdirSync, readFileSync } from "node:fs";
+
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ARTICLES } from "./blog/articles";
-import { INSTALL, PROMPT, SITE } from "./home/commands";
+import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
 const start = vi.hoisted(() => ({ fetch: vi.fn<(request: Request) => Promise<Response>>() }));
@@ -72,6 +74,11 @@ describe("a page", () => {
     expect(html).toMatch(/<div class="opening own"><p class="name">.*?<\/p>\s*<h2 id="branchkit"/s);
     // Every article starts with its answer, as bullets.
     const [, text] = html.split('<div class="cell prose">');
+    // And offers both ways to install Branchkit, in the same words.
+    for (const { name, button } of INSTALLS) {
+      expect(text).toContain(`</svg>${name}</p>`);
+      expect(text).toContain(`>${button}</button>`);
+    }
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
   });
 
@@ -147,6 +154,9 @@ describe("a page under /blog in markdown", () => {
     // Nothing is left of the components, the comments or the colors of the terminal.
     expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);
     expect(markdown).not.toContain("\u001B");
+    for (const { name, text: what } of INSTALLS) {
+      expect(text).toContain(unmarked(`${name}: \`\`\`${what === INSTALL ? "sh" : ""} ${what} \`\`\``));
+    }
     // A link to a part of the article also works from a file.
     expect(markdown).not.toContain("](#");
   });
@@ -204,4 +214,13 @@ describe("the Worker", () => {
 
 it("gives agents a prompt that has the install command in it", () => {
   expect(PROMPT).toContain(`\`${INSTALL}\``);
+});
+
+it("has the install command and the prompt in commands.ts only, so they are the same everywhere", () => {
+  const files = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf-8" }).filter((file) => /\.(?:tsx?|mdx)$/.test(file));
+  expect(files).toContain("home/commands.ts");
+  const typed = files.filter((file) =>
+    /curl -fsSL|Install the branchkit CLI/.test(readFileSync(`${import.meta.dirname}/${file}`, "utf-8"))
+  );
+  expect(typed.toSorted()).toEqual(["home/commands.ts", "site.test.ts"]);
 });

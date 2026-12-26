@@ -1,5 +1,5 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
-import { SITE } from "../home/commands";
+import { INSTALLS, SITE } from "../home/commands";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
@@ -12,7 +12,7 @@ interface Element {
 }
 
 /** Here each of these is only its name, where the page gets a component. */
-const COMPONENTS = Object.fromEntries(["H2", "H3", "Figure", "Table", "Ways", "Opening"].map((name) => [name, name]));
+const COMPONENTS = Object.fromEntries(["H2", "H3", "Figure", "Install", "Table", "Ways", "Opening"].map((name) => [name, name]));
 
 const all = (content: Content): Exclude<Content, Content[]>[] => (Array.isArray(content) ? content.flatMap(all) : [content]);
 const elements = (content: Content) => all(content).filter((part) => typeof part === "object");
@@ -94,6 +94,12 @@ function blocks(content: Content, url: string): string[] {
       case "Figure": {
         // Someone who can't see the picture has its explanation.
         return [`**Picture: ${inline(props.title, url)}**`, ...blocks(props.children, url)];
+      }
+      case "Install": {
+        return INSTALLS.filter(({ kind }) => !props.only || kind === props.only).flatMap(({ kind, name, text: what }) => [
+          `${name}:`,
+          `\`\`\`${kind === "install" ? "sh" : ""}\n${what}\n\`\`\``,
+        ]);
       }
       case "Ways": {
         const { byHand, branchkit } = props;
