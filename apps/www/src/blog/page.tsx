@@ -57,19 +57,22 @@ interface CardProps {
   begin?: boolean;
   heading?: "h2" | "h3";
 }
+/** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
 const Card = ({ article, big, begin, heading: Heading = "h2" }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={`/blog/${article.slug}`}>
     <div className="panel">
       <Cover scene={article.cover} />
     </div>
     <div className="txt">
-      {begin && <p className="small">Start here</p>}
-      <Heading>{article.title}</Heading>
-      <p>{article.summary}</p>
       <p className="meta">
         <span>{article.subject}</span>
         <Day date={article.published} />
       </p>
+      <Heading>{article.title}</Heading>
+      <p>{article.summary}</p>
+      <div className="go">
+        <span className="btn line">{begin ? "Start here" : "Read the article"}</span>
+      </div>
     </div>
   </a>
 );

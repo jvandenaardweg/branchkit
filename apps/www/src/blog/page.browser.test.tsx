@@ -38,6 +38,8 @@ const made = (count: number): Article[] =>
     first: i === 2,
   }));
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
+/** What each card says on its button. */
+const buttons = (): string[] => $$(".a-card .btn").map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
 
 beforeEach(async () => {
@@ -228,6 +230,7 @@ describe("below an article", () => {
     await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
     expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
     expect($$(".three .a-card")).toHaveLength(3);
+    expect(buttons()).toEqual(Array.from({ length: 3 }, () => "Read the article"));
     await show(<ArticlePage article={article} text={text} articles={[article, others[0]]} />);
     expect($$(".two .a-card")).toHaveLength(1);
   });
@@ -243,7 +246,8 @@ describe("the overview", () => {
   it("has one large card, without a filter, while there is one article", async () => {
     await show(<BlogPage articles={[ARTICLES.worktrees]} />);
     expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
-    expect($$(".filter, .a-card .small")).toEqual([]);
+    expect($$(".filter")).toEqual([]);
+    expect(buttons()).toEqual(["Read the article"]);
   });
 
   it("has every article of the website", async () => {
@@ -259,7 +263,7 @@ describe("the overview", () => {
     await show(<BlogPage articles={made(5)} />);
     expect(titles()).toEqual(["Article 3", "Article 1", "Article 2", "Article 4", "Article 5"]);
     expect(titles(".big")).toEqual(["Article 3"]);
-    expect($(".big .small").textContent).toBe("Start here");
+    expect(buttons()).toEqual(["Start here", ...Array.from({ length: 4 }, () => "Read the article")]);
     expect($$(".filter")).toEqual([]);
   });
 

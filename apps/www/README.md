@@ -23,8 +23,8 @@ in `scripts/og-image.mjs`.
 ## The blog
 
 `/blog` lists the articles in `src/blog/articles.ts`, newest first. An article with `first` is one to begin
-with, so it is on top. From six articles on, visitors can filter them by subject. Below an article are at most
-three others, first those about the same subject.
+with, so it is on top and its button says “Start here”. From six articles on, visitors can filter them by
+subject. Below an article are at most three others, first those about the same subject.
 
 Each article is an `.mdx` file in `src/blog`. It exports its sources and its contents, and uses these in its text:
 
