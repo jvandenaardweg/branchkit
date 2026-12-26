@@ -33,7 +33,7 @@ function Drawing({ scene, wide = false }: { scene: Scene; wide?: boolean }) {
   );
 }
 
-/** In a guide: `children` is a numbered list, with a line for every number in the drawing. */
+/** In an article: `children` is a numbered list, with a line for every number in the drawing. */
 export function Figure({ of, title, children }: { of: keyof typeof FIGURES; title: string; children: ReactNode }) {
   return (
     <figure className="fig">

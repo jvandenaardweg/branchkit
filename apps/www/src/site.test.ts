@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GUIDES } from "./guides/guides";
+import { ARTICLES } from "./blog/articles";
 import { INSTALL, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -41,20 +41,20 @@ describe("a page", () => {
     expect(structured(html)).toMatchObject([{ "@type": "WebSite" }, { "@type": "SoftwareApplication", offers: { price: 0 } }]);
   });
 
-  it("lists every guide under /guides", async () => {
-    const html = await render("/guides");
-    expect(html).toContain(`<link rel="canonical" href="${SITE}/guides"/>`);
-    expect(structured(html)).toMatchObject([{ "@type": "CollectionPage" }]);
-    for (const { slug, title } of Object.values(GUIDES)) {
-      expect(html).toContain(`href="/guides/${slug}"`);
+  it("lists every article under /blog", async () => {
+    const html = await render("/blog");
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);
+    expect(structured(html)).toMatchObject([{ "@type": "Blog" }]);
+    for (const { slug, title } of Object.values(ARTICLES)) {
+      expect(html).toContain(`href="/blog/${slug}"`);
       expect(html).toContain(`<h2>${title}</h2>`);
     }
   });
 
-  it.each(Object.values(GUIDES))("says what the guide $slug is, who wrote it and when", async ({ slug, title, published, updated }) => {
-    const html = await render(`/guides/${slug}`);
+  it.each(Object.values(ARTICLES))("says what the article $slug is, who wrote it and when", async ({ slug, title, published, updated }) => {
+    const html = await render(`/blog/${slug}`);
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
-    expect(html).toContain(`<link rel="canonical" href="${SITE}/guides/${slug}"/>`);
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/blog/${slug}"/>`);
     expect(html).toContain('<meta property="og:type" content="article"/>');
     const author = { name: "Jordy van den Aardweg" };
     expect(structured(html)).toMatchObject([
@@ -66,7 +66,7 @@ describe("a page", () => {
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
     expect(headings).toEqual([...links, "h-close"]);
-    // Every guide starts with its answer, as bullets.
+    // Every article starts with its answer, as bullets.
     const [, text] = html.split('<div class="cell prose">');
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
   });

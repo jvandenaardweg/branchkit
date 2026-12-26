@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { $, $$ } from "../home/stage";
 
-/** A part of a guide. One that is `inside` belongs to the last part that isn't, and is one step in. */
+/** A part of an article. One that is `inside` belongs to the last part that isn't, and is one step in. */
 export interface Part {
   id: string;
   name: string;
@@ -78,10 +78,10 @@ function Bar({ parts, at }: NavProps) {
     return () => controller.abort();
   }, [open]);
   return (
-    <nav className="where" aria-label="In this guide" ref={nav}>
+    <nav className="where" aria-label="In this article" ref={nav}>
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
-        <span className="sr">In this guide: </span>
-        <span className="now">{parts[at]?.name ?? "In this guide"}</span>
+        <span className="sr">In this article: </span>
+        <span className="now">{parts[at]?.name ?? "In this article"}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m7 10 5 5 5-5" />
         </svg>
@@ -107,7 +107,7 @@ function lineOf(from: Part, to: Part) {
 const Graph = ({ parts, at }: NavProps) => (
   <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties}>
     <p className="small" id="contents">
-      In this guide
+      In this article
     </p>
     <ul>
       {parts.map((part, i) => {
@@ -129,7 +129,7 @@ const Graph = ({ parts, at }: NavProps) => (
   </nav>
 );
 
-/** The contents of a guide, which follow the reader, with its text. `children` has every part as a heading, in a `.prose`. */
+/** The contents of an article, which follow the reader, with its text. `children` has every part as a heading, in a `.prose`. */
 export function WithContents({ parts, children }: { parts: Part[]; children: ReactNode }) {
   const { box, at } = useReader(parts);
   return (

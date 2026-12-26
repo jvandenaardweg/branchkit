@@ -4,7 +4,7 @@ import type { Scene } from "./scene";
 export const SUBJECTS = ["Branches", "Migrations", "Coding agents", "Data"] as const;
 export type Subject = (typeof SUBJECTS)[number];
 
-export interface Guide {
+export interface Article {
   slug: string;
   title: string;
   /** Under the title, and what search engines show. */
@@ -28,8 +28,8 @@ export const AUTHOR = {
   company: { name: "Promptwatch", url: "https://promptwatch.com" },
 };
 
-/** Newest first. A guide is an .mdx file here with a route in src/routes. */
-export const GUIDES = {
+/** Newest first. An article is an .mdx file here with a route in src/routes. */
+export const ARTICLES = {
   worktrees: {
     slug: "postgres-database-per-git-worktree",
     title: "A separate Postgres database for every git worktree",
@@ -52,4 +52,4 @@ export const GUIDES = {
     published: "2026-12-26",
     updated: "2026-12-26",
   },
-} satisfies Record<string, Guide>;
+} satisfies Record<string, Article>;

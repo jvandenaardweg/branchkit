@@ -40,8 +40,8 @@ function startPrint({ signal }: Stage) {
   addEventListener("beforeprint", finish, { signal });
 }
 
-/** The buttons and figures on the pages under /guides. Without a script everything can still be read, followed and selected. */
-export function startGuides() {
+/** The buttons and figures on the pages under /blog. Without a script everything can still be read, followed and selected. */
+export function startBlog() {
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
   attempt("pictures", () => startPictures(stage));

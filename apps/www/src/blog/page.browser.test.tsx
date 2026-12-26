@@ -1,4 +1,4 @@
-/** The guides in a real Chrome, used as a visitor does. */
+/** The articles in a real Chrome, used as a visitor does. */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,8 @@ import { page, userEvent } from "vitest/browser";
 
 import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
-import { GUIDES, type Guide } from "./guides";
-import { GuidePage, GuidesPage } from "./page";
+import { ARTICLES, type Article } from "./articles";
+import { ArticlePage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
 
 import "../styles/app.css";
@@ -28,16 +28,16 @@ const block = (command: string): HTMLElement => {
   return found;
 };
 
-/** Guides that don't exist: one that changed later and one to begin with, about two subjects. */
-const made = (count: number): Guide[] =>
+/** Articles that don't exist: one that changed later and one to begin with, about two subjects. */
+const made = (count: number): Article[] =>
   Array.from({ length: count }, (_, i) => ({
-    ...GUIDES.worktrees,
-    slug: `guide-${i + 1}`,
-    title: `Guide ${i + 1}`,
+    ...ARTICLES.worktrees,
+    slug: `article-${i + 1}`,
+    title: `Article ${i + 1}`,
     subject: i % 2 ? "Data" : "Branches",
     first: i === 2,
   }));
-const titles = (selector = ".g-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
+const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
 
 beforeEach(async () => {
@@ -55,7 +55,7 @@ beforeEach(async () => {
   const place = document.createElement("div");
   document.body.append(place);
   root = createRoot(place);
-  await show(<GuidePage guide={GUIDES.worktrees} text={text} />);
+  await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
 });
 
 afterEach(async () => {
@@ -103,10 +103,10 @@ it("has nothing to copy on what a terminal prints", () => {
 it.each([
   ["prompt", PROMPT],
   ["install", INSTALL],
-])("copies the %s with the big button, and counts it for the guides", async (kind, copied) => {
+])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
   await userEvent.click($(`[data-copy=${kind}]`));
   await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
-  expect(counted).toEqual([`/c/${kind}-guides`]);
+  expect(counted).toEqual([`/c/${kind}-blog`]);
 });
 
 it("names the column of every cell in the table, for phones", () => {
@@ -158,8 +158,8 @@ describe("the figures", () => {
   });
 });
 
-describe("the contents of a guide", () => {
-  /** A smooth scroll through the whole guide takes about a second. */
+describe("the contents of an article", () => {
+  /** A smooth scroll through the whole article takes about a second. */
   const SCROLL = { timeout: 4000 };
   const names = text.contents.map(({ name }) => name);
   /** What is marked as read, and where the reader is. */
@@ -186,7 +186,7 @@ describe("the contents of a guide", () => {
   it("are a bar that says where the reader is on a phone", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");
-    expect(button.textContent).toBe("In this guide: In this guide");
+    expect(button.textContent).toBe("In this article: In this article");
     for (const at of [1, 3, names.length - 1]) {
       await userEvent.click(button);
       expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -217,55 +217,55 @@ describe("the contents of a guide", () => {
   });
 });
 
-describe("below a guide", () => {
+describe("below an article", () => {
   it("is nothing to read next while there is no other one", () => {
     expect($$(".next-head")).toEqual([]);
   });
 
   it("are at most three others, first the ones about the same subject", async () => {
-    const [guide, ...others] = made(6);
-    await show(<GuidePage guide={guide} text={text} guides={[guide, ...others]} />);
-    expect(titles()).toEqual(["Guide 3", "Guide 5", "Guide 2"]);
-    expect($$(".three .g-card")).toHaveLength(3);
-    await show(<GuidePage guide={guide} text={text} guides={[guide, others[0]]} />);
-    expect($$(".two .g-card")).toHaveLength(1);
+    const [article, ...others] = made(6);
+    await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
+    expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
+    expect($$(".three .a-card")).toHaveLength(3);
+    await show(<ArticlePage article={article} text={text} articles={[article, others[0]]} />);
+    expect($$(".two .a-card")).toHaveLength(1);
   });
 
-  it("says when the guide was updated, only if that was later", async () => {
-    expect($(".g-head .meta").textContent).not.toContain("Updated");
-    await show(<GuidePage guide={{ ...GUIDES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
-    expect($(".g-head .meta").textContent).toContain("on 12 January 2027. Updated on 20 May 2027");
+  it("says when the article was updated, only if that was later", async () => {
+    expect($(".a-head .meta").textContent).not.toContain("Updated");
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
+    expect($(".a-head .meta").textContent).toContain("on 12 January 2027. Updated on 20 May 2027");
   });
 });
 
 describe("the overview", () => {
-  it("has one large card, without a filter, while there is one guide", async () => {
-    await show(<GuidesPage />);
-    expect(titles(".big")).toEqual([GUIDES.worktrees.title]);
-    expect($$(".filter, .g-card .small")).toEqual([]);
+  it("has one large card, without a filter, while there is one article", async () => {
+    await show(<BlogPage />);
+    expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
+    expect($$(".filter, .a-card .small")).toEqual([]);
   });
 
-  it("has the guide to begin with on top, and says so", async () => {
-    await show(<GuidesPage guides={made(5)} />);
-    expect(titles()).toEqual(["Guide 3", "Guide 1", "Guide 2", "Guide 4", "Guide 5"]);
-    expect(titles(".big")).toEqual(["Guide 3"]);
+  it("has the article to begin with on top, and says so", async () => {
+    await show(<BlogPage articles={made(5)} />);
+    expect(titles()).toEqual(["Article 3", "Article 1", "Article 2", "Article 4", "Article 5"]);
+    expect(titles(".big")).toEqual(["Article 3"]);
     expect($(".big .small").textContent).toBe("Start here");
     expect($$(".filter")).toEqual([]);
   });
 
-  it("shows the guides about one subject", async () => {
-    await show(<GuidesPage guides={made(7)} />);
+  it("shows the articles about one subject", async () => {
+    await show(<BlogPage articles={made(7)} />);
     const [all, branches, data, ...rest] = $$(".filter button");
     expect(rest).toEqual([]);
-    expect($(".filter .sr").textContent).toBe("All 7 guides");
+    expect($(".filter .sr").textContent).toBe("All 7 articles");
     await userEvent.click(data);
-    expect(titles()).toEqual(["Guide 2", "Guide 4", "Guide 6"]);
-    expect($(".filter .sr").textContent).toBe("3 guides about data");
+    expect(titles()).toEqual(["Article 2", "Article 4", "Article 6"]);
+    expect($(".filter .sr").textContent).toBe("3 articles about data");
     expect([all, branches, data].map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
     await userEvent.click(all);
     expect(titles()).toHaveLength(7);
-    await show(<GuidesPage guides={made(7).map((guide, i) => ({ ...guide, subject: i ? "Branches" : "Migrations" }))} />);
+    await show(<BlogPage articles={made(7).map((article, i) => ({ ...article, subject: i ? "Branches" : "Migrations" }))} />);
     await userEvent.click($$(".filter button")[2]);
-    expect($(".filter .sr").textContent).toBe("1 guide about migrations");
+    expect($(".filter .sr").textContent).toBe("1 article about migrations");
   });
 });

@@ -20,13 +20,13 @@ The image in link previews, `public/og.png`, is a picture of the top of the page
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`.
 
-## The guides
+## The blog
 
-`/guides` lists the guides in `src/guides/guides.ts`, newest first. A guide with `first` is one to begin
-with, so it is on top. From six guides on, visitors can filter them by subject. Below a guide are at most
+`/blog` lists the articles in `src/blog/articles.ts`, newest first. An article with `first` is one to begin
+with, so it is on top. From six articles on, visitors can filter them by subject. Below an article are at most
 three others, first those about the same subject.
 
-Each guide is an `.mdx` file in `src/guides`. It exports its sources and its contents, and uses these in its text:
+Each article is an `.mdx` file in `src/blog`. It exports its sources and its contents, and uses these in its text:
 
 - `<H2 id>` and `<H3 id>`: a heading with a link to itself. The first one is “Key takeaways”, with a few bullets.
   Every heading is also in `contents`, where `inside` makes it a part of the one before it.
@@ -36,13 +36,13 @@ Each guide is an `.mdx` file in `src/guides`. It exports its sources and its con
 - `<Figure of title>`: a drawing from `figures.ts`, with a numbered list that says what each number in it is.
 - `<Table>`: ways of working next to each other.
 
-Drawings are data: things, the lines between them, and the number of each thing. The `cover` of a guide in
-`guides.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.
+Drawings are data: things, the lines between them, and the number of each thing. The `cover` of an article in
+`articles.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.
 Figures draw themselves when they come into view.
 
-To add a guide, write the file, add it to `guides.ts`, give it a route next to the other one in `src/routes`,
+To add an article, write the file, add it to `articles.ts`, give it a route next to the other one in `src/routes`,
 and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of those two misses
-a guide or has another date. Run every command before you publish it.
+an article or has another date. Run every command before you publish it.
 
 ## Fonts
 
@@ -69,7 +69,7 @@ Cloudflare's free plan. Past that, the homepage answers with an error until the 
 
 Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
 `/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`, and on the pages under
-`/guides` `/c/prompt-guides` or `/c/install-guides`. Cloudflare counts the requests to every
+`/blog` `/c/prompt-blog` or `/c/install-blog`. Cloudflare counts the requests to every
 address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan keeps those for
 about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 

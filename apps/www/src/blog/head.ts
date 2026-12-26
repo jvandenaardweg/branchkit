@@ -1,8 +1,8 @@
 import { SITE } from "../home/commands";
-import { AUTHOR } from "./guides";
-import type { Guide } from "./guides";
+import { AUTHOR } from "./articles";
+import type { Article } from "./articles";
 
-/** What a page under /guides tells search engines and link previews about itself. */
+/** What a page under /blog tells search engines and link previews about itself. */
 function pageHead({
   path,
   title,
@@ -32,20 +32,20 @@ function pageHead({
   };
 }
 
-const GUIDES_NAME = "Guides";
+const BLOG_NAME = "Blog";
 
-export const guidesHead = () =>
+export const blogHead = () =>
   pageHead({
-    path: "/guides",
-    title: "Guides: several branches, one local Postgres | Branchkit",
+    path: "/blog",
+    title: "Blog: several branches, one local Postgres | Branchkit",
     description:
       "How to work on more than one branch at a time with one local Postgres, with commands you can copy. Each one was run first.",
     type: "website",
-    about: [{ "@type": "CollectionPage", name: GUIDES_NAME, url: `${SITE}/guides`, isPartOf: { "@id": `${SITE}/#website` } }],
+    about: [{ "@type": "Blog", name: "Branchkit blog", url: `${SITE}/blog`, isPartOf: { "@id": `${SITE}/#website` } }],
   });
 
-export function guideHead({ slug, title, description, published, updated }: Guide) {
-  const path = `/guides/${slug}`;
+export function articleHead({ slug, title, description, published, updated }: Article) {
+  const path = `/blog/${slug}`;
   return pageHead({
     path,
     title,
@@ -73,7 +73,7 @@ export function guideHead({ slug, title, description, published, updated }: Guid
       {
         "@type": "BreadcrumbList",
         itemListElement: [
-          { "@type": "ListItem", position: 1, name: GUIDES_NAME, item: `${SITE}/guides` },
+          { "@type": "ListItem", position: 1, name: BLOG_NAME, item: `${SITE}/blog` },
           { "@type": "ListItem", position: 2, name: title },
         ],
       },

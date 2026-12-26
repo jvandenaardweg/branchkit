@@ -10,18 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as GuidesRouteImport } from './routes/guides'
+import { Route as BlogRouteImport } from './routes/blog'
 import { Route as LibraryRouteImport } from './routes/library'
-import { Route as GuidesPostgresDatabasePerGitWorktreeRouteImport } from './routes/guides_.postgres-database-per-git-worktree'
+import { Route as BlogPostgresDatabasePerGitWorktreeRouteImport } from './routes/blog_.postgres-database-per-git-worktree'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GuidesRoute = GuidesRouteImport.update({
-  id: '/guides',
-  path: '/guides',
+const BlogRoute = BlogRouteImport.update({
+  id: '/blog',
+  path: '/blog',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -29,52 +29,51 @@ const LibraryRoute = LibraryRouteImport.update({
   path: '/library',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GuidesPostgresDatabasePerGitWorktreeRoute =
-  GuidesPostgresDatabasePerGitWorktreeRouteImport.update({
-    id: '/guides_/postgres-database-per-git-worktree',
-    path: '/guides/postgres-database-per-git-worktree',
+const BlogPostgresDatabasePerGitWorktreeRoute =
+  BlogPostgresDatabasePerGitWorktreeRouteImport.update({
+    id: '/blog_/postgres-database-per-git-worktree',
+    path: '/blog/postgres-database-per-git-worktree',
     getParentRoute: () => rootRouteImport,
   } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/guides': typeof GuidesRoute
+  '/blog': typeof BlogRoute
   '/library': typeof LibraryRoute
-  '/guides/postgres-database-per-git-worktree': typeof GuidesPostgresDatabasePerGitWorktreeRoute
+  '/blog/postgres-database-per-git-worktree': typeof BlogPostgresDatabasePerGitWorktreeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/guides': typeof GuidesRoute
+  '/blog': typeof BlogRoute
   '/library': typeof LibraryRoute
-  '/guides/postgres-database-per-git-worktree': typeof GuidesPostgresDatabasePerGitWorktreeRoute
+  '/blog/postgres-database-per-git-worktree': typeof BlogPostgresDatabasePerGitWorktreeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/guides': typeof GuidesRoute
+  '/blog': typeof BlogRoute
   '/library': typeof LibraryRoute
-  '/guides_/postgres-database-per-git-worktree': typeof GuidesPostgresDatabasePerGitWorktreeRoute
+  '/blog_/postgres-database-per-git-worktree': typeof BlogPostgresDatabasePerGitWorktreeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/guides' | '/library' | '/guides/postgres-database-per-git-worktree'
+    '/' | '/blog' | '/library' | '/blog/postgres-database-per-git-worktree'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    '/' | '/guides' | '/library' | '/guides/postgres-database-per-git-worktree'
+  to: '/' | '/blog' | '/library' | '/blog/postgres-database-per-git-worktree'
   id:
     | '__root__'
     | '/'
-    | '/guides'
+    | '/blog'
     | '/library'
-    | '/guides_/postgres-database-per-git-worktree'
+    | '/blog_/postgres-database-per-git-worktree'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  GuidesRoute: typeof GuidesRoute
+  BlogRoute: typeof BlogRoute
   LibraryRoute: typeof LibraryRoute
-  GuidesPostgresDatabasePerGitWorktreeRoute: typeof GuidesPostgresDatabasePerGitWorktreeRoute
+  BlogPostgresDatabasePerGitWorktreeRoute: typeof BlogPostgresDatabasePerGitWorktreeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -86,11 +85,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/guides': {
-      id: '/guides'
-      path: '/guides'
-      fullPath: '/guides'
-      preLoaderRoute: typeof GuidesRouteImport
+    '/blog': {
+      id: '/blog'
+      path: '/blog'
+      fullPath: '/blog'
+      preLoaderRoute: typeof BlogRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -100,11 +99,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LibraryRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/guides_/postgres-database-per-git-worktree': {
-      id: '/guides_/postgres-database-per-git-worktree'
-      path: '/guides/postgres-database-per-git-worktree'
-      fullPath: '/guides/postgres-database-per-git-worktree'
-      preLoaderRoute: typeof GuidesPostgresDatabasePerGitWorktreeRouteImport
+    '/blog_/postgres-database-per-git-worktree': {
+      id: '/blog_/postgres-database-per-git-worktree'
+      path: '/blog/postgres-database-per-git-worktree'
+      fullPath: '/blog/postgres-database-per-git-worktree'
+      preLoaderRoute: typeof BlogPostgresDatabasePerGitWorktreeRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -112,10 +111,10 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  GuidesRoute: GuidesRoute,
+  BlogRoute: BlogRoute,
   LibraryRoute: LibraryRoute,
-  GuidesPostgresDatabasePerGitWorktreeRoute:
-    GuidesPostgresDatabasePerGitWorktreeRoute,
+  BlogPostgresDatabasePerGitWorktreeRoute:
+    BlogPostgresDatabasePerGitWorktreeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

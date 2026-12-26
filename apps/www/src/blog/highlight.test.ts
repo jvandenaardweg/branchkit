@@ -1,4 +1,4 @@
-/** How the build colors the code in the guides. */
+/** How the build colors the code in the articles. */
 import rehypeShiki from "@shikijs/rehype";
 import { expect, it } from "vitest";
 

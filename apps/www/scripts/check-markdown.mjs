@@ -1,8 +1,8 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// or when it or public/sitemap.xml misses a guide.
+// or when it or public/sitemap.xml misses an article.
 import { readFileSync } from "node:fs";
 
-import { GUIDES } from "../src/guides/guides.ts";
+import { ARTICLES } from "../src/blog/articles.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -25,8 +25,8 @@ if (missing.length > 0) {
 }
 
 const sitemap = readFileSync(new URL("public/sitemap.xml", root), "utf-8").replaceAll(/\s/g, "");
-for (const { slug, updated } of Object.values(GUIDES)) {
-  const url = `${SITE}/guides/${slug}`;
+for (const { slug, updated } of Object.values(ARTICLES)) {
+  const url = `${SITE}/blog/${slug}`;
   if (!markdown.includes(url)) {
     throw new Error(`public/index.md should link to ${url}`);
   }
@@ -34,4 +34,4 @@ for (const { slug, updated } of Object.values(GUIDES)) {
     throw new Error(`public/sitemap.xml should have ${url} with ${updated} as its lastmod`);
   }
 }
-console.log("public/index.md matches the homepage, and the sitemap has every guide");
+console.log("public/index.md matches the homepage, and the sitemap has every article");

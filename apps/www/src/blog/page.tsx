@@ -3,25 +3,25 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { REPO } from "../home/commands";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
+import { AUTHOR, ARTICLES, SUBJECTS } from "./articles";
+import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
 import { Cover } from "./cover";
 import { Figure } from "./figure";
-import { AUTHOR, GUIDES, SUBJECTS } from "./guides";
-import type { Guide, Subject } from "./guides";
-import { startGuides } from "./start";
+import { startBlog } from "./start";
 
-import "./guides.css";
+import "./blog.css";
 
 const Day = ({ date }: { date: string }) => (
   <time dateTime={date}>{new Date(date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>
 );
 
-/** The bar at the top, the footer and the buttons of every page under /guides. */
-function GuidesLayout({ children, inside = false }: { children: ReactNode; inside?: boolean }) {
-  useEffect(startGuides, []);
+/** The bar at the top, the footer and the buttons of every page under /blog. */
+function BlogLayout({ children, inside = false }: { children: ReactNode; inside?: boolean }) {
+  useEffect(startBlog, []);
   return (
-    <div className="guides">
+    <div className="blog">
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -30,20 +30,20 @@ function GuidesLayout({ children, inside = false }: { children: ReactNode; insid
           <Logo />
           Branchkit
         </a>
-        <a className="nav" href="/guides" aria-current={inside ? "true" : "page"}>
-          Guides
+        <a className="nav" href="/blog" aria-current={inside ? "true" : "page"}>
+          Blog
         </a>
         <External className="gh" href={REPO}>
           GitHub
         </External>
-        <CopyButton kind="prompt" place="guides">
+        <CopyButton kind="prompt" place="blog">
           Copy install prompt
         </CopyButton>
       </header>
       <main id="main">
         <div className="body">{children}</div>
       </main>
-      <Install place="guides" />
+      <Install place="blog" />
       <Footer />
       <div className="sr" role="status" aria-live="polite" id="live" />
     </div>
@@ -51,57 +51,57 @@ function GuidesLayout({ children, inside = false }: { children: ReactNode; insid
 }
 
 interface CardProps {
-  guide: Guide;
+  article: Article;
   big?: boolean;
   begin?: boolean;
   heading?: "h2" | "h3";
 }
-const Card = ({ guide, big, begin, heading: Heading = "h2" }: CardProps) => (
-  <a className={big ? "cell g-card big" : "cell g-card"} href={`/guides/${guide.slug}`}>
+const Card = ({ article, big, begin, heading: Heading = "h2" }: CardProps) => (
+  <a className={big ? "cell a-card big" : "cell a-card"} href={`/blog/${article.slug}`}>
     <div className="panel">
-      <Cover scene={guide.cover} />
+      <Cover scene={article.cover} />
     </div>
     <div className="txt">
       {begin && <p className="small">Start here</p>}
-      <Heading>{guide.title}</Heading>
-      <p>{guide.summary}</p>
+      <Heading>{article.title}</Heading>
+      <p>{article.summary}</p>
       <p className="meta">
-        <span>{guide.subject}</span>
-        <Day date={guide.published} />
+        <span>{article.subject}</span>
+        <Day date={article.published} />
       </p>
     </div>
   </a>
 );
 
-const ALL: Guide[] = Object.values(GUIDES);
-/** With fewer guides there is nothing to filter. */
+const ALL: Article[] = Object.values(ARTICLES);
+/** With fewer articles there is nothing to filter. */
 const FILTER_FROM = 6;
 
-export function GuidesPage({ guides = ALL }: { guides?: Guide[] }) {
+export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
   const [subject, setSubject] = useState<Subject>();
-  const filter = guides.length >= FILTER_FROM;
-  const list = [...guides.filter(({ first }) => first), ...guides.filter(({ first }) => !first)].filter(
-    (guide) => !subject || guide.subject === subject
+  const filter = articles.length >= FILTER_FROM;
+  const list = [...articles.filter(({ first }) => first), ...articles.filter(({ first }) => !first)].filter(
+    (article) => !subject || article.subject === subject
   );
-  // One, two or four guides fill the page best as large cards.
+  // One, two or four articles fill the page best as large cards.
   const all = [1, 2, 4].includes(list.length);
-  const isBig = ({ first }: Guide) => all || (first && !subject);
-  const [big, others] = [list.filter(isBig), list.filter((guide) => !isBig(guide))];
+  const isBig = ({ first }: Article) => all || (first && !subject);
+  const [big, others] = [list.filter(isBig), list.filter((article) => !isBig(article))];
   const count = subject
-    ? `${list.length} ${list.length === 1 ? "guide" : "guides"} about ${subject.toLowerCase()}`
-    : `All ${guides.length} guides`;
+    ? `${list.length} ${list.length === 1 ? "article" : "articles"} about ${subject.toLowerCase()}`
+    : `All ${articles.length} articles`;
   return (
-    <GuidesLayout>
-      <div className="cell g-head">
+    <BlogLayout>
+      <div className="cell a-head">
         <h1>Several branches, one local Postgres.</h1>
         <p className="sub">
-          Guides for working on more than one branch at a time, with commands you can copy. Each one was run before it was published.
+          How to work on more than one branch at a time, with commands you can copy. Each command was run before it was published.
         </p>
       </div>
       {filter && (
         <div className="cell filter">
           <div role="group" aria-label="Subject">
-            {[undefined, ...SUBJECTS.filter((name) => guides.some((guide) => guide.subject === name))].map((name) => (
+            {[undefined, ...SUBJECTS.filter((name) => articles.some((article) => article.subject === name))].map((name) => (
               <button
                 type="button"
                 aria-pressed={name === subject}
@@ -122,19 +122,19 @@ export function GuidesPage({ guides = ALL }: { guides?: Guide[] }) {
       )}
       {big.length > 0 && (
         <div className="grid two">
-          {big.map((guide) => (
-            <Card guide={guide} big begin={guide.first && !subject && guides.length > 1} key={guide.slug} />
+          {big.map((article) => (
+            <Card article={article} big begin={article.first && !subject && articles.length > 1} key={article.slug} />
           ))}
         </div>
       )}
       {others.length > 0 && (
         <div className="grid three">
-          {others.map((guide) => (
-            <Card guide={guide} key={guide.slug} />
+          {others.map((article) => (
+            <Card article={article} key={article.slug} />
           ))}
         </div>
       )}
-    </GuidesLayout>
+    </BlogLayout>
   );
 }
 
@@ -219,44 +219,44 @@ const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table, Figure, H2: 
 /** The name is always next to it, so the picture itself needs no text. */
 const Photo = ({ size }: { size: number }) => <img className="author" src={photo} width={size} height={size} alt="" />;
 
-interface GuidePageProps {
-  guide: Guide;
+interface ArticlePageProps {
+  article: Article;
   /** A whole .mdx file. */
   text: typeof import("*.mdx");
-  guides?: Guide[];
+  articles?: Article[];
 }
-export function GuidePage({ guide, text, guides = ALL }: GuidePageProps) {
+export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps) {
   const { default: Text, contents, sources } = text;
   // The ones about the same subject first.
-  const isRelated = ({ subject }: Guide) => subject === guide.subject;
-  const others = guides.filter(({ slug }) => slug !== guide.slug);
+  const isRelated = ({ subject }: Article) => subject === article.subject;
+  const others = articles.filter(({ slug }) => slug !== article.slug);
   const next = [...others.filter(isRelated), ...others.filter((other) => !isRelated(other))].slice(0, 3);
   return (
-    <GuidesLayout inside>
+    <BlogLayout inside>
       <article>
-        <div className="cell g-head with-cover">
+        <div className="cell a-head with-cover">
           <div>
             <p className="over">
-              <a href="/guides">Guides</a>
+              <a href="/blog">Blog</a>
             </p>
-            <h1>{guide.title}</h1>
-            <p className="sub">{guide.description}</p>
+            <h1>{article.title}</h1>
+            <p className="sub">{article.description}</p>
             <div className="by">
               <Photo size={48} />
               <p className="meta">
-                By <External href={AUTHOR.url}>{AUTHOR.name}</External>, who makes Branchkit, on <Day date={guide.published} />
-                {guide.updated !== guide.published && (
+                By <External href={AUTHOR.url}>{AUTHOR.name}</External>, who makes Branchkit, on <Day date={article.published} />
+                {article.updated !== article.published && (
                   <>
                     .{" "}
                     <span className="whole">
-                      Updated on <Day date={guide.updated} />
+                      Updated on <Day date={article.updated} />
                     </span>
                   </>
                 )}
               </p>
             </div>
           </div>
-          <Cover scene={guide.cover} />
+          <Cover scene={article.cover} />
         </div>
         <WithContents parts={contents}>
           <div className="cell prose">
@@ -299,11 +299,11 @@ export function GuidePage({ guide, text, guides = ALL }: GuidePageProps) {
           </div>
           <div className={next.length === 3 ? "grid three" : "grid two"}>
             {next.map((other) => (
-              <Card guide={other} heading="h3" key={other.slug} />
+              <Card article={other} heading="h3" key={other.slug} />
             ))}
           </div>
         </>
       )}
-    </GuidesLayout>
+    </BlogLayout>
   );
 }

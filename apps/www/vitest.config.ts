@@ -4,10 +4,10 @@ import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
-import { highlight } from "./src/guides/highlight.ts";
+import { highlight } from "./src/blog/highlight.ts";
 
 export default defineConfig({
-  // The guides are made into React as in vite.config.ts.
+  // The articles are made into React as in vite.config.ts.
   plugins: [{ enforce: "pre", ...mdx({ rehypePlugins: [[rehypeShiki, highlight]] }) }, react()],
   test: {
     projects: [

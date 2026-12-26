@@ -3,14 +3,14 @@ import type { RehypeShikiOptions } from "@shikijs/rehype";
 const text = (value: string) => ({ type: "text" as const, value });
 
 /**
- * Colors the code in the guides with Shiki, while the site is built: a visitor gets the colored text and none of Shiki.
+ * Colors the code in the articles with Shiki, while the site is built: a visitor gets the colored text and none of Shiki.
  * The colors are the ones in home.css.
  */
 export const highlight: RehypeShikiOptions = {
   langs: ["sh"],
   theme: {
     name: "branchkit",
-    // What has no color of its own gets the one from guides.css.
+    // What has no color of its own gets the one from blog.css.
     fg: "inherit",
     bg: "transparent",
     settings: [

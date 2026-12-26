@@ -5,7 +5,7 @@ import type { Place, Scene } from "./scene";
 const SIZE: [number, number] = [480, 360];
 const place: Place = (x, y) => [round(96 + x * 288), round(104 + y * 152)];
 
-/** The picture of a guide, on its card and at the top of its page. It is a still: only the figures in the text move. */
+/** The picture of an article, on its card and at the top of its page. It is a still: only the figures in the text move. */
 export function Cover({ scene }: { scene: Scene }) {
   return (
     <Picture size={SIZE} className="cover still in">

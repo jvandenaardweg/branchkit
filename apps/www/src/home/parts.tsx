@@ -71,7 +71,7 @@ export function Footer() {
       <span>Branchkit</span>
       <External href={REPO}>GitHub</External>
       <External href={DOCS}>Docs</External>
-      <a href="/guides">Guides</a>
+      <a href="/blog">Blog</a>
       <External href={`${REPO}/releases`}>Releases</External>
       <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
       <External href={`${REPO}/blob/main/LICENSE`}>License</External>

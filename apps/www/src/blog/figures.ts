@@ -1,6 +1,6 @@
 import type { Scene } from "./scene";
 
-/** The figures in the text of the guides. What their numbers mean is in the text itself. */
+/** The figures in the text of the articles. What their numbers mean is in the text itself. */
 export const FIGURES = {
   "shared-database": {
     things: [
