@@ -298,9 +298,14 @@ export type ActionKind =
 export interface ActionRequest {
   /** dropOrphan only: the user was told why the database may still be in use, and wants it dropped anyway. */
   acceptDoubt?: boolean;
-  /** Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. */
+  /**
+   * Backup or orphan database name; required for dropBackup/restoreBackup/dropOrphan. For create/drop/promote the
+   * one that the user was asked about: the worktree can be on another branch, with another database, by the time they answer.
+   */
   dbName?: string;
   kind: ActionKind;
+  /** dropOrphan only: nobody was asked, so a database with rows that are nowhere else is kept. */
+  unattended?: boolean;
   /** Absolute worktree path; required for create/ensure/drop/promote. */
   worktreePath?: string;
 }

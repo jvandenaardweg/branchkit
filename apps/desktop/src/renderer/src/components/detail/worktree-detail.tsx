@@ -141,7 +141,7 @@ export function WorktreeHeaderActions({
           </>
         }
         onConfirm={() => {
-          onAction({ kind: "drop", worktreePath: path });
+          onAction({ kind: "drop", dbName, worktreePath: path });
           setConfirmDrop(false);
         }}
         onOpenChange={setConfirmDrop}
@@ -190,6 +190,7 @@ export function WorktreeDetail({
   const disabled = busy !== null;
   // Another worktree's run still disables the buttons, but must not claim to be running HERE.
   const busyHere = busyWorktreePath === worktree.path;
+  const cloning = busyHere && (busy === "create" || busy === "ensure");
   const { meta, migrations } = worktree;
   const pinned = Boolean(meta.protectedAt);
   // When migrations are the blocking verdict (ahead/behind/behind-origin/pending — higher precedence than
@@ -253,13 +254,14 @@ export function WorktreeDetail({
             <SectionTitle>Actions</SectionTitle>
             <Button
               disabled={disabled || pinned || !snapshotReady}
-              loading={busy === "create" && busyHere}
-              onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "create", worktreePath: worktree.path }))}
+              loading={cloning}
+              // ensure, as in the tray: a hook can have made the database since the last poll, and create would drop it.
+              onClick={() => (worktree.dbExists ? setConfirmReclone(true) : onAction({ kind: "ensure", worktreePath: worktree.path }))}
               // With a DB, Promote (in the pane header) is the primary action — keep
               // re-clone quieter. Without a DB, create *is* the primary action.
               variant={worktree.dbExists ? "outline" : "snapshot"}
             >
-              {busy === "create" && busyHere ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
+              {cloning ? "Cloning…" : worktree.dbExists ? "Re-clone from snapshot" : "Create from snapshot"}
             </Button>
             {snapshotReady ? null : (
               <p className="text-faint text-xs">
@@ -275,7 +277,7 @@ export function WorktreeDetail({
               confirmLabel="Confirm re-clone"
               description={recloneDescription}
               onConfirm={() => {
-                onAction({ kind: "create", worktreePath: worktree.path });
+                onAction({ kind: "create", dbName: worktree.dbName, worktreePath: worktree.path });
                 setConfirmReclone(false);
               }}
               onOpenChange={setConfirmReclone}

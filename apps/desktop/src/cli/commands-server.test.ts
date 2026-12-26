@@ -214,6 +214,23 @@ describe("runSweep", () => {
     expect(lines).toContain("swept 1 orphaned database(s), skipped 1 protected");
   });
 
+  it("keeps a database that was taken into use while the question was open", async () => {
+    const leftOver: Record<string, null> = { app_wt_gone: null, app_wt_old: null };
+    const { deps, pg } = fakeDeps({ leftOver });
+    seedServer(pg);
+    seedWorktreeDb(pg, "app_wt_gone");
+    seedWorktreeDb(pg, "app_wt_old");
+    deps.confirm = () => {
+      delete leftOver.app_wt_gone;
+      return Promise.resolve(true);
+    };
+
+    await runSweep({ json: false, yes: false }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_gone")).toBe(true);
+    expect(pg.dbs.has("app_wt_old")).toBe(false);
+  });
+
   it("no-ops cleanly with no orphans, aborts on decline, and emits JSON with --json", async () => {
     const none = fakeDeps({ leftOver: LEFT_OVER });
     seedServer(none.pg);
