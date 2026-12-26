@@ -11,6 +11,7 @@ import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey, writtenFile } from "@branchkit/core/env-injection";
 import { gitEnv } from "@branchkit/core/git-env";
+import { gitProgram } from "@branchkit/core/git-program";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { tlsEnv } from "@branchkit/node/pg-tls";
@@ -348,7 +349,10 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
 export function isIgnored(root: string, file: string): boolean {
   try {
     // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", `./${writtenFile(root, file)}`], { env: gitEnv(), stdio: "ignore" });
+    execFileSync(gitProgram(), ["-C", root, "check-ignore", "-q", "--", `./${writtenFile(root, file)}`], {
+      env: gitEnv(),
+      stdio: "ignore",
+    });
     return true;
   } catch {
     return false;

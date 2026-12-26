@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { gitEnv } from "@branchkit/core/git-env";
+import { gitProgram } from "@branchkit/core/git-program";
 
 const execFileAsync = promisify(execFile);
 
@@ -10,4 +11,4 @@ const execFileAsync = promisify(execFile);
 export const execGit = (
   args: string[],
   { env, timeout }: { env?: NodeJS.ProcessEnv; timeout?: number } = {}
-): Promise<{ stderr: string; stdout: string }> => execFileAsync("git", args, { env: gitEnv(env), timeout });
+): Promise<{ stderr: string; stdout: string }> => execFileAsync(gitProgram(env), args, { env: gitEnv(env), timeout });

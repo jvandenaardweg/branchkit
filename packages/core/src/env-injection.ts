@@ -13,6 +13,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
 import { gitEnv } from "./git-env";
+import { gitProgram } from "./git-program";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 import { killProcessGroup } from "./process-tree";
 
@@ -108,7 +109,7 @@ function isGitTracked(worktreePath: string, targetFile: string): boolean {
     try {
       // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
       const args = [...SAFE_GIT, "-C", dir, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", relative(dir, path)];
-      execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
+      execFileSync(gitProgram(), args, { env: gitEnv(), stdio: "ignore" });
       return true;
     } catch {
       // Not in this one, or the folder isn't there.
