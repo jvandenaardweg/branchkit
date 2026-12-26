@@ -204,19 +204,29 @@ export function startDbName(baseDbName: string, startId: string): string {
   return `${prefix}${baseDbName.slice(0, MAX_IDENTIFIER_LENGTH - prefix.length - 1 - startId.length)}_${startId}`;
 }
 
+/** `text` as eight hex digits (FNV-1a). Not node:crypto: the renderer imports this module. */
+function shortHash(text: string): string {
+  let hash = 0x81_1c_9d_c5;
+  for (const char of text) {
+    hash = Math.imul(hash ^ (char.codePointAt(0) as number), 0x01_00_01_93);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 /**
- * Prefix shared by every backup database name (`<base><infix>`), with the base
- * component truncated so that `<prefix><14-digit stamp>` always fits within
- * MAX_IDENTIFIER_LENGTH — otherwise a project with a long base DB name would emit
- * a >63-char backup name that assertSafeIdentifier then rejects, breaking
- * backup/promote/restore. For the default 23-char base this is a no-op (the base
- * fits with room to spare), so existing names are unaffected. Producers
+ * Prefix shared by every backup database name (`<base><infix>`), so that `<prefix><14-digit stamp>` always fits
+ * within MAX_IDENTIFIER_LENGTH. A base name that is too long for that is cut, and then ends in a hash of all of it:
+ * projects whose names only differ after the cut would otherwise drop and restore each other's backups. Producers
  * ({@link backupDbName}) and consumers ({@link parseBackupTimestamp}, LIKE-pattern
  * discovery) all derive the prefix here so the name still round-trips and lists.
  */
-export function backupDbPrefix(cfg: NamingConfig): string {
-  const maxBase = Math.max(0, MAX_IDENTIFIER_LENGTH - cfg.backupInfix.length - BACKUP_TIMESTAMP_LENGTH);
-  return `${cfg.baseDbName.slice(0, maxBase)}${cfg.backupInfix}`;
+export function backupDbPrefix({ backupInfix, baseDbName }: NamingConfig): string {
+  const room = MAX_IDENTIFIER_LENGTH - backupInfix.length - BACKUP_TIMESTAMP_LENGTH;
+  if (baseDbName.length <= room) {
+    return `${baseDbName}${backupInfix}`;
+  }
+  const end = `_${shortHash(baseDbName)}`;
+  return `${baseDbName.slice(0, Math.max(0, room - end.length))}${end}${backupInfix}`;
 }
 
 /** Name of a timestamped backup database created before a promote. */
