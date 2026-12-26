@@ -155,7 +155,7 @@ const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
  */
 function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const id = useId();
-  const { result, copy } = useCopy("Copying did not work. Select the text and copy it.");
+  const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
   const output = lang === "ansi";
   return (
     <div className={output ? "code out" : "code"}>
@@ -169,7 +169,12 @@ function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<
           aria-label="Copy:"
           id={`${id}copy`}
           aria-labelledby={`${id}copy ${id}`}
-          onClick={({ currentTarget }) => copy($("code", currentTarget.parentElement as HTMLElement).textContent)}
+          onClick={async ({ currentTarget }) => {
+            const code = $("code", currentTarget.parentElement as HTMLElement);
+            if (!(await copy(code.textContent))) {
+              getSelection()?.selectAllChildren(code);
+            }
+          }}
         >
           <CopyIcon name="copy" />
         </button>
@@ -217,14 +222,16 @@ const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => 
 
 /** A heading with a link to itself on its left, which shows when you point at the heading. A click on it also copies its address. */
 const heading = (Tag: "h2" | "h3") =>
-  function Heading({ id, children }: { id: string; children: string }) {
+  function Heading({ id, children }: { id: string; children: ReactNode }) {
     const { result, copy } = useCopy();
     return (
       <Tag id={id} aria-labelledby={`${id}-text`}>
         <a
           className={result?.ok ? "to-here copied" : "to-here"}
           href={`#${id}`}
-          aria-label={`Copy link to: ${children}`}
+          id={`${id}-link`}
+          aria-label="Copy link to:"
+          aria-labelledby={`${id}-link ${id}-text`}
           onClick={({ currentTarget }) => copy(currentTarget.href)}
         >
           <CopyIcon name="link" />

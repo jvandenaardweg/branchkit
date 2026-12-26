@@ -114,12 +114,13 @@ describe("the box to install Branchkit", () => {
   });
 });
 
-it("says so when copying does not work", async () => {
+it("selects the commands when copying does not work, and says so", async () => {
   blockCopying();
   const button = $(".copy", block("branchkit init"));
   await userEvent.click(button);
-  await expect.poll(() => $("#live").textContent).toBe("Copying did not work. Select the text and copy it.");
+  await expect.poll(() => $("#live").textContent).toBe("Copying did not work. The text is selected, so you can copy it yourself.");
   expect(button.classList.contains("copied")).toBe(false);
+  expect(String(getSelection())).toBe("branchkit init");
 });
 
 it("has nothing to copy on what a terminal prints", () => {
@@ -152,7 +153,7 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
     const link = $("#merge .to-here");
-    expect(link.getAttribute("aria-label")).toBe("Copy link to: Merge your code and your data");
+    await expect.element(page.getByRole("link", { name: "Copy link to: Merge your code and your data" })).toBeInTheDocument();
     await userEvent.click(link);
     await expect.poll(() => link.classList.contains("copied")).toBe(true);
     expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#merge`);
@@ -274,6 +275,12 @@ describe("the contents of an article", () => {
     await expect.poll(read, SCROLL).toBe(1);
   });
 
+  it("all fit next to the text on a low screen", async () => {
+    await page.viewport(1280, 560);
+    $(`#${text.contents[4].id}`).scrollIntoView({ behavior: "instant" });
+    expect($$(".graph a").at(-1)?.getBoundingClientRect().bottom).toBeLessThan(560);
+  });
+
   it("are a bar that says where the reader is on a phone", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");
@@ -388,6 +395,14 @@ describe("below an article", () => {
 });
 
 describe("the overview", () => {
+  it.each([3, 5, 6, 7])("has no gap in its last row with %i articles", async (count) => {
+    await show(<BlogPage articles={made(count)} />);
+    for (const grid of $$(".grid")) {
+      const last = $$(".a-card", grid).at(-1) as HTMLElement;
+      expect(Math.abs(grid.getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
+    }
+  });
+
   it("has one large card, without a filter, while there is one article", async () => {
     await show(<BlogPage articles={[ARTICLES.worktrees]} />);
     expect(titles(".big")).toEqual([ARTICLES.worktrees.title]);
