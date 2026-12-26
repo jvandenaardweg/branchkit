@@ -53,7 +53,7 @@ async function handleUpdate(update: TopologyUpdate): Promise<void> {
       await actionService.runProjectAction({
         projectId: update.projectId,
         runId: `auto_${runCounter}`,
-        request: { kind: "dropOrphan", dbName },
+        request: { kind: "dropOrphan", dbName, unattended: true },
         onEvent: () => {},
         notify: dropNotification(dbName),
       });

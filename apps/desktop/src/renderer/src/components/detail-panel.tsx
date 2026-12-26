@@ -114,7 +114,7 @@ export const DetailPanel = memo(function DetailPanel({
                   busy={busy}
                   busyHere={busyWorktreePath === wt.path}
                   key={wt.path}
-                  onConfirm={() => onAction({ kind: "promote", worktreePath: wt.path })}
+                  onConfirm={() => onAction({ kind: "promote", dbName: wt.dbName, worktreePath: wt.path })}
                   onReviewDiff={() => onTabChange("data")}
                   projectId={projectId}
                   promoteAllowed={verdict.promoteAllowed}

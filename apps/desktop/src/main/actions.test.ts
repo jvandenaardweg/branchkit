@@ -237,6 +237,21 @@ describe("runAction", () => {
     expect(events.at(-1)).toEqual({ type: "exit", data: "0" });
   });
 
+  it.each(["create", "drop", "promote"] as const)(
+    "%s refuses when the worktree has another database than the user was asked about",
+    async (kind) => {
+      const { ops, calls } = fakeOps();
+      const { onEvent } = collect();
+      const run = (dbName: string): Promise<void> =>
+        runAction(makeDeps(), { dbName, kind, worktreePath: "/repo/wt" }, onEvent, undefined, ops);
+
+      await expect(run("app_dev_wt_before")).rejects.toThrow(/is on feature\/foo now, whose database is "app_dev_wt_feature_foo"/);
+      expect(calls).toEqual([]);
+      await run("app_dev_wt_feature_foo");
+      expect(calls).toHaveLength(1);
+    }
+  );
+
   it("drop requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
@@ -351,6 +366,27 @@ describe("runAction", () => {
 
     await runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev_wt_gone" }, onEvent, undefined, ops);
 
+    expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
+  });
+
+  it("dropOrphan keeps a database with rows that are nowhere else, unless the user asked for it", async () => {
+    const { ops, calls } = fakeOps(["app_dev_wt_gone"]);
+    const { onEvent } = collect();
+    const pg = new FakePg();
+    pg.dbs.add("app_dev_wt_gone");
+    pg.comments.set("app_dev_wt_gone", { leftBehind: "2" });
+    const drop = (unattended: boolean): Promise<void> =>
+      runAction(
+        makeDeps({ ctx: { connector: pg } }),
+        { dbName: "app_dev_wt_gone", kind: "dropOrphan", unattended },
+        onEvent,
+        undefined,
+        ops
+      );
+
+    await expect(drop(true)).rejects.toThrow(/rows that its last merge left only there/);
+    expect(calls.some(([name]) => name === "drop")).toBe(false);
+    await drop(false);
     expect(calls).toContainEqual(["drop", "app_dev_wt_gone"]);
   });
 

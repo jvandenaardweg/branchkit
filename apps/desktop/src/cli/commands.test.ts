@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, realpath, rename, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -245,6 +245,60 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
+  });
+
+  const AUTO_DROP = entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } });
+  const [MINE, THEIRS] = ["wt_aaaaaaaaaaaa", "wt_bbbbbbbbbbbb"];
+
+  it("leaves the database of another worktree alone, also when that one is on another branch by now", async () => {
+    const { deps, pg } = fakeDeps({ entry: AUTO_DROP, link: { liveTokens: [MINE, THEIRS], token: MINE }, paths: ["/wt"] });
+    seedWorktreeDb(pg);
+    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreePath: "/other", worktreeToken: THEIRS });
+    const { lines, print } = collectPrint();
+
+    await runRemoved({ json: true, worktree: "/wt" }, deps, print);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(JSON.parse(lines[0])).toEqual({ action: "kept", dbName: "app_wt_feature_foo", reason: "claimed by a live worktree" });
+  });
+
+  it("leaves the database alone while its branch is being rebased in another worktree", async () => {
+    const { deps, pg } = fakeDeps({
+      branch: "other",
+      entry: AUTO_DROP,
+      gitResults: { "worktree list": "worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree /wt2\nHEAD b\ndetached\n" },
+      paths: ["/wt", "/wt2"],
+    });
+    deps.linkState = (path) =>
+      Promise.resolve({
+        context: { liveWorktrees: new Map([[MINE, "other"]]) },
+        identity: { branch: path === "/wt2" ? "feature/foo" : "other", path, token: path === "/wt" ? MINE : null },
+      });
+    pg.dbs.add("app_wt_feature_foo");
+    pg.comments.set("app_wt_feature_foo", {
+      clonedAt: "x",
+      worktreeBranch: "feature/foo",
+      worktreePath: "/wt",
+      worktreeToken: MINE,
+    });
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("does not pick one when the worktree has several databases and none is of its branch", async () => {
+    const { deps, pg } = fakeDeps({ branch: "third", entry: AUTO_DROP, link: { liveTokens: [MINE], token: MINE }, paths: ["/wt"] });
+    for (const branch of ["one", "two"]) {
+      pg.dbs.add(`app_wt_${branch}`);
+      pg.comments.set(`app_wt_${branch}`, { clonedAt: "x", worktreeBranch: branch, worktreePath: "/wt", worktreeToken: MINE });
+    }
+
+    await runRemoved({ worktree: "/wt" }, deps);
+
+    expect([...pg.dbs]).toEqual(["app_wt_one", "app_wt_two"]);
+    expect(pg.comments.get("app_wt_one")?.worktreeRemovedAt).toBeUndefined();
   });
 
   it("leaves a slug-collision database entirely alone while a surviving branch claims it", async () => {
@@ -1052,6 +1106,23 @@ describe("runStatus", () => {
 });
 
 describe("worktree default resolution", () => {
+  it("takes the worktree that a folder is in, and the innermost of nested ones", async () => {
+    const worktree = await tmpWorktree();
+    const nested = join(worktree, "nested");
+    const folder = join(nested, "packages", "db");
+    await mkdir(folder, { recursive: true });
+    const record = (path: string, branch: string): string => `worktree ${path}\nHEAD a\nbranch refs/heads/${branch}\n`;
+    const { deps, pg } = fakeDeps({
+      gitResults: { "worktree list": [record(worktree, "outer"), record(nested, "feature/foo")].join("\n") },
+    });
+    seedServer(pg);
+
+    await runEnsure({ json: false, worktree: folder }, deps, () => {});
+
+    expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
+    expect(await readFile(join(nested, ".env.local"), "utf8")).toContain("app_wt_feature_foo");
+  });
+
   it("defaults the target worktree to the current directory", async () => {
     const { deps, calls } = fakeDeps();
     await runStatus({ json: true }, deps, () => {});
