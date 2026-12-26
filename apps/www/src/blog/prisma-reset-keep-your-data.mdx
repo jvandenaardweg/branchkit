@@ -50,7 +50,7 @@ There are other causes too, and you can fix each one without the reset. This gui
 
 Prisma wants a reset when your migration files, its own list of the migrations that ran, and your tables don’t match.
 
-It says first what’s different, and you need that part to fix it. Take a small shop, with the dev database `shop_dev`. On the branch `fix-tax`, an agent renamed the column `price` to `net_price`. You start `add-sale` from `main`, run `npx prisma migrate dev`, and get this:
+It says first what’s different, and you need that part to fix it. Take a small shop, where the main branch uses the dev database `shop_dev`. On the branch `fix-tax`, an agent renamed the column `price` to `net_price`. You start `add-sale` from `main`, run `npx prisma migrate dev`, and get this:
 
 ```ansi
 - Drift detected: Your database schema is not in sync with your migration history.
@@ -63,7 +63,7 @@ It says first what’s different, and you need that part to fix it. Take a small
 
 We need to reset the "public" schema at "localhost:5432"
 
-You may use prisma migrate reset to drop the development database.
+You may use \e[31mprisma migrate reset\e[0m to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 

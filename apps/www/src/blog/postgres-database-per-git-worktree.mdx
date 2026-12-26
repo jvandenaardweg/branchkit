@@ -59,9 +59,9 @@ The column has a new name for both branches, but only the code of `fix-tax` uses
 Prisma gets stuck too. If you run a migration in `add-sale` with Prisma 7, it finds a change that this branch knows nothing about. Its advice is to start over:
 
 ```ansi
-\e[31mDrift detected:\e[0m Your database schema is not in sync with your migration history.
+- Drift detected: Your database schema is not in sync with your migration history.
 
-You may use prisma migrate reset to drop the development database.
+You may use \e[31mprisma migrate reset\e[0m to drop the development database.
 \e[31mAll data will be lost.\e[0m
 ```
 
@@ -119,8 +119,8 @@ Then, or if you already have the worktree:
 Postgres can’t copy a database while something is connected to it. If you forgot something at step 1, such as a database client that’s still open, step 2 fails:
 
 ```ansi
-\e[31mERROR:\e[0m source database "shop_dev" is being accessed by other users
-DETAIL: There is 1 other session using the database.
+createdb: \e[31merror:\e[0m database creation failed: ERROR:  source database "shop_dev" is being accessed by other users
+DETAIL:  There is 1 other session using the database.
 ```
 
 To see that it worked, change a price in the app of `fix-tax`. Your other app still shows the old one.
