@@ -12,8 +12,9 @@ Two products share `packages/core` and `packages/node`:
 
 They never import each other, the CLI doesn't use `packages/ui`, and their commands, docs and releases stay apart.
 
-Each app and package has a `CLAUDE.md` with its own rules. Where one of these files describes the code and the code says
-otherwise, go by the code and correct the file in the same change.
+The apps and packages have a `CLAUDE.md` with their own rules, and `packages/ui` has `.claude/rules/ui-conventions.md`. Those hold
+what the code doesn't show, such as a trap or the reason for a choice. Where one of these files describes the code and the
+code says otherwise, go by the code and correct the file in the same change.
 
 ## Check your work
 

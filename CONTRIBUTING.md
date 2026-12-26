@@ -145,5 +145,5 @@ pnpm --filter=@branchkit/desktop exec tsx src/cli/index.ts <command>
 - **Provenance lives in the databases** as a JSON `COMMENT ON DATABASE` — there is no
   datastore and no migrations for the tool itself.
 
-The rules for the whole repo are in [CLAUDE.md](CLAUDE.md). Each app and package has one of its own with
+The rules for the whole repo are in [CLAUDE.md](CLAUDE.md). The apps and packages have their own with
 the details, such as [that of core](packages/core/CLAUDE.md).

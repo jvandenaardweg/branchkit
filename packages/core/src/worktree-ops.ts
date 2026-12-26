@@ -1645,8 +1645,8 @@ export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: strin
 }
 
 /**
- * Drop a batch of orphaned worktree databases (names the caller computed via
- * findOrphanDbNames), skipping pinned ones, and another project's, instead of failing the whole sweep.
+ * Drop a batch of orphaned worktree databases (names the caller got from
+ * `leftOverDbs` in `packages/node`), skipping pinned ones, and another project's, instead of failing the whole sweep.
  * A non-dev-prefixed name is a caller bug and aborts.
  */
 export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }> {
