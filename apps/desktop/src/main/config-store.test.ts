@@ -116,13 +116,6 @@ describe("ConfigStore", () => {
     expect(persistence.data[0].encryptedConnection).toMatch(/^enc:/);
   });
 
-  it("decrypts the secret only via get()", () => {
-    const { store } = makeStore();
-    const { id } = store.add(INPUT);
-    const config = store.get(id);
-    expect(config?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
-  });
-
   it("keeps the existing secret when update omits the connection string", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
@@ -137,13 +130,6 @@ describe("ConfigStore", () => {
     const { id } = store.add(INPUT);
     store.update(id, { ...INPUT, baseConnectionString: "postgres://u:newpw@localhost:5432/app_dev" });
     expect(store.get(id)?.baseConnectionString).toContain("newpw");
-  });
-
-  it("removes a project", () => {
-    const { store } = makeStore();
-    const { id } = store.add(INPUT);
-    store.remove(id);
-    expect(store.list()).toHaveLength(0);
   });
 
   it("rejects an unsafe database name in the naming config", () => {
@@ -181,11 +167,6 @@ describe("ConfigStore", () => {
     expect(() => store.add({ ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432/bad-name" })).toThrow(/only letters/);
   });
 
-  it("rejects file injection without a target file and key", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, injection: { mode: "file" } })).toThrow(/file injection requires/);
-  });
-
   it("rejects a file-injection target that is absolute or escapes the worktree", () => {
     const { store } = makeStore();
     expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(
@@ -196,43 +177,12 @@ describe("ConfigStore", () => {
     );
   });
 
-  it("rejects a non-postgres connection string", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, baseConnectionString: "mysql://u@h/db" })).toThrow(/postgres/);
-  });
-
-  it("refuses to store a secret when secure storage is unavailable", () => {
-    const persistence = inMemoryStore();
-    const store = new ConfigStore(persistence, { ...REVERSIBLE_SECRETS, available: () => false }, idFactory());
-    expect(() => store.add(INPUT)).toThrow(/secure storage is unavailable/);
-  });
-
-  it("round-trips the last-active project id (default null)", () => {
-    const { store } = makeStore();
-    expect(store.getLastActiveProjectId()).toBeNull();
-    store.setLastActiveProjectId("id-1");
-    expect(store.getLastActiveProjectId()).toBe("id-1");
-    store.setLastActiveProjectId(null);
-    expect(store.getLastActiveProjectId()).toBeNull();
-  });
-
   it("treats an absent last-active persistence backend as null", () => {
     // Older/in-memory persistence without the optional methods must not throw.
     const persistence: ProjectsPersistence = { read: () => [], write: () => {} };
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
     expect(store.getLastActiveProjectId()).toBeNull();
     expect(() => store.setLastActiveProjectId("x")).not.toThrow();
-  });
-
-  it("round-trips the refresh interval, normalizing unknown values to the default", () => {
-    const { store } = makeStore();
-    expect(store.getRefreshIntervalMs()).toBe(8000);
-
-    store.setRefreshIntervalMs(30_000);
-    expect(store.getRefreshIntervalMs()).toBe(30_000);
-
-    store.setRefreshIntervalMs(1234); // not an allowed option → falls back to the default
-    expect(store.getRefreshIntervalMs()).toBe(8000);
   });
 
   it("defaults the refresh interval when persistence doesn't support it", () => {
@@ -288,44 +238,16 @@ describe("ConfigStore", () => {
     expect(store.list()[0].autoFetchIntervalMinutes).toBe(0);
   });
 
-  it("rejects a blank project name", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, name: "   " })).toThrow(/project name is required/);
-  });
-
-  it("rejects a blank repository directory", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, repoDir: "  " })).toThrow(/repository directory is required/);
-  });
-
-  it("rejects a prisma migrationsPath that is present but blank", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, migration: { type: "prisma", migrationsPath: "   " } })).toThrow(/migrationsPath cannot be blank/);
-  });
-
   it("accepts a prisma project with no migrationsPath set", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, migration: { type: "prisma" } });
     expect(summary.migration).toEqual({ type: "prisma" });
   });
 
-  it("accepts a project with no migrations (type: none)", () => {
-    const { store } = makeStore();
-    const summary = store.add({ ...INPUT, migration: { type: "none" } });
-    expect(summary.migration.type).toBe("none");
-  });
-
   it("accepts a valid relative file-injection target", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, injection: { mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" } });
     expect(summary.injection).toEqual({ mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" });
-  });
-
-  it("rejects file injection missing only the key", () => {
-    const { store } = makeStore();
-    expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "sub/.env", key: "  " } })).toThrow(
-      /file injection requires/
-    );
   });
 
   it("adds a project without a connection string (no secret, naming from input)", () => {

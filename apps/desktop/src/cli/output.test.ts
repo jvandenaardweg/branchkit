@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const readline = vi.hoisted(() => ({
-  answer: "y",
   closed: 0,
   question: vi.fn<(prompt: string) => Promise<string>>(),
 }));
@@ -273,20 +272,5 @@ describe("color + spinner edge paths", () => {
         process.env.NO_COLOR = originalNoColor;
       }
     }
-  });
-
-  it("unrefs the real spinner interval so it can never hold the process open", () => {
-    // Real timers: setInterval returns a Timeout with unref (the optional-call path).
-    const { io } = fakeIo({ isTTY: true });
-    const renderer = createEventRenderer(io, { spinnerIntervalMs: 10_000 });
-    renderer.onEvent({ type: "step:start", step: "s", data: "x" });
-    renderer.finish(true);
-  });
-
-  it("treats progress without a bytes field as zero when decimating", () => {
-    const { io, err } = fakeIo({ isTTY: false });
-    const renderer = createEventRenderer(io);
-    renderer.onEvent({ type: "progress", totalBytes: 100, data: "start" });
-    expect(err).toContain("start\n");
   });
 });

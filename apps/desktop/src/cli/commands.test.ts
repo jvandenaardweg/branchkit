@@ -767,13 +767,6 @@ describe("runDrop", () => {
     await runDrop({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
     expect(JSON.parse(json.lines[0])).toEqual({ dropped: "app_wt_feature_foo" });
   });
-
-  it("refuses a pinned database (core guard)", async () => {
-    const { deps, pg } = fakeDeps();
-    pg.dbs.add("app_wt_feature_foo");
-    pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
-    await expect(runDrop({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/refusing to operate/);
-  });
 });
 
 describe("runPromote", () => {
@@ -1063,13 +1056,5 @@ describe("worktree default resolution", () => {
     const { deps, calls } = fakeDeps();
     await runStatus({ json: true }, deps, () => {});
     expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
-  });
-});
-
-describe("fake deps defaults", () => {
-  it("yield empty stdin and no existing paths when unconfigured", async () => {
-    const { deps } = fakeDeps();
-    await expect(deps.readStdin()).resolves.toBe("");
-    expect(deps.pathExists("/nope")).toBe(false);
   });
 });

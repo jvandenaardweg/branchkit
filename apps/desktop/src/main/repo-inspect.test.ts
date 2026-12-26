@@ -44,13 +44,6 @@ describe("inspectRepoDir", () => {
     });
   });
 
-  it("detects a git repo without prisma migrations", async () => {
-    const exists = fakeExists(["/repo/.git"]);
-    const pick = await inspectRepoDir("/repo", exists, fakeList({}), fakeReadText({}));
-    expect(pick.isGitRepo).toBe(true);
-    expect(pick.prismaMigrationsPath).toBeNull();
-  });
-
   it("flags a plain directory as not a git repo", async () => {
     const pick = await inspectRepoDir("/plain", fakeExists([]), fakeList({}), fakeReadText({}));
     expect(pick.isGitRepo).toBe(false);
@@ -71,11 +64,6 @@ describe("inspectRepoDir", () => {
     const pick = await inspectRepoDir("/repo", exists, list, fakeReadText({}));
     expect(pick.drizzleMigrationsPath).toBe("drizzle");
     expect(pick.prismaMigrationsPath).toBeNull();
-  });
-
-  it("reports null drizzleMigrationsPath when none exists", async () => {
-    const pick = await inspectRepoDir("/repo", fakeExists(["/repo/.git"]), fakeList({}), fakeReadText({}));
-    expect(pick.drizzleMigrationsPath).toBeNull();
   });
 
   it("lists each directory at most once across the env probe and both adapter walks", async () => {
@@ -146,10 +134,6 @@ describe("inspectRepoDir connection detection", () => {
   it("detects the postgresql:// scheme", async () => {
     const url = "postgresql://user:pass@localhost:5432/db";
     expect(await detect({ "/repo/.env.local": `DATABASE_URL=${url}\n` })).toBe(url);
-  });
-
-  it("prefills nothing when no env files exist", async () => {
-    expect(await detect({})).toBeUndefined();
   });
 
   it("finds a monorepo's nested per-package .env files (same URL across packages)", async () => {

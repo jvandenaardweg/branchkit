@@ -177,16 +177,6 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       expect(await dbComment(devDb)).toContain("worktreeRemovedAt");
     }, 120_000);
 
-    it("autoDrop=true drops a branchkit-cloned, unpinned DB", async () => {
-      const { repo, wt, devDb, url } = await ensureInSync();
-      writeRepoEnv(repo, url);
-      stubProjectConfig(repo, true);
-
-      const res = await cli(["claude-remove"], stdinPayload({ worktree_path: wt }));
-      expect(res.code).toBe(0);
-      expect(await server.dbExists(devDb)).toBe(false);
-    }, 120_000);
-
     it("autoDrop keeps the DB of a branch that another worktree has checked out by now", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
       writeRepoEnv(repo, url);

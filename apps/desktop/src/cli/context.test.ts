@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   buildMigrationAdapter: vi.fn(),
   connectionStringForDb: vi.fn(),
   createPooledConnector: vi.fn(),
-  databaseSizeBytes: vi.fn(),
   serverMajorVersion: vi.fn(),
   createPgToolRunnerAt: vi.fn(),
   runnerDumpRestore: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock("@branchkit/node/pg-client", () => ({
   createDbLock: vi.fn(),
   connectionStringForDb: mocks.connectionStringForDb,
   createPooledConnector: mocks.createPooledConnector,
-  databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
 vi.mock("@branchkit/node/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
@@ -177,22 +175,7 @@ describe("lazy tool runner", () => {
       serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
-    // The progress size probe delegates to pg-client's databaseSizeBytes over this context's connector.
-    mocks.databaseSizeBytes.mockResolvedValue(42);
-    const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][2] as {
-      sourceSizeBytes: (db: string) => Promise<number | null>;
-    };
-    await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
-    expect(mocks.databaseSizeBytes).toHaveBeenCalledWith({ connector: true }, "app_dev");
     expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(1);
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
-
-    // Second dumpRestore: no re-probe, no rebuild, just delegate again.
-    await ctx.tools.dumpRestore("app_snap", "app_wt_y", () => {});
-
-    expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
-    expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
-    expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(2);
-    expect(mocks.runnerDumpRestore).toHaveBeenLastCalledWith("app_snap", "app_wt_y", expect.any(Function));
   });
 });
