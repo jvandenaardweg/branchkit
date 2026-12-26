@@ -126,7 +126,7 @@ async function outcome(statements: Statement[], connect: Connect): Promise<unkno
   return results;
 }
 
-suite.concurrent.each([13, 18])("FakePg and Postgres %i", (major) => {
+suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
   let container: StartedPostgreSqlContainer;
 
   const open = async (database: string): Promise<Client> => {

@@ -40,7 +40,7 @@ const NAMING: NamingConfig = {
 const suite = hasDocker() ? describe : describe.skip;
 
 // The oldest Postgres that Branchkit works with, and the newest: some of what is read here is not there before 15.
-suite.each([13, 18])("pg-client against a real Postgres %i (testcontainers)", (major) => {
+suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (major) => {
   let container: StartedPostgreSqlContainer;
   let baseUri: string;
 

@@ -16,7 +16,7 @@ const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "itest_base", d
 
 const suite = hasDocker() ? describe : describe.skip;
 
-suite.each([13, 18])("a copy on Postgres %i", (major) => {
+suite.each([13, 19])("a copy on Postgres %i", (major) => {
   let container: StartedPostgreSqlContainer;
   let connector: PgConnector;
   let tools: PgToolRunner;
