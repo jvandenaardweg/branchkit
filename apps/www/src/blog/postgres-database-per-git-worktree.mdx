@@ -227,7 +227,7 @@ The two lower prices go to your dev database. Its other rows stay as they are.
 
 <H3 id="clean">Delete the databases you no longer need</H3>
 
-`branchkit prune` deletes the databases of worktrees that are gone. Stop the app in the worktree, and run this in the folder of your main branch:
+`branchkit prune` deletes the databases of worktrees that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Then stop the app in the worktree, and run this in the folder of your main branch:
 
 ```sh
 git worktree remove ../shop-add-sale
