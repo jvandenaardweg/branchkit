@@ -357,7 +357,6 @@ describe("when the look goes wrong", () => {
   it("never fails a command over a notice that can't be made", async () => {
     // Removed while it runs.
     process.argv[1] = "/nowhere/branchkit.cjs";
-    writeFileSync(releases.installed, "");
     expect(await person("skill")).toMatchObject({ code: 0, err: "" });
   });
 

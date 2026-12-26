@@ -356,7 +356,6 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     it("names the ones inside Branchkit in the menu, where it has them", async () => {
       const inside = fakeTools(join(tmp, "inside"), 98);
       setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
-      vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
       try {
         const { frames } = await guided(key("e", "down", "down", "down", "return", "escape", "escape", "q"), {
           url: uriFor("shop"),

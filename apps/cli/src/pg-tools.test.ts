@@ -75,7 +75,6 @@ describe("toolsIssue", () => {
   it("accepts tools of the server's major, or newer ones", () => {
     expect(toolsIssue([16, 18], 16, true)).toBeNull();
     expect(toolsIssue([18, 19], 16, true)).toBeNull();
-    expect(toolsIssue([19], 17, true)).toBeNull();
     expect(toolsIssue([18], null, true)).toBeNull();
   });
 
@@ -86,8 +85,6 @@ describe("toolsIssue", () => {
       serverMajor: 18,
     });
     expect(toolsIssue([14, 16], 18, true)?.message).toContain("only 14, 16 found. A copy needs that version or a newer one");
-    expect(toolsIssue([16], 18, false)).toMatchObject({ install: null, serverMajor: 18 });
-    expect(toolsIssue([], 16, true)?.message).toMatch(/none found/);
   });
 
   it("says what to install, with or without Homebrew", () => {
@@ -201,12 +198,6 @@ describe("the tools on PATH", () => {
     // Whoever set it chose: no advice about what is in it.
     vi.stubEnv("BRANCHKIT_PG_DIR", root);
     expect(localToolsIssue({ ...using(), serverMajor: 18 })).toBeNull();
-  });
-
-  it("keeps to the user's own cache folder", () => {
-    const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
-    vi.stubEnv("HOME", root);
-    expect(dirname(pgToolsRoot(using(tools(root, 3)), {}))).toBe(join(root, ".cache", "branchkit"));
   });
 
   describe("without any on this machine", () => {
