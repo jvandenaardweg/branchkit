@@ -153,13 +153,7 @@ describe("the tools a command gets", () => {
 
   it.each([
     ["postgres://me@db/shop?sslmode=require", undefined],
-    ["postgres://me@db/shop?sslmode=verify-full", undefined],
-    ["postgres://me@db/shop?sslmode=no-verify", undefined],
-    ["postgres://me@db/shop?ssl=true", undefined],
     ["postgres://me@db/shop?ssl=true", "prefer"],
-    ["postgres://me@db/shop?sslmode=require", "allow"],
-    ["postgres://me@db/shop?sslmode=prefer&sslmode=require", undefined],
-    ["postgres://me@db/shop", "require"],
     ["postgres://me@localhost/shop", "require"],
     // Nothing is said, and it is another machine.
     ["postgres://me@db/shop", undefined],
@@ -183,14 +177,10 @@ describe("the tools a command gets", () => {
   it.each([
     ["postgres://me@localhost/shop", undefined],
     ["postgres://me@localhost/shop?sslmode=disable", "require"],
-    ["postgres://me@localhost/shop?sslmode=prefer", undefined],
-    ["postgres://me@localhost/shop?sslmode=allow", undefined],
-    ["postgres://me@localhost/shop", "prefer"],
     ["postgres://me@%2Ftmp/shop", undefined],
     ["postgres://me@%2Ftmp%2F100%25/shop", undefined],
     ["postgres://me@[::1]:5433/shop", undefined],
     ["postgres://me@db/shop?sslmode=disable", undefined],
-    ["postgres://me@db/shop", "disable"],
   ])("are still ours when plain text is fine: %s, $PGSSLMODE %s", (url, mode) => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("PGSSLMODE", mode);

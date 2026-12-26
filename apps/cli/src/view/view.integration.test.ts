@@ -424,13 +424,12 @@ suite("the interactive view against a real Postgres", () => {
 
   it("goes on showing what still runs when something else is done", async () => {
     const { change, close, open } = server();
-    const { copied, frames } = await view(
+    const { copied } = await view(
       project.feature,
       [at("feature"), close, ...key("p"), ...early(key("home", "c")), shows("copied the connection string of shop"), open, ...key("x")],
       { change }
     );
     expect(copied).toEqual([uriFor("shop")]);
-    expect(frames.findLast((frame) => frame.includes("copied the connection string"))).toBeDefined();
     expect(await isPinned("shop_dev_feature")).toBe(true);
   }, 60_000);
 

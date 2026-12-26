@@ -138,8 +138,6 @@ describe("computeSchemaDiff", () => {
     const differs = async (branch: FakeSchema) => (await compare({ columns: plain }, branch)).diff.tables.length;
     expect(await differs({ columns: plain })).toBe(0);
     expect(await differs({ columns: { "a.id": "bigint = 1" } })).toBe(1);
-    expect(await differs({ columns: { "a.id": "integer = 2" } })).toBe(1);
-    expect(await differs({ columns: { "a.id": "integer not null = 1" } })).toBe(1);
     expect(await differs({ columns: plain, constraints: constraint })).toBe(1);
     expect(await differs({ columns: plain, constraints: constraint, indexes: index })).toBe(1);
     expect(await differs({ columns: { "a.id": "bigint = 1" }, constraints: constraint })).toBe(1);

@@ -33,7 +33,6 @@ beforeEach(() => {
   mocks.createPooledConnector.mockReturnValue(CONNECTOR);
   mocks.buildMigrationAdapter.mockReturnValue({ adapter: true });
   mocks.serverMajorVersion.mockResolvedValue(16);
-  mocks.runnerDumpRestore.mockResolvedValue(undefined);
   mocks.createPgToolRunnerAt.mockReturnValue({ dumpRestore: mocks.runnerDumpRestore, dumpSchema: mocks.runnerDumpSchema });
 });
 
@@ -54,7 +53,6 @@ describe("createLazyPgToolRunner", () => {
     });
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
 
-    // Second dumpRestore: no re-probe, no rebuild, just delegate again.
     await tools.dumpRestore("app_snap", "app_wt_y", () => {});
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
@@ -66,7 +64,6 @@ describe("createLazyPgToolRunner", () => {
 
     await Promise.all([tools.dumpRestore("a", "b", () => {}), tools.dumpRestore("c", "d", () => {})]);
 
-    // The nullish-assignment guards the probe: concurrent callers share the one promise.
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(2);
   });

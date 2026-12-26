@@ -72,7 +72,6 @@ suite("a branch's database, when something changes meanwhile", () => {
       expect(await items("shop_dev_a")).toBe(0);
       expect(await editMeta("shop_dev_b")).toMatchObject({ worktreeBranch: "b" });
       expect(await editMeta("shop_dev_a")).toMatchObject({ worktreeBranch: "a" });
-      await ok("env", "--worktree", path);
       expect(JSON.parse((await ok("env", "--json", "--worktree", path)).out)).toMatchObject({ database: "shop_dev_b" });
       switchTo("a");
       expect(await usedAt(path)).toBe("shop_dev_a");

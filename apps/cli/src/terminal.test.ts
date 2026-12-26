@@ -87,8 +87,6 @@ describe("the terminal of the view and of init", () => {
   });
 
   it("leaves an interrupt to what has to finish first, and ends on the next one", () => {
-    const others = process.listeners("SIGINT");
-    process.removeAllListeners("SIGINT");
     const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     const terminal = processTerminal(io);
     terminal.enter();
@@ -102,9 +100,6 @@ describe("the terminal of the view and of init", () => {
       expect(exit).toHaveBeenCalledExactlyOnceWith(130);
     } finally {
       terminal.leave();
-      for (const listener of others) {
-        process.on("SIGINT", listener);
-      }
     }
   });
 

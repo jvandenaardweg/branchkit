@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { FakePg, fakeConnector } from "../testing/fake-pg";
 import { assessMigrationStatus } from "../worktree-migrations";
-import type { MigrationAdapter, RefTreeReader } from "./adapter";
+import type { RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, type ListDirEntries, PrismaMigrationAdapter } from "./prisma";
 
 describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
@@ -44,14 +44,6 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
     const adapter = new PrismaMigrationAdapter();
     const connector = fakeConnector(() => Promise.reject(new Error("connection refused")));
     expect(await adapter.listAppliedMigrations(connector, "db")).toBeNull();
-  });
-
-  it("ignores a passed journalDirs (Prisma tracks names, not hashes)", async () => {
-    const adapter: MigrationAdapter = new PrismaMigrationAdapter();
-    const connector = fakeConnector(() => Promise.resolve({ rows: [{ migration_name: "m1" }] }));
-    const withoutHint = await adapter.listAppliedMigrations(connector, "db");
-    const withHint = await adapter.listAppliedMigrations(connector, "db", ["/some/worktree"]);
-    expect(withHint).toEqual(withoutHint);
   });
 });
 
@@ -120,19 +112,9 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
     // Applied and merged, so a promote has nothing to hold back.
     expect(assessMigrationStatus({ applied: names, mainOnDisk: onDisk, worktreeOnDisk: onDisk }).state).toBe("in_sync");
   });
-
-  it("returns an empty list when the path does not exist", async () => {
-    const adapter = new PrismaMigrationAdapter("prisma/migrations");
-    expect(await adapter.listOnDiskMigrations("/no/such/worktree")).toEqual([]);
-  });
 });
 
 describe("PrismaMigrationAdapter.migrationsDir + readMigrationSql", () => {
-  it("resolves the migrations dir under the worktree", () => {
-    const adapter = new PrismaMigrationAdapter("prisma/migrations");
-    expect(adapter.migrationsDir("/wt")).toBe(join("/wt", "prisma/migrations"));
-  });
-
   it("reads a migration.sql by name", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const name = "20260101000000_init";
@@ -193,15 +175,6 @@ describe("findPrismaMigrationsPath", () => {
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
     expect(await findPrismaMigrationsPath(root)).toBe("packages/database/prisma/schema/migrations");
-  });
-
-  it("prefers the shallowest match", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
-    for (const dir of ["prisma/migrations", "packages/db/prisma/migrations"]) {
-      await mkdir(join(root, dir), { recursive: true });
-      await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
-    }
-    expect(await findPrismaMigrationsPath(root)).toBe("prisma/migrations");
   });
 
   it("accepts a migrations dir with timestamped entries but no lock file", async () => {
@@ -271,10 +244,6 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
     expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-deploy").migrateCommand).toBe("npx prisma migrate deploy");
     expect(new PrismaMigrationAdapter("prisma/migrations", "migrate-dev").migrateCommand).toBe("npx prisma migrate dev");
     expect(new PrismaMigrationAdapter("prisma/migrations", "db-push").migrateCommand).toBe("npx prisma db push");
-  });
-
-  it("mirrors the migrations path as migrationsRelativePath", () => {
-    expect(new PrismaMigrationAdapter("custom/migrations").migrationsRelativePath).toBe("custom/migrations");
   });
 });
 

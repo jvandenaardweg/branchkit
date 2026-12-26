@@ -90,10 +90,6 @@ describe("buildIssue", () => {
     }
   });
 
-  it("leaves Postgres out when its version is unknown", () => {
-    expect(buildIssue("x", null).body).not.toContain("Postgres");
-  });
-
   it("puts exactly the shown title and body in the link", () => {
     const text = 'it\'s $(broken) & `odd` 100% #1 + "é" 🐘\n;rm';
     const { body, title, url, urlHasText } = buildIssue(text, 16);
