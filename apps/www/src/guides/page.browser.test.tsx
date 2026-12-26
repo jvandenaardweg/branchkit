@@ -129,7 +129,7 @@ it("starts with the answer, right under the title", () => {
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
     const link = $("#undo .to-here");
-    expect(link.getAttribute("aria-label")).toBe("Copy link to: Undo a mistake");
+    expect(link.getAttribute("aria-label")).toBe("Copy link to: Undo a mistake with a checkpoint");
     await userEvent.click(link);
     await expect.poll(() => link.classList.contains("copied")).toBe(true);
     expect(await navigator.clipboard.readText()).toBe(`${location.href.replace(/#.*/, "")}#undo`);
