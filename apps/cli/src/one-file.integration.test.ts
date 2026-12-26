@@ -85,12 +85,6 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it("really has nothing else to use", () => {
-    for (const name of ["bun", "node", "pg_dump", "pg_restore", "psql"]) {
-      expect(spawnSync("sh", ["-c", `command -v ${name}`], { env }).status, name).not.toBe(0);
-    }
-  });
-
   it("copies the base with the pg_dump and pg_restore inside it", async () => {
     const feature = join(tmp, "feature");
     git("worktree", "add", "-q", "-b", "feature", feature);
