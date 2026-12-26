@@ -5,8 +5,8 @@ import geistMono from "../assets/fonts/GeistMono.woff2?url";
 import "../styles/app.css";
 import "../home/home.css";
 
-/** Even from inside the stylesheet, the text font can be a frame late. Asked for here, Chrome holds the first paint for it. */
-const LOAD_FONT = `document.fonts.load('1em "Host Grotesk Variable"')`;
+/** Even from inside the stylesheet, the fonts can be a frame late. Asked for here, Chrome holds the first paint for them. */
+const LOAD_FONTS = `for (const name of ["Host Grotesk Variable", "Geist Variable"]) document.fonts.load(\`1em "\${name}"\`)`;
 
 export const Route = createRootRoute({
   head: () => ({
@@ -23,7 +23,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
       { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: geistMono },
     ],
-    scripts: [{ children: LOAD_FONT }],
+    scripts: [{ children: LOAD_FONTS }],
   }),
   component: RootDocument,
   notFoundComponent: NotFound,

@@ -15,7 +15,8 @@
   --leaf: #2fbf7d;          /* lines: what belongs to a branch */
   --coral: #ef6a5a;         /* what breaks, is missing or was removed */
   --amber: #dba63f;         /* what still has to run */
-  --sans: "Host Grotesk Variable", system-ui, sans-serif;
+  --head: "Host Grotesk Variable", system-ui, sans-serif;
+  --sans: "Geist Variable", system-ui, sans-serif;
   --mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, "SFMono-Regular", Menlo, monospace;
   --gutter: max(40px, calc((100vw - 1240px) / 2));
 }
@@ -32,7 +33,7 @@ ul { list-style: none; }
 a { color: inherit; }
 button { font: inherit; color: inherit; cursor: pointer; }
 code { font-family: var(--mono); font-feature-settings: "liga" 0, "calt" 0; }
-h1, h2, h3 { font-weight: 480; text-wrap: balance; }
+h1, h2, h3 { font-family: var(--head); font-weight: 480; text-wrap: balance; }
 h1 { font-size: clamp(34px, 4vw, 58px); line-height: 1.08; letter-spacing: -.032em; }
 h1 span, h2 span { display: block; }
 h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.028em; }
