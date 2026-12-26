@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { AGENTS } from "./agents";
 import { REPO } from "./commands";
 import { Demo } from "./demo";
+import { FromBlog } from "./from-blog";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
 import { CopyButton, DOCS, External, Footer, Install, Logo } from "./parts";
@@ -338,6 +339,7 @@ export function HomePage() {
           <Install place="end" />
         </div>
       </main>
+      <FromBlog />
       <Footer />
       <div className="sr" role="status" aria-live="polite" id="live" />
     </>

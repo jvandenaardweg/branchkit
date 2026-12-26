@@ -4,7 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
+import { ARTICLES } from "../blog/articles";
 import { INSTALL, PROMPT } from "./commands";
+import { FromBlog } from "./from-blog";
 import { HomePage } from "./page";
 import { $, $$ } from "./stage";
 
@@ -656,5 +658,33 @@ describe("the terminal", () => {
     expect($("#demo").classList).not.toContain("auto");
     await userEvent.click(steps()[2]);
     expect(current()).toEqual([2, 2]);
+  });
+});
+
+describe("the articles above the footer", () => {
+  /** How many there are next to each other, and what the link to the blog says. */
+  async function show(count: number): Promise<[inFirstRow: number, link: string]> {
+    const articles = Array.from({ length: count }, (_, i) => ({ ...ARTICLES.worktrees, slug: `article-${i}` }));
+    await act(() => root.render(<FromBlog articles={articles} />));
+    const tops = $$(".from-blog li").map((card) => card.getBoundingClientRect().top);
+    return [tops.filter((top) => top === tops[0]).length, $(".from-blog div a").textContent];
+  }
+
+  it("are at most three, and fill the row", async () => {
+    await open();
+    expect(await show(1)).toEqual([1, "Go to the blog"]);
+    expect(await show(2)).toEqual([2, "Go to the blog"]);
+    expect(await show(3)).toEqual([3, "Go to the blog"]);
+    expect(await show(4)).toEqual([3, "See all 4 articles"]);
+    expect($$(".from-blog li")).toHaveLength(3);
+    const [last, frame] = [$(".from-blog li:last-child"), $(".from-blog")].map((box) => box.getBoundingClientRect().right);
+    expect(last).toBeCloseTo(frame, 0);
+  });
+
+  it("are below each other on a phone", async () => {
+    await page.viewport(390, 844);
+    await open();
+    expect(await show(2)).toEqual([1, "Go to the blog"]);
+    await page.viewport(1280, 800);
   });
 });

@@ -158,6 +158,18 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
 
+/* ---------- The newest articles, above the footer: one, two or three next to each other ---------- */
+.from-blog { margin: 0 var(--gutter); font-size: 16px; }
+.from-blog > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; padding: 0 30px; }
+.from-blog h2 { font: 500 16px/1.4 var(--sans); letter-spacing: 0; }
+.from-blog div a { padding-block: 11px; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
+.from-blog ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -1px; padding-right: 1px; } .from-blog li { margin-right: -1px; }
+.from-blog li a { display: block; height: 100%; padding: 24px 30px 28px; text-decoration: none; transition: background-color .15s; } .from-blog li a:focus-visible { outline-offset: -4px; }
+.from-blog span { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 15px; color: var(--quiet); } .from-blog time { white-space: nowrap; }
+.from-blog b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+.from-blog li a:active { background: #181816; }
+@media (hover: hover) { .from-blog div a:hover { text-decoration-color: currentColor; } .from-blog li a:hover { background: var(--panel); } .from-blog li a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
+
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* As large as at 480px wide. In a wider panel it stays in the middle, and its dashed lines go on to the sides. */
@@ -304,6 +316,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .card { display: grid; grid-template-columns: min(330px, 50%) minmax(0, 1fr); align-items: center; } .card .pic { height: 100%; border: solid var(--line); border-width: 0 1px 0 0; }
   .lead { padding-inline: 30px; } .steps .card > div { padding: 28px 30px; }
 }
+@media (max-width: 999px) { .from-blog ul:has(li:nth-child(3)) { grid-auto-flow: row; } .from-blog ul:has(li:nth-child(3)) li + li { margin-top: -1px; } }
 @media (max-width: 800px) { .foot { flex-wrap: wrap; padding-block: 16px; } .foot span { flex: 0 0 100%; } }
 @media (min-width: 761px) { .install wbr { display: none; } } @media (min-width: 761px) and (max-width: 999px) { .demo { --rows: 1; } }
 @media (max-width: 760px) {
@@ -320,6 +333,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   /* The whole install command, over as many lines as it needs. */
   .install { flex-direction: column; align-items: stretch; } .install code { flex: none; padding: 13px 10px 14px 28px; font-size: 14px; text-indent: -2ch; line-height: 1.6; white-space: normal; overflow-wrap: anywhere; } .install .stay { white-space: nowrap; } .install .said { width: calc(100% + 2px); }
 }
+@media (max-width: 760px) { .from-blog ul { grid-auto-flow: row; } .from-blog li + li { margin-top: -1px; } .from-blog > div { padding-inline: 20px; } .from-blog li a { padding: 18px 20px 20px; } }
 @media (max-width: 680px) { .row { flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 22px; } .row .btn { width: 100%; } }
 @media (max-width: 640px) { .card { display: block; } .card .pic { height: auto; border-width: 0 0 1px; } .steps .card > div { padding: 6px 20px 40px; } .steps .card p { margin-top: 8px; font-size: clamp(16px, 6cqi, 17px); } }
 @media (max-width: 600px) {
