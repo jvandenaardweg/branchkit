@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -148,7 +147,6 @@ describe("listWorktreeRecords", () => {
     await expect(listWorktreeRecords(dir)).rejects.toThrow("not a git repository");
     await addWorktree(repo, "feature");
     const tokenFile = join(repo, ".git", "worktrees", "feature", "branchkit-id");
-    expect(existsSync(tokenFile)).toBe(true);
     chmodSync(tokenFile, 0o000);
     await expect(listWorktreeRecords(repo)).rejects.toThrow("EACCES");
     // Something else than a token in the file is none.

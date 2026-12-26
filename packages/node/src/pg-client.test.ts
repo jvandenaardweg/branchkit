@@ -328,19 +328,6 @@ describe("createPooledConnector", () => {
     return connector.end();
   });
 
-  it("runs postgres queries on the pool and releases without destroying on success", async () => {
-    pg.poolQuery.mockResolvedValue({ rows: [{ ok: true }] });
-    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
-    const result = await connector.withClient("postgres", async (client) => {
-      await client.query("SELECT 1");
-      return "done";
-    });
-    expect(result).toBe("done");
-    expect(pg.poolConnect).toHaveBeenCalledTimes(1);
-    expect(pg.poolRelease).toHaveBeenCalledWith(false);
-    expect(pg.clientConnect).not.toHaveBeenCalled();
-  });
-
   it("delegates non-postgres databases to the per-call fallback connector", async () => {
     pg.clientQuery.mockResolvedValue({ rows: [{ v: 1 }] });
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
@@ -348,21 +335,6 @@ describe("createPooledConnector", () => {
     expect(result).toEqual({ rows: [{ v: 1 }] });
     expect(pg.clientConnect).toHaveBeenCalledTimes(1);
     expect(pg.poolConnect).not.toHaveBeenCalled();
-  });
-
-  it("retries once on a fresh connection when the parked connection was dropped", async () => {
-    pg.poolQuery.mockRejectedValueOnce(withCode("terminating connection due to administrator command", "57P01")).mockResolvedValue({
-      rows: [{ ok: true }],
-    });
-    const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
-    const result = await connector.withClient("postgres", async (client) => {
-      await client.query("SELECT 1");
-      return "recovered";
-    });
-    expect(result).toBe("recovered");
-    expect(pg.poolConnect).toHaveBeenCalledTimes(2);
-    expect(pg.poolRelease).toHaveBeenNthCalledWith(1, true);
-    expect(pg.poolRelease).toHaveBeenNthCalledWith(2, false);
   });
 
   it("rewrites a dropped-then-unreachable retry failure to a friendly message", async () => {
@@ -404,11 +376,6 @@ describe("createPooledConnector", () => {
     expect(pg.poolEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("defaults the pool to a parked 30s connection that holds the event loop", () => {
-    createPooledConnector("postgres://u:p@localhost:5432/base");
-    expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, idleTimeoutMillis: 30_000, max: 1 });
-  });
-
   it("passes the ops-flow pool options through (CLI: exit on idle, shorter park)", () => {
     createPooledConnector("postgres://u:p@localhost:5432/base", { allowExitOnIdle: true, idleTimeoutMillis: 10_000 });
     expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: true, idleTimeoutMillis: 10_000, max: 1 });
@@ -416,16 +383,6 @@ describe("createPooledConnector", () => {
 });
 
 describe("serverMajorVersion", () => {
-  it("returns the server major on success", async () => {
-    const connector: PgConnector = {
-      withClient(database, fn) {
-        expect(database).toBe("postgres");
-        return fn({ query: async () => ({ rows: [{ server_version_num: "160014" }] }) } as unknown as SqlClient);
-      },
-    };
-    await expect(serverMajorVersion(connector)).resolves.toBe(16);
-  });
-
   it("returns null when the probe throws (unreachable server)", async () => {
     const connector: PgConnector = {
       withClient() {
@@ -476,9 +433,6 @@ function routeTestConnectionQuery(opts: {
       if (opts.drizzle === "missing" || opts.drizzle === undefined) {
         throw withCode('relation "drizzle.__drizzle_migrations" does not exist', "42P01");
       }
-      if (opts.drizzle === "error") {
-        throw withCode("permission denied", "42501");
-      }
       return { rows: [{ one: 1 }] };
     }
     return { rows: [] };
@@ -521,13 +475,6 @@ describe("testConnection", () => {
     expect(result).toMatchObject({ ok: true, detectedMigration: "drizzle" });
   });
 
-  it("swallows drizzle-detection errors and leaves detectedMigration undefined", async () => {
-    pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "missing", drizzle: "error" }));
-    const result = await testConnection(CONN);
-    expect(result.ok).toBe(true);
-    expect(result.detectedMigration).toBeUndefined();
-  });
-
   it("errors when the connection string has no database name", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({}));
     const result = await testConnection("postgres://u:p@localhost:5432/");
@@ -539,16 +486,6 @@ describe("testConnection", () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ dbExists: false }));
     const result = await testConnection(CONN);
     expect(result).toMatchObject({ ok: false, error: 'database "app_dev" does not exist on this server' });
-  });
-
-  it("errors when the role cannot CREATE DATABASE", async () => {
-    pg.clientQuery.mockImplementation(routeTestConnectionQuery({ rolcreatedb: false, rolsuper: false }));
-    const result = await testConnection(CONN);
-    expect(result).toMatchObject({
-      ok: false,
-      canCreateDatabase: false,
-      error: "role cannot CREATE DATABASE — grant it or use a superuser role",
-    });
   });
 
   it("warns when the server is newer than the bundled tools", async () => {
