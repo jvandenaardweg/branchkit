@@ -10,6 +10,7 @@ import { WithContents } from "./contents";
 import { Cover } from "./cover";
 import { Figure } from "./figure";
 import { startBlog } from "./start";
+import { Opening, Ways } from "./ways";
 
 import "./blog.css";
 
@@ -214,7 +215,7 @@ const heading = (Tag: "h2" | "h3") =>
     );
   };
 
-const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table, Figure, H2: heading("h2"), H3: heading("h3") };
+const ELEMENTS = { a: External, code: InlineCode, pre: Code, Table, Figure, Ways, Opening, H2: heading("h2"), H3: heading("h3") };
 
 /** The name is always next to it, so the picture itself needs no text. */
 const Photo = ({ size }: { size: number }) => <img className="author" src={photo} width={size} height={size} alt="" />;

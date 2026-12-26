@@ -1,4 +1,4 @@
-import type { Scene } from "./scene";
+import type { Scene, Thing } from "./scene";
 
 /** The figures in the text of the articles. What their numbers mean is in the text itself. */
 export const FIGURES = {
@@ -78,3 +78,48 @@ export const FIGURES = {
     ],
   },
 } satisfies Record<string, Scene>;
+
+/** The small pictures of the two ways through an article. */
+export const WAYS = {
+  "one-for-all": {
+    things: [
+      ["file", 0, 0, "w"],
+      ["file", 0, 1, "r"],
+      ["database", 1, 0.5, "w"],
+    ],
+    lines: [
+      [0, 2, "w"],
+      [1, 2, "r"],
+    ],
+  },
+  "one-each": {
+    things: [
+      ["file", 0, 0, "w"],
+      ["file", 0, 1, "w"],
+      ["database", 1, 0, "w"],
+      ["database", 1, 1, "w"],
+    ],
+    lines: [
+      [0, 2, "w"],
+      [1, 3, "w"],
+    ],
+  },
+  "one-copy": {
+    things: [
+      ["database", 0, 0.5, "w"],
+      ["database", 1, 0.5, "w"],
+    ],
+    lines: [[0, 1, "w"]],
+  },
+  "many-copies": {
+    things: [
+      ["database", 0, 0.5, "w"],
+      ["database", 1, 0, "w"],
+      ["database", 1, 1, "w"],
+    ],
+    lines: [
+      [0, 1, "w"],
+      [0, 2, "w"],
+    ],
+  },
+} satisfies Record<string, Scene<Thing>>;

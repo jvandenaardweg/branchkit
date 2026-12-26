@@ -12,7 +12,7 @@ export const contents = [
   { id: "list", name: "No list", inside: true },
   { id: "drift", name: "No migration", inside: true },
   { id: "prisma-8", name: "Prisma 8" },
-  { id: "branchkit", name: "Prevent it" },
+  { id: "branchkit", name: "Prevent it with Branchkit" },
   { id: "setup", name: "Set it up", inside: true },
   { id: "new", name: "Start a branch", inside: true },
   { id: "reset", name: "Get unstuck", inside: true },
@@ -40,6 +40,20 @@ You run `npx prisma migrate dev`, and Prisma wants to reset your database. It’
 At Promptwatch, where I work, we ran into this all the time. It mostly happened when I was doing several things at once, with AI agents in git worktrees. One of them had run a migration in its worktree. Then I started something new from `main`, with a migration of its own, and Prisma said “Drift detected”. All those worktrees used the same database, so it had a change that my new branch knew nothing about.
 
 There are other causes too, and you can fix each one without the reset. This guide is for Prisma 7, and for a dev database only, never for production. With Prisma 8, make the backup first, and then read [the Prisma 8 section](#prisma-8).
+
+<Ways
+  byHand={{
+    to: "#cause",
+    picture: "one-for-all",
+    title: "Fix it by hand",
+    text: "Find what Prisma misses, and repair your database without losing a row.",
+  }}
+  branchkit={{
+    picture: "one-each",
+    title: "Prevent it with Branchkit",
+    text: "Give every branch its own database, so other branches can’t cause this.",
+  }}
+/>
 
 <H2 id="message">What Prisma says when it wants a reset</H2>
 
@@ -241,9 +255,13 @@ In Prisma 8.0.1, these steps kept every price:
 2. Run `npx prisma db sign 20261226T1815_init`, with the name of the last migration that both branches have. This tells Prisma that your database is at that point.
 3. Run `npx prisma db migrate`. It worked if Prisma says “Applied”, with the number of migrations your branch adds.
 
-<H2 id="branchkit">Prevent it with a database for every branch</H2>
+<Opening>
+
+<H2 id="branchkit">Prevent it with Branchkit: a database for every branch</H2>
 
 Give every branch its own database, and the migration of one agent can’t get in the way of another. Otherwise you repair your dev database today, and the next worktree with a migration breaks it again. That’s why I made Branchkit.
+
+</Opening>
 
 Run `branchkit new` on a branch, and it gets its own copy of your dev database, with `.env` pointing to it. This works the same in Prisma 7 and 8.
 

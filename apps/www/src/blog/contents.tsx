@@ -11,7 +11,7 @@ export interface Part {
 }
 
 /** How far from the top of the screen a heading counts as reached, in pixels: just below where it lands when you pick it. */
-const REACHED = 180;
+const REACHED = 204;
 
 /** Which part the reader is in, -1 before the first one. How far they are, from 0 to 1, is in `--read`: that way most scrolling renders nothing. */
 function useReader(parts: Part[]) {

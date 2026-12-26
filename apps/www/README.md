@@ -35,6 +35,10 @@ Each article is an `.mdx` file in `src/blog`. It exports its sources and its con
   `highlight.ts`.
 - `<Figure of title>`: a drawing from `figures.ts`, with a numbered list that says what each number in it is.
 - `<Table>`: ways of working next to each other.
+- `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
+  small pictures are in `figures.ts` too.
+- `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
+  the homepage.
 
 Drawings are data: things, the lines between them, and the number of each thing. The `cover` of an article in
 `articles.ts` is one too. It is the picture on its card and at the top of its page, and it never moves.

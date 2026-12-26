@@ -37,6 +37,20 @@ Git gives every worktree its own folder, with its own files. But the app in each
 
 If a branch already broke your dev database, [repair that first](#repair).
 
+<Ways
+  byHand={{
+    to: "#by-hand",
+    picture: "one-copy",
+    title: "Copy it by hand",
+    text: "Run createdb, and change the address in .env yourself.",
+  }}
+  branchkit={{
+    picture: "many-copies",
+    title: "Let Branchkit do it",
+    text: "One command copies the database and changes .env, while your app stays on.",
+  }}
+/>
+
 <H2 id="problem">What goes wrong when worktrees share a database</H2>
 
 Worktrees that share a database also share its tables. A migration in one worktree changes them for all the others.
@@ -136,9 +150,13 @@ The copy doesn’t get what changes in `shop_dev` later. For that, stop both app
 
 When you merge the branch, git merges the code, but the rows you changed stay behind in the copy. Bring over what you need, and then run `dropdb`. Otherwise the copy stays on your disk.
 
+<Opening>
+
 <H2 id="branchkit">Let Branchkit copy the database for you</H2>
 
 Branchkit copies your dev database and puts the new address in `.env`, with one command. Your app can stay on, because Branchkit copies from a snapshot that nothing else connects to.
+
+</Opening>
 
 It’s our own command-line tool, free and open source. You need macOS or Linux, and Postgres 13 or newer. Postgres in Docker works too.
 

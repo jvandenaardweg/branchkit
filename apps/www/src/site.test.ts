@@ -70,6 +70,10 @@ describe("a page", () => {
     for (const [figure] of html.matchAll(/<figure.*?<\/figure>/gs)) {
       expect(figure.match(/<li>/g)?.length).toBeGreaterThan(1);
     }
+    // The two ways through the article are links to parts of it, and the part about Branchkit begins on green.
+    const [, ways] = html.match(/<nav class="ways"(.*?)<\/nav>/) ?? [];
+    expect(headings).toEqual(expect.arrayContaining([...ways.matchAll(/href="#(.*?)"/g)].map(([, id]) => id)));
+    expect(html).toMatch(/<div class="opening own"><p class="name">.*?<\/p>\s*<h2 id="branchkit"/s);
     // Every article starts with its answer, as bullets.
     const [, text] = html.split('<div class="cell prose">');
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);

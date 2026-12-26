@@ -1,14 +1,16 @@
 import { DatabaseTile, Dot, Icon, Label, Tile, Wire } from "../home/drawing";
 import type { IconName, Ink } from "../home/drawing";
 
-/** What it is, its place from 0 to 1, its color, and the number that the explanation has for it. */
-type Thing = [icon: IconName, x: number, y: number, ink: Ink, number: number];
+/** What it is, its place from 0 to 1, and its color. */
+export type Thing = [icon: IconName, x: number, y: number, ink: Ink];
+/** With the number that the explanation has for it. */
+type Numbered = [...Thing, number: number];
 /** A line between two things, by their place in the list. */
 type Link = [from: number, to: number, ink: Ink];
 
 /** A picture as data, so the same one can be drawn on a small and on a wide sheet. */
-export interface Scene {
-  things: Thing[];
+export interface Scene<T = Numbered> {
+  things: T[];
   lines: Link[];
 }
 
@@ -45,7 +47,7 @@ export function Sheet({ size: [width, height], edge }: { size: [number, number];
 }
 
 /** Without `at`, the lines don't wait for each other. */
-export function Lines({ scene: { things, lines }, place, at }: { scene: Scene; place: Place; at?: number[] }) {
+export function Lines({ scene: { things, lines }, place, at }: { scene: Scene<Thing | Numbered>; place: Place; at?: number[] }) {
   return lines.map(([from, to, ink], i) => {
     const [[, x1, y1], [, x2, y2]] = [things[from], things[to]];
     const middle = (x1 + x2) / 2;
