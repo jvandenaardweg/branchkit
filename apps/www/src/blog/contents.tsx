@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
+import { Glyph } from "../home/drawing";
 import { $, $$ } from "../home/stage";
 import { useDisclosure } from "./disclosure";
 
@@ -24,7 +25,7 @@ function useReader(parts: Part[]) {
       const ends = [...starts.slice(1), $(".prose").getBoundingClientRect().bottom];
       const shares = starts.map((start, i) => Math.min(1, Math.max(0, (REACHED - start) / (ends[i] - start))));
       const total = shares.reduce((sum, share) => sum + share, 0) / parts.length;
-      for (const nav of $$("nav", box.current as HTMLDivElement)) {
+      for (const nav of $$(".where, .graph", box.current as HTMLDivElement)) {
         nav.style.setProperty("--read", String(total));
       }
       setAt(shares.findLastIndex((share) => share > 0));
@@ -68,9 +69,7 @@ function Bar({ parts, at }: NavProps) {
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
         <span className="sr">In this article: </span>
         <span className="now">{parts[at]?.name ?? "In this article"}</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m7 10 5 5 5-5" />
-        </svg>
+        <Glyph name="chevron" />
       </button>
       <div className="list" id="parts" hidden={!open} ref={list}>
         <ul onClick={() => setOpen(false)}>
@@ -94,7 +93,7 @@ function lineOf(from: Part, to: Part) {
 /** Next to the text on large screens, drawn as a git graph: the parts that are `inside` are a branch, which merges back. */
 const Graph = ({ parts, at }: NavProps) => (
   <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties}>
-    <p className="small" id="contents">
+    <p className="over" id="contents">
       In this article
     </p>
     <ul>

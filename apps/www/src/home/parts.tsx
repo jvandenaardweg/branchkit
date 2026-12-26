@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { INSTALL, REPO } from "./commands";
+import { INSTALL, INSTALLS, REPO } from "./commands";
 import type { CopyKind } from "./commands";
 
 export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
@@ -9,14 +9,13 @@ interface CopyButtonProps {
   kind: CopyKind;
   place: string;
   className?: string;
-  children: string;
 }
 
 /** `place` tells the buttons apart when their clicks are counted. */
-export function CopyButton({ kind, place, className, children }: CopyButtonProps) {
+export function CopyButton({ kind, place, className }: CopyButtonProps) {
   return (
     <button className={className ? `btn ${className}` : "btn"} type="button" data-copy={kind} data-place={place}>
-      {children}
+      {INSTALLS[kind].button}
     </button>
   );
 }
@@ -64,9 +63,7 @@ export function Install({ place }: { place: string }) {
           <span className="sigil">$ </span>
           <Command />
         </code>
-        <CopyButton kind="install" place={place}>
-          Copy install command
-        </CopyButton>
+        <CopyButton kind="install" place={place} />
       </div>
       <p className="needs">
         Works on macOS and Linux with the Postgres you already run, in Docker too.

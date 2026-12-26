@@ -69,12 +69,8 @@ function Hero() {
           <span>Give every branch or git worktree its own copy, so a migration on one can’t break the others.</span>
         </p>
         <div className="duo">
-          <CopyButton kind="prompt" place="hero">
-            Copy install prompt
-          </CopyButton>
-          <CopyButton kind="install" place="hero" className="line">
-            Copy install command
-          </CopyButton>
+          <CopyButton kind="prompt" place="hero" />
+          <CopyButton kind="install" place="hero" className="line" />
         </div>
         <div className="agent-line">
           <ul>
@@ -289,9 +285,7 @@ function Skill() {
         <p>
           <b>Paste one prompt.</b> Your agent installs Branchkit and the skill.
         </p>
-        <CopyButton kind="prompt" place="skill">
-          Copy install prompt
-        </CopyButton>
+        <CopyButton kind="prompt" place="skill" />
       </div>
     </section>
   );
@@ -319,9 +313,7 @@ export function HomePage() {
         <External className="gh" href={REPO}>
           <span>View on&nbsp;</span>GitHub
         </External>
-        <CopyButton kind="prompt" place="header">
-          Copy install prompt
-        </CopyButton>
+        <CopyButton kind="prompt" place="header" />
       </header>
       <main id="main">
         <Hero />

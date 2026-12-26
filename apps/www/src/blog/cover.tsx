@@ -1,5 +1,5 @@
-import { Dot, Label, Picture } from "../home/drawing";
-import { Box, Lines, round } from "./scene";
+import { Dot, Label, Picture, round } from "../home/drawing";
+import { Box, Lines } from "./scene";
 import type { Place, Scene } from "./scene";
 
 const SIZE: [number, number] = [480, 360];

@@ -8,7 +8,7 @@ import { crc32 } from "node:zlib";
 
 import { chromium } from "playwright-core";
 
-import { ARTICLES, AUTHOR } from "../src/blog/articles.ts";
+import { ALL, AUTHOR } from "../src/blog/articles.ts";
 
 const { resolve } = createRequire(import.meta.url);
 const FOLDER = join(import.meta.dirname, "../public/og");
@@ -110,7 +110,7 @@ function titleChunk(title) {
   return chunk;
 }
 
-const articles = Object.values(ARTICLES).map(({ slug, title }) => ({ slug, title, path: join(FOLDER, `${slug}.png`) }));
+const articles = ALL.map(({ slug, title }) => ({ slug, title, path: join(FOLDER, `${slug}.png`) }));
 
 if (process.argv.includes("--check")) {
   for (const { slug, title, path } of articles) {

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { Picture } from "../home/drawing";
+import { Picture, round } from "../home/drawing";
 import { Logo } from "../home/parts";
-import { Box, Lines, round } from "./scene";
+import { Box, Lines } from "./scene";
 import type { Place, Scene, Thing } from "./scene";
 
 /** The small pictures of the two ways through an article. */

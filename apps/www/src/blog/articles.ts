@@ -16,7 +16,7 @@ export interface Article {
   first?: boolean;
   /** The picture on its card and at the top of its page. Without one, both have only text. */
   cover?: Scene;
-  /** The day it went live, and the last day that its text really changed. Also in public/sitemap.xml: the build compares them. */
+  /** The day it went live, and the last day that its text really changed. */
   published: string;
   updated: string;
 }
@@ -68,8 +68,13 @@ export const articlePath = (slug: string) => `/blog/${slug}`;
 /** Where a page under /blog is in plain markdown. */
 export const markdownPath = (path: string) => `${path}.md`;
 
+/** The ones that `isFirst` picks, then the others. */
+export const firstWhere = (articles: Article[], isFirst: (article: Article) => unknown) => [
+  ...articles.filter(isFirst),
+  ...articles.filter((article) => !isFirst(article)),
+];
 /** The ones to begin with come first. */
-export const inOrder = (articles: Article[]) => [...articles.filter(({ first }) => first), ...articles.filter(({ first }) => !first)];
+export const inOrder = (articles: Article[]) => firstWhere(articles, ({ first }) => first);
 
 const format = (date: string, dateStyle: "long" | "medium") => new Date(date).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
 export const dayOf = (date: string) => format(date, "long");

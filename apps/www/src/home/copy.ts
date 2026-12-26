@@ -1,15 +1,14 @@
-import { INSTALL, PROMPT } from "./commands";
+import { INSTALLS } from "./commands";
 import type { CopyKind } from "./commands";
 import { $ } from "./stage";
 import type { Stage } from "./stage";
 
-/** One sentence on one line. A narrow panel leaves out the end of it, see home.css. */
-const sentence = (start: string, more: string, most: string) =>
-  `${start}<span class="more">${more}<span class="most">${most}</span></span>.`;
-const COPIES: Record<CopyKind, { text: string; next: string }> = {
-  prompt: { text: PROMPT, next: sentence("Prompt copied", ", ready to paste", " into your coding agent") },
-  install: { text: INSTALL, next: sentence("Command copied", ", ready to run", " in your terminal") },
+/** One sentence in three pieces: a narrow panel leaves out the last ones, see home.css. */
+const COPIED: Record<CopyKind, string[]> = {
+  prompt: ["Prompt copied", ", ready to paste", " into your coding agent"],
+  install: ["Command copied", ", ready to run", " in your terminal"],
 };
+const FAILED = ["Copying failed", ", so copy this", " text yourself"];
 
 /** For places that block the clipboard API, such as a page inside a frame. */
 function copyOld(text: string) {
@@ -130,12 +129,13 @@ export function startCopy({ reduced, signal }: Stage) {
 
   const copy = async (button: HTMLElement, host: HTMLElement | null) => {
     const kind = button.dataset.copy as CopyKind;
-    const { text, next } = COPIES[kind];
+    const { text } = INSTALLS[kind];
     const ok = await copyText(text);
     if (signal.aborted) {
       return;
     }
-    const title = ok ? next : sentence("Copying failed", ", so copy this", " text yourself");
+    const [start, more, most] = ok ? COPIED[kind] : FAILED;
+    say(`${start}${more}${most}.`);
     button.focus({ preventScroll: true });
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
@@ -153,9 +153,6 @@ export function startCopy({ reduced, signal }: Stage) {
       if (!ok) {
         getSelection()?.selectAllChildren($("code", button.parentElement as HTMLElement));
       }
-      const words = document.createElement("p");
-      words.innerHTML = title;
-      say(words.textContent);
       return;
     }
     clearTimeout(leave);
@@ -166,7 +163,7 @@ export function startCopy({ reduced, signal }: Stage) {
     said.className = ok ? "said" : "said failed";
     said.innerHTML = `<p class="said-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 2.500a9.500 9.500 0 1 1 0 19 9.500 9.500 0 1 1 0-19"/><path pathLength="1" d="${
       ok ? "m7.800 12.400 2.900 2.900 5.500-6" : "M12 7.200v5.800M12 16.500v.01"
-    }"/></svg><b>${title}</b></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
+    }"/></svg><b>${start}<span class="more">${more}<span class="most">${most}</span></span>.</b></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
@@ -180,7 +177,6 @@ export function startCopy({ reduced, signal }: Stage) {
     if (!ok) {
       getSelection()?.selectAllChildren(code);
     }
-    say($(".said-head b", said).textContent);
     linger();
   };
 

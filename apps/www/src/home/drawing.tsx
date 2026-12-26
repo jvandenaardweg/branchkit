@@ -14,7 +14,7 @@ const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).
 const time = (at?: number, takes?: number) =>
   at === undefined ? undefined : ({ "--t": `${at}s`, "--l": takes && `${takes}s` } as CSSProperties);
 const lit = (at?: number) => at !== undefined && "lit";
-const round = (value: number) => Math.round(value * 10) / 10;
+export const round = (value: number) => Math.round(value * 10) / 10;
 
 /** `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs. */
 export function Picture({
@@ -175,23 +175,32 @@ export function DatabaseTile({ at, ...place }: { x: number; y: number; size: num
 }
 
 /** On a grid of 24 by 24. To add one, draw it in lines and leave some room around it. */
-const ICONS = {
+export const ICONS = {
   bot: "M12 8V5.500M13.300 4.200a1.300 1.300 0 1 1-2.600 0a1.300 1.300 0 0 1 2.600 0M6.500 8h11a2 2 0 0 1 2 2v7.500a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM9 12.500v2.500M15 12.500v2.500M2 12.500v2.500M22 12.500v2.500",
   branch:
     "M7 8.500v7M17 8.500c0 6-10 2.500-10 7M9.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M19.500 6a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0M9.500 18a2.500 2.500 0 1 1-5 0a2.500 2.500 0 0 1 5 0",
   check: "M5 12.500l4.500 4.500L19 7.500",
   clock: "M12 7.500V12l3 2M20 12a8 8 0 1 1-16 0a8 8 0 0 1 16 0",
+  chevron: "m7 10 5 5 5-5",
   cloud: "M7.500 18.500a4 4 0 0 1-.5-8a5.500 5.500 0 0 1 10.500 1a3.500 3.500 0 0 1 0 7z",
   copy: "M9 9h11v11H9zM15 9V4H4v11h5",
   file: "M6 3.500h8l4 4v13H6zM14 3.500v4h4",
   folder: "M3.500 18.500v-13h6l2 2.500h9v10.500z",
+  link: "M10 14a5 5 0 0 0 7.100 0l3-3a5 5 0 0 0-7.100-7.100l-1.500 1.500M14 10a5 5 0 0 0-7.100 0l-3 3a5 5 0 0 0 7.100 7.100l1.500-1.500",
   lock: "M8 11V8a4 4 0 0 1 8 0v3M5.500 11h13v9h-13zM12 14.500v2",
   prompt: "M5 7l5 5-5 5M13 17h6",
   spark:
     "M12 3.500c.8 5.300 3.200 7.700 8.500 8.500c-5.300 .8-7.700 3.200-8.500 8.500c-.8-5.300-3.200-7.700-8.500-8.500c5.300-.8 7.700-3.200 8.500-8.500z",
+  page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   table: "M4 5h16v14H4zM4 10h16M10 10v9M4 14.500h16",
-  window: "M3 5h18v14.500H3zM3 9.500h18M5.700 7.250h.01M8 7.250h.01",
 };
+/** An icon outside a picture. The stylesheet has its size and how thick its lines are. */
+export const Glyph = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d={ICONS[name]} />
+  </svg>
+);
+
 export type IconName = keyof typeof ICONS | "database";
 export const ICON_NAMES = ["database", ...Object.keys(ICONS)] as IconName[];
 

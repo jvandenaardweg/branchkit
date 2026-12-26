@@ -1,4 +1,4 @@
-import { DatabaseTile, Icon, Tile, Wire } from "../home/drawing";
+import { DatabaseTile, Icon, round, Tile, Wire } from "../home/drawing";
 import type { IconName, Ink } from "../home/drawing";
 
 /** What it is, its place from 0 to 1, and its color. */
@@ -16,8 +16,6 @@ export interface Scene<T = Numbered> {
 
 /** From a place in a scene to one on the sheet. */
 export type Place = (x: number, y: number) => [x: number, y: number];
-
-export const round = (value: number) => Math.round(value * 10) / 10;
 
 export function Lines({ scene: { things, lines }, place }: { scene: Scene<Thing | Numbered>; place: Place }) {
   return lines.map(([from, to, ink]) => {

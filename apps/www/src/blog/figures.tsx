@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 
-import { Appear, Dot, Gone, Label, Line, Lit, Picture, Wire } from "../home/drawing";
+import { Appear, Dot, Gone, Label, Line, Lit, Picture, round, Wire } from "../home/drawing";
 import type { Ink } from "../home/drawing";
-import { round } from "./scene";
 
 /**
  * The drawings in the text of the articles, with the tables and names of the shop. Each is drawn twice, for a phone and for a
@@ -172,67 +171,69 @@ function SharedDatabase({ size }: { size: Size }) {
   );
 }
 
-const BEFORE = [HEAD, NOTEBOOK, STAPLER];
-const [SALE, TAX] = [[HEAD, ...onSale(1.3, 1.5)], renamed(1.9, "g")];
 /** A copy for each branch, where only its own change is. */
+const COPIES = [
+  { name: "add-sale", rows: [HEAD, ...onSale(1.3, 1.5)] },
+  { name: "fix-tax", rows: renamed(1.9, "g") },
+];
 function OwnCopies({ size }: { size: Size }) {
   const height = size.row * 4;
   const table = { size, title: PRODUCTS, width: size.wide ? 262 : 218 };
   const { width } = table;
+  const main = { ...table, ink: "w" as const, rows: [HEAD, NOTEBOOK, STAPLER] };
   if (size.wide) {
     const [top, under] = [34, 34 + height + 62];
     const middle = size.width / 2;
-    const [left, right] = [middle - 36 - width, middle + 36];
     return (
       <>
-        <List {...table} x={middle - width / 2} y={top} ink="w" rows={BEFORE} />
+        <List {...main} x={middle - width / 2} y={top} />
         <Label x={middle + width / 2 + 14} y={top + height / 2 + 5} anchor="start" ink="w">
           main
         </Label>
-        {[left, right].map((x) => (
-          <Wire d={down(middle, top + height, x + width / 2, under)} ink="g" at={0.3} takes={0.5} key={x} />
-        ))}
+        {COPIES.map(({ name, rows }, i) => {
+          const left = i ? middle + 36 : middle - 36 - width;
+          const center = left + width / 2;
+          return (
+            <g key={name}>
+              <Wire d={down(middle, top + height, center, under)} ink="g" at={0.3} takes={0.5} />
+              <List {...table} x={left} y={under} ink="g" at={0.8} rows={rows} />
+              <Dot x={center} y={under} ink="g" at={0.8} />
+              <Label x={center} y={under + height + 25} ink="w" at={0.9}>
+                {name}
+              </Label>
+            </g>
+          );
+        })}
         <Dot x={middle} y={top + height} ink="w" />
-        <List {...table} x={left} y={under} ink="g" at={0.8} rows={SALE} />
-        <List {...table} x={right} y={under} ink="g" at={0.8} rows={TAX} />
-        {[left, right].map((x) => (
-          <Dot x={x + width / 2} y={under} ink="g" at={0.8} key={x} />
-        ))}
-        <Label x={left + width / 2} y={under + height + 25} ink="w" at={0.9}>
-          add-sale
-        </Label>
-        <Label x={right + width / 2} y={under + height + 25} ink="w" at={0.9}>
-          fix-tax
-        </Label>
       </>
     );
   }
   // Below each other on a phone, so that the old price fits too.
-  const [x, line] = [48, 24];
-  const [first, second, third] = [0, 1, 2].map((i) => 32 + i * (height + 24));
+  const [x, line, first] = [48, 24, 32];
   const middle = first + height / 2;
-  const to = (top: number) =>
-    `M${x} ${middle}H${line + 10}Q${line} ${middle} ${line} ${middle + 10}V${top + height / 2 - 10}Q${line} ${top + height / 2} ${line + 10} ${top + height / 2}H${x}`;
   const label = { x: x + width + 11, anchor: "start", ink: "w" } as const;
   return (
     <>
-      <List {...table} x={x} y={first} ink="w" rows={BEFORE} />
-      <Wire d={to(second)} ink="g" at={0.3} takes={0.4} />
-      <Wire d={to(third)} ink="g" at={0.3} takes={0.6} />
-      <List {...table} x={x} y={second} ink="g" at={0.8} rows={SALE} />
-      <List {...table} x={x} y={third} ink="g" at={0.8} rows={TAX} />
-      <Dot x={x} y={middle} ink="w" />
-      <Dot x={x} y={second + height / 2} ink="g" at={0.7} />
-      <Dot x={x} y={third + height / 2} ink="g" at={0.9} />
+      <List {...main} x={x} y={first} />
       <Label {...label} y={middle + 4.8}>
         main
       </Label>
-      <Label {...label} y={second + height / 2 + 4.8} at={0.9}>
-        add-sale
-      </Label>
-      <Label {...label} y={third + height / 2 + 4.8} at={0.9}>
-        fix-tax
-      </Label>
+      {COPIES.map(({ name, rows }, i) => {
+        const top = first + (i + 1) * (height + 24);
+        const to = top + height / 2;
+        const wire = `M${x} ${middle}H${line + 10}Q${line} ${middle} ${line} ${middle + 10}V${to - 10}Q${line} ${to} ${line + 10} ${to}H${x}`;
+        return (
+          <g key={name}>
+            <Wire d={wire} ink="g" at={0.3} takes={0.4 + i * 0.2} />
+            <List {...table} x={x} y={top} ink="g" at={0.8} rows={rows} />
+            <Dot x={x} y={to} ink="g" at={0.7 + i * 0.2} />
+            <Label {...label} y={to + 4.8} at={0.9}>
+              {name}
+            </Label>
+          </g>
+        );
+      })}
+      <Dot x={x} y={middle} ink="w" />
     </>
   );
 }
@@ -329,14 +330,25 @@ const FIGURES = {
   "changed-rows": { Drawing: ChangedRows, heights: [225, 244] },
   "prisma-compares": { Drawing: PrismaCompares, heights: [344, 204] },
 } satisfies Record<string, { Drawing: (props: { size: Size }) => ReactNode; heights: [number, number] }>;
-export type FigureName = keyof typeof FIGURES;
 
-/** Both sizes of a drawing. blog.css shows the one that fits. */
-export function Drawings({ of }: { of: FigureName }) {
+/** In an article: `children` says what the drawing shows, for who can't see it too. */
+export function Figure({ of, title, children }: { of: keyof typeof FIGURES; title: string; children: ReactNode }) {
   const { Drawing, heights } = FIGURES[of];
-  return [NARROW, WIDE].map((size, i) => (
-    <Picture size={[size.width, heights[i]]} className={size.wide ? "on-wide" : "on-narrow"} key={size.width}>
-      <Drawing size={size} />
-    </Picture>
-  ));
+  return (
+    <figure className="fig">
+      <div className="plate">
+        {[NARROW, WIDE].map((size, i) => (
+          <Picture size={[size.width, heights[i]]} className={size.wide ? "on-wide" : "on-narrow"} key={size.width}>
+            <Drawing size={size} />
+          </Picture>
+        ))}
+      </div>
+      <figcaption>
+        <p>
+          <b>{title}</b>
+        </p>
+        {children}
+      </figcaption>
+    </figure>
+  );
 }

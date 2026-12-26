@@ -1,5 +1,5 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
-import { INSTALLS, SITE } from "../home/commands";
+import { INSTALLS, SITE, waysToInstall } from "../home/commands";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
@@ -96,9 +96,9 @@ function blocks(content: Content, url: string): string[] {
         return [`**Picture: ${inline(props.title, url)}**`, ...blocks(props.children, url)];
       }
       case "Install": {
-        return INSTALLS.filter(({ kind }) => !props.only || kind === props.only).flatMap(({ kind, name, text: what }) => [
-          `${name}:`,
-          `\`\`\`${kind === "install" ? "sh" : ""}\n${what}\n\`\`\``,
+        return waysToInstall(props.only).flatMap((kind) => [
+          `${INSTALLS[kind].name}:`,
+          `\`\`\`${kind === "install" ? "sh" : ""}\n${INSTALLS[kind].text}\n\`\`\``,
         ]);
       }
       case "Ways": {
@@ -133,11 +133,11 @@ export function articleMarkdown({ slug, title, description, published, updated }
   ]);
 }
 
-export const blogMarkdown = (articles: Article[] = ALL) =>
+export const blogMarkdown = () =>
   join([
     "# Branchkit blog",
     BLOG.description,
-    ...inOrder(articles).map(({ slug, title, summary, subject, published }) =>
+    ...inOrder(ALL).map(({ slug, title, summary, subject, published }) =>
       [`## [${title}](${SITE}${markdownPath(articlePath(slug))})`, `${subject}, ${dayOf(published)}`, summary].join("\n\n")
     ),
   ]);

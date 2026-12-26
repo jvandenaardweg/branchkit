@@ -10,7 +10,7 @@ export const highlight: RehypeShikiOptions = {
   langs: ["sh"],
   theme: {
     name: "branchkit",
-    // What has no color of its own gets the one from blog.css.
+    // What has no color of its own gets the one of the text around it.
     fg: "inherit",
     bg: "transparent",
     settings: [
@@ -23,6 +23,8 @@ export const highlight: RehypeShikiOptions = {
     colors: { "terminal.ansiRed": "#ef6a5a", "terminal.ansiGreen": "#2fbf7d", "terminal.ansiYellow": "#dba63f" },
   },
   mergeWhitespaces: "never",
+  // A long line goes on under itself, so there is nothing to scroll with the keyboard.
+  tabindex: false,
   transformers: [
     {
       // What a terminal prints is an `ansi` block, with the terminal's own codes for colors: \e[31m is red, \e[0m ends it.

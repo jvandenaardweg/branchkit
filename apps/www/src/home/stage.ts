@@ -15,10 +15,20 @@ export const $ = (query: string, el: ParentNode = document) => {
 export const $$ = (query: string, el: ParentNode = document) => [...el.querySelectorAll<HTMLElement>(query)];
 
 /** The pictures are decoration: one that fails must not take the copy buttons down with it. */
-export function attempt(label: string, fn: () => void) {
+function attempt(label: string, fn: () => void) {
   try {
     fn();
   } catch (error) {
     console.warn(`Branchkit page: ${label} skipped.`, error);
   }
+}
+
+/** Brings a static page to life: everything in `parts` starts. Returns how to stop it. */
+export function startAll(parts: Record<string, (stage: Stage) => void>) {
+  const controller = new AbortController();
+  const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
+  for (const [label, start] of Object.entries(parts)) {
+    attempt(label, () => start(stage));
+  }
+  return () => controller.abort();
 }

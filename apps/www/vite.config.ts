@@ -1,18 +1,15 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
-import mdx from "@mdx-js/rollup";
-import rehypeShiki from "@shikijs/rehype";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-import { highlight } from "./src/blog/highlight.ts";
+import { articles } from "./mdx.ts";
 
 export default defineConfig({
   // Lets a phone on the same network open the dev server (`vite dev --host`) at the computer's .local name.
   server: { allowedHosts: [".local"] },
   plugins: [
-    // The articles are text with a few components in it. This turns them into React before the other plugins see them.
-    { enforce: "pre", ...mdx({ rehypePlugins: [[rehypeShiki, highlight]] }) },
+    articles,
     // `viteEnvironment: { name: "ssr" }` hands TanStack Start's SSR/server-entry code to
     // the Cloudflare Workers runtime (workerd) instead of Node.
     cloudflare({ viteEnvironment: { name: "ssr" } }),
@@ -22,6 +19,8 @@ export default defineConfig({
     tanstackStart({
       // The styles are part of the page, so the browser can draw it without waiting for another file.
       server: { build: { inlineCss: true } },
+      // No page links to it.
+      pages: [{ path: "/sitemap.xml" }],
       prerender: {
         enabled: true,
         crawlLinks: true,
