@@ -272,10 +272,7 @@ const WrittenBy = () => (
       </p>
       <Profiles />
     </div>
-    <p>
-      Branchkit began as an internal tool at Promptwatch, where I’m the founding engineer. It kept our branches from breaking each other’s
-      databases. In July 2026 it became a project of its own, and I still use it at Promptwatch all the time.
-    </p>
+    <p>{AUTHOR.story}</p>
   </section>
 );
 

@@ -128,6 +128,8 @@ export function articleMarkdown({ slug, title, description, published, updated }
     `By [${AUTHOR.name}](${AUTHOR.url}), creator of Branchkit · ${dayOf(published)}${changed}`,
     `From ${url}`,
     ...blocks(content, url),
+    `## Written by ${AUTHOR.name}`,
+    AUTHOR.story,
   ]);
 }
 

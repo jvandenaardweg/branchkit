@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ARTICLES } from "./blog/articles";
+import { ARTICLES, AUTHOR } from "./blog/articles";
 import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -47,6 +47,8 @@ describe("a page", () => {
     const html = await render("/");
     const [, block] = html.match(/<section class="from-blog"(.*?)<\/section>/) ?? [];
     expect(block).toContain('href="/blog"');
+    const days = Object.values(ARTICLES).map(({ published }) => published);
+    expect(days).toEqual(days.toSorted().toReversed());
     const newest = Object.values(ARTICLES).slice(0, 3);
     expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
     for (const { title } of newest) {
@@ -168,6 +170,7 @@ describe("a page under /blog in markdown", () => {
       .filter((part) => !/<(?:p|pre)\b/.test(part))
       .map(wordsOf);
     expect(parts.length).toBeGreaterThan(50);
+    expect(markdown).toContain(`## Written by ${AUTHOR.name}\n\n${AUTHOR.story}\n`);
     expect(parts.filter((part) => !text.includes(unmarked(part)))).toEqual([]);
     // Nothing is left of the components, the comments or the colors of the terminal.
     expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);
