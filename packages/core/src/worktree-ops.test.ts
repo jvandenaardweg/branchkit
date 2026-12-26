@@ -536,6 +536,13 @@ describe("ensureShadowDb with a branch that has the name of the shadow", () => {
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     await expect(ensureShadowDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is not one, and Prisma would empty it/);
   });
+
+  it("lets two long names share one", async () => {
+    const pg = new FakePg();
+    const long = `app_dev_wt_${"x".repeat(45)}`;
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    expect(await ensureShadowDb(ctx, `${long}_csv`)).toBe(await ensureShadowDb(ctx, `${long}_pdf`));
+  });
 });
 
 describe("noteLeftBehind", () => {

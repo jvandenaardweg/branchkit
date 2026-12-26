@@ -47,6 +47,16 @@ function request(worktreePath: string, overrides: Partial<ProvisionRequest> = {}
 }
 
 describe("provisionWorktreeDb", () => {
+  it("makes nothing when the name of the shadow is taken by a branch", async () => {
+    const pg = new FakePg();
+    seed(pg);
+    pg.dbs.add("app_dev_wt_x_shadow");
+    pg.comments.set("app_dev_wt_x_shadow", { clonedFrom: "app_snap", worktreeBranch: "x-shadow" });
+    const { ctx } = makeCtx(pg);
+    await expect(provisionWorktreeDb(ctx, "app_dev_wt_x", request(await tmp(), { shadowDb: true }))).rejects.toThrow(/it is not one/);
+    expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
+  });
+
   it("clones when missing and writes the env file", async () => {
     const pg = new FakePg();
     seed(pg);

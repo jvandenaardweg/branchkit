@@ -1585,22 +1585,32 @@ export async function dropWorktreeDb(ctx: WorktreeOpsContext, dbName: string, op
 }
 
 /**
+ * The name of `dbName`'s shadow, and whether it is there. Refuses a database that is no shadow, such as that of a branch
+ * `x-shadow`: Prisma would empty it. Long names can share one ({@link shadowDbNameFor}).
+ */
+export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<{ exists: boolean; shadowName: string }> {
+  assertSafeIdentifier("database name", dbName);
+  const shadowName = shadowDbNameFor(dbName);
+  assertNotReservedDb(ctx.naming, shadowName);
+  const exists = await databaseExists(ctx.connector, shadowName);
+  if (exists && (await readDbMeta(ctx.connector, shadowName)).shadowOf === undefined) {
+    throw new RefusalError(
+      `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
+      { code: "NAME_TAKEN" }
+    );
+  }
+  return { exists, shadowName };
+}
+
+/**
  * Idempotent companion to ensureWorktreeDb for projects that opt into a per-branch
  * Prisma shadow database: create `<dbName>_shadow` EMPTY (Prisma resets it on every
  * `migrate dev`, so cloning data would be waste) with provenance pointing at its
  * parent. Returns the shadow's name.
  */
 export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<string> {
-  assertSafeIdentifier("database name", dbName);
-  const shadowName = shadowDbNameFor(dbName);
-  assertNotReservedDb(ctx.naming, shadowName);
-  if (await databaseExists(ctx.connector, shadowName)) {
-    if ((await readDbMeta(ctx.connector, shadowName)).shadowOf !== dbName) {
-      throw new RefusalError(
-        `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
-        { code: "NAME_TAKEN" }
-      );
-    }
+  const { exists, shadowName } = await findShadowDb(ctx, dbName);
+  if (exists) {
     return shadowName;
   }
   log(ctx, `creating shadow database ${shadowName} (empty)...`);
