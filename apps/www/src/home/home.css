@@ -228,12 +228,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .paused *, .paused *::before, .paused *::after { animation-play-state: paused !important; }
   .fold { transition: grid-template-rows .3s, visibility .3s; }
   .demo.auto .moment[aria-pressed=true]::before { animation: edge var(--plays) linear both; }
+  /* Not when "The shared one" was picked before the script started, or kept by the browser after a reload. */
   /* Nobody has answered yet when it comes into view: the question is gray, like its picture. Then somebody picks "Its own copy", as in a terminal:
      the box moves up to it, is pressed and turns green. The lines leave when it is back at its size, after 1.2 seconds. */
-  .plays #agents:not(.answered) .pic:not(.in) + fieldset { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } #agents:not(.answered) .pic.in + fieldset { animation: asked .45s backwards; }
-  .plays #agents:not(.answered) .pic:not(.in) + fieldset :is(label, .pick) { color: var(--wire); } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick { translate: 0 100%; border-radius: 0 0 9px 9px; } .plays #agents:not(.answered) .pic:not(.in) + fieldset .pick span { opacity: 0; }
-  #agents:not(.answered) .pic.in + fieldset label { animation: passed 1.2s backwards; } #agents:not(.answered) .pic.in + fieldset label:has([value=own]) { animation-name: answer; }
-  #agents:not(.answered) .pic.in + fieldset .pick { animation: pick 1.2s backwards; } #agents:not(.answered) .pic.in + fieldset .pick span { animation: fade .45s backwards; }
+  .plays #agents:not(.answered, :has([value=shared]:checked)) .pic:not(.in) + fieldset { color: var(--wire); box-shadow: inset 0 0 0 1.5px var(--wait); } #agents:not(.answered, :has([value=shared]:checked)) .pic.in + fieldset { animation: asked .45s backwards; }
+  .plays #agents:not(.answered, :has([value=shared]:checked)) .pic:not(.in) + fieldset :is(label, .pick) { color: var(--wire); } .plays #agents:not(.answered, :has([value=shared]:checked)) .pic:not(.in) + fieldset .pick { translate: 0 100%; border-radius: 0 0 9px 9px; } .plays #agents:not(.answered, :has([value=shared]:checked)) .pic:not(.in) + fieldset .pick span { opacity: 0; }
+  #agents:not(.answered, :has([value=shared]:checked)) .pic.in + fieldset label { animation: passed 1.2s backwards; } #agents:not(.answered, :has([value=shared]:checked)) .pic.in + fieldset label:has([value=own]) { animation-name: answer; }
+  #agents:not(.answered, :has([value=shared]:checked)) .pic.in + fieldset .pick { animation: pick 1.2s backwards; } #agents:not(.answered, :has([value=shared]:checked)) .pic.in + fieldset .pick span { animation: fade .45s backwards; }
   /* Another answer: the box moves there, and then the lines leave. */
   .pick { transition: translate .25s, color .25s, border-radius .25s; } .ask label { transition: color .25s; }
 }
