@@ -24,8 +24,8 @@ function attempt(label: string, fn: () => void) {
 }
 
 /**
- * After a reload, the browser brings the reader back to where they were. Not the router (router.tsx), and nothing scrolls smoothly before
- * the first click: Safari on a phone would then end at the part that they picked last, or somewhere else.
+ * After a reload, the browser brings the reader back, and not the router (router.tsx). Nothing scrolls smoothly before the first click:
+ * Safari on a phone would then end in a part that the reader never opened. It does go back to the part that they picked last, if any.
  */
 function keepPlace({ signal }: Stage) {
   history.scrollRestoration = "auto";

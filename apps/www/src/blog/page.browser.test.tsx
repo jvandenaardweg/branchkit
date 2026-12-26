@@ -275,7 +275,7 @@ describe("the contents of an article", () => {
     await expect.poll(read, SCROLL).toBe(1);
   });
 
-  it("scroll smoothly only after a click, so that a reload can bring the reader back to their place", () => {
+  it("scroll smoothly only after a click, so that Safari can bring the reader back after a reload", () => {
     const html = document.documentElement;
     html.classList.remove("smooth");
     expect(getComputedStyle(html).scrollBehavior).toBe("auto");
