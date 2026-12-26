@@ -1,9 +1,6 @@
-<<<<<<< HEAD
 import { availableParallelism } from "node:os";
 
-=======
 import { EvenShards } from "@branchkit/core/testing/even-shards";
->>>>>>> origin/main
 import { configDefaults, defineConfig } from "vitest/config";
 
 import { skipGitStarter } from "../core/src/testing/fast-git";
