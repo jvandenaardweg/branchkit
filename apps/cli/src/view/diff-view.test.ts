@@ -79,8 +79,8 @@ const draw = (view: DiffView, { height, width } = SIZE): string[] => {
 };
 
 /** The page after these keys, drawn after each. */
-const press = (view: DiffView, keys: string, size = SIZE): string[] => {
-  return keys
+const press = (view: DiffView, keys: string, size = SIZE): string[] =>
+  keys
     .split(" ")
     .filter(Boolean)
     .reduce<string[]>(
@@ -90,7 +90,6 @@ const press = (view: DiffView, keys: string, size = SIZE): string[] => {
       },
       draw(view, size)
     );
-};
 
 const cursor = (lines: string[]): string | undefined => lines.find((line) => line.startsWith("❯"));
 

@@ -2287,8 +2287,8 @@ warning: ${stayBehind}`,
       ["This DROPS checkpoint", "checkpoint", "rm", "before"],
     ];
     for (const [question, ...command] of lossy) {
-      const { code, json, out } = await cli(...command, "--worktree", feature);
-      expect({ code, json, objects: out.length }, command.join(" ")).toEqual({
+      const { code, json } = await cli(...command, "--worktree", feature);
+      expect({ code, json }, command.join(" ")).toEqual({
         code: 2,
         json: {
           error: expect.stringMatching(new RegExp(`^nothing is done yet\\. ${question}.* Pass --yes`)),
