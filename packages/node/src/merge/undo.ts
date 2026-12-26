@@ -8,7 +8,16 @@ import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { POINT_SQL, queryRow } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, plain, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA as U } from "./catalog";
+import {
+  type Catalog,
+  catalogDifferences,
+  isSameCatalog,
+  plain,
+  readCatalog,
+  STATE_SCHEMA as S,
+  type Table,
+  UNDO_SCHEMA as U,
+} from "./catalog";
 import { type Change, changeOf, createRows } from "./changes";
 import { brokenChecks, brokenReferences, duplicates } from "./checks";
 import { compareVersions, countRows, dataConflicts, planRows } from "./classify";
@@ -412,6 +421,12 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
 
     await target.query("BEGIN");
     await lockTables(target, catalog, changes);
+    // It writes whole rows, so a column that came while it waited for the locks would be emptied.
+    if (!isSameCatalog(catalog, await readCatalog(target))) {
+      throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was undone. Try again`, {
+        code: "CHANGED_MEANWHILE",
+      });
+    }
     const merges = await readMerges(target);
     if (!merges.includes(mergedAt) || (await isReplaced(target, record, usedBy))) {
       throw new RefusalError(`${targetDb} was replaced since the merge or got another comment, so that can't be undone any more`, {

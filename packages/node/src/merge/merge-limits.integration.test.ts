@@ -17,11 +17,11 @@ vi.setConfig({ testTimeout: 60_000 });
 suite("a merge of what is hard on a real Postgres", () => {
   const { admin, server, shop } = useShops();
 
-  /** Resolves once somebody waits for a lock in `which`. */
-  const waiting = (db: MergeDatabases, which: Which): Promise<unknown> =>
+  /** Resolves once somebody waits for a lock in `which`, with a statement that starts like this. */
+  const waiting = (db: MergeDatabases, which: Which, statement = ""): Promise<unknown> =>
     vi.waitFor(
       async () => {
-        const waits = `SELECT FROM pg_stat_activity WHERE datname = '${db.names[which]}' AND wait_event_type = 'Lock'`;
+        const waits = `SELECT FROM pg_stat_activity WHERE datname = '${db.names[which]}' AND wait_event_type = 'Lock' AND query LIKE '${statement}%'`;
         expect(await admin(waits)).toHaveLength(1);
       },
       { interval: 50, timeout: 10_000 }
@@ -540,6 +540,23 @@ suite("a merge of what is hard on a real Postgres", () => {
       setTimeout(() => app.query("COMMIT"), 1200);
       expect((await merging).merged).toBe(true);
       await app.end();
+    });
+
+    it("does not undo a merge when a migration adds a column while it waits, and keeps what is in that", async () => {
+      const db = await shop();
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      await db.merge("branch");
+      const app = await db.connect("base");
+      await app.query("BEGIN; UPDATE orders SET status = 'kept' WHERE id = 2");
+      const refused = expect(db.undo("base")).rejects.toMatchObject({
+        code: "CHANGED_MEANWHILE",
+        message: expect.stringMatching(/the tables of .*_base changed just now, so nothing was undone/),
+      });
+      await waiting(db, "base", "LOCK TABLE");
+      await app.query("ALTER TABLE orders ADD COLUMN note text; UPDATE orders SET note = 'kept'; COMMIT");
+      await refused;
+      await app.end();
+      expect(await db.run("base", "SELECT total::int, note FROM orders WHERE id = 1")).toEqual([{ note: "kept", total: 0 }]);
     });
 
     it("changes nothing when the connection is lost while it writes", async () => {
