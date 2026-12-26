@@ -1,11 +1,10 @@
 /**
  * `branchkit feedback`: a GitHub issue with the text and versions filled in, for the user to submit there.
  * The command sends nothing itself. Users can put anything in their text, an error message included. The
- * command adds only versions to it: issues are public, and names or paths could be private.
+ * command adds only versions and the kind of system to it: issues are public, and names or paths could be private.
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { release, type } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
@@ -14,7 +13,7 @@ import { RefusalError } from "@branchkit/core/errors";
 
 import type { Globals, Io } from "../io";
 import { cut } from "../output/text-width";
-import { VERSION } from "../version";
+import { systemName, VERSION } from "../version";
 import { readConfig } from "./config";
 
 const NEW_ISSUE = "https://github.com/jvandenaardweg/branchkit/issues/new";
@@ -47,7 +46,7 @@ export function buildIssue(message: string, postgres: number | null): Issue {
     `- Branchkit ${VERSION}`,
     // The one-file builds run on Bun, which says to be a Node too.
     process.versions.bun ? `- Bun ${process.versions.bun}` : `- Node ${process.versions.node}`,
-    `- ${type()} ${release()}`,
+    `- ${systemName()}`,
     ...(postgres === null ? [] : [`- Postgres ${postgres}`]),
   ].join("\n");
   const bodyWith = (text: string): string => `${text}\n\n---\n${versions}`;

@@ -77,14 +77,16 @@ describe("buildIssue", () => {
     const { body, title } = buildIssue("diff is slow\non a big table", 16);
 
     expect(title).toBe("diff is slow");
-    expect(body).toMatch(/^diff is slow\non a big table\n\n---\n- Branchkit dev\n- Node \d+\.\d+\.\d+\S*\n- \w+ \S+\n- Postgres 16$/);
+    expect(body).toMatch(
+      /^diff is slow\non a big table\n\n---\n- Branchkit dev\n- Node \d+\.\d+\.\d+\S*\n- (macOS|Linux) [\d.]+, \w+\n- Postgres 16$/
+    );
   });
 
   it("says Bun in a one-file build, which runs on it and calls itself a Node too", () => {
     const own = Object.getOwnPropertyDescriptor(process, "versions") as PropertyDescriptor;
     Object.defineProperty(process, "versions", { ...own, value: { ...process.versions, bun: "1.3.0" } });
     try {
-      expect(buildIssue("x", null).body).toMatch(/- Branchkit dev\n- Bun 1\.3\.0\n- \w+ \S+$/);
+      expect(buildIssue("x", null).body).toMatch(/- Branchkit dev\n- Bun 1\.3\.0\n- (macOS|Linux) [\d.]+, \w+$/);
     } finally {
       Object.defineProperty(process, "versions", own);
     }
