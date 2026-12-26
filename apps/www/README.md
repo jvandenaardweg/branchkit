@@ -18,7 +18,7 @@ who asked for less motion, they are simply finished.
 
 The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
-in `scripts/og-image.mjs`.
+in `scripts/og-image.mjs`. An article has [an image of its own](#the-image-of-an-article).
 
 ## The blog
 
@@ -56,7 +56,14 @@ some of the text.
 
 To add an article, write the file, add it to `articles.ts`, give it two routes next to the others in `src/routes`,
 the page and its `.md`, and put its address in `public/sitemap.xml` and `public/index.md`. The build fails when one of
-those misses an article or has another date. Run every command before you publish it.
+those misses an article or has another date. Then make its image. Run every command before you publish it.
+
+### The image of an article
+
+Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
+`pnpm article-images` makes one for every article (it needs Google Chrome). Run it after adding an article or changing
+a title, look at the new image and commit it. The build fails when an image is missing or has another title. The design
+is in `scripts/article-images.mjs`.
 
 ## Fonts
 
@@ -118,6 +125,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
+pnpm article-images # remake the link preview images of the articles
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit

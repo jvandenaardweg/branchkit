@@ -57,6 +57,7 @@ describe("a page", () => {
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
     expect(structured(html)).toMatchObject([{ "@type": "Blog" }]);
     for (const { slug, title } of Object.values(ARTICLES)) {
       expect(html).toContain(`href="/blog/${slug}"`);
@@ -69,9 +70,12 @@ describe("a page", () => {
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog/${slug}"/>`);
     expect(html).toContain('<meta property="og:type" content="article"/>');
+    const image = `${SITE}/og/${slug}.png`;
+    expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
+    expect(html).toContain(`<meta property="og:image:alt" content="${title}, by Jordy van den Aardweg"/>`);
     const author = { name: "Jordy van den Aardweg" };
     expect(structured(html)).toMatchObject([
-      { "@type": "Article", headline: title, datePublished: published, dateModified: updated, author },
+      { "@type": "Article", headline: title, datePublished: published, dateModified: updated, image, author },
       { "@type": "BreadcrumbList" },
     ]);
     // What the contents link to is there.
