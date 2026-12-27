@@ -109,7 +109,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       const made = await cli(["new", "--worktree", again]);
       expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`${A_DB} is already there`) });
-      expect(made.err).toContain(`${A_DB} is this worktree's database (its branch was renamed from feature/a)`);
+      expect(made.err).toContain(`${A_DB} is the database of this worktree (its branch was renamed from feature/a)`);
       expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login", worktreePath: again });
       expect(readFileSync(join(again, ".env.local"), "utf8")).toContain(A_DB);
       expect(await branchDbs()).toEqual([A_DB, "shop_dev_fork"]);

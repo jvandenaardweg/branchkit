@@ -57,8 +57,8 @@ describe("--json", () => {
       code: 2,
       result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
-    const { result } = await failure("new", "coupons", "--json");
-    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*git worktree add/), code: "USAGE", refused: true });
+    const { result } = await failure("env", "add-sale", "--json");
+    expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
   });
 
@@ -85,7 +85,7 @@ describe("help", () => {
   it("answers `help <verb>` like `<verb> --help`", async () => {
     const help = await cli("help", "new");
 
-    expect(help.out).toContain("Usage: branchkit new [options]");
+    expect(help.out).toContain("Usage: branchkit new [options] [branch]");
     expect(help.out).toBe((await cli("new", "--help")).out);
     // With what every command takes, which the short page only names.
     expect(help.out).toMatch(/Global Options:[^]*--worktree <path>[^]*--url [^]*--allow-remote[^]*--json [^]*--yes /);
@@ -119,19 +119,19 @@ describe("help", () => {
     expect((await cli("help", "stash")).err).toContain("\n`branchkit checkpoint save <name>` keeps the database");
   });
 
-  it("refuses a branch after a verb for the worktree it runs in, and says where to run that", async () => {
-    expect(await cli("new", "feature/x")).toMatchObject({
+  it("says how to make a branch that is not there yet, also before there is a setup", async () => {
+    expect(await cli("new", "feature/x")).toEqual({
       code: 2,
-      err: expect.stringMatching(/^error: too many arguments for 'new'.*\nGit makes the branch: /),
+      err: `error: there is no branch "feature/x" yet\nGit makes the branch: \`git switch -c feature/x\`, or \`git worktree add <path> -b feature/x\` for a folder of its own. Then \`branchkit new\` on it`,
+      out: "",
     });
-    for (const verb of ["use-base", "env", "status", "check", "reset", "promote", "rm"]) {
-      expect(await cli(verb, "feature/x", "--yes")).toMatchObject({
+  });
+
+  it("refuses a branch after a verb that takes none, and says how to name it there", async () => {
+    for (const verb of ["use-base", "env"]) {
+      expect(await cli(verb, "feature/x")).toMatchObject({
         code: 2,
-        err: expect.stringMatching(
-          verb === "rm"
-            ? /\nIt acts on .* --worktree <path>\. When that worktree is gone, `branchkit prune` drops its database$/
-            : /\nIt acts on the worktree it runs in: .* or pass --worktree <path>$/
-        ),
+        err: expect.stringContaining(`\nIt acts on the worktree it runs in. For another branch: \`branchkit ${verb} --worktree <branch>\``),
       });
     }
     expect((await cli("ls", "feature/x")).err).toBe("error: too many arguments for 'ls'. Expected 0 arguments but got 1: feature/x.");

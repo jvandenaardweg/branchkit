@@ -185,7 +185,7 @@ suite("the commands when something is off", () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     // By the branch's name, from another checkout.
     expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
-      `protected ${own}: nothing drops or replaces it until \`branchkit unprotect\``
+      `protected ${own}: nothing drops or replaces it until \`branchkit unprotect feature\``
     );
     for (const verb of ["ls", "status", "tree"]) {
       expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);

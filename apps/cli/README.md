@@ -32,25 +32,29 @@ branchkit promote                # make this database the new base, once its mig
 branchkit rm                     # drop the database and its checkpoints
 ```
 
+A command works on the branch you're on. Where the table has a `[branch]`, you can name another one and stay where you are:
+`branchkit status add-sale` does what `branchkit status` does in the folder of that branch. With `run`, `env`, `use-base` and
+`checkpoint`, name it as `--worktree add-sale`. A branch that no folder has checked out can still be named for `status`, `diff`, `protect` and `rm`.
+
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
+| `new [branch]` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. In the primary checkout there is nothing to remember: a branch without a database of its own uses the base there. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
-| `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
-| `check` | Ask Postgres which database the apps running in this worktree really use. | no |
-| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
+| `status [branch]` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
+| `check [branch]` | Ask Postgres which database the apps running in this worktree really use. | no |
+| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. For another branch, name that first: `diff <branch> <table>`. Of a branch and a table with the same name it takes the table, unless you give that as `--table <table>`. | no |
 | `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back, and `--list` shows which merges can be undone. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
-| `reset` | Replace this database with a fresh clone of the snapshot. | yes |
-| `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
-| `rm` | Drop this database and its checkpoints. | yes |
+| `reset [branch]` | Replace this database with a fresh clone of the snapshot. | yes |
+| `promote [branch]` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
+| `rm [branch]` | Drop this database and its checkpoints. | yes |
 | `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls`, `tree` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
 | `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
@@ -75,12 +79,11 @@ A command has git's name where it does to your data what git does to your code, 
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get the base's data as it is now, not as it was when the branch began. |
 | `git branch`, `git log --graph` | `ls`, `tree` | |
-| `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
+| `git branch -D <branch>` | `rm <branch>` | The branch itself stays: only its database goes. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
 | `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
 
-Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
-the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
+Type a word of git that is not a command here, such as
 `branchkit checkout`, and it says what to use.
 
 ## Setup
@@ -469,7 +472,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 
 ### Every command
 
-Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
+Every command takes `--worktree <path>` (default: cwd; the branch it is on will do as well), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
 codes: 0 ok, 1 failed, 2 usage error or guard refusal.
 
@@ -730,7 +733,7 @@ refused (exit 2) or failed (exit 1).
   `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
-  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `worktree` is null for a branch that no folder has checked out.
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
   worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
 - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
@@ -779,6 +782,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
 | `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
 | `NOT_FOUND` | There is no such table, column, row or conflict. |
+| `NOT_CHECKED_OUT` | No folder has that branch checked out, and this needs one. |
 | `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
 | **Your repo and setup** | |
 | `NO_REPOSITORY` | This folder is not in a git repository. |

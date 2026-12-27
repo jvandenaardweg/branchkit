@@ -15,7 +15,7 @@ import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { systemName, VERSION } from "./version";
-import { insteadOf, nearestVerb, NEW_BRANCH } from "./words";
+import { insteadOf, nearestVerb } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -37,8 +37,8 @@ function unknownVerbText(program: Command, typed: string[]): string {
   return instead === null ? error : `${error}\n${instead}`;
 }
 
-/** The verbs that act on the worktree they run in, and take no name. */
-const ACTS_HERE = new Set(["new", "use-base", "env", "status", "check", "reset", "promote", "rm"]);
+/** The verbs for one branch that don't take its name as an argument. */
+const ACTS_HERE = new Set(["env", "use-base"]);
 
 /** Commander's `error`, with what to do instead for a word that is no verb here, and for a branch after a verb that takes none. */
 function withAdvice(program: Command, error: string): string {
@@ -53,11 +53,7 @@ function withAdvice(program: Command, error: string): string {
   if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
     return error;
   }
-  if (typed === "new") {
-    return `${error}${NEW_BRANCH}`;
-  }
-  const gone = typed === "rm" ? ". When that worktree is gone, `branchkit prune` drops its database" : "";
-  return `${error}It acts on the worktree it runs in: run it in the one of that branch, or pass --worktree <path>${gone}`;
+  return `${error}It acts on the worktree it runs in. For another branch: \`branchkit ${typed} --worktree <branch>\``;
 }
 
 /** The answer of a command that has to ask first, where nobody can: what it would do is then in the message. */
@@ -119,8 +115,9 @@ export function buildProgram(io: Io): Command {
   const run =
     <A extends unknown[]>(body: (globals: Globals, ...args: A) => Promise<unknown>) =>
     async (...args: unknown[]): Promise<void> => {
-      const command = args.at(-1) as Command;
-      const code = await body(command.optsWithGlobals<Globals>(), ...(args.slice(0, -1) as A));
+      const typed = (args.at(-1) as Command).optsWithGlobals<Globals>();
+      const globals = typed.worktree === undefined ? typed : await (await import("./named-branch")).withFolder(typed, typed.worktree);
+      const code = await body(globals, ...(args.slice(0, -1) as A));
       if (typeof code === "number" && code !== 0) {
         throw new ExitWithError(code);
       }
@@ -132,7 +129,7 @@ export function buildProgram(io: Io): Command {
     .description(
       "Database branching for local Postgres: any git worktree or branch can get its own database, cloned from your dev database."
     )
-    .option("--worktree <path>", "the worktree to act on, instead of the one you are in")
+    .option("--worktree <path>", "the worktree to act on, instead of the one you are in: its folder, or the branch it is on")
     .option(
       "--url <connection-string>",
       "the dev database (default: what `init` saved, then $DATABASE_URL, then the .env of the primary checkout)"
@@ -169,11 +166,15 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .command("new")
-    .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
+    .command("new [branch]")
+    .description("create a branch's database (if missing) and write its URL into the env file of its folder; git makes the branch itself")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
-    .action(run<[{ fresh?: boolean; from?: string }]>(async (globals, opts) => (await import("./commands/new")).runNew(globals, io, opts)));
+    .action(
+      run<[string | undefined, { fresh?: boolean; from?: string }]>(async (globals, branch, opts) =>
+        (await import("./commands/new")).runNew(globals, io, branch, opts)
+      )
+    );
 
   program
     .command("use-base")
@@ -194,19 +195,13 @@ export function buildProgram(io: Io): Command {
     .action(run(async (globals) => (await import("./commands/run")).runEnv(globals, io)));
 
   program
-    .command("status")
-    .description("show which database this worktree uses, what it was copied from, its migrations, app and checkpoints")
-    .action(
-      run(async (globals) => {
-        await (await import("./commands/status")).runStatus(globals, io);
-      })
-    );
+    .command("status [branch]")
+    .description("show which database a branch uses, what it was copied from, its migrations, app and checkpoints")
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/status")).runStatus(globals, io, branch)));
 
   program
-    .command("check")
-    .description(
-      "ask Postgres which database the apps running in this worktree really use; fails unless it is the one chosen for this worktree"
-    )
+    .command("check [branch]")
+    .description("ask Postgres which database the apps running on a branch really use; fails unless it is the one chosen for that branch")
     .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
       const seconds = Number(value);
       if (!(seconds > 0)) {
@@ -214,19 +209,25 @@ export function buildProgram(io: Io): Command {
       }
       return seconds;
     })
-    .action(run<[{ wait?: number }]>(async (globals, opts) => (await import("./commands/check")).runCheck(globals, io, opts)));
+    .action(
+      run<[string | undefined, { wait?: number }]>(async (globals, branch, opts) =>
+        (await import("./commands/check")).runCheck(globals, io, branch, opts)
+      )
+    );
 
   program
     .command("diff [branch] [table] [id...]")
     .description(
-      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; in a worktree leave out [branch]. Both as they are now: `merge <branch> --dry-run` shows what the branch itself changed"
+      "compare a branch's database with the base: which tables differ, what differs in one table, or in one row; on a branch leave out [branch]. Both as they are now: `merge <branch> --dry-run` shows what the branch itself changed"
     )
+    .option("--table <name>", "the table, for one that is called like a branch")
     .action(
-      run<[string | undefined, string | undefined, string[]]>(async (globals, first, second, rest) =>
+      run<[string | undefined, string | undefined, string[], { table?: string }]>(async (globals, first, second, rest, opts) =>
         (await import("./commands/diff")).runDiff(
           globals,
           io,
-          [first, second, ...rest].filter((name) => name !== undefined)
+          [first, second, ...rest].filter((name) => name !== undefined),
+          opts
         )
       )
     );
@@ -286,22 +287,24 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .command("reset")
-    .description("replace this worktree's database with a fresh clone (destructive)")
+    .command("reset [branch]")
+    .description("replace a branch's database with a fresh clone (destructive)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
-    .action(run<[{ fresh?: boolean }]>(async (globals, opts) => (await import("./commands/reset")).runReset(globals, io, opts)));
+    .action(
+      run<[string | undefined, { fresh?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/reset")).runReset(globals, io, branch, opts)
+      )
+    );
 
   program
-    .command("promote")
-    .description(
-      "replace the base with a copy of this worktree's database, after a backup of the base (destructive; needs pg_dump/pg_restore)"
-    )
-    .action(run(async (globals) => (await import("./commands/promote")).runPromote(globals, io)));
+    .command("promote [branch]")
+    .description("replace the base with a copy of a branch's database, after a backup of the base (destructive; needs pg_dump/pg_restore)")
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/promote")).runPromote(globals, io, branch)));
 
   program
-    .command("rm")
-    .description("drop this worktree's database and its checkpoints (destructive)")
-    .action(run(async (globals) => (await import("./commands/rm")).runRm(globals, io)));
+    .command("rm [branch]")
+    .description("drop a branch's database and its checkpoints (destructive); the branch itself stays")
+    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/rm")).runRm(globals, io, branch)));
 
   program
     .command("prune")

@@ -4,22 +4,25 @@
  */
 export const HELP = `Branchkit gives a git branch its own copy of your dev database (the base).
 
+A command works on the branch you're on. Name another branch to work on that
+one, from any folder: branchkit status add-sale
+
 Start
   init                set up this project, once
-  new                 give the branch you are on its own database
+  new [branch]        give a branch its own database
   run -- <command>    start your app on the branch's database
 Look
-  status              which database this branch uses, and how it is doing
+  status [branch]     which database a branch uses, and how it is doing
   ls, tree            every branch and its database
   diff [branch]       what differs from the base
 Go back
   checkpoint          save the database under a name, or go back to a save
-  reset               start again with a fresh copy of the base
+  reset [branch]      start again with a fresh copy of the base
 Bring data over
   merge [name]        bring what a branch changed into the base, or back
-  promote             replace the whole base with this branch's database
+  promote [branch]    replace the whole base with a branch's database
 Clean up
-  rm                  drop this branch's database
+  rm [branch]         drop a branch's database
   prune               drop those of branches that are gone
 
 More: use-base env check protect unprotect config hook skill update

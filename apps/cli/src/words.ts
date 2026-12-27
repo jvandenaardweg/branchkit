@@ -20,8 +20,9 @@ export function nearestVerb(typed: string, verbs: string[]): string | null {
   return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
 }
 
-export const NEW_BRANCH =
-  "Git makes the branch: `git switch -c <branch>`, or `git worktree add <path> -b <branch>` for a folder of its own. Then `branchkit new` on it";
+/** How a branch gets there. `branch`: its name, as a shell takes it. */
+export const newBranch = (branch = "<branch>"): string =>
+  `Git makes the branch: \`git switch -c ${branch}\`, or \`git worktree add <path> -b ${branch}\` for a folder of its own. Then \`branchkit new\` on it`;
 
 const KEEP = "`branchkit checkpoint save <name>` keeps the database as it is now, to go back to";
 const GO_BACK = "`branchkit checkpoint restore <name>` goes back to a checkpoint";
@@ -30,7 +31,7 @@ const LOOK = "`branchkit status` shows which database is used here, `branchkit c
 
 /** Words that are no verb here, with what does that to a database. */
 const OTHER_WORDS: Array<[words: string[], instead: string]> = [
-  [["add", "branch", "checkout", "clone", "create", "switch"], NEW_BRANCH],
+  [["add", "branch", "checkout", "clone", "create", "switch"], newBranch()],
   [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
   [["branches", "list", "log"], "`branchkit ls` lists the branch databases, `branchkit tree` shows which was copied from which"],
   [["commit", "save", "snapshot", "stash"], KEEP],

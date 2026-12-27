@@ -214,6 +214,8 @@ export interface BranchDb {
   branches: string[];
   dbName: string;
   exists: boolean;
+  /** Another clone of the repo uses it: only its own name can lead to that one. */
+  isElsewhere: boolean;
   /** The primary checkout has the branch checked out: it works on the base. */
   isPrimary: boolean;
   /** Its worktree; null when that is gone. */
@@ -255,6 +257,7 @@ export async function findBranchDb(
     }),
     dbName,
     exists: has(dbName) && !isOthers,
+    isElsewhere: found?.usedElsewhere ?? false,
     isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain && worktree.token === null),
     path: holders.get(dbName)?.path ?? null,
   };

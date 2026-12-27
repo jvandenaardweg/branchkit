@@ -85,12 +85,12 @@ export function goneLines(settings: OtherSetting[], dbName: string): string[] {
   return refs.length === 0 ? [] : [`${placesOf(refs)} to ${dbName}, which is gone`];
 }
 
-/** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. */
-export function otherBranchLines(here: string | null, settings: OtherSetting[]): string[] {
+/** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. `named`: it is that of a branch that was named. */
+export function otherBranchLines(here: string | null, settings: OtherSetting[], named?: string): string[] {
   const others = settings.filter(({ branch }) => branch !== null);
   return [...new Set(others.map(({ database }) => database))].map((database) => {
     const refs = others.filter((ref) => ref.database === database);
-    const on = here === null ? "on a detached HEAD" : `on ${here}`;
-    return `you're ${on}, but ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
+    const on = here === null ? "you're on a detached HEAD, but" : `you're on ${here}, but`;
+    return `${named === undefined ? on : `in the folder of ${named},`} ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
   });
 }

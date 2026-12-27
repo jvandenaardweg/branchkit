@@ -1,5 +1,5 @@
 /**
- * `branchkit check`: which database the apps of this worktree really have open.
+ * `branchkit check`: which database the apps of this worktree, or of the branch that is named, really have open.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -14,7 +14,7 @@ import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
 import { whileLoading } from "../output/loading";
 import { escaped, plural } from "../output/text";
-import { decidedDb, pointBack, withTarget } from "./target";
+import { decidedDb, holderOf, onBranch, pointBack, sameBranch } from "./target";
 
 /** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
 export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
@@ -60,8 +60,8 @@ export async function waitForApp(look: () => Promise<Verdict>, deadline: number)
  * open. Resolves to the exit code: 1 unless they are on the one this worktree uses; `wait` (seconds) gives
  * the app time to start.
  */
-export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<number> {
-  return withTarget(globals, io, async (target) => {
+export function runCheck(globals: Globals, io: Io, name: string | undefined, opts: { wait?: number }): Promise<number> {
+  return onBranch(globals, io, name, async (target) => {
     const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
     const checkouts = (await listWorktreesWithTokens(mainWorktreeRoot)).map((entry) => entry.path);
     const expected = await decidedDb(target, io);
@@ -76,11 +76,12 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
       : await look();
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
     const { here, settings } = await otherSettings(target, expected);
+    const holder = holderOf(target);
     const answer = {
-      none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`branchkit check --wait 30\` waits for that`,
-      ok: `${expected} is what this worktree really uses`,
-      unknown: `this worktree is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
-      wrong: `this worktree uses ${verdict.wrong.join(", ")}, not ${expected} — run \`branchkit ${expected === naming.baseDbName ? "use-base" : "new"}\` and restart the app, or start it with \`branchkit run -- <command>\``,
+      none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("check", target)} --wait 30\` waits for that`,
+      ok: `${expected} is what ${holder} really uses`,
+      unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
+      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run -- <command>\``,
     }[verdict.state];
     const lines = [
       `${verdict.state === "ok" ? "✓" : "✗"} ${escaped(answer)}`,
@@ -88,7 +89,7 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
         (client) =>
           `  ${escaped(client.command)} (pid ${client.pid})  ${plural(client.connections, "connection")}${client.databases === null ? "" : `  ${client.databases.join(", ")}`}`
       ),
-      ...otherBranchLines(here, settings).map((line) => `  ${escaped(line)} — ${pointBack(expected, naming.baseDbName)}`),
+      ...otherBranchLines(here, settings, name).map((line) => `  ${escaped(line)} — ${pointBack(expected, naming.baseDbName, target)}`),
       ...settings.filter((ref) => ref.branch === null).map((ref) => escaped(`  ${ref.key} in ${ref.file} leads to ${ref.database}`)),
     ];
     print(

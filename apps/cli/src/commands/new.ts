@@ -1,5 +1,5 @@
 /**
- * `branchkit new`: a database for this checkout.
+ * `branchkit new`: a database for this checkout, or for the branch that is named.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -13,7 +13,7 @@ import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
 import { escaped, formatAge, plural, tilde } from "../output/text";
-import { closingClients, rememberUrl, reportMade, withTarget } from "./target";
+import { closingClients, onBranch, rememberUrl, reportMade, type Target } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
 async function branchDbName(context: CliContext, branch: string, own: string | null): Promise<string> {
@@ -95,8 +95,8 @@ async function sweep(context: CliContext, io: Io): Promise<Pick<Swept, "dropped"
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
  * `--fresh` rebuilds the snapshot in full first, where a clone copies only base's changed rows into it.
  */
-export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?: string }): Promise<void> {
-  return withTarget(globals, io, async (target) => {
+export function runNew(globals: Globals, io: Io, name: string | undefined, opts: { fresh?: boolean; from?: string }): Promise<void> {
+  const make = async (target: Target): Promise<void> => {
     const { checkout, naming, settings, worktreePath } = target;
     if (opts.from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other", { code: "USAGE" });
@@ -125,5 +125,6 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     if (needsHook) {
       await offerHook(target, io);
     }
-  });
+  };
+  return onBranch(globals, io, name, make, { makes: true });
 }
