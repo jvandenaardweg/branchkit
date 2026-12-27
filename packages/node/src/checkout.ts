@@ -9,6 +9,7 @@ import type { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import {
   assignWorktreeDbs,
+  dbNameOfBranch,
   dbOfBranch,
   type DbWithMeta,
   hasWorktreeLink,
@@ -23,7 +24,7 @@ import {
   type WorktreeLink,
   worktreeLinkFor,
 } from "@branchkit/core/worktree-link";
-import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { linkWorktreeDb, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
 
 import type { WorktreeInfo } from "./git";
@@ -244,7 +245,7 @@ export async function findBranchDb(
   const has = (name: string): boolean => dbs.some((db) => db.name === name);
   const dbName =
     [...holders].find(([, worktree]) => worktree.branch === branch)?.[0] ??
-    (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? devDbNameForBranch(branch, naming)));
+    (has(branch) ? branch : (dbOfBranch(branch, dbs, localBranches)?.name ?? dbNameOfBranch(branch, dbs, naming)));
   // The names of two branches can make the same one, and a new branch can have the old name of a renamed one.
   const found = dbs.find((db) => db.name === dbName);
   const owner = branchById(found?.meta ?? {}, localBranches);

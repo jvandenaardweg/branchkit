@@ -6,7 +6,7 @@ import type { Doubt } from "@branchkit/core/orphans";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { detectCollationMismatch } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import { assignWorktreeDbs, type DbWithMeta, type SeenDb } from "@branchkit/core/worktree-link";
+import { assignWorktreeDbs, dbNameOfBranch, type DbWithMeta, type SeenDb } from "@branchkit/core/worktree-link";
 import {
   basePendingMigrations,
   mainCheckoutDrift,
@@ -15,7 +15,6 @@ import {
   snapshotDrift,
 } from "@branchkit/core/worktree-migrations";
 import {
-  devDbNameForBranch,
   findSlugCollisions,
   isBackupDbName,
   isWorktreeCloneDbName,
@@ -255,15 +254,16 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
     }
   }
 
+  const nameOf = (branch: string): string => dbNameOfBranch(branch, metas, deps.naming);
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
-    deps.naming
+    nameOf
   );
 
   const worktreeNodes: WorktreeNode[] = await Promise.all(
     linkedWorktrees.map(async (wt): Promise<WorktreeNode> => {
       // No database yet: the name it would get — unless another worktree holds that name (none).
-      const derived = wt.branch ? devDbNameForBranch(wt.branch, deps.naming) : "";
+      const derived = wt.branch ? nameOf(wt.branch) : "";
       const dbName = dbByWorktreePath.get(wt.path) ?? (byName.has(derived) ? "" : derived);
       const db = dbName ? byName.get(dbName) : undefined;
       const dbExists = Boolean(db);
@@ -273,7 +273,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       ]);
       const migrations: MigrationStatus = { ...assessment, guarded: deps.adapter.guardsPromote };
       const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);
-      const collisionGroup = wt.branch ? slugCollisions.get(devDbNameForBranch(wt.branch, deps.naming)) : undefined;
+      const collisionGroup = wt.branch ? slugCollisions.get(nameOf(wt.branch)) : undefined;
 
       return {
         ahead: gitInfo.ahead,

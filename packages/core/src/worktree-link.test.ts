@@ -5,6 +5,7 @@ import type { DbMeta } from "./db-meta";
 import { isRefusalError } from "./errors";
 import {
   assignWorktreeDbs,
+  dbNameOfBranch,
   type LinkContext,
   detachedDbNameFor,
   hasWorktreeLink,
@@ -20,7 +21,7 @@ import {
   type WorktreeIdentity,
   worktreeLinkFor,
 } from "./worktree-link";
-import { findOrphanDbNames, MAX_IDENTIFIER_LENGTH, type NamingConfig } from "./worktree-naming";
+import { cutDbNameFor, devDbNameForBranch, findOrphanDbNames, MAX_IDENTIFIER_LENGTH, type NamingConfig } from "./worktree-naming";
 
 const NAMING: NamingConfig = {
   backupInfix: "_bak_",
@@ -47,6 +48,34 @@ const records = (branches: Array<[name: string, ids: string[], dbName?: string]>
   new Map(branches.map(([name, ids, dbName = null]) => [name, { dbName, ids, recordedAs: dbName && "feature/a" }]));
 /** Local branches without an id. */
 const named = (...names: string[]): LocalBranches => records(names.map((name) => [name, []]));
+
+describe("a long branch whose database an older version made, with a name that was only cut", () => {
+  const [CSV, PDF] = ["csv", "pdf"].map((end) => `feature/${"checkout-".repeat(8)}${end}`);
+  const CUT = cutDbNameFor(CSV, NAMING.devDbPrefix);
+  const live: LinkContext = { liveWorktrees: new Map(), localBranches: named(CSV, PDF) };
+
+  it("still has it: by its link, by its record, or when that doesn't say whose it is", () => {
+    expect(cutDbNameFor(PDF, NAMING.devDbPrefix)).toBe(CUT);
+    expect(matchWorktreeDb(wt(CSV), [db(CUT, { ...MADE, worktreeBranch: CSV, worktreeToken: T1 })], live, NAMING)).toMatchObject({
+      dbName: CUT,
+      kind: "linked",
+    });
+    for (const meta of [{ ...MADE, worktreeBranch: CSV, worktreeToken: T2 }, { ...MADE, worktreeBranch: CSV }, MADE]) {
+      expect(matchWorktreeDb(wt(CSV), [db(CUT, meta)], live, NAMING)).toEqual({ dbName: CUT, kind: "adopted" });
+    }
+    // With an explicit branch as well.
+    expect(matchWorktreeDb(wt("other"), [db(CUT, MADE)], live, NAMING, CSV)).toEqual({ dbName: CUT, kind: "adopted" });
+  });
+
+  it("gets a new one when that is another branch's, or not made by Branchkit, or when it has one with its own name", () => {
+    const own = devDbNameForBranch(PDF, NAMING);
+    for (const meta of [{ ...MADE, worktreeBranch: CSV, worktreeToken: T1 }, { ...MADE, worktreeBranch: CSV }, {}]) {
+      expect(matchWorktreeDb(wt(PDF, T2), [db(CUT, meta)], live, NAMING)).toEqual({ dbName: own, kind: "new" });
+    }
+    expect(dbNameOfBranch(PDF, [db(CUT, MADE), db(own, MADE)], NAMING)).toBe(own);
+    expect(dbNameOfBranch("short", [], NAMING)).toBe("app_dev_short");
+  });
+});
 
 describe("isWorktreeToken / isRepoId / isBranchId", () => {
   it.each([

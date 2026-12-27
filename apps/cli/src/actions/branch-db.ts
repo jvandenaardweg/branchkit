@@ -7,8 +7,7 @@ import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import type { WorktreeLink } from "@branchkit/core/worktree-link";
-import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
+import { dbNameOfBranch, type WorktreeLink } from "@branchkit/core/worktree-link";
 import {
   assertBaseExists,
   dropCheckpointsOf,
@@ -176,7 +175,7 @@ async function claimBranch(context: CliContext): Promise<string> {
   // The env file that changes now can be the only one that names the base.
   await saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
-  await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
+  await recordBranchDb(mainWorktreeRoot, branch, dbs, dbNameOfBranch(branch, dbs, naming));
   return branch;
 }
 

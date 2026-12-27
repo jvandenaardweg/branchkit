@@ -43,11 +43,13 @@ import {
   backupDbPrefix,
   CHECKPOINT_DB_PREFIX,
   checkpointDbName,
+  cutCheckpointDbName,
   isBackupDbName,
   isWorktreeCloneDbName,
   MAX_CHECKPOINT_NAME_LENGTH,
   type NamingConfig,
   shadowDbNameFor,
+  shadowDbNamesOf,
   slugifyCheckpointName,
   stagingDbNames,
   startDbName,
@@ -1627,10 +1629,11 @@ export async function dropWorktreeDb(
     // it too, but ONLY a database whose provenance says it is this parent's shadow:
     // a branch literally named "<x>_shadow" legitimately owns the same name, and a
     // pinned shadow must survive like any other pinned database.
-    const shadowName = shadowDbNameFor(dbName);
-    const shadowMeta = shadowName === dbName ? null : await readDbMeta(ctx.connector, shadowName);
-    // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
-    if (shadowMeta?.shadowOf === dbName) {
+    for (const [shadowName, shadowMeta] of await readDbMetas(ctx.connector, shadowDbNamesOf(dbName))) {
+      if (shadowMeta.shadowOf !== dbName) {
+        continue;
+      }
+      // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
       if (shadowMeta.protectedAt) {
         log(ctx, `keeping ${shadowName} — protected`);
       } else {
@@ -1648,20 +1651,21 @@ export async function dropWorktreeDb(
 
 /**
  * The name of `dbName`'s shadow, and whether it is there. Refuses a database that is no shadow, such as that of a branch
- * `x-shadow`: Prisma would empty it. Long names can share one ({@link shadowDbNameFor}).
+ * `x-shadow`: Prisma would empty it. One that an older version made can have another name ({@link shadowDbNamesOf}).
  */
 export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<{ exists: boolean; shadowName: string }> {
   assertSafeIdentifier("database name", dbName);
-  const shadowName = shadowDbNameFor(dbName);
+  const made = await readDbMetas(ctx.connector, shadowDbNamesOf(dbName));
+  const shadowName = [...made].find(([, meta]) => meta.shadowOf === dbName)?.[0] ?? shadowDbNameFor(dbName);
   assertNotReservedDb(ctx.naming, shadowName);
-  const exists = await databaseExists(ctx.connector, shadowName);
-  if (exists && (await readDbMeta(ctx.connector, shadowName)).shadowOf === undefined) {
+  const meta = made.get(shadowName);
+  if (meta !== undefined && meta.shadowOf === undefined) {
     throw new RefusalError(
       `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
       { code: "NAME_TAKEN" }
     );
   }
-  return { exists, shadowName };
+  return { exists: meta !== undefined, shadowName };
 }
 
 /**
@@ -1874,10 +1878,17 @@ function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: stri
   return { checkpointDb, slug };
 }
 
+/** The checkpoint `slug` of `dbName`, also under the name that an older version gave it; undefined when there is none. */
+async function findCheckpoint(ctx: WorktreeOpsContext, dbName: string, slug: string): Promise<string | undefined> {
+  const metas = await readDbMetas(ctx.connector, [checkpointDbName(dbName, slug), cutCheckpointDbName(dbName, slug)]);
+  return [...metas].find(([, meta]) => meta.checkpointOf === dbName)?.[0];
+}
+
 /** The database of the checkpoint `checkpoint` of `dbName`, refusing when there is none. */
 export async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
-  const { checkpointDb, slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
-  if ((await readDbMeta(ctx.connector, checkpointDb)).checkpointOf !== dbName) {
+  const { slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
+  const checkpointDb = await findCheckpoint(ctx, dbName, slug);
+  if (checkpointDb === undefined) {
     throw new RefusalError(`"${dbName}" has no checkpoint "${slug}"`, { code: "NO_CHECKPOINT" });
   }
   return checkpointDb;
@@ -1886,7 +1897,7 @@ export async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string
 /**
  * Save a checkpoint: a full copy of the worktree DB as it is now, kept beside it for
  * an in-place {@link restoreCheckpoint}. Never overwrites — an existing checkpoint of
- * that name (or another branch's checkpoint deriving the same truncated name) refuses.
+ * that name (or another database that is called the same) refuses.
  * Returns the checkpoint database's name.
  */
 export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
@@ -1905,13 +1916,15 @@ async function saveCheckpointLocked(
   if (!existing.has(dbName)) {
     throw new RefusalError(`"${dbName}" does not exist — nothing to checkpoint`, { code: "NO_DATABASE" });
   }
+  if ((await findCheckpoint(ctx, dbName, slug)) !== undefined) {
+    throw new RefusalError(`"${dbName}" already has a checkpoint "${slug}" — remove it first or pick another name`, {
+      code: "ALREADY_EXISTS",
+    });
+  }
   if (existing.has(checkpointDb)) {
-    const owner = (await readDbMeta(ctx.connector, checkpointDb)).checkpointOf;
     throw new RefusalError(
-      owner === dbName
-        ? `"${dbName}" already has a checkpoint "${slug}" — remove it first or pick another name`
-        : `refusing to save checkpoint "${slug}": "${checkpointDb}" already exists and is not a checkpoint of "${dbName}"`,
-      { code: owner === dbName ? "ALREADY_EXISTS" : "NAME_TAKEN" }
+      `refusing to save checkpoint "${slug}": "${checkpointDb}" already exists and is not a checkpoint of "${dbName}"`,
+      { code: "NAME_TAKEN" }
     );
   }
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {

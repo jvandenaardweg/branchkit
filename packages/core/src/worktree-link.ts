@@ -17,7 +17,7 @@
 import { branchById, branchNow, type LocalBranches } from "./branch-id";
 import { type DbMeta, hasRecord, kindOf } from "./db-meta";
 import { RefusalError } from "./errors";
-import { devDbNameForBranch, isWorktreeCloneDbName, MAX_IDENTIFIER_LENGTH, type NamingConfig, slugifyBranch } from "./worktree-naming";
+import { cutDbNameFor, devDbNameForBranch, isWorktreeCloneDbName, MAX_IDENTIFIER_LENGTH, type NamingConfig } from "./worktree-naming";
 
 /** File name of the token inside a worktree's git admin directory. */
 export const WORKTREE_TOKEN_FILE = "branchkit-id";
@@ -122,13 +122,14 @@ function baseName(path: string): string {
 /**
  * Database name for a worktree on a detached HEAD (no branch to derive one from):
  * `<prefix>wt_<worktree directory>`, e.g. `app_dev_wt_feat` for `~/.grok/worktrees/app/feat`.
- * Falls back to the token when the directory name has no letters or digits.
+ * Falls back to the token when the directory name has no letters or digits. A long one is only cut: when another
+ * worktree has that name already, {@link matchWorktreeDb} takes the token too.
  */
 export function detachedDbNameFor(worktreePath: string, token: string | null, cfg: NamingConfig): string {
-  const room = MAX_IDENTIFIER_LENGTH - cfg.devDbPrefix.length - DETACHED_INFIX.length;
-  const dirSlug = slugifyBranch(baseName(worktreePath), cfg.devDbPrefix).slice(0, room);
-  if (dirSlug.length > 0) {
-    return `${cfg.devDbPrefix}${DETACHED_INFIX}${dirSlug}`;
+  const prefix = `${cfg.devDbPrefix}${DETACHED_INFIX}`;
+  const dbName = cutDbNameFor(baseName(worktreePath), prefix);
+  if (dbName !== prefix) {
+    return dbName;
   }
   if (token === null) {
     throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`, {
@@ -218,6 +219,17 @@ export function dbOfBranch<D extends DbWithMeta>(branch: string, dbs: readonly D
 }
 
 /**
+ * The name of `branch`'s database, going by names alone: what the branch makes, unless there is only one that an older
+ * version made. That cut a long name without adding a hash, so another branch can have made it: its record may not say so.
+ */
+export function dbNameOfBranch(branch: string, dbs: readonly DbWithMeta[], cfg: NamingConfig): string {
+  const name = devDbNameForBranch(branch, cfg);
+  const cut = cutDbNameFor(branch, cfg.devDbPrefix);
+  const isIts = (db: DbWithMeta): boolean => db.name === cut && isMadeForBranch(db) && [undefined, branch].includes(db.meta.worktreeBranch);
+  return !dbs.some((db) => db.name === name) && dbs.some(isIts) ? cut : name;
+}
+
+/**
  * The base of another project that `db` is, or is a copy of: with `shop` and `shop_dev_tools` on one server, the second's
  * databases have names that a branch of `shop` could have. The second's snapshot tells: it has such a name too.
  */
@@ -254,7 +266,7 @@ const usedElsewhereError = ({ meta, name }: DbWithMeta, wayOn: string): RefusalE
  *    rename: the old branch keeps its database). Detached with the databases of several
  *    branches, it is refused: picking one could drop or reset the wrong branch's;
  * 2. the database that is the branch's by its id, whatever its name (not in the primary
- *    checkout while it works on the base), else the one with the name derived from the branch
+ *    checkout while it works on the base), else the one with the name derived from the branch ({@link dbNameOfBranch})
  *    (or, detached, from the worktree directory) — adopted when its record says that Branchkit made it, and it
  *    is unlinked, or linked to a worktree that is gone or no longer on it, and not left over from another branch that was deleted;
  * 3. that same name, new.
@@ -300,7 +312,7 @@ export function matchWorktreeDb(
     }
   }
   const branch = branchOverride ?? identity.branch;
-  const derived = branch === null ? detachedDbNameFor(identity.path, token, cfg) : devDbNameForBranch(branch, cfg);
+  const derived = branch === null ? detachedDbNameFor(identity.path, token, cfg) : dbNameOfBranch(branch, dbs, cfg);
   const existing = byId ?? dbs.find((db) => db.name === derived);
   if (!existing) {
     return { dbName: derived, kind: "new" };
@@ -354,7 +366,7 @@ export function matchWorktreeDb(
       { code: "NAME_TAKEN" }
     );
   }
-  if (isOthers && (!held || devDbNameForBranch(owner, cfg) !== dbName)) {
+  if (isOthers && (!held || dbNameOfBranch(owner, dbs, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
     throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`, {
       code: "NAME_TAKEN",

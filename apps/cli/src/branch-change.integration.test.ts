@@ -79,6 +79,95 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     return path;
   }
 
+  describe("a name that is too long for Postgres", () => {
+    // They only differ after the 63 characters that a name can have.
+    const LONG = "feature/checkout-with-saved-payment-methods-and-coupon-codes";
+    const [CSV, PDF] = [`${LONG}-csv`, `${LONG}-pdf`];
+    /** What a version that only cut a long name called the database of both. */
+    const CUT_DB = "shop_dev_feature_checkout_with_saved_payment_methods_and_coupon";
+
+    it("gives two branches that start the same each a database", async () => {
+      const [csv, pdf] = [checkout("csv", CSV), checkout("pdf", PDF)];
+      const made = [await json("new", "--worktree", csv), await json("new", "--worktree", pdf)].map(({ database }) => String(database));
+      expect(new Set(made).size).toBe(2);
+      expect(await branchDbs()).toEqual([...made].sort());
+      await sql("CREATE TABLE made_on_a (id int)", made[0]);
+      expect(await isMarked(made[1])).toBe(false);
+
+      // Each its own checkpoint, also with the same name.
+      for (const path of [csv, pdf]) {
+        await json("checkpoint", "save", "before", "--worktree", path);
+      }
+      removeWorktree(csv);
+      expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [{ checkpoints: ["before"], name: made[0] }] });
+      expect(await branchDbs()).toEqual([made[1]]);
+      expect(await json("status", "--worktree", pdf)).toMatchObject({ database: made[1] });
+    }, 120_000);
+
+    /** Make the database of the branch that is checked out at `path` one of an older version. `keep`: what that recorded on it. */
+    async function asOlder(path: string, keep: string[]): Promise<void> {
+      const { database } = await json("new", "--worktree", path);
+      const meta = Object.entries(await metaOf(String(database))).filter(([field]) => keep.includes(field));
+      await sql(`ALTER DATABASE "${database}" RENAME TO "${CUT_DB}"`);
+      await sql(`COMMENT ON DATABASE "${CUT_DB}" IS '${JSON.stringify(Object.fromEntries(meta))}'`);
+      await sql("CREATE TABLE made_on_a (id int)", CUT_DB);
+    }
+
+    const MADE = ["clonedAt", "clonedFrom", "start", "startPoint"];
+    const LINK = ["worktreeBranch", "worktreePath", "worktreeToken"];
+    it.each([
+      ["linked to its worktree", [...MADE, ...LINK, "worktreeRepo", "worktreeBranchId"]],
+      ["linked without ids", [...MADE, ...LINK]],
+      ["with only its branch", [...MADE, "worktreeBranch"]],
+      ["that says nothing of its branch", MADE],
+    ])(
+      "keeps the database that an older version made, %s",
+      async (_what, keep) => {
+        const csv = checkout("csv", CSV);
+        await asOlder(csv, keep);
+        if (!keep.includes("worktreeBranchId")) {
+          git(repo, "config", "--local", "--unset-all", `branch.${CSV}.branchkitid`);
+        }
+
+        expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], skipped: [] });
+        expect(await json("status", "--worktree", csv)).toMatchObject({ database: CUT_DB });
+        expect((await cli(["diff", CSV, "--worktree", repo])).code).toBe(0);
+        expect(await json("new", "--worktree", csv)).toMatchObject({ database: CUT_DB });
+
+        const pdf = checkout("pdf", PDF);
+        const { database } = await json("new", "--worktree", pdf);
+        expect(database).toMatch(/_[0-9a-f]{8}$/);
+        expect(await isMarked(String(database))).toBe(false);
+        await json("sync", "--yes", "--worktree", pdf);
+        expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], skipped: [] });
+        expect(await isMarked(CUT_DB)).toBe(true);
+
+        // A new worktree on the branch goes on with it.
+        removeWorktree(csv);
+        const again = checkout("again", CSV);
+        expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], skipped: [] });
+        expect(await json("new", "--worktree", again)).toMatchObject({ database: CUT_DB });
+        await json("rm", "--yes", "--worktree", again);
+        expect(await branchDbs()).toEqual([database]);
+      },
+      120_000
+    );
+
+    it("keeps it in the primary checkout too, also when nothing there says that the branch has one", async () => {
+      git(repo, "switch", "-q", "-c", CSV);
+      await asOlder(repo, MADE);
+      for (const name of ["branchkitid", "branchkitdb"]) {
+        git(repo, "config", "--local", "--unset-all", `branch.${CSV}.${name}`);
+      }
+      expect(await json("new", "--worktree", repo)).toMatchObject({ database: CUT_DB });
+      expect(git(repo, "config", `branch.${CSV}.branchkitdb`).trim()).toBe(`${CUT_DB} ${CSV}`);
+      git(repo, "switch", "-q", "-c", PDF);
+      expect((await json("new", "--worktree", repo)).database).not.toBe(CUT_DB);
+      git(repo, "switch", "-q", CSV);
+      expect(await json("status", "--worktree", repo)).toMatchObject({ database: CUT_DB });
+    }, 60_000);
+  });
+
   describe("a rename", () => {
     it("that no command saw, of a worktree that is removed: the database is still the branch's", async () => {
       const path = await featureA();

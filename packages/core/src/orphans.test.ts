@@ -4,7 +4,7 @@ import { NO_RECORD } from "./branch-id";
 import type { DbMeta } from "./db-meta";
 import { judgeOrphans, type OrphanInput, skipMessage, type WorktreeRecord } from "./orphans";
 import { type DbWithMeta, type SeenDb, SEVERAL_REPOS } from "./worktree-link";
-import { defaultNamingForBase } from "./worktree-naming";
+import { cutDbNameFor, defaultNamingForBase } from "./worktree-naming";
 
 const naming = defaultNamingForBase("shop_development");
 const REPO = "repo_aaaaaaaaaaaa";
@@ -91,6 +91,18 @@ describe("judgeOrphans", () => {
     expect(judge([left, { ...db("b", "a"), branchDeleted: true }], { worktrees: [main, detached] })).toEqual(none);
     // A worktree whose folder can't be seen now: nobody knows.
     expect(judge([left], { worktrees: [main, { ...next, folder: "absent" }] }).skipped).toEqual(["shop_dev_a absent /code/next"]);
+  });
+
+  it("never drops what an older version made for a long branch name while a worktree is on that, whatever the record says", () => {
+    const branch = `feature/${"checkout-".repeat(8)}csv`;
+    const made = { ...db(branch, "a"), name: cutDbNameFor(branch, naming.devDbPrefix) };
+    const none = { orphans: [], skipped: [] };
+    const unlinked = { meta: { clonedAt: "x", clonedFrom: "shop_snapshot" }, name: made.name };
+    for (const left of [made, unlinked, { ...made, meta: { ...made.meta, worktreeBranch: "renamed" } }]) {
+      expect(judge([left], { worktrees: [main, worktree(branch)] })).toEqual(none);
+    }
+    expect(judge([made], { worktrees: [main, worktree("renamed", { token: token("a") })] })).toEqual(none);
+    expect(judge([made])).toEqual({ orphans: [made.name], skipped: [] });
   });
 
   it("mentions one that another clone uses, also when a branch here makes its name", () => {
