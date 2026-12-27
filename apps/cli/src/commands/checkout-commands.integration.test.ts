@@ -56,7 +56,7 @@ suite("the commands of a checkout when something is off", () => {
       const both = "note: shop can have changed too since feature began, so not every difference is a change of feature";
       const { err, out } = await ok("diff", "--json", "--worktree", project.feature);
       expect(JSON.parse(out)).toMatchObject({ data: { totals: { removedRows: 1 } } });
-      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run --worktree ${project.repo}\``);
+      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge --dry-run\``);
       const inPrimary = await ok("diff", "feature", "item", "--worktree", project.repo);
       expect(inPrimary.err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run\``);
       expect((await ok("diff", "item", "3", "--worktree", project.feature)).err).not.toContain("note:");
@@ -350,10 +350,22 @@ suite("the commands of a checkout when something is off", () => {
       expect((await ok("tree", "--worktree", test)).out).toMatch(
         /has no database of its own — `branchkit use-base` keeps the shared shop\. It can't get/
       );
+      // Also when no listing has that database, as it is a template or closed.
+      await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE true');
+      await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS false');
+      const unlisted = [await cli(["tree", "--worktree", test]), await cli(["status", "--worktree", project.repo])];
+      await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE false');
+      await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS true');
+      expect(unlisted.map(({ out }) => /can't get its own.*: refusing to use "(\w+)"/i.exec(out)?.[1])).toEqual([
+        "shop_dev_test",
+        "shop_dev_staging",
+      ]);
       // The primary checkout works on the base already.
       const inPrimary = await cli(["new", "--worktree", project.repo]);
       expect(inPrimary).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       expect(inPrimary.err).not.toContain("use-base");
+      const named = await cli(["rm", "shop_dev_test", "--yes", "--worktree", project.hotfix]);
+      expect(named).toMatchObject({ code: 2, err: expect.stringContaining(`refusing to drop shop_dev_test: ${refusal}`) });
       // Named, it is no branch's, but it is there.
       for (const [argv, what] of [
         [["new", "--from", "test", "--worktree", project.hotfix], "fork"],
@@ -416,6 +428,12 @@ suite("the commands of a checkout when something is off", () => {
         expect(await cli(["--worktree", ours, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       }
       expect(await cli(["new", "--from", "report", "--worktree", ours])).toMatchObject({ code: 2 });
+      for (const verb of ["reset", "rm", "sync"]) {
+        expect(await cli([verb, "shop_dev_report", "--yes", "--worktree", project.repo]), verb).toMatchObject({
+          code: 2,
+          err: "error: shop_dev_report belongs to another clone of this repository",
+        });
+      }
       const listed = JSON.parse((await ok("ls", "--json", "--worktree", ours)).out);
       expect(listed.databases).toContainEqual(expect.objectContaining({ branch: null, current: false, name: "shop_dev_report" }));
       expect(listed.worktrees).toContainEqual(expect.objectContaining({ branch: "report", database: null }));
@@ -490,6 +508,57 @@ suite("the commands of a checkout when something is off", () => {
         rmSync(join(checkout, "packages"), { recursive: true });
       }
       expect(await inFeature(["promote", "--yes"], true)).toMatchObject({ code: 0 });
+    }, 60_000);
+
+    it("undoes the last one, and only that one", async () => {
+      const undo = (...args: string[]): ReturnType<typeof cli> => cli(["promote", "--undo", "--worktree", project.repo, ...args], true);
+      const comment = async (): Promise<string> =>
+        String((await sql("postgres", "SELECT shobj_description(oid, 'pg_database') AS c FROM pg_database WHERE datname = 'shop'"))[0].c);
+      expect(await undo()).toMatchObject({ code: 2, err: "error: there is no promote to undo in shop" });
+      expect(await undo("feature")).toMatchObject({
+        code: 2,
+        err: "error: --undo is about the last promote, of whichever branch: leave feature out",
+      });
+
+      await sql(own, "INSERT INTO item VALUES (3)");
+      const promoted = await inFeature(["promote"], true);
+      expect(promoted.out).toMatch(
+        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit promote --undo$/
+      );
+      const backup = (await dbNames()).find((name) => name.includes("_bak_"));
+      expect((await cli(["tree", "--worktree", project.repo])).out).toMatch(/^Not listed: shop_snapshot and 1 more copy \(/m);
+
+      // A backup that was made since is not what the base was before the promote.
+      await sql("shop", "INSERT INTO item VALUES (4)");
+      expect(await cli(["promote", "--undo", "--worktree", project.repo])).toMatchObject({
+        code: 0,
+        err: expect.stringContaining(`This REPLACES shop with ${backup}, which it was before the promote of ${own}`),
+      });
+      expect(await items("shop")).toBe(4);
+      const undone = await undo();
+      expect(undone.code, undone.err).toBe(0);
+      const [, newer] = (await dbNames()).filter((name) => name.includes("_bak_"));
+      expect(undone.out).toBe(
+        `put ${backup} back as shop\n  what shop was until now is kept as ${newer}\n  In \`branchkit\` you can put that one back too, or drop it`
+      );
+      expect([await items("shop"), await items("shop_snapshot"), await items(newer)]).toEqual([2, 2, 4]);
+      expect(await undo()).toMatchObject({ code: 2, err: `error: there is no promote to undo in shop: ${backup} was put back just now` });
+
+      // The branch's rows count as its own again.
+      expect(await cli(["merge", "feature", "--worktree", project.repo], true)).toMatchObject({ code: 0 });
+      expect(await items("shop")).toBe(3);
+
+      expect(await inFeature(["promote"], true)).toMatchObject({ code: 0 });
+      const { oldBase, ...before } = JSON.parse(await comment()) as Record<string, string>;
+      await sql("postgres", `COMMENT ON DATABASE shop IS '${JSON.stringify(before)}'`);
+      expect(await undo("--json")).toMatchObject({ code: 2, out: expect.stringContaining('"NOTHING_TO_UNDO"') });
+      expect((await undo()).err).toContain(`it is not on record what shop was before the promote of ${own}, just now: `);
+      await sql("postgres", `COMMENT ON DATABASE shop IS '${JSON.stringify({ ...before, oldBase })}'`);
+      await sql("postgres", `DROP DATABASE "${oldBase}"`);
+      expect(await undo()).toMatchObject({
+        code: 2,
+        err: `error: ${oldBase}, which is shop from before the promote of ${own}, just now, is gone`,
+      });
     }, 60_000);
 
     it("makes a base again when that is gone, and has nothing to compare or keep", async () => {

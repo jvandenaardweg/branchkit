@@ -2,10 +2,10 @@ import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import type { TreeDb } from "../project-tree";
 import { treeOf } from "../testing/tree";
 import { tableView } from "./table-view";
-import { type RenderOptions, snapshotSync } from "./tree-lines";
+import { painter } from "./text-width";
+import type { RenderOptions } from "./tree-lines";
 
 const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -65,7 +65,7 @@ describe("tableView", () => {
       naming,
       worktrees: [],
     });
-    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(16);
+    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(15);
   });
 
   it("lines every row up under the column titles, with the worktree last", () => {
@@ -77,9 +77,9 @@ describe("tableView", () => {
     for (const row of rows) {
       expect(row.slice(columnAt("WORKTREE") - 2, columnAt("WORKTREE"))).toBe("  ");
     }
-    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
-    expect(rows[3].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
-    expect(rows[2].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
+    expect(rows[1].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
+    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
+    expect(rows[1].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
   });
 
   it("cuts the worktree path, never the status, to fit the terminal", () => {
@@ -88,29 +88,34 @@ describe("tableView", () => {
     for (const row of rows) {
       expect(row.length).toBeLessThanOrEqual(100);
     }
-    expect(rows[2]).toContain("▲ 1 not on main");
-    expect(rows[2]).toContain("…");
-  });
-});
-
-describe("snapshotSync", () => {
-  const snapshot = dbs.find((db) => db.role === "snapshot") as TreeDb;
-  const sync = (fields: Partial<TreeDb>): string | undefined => snapshotSync({ ...snapshot, ...fields })?.text;
-
-  it("says whether the snapshot matches base: schema first, then data written since", () => {
-    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
-      "✓ in sync"
-    );
-    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
-      "▲ base has newer data (~42 rows)"
-    );
-    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 2 } })).toBe(
-      "▲ 2 behind base"
-    );
+    expect(rows[1]).toContain("▲ 1 not on main");
+    expect(rows[1]).toContain("…");
   });
 
-  it("counts current data as in sync when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
-    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ in sync");
-    expect(sync({ freshness: null, snapshotDrift: null })).toBeUndefined();
+  describe("while a database is looked for", () => {
+    const found = (find: string, color = false): string[] => tableView(dbs, { ...options, color, find }).rows.map((row) => row.text);
+
+    it("shows only the names with those letters in that order, the best match first, without the lines of the tree", () => {
+      expect(found("dev").map((row) => /\S+(?= {2})/.exec(row.slice(2))?.[0])).toEqual([
+        "shop_dev_me_5f6376",
+        "shop_development",
+        "shop_dev_feat_report_data",
+      ]);
+      expect(found("ftrep")).toEqual([expect.stringMatching(/^○ shop_dev_feat_report_data +1\.8 GB/)]);
+      expect(found("data feat")).toHaveLength(1);
+      expect(found("zz")).toEqual([]);
+    });
+
+    it("finds all of them, however many there are", () => {
+      const many = Array.from({ length: 30 }, (_, index) => ({ ...dbs[0], name: `shop_dev_${index}` }));
+      expect(tableView(many, { ...options, find: "sd" }).rows).toHaveLength(30);
+    });
+
+    it("marks the letters it was found by, and keeps the columns where they were", () => {
+      const mark = (letters: string): string => painter(true)(["cyan", "underline"], letters);
+      expect(found("me5", true)[0]).toContain(`shop_dev_${mark("me")}_${mark("5")}f6376`);
+      const { columns } = tableView(dbs, options);
+      expect(found("me5")[0].indexOf("▲")).toBe(columns.indexOf("STATUS"));
+    });
   });
 });

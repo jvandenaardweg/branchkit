@@ -5,7 +5,7 @@
  */
 import { homedir } from "node:os";
 
-import { branchNow, carriersOf, isOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
+import { branchNow, isOfPrimary, type LocalBranches, wasDeleted } from "@branchkit/core/branch-id";
 import { formatSize } from "@branchkit/core/format-size";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import { databaseSizeBytes } from "@branchkit/node/pg-client";
@@ -56,15 +56,13 @@ function onlyNamed(found: Found, names: string[]): Found {
 
 /** The branch of a database with `meta`: its name now, and whether it is there. */
 function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orphan, "branch" | "branchExists" | "renamedFrom"> {
-  const { worktreeBranch: recorded = null, worktreeBranchId: id } = meta;
+  const { worktreeBranch: recorded = null } = meta;
   const branch = branchNow(meta, branches) ?? null;
   const renamedFrom = branch === recorded ? null : recorded;
   if (branch === null || branches.has(branch)) {
     return { branch, branchExists: branch === null ? null : true, renamedFrom };
   }
-  // Git takes the id away with a branch that is deleted. Without one, or with copies that have it too, there is no telling.
-  const isGone = id !== undefined && carriersOf(id, branches).length === 0;
-  return { branch, branchExists: isGone ? false : null, renamedFrom };
+  return { branch, branchExists: wasDeleted(meta, branches) ? false : null, renamedFrom };
 }
 
 /** `isThere`: its worktree is, on another branch. */

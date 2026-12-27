@@ -41,6 +41,13 @@ export const carriersOf = (id: string, branches: LocalBranches): string[] =>
   [...branches].flatMap(([name, { ids }]) => (ids.includes(id) ? [name] : []));
 
 /**
+ * Whether it is certain that the branch recorded in `meta` was deleted: git takes its id away with it. Without an id, or while a copy
+ * of the branch has it too, it can also have been renamed.
+ */
+export const wasDeleted = ({ worktreeBranchId: id }: DbMeta, branches: LocalBranches): boolean =>
+  id !== undefined && carriersOf(id, branches).length === 0;
+
+/**
  * The existing branch that carries the id recorded in `meta`. `git branch -c` copies the id, so the recorded name
  * goes first; undefined when several others have it, as then nothing tells which one was renamed.
  */

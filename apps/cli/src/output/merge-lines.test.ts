@@ -162,10 +162,11 @@ describe("mergeLines", () => {
 it("lists a merge that only settled conflicts as one without rows", () => {
   const [head, row] = keptLines(
     [{ from: "shop_dev_a", into: "shop_dev", mergedAt: "2026-01-01T10:00:00.000Z", tables: [] }],
+    "shop_dev",
     Date.parse("2026-01-01T12:00:00Z"),
     painter(false)
   );
-  expect([head, row]).toEqual(["  MERGED  FROM        INTO      ROWS", "  2h ago  shop_dev_a  shop_dev  none"]);
+  expect([head, row]).toEqual(["  WHEN    FROM        INTO      ROWS", "  2h ago  shop_dev_a  shop_dev  none"]);
 });
 
 describe("rows that stay behind", () => {
@@ -181,14 +182,14 @@ describe("rows that stay behind", () => {
 
   it("come with what to do about them", () => {
     const about = (reason: string, sharesIds = true): string | null =>
-      aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, "branchkit merge main", sharesIds);
+      aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, sharesIds);
     const only = "what stays behind is only in shop_dev_a, and goes when that is dropped or reset";
-    expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, "", false)).toBeNull();
+    expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, false)).toBeNull();
     expect(about("its email is taken", false)).toBe(only);
-    const taken = `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that shop did not give out yet`;
+    const taken = `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that shop did not give out yet`;
     expect(about("its number is taken")).toBe(taken);
     expect(about("its number is taken", false)).toBe(
-      `${taken}. Or have new branches take their ids from shop, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``
+      `${taken}. Or have new branches take their ids from shop, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``
     );
   });
 });

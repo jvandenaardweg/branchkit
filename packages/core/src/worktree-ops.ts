@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
-import { listCheckpoints, listManagedDbs, listStartCopies, listStartUsers, type StartCopy } from "./db-catalog";
+import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
   type DbKind,
@@ -567,9 +567,9 @@ function newStartId(): string {
   return randomBytes(6).toString("hex");
 }
 
-/** The name to keep the snapshot described by `meta` under, or null when no database began with it. */
+/** The name to keep the snapshot described by `meta` under, or null when nothing refers to its data. */
 async function startNameInUse(ctx: WorktreeOpsContext, { clonedFrom, startId }: DbMeta): Promise<string | null> {
-  if (startId === undefined || (await listStartUsers(ctx.connector, startId)).length === 0) {
+  if (startId === undefined || !isStartInUse(await startUse(ctx.connector, startId))) {
     return null;
   }
   return startTarget(ctx.naming, clonedFrom ?? ctx.naming.baseDbName, startId);
@@ -638,7 +638,8 @@ async function findStart(
       { code: "NO_MERGE_START" }
     );
   }
-  return { dbName: copy.dbName, meta: await readDbMeta(ctx.connector, copy.dbName), shared: copy.usedBy.some((user) => user !== dbName) };
+  const shared = copy.isForUndo || copy.usedBy.some((user) => user !== dbName);
+  return { dbName: copy.dbName, meta: await readDbMeta(ctx.connector, copy.dbName), shared };
 }
 
 /**
@@ -716,7 +717,7 @@ export async function withStartCopies<T>(
  * a reference, without the snapshot lock held. Best-effort: the next one drops them too.
  */
 async function dropUnusedStarts(ctx: WorktreeOpsContext): Promise<void> {
-  const unused = async () => (await listStartCopies(ctx.connector, ctx.naming)).filter(({ usedBy }) => usedBy.length === 0);
+  const unused = async () => (await listStartCopies(ctx.connector, ctx.naming)).filter((copy) => !isStartInUse(copy));
   try {
     // Asked first without the lock, which another process can hold for minutes.
     if ((await unused()).length === 0) {
@@ -850,7 +851,8 @@ async function swapInBase(
   opts: { baseMeta: MetaOf<"base">; opLabel: string }
 ): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
-  const statements = [renameDatabaseSql(staging, baseDbName), dbCommentSql(baseDbName, "base", opts.baseMeta)];
+  const baseMeta = { ...opts.baseMeta, oldBase: backup ?? undefined };
+  const statements = [renameDatabaseSql(staging, baseDbName), dbCommentSql(baseDbName, "base", baseMeta)];
   if (backup !== null) {
     assertSafeIdentifier("backup database", backup);
     statements.unshift(
@@ -1039,6 +1041,7 @@ export async function dropBackupDb(ctx: WorktreeOpsContext, name: string): Promi
   await assertExpendable(ctx.connector, name, ["backup"]);
   await dropDatabase(ctx.connector, name);
   log(ctx, `dropped backup ${name}`);
+  await dropUnusedStarts(ctx);
 }
 
 /**
@@ -1072,9 +1075,10 @@ export async function backupBehindMain(
  * Restore a backup over base (and then the snapshot), so the whole graph reflects
  * the restored state. The current base is kept as a NEW timestamped backup, so a
  * restore is always reversible (undo = restore that backup). Base is replaced by a
- * copy, so the backup being restored survives.
+ * copy, so the backup being restored survives. Returns the name of the new backup; null
+ * when there was no base to keep.
  */
-export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void> {
+export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<string | null> {
   assertBackupDb(ctx.naming, name, "restore");
   if (!(await databaseExists(ctx.connector, name))) {
     throw new CodedError(`backup database "${name}" does not exist — nothing to restore`, { code: "NO_DATABASE" });
@@ -1092,14 +1096,57 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
     );
   }
 
-  // TEMPLATE, not dump: a backup is idle, and TEMPLATE never destroys its source.
-  await withSnapshotLock(ctx, () =>
-    replaceBaseAndSnapshot(ctx, name, {
-      baseMeta: { restoredFrom: name, restoredAt: nowIso() },
-      copy: "template",
-      opLabel: "restore",
-    })
-  );
+  const replaced = await readDbMeta(ctx.connector, ctx.naming.baseDbName);
+  /** The database whose promote this takes back. */
+  const undone = replaced.oldBase === name ? replaced.promotedFrom : undefined;
+  const restore = (): Promise<string | null> =>
+    withSnapshotLock(ctx, async () => {
+      const backup = await replaceBaseAndSnapshot(ctx, name, {
+        baseMeta: { restoredFrom: name, restoredAt: nowIso() },
+        // TEMPLATE, not dump: a backup is idle, and TEMPLATE never destroys its source.
+        copy: "template",
+        opLabel: "restore",
+      });
+      if (undone !== undefined) {
+        await takeBackStart(ctx, undone, replaced);
+      }
+      return backup;
+    });
+  const kept = await (undone === undefined ? restore() : withBranchLock(ctx, undone, restore));
+  await dropUnusedStarts(ctx);
+  return kept;
+}
+
+/**
+ * A promote makes the new base the start of the database it was of. Once base is back as it was, a merge would go by that start
+ * and take what the branch has for something that base deleted. So that database gets the start back that it had, and so do its
+ * checkpoints from after the promote. One that was made again since did begin with what was promoted, and so did its
+ * checkpoints from after that.
+ */
+async function takeBackStart(
+  ctx: WorktreeOpsContext,
+  promoted: string,
+  { leftBehind, promotedAt = "", start, startPoint }: MetaOf<"base">
+): Promise<void> {
+  try {
+    const checkpoints = await listCheckpoints(ctx.connector, ctx.naming, promoted);
+    const metas = await readDbMetas(ctx.connector, [promoted, ...checkpoints.map(({ dbName }) => dbName)]);
+    const madeAt = metas.get(promoted)?.clonedAt ?? "";
+    const isMadeAgain = (name: string, { clonedAt = "" }: DbMeta): boolean =>
+      madeAt > promotedAt && (name === promoted || clonedAt > madeAt);
+    for (const [name, meta] of metas) {
+      if (
+        !isMadeAgain(name, meta) &&
+        meta.start !== undefined &&
+        ((await findStart(ctx, name, meta)).meta.snapshotAt ?? "") >= promotedAt
+      ) {
+        const kind = name === promoted ? "branch" : "checkpoint";
+        await setDbComment(ctx.connector, name, kind, { ...meta, lastPromotedAt: undefined, leftBehind, start, startPoint });
+      }
+    }
+  } catch (error) {
+    warn(ctx, `${promoted} still goes by the promote, so a merge of it can miss rows: ${messageOf(error)}`);
+  }
 }
 
 /**
@@ -1721,8 +1768,9 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
   const promote = async (): Promise<string | null> => {
     // The new snapshot is the dump, so what the source writes from here on is what it has beyond it.
     const startPoint = await readStartPoint(ctx);
+    const { leftBehind, start, startPoint: oldStartPoint } = await readDbMeta(ctx.connector, source);
     const backup = await replaceBaseAndSnapshot(ctx, source, {
-      baseMeta: { promotedFrom: source, promotedAt: nowIso() },
+      baseMeta: { leftBehind, promotedAt: nowIso(), promotedFrom: source, start, startPoint: oldStartPoint },
       copy: "dump",
       opLabel: "promote",
       // The copy can take minutes, in which the source and the main checkout can both get
@@ -1737,9 +1785,14 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     // to write this advisory comment must NOT surface the promote as failed.
     try {
       const sourceMeta = await readDbMeta(ctx.connector, source);
-      const start = await startAtSnapshot(ctx, startPoint);
+      const promoted = await startAtSnapshot(ctx, startPoint);
       // Base has all of its rows now.
-      await setDbComment(ctx.connector, source, "branch", { ...sourceMeta, lastPromotedAt: nowIso(), leftBehind: undefined, ...start });
+      await setDbComment(ctx.connector, source, "branch", {
+        ...sourceMeta,
+        lastPromotedAt: nowIso(),
+        leftBehind: undefined,
+        ...promoted,
+      });
     } catch (error) {
       warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${messageOf(error)}`);
     }

@@ -1,11 +1,11 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import type { TreeDb } from "../project-tree";
+import { isListed, type ListedRow, type TreeDb } from "../project-tree";
 import { treeOf } from "../testing/tree";
-import { actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
+import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
 import { DETAIL_HEIGHT, DETAIL_LABELS, detailLines } from "./details";
-import { emptyHint, foldActions, type Frame, helpLines, layoutFrame, promoteLines, toolsIssueText, updateLines } from "./frame";
+import { actionLines, emptyHint, type Frame, helpLines, layoutFrame, planLines, toolsIssueText, updateLines } from "./frame";
 
 const naming = defaultNamingForBase("shop_development");
 const meta = (fields: Record<string, string> = {}) => fields;
@@ -37,14 +37,15 @@ const dbs: TreeDb[] = treeOf({
     { branch: "new", isMain: false, path: "/code/new" },
   ],
 });
-const byName = (name: string): TreeDb => dbs.find((db) => db.name === name) as TreeDb;
+const byName = (name: string): ListedRow => dbs.find((db) => db.name === name) as ListedRow;
 /** The row of the worktree at /code/new, which has no database: undecided, or on the shared base. */
 const undecidedRow = byName("worktree:/code/new");
-const sharingRow: TreeDb = { ...undecidedRow, usesBase: true };
-const keys = (db: TreeDb, scope: Scope): string =>
+const sharingRow: ListedRow = { ...undecidedRow, usesBase: true };
+const names = (db: ListedRow, scope: Scope): string =>
   actionsFor(db, dbs, scope)
-    .map((action) => `${action.key}:${action.id}`)
-    .join(" ");
+    .map(({ label }) => label)
+    .join(", ");
+const about = (db: ListedRow, scope: Scope): string[] => actionsFor(db, dbs, scope).map((action) => action.about);
 
 const fresh: Scope = { branchWithoutDb: null, currentDb: "shop_dev_new" };
 const provisioned: Scope = { branchWithoutDb: null, currentDb: "shop_dev_feature" };
@@ -53,53 +54,91 @@ const primary: Scope = { branchWithoutDb: null, currentDb: "shop_development" };
 const primaryBranch: Scope = { branchWithoutDb: "feat/x", currentDb: "shop_development" };
 
 describe("actionsFor", () => {
-  it("offers copy and back up on base, and nothing that would drop it", () => {
-    expect(keys(byName("shop_development"), provisioned)).toBe("c:copy b:backup");
+  it("offers nothing on the base that would drop it", () => {
+    expect(names(byName("shop_development"), provisioned)).toBe("copy url, back up");
   });
 
-  it("offers only refresh on the snapshot, restore and drop on a backup", () => {
-    expect(keys(byName("shop_snapshot"), provisioned)).toBe("r:refresh");
-    expect(keys(byName("shop_development_bak_20261213120000"), provisioned)).toBe("r:restore d:drop");
+  it("offers restore and rm on a backup", () => {
+    expect(names(byName("shop_development_bak_20261213120000"), provisioned)).toBe("restore, rm");
+    expect(about(byName("shop_development_bak_20261213120000"), provisioned)[0]).toBe("put it back as shop_development");
   });
 
-  it("offers roll back only on a checkpoint whose database still exists", () => {
-    expect(keys(byName("ckpt_shop_dev_feature_before"), provisioned)).toBe("r:restore d:drop");
-    expect(keys(byName("ckpt_shop_dev_gone_x"), provisioned)).toBe("d:drop");
+  it("offers restore only on a checkpoint whose database still exists", () => {
+    expect(names(byName("ckpt_shop_dev_feature_before"), provisioned)).toBe("restore, rm");
+    expect(names(byName("ckpt_shop_dev_gone_x"), provisioned)).toBe("rm");
   });
 
-  it("offers the env file and reset only for a branch database with a worktree", () => {
-    expect(keys(byName("shop_dev_feature"), provisioned)).toBe("enter:diff c:copy e:env s:checkpoint r:reset b:promote p:pin d:drop");
-    expect(keys(byName("shop_dev_old"), provisioned)).toBe("enter:diff c:copy s:checkpoint p:pin d:drop");
-  });
-
-  it("labels the pin key by the database's state", () => {
-    expect(actionsFor(byName("shop_dev_pinned"), dbs, provisioned).find((a) => a.id === "pin")?.label).toBe("unprotect");
-  });
-
-  it("offers new and fork only to a linked worktree that has no database yet", () => {
-    expect(canProvisionHere(dbs, fresh)).toBe(true);
-    expect(keys(byName("shop_dev_feature"), fresh)).toBe(
-      "enter:diff c:copy e:env s:checkpoint f:fork r:reset b:promote p:pin d:drop n:new"
+  it("offers what goes by the files of a worktree only for a branch database that has one", () => {
+    expect(names(byName("shop_dev_feature"), provisioned)).toBe(
+      "diff, sync, merge, checkpoint, reset, promote, copy url, write env file, protect, rm"
     );
-    expect(keys(byName("shop_development"), fresh)).toBe("c:copy b:backup n:new");
+    expect(names(byName("shop_dev_old"), provisioned)).toBe("diff, sync, merge, checkpoint, copy url, protect, rm");
+  });
+
+  it("offers the other one for a database that is protected", () => {
+    expect(names(byName("shop_dev_pinned"), provisioned)).toContain("copy url, write env file, unprotect, rm");
+  });
+
+  it("offers a new database only to a linked worktree that has none yet: from the base, or from the branch that is selected", () => {
+    expect(canProvisionHere(dbs, fresh)).toBe(true);
+    expect(names(byName("shop_dev_feature"), fresh)).toContain("promote, new from this, copy url");
+    expect(names(byName("shop_development"), fresh)).toBe("new, copy url, back up");
+    expect(about(byName("shop_development"), fresh)[0]).toBe("a database for this worktree, copied from this one");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
     expect(canProvisionHere(dbs, primary)).toBe(false);
     expect(canProvisionHere(dbs, { branchWithoutDb: null, currentDb: null })).toBe(false);
   });
 
-  it("offers them to a branch in the primary checkout too, by its name", () => {
+  it("offers one to a branch in the primary checkout too, by its name", () => {
     expect(canProvisionHere(dbs, primaryBranch)).toBe(true);
-    const labels = (db: TreeDb): string[] => actionsFor(db, dbs, primaryBranch).map((action) => action.label);
-    expect(labels(byName("shop_development"))).toEqual(["copy URL", "back up", "new database for feat/x"]);
-    expect(labels(byName("shop_dev_feature"))).toContain("fork for feat/x");
+    expect(names(byName("shop_development"), primaryBranch)).toBe("new, copy url, back up");
+    for (const name of ["shop_development", "shop_dev_feature"]) {
+      expect(about(byName(name), primaryBranch)).toContain("a database for feat/x, copied from this one");
+    }
   });
 
   it("offers a worktree without a database its own two choices, whichever worktree the view was opened in", () => {
     for (const scope of [fresh, provisioned, primary]) {
-      expect(keys(undecidedRow, scope)).toBe("n:new u:use-base");
-      expect(keys(sharingRow, scope)).toBe("c:copy e:env n:new");
+      expect(names(undecidedRow, scope)).toBe("new, use-base");
+      expect(names(sharingRow, scope)).toBe("new, copy url, write env file");
     }
-    expect(actionsFor(undecidedRow, dbs, fresh).map((action) => action.label)).toEqual(["give it its own database", "use the shared base"]);
+    expect(about(undecidedRow, fresh)).toEqual(["give it a database of its own", "keep it on the shared shop_development"]);
+  });
+});
+
+describe("actionLines", () => {
+  const actions: Action[] = ["diff", "sync", "merge", "reset", "rm"].map((label) => ({ about: `about ${label}`, id: "diff", label }));
+  const list = (at: number, height: number, width = 60): string[] =>
+    actionLines("shop_dev_x", actions.with(1, { ...actions[1], locked: true }), at, false, width, height);
+
+  it("says what each does, or that it has to wait, under what it is about", () => {
+    expect(list(0, 24)).toEqual([
+      " shop_dev_x",
+      " ",
+      " ❯ diff   about diff",
+      "   sync   waits for what is running",
+      "   merge  about merge",
+      "   reset  about reset",
+      "   rm     about rm",
+      " ",
+      " [↑↓] select   [enter] do it   [esc] back",
+    ]);
+  });
+
+  it("goes along with the cursor on a short terminal, and keeps to the width of a narrow one", () => {
+    const shown = (at: number): string =>
+      list(at, 7)
+        .slice(2, -2)
+        .join("")
+        .replaceAll(/about \w+| +/g, "");
+    expect(list(0, 7)).toHaveLength(7);
+    expect([shown(0), shown(2), shown(4)]).toEqual([
+      "❯diffsyncwaitsforwhatisrunningmerge",
+      "syncwaitsforwhatisrunning❯mergereset",
+      "mergereset❯rm",
+    ]);
+    expect(list(4, 3)).toHaveLength(3);
+    expect(Math.max(...list(0, 24, 20).map((line) => line.length))).toBe(19);
   });
 });
 
@@ -128,7 +167,7 @@ describe("confirmationFor", () => {
   });
 
   it("asks nothing for actions that lose no data", () => {
-    for (const id of ["copy", "env", "checkpoint", "fork", "new", "pin", "refresh", "backup"] as const) {
+    for (const id of ["copy", "env", "checkpoint", "fork", "new", "pin", "backup", "merge", "sync"] as const) {
       expect(confirmationFor(id, byName("shop_dev_feature"), dbs, naming.baseDbName)).toBeNull();
     }
   });
@@ -136,10 +175,6 @@ describe("confirmationFor", () => {
 
 describe("layoutFrame", () => {
   const frame = (selected: number, top = 0): Frame => ({
-    actions: [
-      { id: "copy", key: "c", label: "copy URL" },
-      { id: "drop", key: "d", label: "drop", locked: true },
-    ],
     busy: [],
     color: false,
     columns: "DATABASE",
@@ -182,11 +217,11 @@ describe("layoutFrame", () => {
     ]);
     expect(emptyHint(withWorktree, primaryBranch)).toEqual([
       "No branch databases yet.",
-      "Press n to give feat/x its own, or run `branchkit new`.",
+      "Press enter to give feat/x its own, or run `branchkit new`.",
     ]);
     expect(emptyHint(withWorktree, primary)).toEqual([
       "No branch databases yet.",
-      "Select a worktree and press n, or run `branchkit new` in it.",
+      "Select a worktree and press enter, or run `branchkit new` in it.",
     ]);
 
     const two = { ...frame(0), empty: emptyHint(withWorktree, primary), rows: ["row 0", "row 1"] };
@@ -196,15 +231,15 @@ describe("layoutFrame", () => {
       "  ⌂ row 1",
       "",
       "    No branch databases yet.",
-      "    Select a worktree and press n, or run `branchkit new`",
-      "    in it.",
+      "    Select a worktree and press enter, or run `branchkit",
+      "    new` in it.",
     ]);
     // A short terminal keeps its rows and its panel title: the hint is the first to go.
-    const tight = layoutFrame(two, 14).lines;
+    const tight = layoutFrame(two, 13).lines;
     expect(tight.join("\n")).not.toContain("No branch databases yet.");
     expect(tight).toHaveLength(roomy.length - 4 - (DETAIL_HEIGHT - 1));
     // Nor does it ever take a row's place.
-    const full = layoutFrame({ ...two, rows: frame(0).rows }, 28).lines;
+    const full = layoutFrame({ ...two, rows: frame(0).rows }, 27).lines;
     expect(full.join("\n")).not.toContain("No branch databases yet.");
     expect(full).toContain("    row 9");
   });
@@ -219,10 +254,10 @@ describe("layoutFrame", () => {
     expect(tail({ busy: [], prompt: { kind: "status", text: "refreshed x", tone: "ok" } }).at(-1)).toBe("refreshed x");
     expect(tail({ busy: [refresh] }).slice(-2)).toEqual([refresh, "Drop it? [y/N]"]);
     // Every extra status line comes out of the tree's room, so the frame never outgrows the screen.
-    expect(layoutFrame({ ...frame(1), busy: [refresh, checkpoint] }, 22).lines).toHaveLength(22);
+    expect(layoutFrame({ ...frame(1), busy: [refresh, checkpoint] }, 21).lines).toHaveLength(21);
   });
 
-  it("marks the selection and puts the detail panel, the actions and the prompt under the tree", () => {
+  it("marks the selection and puts the detail panel, the keys and the prompt under the tree", () => {
     const { lines } = layoutFrame(frame(1), 40);
 
     // The cursor and the worktree you are in each have their own gutter column, here on the same row.
@@ -230,18 +265,17 @@ describe("layoutFrame", () => {
     expect(layoutFrame(frame(2), 40).lines.slice(4, 6)).toEqual(["  ⌂ row 1", "❯   row 2"]);
     expect(lines.slice(13, 16)).toEqual(["─".repeat(59), " shop_dev_x", " URL  postgres://me:pw@localhost/shop_dev_x"]);
     // The panel keeps its height whatever the row shows, so the tree never jumps.
-    expect(lines.at(-5)).toBe("─".repeat(59));
-    expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 4);
+    expect(lines.at(-4)).toBe("─".repeat(59));
+    expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 3);
     // Keys read as keycaps; off a colour terminal, as [k].
-    expect(lines.at(-4)).toBe(" ACTIONS  [c] copy URL  [d] drop");
-    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
+    expect(lines.at(-3)).toBe(" [enter] what you can do   [?] help   [q] quit");
     expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
 
   it("scrolls only as far as it takes to keep the selection in view", () => {
     // 4 tree rows fit above the panel.
-    const height = 4 + 9 + DETAIL_HEIGHT;
+    const height = 4 + 8 + DETAIL_HEIGHT;
     expect(layoutFrame(frame(2), height).top).toBe(0);
     const down = layoutFrame(frame(6), height);
     expect(down.top).toBe(3);
@@ -253,13 +287,7 @@ describe("layoutFrame", () => {
 });
 
 describe("layoutFrame on a narrow terminal", () => {
-  const actions = ["copy URL", "write to env file", "save checkpoint", "reset", "pin", "drop"].map((label) => ({
-    id: "copy" as const,
-    key: label[0],
-    label,
-  }));
   const frame: Frame = {
-    actions,
     busy: [],
     color: false,
     columns: "DATABASE",
@@ -286,31 +314,31 @@ describe("layoutFrame on a narrow terminal", () => {
     }
   });
 
-  it("keeps the row, its shortcuts and the question on a screen that is too small for all of it", () => {
-    const small = { ...frame, actions: actions.slice(0, 2), prompt: { kind: "confirm" as const, question: "Drop it?" }, width: 80 };
-    const [row, shortcuts, question] = ["❯   row 5", " ACTIONS  [c] copy URL  [w] write to env file", "Drop it? [y/N]"];
-    const [header, title, move] = [expect.stringContaining("(6/12)"), expect.stringMatching(/^ shop_dev/), expect.stringMatching(/^ MOVE/)];
+  it("keeps the row and the question on a screen that is too small for all of it", () => {
+    const small = { ...frame, prompt: { kind: "confirm" as const, question: "Drop it?" }, width: 80 };
+    const [row, question] = ["❯   row 5", "Drop it? [y/N]"];
+    const [header, title, keys] = [
+      expect.stringContaining("(6/12)"),
+      expect.stringMatching(/^ shop_dev/),
+      expect.stringMatching(/^ \[↑↓\]/),
+    ];
     const rule = "─".repeat(79);
-    expect(layoutFrame(small, 10).lines).toEqual([header, "", "    DATABASE", row, rule, title, rule, shortcuts, move, question]);
-    expect(layoutFrame(small, 5).lines).toEqual([header, row, shortcuts, move, question]);
-    expect(layoutFrame(small, 3).lines).toEqual([row, shortcuts, question]);
+    expect(layoutFrame(small, 9).lines).toEqual([header, "", "    DATABASE", row, rule, title, rule, keys, question]);
+    expect(layoutFrame(small, 4).lines).toEqual([header, row, keys, question]);
+    expect(layoutFrame(small, 2).lines).toEqual([row, question]);
     // The question goes last of all.
     expect(layoutFrame(small, 1).lines).toEqual([question]);
     expect(layoutFrame({ ...frame, width: 38 }, 14).lines).toHaveLength(14);
   });
 
-  it("folds the shortcuts and the question instead of cutting them", () => {
-    const { lines } = layoutFrame(frame, 30);
-    const text = lines.join("\n");
+  it("folds the question instead of cutting it", () => {
+    const { lines } = layoutFrame(frame, 26);
 
-    expect(text).toContain(
-      " ACTIONS  [c] copy URL\n          [w] write to env file\n          [s] save checkpoint\n          [r] reset  [p] pin  [d] drop"
-    );
     expect(lines.at(-1)).toBe("is lost. [y/N]");
     // The row position survives a header that is cut.
     expect(lines[0]).toBe("shop · localhost:5432  (6/12)");
     // A long value keeps its start and its end.
-    expect(text).toMatch(/URL {7}postgres:\/\/me…ature_add_sale\n/);
+    expect(lines.join("\n")).toMatch(/URL {7}postgres:\/\/me…ature_add_sale\n/);
   });
 
   it("sets the header closer, then drops whole facts that do not fit, and keeps the position", () => {
@@ -337,19 +365,6 @@ describe("layoutFrame on a narrow terminal", () => {
     ]);
   });
 
-  it("keeps as many shortcut lines as the fullest row needs, so the panel stays put", () => {
-    const one = [actions[0]];
-    const reserved = layoutFrame({ ...frame, actionRows: foldActions(actions, 40).length, actions: one }, 30).lines;
-
-    expect(foldActions(actions, 40).map((row) => row.length)).toEqual([1, 1, 1, 3]);
-    expect(reserved).toHaveLength(layoutFrame(frame, 30).lines.length);
-    expect(reserved.indexOf(" ACTIONS  [c] copy URL")).toBe(layoutFrame(frame, 30).lines.indexOf(" ACTIONS  [c] copy URL"));
-    // Without the reserved lines the tree takes them, and everything under it moves down.
-    expect(layoutFrame({ ...frame, actions: one }, 30).lines.indexOf(" ACTIONS  [c] copy URL")).toBeGreaterThan(
-      reserved.indexOf(" ACTIONS  [c] copy URL")
-    );
-  });
-
   it("gives the detail panel's room to the tree when there are too few rows for both", () => {
     const tall = layoutFrame(frame, 30).lines;
     const short = layoutFrame(frame, 18).lines;
@@ -360,21 +375,26 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(short.filter((line) => /^[❯ ] [⌂ ] row/.test(line)).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("keeps the view's own keys on one line, dropping what the help page also lists before quit", () => {
-    const move = (width: number): string | undefined => layoutFrame({ ...frame, width }, 30).lines.find((line) => line.startsWith(" MOVE"));
+  const keysAt = (width: number, offers?: Frame["offers"]): string | undefined =>
+    layoutFrame({ ...frame, offers, width }, 30).lines.find((line) => line.includes("[q] quit"));
 
-    expect(move(60)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
-    expect(move(58)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
-    expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
-    expect(move(30)).toBe(" MOVE     [?] help  [q] quit");
+  it("keeps the keys on one line, dropping what the help page also lists before quit", () => {
+    expect(keysAt(92)).toBe(" [↑↓] select   [enter] what you can do   [/] find   [ctrl+r] reload   [?] help   [q] quit");
+    expect(keysAt(80)).toBe(" [↑↓] select   [enter] what you can do   [/] find   [?] help   [q] quit");
+    expect(keysAt(70)).toBe(" [↑↓] select   [enter] what you can do   [?] help   [q] quit");
+    expect(keysAt(50)).toBe(" [enter] what you can do   [?] help   [q] quit");
+    expect(keysAt(30)).toBe(" [?] help   [q] quit");
   });
 
-  it("offers a newer version there, the last to go but for the help and quit", () => {
-    const move = (width: number): string | undefined =>
-      layoutFrame({ ...frame, update: "0.4.0", width }, 30).lines.find((line) => line.startsWith(" MOVE"));
-    expect(move(80)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit  [v] update to 0.4.0");
-    expect(move(50)).toBe(" MOVE     [?] help  [q] quit  [v] update to 0.4.0");
-    expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
+  it("offers a newer version and the missing tools there, which go before enter does", () => {
+    const offers: Frame["offers"] = [
+      ["i", "install pg 18 tools"],
+      ["v", "update to 0.4.0"],
+    ];
+    expect(keysAt(130, offers)).toMatch(/^ \[↑↓\] select .* {3}\[q\] quit {3}\[i\] install pg 18 tools {3}\[v\] update to 0\.4\.0$/);
+    expect(keysAt(96, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools   [v] update to 0.4.0");
+    expect(keysAt(80, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools");
+    expect(keysAt(50, offers)).toBe(" [enter] what you can do   [?] help   [q] quit");
   });
 
   it("folds an error that is longer than a line, and not one that just fits", () => {
@@ -393,14 +413,19 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
   });
 
+  it("says what ends the typing where that is not saving", () => {
+    const prompt = { help: "esc back", kind: "input" as const, label: "Find", value: "abc" };
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("Find: abc   esc back");
+  });
+
   it("says which row of how many it is only when there are more than fit", () => {
-    const wide = { ...frame, actions: actions.slice(0, 1), prompt: null, width: 100 };
+    const wide = { ...frame, prompt: null, width: 100 };
     const first = (rows: number, height: number): string => {
       const { lines } = layoutFrame({ ...wide, rows: wide.rows.slice(0, rows) }, height);
       expect(lines).toHaveLength(height);
       return lines[0].replace(/^.*MB/, "");
     };
-    expect([first(12, 29), first(12, 28), first(11, 28)]).toEqual(["", "  (6/12)", ""]);
+    expect([first(12, 28), first(12, 27), first(11, 27)]).toEqual(["", "  (6/12)", ""]);
   });
 
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
@@ -420,11 +445,11 @@ describe("helpLines", () => {
   it("lists the view's keys and stays within the terminal's width", () => {
     const wide = helpLines(false, 100);
 
-    expect(wide).toContain(" ctrl+r     reload: read the databases again");
+    expect(wide).toContain(" ctrl+r     read the databases again");
     expect(wide).toContain(" q          quit (ctrl+c also while an action runs)");
     expect(wide.at(-1)).toBe(" Press any key to go back.");
     // Narrow: a description goes on under itself instead of being cut.
-    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" ctrl+r     reload: read the databases", "            again"]));
+    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" q          quit (ctrl+c also while an", "            action runs)"]));
     expect(Math.max(...helpLines(false, 40).map((line) => line.length))).toBeLessThanOrEqual(39);
     expect(helpLines(false, 40).length).toBeLessThanOrEqual(24);
   });
@@ -432,7 +457,7 @@ describe("helpLines", () => {
 
 describe("detailLines", () => {
   const input = { env: null, home: "/code", now: Date.parse("2026-12-15T12:00:00Z"), url: "postgres://me:pw@localhost:5432/x" };
-  const text = (db: TreeDb, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
+  const text = (db: ListedRow, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
     detailLines(db, dbs, { ...input, env }).map(({ label, value }) => `${label}|${value}`);
 
   it("shows a branch database's full connection string, worktree, env file, origin and checkpoints", () => {
@@ -441,7 +466,7 @@ describe("detailLines", () => {
       "URL|postgres://me:pw@localhost:5432/x",
       "Worktree|~/feature  (feature)",
       "Env file|.env.local  ✓ points here",
-      "Origin|cloned from shop_snapshot",
+      "Origin|copied from the base",
       "Size|1 B",
       "Migrations|—",
       "Checkpoints|before",
@@ -449,20 +474,10 @@ describe("detailLines", () => {
   });
 
   it("keeps every label in place for every kind of row, with a dash where there is no value", () => {
-    const labels = (db: TreeDb): string[] => detailLines(db, dbs, input).map((line) => line.label);
-    for (const db of dbs) {
+    const labels = (db: ListedRow): string[] => detailLines(db, dbs, input).map((line) => line.label);
+    for (const db of dbs.filter(isListed)) {
       expect(labels(db)).toEqual(["", ...DETAIL_LABELS]);
     }
-    expect(text(byName("shop_snapshot"))).toEqual([
-      "|shop_snapshot  ·  snapshot",
-      "URL|—",
-      "Worktree|—",
-      "Env file|—",
-      "Origin|copy of base, cloned by new · refreshed 2h ago",
-      "Size|1 B",
-      "Migrations|—",
-      "Checkpoints|—",
-    ]);
   });
 
   it("shows a worktree without a database on the same labels: nothing while undecided, the base once chosen", () => {
@@ -471,7 +486,7 @@ describe("detailLines", () => {
       "URL|—",
       "Worktree|~/new  (new)",
       "Env file|—",
-      "Origin|not chosen yet: n for its own database, u for the base",
+      "Origin|not chosen yet: a database of its own, or the base",
       "Size|—",
       "Migrations|—",
       "Checkpoints|—",
@@ -487,13 +502,13 @@ describe("detailLines", () => {
 
   it("says when the env file points elsewhere, and calls out pins, orphans and dropped sources", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
-      "Env file|.envrc  ✗ points at another database (e fixes it)"
+      "Env file|.envrc  ✗ points at another database (`write env file` fixes that)"
     );
     expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  🔒 protected");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
-    const unused: TreeDb = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
+    const unused: ListedRow = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
     expect(text(unused)).toEqual(expect.arrayContaining(["Worktree|none: feature is not checked out", "Origin|unknown", "Size|not found"]));
     expect(text({ ...unused, branch: null, path: "/code/detached" })).toContain("Worktree|~/detached");
     expect(text({ ...unused, branch: null })).toContain("Worktree|—");
@@ -513,7 +528,9 @@ describe("touchedBy", () => {
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
     expect(touched("promote", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development", "shop_snapshot"]);
-    expect(touched("diff", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development"]);
+    for (const action of ["diff", "merge", "sync"] as const) {
+      expect(touched(action, "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development"]);
+    }
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
   });
 
@@ -548,10 +565,10 @@ describe("toolsIssueText", () => {
     const issue = { install: "brew install postgresql@16", found: "only 14, 15 found", message: "", serverMajor: 16 };
 
     expect(toolsIssueText(issue)).toBe(
-      "Postgres 16 client tools missing (only 14, 15 found) — refresh, backup and promote can't run. Press i to install them with Homebrew."
+      "Postgres 16 client tools missing (only 14, 15 found) — backup and promote can't run. Press i to install them with Homebrew."
     );
     expect(toolsIssueText({ ...issue, install: null, found: "none found" })).toBe(
-      "Postgres 16 client tools missing (none found) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
+      "Postgres 16 client tools missing (none found) — backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
   });
 });
@@ -569,7 +586,7 @@ describe("updateLines", () => {
   });
 });
 
-describe("promoteLines", () => {
+describe("planLines", () => {
   const view = {
     body: Array.from({ length: 30 }, (_, index) => `  table_${index}  1  -  -`),
     notes: ["Data: 30 tables differ · 4 base rows will be lost"],
@@ -580,7 +597,7 @@ describe("promoteLines", () => {
   };
 
   it("keeps what is lost and the question on screen, however many tables differ", () => {
-    const lines = promoteLines(view, false, 100, 10);
+    const lines = planLines(view, false, 100, 10);
     expect(lines).toHaveLength(10);
     expect(lines.slice(-4)).toEqual([
       " …",
@@ -593,19 +610,15 @@ describe("promoteLines", () => {
   it("cuts notes that are taller than the screen, never the question", () => {
     const notes = [`not counted: rows of ${Array.from({ length: 80 }, (_, index) => `some_table_${index}`).join(", ")}`];
     for (const height of [24, 10, 3, 1]) {
-      const lines = promoteLines({ ...view, notes }, false, 80, height);
+      const lines = planLines({ ...view, notes }, false, 80, height);
       expect(lines.length).toBeLessThanOrEqual(height);
       expect(lines.at(-1)).toContain("[y/N]");
     }
-    expect(promoteLines({ ...view, notes }, false, 80, 10).at(-2)).toBe(" …");
+    expect(planLines({ ...view, notes }, false, 80, 10).at(-2)).toBe(" …");
   });
 
   it("asks nothing while there is no question", () => {
     const prompt = { kind: "status" as const, text: "Press Esc to cancel.", tone: "info" as const };
-    expect(promoteLines({ body: ["Comparing…"], notes: [], prompt }, false, 100, 10)).toEqual([
-      " Comparing…",
-      " ",
-      " Press Esc to cancel.",
-    ]);
+    expect(planLines({ body: ["Comparing…"], notes: [], prompt }, false, 100, 10)).toEqual([" Comparing…", " ", " Press Esc to cancel."]);
   });
 });

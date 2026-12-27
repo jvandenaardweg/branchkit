@@ -24,6 +24,9 @@ describe("what is said of settings that lead elsewhere", () => {
       "you're on feature, but DATABASE_URL and DIRECT_URL in .env.local and DATABASE_URL in api/.env lead to shop_dev_a, the database of a",
       "you're on feature, but DATABASE_URL in .env.local leads to shop_dev_b, the database of b",
     ]);
+    expect(otherBranchLines("feature", settings.slice(3), "feature")).toEqual([
+      "in the folder of feature, DATABASE_URL in .env.local leads to shop_dev_b, the database of b",
+    ]);
     expect(otherBranchLines(null, settings.slice(3))).toEqual([
       "you're on a detached HEAD, but DATABASE_URL in .env.local leads to shop_dev_b, the database of b",
     ]);

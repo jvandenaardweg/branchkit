@@ -79,7 +79,7 @@ function resolve(saved: SavedSettings | null, project: ProjectFile | null): Chec
 
 /**
  * The project's file in the checkout at `root`. The saved setup of a bare repository is where that would be. A link is refused:
- * a branch can have one to the saved setup, and `config --share` would write what is in there to a file to commit.
+ * a branch can have one to the saved setup, and `config share` would write what is in there to a file to commit.
  */
 function readProjectFile(root: string, settingsFile: string): ProjectFile | null {
   const path = join(root, SETTINGS_FILENAME);

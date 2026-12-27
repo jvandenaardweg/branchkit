@@ -20,7 +20,8 @@ Each of these takes the place of a shorter way that looks right and isn't.
 - **Whether a promote is allowed**: `assertPromoteSafe`. `readMigrationStatus` is for showing how the migrations stand, with the
   words and colors of `promote-presentation.ts`.
 - **A guard that says no**: throw a `RefusalError`, and recognize one with `isRefusalError`. Never go by the text of a message.
-- **Running git**: with `gitEnv`. In a git hook, git's own variables would send the command to another repository.
+- **Running git**: `gitProgram` with `gitEnv`, or `execGit` in `packages/node`. In a git hook, git's own variables would send the
+  command to another repository, and Apple's `/usr/bin/git` makes every call take twice as long.
 
 ## Changing a database (`worktree-ops.ts`)
 

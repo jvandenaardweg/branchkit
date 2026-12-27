@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { tableView } from "../output/table-view";
 import { textWidth } from "../output/text-width";
-import { renderTree } from "../output/tree-lines";
+import { renderList } from "../output/tree-lines";
 import type { TreeDb } from "../project-tree";
 import { layoutFrame } from "./frame";
 
@@ -55,7 +55,6 @@ describe("the database views with wide characters in a path", () => {
     }
     const { lines } = layoutFrame(
       {
-        actions: [],
         busy: [],
         color: false,
         columns: view.columns,
@@ -78,7 +77,7 @@ describe("the database views with wide characters in a path", () => {
 
   it("lines up what follows a path in the plain tree", () => {
     const current = dbs.map((entry) => ({ ...entry, current: true }));
-    const ends = renderTree(current, { ...options, columns: 70 })
+    const ends = renderList(current, { ...options, columns: 70 })
       .split("\n")
       .filter((line) => line.endsWith("← here"))
       .map((line) => textWidth(line));

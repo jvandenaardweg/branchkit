@@ -184,7 +184,7 @@ describe("tableLines", () => {
       "  1042  changed       status, total",
       "  1047  new",
       "  1031  only in base",
-      "  … 11 more. To list them, run branchkit and press enter on this branch.",
+      "  … 11 more. To list them, run branchkit, press enter on this branch and choose diff.",
       "",
       "One row: branchkit diff orders 1042",
     ]);
@@ -458,6 +458,29 @@ describe("rowLines", () => {
     expect(rowLines("orders", row({ v: "a b" }, { v: "a bc" }), true, 80)[3]).toBe(
       "  v       a \u001B[31mb\u001B[39m   a \u001B[32mbc\u001B[39m"
     );
+  });
+
+  it("leaves the words between two that differ as they are, the same ones on both sides", () => {
+    const [red, green] = [31, 32].map((code) => (word: string) => `\u001B[${code}m${word}\u001B[39m`);
+    const line = rowLines(
+      "orders",
+      row({ v: "ships in three days, with a two year warranty" }, { v: "ships in one day, with a five year warranty" }),
+      true,
+      120
+    )[3];
+
+    expect(line).toBe(
+      `  v       ships in ${red("three")} ${red("days")}, with a ${red("two")} year warranty  ships in ${green("one")} ${green("day")}, with a ${green("five")} year warranty`
+    );
+  });
+
+  it("looks for words only in the first part of what differs, and colours the rest", () => {
+    const words = "same ".repeat(300);
+    const drawn = (width: number): string => rowLines("orders", row({ v: `x ${words}x` }, { v: `y ${words}y` }), true, width).join("\n");
+
+    expect(drawn(80)).toMatch(/x\S+ same same .*y\S+ same same/);
+    // A terminal this wide shows more than that.
+    expect(drawn(1000)).toContain(`${ESC}same same`);
   });
 
   it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {

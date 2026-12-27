@@ -3,7 +3,7 @@
  * the app, so that none of them can pick another one. `./worktree-link` reads what git has on a checkout, core's
  * `matchWorktreeDb` finds the database that is its own.
  */
-import { branchById, branchOfPrimary, ownBranchId } from "@branchkit/core/branch-id";
+import { branchById, branchNow, branchOfPrimary, ownBranchId } from "@branchkit/core/branch-id";
 import { listWorktreeDbsWithMeta } from "@branchkit/core/db-catalog";
 import type { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
@@ -149,7 +149,10 @@ export async function readCheckout(ctx: Pick<WorktreeOpsContext, "connector" | "
   return judgeCheckout(identity, await catalogAt(ctx, identity.path));
 }
 
-/** Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is written. */
+/**
+ * Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is
+ * written. It reads the databases itself: a listing leaves out templates and closed ones, whose names are taken too.
+ */
 export async function refusalAt(
   ctx: Pick<WorktreeOpsContext, "connector" | "naming">,
   identity: WorktreeIdentityInfo
@@ -210,10 +213,14 @@ export async function settleCheckout(ctx: WorktreeOpsContext, worktreePath: stri
 
 /** The database of a branch that a command is given by name. */
 export interface BranchDb {
+  /** What its branch is called now, which can be another one than was asked for: two names can make the same database name. */
+  branch: string | null;
   /** The other branches that have one, and a worktree or the primary checkout. A worktree without a branch is there by its database's name. */
   branches: string[];
   dbName: string;
   exists: boolean;
+  /** Another clone of the repo uses it: only its own name can lead to that one. */
+  isElsewhere: boolean;
   /** The primary checkout has the branch checked out: it works on the base. */
   isPrimary: boolean;
   /** Its worktree; null when that is gone. */
@@ -248,6 +255,7 @@ export async function findBranchDb(
       ((found?.branchDeleted ? found.meta.worktreeBranch !== branch : owner !== undefined && owner !== branch) &&
         localBranches?.has(branch) === true));
   return {
+    branch: holders.get(dbName)?.branch ?? branchNow(found?.meta ?? {}, localBranches) ?? null,
     branches: dbs.flatMap(({ meta, name }) => {
       const worktree = holders.get(name);
       const holder = worktree ? (worktree.branch ?? name) : branchOfPrimary(name, meta, localBranches);
@@ -255,6 +263,7 @@ export async function findBranchDb(
     }),
     dbName,
     exists: has(dbName) && !isOthers,
+    isElsewhere: found?.usedElsewhere ?? false,
     isPrimary: worktrees.some((worktree) => worktree.branch === branch && worktree.isMain && worktree.token === null),
     path: holders.get(dbName)?.path ?? null,
   };

@@ -223,7 +223,7 @@ describe("listClientSockets", () => {
         psql,
       ]);
       const [first, second] = readFileSync(calls, "utf8").split("\n");
-      expect(first).toBe("-nP -w -iTCP:5432 -sTCP:ESTABLISHED -Fpcn");
+      expect(first).toBe("-nP -w -b -iTCP:5432 -sTCP:ESTABLISHED -Fpcn");
       expect(second).toBe("-nP -w -a -p 502,503 -d cwd -Fpn");
 
       writeFileSync(join(dir, "connections"), "");

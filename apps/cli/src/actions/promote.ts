@@ -2,14 +2,22 @@
  * Putting a branch's database in the place of the base: what it changes and whether that is allowed, and doing it. For
  * the command and the interactive view alike, which show the plan in their own way and ask.
  */
+import { readDbMeta, readDbMetas } from "@branchkit/core/db-meta";
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
-import { assertBaseCanBeBackup, assertPromoteSafe, promoteWorktreeDb } from "@branchkit/core/worktree-ops";
+import {
+  assertBaseCanBeBackup,
+  assertPromoteSafe,
+  promoteWorktreeDb,
+  restoreBackupDb,
+  type WorktreeOpsContext,
+} from "@branchkit/core/worktree-ops";
 import { promoteRequest } from "@branchkit/node/origin-migrations";
 
 import { type CliContext, migrationsProblem } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { migrationFolders } from "../migration-folders";
+import { escapedLines, formatAge } from "../output/text";
 import { assertStillOn } from "./branch-db";
 
 /** A promote the guard allows, and what to show before asking for it. */
@@ -37,7 +45,7 @@ async function assertAllChecked(context: CliContext, worktreePath: string): Prom
       "refusing to promote: this repo has several migration folders, and Branchkit can check only one",
       `  checked:      ${folders.checked}`,
       ...folders.unchecked.map((folder) => `  not checked:  ${folder}`),
-      `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge <branch>\` in ${context.mainWorktreeRoot}`,
+      `Instead, merge the branch's code, run its migrations on ${baseDbName}, and bring its rows over with \`branchkit merge\` on the branch`,
     ].join("\n"),
     { code: "MIGRATIONS_UNCHECKED" }
   );
@@ -62,7 +70,7 @@ export async function planPromote(
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
   const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = messageOf(error);
-    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
+    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${escapedLines(why)}`);
     return null;
   });
   if (!ctx.migrations.guardsPromote) {
@@ -73,16 +81,13 @@ export async function planPromote(
 }
 
 /**
- * Replace the base (and the snapshot) with a copy of `source`, the database of the worktree at `worktreePath`. Returns the
- * name of the backup of the base, if one was made. Ctrl+c or a kill no longer ends it once it replaces the base: the
- * snapshot would keep the old data, unnoticed. A second one does.
+ * Run `fn`, which replaces the base and then the snapshot. Ctrl+c or a kill no longer ends it once it does: the snapshot
+ * would keep the old data, unnoticed. A second one does.
  */
-export async function promoteBranchDb(context: CliContext, source: string, worktreePath: string): Promise<string | null> {
-  const { ctx, mainWorktreeRoot } = context;
-  await assertStillOn(context, worktreePath, source);
+async function finishing<T>(ctx: WorktreeOpsContext, what: string, fn: (ctx: WorktreeOpsContext) => Promise<T>): Promise<T> {
   const hold = (): void =>
     ctx.onEvent({
-      data: "note: finishing the promote first — press ctrl+c again to quit anyway, with the base and its snapshot out of step",
+      data: `note: finishing the ${what} first — press ctrl+c again to quit anyway, with the base and its snapshot out of step`,
       type: "log",
     });
   const onEvent: OnEvent = (event) => {
@@ -92,9 +97,52 @@ export async function promoteBranchDb(context: CliContext, source: string, workt
     ctx.onEvent(event);
   };
   try {
-    const request = await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath });
-    return await promoteWorktreeDb({ ...ctx, onEvent }, request);
+    return await fn({ ...ctx, onEvent });
   } finally {
     process.off("SIGINT", hold).off("SIGTERM", hold);
   }
 }
+
+/**
+ * Replace the base (and the snapshot) with a copy of `source`, the database of the worktree at `worktreePath`. Returns the
+ * name of the backup of the base, if one was made.
+ */
+export async function promoteBranchDb(context: CliContext, source: string, worktreePath: string): Promise<string | null> {
+  const { ctx, mainWorktreeRoot } = context;
+  await assertStillOn(context, worktreePath, source);
+  return finishing(ctx, "promote", async (held) =>
+    promoteWorktreeDb(held, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }))
+  );
+}
+
+/**
+ * The backup that `promote --undo` puts back, and the question to ask first: what the base was before the last promote. It goes
+ * by what the base says of itself: the newest backup can be of another moment, and one that is back already is not undone again.
+ */
+export async function planPromoteUndo(context: CliContext): Promise<{ backup: string; question: string }> {
+  const { ctx, naming } = context;
+  const { baseDbName } = naming;
+  const { oldBase, promotedAt = "", promotedFrom, restoredAt = "", restoredFrom } = await readDbMeta(ctx.connector, baseDbName);
+  const age = (at: string): string => formatAge(at, Date.now());
+  if (promotedFrom === undefined) {
+    const since = restoredFrom === undefined ? "" : `: ${restoredFrom} was put back ${age(restoredAt)}`;
+    throw new RefusalError(`there is no promote to undo in ${baseDbName}${since}`, { code: "NOTHING_TO_UNDO" });
+  }
+  const promote = `the promote of ${promotedFrom}, ${age(promotedAt)}`;
+  if (oldBase === undefined) {
+    throw new RefusalError(
+      `it is not on record what ${baseDbName} was before ${promote}: there was none, or an earlier Branchkit did it. In \`branchkit\` you can select a backup and put that back`,
+      { code: "NOTHING_TO_UNDO" }
+    );
+  }
+  if (!(await readDbMetas(ctx.connector, [oldBase])).has(oldBase)) {
+    throw new RefusalError(`${oldBase}, which is ${baseDbName} from before ${promote}, is gone`, { code: "UNDO_LOST" });
+  }
+  await assertBaseCanBeBackup(ctx, "restore");
+  const question = `This REPLACES ${baseDbName} with ${oldBase}, which it was before ${promote}, and disconnects its clients. ${baseDbName} as it is now is backed up first.`;
+  return { backup: oldBase, question };
+}
+
+/** Replace the base (and the snapshot) with a copy of `backup`. Returns the name of the backup of what the base was until now. */
+export const restoreBackup = ({ ctx, mainWorktreeRoot }: CliContext, backup: string): Promise<string | null> =>
+  finishing(ctx, "restore", (held) => restoreBackupDb(held, backup, mainWorktreeRoot));

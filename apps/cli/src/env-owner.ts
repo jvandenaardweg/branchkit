@@ -11,7 +11,7 @@ import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktre
 
 import { familyAt } from "./actions/env-files";
 import type { CliContext } from "./context";
-import { type EnvRef, isOtherMode, scanEnvFiles } from "./env-refs";
+import { type EnvRef, isOtherMode, type LookedAt, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
@@ -27,16 +27,18 @@ export interface OtherSettings {
   settings: OtherSetting[];
 }
 
-/** The settings in this worktree's env files that don't lead to `expected`. */
-export async function otherSettings(context: CliContext, expected: string): Promise<OtherSettings> {
+/** The settings in this worktree's env files that don't lead to `expected`. `family`: {@link familyAt} it, when known. */
+export async function otherSettings(context: CliContext, expected: string, family?: LookedAt): Promise<OtherSettings> {
   const { ctx, naming, worktreePath } = context;
-  const scans = scanEnvFiles(worktreePath, await familyAt(context, expected));
+  const scans = scanEnvFiles(worktreePath, family ?? (await familyAt(context, expected)));
   const all = [...scans.values()].flatMap((scan) => scan.refs);
   const refs = all.filter((ref) => ref.database !== expected);
   // A file that git tracks keeps the base, with the branch's database in an env file beside it. One that can be changed was
   // added since: `new` changes those, and an app that only reads that file is on the base.
+  const toBase = refs.filter((ref) => ref.database === naming.baseDbName && !isOtherMode(ref.file));
+  const fixed = new Set([...new Set(toBase.map(({ file }) => file))].filter((file) => envFileProblem(worktreePath, file) !== null));
   const isOverridden = ({ file, key }: EnvRef): boolean =>
-    envFileProblem(worktreePath, file) !== null &&
+    fixed.has(file) &&
     [...scans].some(
       ([other, { keys, refs: found }]) =>
         !isOtherMode(other) &&
@@ -44,7 +46,7 @@ export async function otherSettings(context: CliContext, expected: string): Prom
         keys.has(key) &&
         found.findLast((ref) => ref.key === key)?.database !== naming.baseDbName
     );
-  const onBase = refs.filter((ref) => ref.database === naming.baseDbName && !isOtherMode(ref.file) && !isOverridden(ref));
+  const onBase = toBase.filter((ref) => !isOverridden(ref));
   const owners = new Map<string, string>();
   let here: string | null = null;
   if (refs.some((ref) => ref.database !== naming.baseDbName)) {
@@ -85,12 +87,12 @@ export function goneLines(settings: OtherSetting[], dbName: string): string[] {
   return refs.length === 0 ? [] : [`${placesOf(refs)} to ${dbName}, which is gone`];
 }
 
-/** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. */
-export function otherBranchLines(here: string | null, settings: OtherSetting[]): string[] {
+/** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. `named`: it is that of a branch that was named. */
+export function otherBranchLines(here: string | null, settings: OtherSetting[], named?: string): string[] {
   const others = settings.filter(({ branch }) => branch !== null);
   return [...new Set(others.map(({ database }) => database))].map((database) => {
     const refs = others.filter((ref) => ref.database === database);
-    const on = here === null ? "on a detached HEAD" : `on ${here}`;
-    return `you're ${on}, but ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
+    const on = here === null ? "you're on a detached HEAD, but" : `you're on ${here}, but`;
+    return `${named === undefined ? on : `in the folder of ${named},`} ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
   });
 }

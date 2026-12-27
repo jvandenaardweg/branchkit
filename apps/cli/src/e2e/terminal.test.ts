@@ -48,7 +48,9 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     await seat.sees("Do you use an AI coding agent?");
     seat.type(DOWN + DOWN + ENTER);
     await seat.sees("✓ setup saved in .git/branchkit.json");
-    seat.type("n");
+    seat.type(ENTER);
+    await seat.sees("❯ new ");
+    seat.type(ENTER);
     await seat.sees("desk_dev_add_sale ready");
     seat.type("q");
 
@@ -64,22 +66,32 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     await sql("desk_dev_add_sale", "UPDATE product SET name = 'sofa' WHERE id = 2");
     const shrink = `(until [ -f "${tmp}/small" ]; do sleep 0.1; done; stty rows 24 cols 70 < /dev/tty) &`;
     const seat = computer.sit(sale, `${shrink} branchkit; ${AFTER}`, "110x32");
-    await seat.sees("save checkpoint");
+    /** Choose what is `down` places below the first in the list of what can be done. */
+    const choose = async (name: string, down: number): Promise<void> => {
+      seat.type(ENTER);
+      await seat.sees("❯ diff ");
+      seat.type(DOWN.repeat(down));
+      await seat.sees(`❯ ${name} `);
+      seat.type(ENTER);
+    };
+    await seat.sees("what you can do");
+    seat.type(ENTER);
+    await seat.sees("❯ diff ");
     seat.type(ENTER);
     await seat.sees("1 changed");
     seat.type(ESCAPE);
-    expect((await seat.sees("save checkpoint")).some((line) => line.length > 100)).toBe(true);
+    expect((await seat.sees("ctrl+r  reload")).some((line) => line.length > 100)).toBe(true);
     writeFileSync(join(tmp, "small"), "");
-    // Only a small screen has that at the end of a line.
-    const small = await seat.sees("copy URL\n");
+    // Only a small screen has these two next to each other.
+    const small = await seat.sees("what you can do    ?  help");
     expect(small.length).toBeLessThanOrEqual(24);
     expect(Math.max(...small.map((line) => line.length))).toBeLessThanOrEqual(70);
 
-    seat.type("s");
+    await choose("checkpoint", 3);
     await seat.sees("heckpoint name");
     seat.type(`${BACKSPACE.repeat(40)}sofaz${BACKSPACE}${ENTER}`);
     await seat.sees('saved checkpoint "sofa"');
-    seat.type("r");
+    await choose("reset", 4);
     await seat.sees("[y/N]");
     seat.type("y");
     await seat.sees("desk_dev_add_sale reset");
@@ -98,7 +110,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
 
   it("gives the screen back when it is killed", async () => {
     const seat = computer.sit(sale, `sh -c 'echo $$ > "${tmp}/pid"; exec branchkit'; ${AFTER}`, "110x32");
-    await seat.sees("save checkpoint");
+    await seat.sees("what you can do");
     process.kill(Number(readFileSync(join(tmp, "pid"), "utf8")), "SIGTERM");
     const { out } = await seat.ended;
     expect(AS_BEFORE.exec(out)?.[1], out).toBe("143");

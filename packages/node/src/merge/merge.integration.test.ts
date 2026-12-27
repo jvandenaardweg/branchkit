@@ -883,6 +883,12 @@ suite("a merge on a real Postgres", () => {
     });
   });
 
+  it("stops before the next table once it is not wanted any more", async () => {
+    const db = await shop();
+    const signal = AbortSignal.abort(new Error("not any more"));
+    await expect(withMerge({ ...(await db.request("branch")), signal }, (merge) => Promise.resolve(merge))).rejects.toThrow("not any more");
+  });
+
   describe("whether settling the conflicts brings up more", () => {
     const TAGS =
       "CREATE TABLE tags (id serial PRIMARY KEY, code text UNIQUE, label text); CREATE TABLE notes (id serial PRIMARY KEY, tag_id int);";

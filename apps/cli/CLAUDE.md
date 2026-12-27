@@ -9,7 +9,7 @@ files say at the top what they are for.
   database this checkout uses.
 - `actions/` has what the commands and the view both do, when that is more than one call to core. An action never prints or asks: it
   returns what it did, and reports its steps as events.
-- All of `view/`, which is bare `branchkit`, is pure but `execute.ts` and `view.ts`.
+- All of `view/`, which is bare `branchkit`, is pure but `execute.ts`, `plans.ts` and `view.ts`.
 - `output/` never reads a database, a file or git.
 - `program.ts` decides the exit code. It imports a command only when it runs, so `--help` stays fast.
 - What the desktop app needs too goes to `packages/node` or `packages/core`. The engine of `merge` is in `packages/node` as well.

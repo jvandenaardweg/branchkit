@@ -1,8 +1,7 @@
 /**
  * `branchkit config` — the setup every command works with, and where each value comes from.
- * `init` is where that changes, but for `--shared-ids` and `--auto-prune`, for `--forget`: what `merge` remembers, and for
- * `--share`: what the project's own file says. It answers without a server and without a saved setup, and never prints
- * the connection string, which carries a password.
+ * `init` is where that changes, but for what `config set` takes, and `config share` writes the project's own file. It answers
+ * without a server and without a saved setup, and never prints the connection string, which carries a password.
  */
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -36,7 +35,7 @@ import {
 import { envSpot } from "../env-refs";
 import { folderOf, type Globals, type Io } from "../io";
 import { mergeFlags } from "../output/merge-lines";
-import { quoted, tilde } from "../output/text";
+import { escaped, escapedLines, quoted, tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
@@ -89,7 +88,7 @@ export interface Config {
   file: string;
   /** Another database that $DATABASE_URL names, which the source in use overrules; null when there is none. */
   ignoredEnv: string | null;
-  /** What every `merge` does: what it was told once, and what the project says. */
+  /** What every `merge` does: what the project says, and what versions up to 0.7.0 saved of `--skip`. */
   merge: MergeSettings;
   migrations: (Value<string, "detected" | "project"> & { path: string }) | null;
   /** The majors of the installed pg_dump/pg_restore. */
@@ -139,7 +138,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   } catch (error) {
     problem = messageOf(error);
   }
-  const candidates = connectionCandidates(globals, mainWorktreeRoot, settings);
+  const candidates = await connectionCandidates(globals, mainWorktreeRoot, settings);
   // The same pick as every command; when that takes a server that is down, the first on offer.
   const candidate: ConnectionCandidate | undefined = await pickConnection(candidates, Boolean(globals.allowRemote)).catch(() =>
     candidates.at(0)
@@ -236,87 +235,65 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const { base, server } = config;
   const rows: Array<[label: string, value: string, note: string]> = [
     base
-      ? ["Base database", paint("bold", base.value), from(base.source)]
+      ? ["Base database", paint("bold", escaped(base.value)), from(base.source)]
       : ["Base database", paint("red", "not found"), "run `branchkit init`"],
     ...(server
       ? [
           [
             "Server",
-            server.value,
+            escaped(server.value),
             server.version === null ? (config.refused ? "not contacted" : "not reachable right now") : `PostgreSQL ${server.version}`,
           ] as [string, string, string],
         ]
       : []),
-    ["Env file", config.envFile.value, FILE_NOTES[config.envFile.source]],
-    ["Variable", config.envKey.value, KEY_NOTES[config.envKey.source]],
+    ["Env file", escaped(config.envFile.value), FILE_NOTES[config.envFile.source]],
+    ["Variable", escaped(config.envKey.value), KEY_NOTES[config.envKey.source]],
     config.migrations
       ? [
           "Migrations",
           config.migrations.value,
-          `${config.migrations.source === "project" ? "" : "found "}in ${config.migrations.path}${config.migrations.source === "project" ? `, ${FROM_PROJECT}` : ""}`,
+          `${config.migrations.source === "project" ? "" : "found "}in ${escaped(config.migrations.path)}${config.migrations.source === "project" ? `, ${FROM_PROJECT}` : ""}`,
         ]
       : ["Migrations", "none found", ""],
     ["pg tools", config.pgTools.value.join(", ") || paint("yellow", "none found"), TOOLS_NOTES[config.pgTools.source]],
     ["Remote hosts", config.allowRemote.value ? "allowed" : "refused", REMOTE_NOTES[config.allowRemote.source]],
     ...(config.branchDatabases
-      ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
+      ? [["Branch databases", paint("magenta", escaped(config.branchDatabases)), "from the base's name"] as [string, string, string]]
       : []),
     ["Auto-prune", config.autoPrune.value ? `after ${DAYS_KEPT} days` : "off", config.autoPrune.source],
     ["Ids of new rows", config.sharedIds.value ? "shared (experimental)" : "per database", config.sharedIds.source],
   ];
   const width = Math.max(...rows.map((row) => textWidth(row[1])));
-  const remembered = mergeFlags(mergeSettingsBeside(config.merge, config.projectMerge));
+  const saved = mergeFlags(mergeSettingsBeside(config.merge, config.projectMerge));
   const shared = mergeFlags(config.projectMerge);
   const flags = (heading: string, all: string[]): string[] => (all.length > 0 ? [heading, ...all.map((flag) => `  ${flag}`), ""] : []);
   const setup = config.problem
     ? paint("red", "the setup can't be read")
     : config.saved
-      ? `setup saved in ${tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home)}`
+      ? `setup saved in ${escaped(tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home))}`
       : "no setup saved: this is what the commands detect";
   return [
-    `${paint("bold", config.project)}  ${paint("dim", setup)}`,
+    `${paint("bold", escaped(config.project))}  ${paint("dim", setup)}`,
     "",
     ...rows.map(([label, value, note]) =>
       `  ${label.padEnd(18)}${value}${note === "" ? "" : `${" ".repeat(width - textWidth(value))}  ${paint("dim", note)}`}`.trimEnd()
     ),
     "",
     ...flags(`Every merge has these flags, ${FROM_PROJECT}:`, shared),
-    ...flags(`Every merge has these flags, until ${paint("dim", "branchkit config --forget <table>")}:`, remembered),
-    ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${reason}`)] : [])),
+    ...flags("Every merge has these flags too, which an earlier version saved. Take `merge` out of that file to end it:", saved),
+    ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${escapedLines(reason)}`)] : [])),
     ...(config.ignoredEnv && base
       ? [
-          `${paint("yellow", "!")} $DATABASE_URL names ${config.ignoredEnv}: ignored, ${base.source === "saved" ? "the saved setup" : from(base.source).replace(/^from /, "")} wins`,
+          `${paint("yellow", "!")} $DATABASE_URL names ${escaped(config.ignoredEnv)}: ignored, ${base.source === "saved" ? "the saved setup" : from(base.source).replace(/^from /, "")} wins`,
         ]
       : []),
-    ...config.warnings.map((warning) => `${paint("yellow", "!")} ${warning}`),
+    ...config.warnings.map((warning) => `${paint("yellow", "!")} ${escaped(warning)}`),
     `${paint("dim", config.saved ? "Change any of these with:" : "Save and change these with:")} branchkit init`,
+    ...(config.saved ? [`${paint("dim", "Only auto-prune or shared ids:")} branchkit config set <auto-prune|shared-ids> <on|off>`] : []),
   ];
 }
 
-/** Takes the tables `names` out of what `merge` remembers of `--skip`. Returns those that the project's file has too. */
-async function forget(place: RepoPlace, names: string[]): Promise<string[]> {
-  const { settingsFile: file, worktreePath } = place;
-  const known = readSettings(file)?.merge?.skip ?? [];
-  const unknown = names.filter((name) => !known.includes(name));
-  const inProject = (await loadSettings(place)).at(worktreePath).merge.project.skip.filter((name) => names.includes(name));
-  const elsewhere = unknown.filter((name) => inProject.includes(name));
-  if (elsewhere.length > 0) {
-    throw new RefusalError(
-      `${elsewhere.map(quoted).join(", ")}: that is in the project's ${SETTINGS_FILENAME}. Take it out there, for everyone. Nothing was changed`,
-      { code: "SET_BY_PROJECT" }
-    );
-  }
-  if (unknown.length > 0) {
-    throw new RefusalError(
-      `merge remembers nothing of ${unknown.map(quoted).join(", ")}${known.length === 0 ? "" : `, only of ${known.map(quoted).join(", ")}`}. Nothing was changed`,
-      { code: "NOT_FOUND" }
-    );
-  }
-  changeSettings(file, () => ({ merge: { skip: known.filter((table) => !names.includes(table)) } }));
-  return inProject;
-}
-
-/** What `--share` did: the settings that are now in the project's file. */
+/** What `config share` did: the settings that are now in the project's file. */
 interface Shared {
   /** The env file, when only this computer has git ignore it. */
   ignoredHere: string | null;
@@ -341,7 +318,7 @@ async function share(place: RepoPlace): Promise<Shared> {
   if (names.length === 0) {
     throw saved === null
       ? new RefusalError("there is nothing to share yet. Run `branchkit init` first, which saves a setup", { code: "NO_SETUP" })
-      : new RefusalError("there is nothing to share: your team already has the same variable, env file and --skip", {
+      : new RefusalError("there is nothing to share: your setup has nothing that your team does not get by itself", {
           code: "NOTHING_TO_SHARE",
         });
   }
@@ -352,29 +329,45 @@ async function share(place: RepoPlace): Promise<Shared> {
   return { ignoredHere: own.envFile && !/^(?:[^/:][^:]*\/)?\.gitignore:/.test(rule ?? "") ? own.envFile : null, names };
 }
 
+type OnOff = "off" | "on";
+
+/** What `config` is to change. As flags, all of it can go in one command: that is how versions up to 0.7.0 had it. */
+export interface ConfigChanges {
+  autoPrune?: OnOff;
+  share?: boolean;
+  sharedIds?: OnOff;
+}
+
+/** What `config set` takes. */
+const SETTINGS = { "auto-prune": "autoPrune", "shared-ids": "sharedIds" } as const;
+const VALUES: Record<string, OnOff> = { false: "off", off: "off", on: "on", true: "on" };
+
+/** What `config set <name> <value>` is to change. `name` may also be as `config --json` has it. */
+export function changeOf(name: string, value: string): ConfigChanges {
+  const setting = Object.entries(SETTINGS).find((names) => names.includes(name));
+  if (setting === undefined) {
+    throw new RefusalError(
+      `there is no setting ${quoted(name)}. These can be on or off: ${Object.keys(SETTINGS).join(", ")}. \`branchkit init\` changes the rest`,
+      { code: "USAGE" }
+    );
+  }
+  const chosen = VALUES[value.toLowerCase()];
+  if (chosen === undefined) {
+    throw new RefusalError(`${setting[0]} is on or off, not ${quoted(value)}`, { code: "USAGE" });
+  }
+  return { [setting[1]]: chosen };
+}
+
 /** Keeps `choice` in the saved setup. */
 function save(file: string, choice: Pick<SavedSettings, "autoPrune" | "sharedIds">): void {
-  if (!changeSettings(file, () => choice)) {
+  if (!changeSettings(file, choice)) {
     throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first", { code: "NO_SETUP" });
   }
 }
 
-/** `config` — print the setup: human as a table, `--json` as one object without the connection string. */
-export async function runConfig(
-  globals: Globals,
-  io: Io,
-  opts: { autoPrune?: "off" | "on"; forget?: string[]; share?: boolean; sharedIds?: "off" | "on" } = {}
-): Promise<void> {
+/** `config` — change what `opts` has, then print the setup: human as a table, `--json` as one object without the connection string. */
+export async function runConfig(globals: Globals, io: Io, opts: ConfigChanges = {}): Promise<void> {
   const place = await locateRepo(folderOf(globals));
-  if (opts.forget !== undefined) {
-    const left = await forget(
-      place,
-      opts.forget.flatMap((text) => text.split(","))
-    );
-    if (left.length > 0) {
-      io.err(`note: every merge still goes by ${left.map(quoted).join(", ")}: the project's ${SETTINGS_FILENAME} has it too`);
-    }
-  }
   if (opts.autoPrune !== undefined) {
     save(place.settingsFile, { autoPrune: opts.autoPrune === "on" });
   }
@@ -390,7 +383,9 @@ export async function runConfig(
     const { ignoredHere, names } = await share(place);
     io.err(`note: ${SETTINGS_FILENAME} now has ${names.join(", ")}. Commit it, and everyone who works on this project has the same`);
     if (ignoredHere !== null) {
-      io.err(`note: add ${ignoredHere} to .gitignore too. Without that, \`branchkit new\` refuses to write a password to it for your team`);
+      io.err(
+        `note: add ${escaped(ignoredHere)} to .gitignore too. Without that, \`branchkit new\` refuses to write a password to it for your team`
+      );
     }
   }
   const config = await readConfig(globals, place);

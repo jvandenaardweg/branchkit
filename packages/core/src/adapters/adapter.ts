@@ -160,24 +160,24 @@ export async function findRepoDir(
   isMatch: (dirName: string, entries: DirEntry[], listChild: (rel: string) => MaybePromise<DirEntry[]>) => MaybePromise<boolean>,
   isListed = false
 ): Promise<string | null> {
-  const queue: Array<{ depth: number; name: string; rel: string }> = [{ depth: 0, name: "", rel: "" }];
-  let visited = 0;
-  while (queue.length > 0) {
-    const dir = queue.shift();
-    visited += 1;
-    if (!dir || (!isListed && visited > SEARCH_MAX_DIRS)) {
-      break;
-    }
-    const entries = await list(dir.rel ? join(repoDir, dir.rel) : repoDir);
-    if (dir.rel && (await isMatch(dir.name, entries, (rel) => list(join(repoDir, dir.rel, rel))))) {
-      return dir.rel;
-    }
-    if (!isListed && dir.depth >= SEARCH_MAX_DEPTH) {
-      continue;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
-        queue.push({ depth: dir.depth + 1, name: entry.name, rel: dir.rel ? `${dir.rel}/${entry.name}` : entry.name });
+  const [maxDepth, maxDirs] = isListed ? [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY] : [SEARCH_MAX_DEPTH, SEARCH_MAX_DIRS];
+  let level = [{ name: "", rel: "" }];
+  let left = maxDirs;
+  for (let depth = 0; level.length > 0 && depth <= maxDepth; depth++) {
+    const dirs = level.slice(0, left);
+    left -= dirs.length;
+    level = [];
+    // The folders of a level together: one by one, those of a large repo take several times as long.
+    const listed = await Promise.all(dirs.map(({ rel }) => list(rel ? join(repoDir, rel) : repoDir)));
+    for (const [index, { name, rel }] of dirs.entries()) {
+      const entries = listed[index];
+      if (rel && (await isMatch(name, entries, (child) => list(join(repoDir, rel, child))))) {
+        return rel;
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
+          level.push({ name: entry.name, rel: rel ? `${rel}/${entry.name}` : entry.name });
+        }
       }
     }
   }

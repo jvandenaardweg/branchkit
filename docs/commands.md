@@ -3,14 +3,15 @@
 The examples are from a shop. Its dev database is `shop_dev`, and the branch `add-sale` has a copy
 of it called `shop_dev_add_sale`.
 
-A command works on the database of the branch or worktree you're in. The
-[full reference](../apps/cli/README.md) has every command and option.
+A command works on the branch you're on. To work on another one, name it, from any folder:
+`branchkit status add-sale`. The [full reference](../apps/cli/README.md) has every command and option.
 
 - [See all your databases](#see-all-your-databases)
 - [Check which database your app uses](#check-which-database-your-app-uses)
 - [Try something risky](#try-something-risky)
 - [Start from another branch](#start-from-another-branch)
 - [See what a branch changed](#see-what-a-branch-changed)
+- [Get what your dev database got since](#get-what-your-dev-database-got-since)
 - [Bring the data back](#bring-the-data-back)
 - [Clean up](#clean-up)
 - [Switch branches in one folder](#switch-branches-in-one-folder)
@@ -25,21 +26,22 @@ branchkit
 It lists every database under the one it was copied from:
 
 ```text
-● shop_dev                 7.7 MB  base · main · ~/code/shop
-└─ ◌ shop_snapshot         7.7 MB  snapshot · refreshed just now    ✓ in sync
-   ├─ ● shop_dev_add_sale  7.7 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
-   └─ ● shop_dev_fix_tax   7.7 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
-      └─ ◆ before_rename   7.7 MB  checkpoint · just now
+● shop_dev              7.8 MB  main · ~/code/shop
+├─ ● shop_dev_add_sale  7.8 MB  add-sale · ~/code/shop-add-sale  ✓ same migrations
+└─ ● shop_dev_fix_tax   7.8 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
+   └─ ◆ before_rename   7.8 MB  checkpoint · just now
+
+Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and merges
 ```
 
-- `base` is your dev database.
-- `snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
+- The first one is your dev database.
+- `shop_snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
   stay connected to your dev database.
 - With Prisma or Drizzle, the last column compares each database's migrations with your main branch.
   Here, `fix-tax` has one that isn't on main yet.
 
-In a terminal you can walk through the list with the arrow keys. The bottom line shows what you can
-do with the selected database.
+In a terminal you can walk through the list with the arrow keys. Press `enter` to choose what to do
+with the selected database. With a long list, press `/` and type a few letters of the name.
 
 `branchkit status` tells you about one database: the one you're using now.
 
@@ -91,7 +93,19 @@ branchkit diff products
 branchkit diff products 2
 ```
 
-On your main branch, name the branch first: `branchkit diff add-sale products`.
+From another folder, or on your main branch, name the branch first: `branchkit diff add-sale products`.
+
+## Get what your dev database got since
+
+Your dev database goes on while you work on a branch. To bring what changed there into the branch, and
+keep what you did on it:
+
+```bash
+branchkit sync
+```
+
+It shows what will change and asks first. `branchkit sync --undo` takes it back. It is as experimental
+as `merge`, which goes the other way.
 
 ## Bring the data back
 
@@ -105,16 +119,16 @@ branchkit promote
 
 A copy of the branch's database becomes your new dev database. What only the old
 one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
-backup.
+backup, and `branchkit promote --undo` puts that back.
 
 With several branches, a second `promote` would replace what the first one brought in. Use `merge`
-then. Run it on your main branch, in the folder you cloned:
+then, also on the branch:
 
 ```bash
-branchkit merge add-sale
+branchkit merge
 ```
 
-It adds only what `add-sale` changed, and leaves the rest of your dev database alone. It shows what
+It adds only what the branch changed, and leaves the rest of your dev database alone. It shows what
 it will do and asks first, and `branchkit merge --undo` takes it back.
 
 Merging is experimental. Read [Merge the data of a branch](merge.md) before you use it. It says what
@@ -126,7 +140,8 @@ happens when both sides changed a row, and why a new row can stay behind.
 branchkit rm
 ```
 
-This drops the database of the branch you're on, with its checkpoints. The branch itself stays.
+This drops the database of the branch you're on, with its checkpoints. The branch itself stays. For
+another branch, name it: `branchkit rm add-sale`.
 
 ```bash
 branchkit prune
@@ -139,7 +154,7 @@ once you say yes.
 been gone for 7 days. That is off until you turn it on:
 
 ```bash
-branchkit config --auto-prune on
+branchkit config set auto-prune on
 ```
 
 To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
@@ -149,7 +164,7 @@ To keep a database whatever happens, protect it. Nothing drops or replaces it un
 branchkit protect
 ```
 
-`branchkit tree` shows a 🔒 after its name.
+`branchkit ls` shows a 🔒 after its name.
 
 ## Switch branches in one folder
 
@@ -178,7 +193,7 @@ for everyone who clones the project:
 If you already set Branchkit up for yourself, it can write the file for you:
 
 ```bash
-branchkit config --share
+branchkit config share
 ```
 
 The [reference](../apps/cli/README.md#settings-for-your-team) lists what else can be in the file.

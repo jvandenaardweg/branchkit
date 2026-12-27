@@ -32,11 +32,21 @@ import {
   serverKey,
   withContext,
 } from "../../context";
-import { detectEnvFile, envSpot, envSpotProblem, familyOf, findEnvRefs, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
+import {
+  detectEnvFile,
+  envSpot,
+  envSpotProblem,
+  familyOf,
+  findEnvRefs,
+  isLeftover,
+  lookForEnvFiles,
+  onlyForTests,
+  removeLeftover,
+} from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
-import { loadTree } from "../../project-tree";
+import { placeTree } from "../../project-tree";
 import {
   DEFAULT_ENV_KEY,
   injectionProblem,
@@ -180,7 +190,7 @@ export class Setup {
       envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
     });
-    const candidates = connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
+    const candidates = await connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
@@ -238,7 +248,7 @@ export class Setup {
   }
 
   /** The databases that the project's packages name. With one it is found already, with more they are to choose from. */
-  inPackages(): ConnectionCandidate[] {
+  inPackages(): Promise<ConnectionCandidate[]> {
     return packageCandidates(this.mainWorktreeRoot, this.draft.envKey);
   }
 
@@ -311,7 +321,7 @@ export class Setup {
   }
 
   /** The primary checkout's other settings that lead to the base, which `new` redirects as well. */
-  alsoRedirected(): Summary["alsoRedirected"] {
+  async alsoRedirected(): Promise<Summary["alsoRedirected"]> {
     const { base, envKey } = this.draft;
     if (base === null || base.problem !== null) {
       return null;
@@ -319,7 +329,11 @@ export class Setup {
     // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
     const onServer = new Set(this.server.databases.map(({ name }) => name));
     const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
-    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others: new Set(own.map(({ name }) => name)) };
+    const family = {
+      ...familyOf(base.url, defaultNamingForBase(base.name)),
+      files: await lookForEnvFiles(this.mainWorktreeRoot),
+      others: new Set(own.map(({ name }) => name)),
+    };
     const found = findEnvRefs(this.mainWorktreeRoot, family);
     const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
     const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
@@ -344,7 +358,7 @@ export class Setup {
         source: base.source,
       },
       branchPattern: base && base.problem === null ? `${defaultNamingForBase(base.name).devDbPrefix}<branch>` : null,
-      alsoRedirected: this.alsoRedirected(),
+      alsoRedirected: await this.alsoRedirected(),
       currentIn: this.currentIn(),
       envFile: file,
       envFileAuto: envFile === null,
@@ -392,12 +406,15 @@ export class Setup {
         const { baseDbName } = context.naming;
         const { mainWorktreeRoot } = context;
         const old: OldLine[] = [];
-        for (const { database, path, usesBase } of (await loadTree(context)).worktrees) {
+        for (const { database, path, usesBase } of (await placeTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
           const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
           // A worktree that has not chosen was never written to: a line there is its user's.
-          if (worksOn !== null && isLeftover({ ...line, family: await familyAt(context, worksOn, path), mainWorktreeRoot, root: path })) {
-            old.push({ ...line, database: worksOn, path });
+          if (worksOn !== null) {
+            const family = await familyAt(context, worksOn, path);
+            if (isLeftover({ ...line, family, mainWorktreeRoot, root: path })) {
+              old.push({ ...line, database: worksOn, path });
+            }
           }
         }
         return old;

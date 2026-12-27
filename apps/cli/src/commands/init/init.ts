@@ -111,7 +111,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ({ agents, built, ignored, moved } = done);
   } else {
     if (setup.draft.base === null) {
-      refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey);
+      await refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey);
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
         code: "NO_CONNECTION_STRING",
       });

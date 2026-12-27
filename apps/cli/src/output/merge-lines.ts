@@ -41,10 +41,13 @@ export interface MergeResult {
   warnings: string[];
 }
 
-/** What `merge` remembers, as it is typed. */
+/** What is set for every merge, as it is typed for one. */
 export const mergeFlags = ({ skip }: MergeSettings): string[] => skip.map((name) => `--skip ${quoted(name)}`);
 
 /** How many conflicts, and how many rows of anything else, are listed. A program gets them all. */
+/** Each verb as it is said of what is done. */
+export const DONE = { merge: "merged", sync: "synced" } as const;
+
 const MAX_CONFLICTS = 20;
 const MAX_ROWS = 10;
 /** The most a value takes, so that three fit next to each other. */
@@ -133,14 +136,14 @@ export const changedTables = (tables: TablePlan[], paint: Paint): string[] =>
         )
       );
 
-/** `merge --list`: the merges that can be undone. */
-export function keptLines(merges: KeptMerge[], now: number, paint: Paint): string[] {
+/** `merge --list`: the merges and syncs that can be undone. */
+export function keptLines(merges: KeptMerge[], base: string, now: number, paint: Paint): string[] {
   const limit = [
-    "Only the last merge of a branch can be undone, until a migration changes the tables or its database is gone.",
-    "A merge from before one that can't be undone, can't be either.",
+    "Only the last merge or sync of a branch can be undone, until a migration changes the tables or its database is gone.",
+    "One from before another that can't be undone, can't be either.",
   ];
   if (merges.length === 0) {
-    return ["no merge can be undone", "", ...limit];
+    return ["no merge or sync can be undone", "", ...limit];
   }
   const rows = merges.map(({ from, into, mergedAt, tables }) => {
     const total = (kind: "deleted" | "inserted" | "updated"): number => tables.reduce((sum, plan) => sum + plan[kind], 0);
@@ -149,9 +152,9 @@ export function keptLines(merges: KeptMerge[], now: number, paint: Paint): strin
     return [formatAge(mergedAt, now), escaped(from), escaped(into), changesOf(all, paint) || "none"];
   });
   return [
-    ...flat(columnsBlock(["MERGED", "FROM", "INTO", "ROWS"], rows, paint)),
+    ...flat(columnsBlock(["WHEN", "FROM", "INTO", "ROWS"], rows, paint)),
     "",
-    "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
+    `To undo one into ${base}: \`branchkit merge --undo <from>\`. One into a branch: \`branchkit sync --undo <into>\`.`,
     ...limit,
   ];
 }
@@ -165,24 +168,35 @@ export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "table
   return left === 0 ? "" : `: ${count(came)} of ${count(came + left)} new ${came + left === 1 ? "row" : "rows"} came over`;
 }
 
+/** Whether there is nothing to do. Settling a conflict can change no row, and still says what the next merges do. */
+export const isNothing = ({ conflicts, tables }: MergeResult): boolean => conflicts.length + tables.length === 0;
+
+/** The line for that. `isLost`: the base was replaced since the branch was merged into it. */
+export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boolean; verb: "merge" | "sync" }): string {
+  const { from, heldBack, into, stayed } = result;
+  if (isLost) {
+    return `nothing new to ${verb}: ${from} was merged into ${into} before that was replaced`;
+  }
+  const some = cameOver(result);
+  return some === ""
+    ? `nothing to ${verb}: ${into} has what changed in ${from}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`
+    : `nothing ${DONE[verb]} from ${from} into ${into}${some}`;
+}
+
 /**
- * What it means that rows of a branch stayed behind, and what to do; null when none did. `getBase`: brings the base's changes
- * into it. `sharesIds`: new branches take their ids from the base already.
+ * What it means that rows of a branch stayed behind, and what to do; null when none did. `sharesIds`: new branches take their ids
+ * from the base already.
  */
-export function aboutStayed(
-  { from, into, stayed }: Pick<MergeResult, "from" | "into" | "stayed">,
-  getBase: string,
-  sharesIds: boolean
-): string | null {
+export function aboutStayed({ from, into, stayed }: Pick<MergeResult, "from" | "into" | "stayed">, sharesIds: boolean): string | null {
   if (stayed.length === 0) {
     return null;
   }
   const only = `what stays behind is only in ${from}, and goes when that is dropped or reset`;
   const share = sharesIds
     ? ""
-    : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
+    : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``;
   return stayed.some(({ reason }) => reason === TAKEN)
-    ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`${getBase}\` on the branch before adding rows there: they then get ids that ${into} did not give out yet${share}`
+    ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${into} did not give out yet${share}`
     : only;
 }
 
@@ -199,7 +213,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
     open.length === 0
       ? []
       : [
-          paint("yellow", `${plural(open.length, "conflict")}. Merge again and say which side wins:`),
+          paint("yellow", `${plural(open.length, "conflict")}. ${fromBranch ? "Merge" : "Sync"} again and say which side wins:`),
           ...open
             .slice(0, MAX_CONFLICTS)
             .flatMap((conflict) => ["", ...conflictLines(conflict, fromBranch, paint).map((line) => `  ${line}`)]),
@@ -221,7 +235,12 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
     warnings.map((warning) => paint("yellow", `warning: ${escaped(warning)}`)),
     plan === null || conflicts.length + tables.length === 0
       ? []
-      : [paint("dim", `With --plan ${plan}, a merge does only this: it stops when something in it changed since`)],
+      : [
+          paint(
+            "dim",
+            `With --plan ${plan}, a ${fromBranch ? "merge" : "sync"} does only this: it stops when something in it changed since`
+          ),
+        ],
   ];
   return [title, ...parts.flatMap((lines) => (lines.length > 0 ? ["", ...lines] : []))];
 }

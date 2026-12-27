@@ -60,7 +60,7 @@ const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): 
 /** Pick a database from the server in use (a local one when nothing was found), or type a URL. False when the user backed out. */
 async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
-  const inPackages = base === null ? setup.inPackages() : [];
+  const inPackages = base === null ? await setup.inPackages() : [];
   if (inPackages.length > 0) {
     const picked = await chooseFromPackages(screen, inPackages);
     if (picked !== undefined) {

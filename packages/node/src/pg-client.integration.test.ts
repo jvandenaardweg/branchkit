@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createConnector,
   createDbLock,
+  type CatalogDb,
   createPooledConnector,
   databaseSizeBytes,
   listDatabases,
@@ -204,6 +205,10 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
       const snap = (await listDatabases(connector, NAMING)).find((d) => d.name === NAMING.snapshotDbName);
       expect(snap?.comment).toContain("snapshotAt");
       expect(snap?.sizeBytes).toBeGreaterThan(0);
+      const { sizeBytes: _, connections: __, ...rest } = snap as CatalogDb;
+      const unmeasured = (await listDatabases(connector, NAMING, { sizes: false })).find((d) => d.name === NAMING.snapshotDbName);
+      expect(unmeasured).toMatchObject(rest);
+      expect(unmeasured).not.toHaveProperty("sizeBytes");
     },
     TIMEOUT
   );

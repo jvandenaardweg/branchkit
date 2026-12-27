@@ -158,7 +158,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       // The next branch is in the folder of the main one, where the env file goes along with it. It shares its ids with the base,
       // which a migration must not know of.
       await ok(shop, "branchkit hook install");
-      await ok(shop, "branchkit config --shared-ids on");
+      await ok(shop, "branchkit config set shared-ids on");
       git(shop, "switch", "-q", "-c", "new-cart");
       const cartDb = String((await json(shop, "new")).database);
       addColumn(shop, tool, "customer", "cart");
