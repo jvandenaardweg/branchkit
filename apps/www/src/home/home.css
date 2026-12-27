@@ -118,7 +118,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .beside .more { margin-top: auto; padding-top: 32px; } .beside .panel { justify-content: center; margin-left: -1px; padding: 0; }
 .beside .term { padding: 30px 44px 26px; font: 17px/1.5 var(--mono); letter-spacing: -.03em; }
 .term p { padding-bottom: 20px; } .term span { color: var(--quiet); }
-.term li { display: grid; grid-template-columns: 1fr 1.3fr 13ch; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
+.term li { display: grid; grid-template-columns: 1fr 1.3fr 15ch; align-items: center; min-height: 66px; border-top: 1px solid var(--line); }
 .term b { font-weight: 400; } .term i { grid-column: 3; font-style: normal; text-align: right; }
 
 /* ---------- The demo: a terminal, and five steps to pick from ---------- */
