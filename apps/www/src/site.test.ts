@@ -89,10 +89,8 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="article:published_time" content="${published}"/>`);
     expect(html).toContain(`<meta property="article:modified_time" content="${updated}"/>`);
     const author = { name: "Jordy van den Aardweg" };
-    // The first picture of the article in the three shapes that Google asks for, and not the image with its title.
-    const pictures = ["16x9", "4x3", "1x1"].map((shape) => `${SITE}/og/${slug}-${shape}.png`);
     expect(structured(html)).toMatchObject([
-      { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image: pictures, author, publisher },
+      { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image, author, publisher },
       { "@type": "BreadcrumbList" },
     ]);
     // What the contents link to is there.
