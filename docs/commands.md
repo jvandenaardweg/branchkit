@@ -153,7 +153,7 @@ once you say yes.
 been gone for 7 days. That is off unless you say yes to it in `branchkit init`, or turn it on later:
 
 ```bash
-branchkit config --auto-prune on
+branchkit config set auto-prune on
 ```
 
 To keep a database whatever happens, protect it. Nothing drops or replaces it until you run
@@ -192,7 +192,7 @@ for everyone who clones the project:
 If you already set Branchkit up for yourself, it can write the file for you:
 
 ```bash
-branchkit config --share
+branchkit config share
 ```
 
 The [reference](../apps/cli/README.md#settings-for-your-team) lists what else can be in the file.

@@ -41,7 +41,7 @@ export interface MergeResult {
   warnings: string[];
 }
 
-/** What `merge` remembers, as it is typed. */
+/** What is set for every merge, as it is typed for one. */
 export const mergeFlags = ({ skip }: MergeSettings): string[] => skip.map((name) => `--skip ${quoted(name)}`);
 
 /** How many conflicts, and how many rows of anything else, are listed. A program gets them all. */
@@ -176,7 +176,7 @@ export function aboutStayed({ from, into, stayed }: Pick<MergeResult, "from" | "
   const only = `what stays behind is only in ${from}, and goes when that is dropped or reset`;
   const share = sharesIds
     ? ""
-    : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
+    : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``;
   return stayed.some(({ reason }) => reason === TAKEN)
     ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${into} did not give out yet${share}`
     : only;

@@ -446,7 +446,7 @@ export async function buildContext(
       const reason = await shareCounters(connectionString, baseDbName, dbName);
       if (reason !== null) {
         onEvent({
-          data: `note: this database gives out ids by itself, so new rows can get an id that a row elsewhere has too: ${reason}. To not try this again: branchkit config --shared-ids off`,
+          data: `note: this database gives out ids by itself, so new rows can get an id that a row elsewhere has too: ${reason}. To not try this again: branchkit config set shared-ids off`,
           type: "log",
         });
       }

@@ -54,7 +54,7 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
   const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
   const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
   // Without a saved setup there is nothing for `config` to keep it in.
-  const turnOn = existsSync(settingsFile) ? "branchkit config --auto-prune on" : "branchkit init";
+  const turnOn = existsSync(settingsFile) ? "branchkit config set auto-prune on" : "branchkit init";
   return [
     ...dropped.map(
       ({ checkpoints, name }) =>

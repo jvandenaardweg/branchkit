@@ -30,7 +30,7 @@ import { confirmed, folderOf, type Globals, type Io, print } from "../io";
 import { aboutStayed, cameOver, changedTables, keptLines, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
 import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
 import { painter } from "../output/text-width";
-import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
+import { mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
 import { isBaseName, namedBranchDb, onBranch, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -262,22 +262,7 @@ const aboutReplaced = (place: Place): string =>
 const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
   tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
-/** Remembers those of `typed` in the saved setup that the project's file says nothing of, and says so. */
-function remember(context: CliContext, folder: string, typed: MergeSettings, io: Io): void {
-  const { project } = context.settings.at(folder).merge;
-  const own = mergeSettingsBeside(typed, project);
-  if (mergeFlags(own).length === 0) {
-    return;
-  }
-  const isSaved = changeSettings(context.settingsFile, ({ merge }) => ({ merge: mergedSettings(merge, own) }));
-  io.err(
-    isSaved
-      ? `note: --skip is remembered in ${shownSettings(context)}, until \`branchkit config --forget <table>\`. To give it to your team: \`branchkit config --share\``
-      : "note: --skip holds for this merge only. `branchkit init` saves a setup, and then it is remembered in that"
-  );
-}
-
-/** What the project says of merges, and what earlier ones remembered. It is said every time: nobody typed it now. */
+/** What every merge leaves alone: what the project says, and what versions up to 0.7.0 saved of `--skip`. Said each time, as nobody typed it now. */
 function recall(context: CliContext, folder: string, io: Io): MergeSettings {
   const { project, saved } = context.settings.at(folder).merge;
   const [theirs, own] = [project, saved].map((merge) => mergeFlags(merge).join(" "));
@@ -285,8 +270,9 @@ function recall(context: CliContext, folder: string, io: Io): MergeSettings {
     io.err(`note: with ${theirs}, from the project's ${SETTINGS_FILENAME}`);
   }
   if (own !== "") {
-    const forget = "`branchkit config --forget <table>` ends that";
-    io.err(`note: with ${own}, as remembered in ${shownSettings(context)}. ${forget}`);
+    io.err(
+      `note: with ${own}, which an earlier version saved in ${shownSettings(context)}: take \`merge\` out of that file to end it, or run \`branchkit config share\` to give it to your team`
+    );
   }
   return mergedSettings(project, saved);
 }
@@ -377,10 +363,10 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
       base,
       branch,
     });
-    const { skip: remembered } = recall(context, settingsOf, io);
+    const remembered = recall(context, settingsOf, io);
     const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
     ctx.onEvent({ ...finding, type: "step:start" });
-    return withMerge({ base, branch, connectionString, from, remembered, skip, start }, async (merge) => {
+    return withMerge({ base, branch, connectionString, from, remembered: remembered.skip, skip, start }, async (merge) => {
       // The second one is what a dry run without --take shows.
       const [plan, open] = await merge.plan(take, ...(opts.plan !== undefined && takes.length > 0 ? [() => null] : []));
       ctx.onEvent({ ...finding, type: "step:done" });
@@ -466,7 +452,12 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
       if (from === "branch") {
         await noteLeftBehind(ctx, branch, result.stayed.length);
       }
-      remember(context, settingsOf, { skip }, io);
+      const once = mergeSettingsBeside({ skip }, remembered);
+      if (once.skip.length > 0) {
+        io.err(
+          `note: ${mergeFlags(once).join(" ")} was for this ${verb} only. For all of them, put "merge": ${JSON.stringify(once)} in ${SETTINGS_FILENAME}`
+        );
+      }
       show(isNothing(result) ? nothing(result) : `${done} ${fromDb} into ${into}${cameOver(result)}`, result);
       return 0;
     });

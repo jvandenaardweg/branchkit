@@ -54,10 +54,10 @@ describe("configLines", () => {
     ]);
   });
 
-  it("lists what merge remembers as it was typed, and how to end that", () => {
+  it("lists what an earlier version saved for every merge as it was typed, and how to end that", () => {
     const merge = { skip: ["audit", "it's"] };
     expect(configLines({ ...config, merge }, false, "/Users/me").slice(-5)).toEqual([
-      "Every merge has these flags, until branchkit config --forget <table>:",
+      "Every merge has these flags too, which an earlier version saved. Take `merge` out of that file to end it:",
       "  --skip audit",
       String.raw`  --skip 'it'\''s'`,
       "",
@@ -90,7 +90,7 @@ describe("configLines", () => {
       "Every merge has these flags, from branchkit.json:",
       "  --skip audit",
       "",
-      "Every merge has these flags, until branchkit config --forget <table>:",
+      "Every merge has these flags too, which an earlier version saved. Take `merge` out of that file to end it:",
       "  --skip sessions",
       "",
       "! url in branchkit.json does nothing",
@@ -208,43 +208,37 @@ describe("config", () => {
     expect(out).not.toContain("s3cret");
   });
 
-  it("takes back what merge remembers, by the name of its table", async () => {
-    const file = join(repo, ".git", "branchkit.json");
-    const url = "postgres://localhost:1/shop_development";
-    const refusal = (text: string) => ({ code: 2, out: `error: ${text}. Nothing was changed` });
-    expect(await run("config", "--forget", "audit")).toEqual(refusal("merge remembers nothing of audit"));
-    try {
-      writeSettings(file, { envKey: "DB_URL", merge: { skip: ["audit", "note", "sessions"] }, url });
-      expect(await run("config", "--forget", "audit,orders", "--forget", "users")).toEqual(
-        refusal("merge remembers nothing of orders, users, only of audit, note, sessions")
+  it("shows the same as `config show`, and says how to change something for what it does not know", async () => {
+    const shown = await run("config", "show");
+    expect(shown).toEqual(await run("config"));
+    expect(shown.code).toBe(0);
+    for (const words of [["get", "auto-prune"], ["list"], ["auto-prune", "on"]]) {
+      expect((await run("config", ...words)).out).toContain(
+        "\n`branchkit config set <setting> <value>` changes a setting, `branchkit config` shows them all"
       );
-      const { code, out } = await run("config", "--json", "--forget", "audit,note");
-      expect({ code, merge: (JSON.parse(out) as Config).merge }).toEqual({
-        code: 0,
-        merge: { skip: ["sessions"] },
-      });
-      expect((await run("config", "--forget", "sessions")).out).not.toContain("Every merge");
-      // The rest of the setup stays.
-      expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", merge: undefined, url });
-    } finally {
-      rmSync(file);
     }
+    expect(await run("config", "set", "envKey", "DB_URL")).toEqual({
+      code: 2,
+      out: "error: there is no setting envKey. These can be on or off: auto-prune, shared-ids. `branchkit init` changes the rest",
+    });
+    expect(await run("config", "set", "auto-prune", "7")).toEqual({ code: 2, out: "error: auto-prune is on or off, not 7" });
   });
 
   it("keeps whether branches share the base's ids, and needs a saved setup for that", async () => {
     const file = join(repo, ".git", "branchkit.json");
     const url = "postgres://127.0.0.1:1/shop_development";
-    expect(await run("config", "--shared-ids", "on")).toEqual({
+    expect(await run("config", "set", "shared-ids", "on")).toEqual({
       code: 2,
       out: "error: there is no saved setup to keep this in. Run `branchkit init` first",
     });
     try {
       writeSettings(file, { envKey: "DB_URL", url });
       expect((await run("config")).out).toMatch(/Ids of new rows +per database +default/);
-      const { out } = await run("config", "--shared-ids", "on");
+      const { out } = await run("config", "set", "shared-ids", "on");
       expect(out).toContain("note: this is experimental, and for the branch databases that you make from now on.");
       expect(out).toMatch(/Ids of new rows +shared \(experimental\) +saved/);
       expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", sharedIds: true, url });
+      // As versions up to 0.7.0 have it.
       expect((await run("config", "--shared-ids", "off")).out).toMatch(/Ids of new rows +per database +saved/);
       expect(readSettings(file)?.sharedIds).toBe(false);
     } finally {
@@ -254,14 +248,16 @@ describe("config", () => {
 
   it("keeps whether `new` drops what is left over, and needs a saved setup for that", async () => {
     const file = join(repo, ".git", "branchkit.json");
-    expect((await run("config", "--auto-prune", "on")).code).toBe(2);
+    expect((await run("config", "set", "auto-prune", "on")).code).toBe(2);
     try {
       writeSettings(file, { envKey: "DB_URL", sharedIds: true, url: "postgres://127.0.0.1:1/shop_development" });
       expect((await run("config")).out).toMatch(/Auto-prune +off +default/);
-      expect((await run("config", "--auto-prune", "on")).out).toMatch(/Auto-prune +after 7 days +saved/);
+      expect((await run("config", "set", "auto-prune", "on")).out).toMatch(/Auto-prune +after 7 days +saved/);
       expect(readSettings(file)).toMatchObject({ autoPrune: true, envKey: "DB_URL", sharedIds: true });
       expect((await run("config", "--auto-prune", "off")).out).toMatch(/Auto-prune +off +saved/);
       expect(readSettings(file)?.autoPrune).toBe(false);
+      // By its name in `config --json`, and with another word for on.
+      expect((await run("config", "set", "autoPrune", "true")).out).toMatch(/Auto-prune +after 7 days +saved/);
     } finally {
       rmSync(file);
     }
@@ -411,20 +407,20 @@ describe("config", () => {
       url,
     };
     try {
-      expect((await run("config", "--share")).out).toBe(
+      expect((await run("config", "share")).out).toBe(
         "error: there is nothing to share yet. Run `branchkit init` first, which saves a setup"
       );
       writeSettings(saved, { envKey: "DATABASE_URL", url });
-      expect(await run("config", "--share")).toEqual(nothing);
+      expect(await run("config", "share")).toEqual(nothing);
 
       writeSettings(saved, { envKey: "NODE_OPTIONS", url });
-      expect((await run("config", "--share")).out).toContain("error: envKey in branchkit.json is NODE_OPTIONS, which has no word");
+      expect((await run("config", "share")).out).toContain("error: envKey in branchkit.json is NODE_OPTIONS, which has no word");
       expect(existsSync(file)).toBe(false);
 
       // Through a link, the password in the saved setup would end up in a file to commit.
       symlinkSync(join(".git", "branchkit.json"), file);
       writeSettings(saved, own);
-      expect(await run("config", "--share")).toEqual({
+      expect(await run("config", "share")).toEqual({
         code: 2,
         out: `error: ${file} is a link: it has to be a file of the project itself`,
       });
@@ -432,7 +428,7 @@ describe("config", () => {
       rmSync(file);
 
       const before = readFileSync(saved, "utf8");
-      const first = await run("config", "--share");
+      const first = await run("config", "share");
       expect(first.code).toBe(0);
       expect(first.out).toContain(
         "note: branchkit.json now has envKey, envFile, merge. Commit it, and everyone who works on this project has the same"
@@ -441,12 +437,12 @@ describe("config", () => {
       expect(first.out).toMatch(/Variable +DB_URL +from branchkit\.json/);
       expect(shared()).toEqual({ envFile: ".env.mine", envKey: "DB_URL", merge: own.merge });
       expect(readFileSync(saved, "utf8")).toBe(before);
-      expect(await run("config", "--share")).toEqual(nothing);
+      expect(await run("config", "--share"), "as versions up to 0.7.0 have it").toEqual(nothing);
 
       // Only what the project does not say yet is added, to what is there.
       writeFileSync(file, JSON.stringify({ envKey: "TEAM_URL", later: 1, merge: { skip: ["sessions"] } }));
       writeFileSync(join(repo, ".gitignore"), ".env*\n");
-      const second = await run("config", "--share", "--json");
+      const second = await run("config", "share", "--json");
       expect(second.out).toContain("note: branchkit.json now has envFile, merge.");
       expect(second.out).not.toContain(".gitignore");
       expect(shared()).toEqual({
@@ -467,31 +463,12 @@ describe("config", () => {
     execFileSync("git", ["init", "-q", "--bare", bare]);
     try {
       writeSettings(join(bare, "branchkit.json"), { envKey: "DB_URL", url: "postgres://localhost:1/shop_development" });
-      expect(await run("config", "--share", "--worktree", bare)).toEqual({
+      expect(await run("config", "share", "--worktree", bare)).toEqual({
         code: 2,
         out: "error: a bare repository has no files to commit. Run this in one of its worktrees",
       });
     } finally {
       rmSync(bare, { recursive: true });
-    }
-  });
-
-  it("forgets only what is saved here, and says what the project's file still has", async () => {
-    const [file, saved] = [join(repo, "branchkit.json"), join(repo, ".git", "branchkit.json")];
-    try {
-      writeFileSync(file, JSON.stringify({ merge: { skip: ["audit", "note"] } }));
-      writeSettings(saved, { envKey: "DB_URL", merge: { skip: ["audit", "log"] }, url: "postgres://localhost:1/shop" });
-      expect(await run("config", "--forget", "log,note")).toEqual({
-        code: 2,
-        out: "error: note: that is in the project's branchkit.json. Take it out there, for everyone. Nothing was changed",
-      });
-      const { code, out } = await run("config", "--forget", "audit");
-      expect(code).toBe(0);
-      expect(out).toContain("note: every merge still goes by audit: the project's branchkit.json has it too");
-      expect(readSettings(saved)?.merge).toEqual({ skip: ["log"] });
-    } finally {
-      rmSync(file);
-      rmSync(saved);
     }
   });
 

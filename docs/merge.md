@@ -160,7 +160,7 @@ your dev database adds a product   gets id 10
 It is experimental too, and off until you turn it on:
 
 ```bash
-branchkit config --shared-ids on
+branchkit config set shared-ids on
 ```
 
 `branchkit init` also asks about it once, if your dev database has ids that count up. It works for
@@ -201,7 +201,7 @@ None of it shows up in a schema dump, or in a migration that Prisma or Drizzle m
   itself.
 - `branchkit status` warns you when a branch counts for itself while the setting is on.
 
-`branchkit config --shared-ids off` turns it off for the branch databases that you make after that.
+`branchkit config set shared-ids off` turns it off for the branch databases that you make after that.
 The function and the role stay until you [remove them](../apps/cli/README.md#uninstall).
 
 ## Take a merge back
@@ -288,9 +288,14 @@ before there was a `sync`, still works.
 branchkit merge --skip sessions,audit
 ```
 
-New rows that point at a new row in one of those tables stay behind too. Branchkit remembers the
-tables for the next merge. `branchkit config` shows them, and `branchkit config --forget audit` ends
-it for one. To leave them out for your whole team, [share your settings](commands.md#share-settings-with-your-team).
+New rows that point at a new row in one of those tables stay behind too. This is for one merge. To
+leave the tables out of every merge, name them in the [settings of your project](commands.md#share-settings-with-your-team):
+
+```json
+{
+  "merge": { "skip": ["sessions", "audit"] }
+}
+```
 
 ## Ids without a foreign key
 

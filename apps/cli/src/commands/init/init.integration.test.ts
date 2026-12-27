@@ -752,7 +752,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
         "With one branch at a time, `branchkit promote` is enough: it replaces other with a copy.",
         "This adds a hidden function to other, and a role to your Postgres server that can only count.",
         "",
-        "❯ No   adds nothing, and `branchkit config --shared-ids on` turns it on later",
+        "❯ No   adds nothing, and `branchkit config set shared-ids on` turns it on later",
         "  Yes  branches that you make from now on take their ids from other",
       ]);
       expect(settings()).toMatchObject({ sharedIds: false });
@@ -797,7 +797,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
         "When a worktree or branch is gone, its database stays behind and takes up space.",
         "A database that is dropped is gone for good: there is no backup.",
         "",
-        "❯ No   `branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
+        "❯ No   `branchkit prune` drops them when you want, and `branchkit config set auto-prune on` turns this on later",
         "  Yes  `branchkit new` drops one when its worktree or branch has been gone for 7 days",
       ]);
       expect(settings()).toMatchObject({ autoPrune: false });

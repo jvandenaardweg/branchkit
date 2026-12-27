@@ -73,7 +73,7 @@ suite("left-over databases, on every `new`", () => {
 
   async function autoPrune(value: "off" | "on"): Promise<void> {
     await ok("init", "--no-snapshot", "--worktree", repo);
-    await ok("config", "--auto-prune", value, "--worktree", repo);
+    await ok("config", "set", "auto-prune", value, "--worktree", repo);
   }
 
   async function metaOf(name: string): Promise<Record<string, string>> {
@@ -105,7 +105,7 @@ suite("left-over databases, on every `new`", () => {
       ],
     });
     await ok("init", "--no-snapshot", "--worktree", repo);
-    expect((await again()).notes).toEqual([expect.stringMatching(/after 7 days, run `branchkit config --auto-prune on`$/)]);
+    expect((await again()).notes).toEqual([expect.stringMatching(/after 7 days, run `branchkit config set auto-prune on`$/)]);
     expect(await metaOf("shop_dev_one")).not.toHaveProperty("leftOverSince");
     // One that says so while it is in use no longer does.
     expect(await metaOf("shop_dev_here")).not.toHaveProperty("leftOverSince");

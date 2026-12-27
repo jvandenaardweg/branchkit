@@ -33,7 +33,7 @@ export interface SavedSettings {
   envFile?: string;
   /** The variable for it. */
   envKey: string;
-  /** What `merge` was told once. */
+  /** What `merge` was told once, by a version up to 0.7.0. */
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;

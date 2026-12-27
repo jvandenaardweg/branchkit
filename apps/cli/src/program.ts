@@ -9,6 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { codeOf, type ErrorCode, isRefusalError, messageOf, RefusalError } from "@branchkit/core/errors";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 
+import type { ConfigChanges } from "./commands/config";
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
 import { HELP } from "./help";
@@ -50,6 +51,9 @@ function withAdvice(program: Command, error: string): string {
   // Of `checkout -b x` commander only says that there is no `-b`.
   if (error.startsWith("error: unknown option") && !program.commands.some((command) => command.name() === typed)) {
     return unknownVerbText(program, program.args);
+  }
+  if (typed === "config" && error.startsWith("error: too many arguments")) {
+    return `${error}\`branchkit config set <setting> <value>\` changes a setting, \`branchkit config\` shows them all`;
   }
   if (typed === "checkpoint" && error.startsWith("error: unknown command")) {
     return `${error}${insteadOfCheckpoint(program.args[1])}`;
@@ -235,31 +239,32 @@ export function buildProgram(io: Io): Command {
     );
 
   const collect = (value: string, all: string[] = []): string[] => [...all, value];
-  program
+  const onOff = (flags: string): Option => new Option(flags).choices(["on", "off"]).hideHelp();
+  const showConfig = run<[ConfigChanges]>(async (globals, opts) => (await import("./commands/config")).runConfig(globals, io, opts));
+  const config = program
     .command("config")
-    .description("show the setup every command uses, and where each value comes from; `init` changes it")
-    .option("--forget <name>", "a table that `merge` remembers from --skip, e.g. audit", collect)
-    .addOption(
-      new Option(
-        "--shared-ids <on|off>",
-        "whether new branch databases take the ids of new rows from the base's counters (experimental)"
-      ).choices(["on", "off"])
-    )
-    .addOption(
-      new Option(
-        "--auto-prune <on|off>",
-        "whether `new` drops branch databases by itself, once their worktree or branch has been gone for 7 days"
-      ).choices(["on", "off"])
-    )
-    .option(
-      "--share",
-      "put the variable, the env file and what `merge` remembers in branchkit.json, for you to commit: your team then has the same"
+    .description("show the setup every command uses, and where each value comes from")
+    // How versions up to 0.7.0 had what is `set` and `share` below: scripts and notes for agents have these.
+    .addOption(onOff("--auto-prune <on|off>"))
+    .addOption(onOff("--shared-ids <on|off>"))
+    .addOption(new Option("--share").hideHelp())
+    .action(showConfig);
+  config.command("show").description("the same as `branchkit config`").action(showConfig);
+  config
+    .command("set <setting> <value>")
+    .description(
+      "turn a setting on or off: `auto-prune` has `new` drop branch databases whose worktree or branch has been gone for 7 days, `shared-ids` has new branch databases take the ids of new rows from the base (experimental). `init` changes the rest"
     )
     .action(
-      run<[{ autoPrune?: "off" | "on"; forget?: string[]; share?: boolean; sharedIds?: "off" | "on" }]>(async (globals, opts) => {
-        await (await import("./commands/config")).runConfig(globals, io, opts);
+      run<[string, string]>(async (globals, setting, value) => {
+        const { changeOf, runConfig } = await import("./commands/config");
+        await runConfig(globals, io, changeOf(setting, value));
       })
     );
+  config
+    .command("share")
+    .description("put the variable, the env file and the tables that `merge` skips in branchkit.json, for you to commit: your team then has the same")
+    .action(run(async (globals) => (await import("./commands/config")).runConfig(globals, io, { share: true })));
 
   program
     .command("ls")

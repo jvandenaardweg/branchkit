@@ -1712,7 +1712,7 @@ suite("standalone CLI against a real Postgres", () => {
         "SELECT proname FROM pg_proc WHERE proname LIKE 'branchkit%' UNION ALL SELECT rolname FROM pg_roles WHERE rolname LIKE 'branchkit%'";
       expect([...(await sql(BASE, added)), ...(await sql(one.db, added))]).toEqual([]);
 
-      const { code, err, json } = await cli("config", "--shared-ids", "on", ...at(one));
+      const { code, err, json } = await cli("config", "set", "shared-ids", "on", ...at(one));
       expect({ code, json }).toMatchObject({ code: 0, json: { sharedIds: { source: "saved", value: true } } });
       expect(err.join("\n")).toContain("`branchkit reset` replaces a branch database with one that shares its ids");
       expect((await cli("reset", "--yes", ...at(one))).code).toBe(0);
@@ -1798,7 +1798,7 @@ suite("standalone CLI against a real Postgres", () => {
         const { code, err } = await cli("reset", "--yes", ...at(two));
         expect(code).toBe(0);
         expect(err.join("\n")).toMatch(
-          /note: this database gives out ids by itself, .* is not permitted to log in.* To not try this again: branchkit config --shared-ids off/
+          /note: this database gives out ids by itself, .* is not permitted to log in.* To not try this again: branchkit config set shared-ids off/
         );
       } finally {
         await sql("postgres", "ALTER ROLE branchkit_counter LOGIN");
@@ -1813,7 +1813,7 @@ suite("standalone CLI against a real Postgres", () => {
     const BASE = "e2e_merge";
     const branchDb = `${defaultNamingForBase(BASE).devDbPrefix}prices`;
     /** What it says when a new row of the branch can't come over. */
-    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
+    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``;
     let main: string;
     let worktree: string;
     const mergeIn = (checkout: string, ...args: string[]): ReturnType<typeof cli> =>
@@ -2080,22 +2080,24 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("remembers --skip in the saved setup, and says so", async () => {
+    it("takes --skip for one merge, and still goes by what an earlier version saved of it", async () => {
       const saved = join(main, ".git", "branchkit.json");
       writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
       try {
-        expect((await mergeText(main, false, "prices", "--take", "branch", "--skip", "note")).code).toBe(0);
-        expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();
         const first = await mergeIn(main, "prices", "--take", "branch", "--skip", "item,note", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(first.err).toContain(
-          "note: --skip is remembered in .git/branchkit.json, until `branchkit config --forget <table>`. To give it to your team: `branchkit config --share`"
+          'note: --skip item --skip note was for this merge only. For all of them, put "merge": {"skip":["item","note"]} in branchkit.json'
         );
-        const second = await mergeIn(main, "prices", "--yes");
+        expect(readSettings(saved)?.merge).toBeUndefined();
+
+        writeSettings(saved, { envKey: "DATABASE_URL", merge: { skip: ["item", "note"] }, url: uriFor(BASE) });
+        const second = await mergeIn(main, "prices", "--skip", "item", "--yes");
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(second.err).toContain(
-          "note: with --skip item --skip note, as remembered in .git/branchkit.json. `branchkit config --forget <table>` ends that"
+          "note: with --skip item --skip note, which an earlier version saved in .git/branchkit.json: take `merge` out of that file to end it, or run `branchkit config share` to give it to your team"
         );
+        expect(second.err.join("\n")).not.toContain("for this merge only");
       } finally {
         rmSync(saved);
       }
@@ -2293,7 +2295,8 @@ warning: ${stayBehind}`,
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
-      expect(await starts()).toHaveLength(1);
+      // Its own, and the one that it had until its promote, to undo that.
+      expect(await starts()).toHaveLength(2);
       expect((await cli("rm", "--worktree", worktree, "--url", uriFor(BASE), "--yes")).code).toBe(0);
       expect(await starts()).toEqual([]);
       expect((await mergeIn(main, "--undo", "--yes")).err.join("\n")).toContain(
@@ -2335,7 +2338,7 @@ warning: ${stayBehind}`,
     expect(names).not.toContain(CHECKPOINT_DB);
     // Other branches still began with the old snapshots that are left.
     const { startCopies } = (await cli("tree", "--worktree", hotfix)).json as { startCopies: Array<{ name: string; usedBy: string[] }> };
-    expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_")).sort());
+    expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_e2e_app_")).sort());
     expect(startCopies.every(({ usedBy }) => usedBy.length > 0 && !usedBy.includes(FEATURE_DB))).toBe(true);
     expect(names).toContain("e2e_app");
   }, 60_000);

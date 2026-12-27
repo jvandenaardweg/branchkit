@@ -64,7 +64,7 @@ suite("the commands when something is off", () => {
       "a command that is not installed": await codeOf(feature, "run", "--", "no-such-program"),
       "a database that is not there": await codeOf(hotfix, "new", "--url", uriFor("shop_nosuch")),
       "a folder without a repo": await codeOf(tmp, "status"),
-      "a merge into itself": await codeOf(feature, "merge", "feature"),
+      "a merge of the base into itself": await codeOf(repo, "merge", "main"),
       "a merge that was never made": await codeOf(repo, "merge", "--undo", "--yes"),
       "a password for an issue": await codeOf(repo, "feedback", uri.replace(/:\/\/.*?@/, "://me:hunter2@")),
       "a question that nobody answers": await codeOf(feature, "rm"),
@@ -75,7 +75,7 @@ suite("the commands when something is off", () => {
       "a worktree that has a database": await codeOf(feature, "use-base"),
       "a worktree where nobody chose": await codeOf(hotfix, "env"),
       "no database for the main branch": await codeOf(repo, "new"),
-      "no setup": await codeOf(repo, "config", "--shared-ids", "on"),
+      "no setup": await codeOf(repo, "config", "set", "shared-ids", "on"),
       "no url": await codeOf(feature, "status", "--url", "shop"),
       "the database of a branch as the base": await codeOf(hotfix, "new", "--url", uriFor(own)),
     };
@@ -86,7 +86,7 @@ suite("the commands when something is off", () => {
       "a command that is not installed": "NO_PROGRAM, exit 1",
       "a database that is not there": "NO_BASE, exit 1",
       "a folder without a repo": "NO_REPOSITORY, exit 2",
-      "a merge into itself": "WRONG_CHECKOUT, exit 2",
+      "a merge of the base into itself": "WRONG_CHECKOUT, exit 2",
       "a merge that was never made": "NOTHING_TO_UNDO, exit 2",
       "a password for an issue": "SECRET_IN_TEXT, exit 2",
       "a question that nobody answers": "NEEDS_YES, exit 2",
@@ -129,11 +129,11 @@ suite("the commands when something is off", () => {
     const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
     const bare = join(tmp, "bare.git");
     git("init", "-q", "--bare", bare);
-    expect(await codeOf(bare, "config", "--share")).toBe("WRONG_CHECKOUT, exit 2");
+    expect(await codeOf(bare, "config", "share")).toBe("WRONG_CHECKOUT, exit 2");
 
-    expect(await codeOf(repo, "config", "--share")).toBe("NO_SETUP, exit 2");
+    expect(await codeOf(repo, "config", "share")).toBe("NO_SETUP, exit 2");
     await ok("init", "--no-snapshot", "--worktree", repo);
-    expect(await codeOf(repo, "config", "--share")).toBe("NOTHING_TO_SHARE, exit 2");
+    expect(await codeOf(repo, "config", "share")).toBe("NOTHING_TO_SHARE, exit 2");
 
     write("{");
     expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
@@ -152,8 +152,6 @@ suite("the commands when something is off", () => {
 
     write('{ "envKey": "DATABASE_URL", "merge": { "skip": ["audit"] } }');
     expect(await init("--env-key", "OTHER_URL")).toBe("SET_BY_PROJECT, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("SET_BY_PROJECT, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("NOT_FOUND, exit 2");
 
     write('{ "envFile": ".git/config" }');
     expect(await init()).toBe("BAD_PROJECT_FILE, exit 2");

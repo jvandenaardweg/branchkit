@@ -165,7 +165,7 @@ suite("a project with settings of its own", () => {
     });
   }, 60_000);
 
-  it("has every merge go by it, and remembers only what it does not say", async () => {
+  it("has every merge go by it, and says of what it does not have that this was once", async () => {
     const { feature, repo } = project;
     commit({ envKey: "POSTGRES_URL", merge: { skip: ["audit"] } });
     await ok("init", "--no-snapshot", "--worktree", repo);
@@ -176,14 +176,13 @@ suite("a project with settings of its own", () => {
 
     const first = await merge("--skip", "audit");
     expect(first.err).toContain("note: with --skip audit, from the project's branchkit.json");
-    expect(first.err).not.toContain("remembered");
+    expect(first.err).not.toContain("only");
     expect(await project.sql("shop", "SELECT id FROM audit")).toEqual([]);
-    expect(JSON.parse(read(saved()))).not.toHaveProperty("merge");
 
     await project.sql("shop_dev_feature", "INSERT INTO item VALUES (4)");
     const second = await merge("--skip", "other");
-    expect(second.err).toContain("To give it to your team: `branchkit config --share`");
-    expect(JSON.parse(read(saved()))).toMatchObject({ merge: { skip: ["other"] } });
+    expect(second.err).toContain('note: --skip other was for this merge only. For all of them, put "merge": {"skip":["other"]} in branchkit.json');
+    expect(JSON.parse(read(saved()))).not.toHaveProperty("merge");
   }, 60_000);
 
   describe("in the setup", () => {

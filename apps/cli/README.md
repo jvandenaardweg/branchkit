@@ -64,7 +64,9 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also the tables that `merge` remembers of `--skip`, which `--forget <table>` takes back. `--share` puts what a team can share in `branchkit.json`. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
+| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. | no |
+| `config set <setting> <on\|off>` | Turn a setting on or off. `auto-prune` has `new` [drop left-over databases](#left-over-databases) by itself. `shared-ids` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `init` changes the rest of the setup. | no |
+| `config share` | Put what a team can share in [`branchkit.json`](#settings-for-your-team). | no |
 
 ### If you know git
 
@@ -83,7 +85,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git branch` | `ls` | |
 | `git branch -D <branch>` | `rm <branch>` | The branch itself stays: only its database goes. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
+| `git config` | `config` | It shows the setup. `config set` turns `auto-prune` or `shared-ids` on or off, and `init` changes the rest. |
 
 A word that can only mean one command runs that one, and says so: `create` is `new`, `list` is `ls`, `delete`, `drop` and
 `remove` are `rm`, `pull` is `sync`, `upgrade` is `update` and `hooks` is `hook`. After `checkpoint`, `create` is `save`. Type
@@ -142,15 +144,15 @@ when the app reads `DATABASE_URL` from an env file, Branchkit finds that by itse
 | `migrations` | The folder with the migrations that Branchkit compares, in a project where it finds the wrong one. While there are none in it, `promote` and `merge` refuse. In a project with several folders `promote` still refuses, as it can check only one. |
 | `merge` | The tables that every `merge` leaves alone (`skip`). |
 
-`branchkit config --share` writes the variable, the env file and what `merge` remembers from your own setup into the file, for you
-to commit. What is there already stays.
+`branchkit config share` writes the variable and the env file from your own setup into the file, for you to commit. What is
+there already stays.
 
 - **It wins over your own setup** in `.git/branchkit.json`, which stays as it is: `init` always saved a variable, also when nobody
   chose one. `init` shows what is from the file and does not offer to change it. The tables for `merge` of both are added together.
 - **A worktree goes by the copy on its own branch**, so a branch that renames the variable works right away. A branch from before the
   file goes by the one on the main branch. The base and the migrations are always looked up with the main branch's copy: nobody
   else's branch decides which database is your base.
-- **It only has facts about the code.** The connection string, `--allow-remote`, `--auto-prune`, `--shared-ids` and the folder of
+- **It only has facts about the code.** The connection string, `--allow-remote`, `auto-prune`, `shared-ids` and the folder of
   the pg tools are your own: in this file they do nothing, and a warning says so. So does a setting that your version does not know.
   A value that can't be used is refused, such as an env file outside the project or in `.git`, or a variable
   without a word such as `URL` or `DATABASE` in its name.
@@ -388,8 +390,9 @@ id, what it needs and what it can't do.
   on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
-- `--skip audit,sessions` leaves tables alone. They are remembered in the saved setup (see [Setup](#setup)): `config` shows
-  them, and `config --forget audit` ends that. For your whole team, put them in [`branchkit.json`](#settings-for-your-team).
+- `--skip audit,sessions` leaves tables alone, in this merge only. To leave them out of every merge, put them in
+  [`branchkit.json`](#settings-for-your-team). Versions up to 0.7.0 remembered them in the saved setup. What they saved still
+  counts, and every merge says so, until you take `merge` out of `.git/branchkit.json`.
 
 **`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
 rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
@@ -465,7 +468,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
   (a protected one first needs `p`, or `branchkit unprotect <branch>`).
 
 **`new` can do that by itself, 7 days later.** `init` asks whether it may. It is off until you say yes, and
-`branchkit config --auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.
+`branchkit config set auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.
 
 - Once it is on, every `new` in this clone looks for databases that `prune` would list. The 7 days start when it first sees
   one, and it then says how to keep it. The first `new` after those days drops it with its checkpoints, and says so. There is
@@ -798,9 +801,9 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `DETACHED_HEAD` | A branch has to be checked out for this. |
 | `NO_MAIN_BRANCH` | git doesn't say which branch is the main one. |
 | `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
-| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config --share` would put that in it. |
+| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config share` would put that in it. |
 | `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
-| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config --share` would put in it. |
+| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config share` would put in it. |
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |
 | `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |

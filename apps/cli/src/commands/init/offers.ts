@@ -131,7 +131,7 @@ export async function offerSharedIds(setup: Setup, screen: Screen): Promise<bool
     "Give new rows ids that no other branch uses? (experimental)",
     about.flatMap((text) => wrap(text, screen.width - 1)),
     [
-      { label: "No", note: "adds nothing, and `branchkit config --shared-ids on` turns it on later", value: false },
+      { label: "No", note: "adds nothing, and `branchkit config set shared-ids on` turns it on later", value: false },
       { label: "Yes", note: `branches that you make from now on take their ids from ${base}`, value: true },
     ]
   );
@@ -158,7 +158,7 @@ export async function offerAutoPrune(setup: Setup, screen: Screen): Promise<bool
     [
       {
         label: "No",
-        note: "`branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
+        note: "`branchkit prune` drops them when you want, and `branchkit config set auto-prune on` turns this on later",
         value: false,
       },
       { label: "Yes", note: `\`branchkit new\` drops one when its worktree or branch has been gone for ${DAYS_KEPT} days`, value: true },

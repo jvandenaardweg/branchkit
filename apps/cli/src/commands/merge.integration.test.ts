@@ -252,7 +252,7 @@ suite("merge when something is off", () => {
         "merges what the dry run showed, and nothing that came after it, with shared ids %s",
         async (shared) => {
           await ok("init", "--no-snapshot", "--worktree", project.repo);
-          await ok("config", "--shared-ids", shared, "--worktree", project.repo);
+          await ok("config", "set", "shared-ids", shared, "--worktree", project.repo);
           await begin(SHOP);
           expect(JSON.parse((await ok("status", "--json", "--worktree", project.feature)).out).sharedIds).toBe(shared === "on");
           await sql(own, "UPDATE products SET price = 11 WHERE id = 1");

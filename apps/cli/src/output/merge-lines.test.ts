@@ -189,7 +189,7 @@ describe("rows that stay behind", () => {
     const taken = `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that shop did not give out yet`;
     expect(about("its number is taken")).toBe(taken);
     expect(about("its number is taken", false)).toBe(
-      `${taken}. Or have new branches take their ids from shop, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``
+      `${taken}. Or have new branches take their ids from shop, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``
     );
   });
 });
