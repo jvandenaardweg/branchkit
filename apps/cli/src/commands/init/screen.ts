@@ -62,7 +62,9 @@ export class Screen {
 
   /** Ask for text until `check` accepts it (returns null) or the user backs out. */
   async input(title: string, initial: string, check: (value: string) => Promise<string | null> | string | null): Promise<string | null> {
-    let field: Field = { cursor: initial.length, value: initial };
+    // From an env file it can hold what moves the cursor, which nobody can have typed.
+    const start = initial.replaceAll(/\p{Cc}/gu, "");
+    let field: Field = { cursor: start.length, value: start };
     let problem: string | null = null;
     for (;;) {
       const { cursor, value } = field;

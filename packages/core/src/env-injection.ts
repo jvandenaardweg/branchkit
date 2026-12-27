@@ -127,23 +127,23 @@ function isGitTracked(worktreePath: string, targetFile: string): boolean {
 }
 
 /**
- * Whether git ignores what a write to `targetFile` changes: through a link, that is the file it leads to. A repo around the
- * innermost one can still pick the file up, when it tracks others in that folder. Around a submodule it can't say.
+ * The repos that would pick up what a write to `targetFile` changes, with that file's path in each: through a link, that is the
+ * file it leads to. A repo around the innermost one can do that too, when it tracks others in that folder. Around a submodule it
+ * can't say.
  */
-export function isIgnored(worktreePath: string, targetFile: string): boolean {
+export function reposNotIgnoring(worktreePath: string, targetFile: string): Array<{ file: string; repo: string }> {
   const base = realpathSync(worktreePath);
   const path = resolve(base, writtenFile(base, targetFile));
-  const [own, ...around] = reposOf(base, path).map((repo) => askGit(repo, path, "check-ignore", "-q"));
-  return own === 0 && !around.includes(1);
+  return reposOf(base, path)
+    .filter((repo, index) => {
+      const status = askGit(repo, path, "check-ignore", "-q");
+      return index === 0 ? status !== 0 : status === 1;
+    })
+    .map((repo) => ({ file: relative(repo, path), repo }));
 }
 
-/** The innermost repo that a write to `targetFile` changes a file in, and that file's path in there. */
-export function repoOfEnvFile(worktreePath: string, targetFile: string): { file: string; repo: string } {
-  const base = realpathSync(worktreePath);
-  const path = resolve(base, writtenFile(base, targetFile));
-  const [repo] = reposOf(base, path);
-  return { file: relative(repo, path), repo };
-}
+/** Whether git ignores what a write to `targetFile` changes, in every repo that could pick it up. */
+export const isIgnored = (worktreePath: string, targetFile: string): boolean => reposNotIgnoring(worktreePath, targetFile).length === 0;
 
 /**
  * True when writing `targetFile` would change a file outside the worktree: projects link

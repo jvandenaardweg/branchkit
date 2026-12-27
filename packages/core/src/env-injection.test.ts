@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, envFileProblem, injectConnection, isIgnored, repoOfEnvFile, setEnvKey } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, isIgnored, reposNotIgnoring, setEnvKey } from "./env-injection";
 import { isRefusalError } from "./errors";
 import { isRunning } from "./testing/is-running";
 
@@ -405,7 +405,7 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, "api/.env.local")).toBeNull();
     expect(isIgnored(dir, "api/.env.local")).toBe(true);
     expect(isIgnored(dir, "api/.env.mine")).toBe(false);
-    expect(repoOfEnvFile(dir, "api/.env.local")).toEqual({ file: ".env.local", repo: join(realpathSync(dir), "api") });
+    expect(reposNotIgnoring(dir, "api/.env.mine")).toEqual([{ file: ".env.mine", repo: join(realpathSync(dir), "api") }]);
 
     await mkdir(join(dir, "web"));
     await writeFile(join(dir, "web", ".env"), "A=1\n");
@@ -433,7 +433,7 @@ describe("files a connection string must not be written to", () => {
       await execFileAsync("git", ["config", "--file", config, "core.fsmonitor", hook]);
     }
     expect(envFileProblem(dir, "planted/.env")).toBeNull();
-    expect(repoOfEnvFile(dir, "planted/.env")).toEqual({ file: "planted/.env", repo: realpathSync(dir) });
+    expect(reposNotIgnoring(dir, "planted/.env")).toEqual([{ file: "planted/.env", repo: realpathSync(dir) }]);
     expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
     expect(isIgnored(dir, "api/.env")).toBe(false);
     // The repo around it tracks a file in there, so it would take a new one along too.
@@ -444,6 +444,7 @@ describe("files a connection string must not be written to", () => {
     expect((await execFileAsync("git", ["-C", dir, "ls-files", "api"])).stdout).toContain("api/.env.local");
     await execFileAsync("git", ["-C", dir, "rm", "-q", "--cached", "api/.env.local"]);
     expect(isIgnored(dir, "api/.env.local")).toBe(false);
+    expect(reposNotIgnoring(dir, "api/.env.local")).toEqual([{ file: "api/.env.local", repo: realpathSync(dir) }]);
     expect(existsSync(join(dir, "ran"))).toBe(false);
   });
 

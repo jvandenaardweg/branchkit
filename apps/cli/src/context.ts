@@ -338,6 +338,9 @@ export function namingFor(name: string): NamingConfig | null {
   }
 }
 
+/** A database name that Branchkit can work with. */
+const SAFE_NAME = /^\w+$/;
+
 /** The base database a connection string names; refuses a string that is unusable, ambiguous or remote. */
 export function assertBaseUrl(connectionString: string, allowRemote: boolean): string {
   const baseDbName = dbNameFromConnectionString(connectionString);
@@ -363,8 +366,10 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   if (!(allowRemote || isLocalTargets(targets))) {
     const service = targets.hosts.find((host) => /^[a-z][\w-]*$/i.test(host) && !LOOPBACK_HOSTS.has(host.toLowerCase()));
     if (service !== undefined) {
+      // The name comes from a file of the project, and people run this command: only one that means nothing to a shell goes in.
+      const name = SAFE_NAME.test(baseDbName) ? baseDbName : "database";
       throw new RefusalError(
-        `the connection string points at "${service}", which looks like the name of a container. From this computer that server is usually at localhost, on the port it publishes: \`branchkit init --url postgres://user:password@localhost:5432/${baseDbName}\`. Pass --allow-remote when "${service}" can be reached from here, such as inside a dev container`,
+        `the connection string points at "${service}", which looks like the name of a container. From this computer that server is usually at localhost, on the port it publishes: \`branchkit init --url postgres://user:password@localhost:5432/${name}\`. Pass --allow-remote when "${service}" can be reached from here, such as inside a dev container`,
         { code: "REMOTE_SERVER" }
       );
     }
@@ -374,7 +379,7 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
     );
   }
   // A name the branch databases can't be derived from is refused here too, before anything relies on it.
-  if (!/^\w+$/.test(baseDbName)) {
+  if (!SAFE_NAME.test(baseDbName)) {
     throw new RefusalError(
       `the database "${baseDbName}" can't be the base: Branchkit only works with names of letters, digits and underscores. Rename it, for example to ${baseDbName.replaceAll(/\W+/g, "_")}, and change the connection string`,
       { code: "BAD_NAME" }

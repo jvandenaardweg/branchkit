@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { repoOfEnvFile } from "@branchkit/core/env-injection";
+import { isIgnored, reposNotIgnoring } from "@branchkit/core/env-injection";
 import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, writeNote } from "../../agents";
@@ -13,7 +13,7 @@ import { installSkill, skillInstalled } from "../../skill";
 import type { Moved } from "./init";
 import { movedText } from "./init-view";
 import type { Screen } from "./screen";
-import { checkEnvFile, type Setup } from "./setup";
+import type { Setup } from "./setup";
 
 /** What was set up for coding agents. */
 export interface AgentSetup {
@@ -79,23 +79,29 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
 
 /**
  * Keep an env file that git would pick up out of it: the file gets a connection string. The rule goes into the repo's own
- * exclude file, which its worktrees share and no commit carries. Returns that file, or null when nothing had to change.
+ * exclude file, which its worktrees share and no commit carries. Returns what to say about it, or null when nothing had to change.
  */
 export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   const file = setup.envFileShown();
-  if ((await checkEnvFile(setup.worktreePath, file)).ignored) {
+  const repos = reposNotIgnoring(setup.worktreePath, file);
+  if (repos.length === 0) {
     return null;
   }
-  // Not what git finds from the file's folder: a project can hold a folder that only looks like a repo.
-  const { file: inRepo, repo } = repoOfEnvFile(setup.worktreePath, file);
-  const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
-  const path = (await execGit(git)).stdout.trim();
-  // A folder such as `[id]` is a pattern to git otherwise.
-  const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
-  mkdirSync(dirname(path), { recursive: true });
-  const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
-  appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
-  return path;
+  const excludes: string[] = [];
+  for (const { file: inRepo, repo } of repos) {
+    const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
+    const path = (await execGit(git)).stdout.trim();
+    // A folder such as `[id]` is a pattern to git otherwise.
+    const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
+    mkdirSync(dirname(path), { recursive: true });
+    const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
+    appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
+    excludes.push(path);
+  }
+  // A rule in .gitignore that takes the file along goes before one in the exclude file.
+  return isIgnored(setup.worktreePath, file)
+    ? `Git now ignores ${file}, by a line in ${excludes.join(" and ")}`
+    : `Git still does not ignore ${file}, which gets the connection string: a rule in .gitignore takes it along. Change that before you commit`;
 }
 
 /**

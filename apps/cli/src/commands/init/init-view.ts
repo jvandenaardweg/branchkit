@@ -8,7 +8,7 @@ import { formatSize } from "@branchkit/core/format-size";
 
 import type { ConnectionCandidate } from "../../context";
 import { fieldText } from "../../field";
-import { keyLine, plural, wrap } from "../../output/text";
+import { escaped, keyLine, plural, wrap } from "../../output/text";
 import { padEnd, painter, textWidth } from "../../output/text-width";
 import type { ToolsIssue } from "../../pg-tools";
 import { SETTINGS_FILENAME } from "../../settings";
@@ -60,8 +60,22 @@ export interface Summary {
   toolsIssue: ToolsIssue | null;
 }
 
+/** `value` with all its texts {@link escaped}: names and paths in it come from the project's files. */
+function printable<T>(value: T): T {
+  if (typeof value === "string") {
+    return escaped(value) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map(printable) as T;
+  }
+  return value !== null && typeof value === "object"
+    ? (Object.fromEntries(Object.entries(value).map(([key, item]) => [key, printable(item)])) as T)
+    : value;
+}
+
 /** The label/value rows of the summary, plus what Enter does with it. */
-export function summaryLines(summary: Summary, color: boolean, width: number): string[] {
+export function summaryLines(given: Summary, color: boolean, width: number): string[] {
+  const summary = printable(given);
   const paint = painter(color);
   const { base } = summary;
   const rows: Array<[label: string, value: string, note: string]> = [];
@@ -161,14 +175,15 @@ export interface Choice<T> {
 /** At most this many choices are drawn at once; the rest scroll. */
 const CHOICES_SHOWN = 10;
 
-export function choiceLines<T>(title: string, notes: string[], choices: Array<Choice<T>>, selected: number, color: boolean): string[] {
+export function choiceLines<T>(title: string, notes: string[], given: Array<Choice<T>>, selected: number, color: boolean): string[] {
   const paint = painter(color);
+  const choices = given.map(({ label, note }) => ({ label: escaped(label), note: note && escaped(note) }));
   const top = Math.max(0, Math.min(selected - Math.floor(CHOICES_SHOWN / 2), choices.length - CHOICES_SHOWN));
   const width = Math.max(...choices.filter((choice) => choice.note).map((choice) => textWidth(choice.label)), 0);
   return [
     "",
-    paint("bold", title),
-    ...notes.map((note) => paint("dim", note)),
+    paint("bold", escaped(title)),
+    ...notes.map((note) => paint("dim", escaped(note))),
     "",
     ...choices.slice(top, top + CHOICES_SHOWN).map((choice, index) => {
       const here = top + index === selected;
@@ -194,7 +209,7 @@ export function inputLines(
     "",
     `${paint("green", "?")} ${paint("bold", title)}`,
     `  ${fieldText(value, cursor, Math.max(1, width - 4) + 1, paint)}`,
-    ...(problem === null ? [] : wrap(`✗ ${problem}`, width - 2).map((line) => `  ${paint("red", line)}`)),
+    ...(problem === null ? [] : wrap(`✗ ${escaped(problem)}`, width - 2).map((line) => `  ${paint("red", line)}`)),
     "",
     keyLine(color, ["Enter", "use it"], ["ctrl+u", "clear"], ["Esc", "back"]),
   ];

@@ -144,6 +144,36 @@ describe("a first run, a saved setup and an accepted one", () => {
   });
 });
 
+describe("names from the files of a project", () => {
+  const name = "shop\u001B[2K\r\u0007";
+  const plain = /^[^\p{Cc}]*$/u;
+
+  it("can't move the cursor in the summary", () => {
+    const lines = summaryLines(
+      {
+        ...summary,
+        alsoRedirected: { files: [name], keys: [name] },
+        base: { ...base, file: name, name, problem: name, server: name },
+        envFile: name,
+        project: name,
+      },
+      false,
+      200
+    );
+    expect(lines.join("")).toMatch(plain);
+    expect(lines.join("\n")).toContain(String.raw`Base database   shop\x1b[2K\r\x07`);
+  });
+
+  it("can't move the cursor in a list or under a line that is typed in", () => {
+    const lines = [
+      ...choiceLines(name, [name], [{ label: name, note: name, value: 1 }], 0, false),
+      ...inputLines("URL", "", name, false, 200),
+    ];
+    expect(lines.join("")).toMatch(plain);
+    expect(lines).toContain(String.raw`❯ shop\x1b[2K\r\x07  shop\x1b[2K\r\x07`);
+  });
+});
+
 describe("leftBehindText", () => {
   const nothing = { backups: 0, branches: 0, bytes: 0, checkpoints: 0, snapshot: null, startCopies: 0 };
 

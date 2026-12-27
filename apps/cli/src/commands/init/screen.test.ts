@@ -44,6 +44,11 @@ describe("the setup's screen", () => {
     ]);
   });
 
+  it("begins with a text without what moves the cursor", async () => {
+    const { terminal } = fakeTerminal(named("return"));
+    expect(await new Screen(terminal).input("URL", "postgres://a\u001B[2K\r/b", () => null)).toBe("postgres://a[2K/b");
+  });
+
   it("moves between the choices, and not past them", async () => {
     const choices = ["a", "b", "c"].map((label) => ({ label, value: label }));
     const pick = (initial: number, ...names: string[]): Promise<string | null> =>

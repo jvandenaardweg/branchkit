@@ -151,6 +151,15 @@ describe("the local-only guard", () => {
     expect(refusal(url, true)).toBeNull();
   });
 
+  it.each(["x`touch y`", "x$(touch y)", 'x";touch y', "my-app"])(
+    "suggests a command without the name %s, which a shell could run",
+    (name) => {
+      const message = refusal(`postgres://me:secret@db:5432/${encodeURIComponent(name)}`);
+      expect(message).toContain("`branchkit init --url postgres://user:password@localhost:5432/database`");
+      expect(message).not.toContain(name);
+    }
+  );
+
   it("says what to do with the name of a container", () => {
     const message = refusal("postgres://me:secret@db:5432/app");
     expect(message).toMatch(/points at "db", which looks like the name of a container.+localhost:5432\/app`\. Pass --allow-remote when/);
