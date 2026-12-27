@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { relative } from "node:path";
 
 import { readDbMeta } from "@branchkit/core/db-meta";
-import { writtenFile } from "@branchkit/core/env-injection";
+import { isIgnored, writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 
@@ -15,7 +15,7 @@ import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, primaryOnBase, type RepoPlace, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
-import { isIgnored, type RedirectResult } from "../env-refs";
+import type { RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
 import { folderOfBranch, isBranch, notCheckedOut } from "../named-branch";
 import { escaped, leftBehindText, quoted } from "../output/text";
