@@ -208,6 +208,17 @@ suite("the setup against a real Postgres", () => {
       expect(settings()).toMatchObject({ url: uriFor("shop") });
     });
 
+    it("goes on to the usual server when none of the databases that the packages name is the one", async () => {
+      for (const name of ["shop", "jobs"]) {
+        mkdirSync(join(repo, "apps", name), { recursive: true });
+        writeFileSync(join(repo, "apps", name, ".env"), `DATABASE_URL=${uriFor(name)}\n`);
+      }
+      const { frames, saved } = await guided(key("return", "down", "down", "return", "escape", "q"), { worktree: feature });
+      expect(frames.find((frame) => frame.includes("name several"))).toMatch(/❯ jobs +localhost:\d+, from apps\/jobs\/\.env/);
+      expect(frames.join("")).toContain("Base database URL");
+      expect(saved).toBe(false);
+    });
+
     it("can be left at every question, with nothing saved", async () => {
       const { err, frames, outcome } = await guided(key("return", "escape", "e", "return", "escape", "escape", "q"), { worktree: feature });
 
@@ -479,7 +490,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const summaries = frames.filter((frame) => frame.includes("Use this setup?")).map((frame) => frame.slice(frame.indexOf("\n")));
       expect(summaries).toHaveLength(2);
       expect(summaries[1]).toBe(summaries[0]);
-      expect(summaries[0]).toMatch(/Base database +shop +.*from your env file/);
+      expect(summaries[0]).toMatch(/Base database +shop +.*from .env/);
     });
 
     it("moves with j and k too, and passes over a key that does nothing", async () => {

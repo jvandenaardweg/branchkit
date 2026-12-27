@@ -1,0 +1,197 @@
+/**
+ * The first commands in a project that nobody set up: which database is found as the base, where a branch gets its
+ * connection string, and what is said when something is wrong. The real `runCli()` against a real Postgres of its own
+ * (testcontainers) and real git worktrees. Needs Docker and pg_dump/pg_restore on PATH; skips (never fails) without them.
+ */
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { withContext } from "./context";
+import { silent } from "./io";
+import { guided, key } from "./testing/guided";
+import type { Ran } from "./testing/project";
+import { useShop } from "./testing/shop";
+import { systemPgMajor } from "./testing/system-pg";
+
+const major = systemPgMajor();
+const suite = major === null ? describe.skip : describe;
+
+const SALE = "shop_dev_add_sale";
+
+suite("the first commands in a project", () => {
+  const shop = useShop(major as number);
+  const { git, sql, uriFor } = shop;
+  let repo = "";
+  let settingsFile = "";
+  beforeEach(() => {
+    ({ repo } = shop);
+    settingsFile = join(repo, ".git", "branchkit.json");
+  });
+
+  const at = (path: string, ...argv: string[]): Promise<Ran> => shop.cli([...argv, "--worktree", path]);
+  const read = (...path: string[]): string => readFileSync(join(...path), "utf8");
+  const write = (path: string, text: string): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  };
+  const url = (db: string, name = "DATABASE_URL"): string => `${name}=${uriFor(db)}\n`;
+  /** A worktree on the branch add-sale. */
+  function worktree(): string {
+    const path = join(shop.tmp, "add-sale");
+    git(repo, "worktree", "add", "-q", "-b", "add-sale", path);
+    return path;
+  }
+
+  describe("with a connection string that is wrong", () => {
+    it("saves nothing, says where it is from, and works once that is corrected", async () => {
+      git(repo, "switch", "-q", "-c", "add-sale");
+      write(join(repo, ".env"), url("shop_typo"));
+      const wrong = await at(repo, "new");
+      expect(wrong.code).toBe(1);
+      expect(wrong.err).toMatch(/base database "shop_typo" does not exist.+\nThe connection string is from \.env$/);
+      expect(existsSync(settingsFile)).toBe(false);
+
+      write(join(repo, ".env"), url("shop_development"));
+      expect(await at(repo, "new")).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+      expect(existsSync(settingsFile)).toBe(true);
+    }, 60_000);
+
+    it("says how to change one that is saved, and names the file in the primary checkout from a worktree", async () => {
+      const path = worktree();
+      write(join(repo, ".env"), url("shop_typo"));
+      expect((await at(path, "new")).err).toContain(`\nThe connection string is from ${join(repo, ".env")}`);
+
+      await sql("CREATE DATABASE shop_gone");
+      expect((await at(repo, "init", "--url", uriFor("shop_gone"), "--no-snapshot")).code).toBe(0);
+      await sql("DROP DATABASE shop_gone");
+      expect((await at(repo, "ls", "--url", uriFor("shop_gone"))).err).not.toContain("The connection string is from");
+      expect((await at(path, "new")).err).toMatch(/is from the saved setup, .+branchkit\.json\. `branchkit init --url <url>` changes it$/);
+    }, 60_000);
+
+    it("says so of a password that is refused, and of a $DATABASE_URL", async () => {
+      vi.stubEnv("DATABASE_URL", uriFor("shop_development", { name: "nobody", password: "wrong" }));
+      try {
+        expect((await at(repo, "ls")).err).toMatch(/authentication failed.+\nThe connection string is from \$DATABASE_URL$/);
+      } finally {
+        vi.stubEnv("DATABASE_URL", "");
+      }
+    }, 60_000);
+  });
+
+  it("says what a user needs that may not create databases, and passes on what else is refused", async () => {
+    await sql("CREATE ROLE limited LOGIN PASSWORD 'pw'");
+    try {
+      const path = worktree();
+      write(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development", { name: "limited", password: "pw" })}\n`);
+      const { code, err } = await at(path, "new");
+      expect(code).toBe(2);
+      expect(err).toContain('the Postgres user "limited" may not create databases');
+      expect(err).toContain('ALTER ROLE "limited" CREATEDB');
+    } finally {
+      await sql("DROP ROLE limited");
+    }
+
+    write(join(repo, ".env"), url("shop_development"));
+    const refused = Object.assign(new Error("must be owner"), { code: "42501" });
+    const failing = (before: (context: Parameters<Parameters<typeof withContext>[2]>[0]) => void): Promise<never> =>
+      withContext({ worktree: repo }, silent, (context) => {
+        before(context);
+        throw refused;
+      });
+    await expect(failing(() => undefined)).rejects.toBe(refused);
+    // Also when the server doesn't say what the user may do.
+    await expect(
+      failing(({ ctx }) => {
+        ctx.connector.withClient = () => Promise.reject(new Error("gone"));
+      })
+    ).rejects.toBe(refused);
+  }, 60_000);
+
+  describe("in a worktree", () => {
+    const made = async (path: string): Promise<string> => {
+      const { code, err, out } = await at(path, "new", "--json");
+      expect(code, err).toBe(0);
+      return (JSON.parse(out) as { envFile: string }).envFile.slice(path.length + 1);
+    };
+
+    it("writes .env where the project has its connection string there, with what else leads to the base", async () => {
+      write(join(repo, ".env"), url("shop_development") + url("shop_development", "DIRECT_URL"));
+      const path = worktree();
+      expect(await made(path)).toBe(".env");
+      expect(read(path, ".env")).toBe(url(SALE) + url(SALE, "DIRECT_URL"));
+      expect(existsSync(join(path, ".env.local"))).toBe(false);
+      expect(await made(path)).toBe(".env");
+      expect(JSON.parse((await at(path, "config", "--json")).out)).toMatchObject({ envFile: { source: "detected", value: ".env" } });
+    }, 60_000);
+
+    it.each<[why: string, prepare: (path: string) => void]>([
+      ["the project has one in .env.local too", () => write(join(repo, ".env.local"), url("shop_development"))],
+      ["the worktree has it there already", (path) => write(join(path, ".env.local"), url("shop_development"))],
+      ["git does not ignore .env", (path) => write(join(path, ".gitignore"), ".env.local\n")],
+      [
+        "git tracks .env",
+        (path) => {
+          write(join(path, ".env"), "PORT=1\n");
+          git(path, "add", "-f", ".env");
+        },
+      ],
+    ])(
+      "writes .env.local when %s",
+      async (_why, prepare) => {
+        const path = worktree();
+        prepare(path);
+        expect(await made(path)).toBe(".env.local");
+        expect(read(path, ".env.local")).toBe(url(SALE));
+      },
+      60_000
+    );
+  });
+
+  describe("in a monorepo", () => {
+    beforeEach(() => {
+      rmSync(join(repo, ".env"));
+      write(join(repo, "apps", "web", "package.json"), "{}\n");
+      git(repo, "add", "-A");
+      git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "web");
+      write(join(repo, "apps", "web", ".env"), url("shop_development"));
+    });
+
+    it("finds the base in the env file of a package, and gives the package in a worktree the same file", async () => {
+      // The same database, a test run's, one that is made of other variables, and none at all.
+      write(join(repo, "apps", "api", ".env"), url("shop_development").replace("localhost", "127.0.0.1"));
+      write(join(repo, "apps", "web", ".env.test"), url("shop_test"));
+      // eslint-disable-next-line no-template-curly-in-string
+      write(join(repo, "apps", "jobs", ".env"), "DATABASE_URL=postgres://${HOST}/jobs\n");
+      write(join(repo, "apps", "mail", ".env"), "DATABASE_URL=file:mail.db\n");
+      const path = worktree();
+      expect(await at(path, "new")).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
+      expect(read(path, "apps", "web", ".env")).toBe(url(SALE));
+
+      const { frames, saved } = await guided(key("return"), { worktree: repo }, { snapshot: false });
+      expect(frames.join("")).toMatch(/Base database +shop_development .+from apps\/(?:api|web)\/\.env/);
+      expect(saved).toBe(true);
+    }, 60_000);
+
+    it("asks which one when packages have different databases, and takes none by itself", async () => {
+      await sql("CREATE DATABASE shop_jobs");
+      write(join(repo, "apps", "jobs", ".env"), url("shop_jobs"));
+      const path = worktree();
+      const several =
+        /this project has several databases: shop_jobs in apps\/jobs\/\.env, shop_development in apps\/web\/\.env\. Choose the one/;
+      for (const command of [["new"], ["init", "--yes"]]) {
+        expect(await at(path, ...command)).toMatchObject({ code: 2, err: expect.stringMatching(several) });
+      }
+      expect(existsSync(settingsFile)).toBe(false);
+
+      const back = await guided(key("return", "escape", "q"), { worktree: repo });
+      expect(back.saved).toBe(false);
+      expect(back.frames.join("")).toContain("The env files of this project name several.");
+
+      const { saved } = await guided(key("return", "down", "return", "return"), { worktree: repo }, { snapshot: false });
+      expect(saved).toBe(true);
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ url: uriFor("shop_development") });
+    }, 60_000);
+  });
+});

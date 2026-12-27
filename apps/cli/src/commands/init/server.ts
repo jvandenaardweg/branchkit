@@ -7,10 +7,8 @@ import { codeOf, type ErrorCode, messageOf } from "@branchkit/core/errors";
 import { dbNameFromConnectionString, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { type DbMeta, kindOf, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { connectionStringForDb, createConnector, serverMajorVersion } from "@branchkit/node/pg-client";
-import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 
 import { assertBaseUrl, type ConnectionCandidate, isBranchNameOf, isDerivedDb, namingFor, serverAddress } from "../../context";
-import { normalHost } from "../../env-refs";
 
 interface ServerDb {
   meta: DbMeta;
@@ -94,6 +92,8 @@ export interface Base {
   /** What a refusal over `problem` is called. */
   code: ErrorCode;
   derived: boolean;
+  /** The env file that names it, relative to the primary checkout. */
+  file?: string;
   name: string;
   problem: string | null;
   server: Server | null;
@@ -102,10 +102,11 @@ export interface Base {
 }
 
 /** Connect to a candidate and judge it by the rules every command applies. Never throws: what is wrong is `problem`. */
-export async function checkBase(url: string, source: Base["source"], allowRemote: boolean): Promise<Base> {
+export async function checkBase(url: string, source: Base["source"], allowRemote: boolean, file?: string): Promise<Base> {
   const base: Base = {
     code: "BAD_BASE",
     derived: false,
+    file,
     name: dbNameFromConnectionString(url) ?? "(no database)",
     problem: null,
     server: null,
@@ -144,8 +145,8 @@ export async function checkBase(url: string, source: Base["source"], allowRemote
  */
 export async function findBase(candidates: ConnectionCandidate[], allowRemote: (source: Base["source"]) => boolean): Promise<Base | null> {
   let first: Base | null = null;
-  for (const [index, { source, url }] of candidates.entries()) {
-    const base = await checkBase(url, source, allowRemote(source));
+  for (const [index, { file, source, url }] of candidates.entries()) {
+    const base = await checkBase(url, source, allowRemote(source), file);
     const next = candidates.at(index + 1);
     const dropped =
       source === "env" &&
@@ -172,15 +173,6 @@ export async function findLocalServer(): Promise<{ server: Server; url: string }
   }
   return null;
 }
-
-/** The server of a usable connection string, however this machine is called in it. */
-export function serverKey(url: string): string {
-  const { host, port } = pgConnectionParams(url);
-  return `${normalHost(host)}:${port}`;
-}
-
-/** Server and database of a connection string: two that share it name the same family of databases. */
-export const familyKey = (url: string): string => `${serverKey(url)}/${dbNameFromConnectionString(url)}`;
 
 export const serverLabel = (url: string): string => serverAddress(url) ?? "not a postgres:// URL";
 

@@ -6,14 +6,15 @@
  * adapter auto-detected from the repo. Nothing is read from the desktop app.
  */
 import { readFile } from "node:fs/promises";
-import { join, posix, relative } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, posix, relative } from "node:path";
 
 import { type DirEntry, type ListDirEntries, memoizeListDirEntries, readDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
 import { findPrismaMigrationsPath } from "@branchkit/core/adapters/prisma";
 import { findPrisma8MigrationsPath } from "@branchkit/core/adapters/prisma-8";
-import { RefusalError } from "@branchkit/core/errors";
-import type { OnEvent } from "@branchkit/core/pg-ports";
+import { codeOf, type ErrorCode, RefusalError } from "@branchkit/core/errors";
+import type { OnEvent, PgConnector } from "@branchkit/core/pg-ports";
 import type { MigrationSettings } from "@branchkit/core/project-schema";
 import { dbNameFromConnectionString, defaultNamingForBase, type NamingConfig } from "@branchkit/core/worktree-naming";
 import { type DbMeta, hasRecord, kindOf, readDbMeta, readDbMetas, type WorktreeOpsContext } from "@branchkit/core/worktree-ops";
@@ -27,10 +28,11 @@ import { createWorktreeOpsContext } from "@branchkit/node/worktree-ops-factory";
 import { parse } from "pg-connection-string";
 
 import { type CheckoutSettings, type CloneSettings, loadSettings } from "./checkout-settings";
-import { LOOPBACK_HOSTS, readEnvValue } from "./env-refs";
+import { envFiles, isOtherMode, LOOPBACK_HOSTS, normalHost, readEnvValue } from "./env-refs";
 import { folderOf } from "./io";
+import { tilde } from "./output/text";
 import { localToolsIssue, pgToolsRoot, type ToolsFor, type ToolsIssue } from "./pg-tools";
-import { notInRepoError, SETTINGS_FILENAME, settingsIn } from "./settings";
+import { notInRepoError, SETTINGS_FILENAME, settingsIn, shownSettingsPath } from "./settings";
 
 export interface CliContext {
   /** The server may be another machine: asked for now, or saved by `init`. */
@@ -50,6 +52,8 @@ export interface CliContext {
   settings: CloneSettings;
   /** The setup saved by `init`, whether or not it exists. */
   settingsFile: string;
+  /** Where the connection string was found, for an error about it; null when it was given with the command. */
+  urlFrom: string | null;
   /** The top of the checkout, wherever in it the command runs. */
   worktreePath: string;
 }
@@ -257,6 +261,8 @@ export function migrationToolName(migration: Exclude<MigrationSettings, { type: 
 
 /** A connection string this invocation could use, and where it came from. */
 export interface ConnectionCandidate {
+  /** The env file it is from, relative to the primary checkout. */
+  file?: string;
   source: "dotenv" | "env" | "flag" | "saved";
   url: string;
 }
@@ -269,22 +275,52 @@ const baseEnvFiles = ({ envFile: { source, value } }: CheckoutSettings): string[
   ...new Set([...(source === "project" && value !== null ? [value] : []), ...BASE_ENV_FILES]),
 ];
 
-/** Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. */
+/** The server of a usable connection string, however this machine is called in it. */
+export function serverKey(url: string): string {
+  const { host, port } = pgConnectionParams(url);
+  return `${normalHost(host)}:${port}`;
+}
+
+/** Server and database of a connection string: two that share it name the same family of databases. */
+export const familyKey = (url: string): string => `${serverKey(url)}/${dbNameFromConnectionString(url)}`;
+
+/** The databases that the env files of the project's packages name in the variable, one connection string for each. */
+export function packageCandidates(mainWorktreeRoot: string, envKey: string): ConnectionCandidate[] {
+  const found = new Map<string, ConnectionCandidate>();
+  for (const file of envFiles(mainWorktreeRoot).filter((path) => dirname(path) !== "." && !isOtherMode(path))) {
+    const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
+    // One with another variable in it can't be read here.
+    if (url !== null && !url.includes("${") && serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
+      const key = familyKey(url);
+      found.set(key, found.get(key) ?? { file, source: "dotenv", url });
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. One of a package only
+ * when nothing else says it, and all packages that have one agree.
+ */
 export function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
   { main, saved }: Pick<CloneSettings, "main" | "saved">
 ): ConnectionCandidate[] {
-  const all: Array<{ source: ConnectionCandidate["source"]; url: string | null | undefined }> = [
+  const envKey = opts.envKey ?? main.envKey.value;
+  const all: Array<Omit<ConnectionCandidate, "url"> & { url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
     { source: "saved", url: saved?.url },
     { source: "env", url: process.env.DATABASE_URL },
     ...baseEnvFiles(main).map((file) => ({
+      file,
       source: "dotenv" as const,
-      url: readEnvValue(join(mainWorktreeRoot, file), opts.envKey ?? main.envKey.value),
+      url: readEnvValue(join(mainWorktreeRoot, file), envKey),
     })),
   ];
-  return all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
+  const found = all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
+  const inPackages = found.every(({ source }) => source === "env") ? packageCandidates(mainWorktreeRoot, envKey) : [];
+  return inPackages.length === 1 ? [...found, ...inPackages] : found;
 }
 
 /** The names derived from a base called `name`; null when it can't be one (`my-app`: only letters, digits and underscores are safe in the statements). */
@@ -319,12 +355,25 @@ export function assertBaseUrl(connectionString: string, allowRemote: boolean): s
   // Every verb here creates databases and disconnects clients, which is only ever
   // expected on a developer's own machine.
   if (!(allowRemote || isLocalTargets(targets))) {
+    const service = targets.hosts.find((host) => /^[a-z][\w-]*$/i.test(host) && !LOOPBACK_HOSTS.has(host.toLowerCase()));
+    if (service !== undefined) {
+      throw new RefusalError(
+        `the connection string points at "${service}", which looks like the name of a container. From this computer that server is usually at localhost, on the port it publishes: \`branchkit init --url postgres://user:password@localhost:5432/${baseDbName}\`. Pass --allow-remote when "${service}" can be reached from here, such as inside a dev container`,
+        { code: "REMOTE_SERVER" }
+      );
+    }
     throw new RefusalError(
       "the connection string points at a remote host — branchkit branches a local dev Postgres. Pass --allow-remote if this host really is your own dev server (e.g. a container's service name)",
       { code: "REMOTE_SERVER" }
     );
   }
   // A name the branch databases can't be derived from is refused here too, before anything relies on it.
+  if (!/^\w+$/.test(baseDbName)) {
+    throw new RefusalError(
+      `the database "${baseDbName}" can't be the base: Branchkit only works with names of letters, digits and underscores. Rename it, for example to ${baseDbName.replaceAll(/\W+/g, "_")}, and change the connection string`,
+      { code: "BAD_NAME" }
+    );
+  }
   defaultNamingForBase(baseDbName);
   return baseDbName;
 }
@@ -367,6 +416,66 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
   return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
 }
 
+/** The packages of the project name several databases, and nothing says which one is the base. */
+export const severalBasesError = (candidates: ConnectionCandidate[]): RefusalError =>
+  new RefusalError(
+    `this project has several databases: ${candidates.map(({ file, url }) => `${savedBaseName(url)} in ${file}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
+    { code: "NO_CONNECTION_STRING" }
+  );
+
+/** Where to change the connection string of `candidate`, for an error about it; null when it was given with the command. */
+function whereFrom(
+  { file = "", source }: ConnectionCandidate,
+  { inPrimary, mainWorktreeRoot, settingsFile }: Pick<RepoPlace, "inPrimary" | "mainWorktreeRoot" | "settingsFile">
+): string | null {
+  const places: Record<ConnectionCandidate["source"], string | null> = {
+    dotenv: inPrimary ? file : tilde(join(mainWorktreeRoot, file), homedir()),
+    env: "$DATABASE_URL",
+    flag: null,
+    saved: `the saved setup, ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}. \`branchkit init --url <url>\` changes it`,
+  };
+  return places[source] && `The connection string is from ${places[source]}`;
+}
+
+/** What can be wrong with a connection string itself. */
+const ABOUT_THE_URL: readonly ErrorCode[] = [
+  "BAD_BASE",
+  "BAD_CONNECTION_STRING",
+  "BAD_NAME",
+  "NO_BASE",
+  "REMOTE_SERVER",
+  "UNREACHABLE_SERVER",
+];
+
+/** Runs `fn`, and has an error with one of `codes` say where the connection string is `from`. So does a login that is refused. */
+async function sayingFrom<T>(from: string | null, codes: readonly ErrorCode[], fn: () => T | Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    // Postgres' own codes for that start with 28.
+    if (
+      from !== null &&
+      error instanceof Error &&
+      (codes.includes(codeOf(error)) || String((error as { code?: unknown }).code).startsWith("28"))
+    ) {
+      error.message += `\n${from}`;
+    }
+    throw error;
+  }
+}
+
+/** Whether Postgres refused something to the role, however far down in `error` that is. */
+const isNotAllowed = (error: unknown): boolean =>
+  error instanceof Error && ((error as { code?: unknown }).code === "42501" || isNotAllowed(error.cause));
+
+/** The role of the connection when it may not create databases; null when it may. */
+async function roleWithoutDatabases(connector: PgConnector): Promise<string | null> {
+  const { rows } = await connector.withClient("postgres", (client) =>
+    client.query<{ name: string }>("SELECT rolname AS name FROM pg_roles WHERE rolname = current_user AND NOT (rolcreatedb OR rolsuper)")
+  );
+  return rows.at(0)?.name ?? null;
+}
+
 /** Run `fn` with this invocation's context, always releasing the connection. */
 export async function withContext<T>(
   opts: Parameters<typeof buildContext>[0],
@@ -375,7 +484,16 @@ export async function withContext<T>(
 ): Promise<T> {
   const context = await buildContext(opts, onEvent);
   try {
-    return await fn(context);
+    return await sayingFrom(context.urlFrom, ["NO_BASE"], () => fn(context));
+  } catch (error) {
+    const role = isNotAllowed(error) ? await roleWithoutDatabases(context.ctx.connector).catch(() => null) : null;
+    if (role !== null) {
+      throw new RefusalError(
+        `the Postgres user "${role}" may not create databases, and Branchkit makes one for each branch. Allow it once, as a superuser: ALTER ROLE "${role}" CREATEDB`,
+        { cause: error, code: "MISSING_RIGHTS" }
+      );
+    }
+    throw error;
   } finally {
     await context.dispose();
   }
@@ -387,17 +505,22 @@ export async function buildContext(
   onEvent: OnEvent
 ): Promise<CliContext> {
   const place = opts.place ?? (await locateRepo(folderOf(opts)));
-  const { inPrimary, mainWorktreeRoot, settingsFile, worktreePath } = place;
+  const { mainWorktreeRoot, worktreePath } = place;
   // With --url the saved setup still says which env file to write, just not where to connect.
   const settings = await loadSettings(place);
-  const { main, saved } = settings;
+  const { main } = settings;
   for (const warning of settings.at(worktreePath).project?.warnings ?? []) {
     onEvent({ data: `warning: ${warning}`, type: "log" });
   }
   const candidates = connectionCandidates(opts, mainWorktreeRoot, settings);
-  const candidate = await pickConnection(candidates, Boolean(opts.allowRemote));
+  const pick = (): Promise<ConnectionCandidate | undefined> => pickConnection(candidates, Boolean(opts.allowRemote));
+  const candidate = await (candidates.length === 0 ? pick() : sayingFrom(whereFrom(candidates[0], place), ABOUT_THE_URL, pick));
   if (!candidate) {
     const { envKey } = main;
+    const inPackages = packageCandidates(mainWorktreeRoot, envKey.value);
+    if (inPackages.length > 0) {
+      throw severalBasesError(inPackages);
+    }
     const here = settings.at(worktreePath).envKey;
     const onlyHere =
       here.source === "project" && here.value !== envKey.value
@@ -408,6 +531,20 @@ export async function buildContext(
       { code: "NO_CONNECTION_STRING" }
     );
   }
+  const urlFrom = whereFrom(candidate, place);
+  return sayingFrom(urlFrom, ABOUT_THE_URL, () => openContext(opts, place, settings, candidate, urlFrom, onEvent));
+}
+
+/** The context for the connection string of `candidate`. */
+async function openContext(
+  opts: { allowRemote?: boolean },
+  { inPrimary, mainWorktreeRoot, settingsFile, worktreePath }: RepoPlace,
+  settings: CloneSettings,
+  candidate: ConnectionCandidate,
+  urlFrom: string | null,
+  onEvent: OnEvent
+): Promise<CliContext> {
+  const { main, saved } = settings;
   const connectionString = candidate.url;
   const allowRemote = Boolean(opts.allowRemote || (candidate.source === "saved" && saved?.allowRemote));
   const baseDbName = assertBaseUrl(connectionString, allowRemote);
@@ -474,6 +611,7 @@ export async function buildContext(
     naming,
     settings,
     settingsFile,
+    urlFrom,
     worktreePath,
   };
 }

@@ -22,9 +22,9 @@ export interface Io {
   ): Promise<T | null>;
   /**
    * Ask a yes/no question ("Continue?" unless given); refuses (throws) when there is no terminal to ask on, and then names the
-   * flags that say yes (`--yes` unless given).
+   * flags that say yes (`--yes` unless given). `enterIsYes`: only for what is easy to take back.
    */
-  confirm(prompt: string, question?: string, flags?: string): Promise<boolean>;
+  confirm(prompt: string, question?: string, flags?: string, enterIsYes?: boolean): Promise<boolean>;
   err(line: string): void;
   /** Whether both ends are a terminal a full-screen view can take over; bare `branchkit` prints the plain tree otherwise. */
   interactive?: boolean;

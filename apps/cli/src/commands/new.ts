@@ -38,12 +38,14 @@ async function branchDbName(context: CliContext, branch: string, own: string | n
 }
 
 /** After the first `new` of a branch in the primary checkout: have git change the env file as well on the next switch. */
-async function offerHook({ mainWorktreeRoot }: CliContext, io: Io): Promise<void> {
+async function offerHook({ mainWorktreeRoot }: CliContext, io: Io, dbName: string): Promise<void> {
   const isWanted =
     io.interactive &&
     (await io.confirm(
-      "The env file does not follow yet when you switch branches.",
-      "Add a git hook that points it to the right database?"
+      `When you switch branches, this folder keeps using ${dbName}, also on the main branch.`,
+      "Add a git hook that switches the database along?",
+      undefined,
+      true
     ));
   // The database is there, whatever comes of this.
   io.err(isWanted ? await installHook(mainWorktreeRoot).catch(messageOf) : HOOK_HINT);
@@ -123,7 +125,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     const { dropped, leftOver } = await sweep(target, io);
     print(globals, io, { ...made, created: !existing, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
     if (needsHook) {
-      await offerHook(target, io);
+      await offerHook(target, io, made.database);
     }
   });
 }

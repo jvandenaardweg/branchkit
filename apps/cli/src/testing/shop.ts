@@ -14,7 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import type { Io } from "../io";
 import { runCli } from "./documented-cli";
 import type { Ran } from "./project";
-import { useServer } from "./server";
+import { type Server, useServer } from "./server";
 
 export interface Shop {
   /** Run the CLI; without `confirm` there is no terminal to ask on. What it asks is in `err` too. */
@@ -25,7 +25,7 @@ export interface Shop {
   sql(text: string, db?: string): Promise<Record<string, unknown>[]>;
   /** The folder that all of it is in. */
   tmp: string;
-  uriFor(db: string): string;
+  uriFor: Server["uriFor"];
 }
 
 /** The project, for all tests of a suite. */
@@ -36,9 +36,9 @@ export function useShop(major: number): Shop {
       const [err, out]: [string[], string[]] = [[], []];
       const io: Io = {
         color: false,
-        confirm: (prompt, question) => {
-          err.push(prompt);
-          return confirm(prompt, question);
+        confirm: (...asked) => {
+          err.push(asked[0]);
+          return confirm(...asked);
         },
         err: (line) => err.push(line),
         out: (line) => out.push(line),

@@ -49,7 +49,7 @@ suite("a project with settings of its own", () => {
     commit({ envKey: "POSTGRES_URL" });
     await ok("new", "--worktree", hotfix);
     expect(existsSync(saved())).toBe(false);
-    expect(read(hotfix, ".env.local")).toContain(`POSTGRES_URL=${uriFor("shop_dev_hotfix")}`);
+    expect(read(hotfix, ".env")).toContain(`POSTGRES_URL=${uriFor("shop_dev_hotfix")}`);
     expect(JSON.parse((await ok("env", "--json", "--worktree", hotfix)).out)).toMatchObject({
       env: { POSTGRES_URL: uriFor("shop_dev_hotfix") },
     });
@@ -97,7 +97,7 @@ suite("a project with settings of its own", () => {
     const { err } = await ok("new", "--worktree", hotfix);
     expect(err).toContain(`warning: allowRemote in ${join(hotfix, "branchkit.json")} does nothing`);
     expect(err).toContain(`warning: url in ${join(hotfix, "branchkit.json")} does nothing`);
-    expect(read(hotfix, ".env.local")).toContain(`OTHER_URL=${uriFor("shop_dev_hotfix")}`);
+    expect(read(hotfix, ".env")).toContain(`OTHER_URL=${uriFor("shop_dev_hotfix")}`);
 
     git("switch", "-q", "-c", "theirs");
     write(repo, { envKey: "OTHER_URL" });

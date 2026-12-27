@@ -10,6 +10,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { askGit, findMainBranch } from "@branchkit/node/git";
 
 import type { RepoPlace } from "./context";
+import { detectEnvFile } from "./env-refs";
 import {
   DEFAULT_ENV_KEY,
   type EnvSettings,
@@ -132,8 +133,18 @@ export async function loadSettings(
   saved = readSettings(place.settingsFile)
 ): Promise<CloneSettings> {
   const onMain = await readMainFile(place);
+  const { mainWorktreeRoot, settingsFile } = place;
   return {
-    at: (worktreePath) => resolve(saved, readProjectFile(worktreePath, place.settingsFile) ?? onMain),
+    at: (worktreePath) => {
+      const here = resolve(saved, readProjectFile(worktreePath, settingsFile) ?? onMain);
+      // In the primary checkout the setting that is there is changed, in whatever file.
+      return here.envFile.value !== null || worktreePath === mainWorktreeRoot
+        ? here
+        : {
+            ...here,
+            injection: injectionFor(detectEnvFile(worktreePath, mainWorktreeRoot, here.envKey.value).targetFile, here.envKey.value),
+          };
+    },
     main: resolve(saved, onMain),
     saved,
   };

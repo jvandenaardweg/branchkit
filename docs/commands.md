@@ -154,8 +154,8 @@ branchkit protect
 ## Switch branches in one folder
 
 Without worktrees, your env file still points to the old database after you switch branches.
-`branchkit run` starts your app on the right one anyway. To have the env file follow by itself, add
-the git hook once:
+`branchkit run` starts your app on the right one anyway. To have the env file follow by itself, say
+yes to the git hook that `branchkit new` offers, or add it later:
 
 ```bash
 branchkit hook install

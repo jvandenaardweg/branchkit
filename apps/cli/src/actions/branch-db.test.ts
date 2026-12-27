@@ -61,6 +61,7 @@ beforeEach(() => {
     naming,
     settings: savedSettingsOnly(null),
     settingsFile: join(repo, ".git", "branchkit.json"),
+    urlFrom: null,
     toolsIssue: () => null,
     worktreePath: repo,
   };

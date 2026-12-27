@@ -9,7 +9,14 @@ import { RefusalError } from "@branchkit/core/errors";
 import { readSnapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
-import { dropCheckpointsOf, dropWorktreeDb, forkWorktreeDb, readDbMetas, refreshSnapshot } from "@branchkit/core/worktree-ops";
+import {
+  assertBaseExists,
+  dropCheckpointsOf,
+  dropWorktreeDb,
+  forkWorktreeDb,
+  readDbMetas,
+  refreshSnapshot,
+} from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
 import { type Checkout, listBranchDbs, readCheckout, settleCheckout } from "@branchkit/node/checkout";
 import {
@@ -155,6 +162,10 @@ async function claimBranch(context: CliContext): Promise<string> {
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
+  if (context.settings.saved === null) {
+    // A setup that is saved goes before the env files: one with a typo in it would stay when that is corrected there.
+    await assertBaseExists(ctx);
+  }
   // The env file that changes now can be the only one that names the base.
   saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);

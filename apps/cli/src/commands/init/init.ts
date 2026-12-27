@@ -8,6 +8,7 @@
 import { CodedError, messageOf, RefusalError } from "@branchkit/core/errors";
 
 import { DAYS_KEPT } from "../../actions/left-over";
+import { severalBasesError } from "../../context";
 import { folderOf, type Globals, type Io, progress } from "../../io";
 import { plural } from "../../output/text";
 import { readSettings, settingsPath } from "../../settings";
@@ -119,6 +120,10 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ({ agents, autoPrunes, built, ignoredIn, moved, sharesIds } = done);
   } else {
     if (setup.draft.base === null) {
+      const inPackages = setup.inPackages();
+      if (inPackages.length > 0) {
+        throw severalBasesError(inPackages);
+      }
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
         code: "NO_CONNECTION_STRING",
       });

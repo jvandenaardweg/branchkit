@@ -5,7 +5,6 @@ import { homedir } from "node:os";
 import { basename, posix } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
-import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
@@ -18,18 +17,32 @@ import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
   type CliContext,
+  type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
+  familyKey,
   isDerivedDb,
   locateRepo,
   mainBranch,
   migrationToolName,
   namingFor,
+  packageCandidates,
   type RepoPlace,
   savedBaseName,
+  serverKey,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
+import {
+  detectEnvFile,
+  envSpot,
+  envSpotProblem,
+  familyOf,
+  findEnvRefs,
+  isIgnored,
+  isLeftover,
+  onlyForTests,
+  removeLeftover,
+} from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
@@ -45,7 +58,7 @@ import {
 } from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
-import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
+import { type Base, checkBase, findBase, type Server, serverLabel } from "./server";
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
 export async function checkEnvFile(
@@ -196,7 +209,7 @@ export class Setup {
   async chooseRemote(allow: boolean): Promise<void> {
     this.allowRemoteChosen = allow;
     const { base } = this.draft;
-    this.draft.base = base && (await this.check(base.url, base.source));
+    this.draft.base = base && (await this.check(base.url, base.source, base.file));
   }
 
   /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
@@ -236,12 +249,22 @@ export class Setup {
     }
   }
 
-  check(url: string, source: Base["source"]): Promise<Base> {
-    return checkBase(url, source, this.allowsRemote(source));
+  check(url: string, source: Base["source"], file?: string): Promise<Base> {
+    return checkBase(url, source, this.allowsRemote(source), file);
+  }
+
+  /** The databases that the project's packages name. With one it is found already, with more they are to choose from. */
+  inPackages(): ConnectionCandidate[] {
+    return packageCandidates(this.mainWorktreeRoot, this.draft.envKey);
   }
 
   envFileShown(): string {
-    return this.draft.envFile ?? detectInjectionTarget(this.worktreePath).targetFile;
+    return this.draft.envFile ?? this.envFileFound();
+  }
+
+  /** The env file that a worktree gets when none is chosen. */
+  envFileFound(): string {
+    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey).targetFile;
   }
 
   async envProblem(): Promise<string | null> {
@@ -334,6 +357,7 @@ export class Setup {
     const checked = invalid === null ? await checkEnvFile(this.worktreePath, file) : { note: null, problem: invalid };
     return {
       base: base && {
+        file: base.file,
         name: base.name,
         problem: base.problem,
         server: serverLabel(base.url),

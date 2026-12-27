@@ -360,8 +360,8 @@ suite("the commands when something is off", () => {
     }
     expect(await dbNames()).toContain(own);
     expect(await dbNames()).not.toContain("shop_dev_hotfix");
-    expect(readFileSync(join(project.feature, ".env.local"), "utf8")).toContain(own);
-    expect(existsSync(join(sub, ".env.local"))).toBe(false);
+    expect(readFileSync(join(project.feature, ".env"), "utf8")).toContain(own);
+    expect(existsSync(join(sub, ".env"))).toBe(false);
   }, 60_000);
 
   it("lists the worktrees while no branch has a database", async () => {
@@ -410,7 +410,7 @@ suite("the commands when something is off", () => {
   it("new and reset: warn while git would take the connection string into a commit", async () => {
     const { hotfix, repo } = project;
     // The second rule names a folder that the worktree is in, not one inside it.
-    writeFileSync(join(hotfix, ".gitignore"), `.env\n${basename(dirname(hotfix))}/\n`);
+    writeFileSync(join(hotfix, ".gitignore"), `${basename(dirname(hotfix))}/\n`);
     const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
     const made = await ok("new", "--json", "--worktree", hotfix);
     expect(made.err).toContain(warning);
@@ -477,7 +477,9 @@ suite("the commands when something is off", () => {
 
   it("rm: says which env files still lead to the database that is gone", async () => {
     const { feature, repo } = project;
-    writeFileSync(join(feature, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+    for (const file of [".env", ".env.local"]) {
+      writeFileSync(join(feature, file), `DATABASE_URL=${uriFor("shop")}\n`);
+    }
     await inFeature(["new"]);
     const { err, out } = await ok("rm", "--yes", "--json", "--worktree", feature);
     expect(err).toContain(

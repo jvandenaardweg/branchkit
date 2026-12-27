@@ -185,8 +185,8 @@ describe("redirecting a worktree's env files", () => {
     const own = "URL=postgres://localhost:5432/analytics\n";
     const root = checkout({ "apps/api/index.js": "", "apps/web/.env": own, ".env": "URL=1\n" });
 
-    expect(redirect(root, main)).toEqual({ changed: [{ file: "apps/api/.env.local", keys: ["URL"] }], left: [] });
-    expect(envFiles(root)).toEqual([".env", "apps/api/.env.local", "apps/web/.env"]);
+    expect(redirect(root, main)).toEqual({ changed: [{ file: "apps/api/.env", keys: ["URL"] }], left: [] });
+    expect(envFiles(root)).toEqual([".env", "apps/api/.env", "apps/web/.env"]);
     expect(read(root, "apps/web/.env")).toBe(own);
   });
 

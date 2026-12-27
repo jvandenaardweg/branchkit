@@ -465,12 +465,19 @@ export async function refreshSnapshot(ctx: WorktreeOpsContext): Promise<void> {
   await withSnapshotLock(ctx, () => refreshSnapshotLocked(ctx));
 }
 
+/** Refuses when the base is not on the server. */
+export async function assertBaseExists({ connector, naming }: Pick<WorktreeOpsContext, "connector" | "naming">): Promise<void> {
+  if (!(await databaseExists(connector, naming.baseDbName))) {
+    throw new CodedError(`base database "${naming.baseDbName}" does not exist — start your stack and migrate it first`, {
+      code: "NO_BASE",
+    });
+  }
+}
+
 /** {@link refreshSnapshot} for callers that hold the snapshot lock. `why` a full copy is needed, for its label. */
 async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
-  if (!(await databaseExists(ctx.connector, baseDbName))) {
-    throw new CodedError(`base database "${baseDbName}" does not exist — start your stack and migrate it first`, { code: "NO_BASE" });
-  }
+  await assertBaseExists(ctx);
   await assertSnapshotReplaceable(ctx);
   const staging = stagingTargets(ctx.naming);
   // As large as base, and listed nowhere: left behind by a promote or a reset that was cut short.

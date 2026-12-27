@@ -34,7 +34,7 @@ const isOwnFile = (text: string): boolean =>
   /^#!\/bin\/sh\n\[ "\$3" = 0 \] \|\| PATH=.* branchkit hook post-checkout "\$@" \|\| true\n$/.test(text);
 
 export const HOOK_HINT =
-  "The env file does not follow yet when you switch branches: `branchkit hook install` adds a git hook that points it to the right database";
+  "The env file does not follow yet when you switch branches: `branchkit hook install` adds a git hook that points it to the right database. Without that, run `branchkit new` or, on the main branch, `branchkit use-base` after each switch";
 
 const readText = (path: string): string => (existsSync(path) ? readFileSync(path, "utf8") : "");
 
