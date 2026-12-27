@@ -589,6 +589,18 @@ suite("the interactive view against a real Postgres", () => {
       expect(names(frames.at(-1))).toEqual(all);
       expect(last).not.toContain("Find:");
     }, 60_000);
+
+    it("finds a branch as git writes it, and takes a space alone for nothing typed", async () => {
+      expect((await find(...type("dev-fea"), ...key("return"))).at(-2)).toEqual(["❯shop_dev_feature"]);
+      expect((await find(...type(" "), ...key("return"))).slice(-2)).toEqual([all, all]);
+    }, 60_000);
+
+    it("leaves the tree's own selection alone: that goes along to the database that is ready meanwhile", async () => {
+      const { change, close, open } = server();
+      const steps = [at("hotfix"), close, ...key("n"), ...early([{ sequence: "/" }, ...type("snap")]), open, ...key("escape")];
+      const { frames } = await view(project.feature, steps, { change });
+      expect(names(frames.at(-1))).toContain("❯shop_dev_hotfix");
+    }, 60_000);
   });
 
   describe("the env file", () => {

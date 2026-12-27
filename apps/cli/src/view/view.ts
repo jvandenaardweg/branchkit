@@ -81,6 +81,15 @@ function envStateAt({ naming, settings }: CliContext, path: string, database: st
 const primaryEnvFile = (context: CliContext): Promise<string | undefined> =>
   envFileFor({ ...context, worktreePath: context.mainWorktreeRoot }).catch(() => undefined);
 
+/** Where the cursor is: on the row called `name`, or at `index` once that one is gone. */
+interface Cursor {
+  index: number;
+  name: string | null;
+}
+
+/** What is typed as a name is written, also the branch's own: `add-sale` finds `shop_dev_add_sale`. */
+const lettersOf = (typed: string): string => typed.replaceAll(/[^\p{L}\p{M}\p{N}_]+/gu, " ").trim();
+
 /** An action running in the background. */
 interface Job {
   activity: Activity;
@@ -113,11 +122,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context), primaryEnvFile(context)]);
   let [ids, tree, primaryFile] = await load();
   let rows: TreeDb[] = [];
-  let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
   // primary checkout, the first worktree still to choose is the next step.
   const next = opening === undefined ? undefined : tree.databases.find((db) => db.role === "worktree" && !db.usesBase);
-  let selectedName: string | null = tree.databases.find((db) => db.current && db.role === "worktree")?.name ?? next?.name ?? tree.currentDb;
+  let cursor: Cursor = {
+    index: 0,
+    name: tree.databases.find((db) => db.current && db.role === "worktree")?.name ?? next?.name ?? tree.currentDb,
+  };
   let top = 0;
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
@@ -144,8 +155,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   /** A page in place of the tree, until a key closes it. */
   let page: (() => string[]) | null = null;
-  /** What is typed to find a database, which leaves only the rows that match; null while nobody looks for one. */
-  let find: Field | null = null;
+  /** A search for a database, which leaves only the rows that match. With a cursor of its own: a job that ends meanwhile still moves the other one along. */
+  let find: { cursor: Cursor; field: Field } | null = null;
   let update: string | null = null;
 
   let loads = 0;
@@ -194,7 +205,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       color: terminal.color,
       // The gutter takes four columns, and the last one stays free (see layoutFrame).
       columns: terminal.columns() - 5,
-      find: find?.value,
+      find: find ? lettersOf(find.field.value) : "",
       home: homedir(),
       naming: context.naming,
       now,
@@ -203,11 +214,12 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       startCopies: tree.startCopies,
     });
     rows = view.rows.map((row) => row.db);
-    const named = rows.findIndex((db) => db.name === selectedName);
-    selected = named === -1 ? Math.max(0, Math.min(selected, rows.length - 1)) : named;
+    const at = find?.cursor ?? cursor;
+    const named = rows.findIndex((db) => db.name === at.name);
+    const selected = named === -1 ? Math.max(0, Math.min(at.index, rows.length - 1)) : named;
     // None when nothing matches what is typed.
     const db: TreeDb | undefined = rows[selected];
-    selectedName = db?.name ?? null;
+    Object.assign(at, { index: selected, name: db?.name ?? null });
     const layout = layoutFrame(
       {
         // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
@@ -225,7 +237,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         prompt:
           find === null
             ? prompt
-            : { ...find, help: db ? "enter go to it  ↑↓ select  esc back" : "nothing found  esc back", kind: "input", label: "Find" },
+            : { ...find.field, help: db ? "enter go to it  ↑↓ select  esc back" : "nothing found  esc back", kind: "input", label: "Find" },
         rows: view.rows.map((row) => row.text),
         here: rows.findIndex((row) => row.current),
         selected,
@@ -382,15 +394,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         if (id !== "copy" && id !== "env") {
           await reload();
         }
-        if (selectedName !== db.name) {
+        if (cursor.name !== db.name) {
           // The user has moved on: the next key is for the row they are on.
           return;
         }
         if (db.role === "worktree") {
           // Its row is gone once it has a database: follow it there.
-          selectedName = tree.databases.find((other) => other.path === db.path)?.name ?? selectedName;
+          cursor.name = tree.databases.find((other) => other.path === db.path)?.name ?? cursor.name;
         } else if (id === "new" || id === "fork") {
-          selectedName = tree.currentDb;
+          cursor.name = tree.currentDb;
         }
       }
     );
@@ -640,8 +652,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       input = name;
     }
     // A job that finished while the question was up may have changed the tree: ask again.
-    const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === id);
-    if (rows[selected].name !== db.name || !fresh || fresh.locked) {
+    const fresh = actionsAt(rows[cursor.index]).find((candidate) => candidate.id === id);
+    if (rows[cursor.index].name !== db.name || !fresh || fresh.locked) {
       prompt = hint("the tree changed meanwhile — nothing done");
       return;
     }
@@ -649,36 +661,40 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     start(id, action.label, db, input, shown);
   };
 
+  /** The row that is at `to` now, or the first or last one. */
+  const cursorAt = (to: number): Cursor => {
+    const index = Math.max(0, Math.min(rows.length - 1, to));
+    return { index, name: rows[index]?.name ?? null };
+  };
   const move = (to: number): void => {
-    selected = Math.max(0, Math.min(rows.length - 1, to));
-    selectedName = rows[selected]?.name ?? null;
+    cursor = cursorAt(to);
   };
 
-  /** /: only the databases whose name matches what is typed, until enter goes to one of them or esc back to where it began. */
+  /** /: only the databases whose name matches what is typed, until enter goes to one of them or esc back to the tree as it was. */
   const findDatabase = async (): Promise<void> => {
-    const before = selectedName;
-    let field: Field = { cursor: 0, value: "" };
     prompt = null;
+    find = { cursor: { ...cursor }, field: { cursor: 0, value: "" } };
     for (;;) {
-      find = field;
       draw();
       const key = await terminal.readKey();
       if (isEnter(key) || isCancel(key)) {
+        if (isEnter(key) && find.cursor.name !== null) {
+          ({ cursor } = find);
+        }
         find = null;
-        selectedName = isCancel(key) ? before : (selectedName ?? before);
         return;
       }
       if (key.name === "up" || key.name === "down") {
-        move(selected + (key.name === "up" ? -1 : 1));
+        find.cursor = cursorAt(find.cursor.index + (key.name === "up" ? -1 : 1));
         continue;
       }
-      const edited = editField(field, key);
-      if (edited.value !== field.value) {
-        // Another best match, or the whole tree again.
-        selected = 0;
-        selectedName = edited.value === "" ? before : null;
+      const field = editField(find.field, key);
+      const letters = lettersOf(field.value);
+      if (letters !== lettersOf(find.field.value)) {
+        // The best match of what is typed now, or the whole tree again.
+        find.cursor = letters === "" ? { ...cursor } : { index: 0, name: null };
       }
-      field = edited;
+      find.field = field;
     }
   };
 
@@ -726,19 +742,19 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       } else if (key.name === "escape") {
         prompt = null;
       } else if (key.name === "up" || key.name === "k") {
-        move(selected - 1);
+        move(cursor.index - 1);
       } else if (key.name === "down" || key.name === "j") {
-        move(selected + 1);
+        move(cursor.index + 1);
       } else if (key.name === "pageup") {
-        move(selected - pageRows);
+        move(cursor.index - pageRows);
       } else if (key.name === "pagedown") {
-        move(selected + pageRows);
+        move(cursor.index + pageRows);
       } else if (key.name === "home") {
         move(0);
       } else if (key.name === "end") {
         move(rows.length - 1);
       } else if (key.name !== "resize") {
-        const db = rows[selected];
+        const db = rows[cursor.index];
         const pressed = isEnter(key) ? "enter" : key.name;
         const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === pressed);
         if (action) {
