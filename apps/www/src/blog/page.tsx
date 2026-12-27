@@ -299,7 +299,11 @@ const WrittenBy = () => (
       </p>
       <Profiles />
     </div>
-    <p>{AUTHOR.story}</p>
+    <p>
+      {AUTHOR.story[0]}
+      <External href={AUTHOR.company.url}>{AUTHOR.company.name}</External>
+      {AUTHOR.story[1]}
+    </p>
   </section>
 );
 

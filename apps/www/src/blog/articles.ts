@@ -27,8 +27,11 @@ export const AUTHOR = {
   linkedin: "https://www.linkedin.com/in/jvandenaardweg/",
   job: "Founding engineer",
   company: { name: "Promptwatch", url: "https://promptwatch.com" },
-  story:
-    "Branchkit began as an internal tool at Promptwatch, where I’m the founding engineer. It kept our branches from breaking each other’s databases. In July 2026 it became a project of its own, and I still use it at Promptwatch all the time.",
+  /** What comes before and after the name of the company, which is a link. */
+  story: [
+    "At ",
+    ", where I’m the founding engineer, we run multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work. That’s why I built Branchkit. Since July 2026 it’s a project of its own, and I still use it at Promptwatch all the time.",
+  ],
 };
 
 /** What the overview says at the top. */
