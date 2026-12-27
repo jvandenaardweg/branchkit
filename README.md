@@ -4,6 +4,8 @@
 
 # Branchkit
 
+Free, open source database branching for your local Postgres.
+
 [![Latest release](https://img.shields.io/github/v/release/jvandenaardweg/branchkit)](https://github.com/jvandenaardweg/branchkit/releases/latest)
 [![License](https://img.shields.io/github/license/jvandenaardweg/branchkit)](LICENSE)
 
@@ -19,8 +21,7 @@ whatever you like in it, and your other branches keep working. That helps when y
 two features, and even more when a few AI agents work at the same time.
 
 It uses the Postgres you already run, also in Docker, and works with any ORM. There is no account,
-and your data stays on your machine. It's made for local development, so keep it away from
-production.
+and your data stays on your machine. It's for local development, not for production.
 
 ## Install
 
