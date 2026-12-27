@@ -45,6 +45,9 @@ export interface MergeResult {
 export const mergeFlags = ({ skip }: MergeSettings): string[] => skip.map((name) => `--skip ${quoted(name)}`);
 
 /** How many conflicts, and how many rows of anything else, are listed. A program gets them all. */
+/** Each verb as it is said of what is done. */
+export const DONE = { merge: "merged", sync: "synced" } as const;
+
 const MAX_CONFLICTS = 20;
 const MAX_ROWS = 10;
 /** The most a value takes, so that three fit next to each other. */
@@ -177,7 +180,7 @@ export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boo
   const some = cameOver(result);
   return some === ""
     ? `nothing to ${verb}: ${into} has what changed in ${from}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`
-    : `nothing ${verb === "merge" ? "merged" : "synced"} from ${from} into ${into}${some}`;
+    : `nothing ${DONE[verb]} from ${from} into ${into}${some}`;
 }
 
 /**

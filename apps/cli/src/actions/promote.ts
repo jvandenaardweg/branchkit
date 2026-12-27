@@ -144,5 +144,5 @@ export async function planPromoteUndo(context: CliContext): Promise<{ backup: st
 }
 
 /** Replace the base (and the snapshot) with a copy of `backup`. Returns the name of the backup of what the base was until now. */
-export const undoPromote = ({ ctx, mainWorktreeRoot }: CliContext, backup: string): Promise<string | null> =>
-  finishing(ctx, "undo", (held) => restoreBackupDb(held, backup, mainWorktreeRoot));
+export const restoreBackup = ({ ctx, mainWorktreeRoot }: CliContext, backup: string): Promise<string | null> =>
+  finishing(ctx, "restore", (held) => restoreBackupDb(held, backup, mainWorktreeRoot));

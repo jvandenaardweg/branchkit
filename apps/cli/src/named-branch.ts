@@ -21,7 +21,7 @@ export async function folderOfBranch({ mainWorktreeRoot }: Repo, branch: string)
 
 /** Whether git has a branch with this name. */
 export const isBranch = async ({ mainWorktreeRoot }: Repo, name: string): Promise<boolean> =>
-  (await listLocalBranches(mainWorktreeRoot))?.has(name) ?? false;
+  (await listLocalBranches(mainWorktreeRoot))?.has(name) === true;
 
 /** For a branch that is in no folder. `is`: what there is to say of it. */
 export const notCheckedOut = (branch: string, is = ""): RefusalError =>
@@ -42,7 +42,7 @@ export async function withFolder(globals: Globals, worktree: string): Promise<Gl
   }
   const folder = await folderOfBranch(here, worktree);
   if (folder !== null) {
-    return { ...globals, worktree: folder };
+    return { ...globals, named: worktree, worktree: folder };
   }
   throw (await isBranch(here, worktree))
     ? notCheckedOut(worktree)

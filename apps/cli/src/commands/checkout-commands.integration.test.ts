@@ -354,6 +354,8 @@ suite("the commands of a checkout when something is off", () => {
       const inPrimary = await cli(["new", "--worktree", project.repo]);
       expect(inPrimary).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       expect(inPrimary.err).not.toContain("use-base");
+      const named = await cli(["rm", "shop_dev_test", "--yes", "--worktree", project.hotfix]);
+      expect(named).toMatchObject({ code: 2, err: expect.stringContaining(`refusing to drop shop_dev_test: ${refusal}`) });
       // Named, it is no branch's, but it is there.
       for (const [argv, what] of [
         [["new", "--from", "test", "--worktree", project.hotfix], "fork"],
@@ -416,6 +418,12 @@ suite("the commands of a checkout when something is off", () => {
         expect(await cli(["--worktree", ours, ...argv]), argv.join(" ")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       }
       expect(await cli(["new", "--from", "report", "--worktree", ours])).toMatchObject({ code: 2 });
+      for (const verb of ["reset", "rm", "sync"]) {
+        expect(await cli([verb, "shop_dev_report", "--yes", "--worktree", project.repo]), verb).toMatchObject({
+          code: 2,
+          err: "error: shop_dev_report belongs to another clone of this repository",
+        });
+      }
       const listed = JSON.parse((await ok("ls", "--json", "--worktree", ours)).out);
       expect(listed.databases).toContainEqual(expect.objectContaining({ branch: null, current: false, name: "shop_dev_report" }));
       expect(listed.worktrees).toContainEqual(expect.objectContaining({ branch: "report", database: null }));
@@ -512,6 +520,11 @@ suite("the commands of a checkout when something is off", () => {
 
       // A backup that was made since is not what the base was before the promote.
       await sql("shop", "INSERT INTO item VALUES (4)");
+      expect(await cli(["promote", "--undo", "--worktree", project.repo])).toMatchObject({
+        code: 0,
+        err: expect.stringContaining(`This REPLACES shop with ${backup}, which it was before the promote of ${own}`),
+      });
+      expect(await items("shop")).toBe(4);
       const undone = await undo();
       expect(undone.code, undone.err).toBe(0);
       const [, newer] = (await dbNames()).filter((name) => name.includes("_bak_"));

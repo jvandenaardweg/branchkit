@@ -563,7 +563,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect.objectContaining({ branch: "main", name: "e2e_app", parent: null, path: join(tmp, "repo"), role: "base", sizeBytes: size }),
       expect.objectContaining({ at: expect.any(String), name: NAMING.snapshotDbName, parent: "e2e_app", role: "snapshot" }),
       expect.objectContaining({ checkpoint: "before", name: CHECKPOINT_DB, parent: FEATURE_DB, role: "checkpoint", sizeBytes: size }),
-      expect.objectContaining({ current: false, name: FEATURE_DB, parent: NAMING.snapshotDbName, path: feature }),
+      expect.objectContaining({ current: false, name: FEATURE_DB, parent: "e2e_app", path: feature }),
       expect.objectContaining({ current: true, name: HOTFIX_DB, parent: FEATURE_DB, path: hotfix }),
     ]);
     const states = (result.json.databases as Array<{ migrations: { state: string } | null }>).map((db) => db.migrations?.state);
@@ -676,7 +676,7 @@ suite("standalone CLI against a real Postgres", () => {
     // However long the reload took, its line is one frame here.
     const frames = drawn.filter((frame, index) => !isLoading(frame) || !isLoading(drawn[index - 1]));
     expect(frames).toHaveLength(7);
-    expect(frames[0]).toContain("[ctrl+r] reload  [?] help  [q] quit");
+    expect(frames[0]).toContain("[ctrl+r] reload   [?] help   [q] quit");
     expect(frames[1]).toContain("Press any key to go back.");
     expect(frames[1]).not.toContain(HOTFIX_DB);
     expect(frames[2]).not.toContain(elsewhere);

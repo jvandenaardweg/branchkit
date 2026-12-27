@@ -201,6 +201,31 @@ suite("merge when something is off", () => {
         expect([await listed(), await undo(undefined, project.feature), await listed()]).toEqual([["shop"], "0 undone", []]);
       }, 60_000);
 
+      it("after a promote of the branch, and its undo", async () => {
+        await add("shop", 5);
+        await onFeature("sync", "--yes");
+        const start = async (): Promise<unknown> => (await project.editMeta(own)).start;
+        const before = await start();
+        await onFeature("promote", "--yes");
+        expect([await listed(), await undo(undefined, project.feature)]).toEqual([[], "2 UNDO_LOST"]);
+        await ok("promote", "--undo", "--yes", "--worktree", project.repo);
+        expect([await start(), await listed()]).toEqual([before, ["shop"]]);
+        expect(await items(own)).toBe(3);
+      }, 90_000);
+
+      it("of another branch than the promoted one, which was made again since", async () => {
+        await ok("new", "--worktree", project.hotfix);
+        await onFeature("promote", "--yes");
+        await onFeature("rm", "--yes");
+        await add(other, 3);
+        await inBase("hotfix");
+        await onFeature("new");
+        const { promotedFrom, start } = await project.editMeta("shop");
+        expect(await undo("hotfix")).toBe("0 undone");
+        expect(await project.editMeta("shop")).toMatchObject({ kind: "base", promotedFrom, start });
+        expect(await ok("status", "--worktree", project.hotfix)).toMatchObject({ code: 0 });
+      }, 90_000);
+
       it("after a merge that found that both sides changed the same", async () => {
         await ok("new", "--worktree", project.hotfix);
         await add(own, 3);

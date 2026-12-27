@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { meantOption, nearestVerb, understood } from "./words";
+import { nearestVerb, understood } from "./words";
 
 it("only suggests a verb that is close", () => {
   const verbs = ["init", "new", "use-base", "run", "env", "check", "diff", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
@@ -62,13 +62,5 @@ describe("what is typed", () => {
   ])("nothing else is another word: %s", (typed) => {
     expect(verbs(typed)).toBe(typed);
     expect(understood(typed.split(" ")).note).toBeNull();
-  });
-
-  it("knows an option that was typed as a word", () => {
-    expect(meantOption(["merge", "undo"])).toBe("As an option it is `branchkit merge --undo`");
-    expect(meantOption(["sync", "list"])).toBe("As an option it is `branchkit sync --list`");
-    for (const other of [["merge", "add-sale"], ["merge"], ["rm", "undo"], []]) {
-      expect(meantOption(other)).toBeNull();
-    }
   });
 });

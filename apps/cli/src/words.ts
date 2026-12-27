@@ -114,7 +114,7 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
 const GROUPS = new Set(["database", "databases", "db"]);
 
 /** For what others call a snapshot, which here is the idle copy that new databases come from. */
-function insteadOfSnapshot([typed, name]: string[]): string {
+function insteadOfSnapshot(typed: string, name?: string): string {
   const meant = SAME_FOR_CHECKPOINT.get(typed) ?? typed;
   const [verb, named] = ["ls", "restore", "rm", "save"].includes(meant) ? [meant, name] : ["save", typed];
   const what = verb === "ls" ? "" : ` ${named === undefined || named.startsWith("-") ? "<name>" : quoted(named)}`;
@@ -124,12 +124,6 @@ function insteadOfSnapshot([typed, name]: string[]): string {
 /** What `checkpoint <name>` can have meant. */
 export const insteadOfCheckpoint = (name: string): string =>
   `\`branchkit checkpoint save ${quoted(name)}\` saves the database under that name, \`branchkit checkpoint restore ${quoted(name)}\` goes back to it`;
-
-/** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
-export function meantOption([verb, name]: string[]): string | null {
-  const options = { merge: ["list", "undo"], promote: ["undo"], sync: ["list", "undo"] }[verb ?? ""];
-  return options?.includes(name ?? "") ? `As an option it is \`branchkit ${verb} --${name}\`` : null;
-}
 
 /** What to do instead of `words`, which start with no verb; null when nothing here is like it. */
 export function insteadOf([typed, next, ...rest]: string[], verbs: string[]): string | null {
@@ -141,7 +135,7 @@ export function insteadOf([typed, next, ...rest]: string[], verbs: string[]): st
     return verbs.includes(verb) ? `Leave \`${typed}\` out: \`branchkit ${verb}\`` : insteadOf([next, ...rest], verbs);
   }
   if (typed === "snapshot" || typed === "snapshots") {
-    return insteadOfSnapshot(typed === "snapshots" && next === undefined ? ["ls"] : next === undefined ? [] : [next, ...rest]);
+    return insteadOfSnapshot(next ?? (typed === "snapshots" ? "ls" : "save"), rest[0]);
   }
   return OTHER_WORDS.find(([words]) => words.includes(typed))?.[1] ?? null;
 }

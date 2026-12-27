@@ -184,7 +184,7 @@ describe("tableLines", () => {
       "  1042  changed       status, total",
       "  1047  new",
       "  1031  only in base",
-      "  … 11 more. To list them, run branchkit and press enter on this branch.",
+      "  … 11 more. To list them, run branchkit, press enter on this branch and choose diff.",
       "",
       "One row: branchkit diff orders 1042",
     ]);

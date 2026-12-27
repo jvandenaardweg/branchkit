@@ -1,5 +1,5 @@
 /**
- * The page `enter` opens on a branch in the interactive view: the steps of `diff`, each a list to select from.
+ * The page of `diff` in the interactive view: the steps of `diff`, each a list to select from.
  * Enter goes from the tables that differ to one table to one row, esc goes back. Pure layout and keys; the reading
  * is in ./view.
  */

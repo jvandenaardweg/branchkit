@@ -3,24 +3,23 @@
  */
 import { RefusalError } from "@branchkit/core/errors";
 
-import { planPromote, planPromoteUndo, promoteBranchDb, undoPromote } from "../actions/promote";
-import { locateRepo, withContext } from "../context";
-import { folderOf, type Globals, type Io, print, progress } from "../io";
+import { planPromote, planPromoteUndo, promoteBranchDb, restoreBackup } from "../actions/promote";
+import { withContext } from "../context";
+import { type Globals, type Io, print, progress } from "../io";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { quoted } from "../output/text";
 import { askAbout, closingClients, onBranch, ownDb } from "./target";
 
 /** `promote --undo` — destructive: put the base back that the last promote replaced. That is backed up first as well. */
 async function runUndo(globals: Globals, io: Io): Promise<void> {
-  const place = await locateRepo(folderOf(globals));
-  return withContext({ ...globals, place }, progress(io), async (context) => {
+  return withContext(globals, progress(io), async (context) => {
     const { baseDbName } = context.naming;
     const { backup, question } = await planPromoteUndo(context);
     const ask = await askAbout(context, globals, io, [baseDbName, backup]);
     if (!(await ask(question))) {
       return;
     }
-    const kept = await closingClients(context, baseDbName, io, () => undoPromote(context, backup));
+    const kept = await closingClients(context, baseDbName, io, () => restoreBackup(context, backup));
     const human = [
       `put ${backup} back as ${baseDbName}`,
       `  what ${baseDbName} was until now is kept as ${kept}`,

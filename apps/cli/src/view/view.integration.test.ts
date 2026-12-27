@@ -4,7 +4,7 @@
  * fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -67,6 +67,12 @@ suite("the interactive view against a real Postgres", () => {
     const { frames, last } = await view(project.repo, [at("feature"), pick("write env file")]);
     expect(frames.length).toBeGreaterThan(1);
     expect(last).toContain("branchkit.json is not valid JSON");
+
+    rmSync(join(project.feature, "branchkit.json"));
+    // The same for the primary checkout, off the main branch, whose file is for all of them.
+    project.git("switch", "-q", "-c", "side");
+    writeFileSync(join(project.repo, "branchkit.json"), "{");
+    expect((await view(project.feature, [at("feature")])).last).toContain("Env file .env.local ✓ points here");
   });
 
   /** A server that answers nothing from `close` to `open`, and is gone from `fail` on. */
@@ -509,10 +515,44 @@ suite("the interactive view against a real Postgres", () => {
     const chosen = (frame: string): string[] => /^ ❯ ([\w-]+)/mu.exec(frame.replaceAll("\r", ""))?.slice(1) ?? [];
     const { frames, last } = await view(project.feature, [
       at("feature"),
-      ...key("return", "down", "j", "up", "k", "k", "x", "end", "down", "home", "escape", "return", "q"),
+      ...key("return", "down", "j", "up", "k", "k", "x", "end", "down", "home"),
+      // One that has no name.
+      { sequence: "é" },
+      ...key("escape", "return", "q"),
     ]);
-    expect(frames.flatMap(chosen)).toEqual(["diff", "sync", "merge", "sync", "diff", "diff", "diff", "rm", "rm", "diff", "diff"]);
+    expect(frames.flatMap(chosen)).toEqual(["diff", "sync", "merge", "sync", "diff", "diff", "diff", "rm", "rm", "diff", "diff", "diff"]);
     expect(last).toContain("what you can do");
+  }, 60_000);
+
+  it("keeps to what was chosen when a job that ends changes the list, and does nothing once that is gone", async () => {
+    const { change, close, open } = server();
+    const gone = (frames: string[]): unknown => vi.waitFor(() => expect(frames.at(-1)).not.toContain("new from this"), { timeout: 10_000 });
+    /** `new` for hotfix, which ends while the list of feature is open with the cursor where `moves` go. */
+    const during = async (...moves: string[]): ReturnType<typeof view> =>
+      view(
+        project.hotfix,
+        [
+          at("hotfix"),
+          close,
+          pick("new"),
+          ...early([at("shop_dev_feature"), ...key("return", ...moves)]),
+          open,
+          gone,
+          ...key("return", "n"),
+        ],
+        { change }
+      );
+    const onLast = await during("end");
+    expect(onLast.frames.some((frame) => frame.includes("❯ rm") && frame.includes("new from this"))).toBe(true);
+    expect(onLast.frames.some((frame) => frame.includes("❯ rm") && !frame.includes("new from this"))).toBe(true);
+    expect(onLast.frames.join("")).toContain("Drop shop_dev_feature?");
+    // What the job had to say is there once nothing is in front of it.
+    expect(onLast.last).toContain("shop_dev_hotfix ready");
+
+    await ok("rm", "--yes", "--worktree", project.hotfix);
+    const onGone = await during("down", "down", "down", "down", "down", "down");
+    expect(onGone.frames.some((frame) => frame.includes("❯ new from this"))).toBe(true);
+    expect(onGone.last).toContain("the tree changed meanwhile — nothing done");
   }, 60_000);
 
   describe("a merge and a sync", () => {
@@ -581,6 +621,49 @@ suite("the interactive view against a real Postgres", () => {
       ]);
       expect(last).toContain("error: what a merge does changed since it was shown — nothing done");
       expect(await names("shop")).toBe("1a 2b");
+    }, 60_000);
+
+    it("show every warning in full, above the question", async () => {
+      await sql("shop", "CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
+      await ok("reset", "--yes", "--worktree", project.feature);
+      await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
+      await sql(
+        "shop_dev_feature",
+        "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')"
+      );
+      const { frames } = await view(project.feature, [at("feature"), pick("merge"), ...key("n")], { rows: 14 });
+      expect(frames.map(plain)).toContainEqual(
+        expect.stringMatching(
+          /warning: note\.body seems to hold the id of a row of topic that stays behind.*--skip note.*Continue\? \[y\/N\]/
+        )
+      );
+    }, 60_000);
+
+    it("leave a database that another clone works with alone, as the command does", async () => {
+      const clone = join(project.tmp, "clone");
+      const theirs = join(project.tmp, "theirs");
+      project.git("clone", "-q", project.repo, clone);
+      writeFileSync(join(clone, ".env"), readFileSync(join(project.repo, ".env")));
+      project.git("-C", clone, "worktree", "add", "-q", "-b", "report", theirs);
+      await ok("new", "--worktree", theirs);
+      await sql("shop", "INSERT INTO person VALUES (3, 'c')");
+      const { frames } = await view(project.repo, [at("shop_dev_report"), pick("sync"), ...key("y")]);
+      expect(frames.map(plain)).toContainEqual(
+        expect.stringMatching(/shop_dev_report was not synced .*shop_dev_report belongs to another clone of this repository/)
+      );
+      expect(await names("shop_dev_report")).toBe("1a 2b");
+    }, 60_000);
+
+    it("give up looking on esc", async () => {
+      const { change, close, open } = server();
+      const { frames, last } = await view(
+        project.feature,
+        [at("feature"), close, pick("merge"), ...early(key("escape")), shows("cancelled"), open],
+        { change }
+      );
+      expect(frames.map(plain)).toContainEqual(expect.stringContaining("Press Esc to cancel."));
+      expect(last).toContain("cancelled");
+      expect(await ok("merge", "feature", "--yes", "--worktree", project.repo)).toMatchObject({ code: 0 });
     }, 60_000);
 
     it("say why they can't be done, and work without a worktree too", async () => {

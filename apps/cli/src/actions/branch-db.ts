@@ -11,7 +11,7 @@ import type { WorktreeLink } from "@branchkit/core/worktree-link";
 import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import { dropCheckpointsOf, dropWorktreeDb, forkWorktreeDb, readDbMetas, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { provisionWorktreeDb } from "@branchkit/core/worktree-provision";
-import { type Checkout, listBranchDbs, readCheckout, settleCheckout } from "@branchkit/node/checkout";
+import { type Checkout, findBranchDb, listBranchDbs, readCheckout, settleCheckout } from "@branchkit/node/checkout";
 import {
   forgetBaseChoice,
   forgetBranchDb,
@@ -39,6 +39,16 @@ export const worksOnBaseError = ({ mainWorktreeRoot, naming }: CliContext, branc
 
 export const OTHER_BRANCH =
   "Any other branch can have its own: `git switch -c <branch>` here, or `git worktree add <path> -b <branch>`, then `branchkit new` on it";
+
+/** For a database that another clone works with: from here, nobody can tell what that would mean there. */
+export const elsewhereError = (dbName: string): RefusalError =>
+  new RefusalError(`${dbName} belongs to another clone of this repository`, { code: "WRONG_CHECKOUT" });
+
+export async function assertNotElsewhere({ ctx, mainWorktreeRoot }: CliContext, dbName: string): Promise<void> {
+  if ((await findBranchDb(ctx, mainWorktreeRoot, dbName)).isElsewhere) {
+    throw elsewhereError(dbName);
+  }
+}
 
 /** A checkout, with the branch that it is on. */
 type Place = Pick<WorktreeIdentityInfo, "branch" | "path">;

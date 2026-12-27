@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 
 import { RefusalError } from "@branchkit/core/errors";
-import { noteLeftBehind, privateStart, step, withBranchLock } from "@branchkit/core/worktree-ops";
+import { assertNotProtectedDb, noteLeftBehind, privateStart, step, withBranchLock } from "@branchkit/core/worktree-ops";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
 import type { LooseId } from "@branchkit/node/merge/loose-ids";
 import { type Merge, type MergePlan, withMerge } from "@branchkit/node/merge/merge";
@@ -31,8 +31,6 @@ export interface Place {
   from: MergeSide;
   /** How the branch was named; undefined when the command runs on it. */
   named?: string;
-  /** Whether new branches take their ids from the base: see `config`. */
-  sharesIds: boolean;
 }
 
 /** The verb for what goes from this side to the other. */
@@ -103,12 +101,12 @@ export function looseText({ column, direct, example, of, rows, table }: LooseId,
 export const codeOf = ({ digest }: MergePlan): string => digest.slice(0, 8);
 
 /** The plan as it is printed: with base and branch, as `--take` calls them, for source and target. */
-export function resultOf(plan: MergePlan, place: Place, base: string, merged: boolean): MergeResult {
-  const { branchDb, from, sharesIds } = place;
+export function resultOf({ ctx, naming }: CliContext, plan: MergePlan, { branchDb, from }: Place, merged: boolean): MergeResult {
+  const base = naming.baseDbName;
   const target: MergeSide = from === "branch" ? "base" : "branch";
   const into = target === "base" ? base : branchDb;
   // Of base's own rows, nothing is lost with the branch.
-  const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, sharesIds) : null;
+  const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, ctx.shareCounters !== undefined) : null;
   return {
     conflicts: plan.conflicts.map((conflict) => ({
       because: conflict.because,
@@ -169,11 +167,11 @@ export interface OpenMerge<Takes extends Take[]> {
   settings: MergeSettings;
 }
 
-/** Runs `fn` with what the merge of `place` would do, by each of `takes`. Meanwhile, nothing else works on the branch's database. */
+/** Runs `fn` with what the merge of `place` would do, by each of `takes`. Meanwhile, nothing else works on the branch's database. `signal` gives up the search. */
 export async function openMerge<Takes extends Take[], T>(
   context: CliContext,
   place: Place,
-  { skip = [], takes }: { skip?: string[]; takes: Takes },
+  { signal, skip = [], takes }: { signal?: AbortSignal; skip?: string[]; takes: Takes },
   fn: (open: OpenMerge<Takes>) => Promise<T>
 ): Promise<T> {
   const { ctx, mainWorktreeRoot, naming } = context;
@@ -184,16 +182,16 @@ export async function openMerge<Takes extends Take[], T>(
   await assertSameMigrations(context, place, dirs);
   await assertCanMerge(connectionString, base);
   return withBranchLock(ctx, branch, async () => {
+    signal?.throwIfAborted();
     const { connector, migrations: adapter, onEvent } = ctx;
-    const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, await privateStart(ctx, branch), {
-      base,
-      branch,
-    });
+    const own = await privateStart(ctx, branch);
+    signal?.throwIfAborted();
+    const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, own, { base, branch });
     // Not those of where the command runs: the same merge does the same from every folder.
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);
     const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
     ctx.onEvent({ ...finding, type: "step:start" });
-    return withMerge({ base, branch, connectionString, from, remembered: settings.skip, skip, start }, async (merge) => {
+    return withMerge({ base, branch, connectionString, from, remembered: settings.skip, signal, skip, start }, async (merge) => {
       const plans = await merge.plan(...takes);
       ctx.onEvent({ ...finding, type: "step:done" });
       return fn({ merge, notes, plans, settings });
@@ -209,6 +207,10 @@ export async function writeMerge(
   { isExact, shown, take }: { isExact: boolean; shown: MergePlan; take: Take }
 ): Promise<MergePlan & { merged: boolean }> {
   const { ctx, naming } = context;
+  if (from === "base") {
+    // Asked again: it can have been protected while the question was open.
+    await assertNotProtectedDb(ctx.connector, branchDb);
+  }
   const write = (): ReturnType<Merge["write"]> => merge.write(take, shown, isExact);
   const into = from === "branch" ? naming.baseDbName : branchDb;
   const written = await (shown.tables.length > 0 ? step(ctx, "write-changes", `write to ${into}`, write) : write());

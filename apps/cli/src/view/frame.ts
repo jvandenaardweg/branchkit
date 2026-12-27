@@ -3,7 +3,7 @@
  * No I/O: the terminal loop is in ./view.
  */
 import { fieldText } from "../field";
-import { clip, keycap, shorten, wrap } from "../output/text";
+import { clip, keyLine, shorten, wrap } from "../output/text";
 import { cut, type Paint, painter, textWidth } from "../output/text-width";
 import { headerLine } from "../output/tree-lines";
 import type { ToolsIssue } from "../pg-tools";
@@ -114,25 +114,20 @@ export interface Frame {
   width: number;
 }
 
-interface KeyHelp {
-  key: string;
-  label: string;
-}
-
-const keyLine = (keys: KeyHelp[], color: boolean): string => keys.map(({ key, label }) => `${keycap(key, color)} ${label}`).join("  ");
+type KeyHelp = readonly [key: string, label: string];
 
 const MOVE_HELP: KeyHelp[] = [
-  { key: "↑↓", label: "select" },
-  { key: "enter", label: "what you can do" },
-  { key: "ctrl+r", label: "reload" },
-  { key: "?", label: "help" },
-  { key: "q", label: "quit" },
+  ["↑↓", "select"],
+  ["enter", "what you can do"],
+  ["ctrl+r", "reload"],
+  ["?", "help"],
+  ["q", "quit"],
 ];
 
 /** The view's help, in place of the tree until a key is pressed. */
 export function helpLines(color: boolean, width: number): string[] {
   const paint = painter(color);
-  const keys: Array<[string, string]> = [
+  const keys: KeyHelp[] = [
     ["↑↓  j k", "select a row"],
     ["enter", "what you can do with it"],
     ["PgUp PgDn", "move a page"],
@@ -172,14 +167,7 @@ export function actionLines(title: string, actions: Action[], at: number, color:
   // The title and the keys take four lines. On a short terminal, the list goes along with the cursor.
   const room = Math.max(1, height - 4);
   const top = Math.max(0, Math.min(at - Math.floor(room / 2), rows.length - room));
-  const keys = keyLine(
-    [
-      { key: "↑↓", label: "select" },
-      { key: "enter", label: "do it" },
-      { key: "esc", label: "back" },
-    ],
-    color
-  );
+  const keys = keyLine(color, ["↑↓", "select"], ["enter", "do it"], ["esc", "back"]);
   return pageLines([paint("bold", title), "", ...rows.slice(top, top + room)], [keys], width, height);
 }
 
@@ -215,9 +203,9 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   // made again after every command.
   const offers = frame.offers ?? [];
   let moves = [...MOVE_HELP, ...offers];
-  for (const dropped of ["ctrl+r", "↑↓", ...offers.map(({ key }) => key).toReversed(), "enter"]) {
-    if (textWidth(keyLine(moves, false)) >= width) {
-      moves = moves.filter(({ key }) => key !== dropped);
+  for (const dropped of ["ctrl+r", "↑↓", ...offers.map(([key]) => key).toReversed(), "enter"]) {
+    if (textWidth(keyLine(false, ...moves)) >= width) {
+      moves = moves.filter(([key]) => key !== dropped);
     }
   }
   // header, blank, columns, …rows…, rule, …panel…, rule, keys, blank, …status…
@@ -274,7 +262,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     rule,
     ...panel,
     rule,
-    ` ${keyLine(moves, frame.color)}`,
+    ` ${keyLine(frame.color, ...moves)}`,
     "",
     ...status,
   ];

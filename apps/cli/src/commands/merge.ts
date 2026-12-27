@@ -13,10 +13,11 @@ import { hasMerge, type KeptMerge, keptMerges, undoMerge, type UndoRequest } fro
 
 import { codeOf, looseText, openMerge, type Place, resultOf, takeName, verbOf, writeMerge } from "../actions/merge";
 import { type CliContext, locateRepo, withContext } from "../context";
-import { confirmed, folderOf, type Globals, type Io, print } from "../io";
+import { confirmed, folderOf, type Globals, type Io, print, silent } from "../io";
 import {
   cameOver,
   changedTables,
+  DONE,
   isNothing,
   keptLines,
   mergeFlags,
@@ -27,7 +28,7 @@ import {
 import { escaped, formatAge, quoted } from "../output/text";
 import { painter } from "../output/text-width";
 import { mergeSettingsBeside, SETTINGS_FILENAME } from "../settings";
-import { isBaseName, namedBranchDb, onBranch, onTheBase, ownDb, type Target, withTarget } from "./target";
+import { isBaseName, namedBranchDb, onBranch, onTheBase, ownDb, refuseUnnamed, sameBranch, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
   dryRun?: boolean;
@@ -67,38 +68,35 @@ export function parseTake(typed: string[]): Choices {
   return choices;
 }
 
-/** `verb` for the branch of `place`, from where the command ran. */
-const commandFor = (verb: string, { named }: Pick<Place, "named">): string =>
-  `branchkit ${verb}${named === undefined ? "" : ` ${quoted(named)}`}`;
-
 /**
  * Which databases `merge <name>` means here. It goes into the base, except where the base is what is named: that is `sync`, as
  * `merge main` was all there was for it. In a branch's folder another branch is refused, which git would merge into this one.
  */
 async function resolvePlace(context: Target, name: string | undefined): Promise<Place> {
-  const { checkout, ctx, naming, worktreePath } = context;
+  const { checkout, naming, worktreePath } = context;
   const { baseDbName } = naming;
-  const sharesIds = ctx.shareCounters !== undefined;
-  const namedDb = (): ReturnType<typeof namedBranchDb> =>
-    namedBranchDb(context, name, {
-      base: "`branchkit sync <branch>` brings its changes into a branch",
-      none: `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``,
-      verb: "merge",
-    });
-  if (checkout.state === "primary") {
-    const { dbName, path } = await namedDb();
-    return { branchDb: dbName, branchPath: path, from: "branch", named: name, sharesIds };
+  const dbOf = (branch: string): ReturnType<typeof namedBranchDb> =>
+    namedBranchDb(context, branch, { base: "`branchkit sync <branch>` brings its changes into a branch", verb: "merge" });
+  const isPrimary = checkout.state === "primary";
+  if (isPrimary && name === undefined) {
+    return refuseUnnamed(context, `say whose changes to bring into ${baseDbName}: \`branchkit merge <branch>\``);
+  }
+  const isOwnName = [undefined, checkout.identity.branch, checkout.dbName].includes(name);
+  // Without a database here it can only be about the one that is named.
+  if (name !== undefined && (isPrimary || (checkout.state !== "own" && !(isOwnName || (await isBaseName(context, name)))))) {
+    const { dbName, path } = await dbOf(name);
+    return { branchDb: dbName, branchPath: path, from: "branch", named: name };
   }
 
   const own = await ownDb(context, "merge");
-  const place = { branchDb: own, branchPath: worktreePath, sharesIds };
-  if (name === undefined || name === checkout.identity.branch || name === own) {
+  const place = { branchDb: own, branchPath: worktreePath, named: context.named };
+  if (name === undefined || isOwnName) {
     return { ...place, from: "branch" };
   }
   if (await isBaseName(context, name)) {
     return { ...place, from: "base" };
   }
-  await namedDb();
+  await dbOf(name);
   throw new RefusalError(
     `a branch gets another one's changes through ${baseDbName}: first ${await onTheBase(context, `branchkit merge ${quoted(name)}`)}, then \`branchkit sync\` here`,
     { code: "WRONG_CHECKOUT" }
@@ -136,7 +134,7 @@ async function assertChoicesFit({ named }: Choices, { conflicts }: MergeResult, 
 
 /** The way back for what a branch brought over to a base that was replaced since: for a merge, the base has it. */
 const aboutReplaced = (place: Place): string =>
-  `note: to bring back what ${place.branchDb} brought over before, first run \`${commandFor("sync", place)}\`: it asks about each row that is missing or older. Then run \`${commandFor("merge", place)}\` again`;
+  `note: to bring back what ${place.branchDb} brought over before, first run \`${sameBranch("sync", place)}\`: it asks about each row that is missing or older. Then run \`${sameBranch("merge", place)}\` again`;
 
 /** `merge [branch]`. Resolves to the exit code: 2 when a conflict is left open, and nothing was written. */
 export function runMerge(globals: Globals, io: Io, name: string | undefined, opts: MergeOptions): Promise<number> {
@@ -165,16 +163,10 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
   const into = async (context: CliContext, branchDb: string, branchPath: string | null, named?: string): Promise<number> =>
     opts.undo
       ? undo(globals, io, context, await syncToUndo(context, branchDb))
-      : bring(globals, io, context, { branchDb, branchPath, from: "base", named, sharesIds: false }, choices, opts);
+      : bring(globals, io, context, { branchDb, branchPath, from: "base", named }, choices, opts);
   // As with git's own words for it, `sync main` says where the changes come from.
   const place = await locateRepo(folderOf(globals));
-  const isBase =
-    name !== undefined &&
-    (await withContext(
-      { ...globals, place },
-      () => {},
-      (context) => isBaseName(context, name)
-    ));
+  const isBase = name !== undefined && (await withContext({ ...globals, place }, silent, (context) => isBaseName(context, name)));
   return onBranch(
     { ...globals, place },
     io,
@@ -182,11 +174,7 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
     async (target) => {
       const { checkout, naming, worktreePath } = target;
       if (checkout.state === "primary") {
-        await namedBranchDb(target, undefined, {
-          base: "",
-          none: `say which branch to bring the changes of ${naming.baseDbName} into: \`branchkit sync <branch>\``,
-          verb: "",
-        });
+        return refuseUnnamed(target, `say which branch to bring the changes of ${naming.baseDbName} into: \`branchkit sync <branch>\``);
       }
       return into(target, await ownDb(target, "sync"), worktreePath, target.named);
     },
@@ -198,11 +186,9 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
 async function bring(globals: Globals, io: Io, context: CliContext, place: Place, choices: Choices, opts: MergeOptions): Promise<number> {
   const { skip: skipped = [], take: takes = [] } = opts;
   const skip = skipped.flatMap((text) => text.split(","));
-  const base = context.naming.baseDbName;
   const { from } = place;
   const verb = verbOf(from);
-  /** The verb as it is said of what is done. */
-  const done = from === "branch" ? "merged" : "synced";
+  const done = DONE[verb];
   const take: Take = (conflict) => {
     const side = choices.named.get(takeName(conflict)) ?? choices.named.get(conflict.table) ?? choices.all;
     return side && (side === from ? "source" : "target");
@@ -216,13 +202,13 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
     for (const note of notes) {
       io.err(`note: ${note}`);
     }
-    const planned = resultOf(plan, place, base, false);
+    const planned = resultOf(context, plan, place, false);
     const { from: fromDb, into, tables } = planned;
     const title = painter(io.color)("bold", `${fromDb} into ${into}`);
     const isLost = from === "branch" && merge.isReplaced;
     const nothing = (result: MergeResult): string => nothingLine(result, { isLost, verb });
     const refuseOther = (now: MergePlan, why: string): never => {
-      const result = { ...resultOf(now, place, base, false), plan: null };
+      const result = { ...resultOf(context, now, place, false), plan: null };
       for (const line of mergeLines(isNothing(result) ? nothing(result) : title, result, from === "branch", io.color)) {
         io.err(line);
       }
@@ -240,7 +226,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
         refuseOther(plan, `--take brings up what plan ${opts.plan} did not show`);
       }
     }
-    await assertChoicesFit(choices, planned, async () => resultOf((await merge.plan(() => null))[0], place, base, false));
+    await assertChoicesFit(choices, planned, async () => resultOf(context, (await merge.plan(() => null))[0], place, false));
     if (isLost) {
       io.err(aboutReplaced(place));
     }
@@ -263,7 +249,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
         from === "branch"
           ? ` When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${into}.`
           : "";
-      const prompt = `This writes these changes to ${into}. \`${commandFor(`${verb} --undo`, place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.${simple}`;
+      const prompt = `This writes these changes to ${into}. \`${sameBranch(`${verb} --undo`, place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.${simple}`;
       if (!(await confirmed(globals, io, prompt, `--yes --plan ${codeOf(plan)}`))) {
         return 0;
       }
@@ -276,7 +262,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
     // Without a plan, `--yes` is a yes to whatever is there to merge.
     const isExact = opts.plan !== undefined || !globals.yes;
     const { merged, ...written } = await writeMerge(context, place, merge, { isExact, shown: plan, take });
-    const result = resultOf(written, place, base, merged);
+    const result = resultOf(context, written, place, merged);
     if (!merged) {
       if (opts.plan !== undefined) {
         refuseOther(written, noLonger);
@@ -368,7 +354,6 @@ async function mergeToUndo(context: Target, name: string | undefined): Promise<D
   }
   const { dbName } = await namedBranchDb(context, name, {
     base: "Name the branch whose merge to undo",
-    none: "",
     verb: "undo a merge of. What an undo puts back goes when the branch's database does",
   });
   const only = `Only the last merge of a branch can, where a sync of it counts too. A migration that changes the tables ends that, and so does a later merge into ${baseDbName} that can't be undone itself`;
@@ -385,7 +370,7 @@ async function undo(globals: Globals, io: Io, context: CliContext, { from, into,
       code: "UNDO_LOST",
     });
   }
-  const what = isInBase ? "merged" : "synced";
+  const what = DONE[isInBase ? "merge" : "sync"];
   if (
     !(await confirmed(globals, io, `This takes what was ${what} from ${from} ${formatAge(mergedAt, Date.now())} out of ${into} again.`))
   ) {

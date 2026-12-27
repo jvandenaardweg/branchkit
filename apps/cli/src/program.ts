@@ -16,7 +16,7 @@ import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { systemName, VERSION } from "./version";
-import { insteadOf, insteadOfCheckpoint, meantOption, nearestVerb, sameVerb, understood } from "./words";
+import { insteadOf, insteadOfCheckpoint, nearestVerb, sameVerb, understood } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -29,11 +29,25 @@ class ExitWithError extends Error {
   }
 }
 
+const namesOf = (command: Command): string[] => [command.name(), ...command.aliases()];
+
+/** The command that `verb` runs. */
+const commandOf = (program: Command, verb: string | undefined): Command | undefined =>
+  program.commands.find((command) => namesOf(command).some((name) => name === verb));
+
+/** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
+function meantOption(program: Command): string | null {
+  const [verb, word] = program.args;
+  const option = commandOf(program, verb)?.options.find(
+    ({ hidden, long, optional, required }) => long === `--${word}` && !(hidden || optional || required)
+  );
+  return option === undefined ? null : `As an option it is \`branchkit ${verb} ${option.long}\``;
+}
+
 function unknownVerbText(program: Command, typed: string[]): string {
-  const verbs = program.commands.map((command) => command.name());
+  const verbs = program.commands.flatMap(namesOf);
   const instead = insteadOf(typed, verbs);
-  const names = program.commands.flatMap((command) => [command.name(), ...command.aliases()]);
-  const meant = instead === null ? nearestVerb(typed[0], names) : null;
+  const meant = instead === null ? nearestVerb(typed[0], verbs) : null;
   const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
   const error = `error: unknown command '${typed[0]}'${guess} (\`branchkit help\` lists the commands)`;
   return instead === null ? error : `${error}\n${instead}`;
@@ -49,11 +63,11 @@ function withAdvice(program: Command, error: string): string {
     return error;
   }
   // Of `checkout -b x` commander only says that there is no `-b`.
-  if (error.startsWith("error: unknown option") && !program.commands.some((command) => command.name() === typed)) {
+  if (error.startsWith("error: unknown option") && commandOf(program, typed) === undefined) {
     return unknownVerbText(program, program.args);
   }
-  if (typed === "config" && error.startsWith("error: too many arguments")) {
-    return `${error}\`branchkit config set <setting> <value>\` changes a setting, \`branchkit config\` shows them all`;
+  if (typed === "config" && /^error: (?:too many arguments|missing required argument)/.test(error)) {
+    return `${error}\`branchkit config set auto-prune on\` changes a setting, and the other one is shared-ids. \`branchkit config\` shows them all`;
   }
   if (typed === "checkpoint" && error.startsWith("error: unknown command")) {
     return `${error}${insteadOfCheckpoint(program.args[1])}`;
@@ -134,9 +148,6 @@ export function buildProgram(io: Io): Command {
   program
     .name("branchkit")
     .option("-v, --version", "print the version")
-    .description(
-      "Database branching for local Postgres: any git worktree or branch can get its own database, cloned from your dev database."
-    )
     .option("--worktree <path>", "the worktree to act on, instead of the one you are in: its folder, or the branch it is on")
     .option(
       "--url <connection-string>",
@@ -192,7 +203,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("run")
     .description("run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run npm run dev`")
-    .argument("<command...>", "the command and its arguments, after --")
+    .argument("<command...>", "the command and its arguments")
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
   program
@@ -249,6 +260,13 @@ export function buildProgram(io: Io): Command {
     .addOption(onOff("--shared-ids <on|off>"))
     .addOption(new Option("--share").hideHelp())
     .action(showConfig);
+  // Commander takes those also after `set` and `share`, which know nothing of them.
+  config.hook("preSubcommand", () => {
+    const old = config.options.find((option) => config.getOptionValue(option.attributeName()) !== undefined);
+    if (old !== undefined) {
+      program.error(`error: \`config\` takes one change at a time: leave ${old.long} out`, { exitCode: 2 });
+    }
+  });
   config.command("show").description("the same as `branchkit config`").action(showConfig);
   config
     .command("set <setting> <value>")
@@ -452,7 +470,7 @@ export function buildProgram(io: Io): Command {
     .command("help [command]")
     .description("show help, for one command when it is named")
     .action((name?: string) => {
-      const verb = name === undefined ? program : program.commands.find((command) => command.name() === sameVerb(name));
+      const verb = name === undefined ? program : commandOf(program, sameVerb(name));
       return verb ? verb.help() : unknownVerb(name as string);
     });
 
@@ -563,9 +581,9 @@ export async function runCli(typed: string[], given: Io = defaultIo()): Promise<
       return error.code;
     }
     // It can quote what is in a database, which must not steer the terminal.
-    const { escaped } = await import("./output/text");
-    const option = isRefusalError(error) && ["NO_DATABASE", "NOT_FOUND"].includes(codeOf(error)) ? meantOption(program.args) : null;
-    const message = [...messageOf(error).split("\n"), ...(option === null ? [] : [option])].map(escaped).join("\n");
+    const { escapedLines } = await import("./output/text");
+    const option = isRefusalError(error) && ["NO_DATABASE", "NOT_FOUND"].includes(codeOf(error)) ? meantOption(program) : null;
+    const message = escapedLines([messageOf(error), ...(option === null ? [] : [option])].join("\n"));
     io.err(`error: ${message}`);
     return fail(message, codeOf(error), isRefusalError(error));
   };

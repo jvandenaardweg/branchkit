@@ -29,7 +29,7 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const here = databases.find((db) => db.current);
     const { baseDbName } = context.naming;
     const missing = here?.role === "worktree";
-    const refusal = missing && (await refusalAt(context.ctx, await readWorktreeIdentity(context.worktreePath)));
+    const refusal = missing && !here.usesBase && (await refusalAt(context.ctx, await readWorktreeIdentity(context.worktreePath)));
     const keep = `\`branchkit use-base\` keeps the shared ${baseDbName}.`;
     const own = here?.usesBase
       ? `This worktree uses the shared ${baseDbName}. \`branchkit new\` gives it a database of its own.`

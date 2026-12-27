@@ -49,7 +49,7 @@ describe("buildTree", () => {
     const dbs = treeOf(input({ catalog: [...input().catalog, fork("shop_dev_a", "shop_snapshot"), fork("shop_dev_b", "shop_dev_a")] }));
 
     expect(parents(dbs)).toEqual({
-      shop_dev_a: "shop_snapshot",
+      shop_dev_a: "shop_development",
       shop_dev_b: "shop_dev_a",
       shop_development: null,
       shop_snapshot: "shop_development",
@@ -59,7 +59,7 @@ describe("buildTree", () => {
   it("keeps a fork whose source was dropped, under the snapshot", () => {
     const dbs = treeOf(input({ catalog: [...input().catalog, fork("shop_dev_b", "shop_dev_gone")] }));
 
-    expect(parents(dbs).shop_dev_b).toBe("shop_snapshot");
+    expect(parents(dbs).shop_dev_b).toBe("shop_development");
     expect(lineOf(renderList(dbs, options), "shop_dev_b")).toContain("forked from shop_dev_gone");
   });
 
@@ -97,10 +97,10 @@ describe("buildTree", () => {
     const text = renderList(dbs, options);
 
     expect(parents(dbs)).toMatchObject({
-      shop_dev_a: "shop_snapshot",
+      shop_dev_a: "shop_development",
       shop_dev_b: "shop_dev_a",
       shop_dev_c: "shop_dev_b",
-      shop_dev_self: "shop_snapshot",
+      shop_dev_self: "shop_development",
     });
     for (const name of ["shop_dev_a ", "shop_dev_b ", "shop_dev_c ", "shop_dev_self "]) {
       expect(text.split("\n").filter((line) => line.includes(`● ${name}`) || line.includes(`○ ${name}`))).toHaveLength(1);
@@ -112,7 +112,7 @@ describe("buildTree", () => {
     expect(dbs.map(({ at, from, name, parent, path, sizeBytes }) => ({ at, from, name, parent, path, sizeBytes }))).toEqual([
       { at: null, from: null, name: "shop_development", parent: null, path: null, sizeBytes: null },
       { at: null, from: null, name: "shop_snapshot", parent: "shop_development", path: null, sizeBytes: 400 * MB },
-      { at: null, from: null, name: "shop_dev_a", parent: "shop_snapshot", path: null, sizeBytes: 400 * MB },
+      { at: null, from: null, name: "shop_dev_a", parent: "shop_development", path: null, sizeBytes: 400 * MB },
     ]);
   });
 
@@ -133,7 +133,7 @@ describe("buildTree", () => {
     const checkpoint = { dbName: "ckpt_shop_dev_gone_x", name: "x", of: "shop_dev_gone", savedAt: ago(1), sizeBytes: MB };
     const dbs = treeOf(input({ checkpoints: [checkpoint] }));
 
-    expect(parents(dbs).ckpt_shop_dev_gone_x).toBe("shop_snapshot");
+    expect(parents(dbs).ckpt_shop_dev_gone_x).toBe("shop_development");
     expect(renderList(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
   });
 
@@ -194,7 +194,7 @@ describe("buildTree", () => {
     ]);
     expect(lineOf(text, "shop_dev_theirs")).toMatch(/no worktree here · created 5m ago +other clone$/);
     expect(lineOf(text, "shop_dev_older")).toMatch(/no worktree here · created 5m ago +unclear$/);
-    expect(lineOf(text, "shop_dev_switched")).toMatch(/search is gone · created 5m ago +left over$/);
+    expect(lineOf(text, "shop_dev_switched")).toMatch(/search was deleted or renamed · created 5m ago +left over$/);
     expect(lineOf(text, "shop_dev_unjudged")).toMatch(/main · not checked out$/);
   });
 });
@@ -241,7 +241,9 @@ it("says of a database that nothing uses what there is no more", () => {
       })
     ).find(({ name }) => name === "shop_dev_a")?.gone;
 
-  expect(gone({ worktreeBranch: "a" }, ["main"])).toBe("a is gone");
+  expect(gone({ worktreeBranch: "a", worktreeBranchId: "br_aaaaaaaaaaaa@/home/me/shop/.git" }, ["main"])).toBe("a is gone");
+  // One that was made before branches had an id.
+  expect(gone({ worktreeBranch: "a" }, ["main"])).toBe("a was deleted or renamed");
   expect(gone({ worktreeBranch: "a" }, ["main", "a"])).toBe("the worktree of a is gone");
   expect(gone({}, ["main"])).toBe("its worktree is gone");
   expect(gone({ worktreeBranch: "a" })).toBe("its worktree is gone");

@@ -36,6 +36,8 @@ export interface Io {
 export interface Globals {
   allowRemote?: boolean;
   json?: boolean;
+  /** The branch that `worktree` was given as. */
+  named?: string;
   /** Where `worktree` is, for a command that looked that up already. */
   place?: RepoPlace;
   url?: string;

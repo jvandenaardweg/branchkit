@@ -17,7 +17,7 @@ import { painter, table } from "../output/text-width";
 import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { lookAtApps } from "./check";
-import { findNamed, leftOverLines, orUseBase, pointBack, sameBranch } from "./target";
+import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
 
 export interface Status {
   /** What the apps of this worktree have open; null when that can't be seen, and without a worktree. */
@@ -146,14 +146,16 @@ export function statusLines(
 
 /** `status` — `name`: the branch to look at from here. One that no folder has checked out only has its database to look at. */
 export async function runStatus(globals: Globals, io: Io, name?: string): Promise<void> {
-  const { alone, branch: aloneOf, named, place } = name === undefined ? { alone: null, branch: null } : await findNamed(globals, io, name);
-  await withContext({ ...globals, ...(place && { place }) }, progress(io), async (context) => {
+  const found: Partial<NamedBranch> = name === undefined ? globals : await findNamed(globals, name);
+  const { alone = null, named, place } = found;
+  await withContext({ ...globals, place }, progress(io), async (context) => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
-    const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary))) : null;
+    const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
     const state = checkout?.state ?? "own";
-    const branch = checkout === null ? aloneOf : checkout.identity.branch;
+    // Alone and named by its own name, a database does not say whose it is.
+    const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
     if (own) {

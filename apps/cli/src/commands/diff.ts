@@ -12,7 +12,7 @@ import { type Globals, type Io, print } from "../io";
 import { diffCommand, NOT_COMPARED, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
 import { quoted } from "../output/text";
 import { painter } from "../output/text-width";
-import { isBaseName, namedBranchDb, onTheBase, ownDb, type Target, withTarget } from "./target";
+import { isBaseName, namedBranchDb, onTheBase, ownDb, refuseUnnamed, type Target, withTarget } from "./target";
 
 /** Off a terminal there is no width to stay in, but a long value must still not make a line of pages. */
 const DIFF_COLUMNS = 160;
@@ -22,9 +22,10 @@ const DIFF_ROWS = 10;
 const DIFF_ROWS_JSON = 1000;
 
 /** What `diff` was asked to compare with the base. */
-interface Asked extends Pick<BranchDb, "dbName" | "path"> {
+interface Asked {
   /** The branch, for a command that says more: nothing when that is the one it runs on. */
   branchArg: string[];
+  dbName: string;
   schemas: Awaited<ReturnType<typeof compareSchemas>>;
   /** The table and the key of a row, as far as they were given. */
   words: string[];
@@ -42,31 +43,32 @@ async function whatIsAsked(target: Target, typed: string[], table: string | unde
   const compare = async (db: Pick<BranchDb, "dbName" | "path">, branchArg: string[], words: string[]): Promise<Asked> => ({
     branchArg,
     dbName: db.dbName,
-    path: db.path,
     schemas: await compareSchemas(target, db.dbName, db.path),
     words: wordsOf(words),
   });
   if (checkout.state === "primary") {
-    const db = await namedBranchDb(target, first, {
-      base: "Name the branch to compare with it: `branchkit diff <branch>`",
-      none: `say which branch to compare with ${baseDbName}: \`branchkit diff <branch>\``,
-      verb: "compare",
-    });
-    return compare(db, [first], rest);
+    if (first === undefined) {
+      return refuseUnnamed(target, `say which branch to compare with ${baseDbName}: \`branchkit diff <branch>\``);
+    }
+    const words = { base: "Name the branch to compare with it: `branchkit diff <branch>`", verb: "compare" };
+    return compare(await namedBranchDb(target, first, words), [first], rest);
   }
-  const own = checkout.state === "own" ? await compare({ dbName: checkout.dbName, path: worktreePath }, [], typed) : null;
-  if (first !== undefined && (table !== undefined || findTable(own?.schemas.tables ?? [], first) === undefined)) {
+  const compareOwn = async (words: string[]): Promise<Asked> =>
+    compare({ dbName: await ownDb(target, "compare"), path: worktreePath }, [], words);
+  const isOwn = checkout.state === "own";
+  // Its tables tell whether the first word is one.
+  const own = isOwn && table === undefined ? await compareOwn(typed) : null;
+  if (first !== undefined && findTable(own?.schemas.tables ?? [], first) === undefined) {
     // `diff main` is what `diff` does anyway, and so is the branch itself, or its database.
-    const isOwn = own !== null && [checkout.identity.branch, own.dbName].includes(first);
-    if (own !== null && (isOwn || (await isBaseName(target, first)))) {
-      return { ...own, words: wordsOf(rest) };
+    if (isOwn && ([checkout.identity.branch, checkout.dbName].includes(first) || (await isBaseName(target, first)))) {
+      return own === null ? compareOwn(rest) : { ...own, words: wordsOf(rest) };
     }
     const other = await findBranchDb(ctx, mainWorktreeRoot, first);
     if (other.exists) {
       return compare(other, [first], rest);
     }
   }
-  return own ?? compare({ dbName: await ownDb(target, "compare"), path: worktreePath }, [], typed);
+  return own ?? compareOwn(typed);
 }
 
 /** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */

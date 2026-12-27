@@ -6,8 +6,7 @@ import { setWorktreeDbProtected } from "@branchkit/core/worktree-ops";
 import { findBranchDb } from "@branchkit/node/checkout";
 
 import { type Globals, type Io, print } from "../io";
-import { quoted } from "../output/text";
-import { isBaseName, ownDb, type Target, withTarget } from "./target";
+import { isBaseName, ownDb, sameBranch, type Target, withTarget } from "./target";
 
 /** The database of the branch `name`, or without one that of this checkout. A branch needs no folder for this. */
 async function meantDb(target: Target, name: string | undefined, verb: string): Promise<string> {
@@ -37,7 +36,7 @@ export function runProtect(globals: Globals, io: Io, name: string | undefined, p
       io,
       { database, pinned },
       pinned
-        ? `protected ${database}: nothing drops or replaces it until \`branchkit unprotect${name === undefined ? "" : ` ${quoted(name)}`}\``
+        ? `protected ${database}: nothing drops or replaces it until \`${sameBranch("unprotect", { named: name })}\``
         : `unprotected ${database}`
     );
   });

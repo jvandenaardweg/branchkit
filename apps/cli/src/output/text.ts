@@ -55,11 +55,10 @@ export function quoted(value: string): string {
 }
 
 /** A key reads as a keycap (reverse video), its label as plain text; without colour, `[c]`. Both are as wide. */
-export const keycap = (key: string, color: boolean, locked = false): string =>
-  color ? painter(color)(locked ? "dim" : "inverse", ` ${key} `) : `[${key}]`;
+export const keycap = (key: string, color: boolean): string => (color ? painter(color)("inverse", ` ${key} `) : `[${key}]`);
 
 /** The keys a screen takes, each as a keycap and what it does. */
-export const keyLine = (color: boolean, ...pairs: Array<[key: string, label: string]>): string =>
+export const keyLine = (color: boolean, ...pairs: Array<readonly [key: string, label: string]>): string =>
   pairs.map(([key, label]) => `${keycap(key, color)} ${label}`).join("   ");
 
 /** Break `text` at spaces into lines of at most `width` (a longer word gets its own line). */

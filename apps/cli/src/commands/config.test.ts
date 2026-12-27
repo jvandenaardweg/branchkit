@@ -51,17 +51,19 @@ describe("configLines", () => {
       "  Ids of new rows   per database       default",
       "",
       "Change any of these with: branchkit init",
+      "Only auto-prune or shared ids: branchkit config set <auto-prune|shared-ids> <on|off>",
     ]);
   });
 
   it("lists what an earlier version saved for every merge as it was typed, and how to end that", () => {
     const merge = { skip: ["audit", "it's"] };
-    expect(configLines({ ...config, merge }, false, "/Users/me").slice(-5)).toEqual([
+    expect(configLines({ ...config, merge }, false, "/Users/me").slice(-6)).toEqual([
       "Every merge has these flags too, which an earlier version saved. Take `merge` out of that file to end it:",
       "  --skip audit",
       String.raw`  --skip 'it'\''s'`,
       "",
       "Change any of these with: branchkit init",
+      "Only auto-prune or shared ids: branchkit config set <auto-prune|shared-ids> <on|off>",
     ]);
   });
 
@@ -86,7 +88,7 @@ describe("configLines", () => {
         "  Migrations        Prisma             in db/migrations, from branchkit.json",
       ])
     );
-    expect(lines.slice(-8)).toEqual([
+    expect(lines.slice(-9)).toEqual([
       "Every merge has these flags, from branchkit.json:",
       "  --skip audit",
       "",
@@ -95,6 +97,7 @@ describe("configLines", () => {
       "",
       "! url in branchkit.json does nothing",
       "Change any of these with: branchkit init",
+      "Only auto-prune or shared ids: branchkit config set <auto-prune|shared-ids> <on|off>",
     ]);
   });
 
@@ -212,14 +215,18 @@ describe("config", () => {
     const shown = await run("config", "show");
     expect(shown).toEqual(await run("config"));
     expect(shown.code).toBe(0);
-    for (const words of [["get", "auto-prune"], ["list"], ["auto-prune", "on"]]) {
+    for (const words of [["get", "auto-prune"], ["list"], ["auto-prune", "on"], ["set"], ["set", "auto-prune"]]) {
       expect((await run("config", ...words)).out).toContain(
-        "\n`branchkit config set <setting> <value>` changes a setting, `branchkit config` shows them all"
+        "\n`branchkit config set auto-prune on` changes a setting, and the other one is shared-ids. `branchkit config` shows them all"
       );
     }
     expect(await run("config", "set", "envKey", "DB_URL")).toEqual({
       code: 2,
       out: "error: there is no setting envKey. These can be on or off: auto-prune, shared-ids. `branchkit init` changes the rest",
+    });
+    expect(await run("config", "set", "auto-prune", "on", "--shared-ids", "on")).toEqual({
+      code: 2,
+      out: "error: `config` takes one change at a time: leave --shared-ids out",
     });
     expect(await run("config", "set", "auto-prune", "7")).toEqual({ code: 2, out: "error: auto-prune is on or off, not 7" });
   });
@@ -398,7 +405,7 @@ describe("config", () => {
     const [file, saved] = [join(repo, "branchkit.json"), join(repo, ".git", "branchkit.json")];
     const url = "postgres://localhost:1/shop_development";
     const shared = (): unknown => JSON.parse(readFileSync(file, "utf8"));
-    const nothing = { code: 2, out: expect.stringMatching(/^error: there is nothing to share: your team already has /) };
+    const nothing = { code: 2, out: expect.stringMatching(/^error: there is nothing to share: your setup has nothing /) };
     const own = {
       autoPrune: true,
       envFile: ".env.mine",

@@ -21,6 +21,7 @@ import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
 import { changeLines } from "../output/changelog-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
+import { DONE } from "../output/merge-lines";
 import { tableView } from "../output/table-view";
 import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
@@ -63,6 +64,8 @@ import { planFor } from "./plans";
 const isQuit = (key: Key): boolean => key.name === "q" || (key.ctrl === true && key.name === "c");
 
 const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
+const CANCELLED = hint("cancelled");
+const CHANGED = hint("the tree changed meanwhile — nothing done");
 
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
@@ -140,6 +143,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   /** A page in place of the tree, until a key closes it. */
   let page: (() => string[]) | null = null;
+  /** What a job had to say that ended meanwhile, or while a question was up. */
+  let unseen: Prompt | null = null;
   let update: string | null = null;
 
   let loads = 0;
@@ -207,8 +212,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         empty: emptyHint(tree.databases, tree),
         header: view.facts,
         offers: [
-          ...(toolsIssue?.install ? [{ key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
-          ...(update === null ? [] : [{ key: "v", label: `update to ${update}` }]),
+          ...(toolsIssue?.install ? [["i", `install pg ${toolsIssue.serverMajor} tools`] as const] : []),
+          ...(update === null ? [] : [["v", `update to ${update}`] as const]),
         ],
         prompt,
         rows: view.rows.map((row) => row.text),
@@ -258,9 +263,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     }
   };
 
-  /** A finished job's outcome, unless a question is up: that keeps the footer until it is answered. */
+  /** A finished job's outcome. While a page or a question is up, it waits for that to go. */
   const report = (outcome: Prompt): void => {
-    if (prompt?.kind !== "confirm" && prompt?.kind !== "input") {
+    if (page !== null || prompt?.kind === "confirm" || prompt?.kind === "input") {
+      unseen = outcome;
+    } else {
       prompt = outcome;
     }
   };
@@ -347,7 +354,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const meant = touched.filter((name) => name !== baseDbName && name !== snapshotDbName && shown.has(name));
     background(
       `${label}: ${rowLabel(db)}`,
-      { touched, usesTools: needsPgTools(id) && id !== "promote" },
+      { touched, usesTools: id === "backup" },
       async (own) => {
         if (meant.length > 0) {
           await assertSameDbs(own, meant, shown);
@@ -389,7 +396,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     if (!(await ask(`Install the Postgres ${serverMajor} client tools now? This runs: ${command}`))) {
-      prompt = hint("cancelled");
+      prompt = CANCELLED;
       return;
     }
     prompt = null;
@@ -510,7 +517,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
           ({ input, view } = planned);
         },
         (error: unknown) => {
-          view = failedPage(db, { merge: "merged", promote: "promoted", sync: "synced" }[id], error);
+          view = failedPage(db, { ...DONE, promote: "promoted" }[id], error);
         }
       )
       .then(draw);
@@ -590,19 +597,26 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   /** enter: what can be done with a row. What was chosen, or null. */
   const choose = async (db: ListedRow): Promise<Action | null> => {
-    let at = 0;
-    const list = (): string[] => actionLines(titleOf(db), actionsAt(db), at, terminal.color, terminal.columns(), terminal.rows());
+    // By its id: a job that ends can add an action or take one away.
+    let [{ id }] = actionsAt(db);
+    const find = (actions: Action[]): number => actions.findIndex((action) => action.id === id);
+    const list = (): string[] => {
+      const actions = actionsAt(db);
+      return actionLines(titleOf(db), actions, find(actions), terminal.color, terminal.columns(), terminal.rows());
+    };
     for (;;) {
       const key = await showPage(list);
       const actions = actionsAt(db);
+      const at = find(actions);
       if (isEnter(key)) {
-        return actions[at];
+        prompt = at === -1 ? CHANGED : null;
+        return actions[at] ?? null;
       }
       if (isCancel(key) || isQuit(key)) {
         return null;
       }
       const to = { down: at + 1, end: actions.length, home: 0, j: at + 1, k: at - 1, up: at - 1 }[key.name ?? ""] ?? at;
-      at = Math.max(0, Math.min(actions.length - 1, to));
+      ({ id } = actions[Math.max(0, Math.min(actions.length - 1, to))]);
     }
   };
 
@@ -633,14 +647,14 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       input = null;
     }
     if (input === null) {
-      prompt = hint("cancelled");
+      prompt = CANCELLED;
       return;
     }
     // A job that finished while the list or the question was up may have changed the tree: ask again.
     draw();
     const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === id);
     if (rows[selected].name !== db.name || !fresh || fresh.locked) {
-      prompt = hint("the tree changed meanwhile — nothing done");
+      prompt = CHANGED;
       return;
     }
     prompt = null;
@@ -667,6 +681,9 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   try {
     for (;;) {
+      if (unseen !== null && (prompt === null || prompt === CANCELLED)) {
+        [prompt, unseen] = [unseen, null];
+      }
       draw();
       const key = await terminal.readKey();
       if (isQuit(key)) {

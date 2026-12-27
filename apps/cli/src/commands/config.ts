@@ -289,6 +289,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
       : []),
     ...config.warnings.map((warning) => `${paint("yellow", "!")} ${warning}`),
     `${paint("dim", config.saved ? "Change any of these with:" : "Save and change these with:")} branchkit init`,
+    ...(config.saved ? [`${paint("dim", "Only auto-prune or shared ids:")} branchkit config set <auto-prune|shared-ids> <on|off>`] : []),
   ];
 }
 
@@ -317,7 +318,7 @@ async function share(place: RepoPlace): Promise<Shared> {
   if (names.length === 0) {
     throw saved === null
       ? new RefusalError("there is nothing to share yet. Run `branchkit init` first, which saves a setup", { code: "NO_SETUP" })
-      : new RefusalError("there is nothing to share: your team already has the same variable, env file and --skip", {
+      : new RefusalError("there is nothing to share: your setup has nothing that your team does not get by itself", {
           code: "NOTHING_TO_SHARE",
         });
   }
@@ -359,7 +360,7 @@ export function changeOf(name: string, value: string): ConfigChanges {
 
 /** Keeps `choice` in the saved setup. */
 function save(file: string, choice: Pick<SavedSettings, "autoPrune" | "sharedIds">): void {
-  if (!changeSettings(file, () => choice)) {
+  if (!changeSettings(file, choice)) {
     throw new RefusalError("there is no saved setup to keep this in. Run `branchkit init` first", { code: "NO_SETUP" });
   }
 }

@@ -84,10 +84,10 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     seat.type(ENTER);
     await seat.sees("1 changed");
     seat.type(ESCAPE);
-    expect((await seat.sees("[ctrl+r] reload")).some((line) => line.length > 100)).toBe(true);
+    expect((await seat.sees("ctrl+r  reload")).some((line) => line.length > 100)).toBe(true);
     writeFileSync(join(tmp, "small"), "");
     // Only a small screen has these two next to each other.
-    const small = await seat.sees("what you can do  [?] help");
+    const small = await seat.sees("what you can do    ?  help");
     expect(small.length).toBeLessThanOrEqual(24);
     expect(Math.max(...small.map((line) => line.length))).toBeLessThanOrEqual(70);
 

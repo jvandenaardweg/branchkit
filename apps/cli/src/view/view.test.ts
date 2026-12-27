@@ -121,7 +121,7 @@ describe("actionLines", () => {
       "   reset  about reset",
       "   rm     about rm",
       " ",
-      " [↑↓] select  [enter] do it  [esc] back",
+      " [↑↓] select   [enter] do it   [esc] back",
     ]);
   });
 
@@ -268,7 +268,7 @@ describe("layoutFrame", () => {
     expect(lines.at(-4)).toBe("─".repeat(59));
     expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 3);
     // Keys read as keycaps; off a colour terminal, as [k].
-    expect(lines.at(-3)).toBe(" [↑↓] select  [enter] what you can do  [?] help  [q] quit");
+    expect(lines.at(-3)).toBe(" [enter] what you can do   [?] help   [q] quit");
     expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
@@ -379,21 +379,21 @@ describe("layoutFrame on a narrow terminal", () => {
     layoutFrame({ ...frame, offers, width }, 30).lines.find((line) => line.includes("[q] quit"));
 
   it("keeps the keys on one line, dropping what the help page also lists before quit", () => {
-    expect(keysAt(80)).toBe(" [↑↓] select  [enter] what you can do  [ctrl+r] reload  [?] help  [q] quit");
-    expect(keysAt(74)).toBe(" [↑↓] select  [enter] what you can do  [?] help  [q] quit");
-    expect(keysAt(50)).toBe(" [enter] what you can do  [?] help  [q] quit");
-    expect(keysAt(30)).toBe(" [?] help  [q] quit");
+    expect(keysAt(80)).toBe(" [↑↓] select   [enter] what you can do   [ctrl+r] reload   [?] help   [q] quit");
+    expect(keysAt(74)).toBe(" [↑↓] select   [enter] what you can do   [?] help   [q] quit");
+    expect(keysAt(50)).toBe(" [enter] what you can do   [?] help   [q] quit");
+    expect(keysAt(30)).toBe(" [?] help   [q] quit");
   });
 
   it("offers a newer version and the missing tools there, which go before enter does", () => {
-    const offers = [
-      { key: "i", label: "install pg 18 tools" },
-      { key: "v", label: "update to 0.4.0" },
+    const offers: Frame["offers"] = [
+      ["i", "install pg 18 tools"],
+      ["v", "update to 0.4.0"],
     ];
-    expect(keysAt(130, offers)).toMatch(/^ \[↑↓\] select .* {2}\[q\] quit {2}\[i\] install pg 18 tools {2}\[v\] update to 0\.4\.0$/);
-    expect(keysAt(96, offers)).toBe(" [enter] what you can do  [?] help  [q] quit  [i] install pg 18 tools  [v] update to 0.4.0");
-    expect(keysAt(80, offers)).toBe(" [enter] what you can do  [?] help  [q] quit  [i] install pg 18 tools");
-    expect(keysAt(50, offers)).toBe(" [enter] what you can do  [?] help  [q] quit");
+    expect(keysAt(130, offers)).toMatch(/^ \[↑↓\] select .* {3}\[q\] quit {3}\[i\] install pg 18 tools {3}\[v\] update to 0\.4\.0$/);
+    expect(keysAt(96, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools   [v] update to 0.4.0");
+    expect(keysAt(80, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools");
+    expect(keysAt(50, offers)).toBe(" [enter] what you can do   [?] help   [q] quit");
   });
 
   it("folds an error that is longer than a line, and not one that just fits", () => {

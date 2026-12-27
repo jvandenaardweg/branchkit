@@ -508,7 +508,9 @@ export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean
       ? wrap(noRowsNote(item, branchArg), columns - 2).map((line) => `  ${line}`)
       : [
           ...flat(rowsBlock(rows, color, columns)),
-          ...(more > 0 ? [`  ${paint("dim", `… ${count(more)} more. To list them, run branchkit and press enter on this branch.`)}`] : []),
+          ...(more > 0
+            ? [`  ${paint("dim", `… ${count(more)} more. To list them, run branchkit, press enter on this branch and choose diff.`)}`]
+            : []),
           "",
           paint("dim", `One row: ${diffCommand([...branchArg, item.name, ...Object.values(rows[0].pk)])}`),
         ];

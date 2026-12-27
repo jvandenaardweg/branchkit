@@ -4,13 +4,13 @@
 import { RefusalError } from "@branchkit/core/errors";
 import { assertNotProtectedDb } from "@branchkit/core/worktree-ops";
 
-import { assertStillOn } from "../actions/branch-db";
-import { openMerge, type Place, resultOf, verbOf, writeMerge } from "../actions/merge";
+import { assertNotElsewhere, assertStillOn } from "../actions/branch-db";
+import { openMerge, type Place, resultOf, writeMerge } from "../actions/merge";
 import { planPromote } from "../actions/promote";
 import type { CliContext } from "../context";
 import { lostDataLine, overviewLines } from "../output/diff-lines";
-import { cameOver, isNothing, mergeLines, nothingLine } from "../output/merge-lines";
-import { quoted } from "../output/text";
+import { cameOver, DONE, isNothing, mergeLines, nothingLine } from "../output/merge-lines";
+import { escaped, quoted } from "../output/text";
 import { painter } from "../output/text-width";
 import { type TreeDb, worktreeOf } from "../project-tree";
 import type { Planned } from "./actions";
@@ -19,10 +19,11 @@ import { ANY_KEY, lineWidth, type PlanView } from "./frame";
 /** No conflict is settled here: that takes a look at each, which the command is for. */
 const settleNone = (): null => null;
 
-function placeOf(action: "merge" | "sync", db: TreeDb, { ctx }: CliContext): Place {
-  const from = action === "merge" ? "branch" : "base";
-  return { branchDb: db.name, branchPath: db.path, from, sharesIds: from === "branch" && ctx.shareCounters !== undefined };
-}
+const placeOf = (action: "merge" | "sync", db: TreeDb): Place => ({
+  branchDb: db.name,
+  branchPath: db.path,
+  from: action === "merge" ? "branch" : "base",
+});
 
 const command = (action: string, db: TreeDb): string => `branchkit ${action} ${quoted(db.branch ?? db.name)}`;
 
@@ -40,17 +41,19 @@ export async function planFor(
     return { input: "", view: { body, notes: [...lost, ...notes], prompt: { kind: "confirm", question } } };
   }
   if (action === "sync") {
+    await assertNotElsewhere(context, db.name);
     await assertNotProtectedDb(context.ctx.connector, db.name);
   }
-  const place = placeOf(action, db, context);
-  return openMerge(context, place, { takes: [settleNone] }, async ({ merge, notes: said, plans: [plan] }) => {
-    const result = { ...resultOf(plan, place, context.naming.baseDbName, false), plan: null };
+  const place = placeOf(action, db);
+  return openMerge(context, place, { signal, takes: [settleNone] }, async ({ merge, notes: said, plans: [plan] }) => {
+    const result = { ...resultOf(context, plan, place, false), plan: null };
     const { conflicts, from, into } = result;
     const fromBranch = place.from === "branch";
     const isLost = fromBranch && merge.isReplaced;
     const title = isNothing(result) ? nothingLine(result, { isLost, verb: action }) : painter(color)("bold", `${from} into ${into}`);
-    const body = mergeLines(title, result, fromBranch, color);
-    const notes = said.map((note) => `note: ${note}`);
+    // The body is cut to the screen, and nobody may miss these.
+    const body = mergeLines(title, { ...result, warnings: [] }, fromBranch, color);
+    const notes = [...said.map((note) => `note: ${note}`), ...result.warnings.map((warning) => escaped(`warning: ${warning}`))];
     if (isNothing(result) || conflicts.length > 0) {
       const settle = conflicts.length === 0 ? [] : [`Only the command can settle a conflict: \`${command(action, db)} --take …\``];
       return { input: "", view: { body, notes: [...notes, ...settle], prompt: ANY_KEY } };
@@ -65,14 +68,14 @@ export async function writePlanned(action: "merge" | "sync", db: TreeDb, context
   if (db.path !== null) {
     await assertStillOn(context, db.path, db.name);
   }
-  const place = placeOf(action, db, context);
+  const place = placeOf(action, db);
   return openMerge(context, place, { takes: [settleNone] }, async ({ merge, plans: [shown] }) => {
     const written = shown.digest === digest ? await writeMerge(context, place, merge, { isExact: true, shown, take: settleNone }) : null;
     if (!written?.merged) {
-      throw new RefusalError(`what a ${verbOf(place.from)} does changed since it was shown — nothing done`, { code: "CHANGED_MEANWHILE" });
+      throw new RefusalError(`what a ${action} does changed since it was shown — nothing done`, { code: "CHANGED_MEANWHILE" });
     }
-    const result = resultOf(written, place, context.naming.baseDbName, true);
-    const done = `${action === "merge" ? "merged" : "synced"} ${result.from} into ${result.into}${cameOver(result)}`;
+    const result = resultOf(context, written, place, true);
+    const done = `${DONE[action]} ${result.from} into ${result.into}${cameOver(result)}`;
     return `${done} — \`${command(`${action} --undo`, db)}\` takes it back`;
   });
 }

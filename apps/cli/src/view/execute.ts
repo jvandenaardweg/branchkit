@@ -9,7 +9,6 @@ import {
   backupBase,
   dropBackupDb,
   dropCheckpoint,
-  restoreBackupDb,
   restoreCheckpoint,
   saveCheckpoint,
   setWorktreeDbProtected,
@@ -20,7 +19,7 @@ import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, onBaseAnyhow, resetBranchDb } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
 import { pointWorktreeAt } from "../actions/env-files";
-import { promoteBranchDb } from "../actions/promote";
+import { promoteBranchDb, restoreBackup } from "../actions/promote";
 import type { CliContext } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { escaped, tilde } from "../output/text";
@@ -103,7 +102,7 @@ export async function execute(
         await restoreCheckpoint(ctx, db.from, db.checkpoint);
         return `rolled ${db.from} back to checkpoint "${db.checkpoint}"`;
       }
-      await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
+      await restoreBackup(context, db.name);
       return `restored ${db.name} over ${context.naming.baseDbName}`;
     case "backup":
       return `backed up to ${await backupBase(ctx)}`;

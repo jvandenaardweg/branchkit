@@ -17,7 +17,7 @@ export const pick = (name: string): Pick => ({ pick: name });
 export type Step = Key | Pick | ((frames: string[]) => unknown) | { row: string };
 /** Pressed while something is still going on: any other key waits until nothing is. */
 const EARLY = Symbol("early");
-export const early = <T extends Key | Pick>(steps: T[]): T[] => steps.map((pressed) => ({ ...pressed, [EARLY]: true }));
+export const early = <T extends Key | Pick | { row: string }>(steps: T[]): T[] => steps.map((pressed) => ({ ...pressed, [EARLY]: true }));
 
 interface Typed {
   /** What went to the clipboard. */

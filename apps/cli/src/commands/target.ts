@@ -2,6 +2,7 @@
  * What a command acts on: the database this checkout uses, or the one of a branch that is named, and the refusals when there
  * is none.
  */
+import { existsSync } from "node:fs";
 import { relative } from "node:path";
 
 import { readDbMeta } from "@branchkit/core/db-meta";
@@ -9,13 +10,13 @@ import { writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
 
-import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
+import { elsewhereError, OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
 import { type CliContext, connectionCandidates, locateRepo, mainBranch, primaryOnBase, type RepoPlace, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
-import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
+import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
 import { folderOfBranch, isBranch, notCheckedOut } from "../named-branch";
 import { escaped, leftBehindText, quoted } from "../output/text";
 import { newBranch } from "../words";
@@ -45,21 +46,26 @@ export const leftOverLines = ({ leftOver = [] }: Checkout, target: Named = {}): 
   );
 
 /** `read` of what a checkout uses. Where that is refused, a worktree can still work on the base, which the desktop app has no command for. */
-export async function orUseBase<T>(read: Promise<T>, inPrimary: boolean): Promise<T> {
+export async function orUseBase<T>(read: Promise<T>, inPrimary: boolean, named: Named = {}): Promise<T> {
   try {
     return await read;
   } catch (error) {
     throw error instanceof RefusalError && !inPrimary
-      ? new RefusalError(`${error.message}, or work on the base with \`branchkit use-base\``, { code: error.code })
+      ? new RefusalError(`${error.message}, or work on the base with \`${sameBranch("use-base", named)}\``, { code: error.code })
       : error;
   }
 }
 
 /** Run `fn` on what this checkout uses. `named`: the branch that it was found by. */
-export async function withTarget<T>(globals: Globals, io: Io, fn: (target: Target) => Promise<T>, named?: string): Promise<T> {
+export async function withTarget<T>(
+  globals: Globals,
+  io: Io,
+  fn: (target: Target) => Promise<T>,
+  named: string | undefined = globals.named
+): Promise<T> {
   const place = globals.place ?? (await locateRepo(folderOf(globals)));
   return withContext({ ...globals, place }, progress(io), async (context) => {
-    const checkout = await orUseBase(settleCheckout(context.ctx, context.worktreePath, place.identity), context.inPrimary);
+    const checkout = await orUseBase(settleCheckout(context.ctx, context.worktreePath, place.identity), context.inPrimary, { named });
     if (checkout.state === "own" && checkout.renamedFrom !== null) {
       io.err(`${checkout.dbName} is the database of ${holderOf({ named })} (its branch was renamed from ${checkout.renamedFrom})`);
     }
@@ -80,8 +86,6 @@ const havingOne = (branches: string[]): string =>
 export interface NamedBranch {
   /** Its database, when no folder has the branch: `place` is then where the command runs. */
   alone: string | null;
-  /** Null when `named` is the name of a database, and no telling whose. */
-  branch: string | null;
   named: string;
   place: RepoPlace;
 }
@@ -91,27 +95,25 @@ export interface NamedBranch {
  * well. Refuses when there is neither. `makes`: the command gives a branch its database. Then one that is not there yet is no
  * typo, and what there is to say of it goes before a setup that is missing: it is what people try first.
  */
-export async function findNamed(globals: Globals, io: Io, name: string, makes = false): Promise<NamedBranch> {
-  const here = await locateRepo(folderOf(globals));
+export async function findNamed(globals: Globals, name: string, makes = false): Promise<NamedBranch> {
+  const here = globals.place ?? (await locateRepo(folderOf(globals)));
   const at = async (folder: string): Promise<NamedBranch> => {
     const place = await locateRepo(folder);
-    const { branch } = place.identity;
-    return { alone: null, branch, named: branch ?? name, place };
+    return { alone: null, named: place.identity.branch ?? name, place };
   };
   const folder = await folderOfBranch(here, name);
   if (folder !== null) {
     return at(folder);
   }
-  const isKnown = await isBranch(here, name);
-  const found = withContext({ ...globals, place: here }, progress(io), async (context) => {
+  // Silent: what there is to say of the setup is said by the command itself, which gets a context of its own.
+  const found = withContext({ ...globals, place: here }, silent, async (context) => {
     const { branches, dbName, exists, isElsewhere, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name);
     if (exists && isElsewhere) {
-      throw new RefusalError(`${dbName} belongs to another clone of this repository`, {
-        code: "WRONG_CHECKOUT",
-      });
+      throw elsewhereError(dbName);
     }
     if (exists) {
-      return path === null ? { alone: dbName, branch: name === dbName ? null : name, named: name, place: here } : at(path);
+      // Git still lists a worktree whose folder is gone.
+      return path === null || !existsSync(path) ? { alone: dbName, named: name, place: here } : at(path);
     }
     const { baseDbName } = context.naming;
     if (await isBaseName(context, name)) {
@@ -122,13 +124,15 @@ export async function findNamed(globals: Globals, io: Io, name: string, makes = 
         code: "PRIMARY_CHECKOUT",
       });
     }
-    throw isKnown
+    throw (await isBranch(here, name))
       ? notCheckedOut(name, "has no database, and ")
       : new RefusalError(`there is no branch "${name}"\n${havingOne(branches)}`, { code: "NOT_FOUND" });
   });
-  return makes && !isKnown
-    ? found.catch(() => {
-        throw new RefusalError(`there is no branch "${name}" yet\n${newBranch(quoted(name))}`, { code: "NOT_FOUND" });
+  return makes
+    ? found.catch(async (error: unknown) => {
+        throw (await isBranch(here, name))
+          ? error
+          : new RefusalError(`there is no branch "${name}" yet\n${newBranch(quoted(name))}`, { code: "NOT_FOUND" });
       })
     : found;
 }
@@ -147,7 +151,7 @@ export async function onBranch<T>(
   if (name === undefined) {
     return withTarget(globals, io, fn);
   }
-  const { alone, named, place } = await findNamed(globals, io, name, makes);
+  const { alone, named, place } = await findNamed(globals, name, makes);
   if (alone === null) {
     return withTarget({ ...globals, place }, io, fn, named);
   }
@@ -295,24 +299,26 @@ export async function isBaseName(context: CliContext, name: string): Promise<boo
   return [context.naming.baseDbName, (await primaryOnBase(context))?.branch, await mainBranch(context)].includes(name);
 }
 
+/** Refuses a command that has to be told which branch is meant here. `say`: how to do that. */
+export async function refuseUnnamed({ ctx, mainWorktreeRoot, naming }: CliContext, say: string): Promise<never> {
+  const { branches } = await findBranchDb(ctx, mainWorktreeRoot, naming.baseDbName);
+  throw new RefusalError(`${say}\n${havingOne(branches)}`, { code: "USAGE" });
+}
+
 /**
  * The database of the branch `name`, for a command that takes one in the primary checkout while that works on the base.
- * `words` for its refusals: what to do when no branch is named (`none`) or the base is (`base`), and what it does (`verb`).
+ * `words` for its refusals: what to do when the base is named (`base`), and what it does (`verb`).
  */
 export async function namedBranchDb(
   context: CliContext,
-  name: string | undefined,
-  words: { base: string; none: string; verb: string }
+  name: string,
+  words: { base: string; verb: string }
 ): Promise<Pick<BranchDb, "dbName" | "path">> {
-  const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name ?? context.naming.baseDbName);
-  const others = havingOne(branches);
-  if (name === undefined) {
-    throw new RefusalError(`${words.none}\n${others}`, { code: "USAGE" });
-  }
+  const { branches, dbName, exists, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name);
   if (exists) {
     return { dbName, path };
   }
   throw (await isBaseName(context, name))
     ? new RefusalError(`this checkout works on ${context.naming.baseDbName} itself. ${words.base}`, { code: "PRIMARY_CHECKOUT" })
-    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${others}`, { code: "NO_DATABASE" });
+    : new RefusalError(`branch "${name}" has no database to ${words.verb}\n${havingOne(branches)}`, { code: "NO_DATABASE" });
 }

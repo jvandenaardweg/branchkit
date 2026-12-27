@@ -1,6 +1,9 @@
 /**
  * `branchkit rm`: drop the database of this checkout, or of the branch that is named.
  */
+import { readDbMeta } from "@branchkit/core/db-meta";
+import { RefusalError } from "@branchkit/core/errors";
+import { isMadeForBranch } from "@branchkit/core/worktree-link";
 import { listCheckpoints } from "@branchkit/core/worktree-ops";
 
 import { dropBranchDb } from "../actions/branch-db";
@@ -53,6 +56,12 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
 
   // Nothing leads to the database of a branch that is checked out nowhere.
   const onDb = async (context: CliContext, dbName: string): Promise<void> => {
+    // By its own name anything can be named that is called like a branch's.
+    if (!isMadeForBranch({ meta: await readDbMeta(context.ctx.connector, dbName), name: dbName })) {
+      throw new RefusalError(`refusing to drop ${dbName}: nothing records that Branchkit made it, so it can hold something of yours`, {
+        code: "NOT_A_BRANCH_DATABASE",
+      });
+    }
     const checkpoints = await drop(context, dbName);
     if (checkpoints !== null) {
       print(globals, io, { checkpoints, database: dbName, dropped: true }, `dropped ${dbName}`);

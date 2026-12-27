@@ -94,12 +94,10 @@ const UNDER_BRANCH: ListedRow["role"][] = ["checkpoint", "branch"];
 export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string }> {
   const lines: Array<{ db: ListedRow; prefix: string }> = [];
   const listed = dbs.filter(isListed);
-  const snapshot = dbs.find((db) => db.role === "snapshot");
   const walk = (db: ListedRow, prefix: string, childPrefix: string): void => {
     lines.push({ db, prefix });
-    const isBase = db.role === "base";
-    const children = (isBase ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
-      listed.filter((child) => child.role === role && (child.parent === db.name || (isBase && child.parent === snapshot?.name)))
+    const children = (db.role === "base" ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
+      listed.filter((child) => child.role === role && child.parent === db.name)
     );
     for (const [index, child] of children.entries()) {
       const last = index === children.length - 1;
@@ -112,6 +110,9 @@ export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string 
   return lines;
 }
 
+const sizeOf = (rows: Array<{ sizeBytes: number | null }>): string =>
+  formatSize(rows.reduce((total, { sizeBytes }) => total + (sizeBytes ?? 0), 0));
+
 /** What the header says, one fact each and unstyled, for a caller that has to fit it to a width. */
 export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
@@ -121,7 +122,7 @@ export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
     // The server line can carry the Postgres version as a fact of its own.
     ...options.server.split("  ·  "),
     `${plural(dbs.length - checkpoints - worktrees + options.startCopies.length, "database")}${checkpoints > 0 ? `, ${plural(checkpoints, "checkpoint")}` : ""}`,
-    formatSize([...dbs, ...options.startCopies].reduce((total, db) => total + (db.sizeBytes ?? 0), 0)),
+    sizeOf([...dbs, ...options.startCopies]),
   ];
 }
 
@@ -158,16 +159,18 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
     ].join("  ");
   };
   // They take space, so they are named, below the list they are no part of.
-  const [first, ...others] = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
-  const space = formatSize([first, ...others].reduce((total, db) => total + (db?.sizeBytes ?? 0), 0));
-  const copies = others.length === 0 ? "" : ` and ${plural(others.length, "more copy", "more copies")}`;
+  const hidden = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
+  const copies = hidden.length > 1 ? ` and ${plural(hidden.length - 1, "more copy", "more copies")}` : "";
   return [
     headerLine(headerFacts(dbs, options), paint),
     "",
     ...rows.map(drawRow),
-    ...(first === undefined
+    ...(hidden.length === 0
       ? []
-      : ["", paint("dim", `Not listed: ${first.name}${copies} (${space}), which Branchkit needs for new databases and merges`)]),
+      : [
+          "",
+          paint("dim", `Not listed: ${hidden[0].name}${copies} (${sizeOf(hidden)}), which Branchkit needs for new databases and merges`),
+        ]),
   ].join("\n");
 }
 
