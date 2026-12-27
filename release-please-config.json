@@ -3,6 +3,7 @@
   "include-component-in-tag": false,
   "include-v-in-tag": true,
   "bump-minor-pre-major": true,
+  "make-latest": false,
   "packages": {
     ".": {
       "package-name": "branchkit",
