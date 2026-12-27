@@ -11,7 +11,7 @@ const ASSETS = join(import.meta.dirname, "../.cloudflare/output/v1/workers/defau
 
 /** Leaves out what only makes sense on the page, makes the text large enough for a small preview, and ends the picture under the dev database. */
 const STYLE = `
-  .top .gh, .top .btn, .duo, .agent-line, .lede > span + span { display: none !important; }
+  .top :is(.nav, .gh, .btn), .duo, .agent-line, .lede > span + span { display: none !important; }
   .top { position: absolute !important; inset: 0 0 auto; height: 88px !important; padding: 0 40px !important; background: none !important; }
   .brand { gap: 14px !important; font-size: 26px !important; }
   .brand svg { width: 34px !important; height: 34px !important; }
