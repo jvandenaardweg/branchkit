@@ -94,10 +94,13 @@ const UNDER_BRANCH: ListedRow["role"][] = ["checkpoint", "branch"];
 export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string }> {
   const lines: Array<{ db: ListedRow; prefix: string }> = [];
   const listed = dbs.filter(isListed);
+  const snapshot = dbs.find((db) => db.role === "snapshot");
   const walk = (db: ListedRow, prefix: string, childPrefix: string): void => {
     lines.push({ db, prefix });
-    const children = (db.role === "base" ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
-      listed.filter((child) => child.role === role && child.parent === db.name)
+    const isBase = db.role === "base";
+    // The snapshot has no row, so what is under it is under the base.
+    const children = (isBase ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
+      listed.filter((child) => child.role === role && (child.parent === db.name || (isBase && child.parent === snapshot?.name)))
     );
     for (const [index, child] of children.entries()) {
       const last = index === children.length - 1;

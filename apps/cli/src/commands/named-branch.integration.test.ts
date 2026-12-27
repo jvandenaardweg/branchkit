@@ -146,6 +146,25 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
     });
   }, 60_000);
 
+  it("is not one whose name only makes the same database, or that it had before", async () => {
+    git("-C", project.hotfix, "switch", "-q", "-c", "fix/tax");
+    await ok("new", "--worktree", project.hotfix);
+    const refuses = async (name: string, why: string): Promise<void> => {
+      for (const verb of ["status", "reset", "rm"]) {
+        const { code, err } = await here(verb, name, "--yes");
+        expect({ code, err }, `${verb} ${name}`).toEqual({ code: 2, err: `error: there is no branch "${name}"${why}` });
+      }
+    };
+    await refuses("fix-tax", "\nBranches that have a database: feature, fix/tax");
+    for (const folder of [project.feature, project.hotfix]) {
+      git("worktree", "remove", "--force", folder);
+    }
+    git("branch", "-m", "feature", "add-sale");
+    await refuses("fix-tax", ": shop_dev_fix_tax is the database of fix/tax");
+    await refuses("feature", ": shop_dev_feature is the database of add-sale");
+    expect((await here("rm", "fix/tax", "--yes")).out).toBe("dropped shop_dev_fix_tax");
+  }, 120_000);
+
   it("merges it from the folder of a branch without a database of its own", async () => {
     await sql(own, "INSERT INTO item VALUES (7)");
     const inHotfix = (...argv: string[]): Promise<Ran> => cli([...argv, "--worktree", project.hotfix]);

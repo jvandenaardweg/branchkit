@@ -563,7 +563,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect.objectContaining({ branch: "main", name: "e2e_app", parent: null, path: join(tmp, "repo"), role: "base", sizeBytes: size }),
       expect.objectContaining({ at: expect.any(String), name: NAMING.snapshotDbName, parent: "e2e_app", role: "snapshot" }),
       expect.objectContaining({ checkpoint: "before", name: CHECKPOINT_DB, parent: FEATURE_DB, role: "checkpoint", sizeBytes: size }),
-      expect.objectContaining({ current: false, name: FEATURE_DB, parent: "e2e_app", path: feature }),
+      expect.objectContaining({ current: false, name: FEATURE_DB, parent: NAMING.snapshotDbName, path: feature }),
       expect.objectContaining({ current: true, name: HOTFIX_DB, parent: FEATURE_DB, path: hotfix }),
     ]);
     const states = (result.json.databases as Array<{ migrations: { state: string } | null }>).map((db) => db.migrations?.state);

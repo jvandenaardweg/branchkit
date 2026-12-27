@@ -769,7 +769,8 @@ refused (exit 2) or failed (exit 1).
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
 - `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase}]}`: `databases` is a flat list with every
   database, also the snapshot, and `role` says what each is: `base`, `branch`, `checkpoint`, `backup` or `snapshot`. `from` is the one it was copied from,
-  which for most branches is the snapshot, and `parent` the one it is listed under: that branch, or else the base. `worktrees` has every linked worktree: `database: null` with
+  and `parent` the one it is under, which differs once the source has been dropped. `startCopies` has the older copies of the base
+  that a merge or `promote --undo` still needs, and `usedBy` which databases began with one. `worktrees` has every linked worktree: `database: null` with
   `usesBase: false` is one whose user has not chosen yet. `orphan: true`: its worktree or branch is
   gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may, or with the `reason`
   `switched` the worktree that made it, which is on another branch now that its own was deleted.

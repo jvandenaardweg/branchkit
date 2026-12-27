@@ -208,7 +208,7 @@ export function buildTree({
         sizeBytes: db.sizeBytes,
       })
     );
-  const root = base.name;
+  const root = snapshots[0]?.name ?? base.name;
 
   const branches = catalog
     .filter((db) => isWorktreeCloneDbName(db.name, naming) && isBranchDb(db))

@@ -88,6 +88,9 @@ describe("help", () => {
     expect(help.out).toContain("Usage: branchkit new [options] [branch]");
     expect(help.out).toBe((await cli("new", "--help")).out);
     // With what every command takes, which the short page only names.
+    // Under its other name too.
+    expect((await cli("help", "tree")).out).toBe((await cli("ls", "--help")).out);
+    expect((await cli("tree", "--oops")).err).toBe("error: unknown option '--oops'");
     expect(help.out).toMatch(/Global Options:[^]*--worktree <path>[^]*--url [^]*--allow-remote[^]*--json [^]*--yes /);
   });
 

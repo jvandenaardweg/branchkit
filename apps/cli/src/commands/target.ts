@@ -107,9 +107,13 @@ export async function findNamed(globals: Globals, name: string, makes = false): 
   }
   // Silent: what there is to say of the setup is said by the command itself, which gets a context of its own.
   const found = withContext({ ...globals, place: here }, silent, async (context) => {
-    const { branches, dbName, exists, isElsewhere, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name);
+    const { branch, branches, dbName, exists, isElsewhere, path } = await findBranchDb(context.ctx, context.mainWorktreeRoot, name);
     if (exists && isElsewhere) {
       throw elsewhereError(dbName);
+    }
+    // A command that drops or replaces it can go by this name, so one that only comes close won't do.
+    if (exists && branch !== null && ![branch, dbName].includes(name)) {
+      throw new RefusalError(`there is no branch "${name}": ${dbName} is the database of ${branch}`, { code: "NOT_FOUND" });
     }
     if (exists) {
       // Git still lists a worktree whose folder is gone.

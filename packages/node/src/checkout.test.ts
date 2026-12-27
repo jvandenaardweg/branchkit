@@ -488,7 +488,7 @@ describe("findBranchDb", () => {
     await give(wt, "app_dev_feat");
     git(wt, "branch", "-m", "login");
     const found = { dbName: "app_dev_feat", exists: true, isElsewhere: false, isPrimary: false };
-    expect(await find("login")).toEqual({ ...found, branches: ["login"], path: wt });
+    expect(await find("login")).toEqual({ ...found, branch: "login", branches: ["login"], path: wt });
     expect(await find("login", "app_dev_feat")).toMatchObject({ branches: [] });
     expect(await find("app_dev_feat")).toMatchObject({ dbName: "app_dev_feat", exists: true, path: wt });
     // The old name of a renamed branch, used again.
@@ -518,9 +518,9 @@ describe("findBranchDb", () => {
     git(repo, "worktree", "remove", wt);
     git(repo, "branch", "-m", "feat", "login");
     const found = { dbName: "app_dev_feat", exists: true, isElsewhere: false, isPrimary: false };
-    expect(await find("login")).toEqual({ ...found, branches: [], path: null });
+    expect(await find("login")).toEqual({ ...found, branch: "login", branches: [], path: null });
     // Nobody else can be meant by the old name, until there is another branch with it.
-    expect(await find("feat")).toMatchObject({ dbName: "app_dev_feat", exists: true });
+    expect(await find("feat")).toMatchObject({ branch: "login", dbName: "app_dev_feat", exists: true });
     git(repo, "branch", "feat");
     expect(await find("feat")).toMatchObject({ dbName: "app_dev_feat", exists: false });
     expect(await find("a")).toMatchObject({ dbName: "app_dev_a", exists: true });
@@ -536,6 +536,7 @@ describe("findBranchDb", () => {
     expect(await find("feature")).toMatchObject({ exists: true, isPrimary: false, path: repo });
     git(repo, "switch", "-q", "main");
     expect(await find("feature")).toEqual({
+      branch: "feature",
       branches: ["feature"],
       dbName: "app_dev_feature",
       exists: true,
