@@ -129,7 +129,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   return join([
     `# ${title}`,
     description,
-    `By [${AUTHOR.name}](${AUTHOR.url}), creator of Branchkit · ${dayOf(published)}${changed}`,
+    `By [${AUTHOR.name}](${AUTHOR.url}), creator of Branchkit · Published on ${dayOf(published)}${changed}`,
     `From ${url}`,
     ...blocks(content, url),
     `## Written by ${AUTHOR.name}`,

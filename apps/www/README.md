@@ -64,9 +64,14 @@ every article by itself. Then make its image. Run every command before you publi
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. `pnpm article-images` makes them all
-(it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
-new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`.
+(it needs Google Chrome). The design is in `scripts/article-images.mjs`.
+
+For Google, the same command makes an image of the first `<Figure>` in each article, in the three shapes it asks for:
+`public/og/<slug>-16x9.png`, `-4x3.png` and `-1x1.png`. Google can't read our drawings from the page, and doesn't want
+an image that is mostly text. So every article needs at least one figure.
+
+Run the command after adding an article, or after changing a title, the overview's description or a first figure. Look at
+the new images and commit them. The build fails when one is missing or no longer matches its page.
 
 ## Fonts
 
@@ -128,7 +133,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
-pnpm article-images # remake the link preview images of the blog
+pnpm article-images # remake the images of the blog, for link previews and Google
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit

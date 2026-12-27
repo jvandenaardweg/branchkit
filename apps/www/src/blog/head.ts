@@ -1,6 +1,6 @@
-import { pageHead, PERSON, WEBSITE } from "../head";
+import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
-import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
+import { articlePath, AUTHOR, BLOG, markdownPath, SHAPES } from "./articles";
 import type { Article } from "./articles";
 
 /** Made by scripts/article-images.mjs. */
@@ -29,13 +29,12 @@ export const blogHead = () =>
 
 export function articleHead({ slug, title, description, published, updated }: Article) {
   const path = articlePath(slug);
-  const image = imageOf(slug);
   return pageHead({
     path,
     title,
     description,
     type: "article",
-    image: { url: image, alt: `${title}, by ${AUTHOR.name}` },
+    image: { url: imageOf(slug), alt: `${title}, by ${AUTHOR.name}` },
     markdown: markdownPath(path),
     more: [
       { property: "article:published_time", content: published },
@@ -47,12 +46,13 @@ export function articleHead({ slug, title, description, published, updated }: Ar
         "@type": "BlogPosting",
         headline: title,
         description,
-        image,
+        image: Object.keys(SHAPES).map((shape) => imageOf(`${slug}-${shape}`)),
         datePublished: published,
         dateModified: updated,
         mainEntityOfPage: `${SITE}${path}`,
         isPartOf: BLOG_ID,
         author: PERSON,
+        publisher: PUBLISHER,
       },
       {
         "@type": "BreadcrumbList",

@@ -67,6 +67,9 @@ export const ARTICLES = {
 
 export const ALL: Article[] = Object.values(ARTICLES);
 
+/** The first picture of an article is also there as an image, in the shapes that Google asks for: public/og/<slug>-<shape>.png. */
+export const SHAPES = { "16x9": [1200, 675], "4x3": [1200, 900], "1x1": [1200, 1200] };
+
 export const articlePath = (slug: string) => `/blog/${slug}`;
 /** Where a page under /blog is in plain markdown. */
 export const markdownPath = (path: string) => `${path}.md`;

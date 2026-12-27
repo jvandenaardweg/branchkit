@@ -28,6 +28,8 @@ function structured(html: string): Record<string, unknown>[] {
   return JSON.parse(data)["@graph"];
 }
 
+const publisher = { "@type": "Organization", name: "Branchkit", logo: `${SITE}/apple-touch-icon.png` };
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetAllMocks();
@@ -41,7 +43,7 @@ describe("a page", () => {
     expect(html).toContain('<link rel="alternate" type="text/markdown" href="/index.md"/>');
     expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
     expect(structured(html)).toMatchObject([
-      { "@type": "WebSite" },
+      { "@type": "WebSite", publisher },
       { "@type": "SoftwareApplication", offers: { price: 0 }, author: { name: AUTHOR.name } },
     ]);
   });
@@ -87,8 +89,10 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="article:published_time" content="${published}"/>`);
     expect(html).toContain(`<meta property="article:modified_time" content="${updated}"/>`);
     const author = { name: "Jordy van den Aardweg" };
+    // The first picture of the article in the three shapes that Google asks for, and not the image with its title.
+    const pictures = ["16x9", "4x3", "1x1"].map((shape) => `${SITE}/og/${slug}-${shape}.png`);
     expect(structured(html)).toMatchObject([
-      { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image, author },
+      { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image: pictures, author, publisher },
       { "@type": "BreadcrumbList" },
     ]);
     // What the contents link to is there.
@@ -233,7 +237,7 @@ describe("a page under /blog in markdown", () => {
     const { articleMarkdown } = await import("./blog/markdown");
     const changed = { ...ARTICLES.worktrees, published: "2027-01-12T00:30:00+01:00", updated: "2027-05-20T23:30:00-05:00" };
     const markdown = articleMarkdown(changed, text as unknown as typeof import("*.mdx"));
-    expect(markdown).toContain("creator of Branchkit · 12 January 2027 · Updated on 20 May 2027\n");
+    expect(markdown).toContain("creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027\n");
     expect(markdown).toContain(String.raw`3 \* 4 \* 5 is \[not\] a \_link\_`);
     expect(markdown).toContain("| a \\| b |\n| --- |\n| `x \\| y` |");
     expect(markdown).toContain("1. First\n\n   ```\n   one\n\n   two\n   ```\n");
