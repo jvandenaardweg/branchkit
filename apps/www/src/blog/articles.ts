@@ -46,8 +46,8 @@ export const ARTICLES = {
       "Prisma says it has to reset your database, and that all data will be lost. Find the line that says why, and fix it without losing a row.",
     summary: "Why Prisma asks for a reset, and how to fix it without losing a row.",
     subject: "Migrations",
-    published: "2026-12-26",
-    updated: "2026-12-26",
+    published: "2026-12-27",
+    updated: "2026-12-27",
   },
   worktrees: {
     slug: "postgres-database-per-git-worktree",
