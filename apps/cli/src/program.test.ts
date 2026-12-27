@@ -141,7 +141,7 @@ describe("help", () => {
 
   it.each([
     ["add branch checkout clone switch fork", ["new"]],
-    ["branches log", ["ls", "tree"]],
+    ["branches log", ["ls"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
     ["restore revert undo", ["checkpoint", "merge", "promote"]],

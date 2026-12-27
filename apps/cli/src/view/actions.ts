@@ -1,7 +1,7 @@
 /**
  * Which actions the interactive view offers on a row, what they touch, and what it asks first.
  */
-import { checkpointsOf, isCheckpoint, type TreeDb } from "../project-tree";
+import { checkpointsOf, isCheckpoint, type ListedRow, type TreeDb } from "../project-tree";
 
 export type ActionId =
   | "backup"
@@ -15,7 +15,6 @@ export type ActionId =
   | "new"
   | "pin"
   | "promote"
-  | "refresh"
   | "reset"
   | "restore"
   | "use-base";
@@ -45,17 +44,13 @@ export function canProvisionHere(dbs: TreeDb[], scope: Scope): boolean {
 const isLostCheckpoint = (db: TreeDb): boolean => db.role === "checkpoint" && db.parent !== db.from;
 
 /** The actions the selected row offers, in footer order. `n` (this worktree's database) is offered on every row but another worktree's. */
-export function actionsFor(db: TreeDb, dbs: TreeDb[], scope: Scope): Action[] {
+export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[] {
   const here = canProvisionHere(dbs, scope);
   const into = scope.branchWithoutDb === null ? "into this worktree" : `for ${scope.branchWithoutDb}`;
   const actions: Array<Action | false> = [];
   switch (db.role) {
     case "base":
       actions.push({ id: "copy", key: "c", label: "copy URL" }, { id: "backup", key: "b", label: "back up" });
-      break;
-    case "snapshot":
-      // An internal cache of base: refreshed, never dropped by hand.
-      actions.push({ id: "refresh", key: "r", label: "refresh from base" });
       break;
     case "backup":
       actions.push({ id: "restore", key: "r", label: "restore over base" }, { id: "drop", key: "d", label: "drop" });
@@ -119,8 +114,6 @@ export function touchedBy(
   switch (action) {
     case "backup":
       return [naming.baseDbName];
-    case "refresh":
-      return [naming.baseDbName, naming.snapshotDbName];
     case "restore":
       return isCheckpoint(db) ? [db.name, db.from] : [db.name, naming.baseDbName, naming.snapshotDbName];
     case "diff":
@@ -180,5 +173,5 @@ export function defaultCheckpointName(date: Date): string {
 
 /** Actions that always copy with pg_dump/pg_restore (others only when they must rebuild the snapshot). */
 export function needsPgTools(action: ActionId): boolean {
-  return action === "refresh" || action === "backup" || action === "promote";
+  return action === "backup" || action === "promote";
 }

@@ -91,7 +91,7 @@ const LOOK = "`branchkit status` shows which database is used here, `branchkit c
 const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   [["add", "branch", "checkout", "clone", "switch"], newBranch()],
   [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
-  [["branches", "log"], "`branchkit ls` lists the branch databases, `branchkit tree` shows which was copied from which"],
+  [["branches", "log"], "`branchkit ls` lists every branch and its database"],
   [["commit", "save", "stash"], KEEP],
   [["checkpoints"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
   [

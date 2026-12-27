@@ -13,7 +13,7 @@ Start
   run <command>       start your app on the branch's database
 Look
   status [branch]     which database a branch uses, and how it is doing
-  ls, tree            every branch and its database
+  ls                  every branch and its database
   diff [branch]       what differs from the base
 Go back
   checkpoint          save the database under a name, or go back to a save

@@ -28,7 +28,7 @@ import { tableView } from "../output/table-view";
 import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
-import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
+import { type ListedRow, loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../terminal";
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
@@ -111,7 +111,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   // The ids first: they and the tree take turns on one connection, so a database replaced in between has an id that is no longer right.
   const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context), primaryEnvFile(context)]);
   let [ids, tree, primaryFile] = await load();
-  let rows: TreeDb[] = [];
+  let rows: ListedRow[] = [];
   let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
   // primary checkout, the first worktree still to choose is the next step.
@@ -132,7 +132,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       : { kind: "status", text: opening, tone: "ok" };
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
-  const actionsAt = (db: TreeDb): Action[] => [
+  const actionsAt = (db: ListedRow): Action[] => [
     ...actionsFor(db, tree.databases, tree).map((action) => {
       const touched = touchedBy(action.id, db, tree.databases, tree, context.naming);
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
@@ -405,7 +405,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         if (toolsIssue) {
           throw new Error(`${command} finished, but ${toolsIssueText(toolsIssue)}`);
         }
-        return "installed the Postgres client tools — refresh, backup and promote can run now";
+        return "installed the Postgres client tools — backup and promote can run now";
       },
       () => Promise.resolve()
     );

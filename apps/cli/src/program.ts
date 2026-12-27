@@ -31,7 +31,8 @@ class ExitWithError extends Error {
 function unknownVerbText(program: Command, typed: string[]): string {
   const verbs = program.commands.map((command) => command.name());
   const instead = insteadOf(typed, verbs);
-  const meant = instead === null ? nearestVerb(typed[0], verbs) : null;
+  const names = program.commands.flatMap((command) => [command.name(), ...command.aliases()]);
+  const meant = instead === null ? nearestVerb(typed[0], names) : null;
   const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
   const error = `error: unknown command '${typed[0]}'${guess} (\`branchkit help\` lists the commands)`;
   return instead === null ? error : `${error}\n${instead}`;
@@ -262,13 +263,9 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("ls")
-    .description("list this project's branch databases")
+    .alias("tree")
+    .description("list every branch of this project and its database, under the one it came from, with its size and migration state")
     .action(run(async (globals) => (await import("./commands/ls")).runLs(globals, io)));
-
-  program
-    .command("tree")
-    .description("show every database of this project under the one it came from, with its worktree, size and migration state")
-    .action(run(async (globals) => (await import("./commands/tree")).runTree(globals, io)));
 
   for (const [verb, description, undone] of [
     [
@@ -452,7 +449,7 @@ export function buildProgram(io: Io): Command {
       return verb ? verb.help() : unknownVerb(name as string);
     });
 
-  // Bare `branchkit`: the tree to move through and act on — or, off a terminal or with --json, plain `tree`.
+  // Bare `branchkit`: the list to move through and act on — or, off a terminal or with --json, plain `ls`.
   // Set after the verbs so they do not inherit allowExcessArguments: excess arguments reach this
   // action only as a mistyped verb, which keeps commander's own message.
   program.allowExcessArguments(true).action(
@@ -469,7 +466,7 @@ export function buildProgram(io: Io): Command {
           await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
         }
       } else {
-        await (await import("./commands/tree")).runTree(globals, io);
+        await (await import("./commands/ls")).runLs(globals, io);
       }
     })
   );

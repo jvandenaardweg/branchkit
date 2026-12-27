@@ -6,8 +6,8 @@ import type { DbMeta } from "@branchkit/core/worktree-ops";
 import { describe, expect, it } from "vitest";
 
 import { tableView } from "./output/table-view";
-import { type RenderOptions, renderTree } from "./output/tree-lines";
-import { type TreeDb, type TreeInput, worktreeOf, worktreeUses } from "./project-tree";
+import { type RenderOptions, renderList } from "./output/tree-lines";
+import { type ListedRow, type TreeDb, type TreeInput, worktreeOf, worktreeUses } from "./project-tree";
 import { treeOf } from "./testing/tree";
 import { detailLines } from "./view/details";
 
@@ -60,7 +60,7 @@ describe("buildTree", () => {
     const dbs = treeOf(input({ catalog: [...input().catalog, fork("shop_dev_b", "shop_dev_gone")] }));
 
     expect(parents(dbs).shop_dev_b).toBe("shop_snapshot");
-    expect(lineOf(renderTree(dbs, options), "shop_dev_b")).toContain("forked from shop_dev_gone");
+    expect(lineOf(renderList(dbs, options), "shop_dev_b")).toContain("forked from shop_dev_gone");
   });
 
   it("shows no control character of a folder or a branch as it is", () => {
@@ -69,9 +69,9 @@ describe("buildTree", () => {
     const dbs = treeOf(input({ worktrees }));
     const shown = { ...options, project: "s\u001B[2Jhop" };
     const view = tableView(dbs, { ...shown, columns: 200 });
-    const odd = dbs.find((row) => row.role === "worktree") as TreeDb;
+    const odd = dbs.find((row) => row.role === "worktree") as ListedRow;
     const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
-    const texts = [renderTree(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
+    const texts = [renderList(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
     for (const text of texts) {
       expect(text).toContain(String.raw`~/w\x1b[2Jx`);
       expect(text).toContain(String.raw`a\x9b2Jb`);
@@ -94,7 +94,7 @@ describe("buildTree", () => {
         ],
       })
     );
-    const text = renderTree(dbs, options);
+    const text = renderList(dbs, options);
 
     expect(parents(dbs)).toMatchObject({
       shop_dev_a: "shop_snapshot",
@@ -126,7 +126,7 @@ describe("buildTree", () => {
     const dbs = treeOf(input({ catalog: [db("shop_development"), fork("shop_dev_a", "shop_snapshot")] }));
 
     expect(parents(dbs)).toEqual({ shop_dev_a: "shop_development", shop_development: null });
-    expect(renderTree(dbs, options)).not.toContain("forked from");
+    expect(renderList(dbs, options)).not.toContain("forked from");
   });
 
   it("keeps a checkpoint whose database was dropped elsewhere", () => {
@@ -134,7 +134,7 @@ describe("buildTree", () => {
     const dbs = treeOf(input({ checkpoints: [checkpoint] }));
 
     expect(parents(dbs).ckpt_shop_dev_gone_x).toBe("shop_snapshot");
-    expect(renderTree(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
+    expect(renderList(dbs, options)).toContain("checkpoint · of shop_dev_gone (dropped) · 1m ago");
   });
 
   it("marks a branch database as an orphan only when it is left over for certain, and hides what is no branch's", () => {
@@ -173,9 +173,10 @@ describe("buildTree", () => {
           ...input().catalog,
           fork("shop_dev_older", "shop_snapshot"),
           fork("shop_dev_theirs", "shop_snapshot"),
-          fork("shop_dev_switched", "shop_snapshot"),
-          db("shop_dev_unjudged"),
+          db("shop_dev_switched", { clonedAt: ago(5), clonedFrom: "shop_snapshot", worktreeBranch: "search" }),
+          db("shop_dev_unjudged", { worktreeBranch: "main" }),
         ],
+        localBranches: new Map([["main", NO_RECORD]]),
         leftOver: new Map<string, Doubt>([
           ["shop_dev_switched", switched],
           ["shop_dev_older", older],
@@ -183,7 +184,7 @@ describe("buildTree", () => {
         ]),
       })
     );
-    const text = renderTree(dbs, options);
+    const text = renderList(dbs, options);
 
     expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.doubt])).toEqual([
       ["shop_dev_older", false, older],
@@ -193,7 +194,8 @@ describe("buildTree", () => {
     ]);
     expect(lineOf(text, "shop_dev_theirs")).toMatch(/no worktree here · created 5m ago +other clone$/);
     expect(lineOf(text, "shop_dev_older")).toMatch(/no worktree here · created 5m ago +unclear$/);
-    expect(lineOf(text, "shop_dev_switched")).toMatch(/branch deleted · created 5m ago +left over$/);
+    expect(lineOf(text, "shop_dev_switched")).toMatch(/search is gone · created 5m ago +left over$/);
+    expect(lineOf(text, "shop_dev_unjudged")).toMatch(/main · not checked out$/);
   });
 });
 
@@ -214,19 +216,35 @@ describe("a branch with a database of its own in the primary checkout", () => {
     );
 
   it("has the checkout while it is on that branch, and the base has none", () => {
-    const text = renderTree(tree("search", ID), options);
+    const text = renderList(tree("search", ID), options);
 
     expect(lineOf(text, "shop_dev_search")).toMatch(/search · ~\/shop +← here$/);
     expect(lineOf(text, "shop_development")).toMatch(/base$/);
   });
 
   it("is not checked out while the checkout is on another one, and an orphan once it is deleted", () => {
-    const text = renderTree(tree("main", null), options);
+    const text = renderList(tree("main", null), options);
     expect(lineOf(text, "shop_dev_search")).toMatch(/search · not checked out$/);
-    expect(lineOf(text, "shop_development")).toContain("base · main · ~/shop");
+    expect(lineOf(text, "shop_development")).toContain("main · ~/shop");
 
-    expect(lineOf(renderTree(tree("main", null, ["main"]), options), "shop_dev_search")).toMatch(/no worktree · created 5m ago +orphan$/);
+    expect(lineOf(renderList(tree("main", null, ["main"]), options), "shop_dev_search")).toMatch(/search is gone · created 5m ago$/);
   });
+});
+
+it("says of a database that nothing uses what there is no more", () => {
+  const gone = (meta: DbMeta, branches?: string[]): string | undefined =>
+    treeOf(
+      input({
+        catalog: [...input().catalog, db("shop_dev_a", meta)],
+        leftOver: new Map([["shop_dev_a", null]]),
+        localBranches: branches && new Map(branches.map((name) => [name, NO_RECORD])),
+      })
+    ).find(({ name }) => name === "shop_dev_a")?.gone;
+
+  expect(gone({ worktreeBranch: "a" }, ["main"])).toBe("a is gone");
+  expect(gone({ worktreeBranch: "a" }, ["main", "a"])).toBe("the worktree of a is gone");
+  expect(gone({}, ["main"])).toBe("its worktree is gone");
+  expect(gone({ worktreeBranch: "a" })).toBe("its worktree is gone");
 });
 
 describe("worktrees without a database of their own", () => {
@@ -261,17 +279,18 @@ describe("worktrees without a database of their own", () => {
     }
   });
 
-  it("are drawn before the snapshot, and are not counted as databases", () => {
-    expect(renderTree(tree(), options)).toBe(
+  it("are drawn after the branches, and are not counted as databases", () => {
+    expect(renderList(tree(), options)).toBe(
       [
         "shop  ·  localhost:5432  ·  PostgreSQL 18  ·  3 databases  ·  1.2 GB",
         "",
-        "● shop_development         400 MB  base · main · ~/shop",
-        "├─ ○ fix/typo                   -  uses base · ~/shop-typo         ← here",
-        "├─ ○ spike/search               -  not chosen yet · ~/shop-spike",
-        "├─ ○ (detached)                 -  not chosen yet · ~/shop-bisect",
-        "└─ ◌ shop_snapshot         400 MB  snapshot · refreshed 2h ago",
-        "   └─ ● shop_dev_add_sale  400 MB  add-sale · ~/shop-pay",
+        "● shop_development      400 MB  main · ~/shop",
+        "├─ ● shop_dev_add_sale  400 MB  add-sale · ~/shop-pay",
+        "├─ ○ fix/typo                -  uses shop_development · ~/shop-typo  ← here",
+        "├─ ○ spike/search            -  not chosen yet · ~/shop-spike",
+        "└─ ○ (detached)              -  not chosen yet · ~/shop-bisect",
+        "",
+        "Not listed: shop_snapshot (400 MB), which Branchkit needs for new databases and merges",
       ].join("\n")
     );
   });
@@ -297,7 +316,7 @@ describe("worktrees without a database of their own", () => {
   });
 });
 
-describe("renderTree", () => {
+describe("renderList", () => {
   const full = (): TreeDb[] => {
     const dbs = treeOf({
       catalog: [
@@ -336,54 +355,53 @@ describe("renderTree", () => {
   };
 
   it("draws the whole project", () => {
-    expect(renderTree(full(), options)).toBe(
+    expect(renderList(full(), options)).toBe(
       [
         "shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 2 checkpoints  ·  2.8 GB",
         "",
-        "● shop_development                        412 MB  base · main · ~/shop",
-        "├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
-        "└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago",
-        "   ├─ ● shop_dev_feature_add_sale         428 MB  feature/add-sale · ~/shop-add-sale  ✓ same migrations",
-        "   │  ├─ ◆ before                              -  checkpoint · 14m ago",
-        "   │  ├─ ◆ seeded                         420 MB  checkpoint · 2d ago",
-        "   │  └─ ● shop_dev_hotfix 🔒             428 MB  hotfix · /srv/shop-hotfix           ▲ 1 not on main  ← here",
-        "   └─ ○ shop_dev_old                      398 MB  no worktree · created 21d ago       orphan",
+        "● shop_development                        412 MB  main · ~/shop",
+        "├─ ● shop_dev_feature_add_sale            428 MB  feature/add-sale · ~/shop-add-sale      ✓ same migrations",
+        "│  ├─ ◆ before                                 -  checkpoint · 14m ago",
+        "│  ├─ ◆ seeded                            420 MB  checkpoint · 2d ago",
+        "│  └─ ● shop_dev_hotfix 🔒                428 MB  hotfix · /srv/shop-hotfix               ▲ 1 not on main  ← here",
+        "├─ ○ shop_dev_old                         398 MB  its worktree is gone · created 21d ago",
+        "└─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
+        "",
+        "Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges",
       ].join("\n")
     );
   });
 
-  it("counts the snapshots kept for a merge with the databases, and says below the tree what they are", () => {
+  it("counts the databases it doesn't list, and says below the list what they take", () => {
     const startCopies = [
       { name: "start_shop_development_1a2b", sizeBytes: 100 * 1024 ** 2, usedBy: ["shop_dev_feature_add_sale", "shop_dev_old"] },
       { name: "start_shop_development_3c4d", sizeBytes: null, usedBy: [] },
     ];
-    const lines = renderTree(full(), { ...options, startCopies }).split("\n");
+    const lines = renderList(full(), { ...options, startCopies }).split("\n");
     expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
-    expect(lines.slice(-3)).toEqual([
-      "",
-      "Kept snapshot: start_shop_development_1a2b (100 MB), the data shop_dev_feature_add_sale, shop_dev_old began with",
-      "Kept snapshot: start_shop_development_3c4d, the data no branch began with",
-    ]);
+    expect(lines.at(-1)).toBe(
+      "Not listed: shop_snapshot and 2 more copies (512 MB), which Branchkit needs for new databases and merges"
+    );
+    const one = renderList(full(), { ...options, startCopies: startCopies.slice(0, 1) });
+    expect(one.split("\n").at(-1)).toContain("shop_snapshot and 1 more copy (512 MB)");
   });
 
-  it("flags a snapshot that base has written rows past", () => {
+  it("knows a snapshot that base has written rows past", () => {
     const at = { baseWrites: "100", snapshotAt: ago(120) };
     const tree = (baseWrites: string) =>
       treeOf(input({ catalog: [{ ...db("shop_development"), writes: baseWrites }, db("shop_snapshot", at)] }));
     const snapshot = (rows: TreeDb[]) => rows.find((row) => row.role === "snapshot");
 
     expect(snapshot(tree("100"))?.freshness).toMatchObject({ state: "fresh" });
-    expect(lineOf(renderTree(tree("100"), options), "shop_snapshot")).not.toContain("newer data");
     expect(snapshot(tree("142"))?.freshness).toMatchObject({ changedRows: 42, state: "stale" });
-    expect(lineOf(renderTree(tree("142"), options), "shop_snapshot")).toMatch(/refreshed 2h ago +▲ base has newer data \(~42 rows\)$/);
   });
 
   it("colours only when asked", () => {
-    expect(renderTree(full(), { ...options, color: true })).toContain("\u001B[");
+    expect(renderList(full(), { ...options, color: true })).toContain("\u001B[");
   });
 
   it("shortens the detail column to fit the terminal, never the status or the marker", () => {
-    const text = renderTree(full(), { ...options, columns: 95 });
+    const text = renderList(full(), { ...options, columns: 95 });
 
     expect(Math.max(...text.split("\n").map((line) => line.length))).toBeLessThanOrEqual(95);
     expect(lineOf(text, "shop_dev_hotfix")).toMatch(/shop_dev_hotfix 🔒 .*….* {2}▲ 1 not on main {2}← here$/);

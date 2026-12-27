@@ -89,7 +89,7 @@ export function statusLines(
       status.branch !== null && !isMainBranch
         ? orWhyNot(`Give this branch its own database: ${command("new")}`)
         : branchDbs > 0
-          ? "See them all: branchkit tree"
+          ? "See them all: branchkit ls"
           : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it",
     ],
     undecided: [

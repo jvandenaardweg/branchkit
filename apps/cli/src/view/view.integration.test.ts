@@ -201,16 +201,12 @@ suite("the interactive view against a real Postgres", () => {
     }
   }, 60_000);
 
-  it("backs the base up, restores and drops a backup, and refreshes the snapshot", async () => {
+  it("backs the base up, and restores and drops a backup", async () => {
     await view(project.feature, [at("shop "), ...key("b")]).then(({ last }) => expect(last).toMatch(/backed up to shop_bak_\d+/));
     const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_")) ?? "";
     expect(await items(backup)).toBe(2);
 
     await sql("shop", "INSERT INTO item VALUES (3)");
-    const refreshed = await view(project.feature, [at("shop_snapshot"), ...key("r")]);
-    expect(refreshed.last).toContain("refreshed shop_snapshot from shop");
-    expect(await items("shop_snapshot")).toBe(3);
-
     const restored = await view(project.feature, [at(backup), ...key("r", "y")]);
     expect(restored.frames.join("")).toContain(`Restore ${backup} over shop? The current base is backed up first.`);
     expect(restored.last).toContain(`restored ${backup} over shop`);
@@ -546,9 +542,9 @@ suite("the interactive view against a real Postgres", () => {
     const moved = selected(
       await view(project.feature, key("home", "down", "j", "up", "k", "k", "end", "down", "pageup", "pagedown", "pageup"), { rows: 8 })
     );
-    const [base, other, snapshot, own] = ["shop", "hotfix", "shop_snapshot", "shop_dev_feature"];
+    const [base, own, other] = ["shop", "shop_dev_feature", "hotfix"];
     // It starts on this worktree's own database, and a page is two rows here.
-    expect(moved).toEqual([own, base, other, snapshot, other, base, base, own, own, other, own, other]);
+    expect(moved).toEqual([own, base, own, other, own, base, base, other, other, base, other, base]);
   }, 60_000);
 
   describe("the env file", () => {

@@ -509,13 +509,14 @@ suite("standalone CLI against a real Postgres", () => {
     expect(out.join("\n")).toMatch(/^NAME +SAVED\nbefore +(just now|\d+m ago)$/);
   });
 
-  it("ls: lists branch databases with their branch, parent and checkpoints", async () => {
-    const result = await cli("ls", "--worktree", feature);
+  it("ls: is the same list as `tree`", async () => {
+    const [ls, tree] = [await cli("ls", "--worktree", feature), await cli("tree", "--worktree", feature)];
 
-    expect(result.code, result.err.join("\n")).toBe(0);
-    expect(result.json.databases).toEqual([
-      expect.objectContaining({ branch: "feature", checkpoints: ["before"], current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
-      expect.objectContaining({ branch: "hotfix", checkpoints: [], current: false, from: FEATURE_DB, name: HOTFIX_DB }),
+    expect(ls.code, ls.err.join("\n")).toBe(0);
+    expect(ls.json).toEqual(tree.json);
+    expect((ls.json.databases as TreeDb[]).filter(({ role }) => role === "branch")).toEqual([
+      expect.objectContaining({ branch: "feature", current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
+      expect.objectContaining({ branch: "hotfix", current: false, from: FEATURE_DB, name: HOTFIX_DB }),
     ]);
   });
 
@@ -775,7 +776,7 @@ suite("standalone CLI against a real Postgres", () => {
         { ...terminal, readKey: () => Promise.resolve({ name: "q" }), write: (text) => first.push(text) },
         "✓ setup saved in .git/branchkit.json"
       );
-      expect(first[0]).toMatch(/❯ +├─ ○ spike-a +– +– +not chosen yet/);
+      expect(first[0]).toMatch(/❯ +[├└]─ ○ spike-a +– +– +not chosen yet/);
       expect(first[0]).toMatch(/ ⌂ ● e2e_app /);
       expect(first[0]).toContain("✓ setup saved in .git/branchkit.json");
 
@@ -787,13 +788,13 @@ suite("standalone CLI against a real Postgres", () => {
       );
 
       // It opens on this worktree's own row, with its two choices.
-      expect(frames[0]).toMatch(/❯ ⌂ ├─ ○ spike-a +– +– +not chosen yet/);
+      expect(frames[0]).toMatch(/❯ ⌂ [├└]─ ○ spike-a +– +– +not chosen yet/);
       expect(frames[0]).toContain("[n] give it its own database  [u] use the shared base");
       expect(frames.some((frame) => frame.includes("spike-a now uses the shared e2e_app"))).toBe(true);
       expect(frames.some((frame) => frame.includes(`${ownDb} ready`))).toBe(true);
       // The other worktree's row became its database, and the selection followed it there.
       expect(frames.at(-1)).toMatch(new RegExp(`❯ +[├└]─ ● ${ownDb} `));
-      expect(frames.at(-1)).toMatch(/⌂ ├─ ○ spike-a +– +– +uses base/);
+      expect(frames.at(-1)).toMatch(/⌂ [├└]─ ○ spike-a +– +– +uses base/);
       expect(await uses("ls")).toEqual([
         { branch: "spike-a", database: null, path: a, usesBase: true },
         { branch: "spike-b", database: ownDb, path: b, usesBase: false },

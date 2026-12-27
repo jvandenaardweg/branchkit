@@ -56,7 +56,7 @@ disagree on a database name or a migration verdict. The two never import each ot
 ```bash
 nvm use
 pnpm install
-pnpm --filter=@branchkit/cli exec tsx src/index.ts tree --worktree <path>   # the CLI, from source
+pnpm --filter=@branchkit/cli exec tsx src/index.ts ls --worktree <path>   # the CLI, from source
 
 cp .env.example .env      # desktop app only: point DATABASE_URL at your local Postgres
 pnpm desktop              # run the desktop app in dev (electron-vite dev)

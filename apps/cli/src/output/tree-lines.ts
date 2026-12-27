@@ -1,17 +1,16 @@
 /**
- * `branchkit tree` as text: the databases as a tree, each with its state.
+ * `branchkit ls` as text: the databases as a tree, each with its state.
  */
 import { formatSize } from "@branchkit/core/format-size";
 import {
   migrationPillLabel,
   type MigrationPillLabel,
   type MigrationStatus,
-  snapshotDriftStatus,
   type StatusTone,
 } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
-import { rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
+import { isListed, type ListedRow, rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
 import { escaped, formatAge, lock, plural, shorten, tilde } from "./text";
 import { type Paint, painter, textWidth } from "./text-width";
 
@@ -38,8 +37,6 @@ export function glyph(db: TreeDb): { char: string; style: Style } {
       return { char: "●", style: "blue" };
     case "backup":
       return { char: "◇", style: "dim" };
-    case "snapshot":
-      return { char: "◌", style: "dim" };
     case "checkpoint":
       return { char: "◆", style: "magenta" };
     case "worktree":
@@ -49,52 +46,29 @@ export function glyph(db: TreeDb): { char: string; style: Style } {
   }
 }
 
-function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
+function detail(db: ListedRow, { home, naming, now }: RenderOptions): string {
   const path = db.path && tilde(db.path, home);
   const age = db.at === null ? null : formatAge(db.at, now);
   // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).
   const lost = db.from !== null && db.from !== db.parent && db.from !== naming.snapshotDbName;
-  const parts: Record<TreeDb["role"], Array<string | false | null>> = {
+  const parts: Record<ListedRow["role"], Array<string | false | null>> = {
     backup: ["backup", age],
-    base: ["base", db.branch, path, db.sizeBytes === null && "database not found"],
+    base: [db.branch ?? "base", path, db.sizeBytes === null && "database not found"],
     branch: [
-      db.orphan ? "no worktree" : db.doubt ? (db.doubt.reason === "switched" ? "branch deleted" : "no worktree here") : db.branch,
+      db.gone ?? (db.doubt ? "no worktree here" : db.branch),
       db.orphan || db.doubt ? age && `created ${age}` : (path ?? (db.branch && "not checked out")),
       lost && `forked from ${db.from}`,
     ],
     checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
-    snapshot: ["snapshot", age && `refreshed ${age}`],
-    worktree: [db.usesBase ? "uses base" : "not chosen yet", path],
+    worktree: [db.usesBase ? `uses ${naming.baseDbName}` : "not chosen yet", path],
   };
   return escaped(parts[db.role].filter(Boolean).join(" · "));
 }
-
-const TONE_GLYPH: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "·", red: "✕" };
 
 /** Core's label, in words that can't be about the rows, which `sync` brings over. */
 export function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
   const label = migrationPillLabel(migrations);
   return migrations.state === "in_sync" ? { ...label, text: "same migrations" } : label;
-}
-
-/**
- * Whether the snapshot matches base: core's verdict (schema drift first, then rows
- * written to base since the snapshot). Data that is current counts as up to date even
- * when the schema cannot be compared (no migration tool). Null when nothing is known.
- */
-export function snapshotSync(db: TreeDb): { summary: string; text: string; tone: StatusTone } | null {
-  const verdict = snapshotDriftStatus(db.snapshotDrift, db.freshness);
-  if (verdict.inSync || (!verdict.known && db.freshness?.state === "fresh")) {
-    return { summary: "up to date with base", text: "✓ up to date", tone: "green" };
-  }
-  if (!verdict.known) {
-    return null;
-  }
-  const short =
-    verdict.short === "base has newer data" && db.freshness?.changedRows
-      ? `base has newer data (~${db.freshness.changedRows} rows)`
-      : verdict.short;
-  return { summary: verdict.summary, text: `${TONE_GLYPH[verdict.tone]} ${short}`, tone: verdict.tone };
 }
 
 export function status(db: TreeDb): { style: Style; text: string } | null {
@@ -107,10 +81,6 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.doubt) {
     return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : db.doubt.reason === "switched" ? "left over" : "unclear" };
   }
-  if (db.role === "snapshot") {
-    const sync = snapshotSync(db);
-    return sync && { style: TONE_STYLE[sync.tone], text: sync.text };
-  }
   if (db.migrations === null) {
     return null;
   }
@@ -118,18 +88,30 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   return { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
 }
 
-/** Every database in display order, with the branch-drawing prefix that places it under its parent. */
-export function treeLines(dbs: TreeDb[]): Array<{ db: TreeDb; prefix: string }> {
-  const lines: Array<{ db: TreeDb; prefix: string }> = [];
-  const walk = (db: TreeDb, prefix: string, childPrefix: string): void => {
+/** What is under the base, in this order. Its checkpoints are of branches that were dropped. */
+const UNDER_BASE: ListedRow["role"][] = ["branch", "worktree", "checkpoint", "backup"];
+const UNDER_BRANCH: ListedRow["role"][] = ["checkpoint", "branch"];
+
+/**
+ * Every listed row in display order, with the branch-drawing prefix that places it under its parent. What was copied from the
+ * snapshot is as good as copied from the base, so it is under that.
+ */
+export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string }> {
+  const lines: Array<{ db: ListedRow; prefix: string }> = [];
+  const listed = dbs.filter(isListed);
+  const snapshot = dbs.find((db) => db.role === "snapshot");
+  const walk = (db: ListedRow, prefix: string, childPrefix: string): void => {
     lines.push({ db, prefix });
-    const children = dbs.filter((child) => child.parent === db.name);
+    const isBase = db.role === "base";
+    const children = (isBase ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
+      listed.filter((child) => child.role === role && (child.parent === db.name || (isBase && child.parent === snapshot?.name)))
+    );
     for (const [index, child] of children.entries()) {
       const last = index === children.length - 1;
       walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
     }
   };
-  for (const db of dbs.filter((candidate) => candidate.parent === null)) {
+  for (const db of listed.filter((candidate) => candidate.parent === null)) {
     walk(db, "", "");
   }
   return lines;
@@ -148,7 +130,7 @@ export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
   ];
 }
 
-export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
+export function renderList(dbs: TreeDb[], options: RenderOptions): string {
   const paint = painter(options.color);
 
   const lines = treeLines(dbs);
@@ -159,8 +141,8 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
     name: `${rowLabel(db)}${lock(db.pinned)}`,
     prefix,
     size: db.sizeBytes === null ? "-" : formatSize(db.sizeBytes),
-    // A worktree's row says what it uses in its detail, where a database says its role.
-    status: db.role === "worktree" ? null : status(db),
+    // These two say it in their detail.
+    status: db.role === "worktree" || db.orphan ? null : status(db),
   }));
   const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + textWidth(r.name)));
   const sizeWidth = Math.max(...rows.map((r) => r.size.length));
@@ -180,19 +162,17 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
       `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - textWidth(shortened))}${tail}`,
     ].join("  ");
   };
-  // They take space, so what they are for is said, below the tree they are no part of.
-  const kept = options.startCopies.map(({ name, sizeBytes, usedBy }) => {
-    // The base goes by what the last promoted branch began with, to undo that.
-    const branches = usedBy.filter((user) => !dbs.some((db) => db.name === user && db.role === "base"));
-    const isForUndo = branches.length === 0 && usedBy.length > 0;
-    const what = isForUndo ? "to undo the last promote with" : `the data ${branches.join(", ") || "no branch"} began with`;
-    return `Kept snapshot: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, ${what}`;
-  });
+  // They take space, so they are named, below the list they are no part of.
+  const [first, ...others] = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
+  const space = formatSize([first, ...others].reduce((total, db) => total + (db?.sizeBytes ?? 0), 0));
+  const copies = others.length === 0 ? "" : ` and ${plural(others.length, "more copy", "more copies")}`;
   return [
     headerLine(headerFacts(dbs, options), paint),
     "",
     ...rows.map(drawRow),
-    ...(kept.length > 0 ? ["", ...kept.map((line) => paint("dim", line))] : []),
+    ...(first === undefined
+      ? []
+      : ["", paint("dim", `Not listed: ${first.name}${copies} (${space}), which Branchkit needs for new databases and merges`)]),
   ].join("\n");
 }
 

@@ -5,8 +5,8 @@ import { formatSize } from "@branchkit/core/format-size";
 
 import type { EnvState } from "../env-state";
 import { escaped, formatAge, tilde } from "../output/text";
-import { migrationLabel, snapshotSync } from "../output/tree-lines";
-import { baseOf, checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
+import { migrationLabel } from "../output/tree-lines";
+import { baseOf, checkpointsOf, isListed, type ListedRow, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
 export const hasUrl = (db: TreeDb): boolean => db.role === "base" || db.role === "branch";
@@ -30,7 +30,7 @@ export const DETAIL_HEIGHT = 1 + DETAIL_LABELS.length;
 export const NO_VALUE = "—";
 
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
-export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
+export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = db.migrations && migrationLabel(db.migrations);
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
@@ -52,9 +52,8 @@ export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Arra
     Origin: {
       backup: `copy of base${age ? ` · taken ${age}` : ""}`,
       base: "your dev database: the source of every clone",
-      branch: `${db.from ? `cloned from ${db.from}` : "unknown"}${age ? ` · ${age}` : ""}`,
+      branch: `${db.from ? `copied from ${dbs.some((other) => other.name === db.from && !isListed(other)) ? "the base" : db.from}` : "unknown"}${age ? ` · ${age}` : ""}`,
       checkpoint: `saved from ${db.parent === db.from ? db.from : `${db.from} (dropped)`}${age ? ` · ${age}` : ""}`,
-      snapshot: ["copy of base, cloned by new", age && `refreshed ${age}`, snapshotSync(db)?.summary].filter(Boolean).join(" · "),
       worktree: db.usesBase
         ? `works on ${baseOf(dbs).name}, shared with the main checkout`
         : "not chosen yet: n for its own database, u for the base",

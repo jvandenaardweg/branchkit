@@ -1,7 +1,7 @@
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import type { TreeDb } from "../project-tree";
+import { isListed, type ListedRow, type TreeDb } from "../project-tree";
 import { treeOf } from "../testing/tree";
 import { actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
 import { DETAIL_HEIGHT, DETAIL_LABELS, detailLines } from "./details";
@@ -37,11 +37,11 @@ const dbs: TreeDb[] = treeOf({
     { branch: "new", isMain: false, path: "/code/new" },
   ],
 });
-const byName = (name: string): TreeDb => dbs.find((db) => db.name === name) as TreeDb;
+const byName = (name: string): ListedRow => dbs.find((db) => db.name === name) as ListedRow;
 /** The row of the worktree at /code/new, which has no database: undecided, or on the shared base. */
 const undecidedRow = byName("worktree:/code/new");
-const sharingRow: TreeDb = { ...undecidedRow, usesBase: true };
-const keys = (db: TreeDb, scope: Scope): string =>
+const sharingRow: ListedRow = { ...undecidedRow, usesBase: true };
+const keys = (db: ListedRow, scope: Scope): string =>
   actionsFor(db, dbs, scope)
     .map((action) => `${action.key}:${action.id}`)
     .join(" ");
@@ -57,8 +57,7 @@ describe("actionsFor", () => {
     expect(keys(byName("shop_development"), provisioned)).toBe("c:copy b:backup");
   });
 
-  it("offers only refresh on the snapshot, restore and drop on a backup", () => {
-    expect(keys(byName("shop_snapshot"), provisioned)).toBe("r:refresh");
+  it("offers restore and drop on a backup", () => {
     expect(keys(byName("shop_development_bak_20261213120000"), provisioned)).toBe("r:restore d:drop");
   });
 
@@ -89,7 +88,7 @@ describe("actionsFor", () => {
 
   it("offers them to a branch in the primary checkout too, by its name", () => {
     expect(canProvisionHere(dbs, primaryBranch)).toBe(true);
-    const labels = (db: TreeDb): string[] => actionsFor(db, dbs, primaryBranch).map((action) => action.label);
+    const labels = (db: ListedRow): string[] => actionsFor(db, dbs, primaryBranch).map((action) => action.label);
     expect(labels(byName("shop_development"))).toEqual(["copy URL", "back up", "new database for feat/x"]);
     expect(labels(byName("shop_dev_feature"))).toContain("fork for feat/x");
   });
@@ -128,7 +127,7 @@ describe("confirmationFor", () => {
   });
 
   it("asks nothing for actions that lose no data", () => {
-    for (const id of ["copy", "env", "checkpoint", "fork", "new", "pin", "refresh", "backup"] as const) {
+    for (const id of ["copy", "env", "checkpoint", "fork", "new", "pin", "backup"] as const) {
       expect(confirmationFor(id, byName("shop_dev_feature"), dbs, naming.baseDbName)).toBeNull();
     }
   });
@@ -432,7 +431,7 @@ describe("helpLines", () => {
 
 describe("detailLines", () => {
   const input = { env: null, home: "/code", now: Date.parse("2026-12-15T12:00:00Z"), url: "postgres://me:pw@localhost:5432/x" };
-  const text = (db: TreeDb, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
+  const text = (db: ListedRow, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
     detailLines(db, dbs, { ...input, env }).map(({ label, value }) => `${label}|${value}`);
 
   it("shows a branch database's full connection string, worktree, env file, origin and checkpoints", () => {
@@ -441,7 +440,7 @@ describe("detailLines", () => {
       "URL|postgres://me:pw@localhost:5432/x",
       "Worktree|~/feature  (feature)",
       "Env file|.env.local  ✓ points here",
-      "Origin|cloned from shop_snapshot",
+      "Origin|copied from the base",
       "Size|1 B",
       "Migrations|—",
       "Checkpoints|before",
@@ -449,20 +448,10 @@ describe("detailLines", () => {
   });
 
   it("keeps every label in place for every kind of row, with a dash where there is no value", () => {
-    const labels = (db: TreeDb): string[] => detailLines(db, dbs, input).map((line) => line.label);
-    for (const db of dbs) {
+    const labels = (db: ListedRow): string[] => detailLines(db, dbs, input).map((line) => line.label);
+    for (const db of dbs.filter(isListed)) {
       expect(labels(db)).toEqual(["", ...DETAIL_LABELS]);
     }
-    expect(text(byName("shop_snapshot"))).toEqual([
-      "|shop_snapshot  ·  snapshot",
-      "URL|—",
-      "Worktree|—",
-      "Env file|—",
-      "Origin|copy of base, cloned by new · refreshed 2h ago",
-      "Size|1 B",
-      "Migrations|—",
-      "Checkpoints|—",
-    ]);
   });
 
   it("shows a worktree without a database on the same labels: nothing while undecided, the base once chosen", () => {
@@ -493,7 +482,7 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
-    const unused: TreeDb = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
+    const unused: ListedRow = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
     expect(text(unused)).toEqual(expect.arrayContaining(["Worktree|none: feature is not checked out", "Origin|unknown", "Size|not found"]));
     expect(text({ ...unused, branch: null, path: "/code/detached" })).toContain("Worktree|~/detached");
     expect(text({ ...unused, branch: null })).toContain("Worktree|—");
@@ -548,10 +537,10 @@ describe("toolsIssueText", () => {
     const issue = { install: "brew install postgresql@16", found: "only 14, 15 found", message: "", serverMajor: 16 };
 
     expect(toolsIssueText(issue)).toBe(
-      "Postgres 16 client tools missing (only 14, 15 found) — refresh, backup and promote can't run. Press i to install them with Homebrew."
+      "Postgres 16 client tools missing (only 14, 15 found) — backup and promote can't run. Press i to install them with Homebrew."
     );
     expect(toolsIssueText({ ...issue, install: null, found: "none found" })).toBe(
-      "Postgres 16 client tools missing (none found) — refresh, backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
+      "Postgres 16 client tools missing (none found) — backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
   });
 });

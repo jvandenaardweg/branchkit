@@ -1,6 +1,6 @@
 import { formatSize } from "@branchkit/core/format-size";
 
-import { rowLabel, type TreeDb } from "../project-tree";
+import { type ListedRow, rowLabel, type TreeDb } from "../project-tree";
 import { escaped, formatAge, lock, shorten, tilde } from "./text";
 import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
@@ -11,7 +11,7 @@ export interface TableView {
   columns: string;
   /** The header's facts, unstyled: the project first. */
   facts: string[];
-  rows: Array<{ db: TreeDb; text: string }>;
+  rows: Array<{ db: ListedRow; text: string }>;
 }
 
 /** `14m ago` → `14m`: the AGE column's compact form. */

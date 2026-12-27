@@ -256,9 +256,9 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       await json("new", "--worktree", path);
       const ls = async (): Promise<string> => (await cli(["ls", "--worktree", path])).out;
 
-      expect(await ls()).toMatch(/^ {2}shop_dev_feature_a +feature\/a \(not checked out\) .+\n\* shop_dev_feature_b +feature\/b /m);
+      expect(await ls()).toMatch(/─ ● shop_dev_feature_a .* feature\/a · not checked out\n.*─ ● shop_dev_feature_b .* feature\/b · .*← here$/m);
       removeWorktree(path);
-      expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +\(no worktree\) /m);
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("the worktree of feature/a is gone");
     }, 60_000);
 
     it("says nothing after a rename, and warns when they lead to the base, and in the primary checkout what it left there", async () => {
@@ -318,8 +318,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await switchTo("main")).toContain("branchkit: main uses shop_development.");
       expect(envFile()).toBe(before);
       expect((await databaseOfRun()).err).toBe("");
-      expect((await cli(["ls", "--worktree", repo])).out).toMatch(/^ {2}shop_dev_feature_a +feature\/a \(not checked out\) /m);
-      expect((await cli(["tree", "--worktree", repo])).out).toContain("feature/a · not checked out");
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · not checked out");
       expect((await cli(["diff", "feature/a", "--worktree", repo])).out).toContain("feature/a compared with base");
 
       git(repo, "branch", "-m", "feature/a", "feature/login");
@@ -523,7 +522,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       removeWorktree(path);
 
       expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], orphans: [] });
-      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a (not checked out)");
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · not checked out");
       git(repo, "switch", "-q", "feature/a");
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
     }, 60_000);
@@ -605,7 +604,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const path = join(tmp, "sub-wt");
       git(sub, "worktree", "add", "-q", "-b", "feature/b", path);
       expect(await json("new", "--worktree", path)).toMatchObject({ database: B_DB });
-      expect((await cli(["tree", "--worktree", path])).out).toContain(`base · main · ${sub}`);
+      expect((await cli(["tree", "--worktree", path])).out).toContain(`main · ${sub}`);
     }, 60_000);
 
     it("a bare repository has none, and its worktrees work as they do elsewhere", async () => {
@@ -666,7 +665,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
         const { code, err } = await cli(["--worktree", path, ...verb]);
         expect({ code, err }, verb[0]).toEqual({ code: 2, err: expect.stringContaining(leftOver) });
       }
-      expect((await cli(["ls", "--worktree", path])).out).toMatch(new RegExp(String.raw`${A_DB} +\(no worktree\)`));
+      expect((await cli(["ls", "--worktree", path])).out).toMatch(new RegExp(`${A_DB} .*feature/a is gone`));
 
       const made = await cli(["new", "--worktree", path]);
       expect(made).toMatchObject({

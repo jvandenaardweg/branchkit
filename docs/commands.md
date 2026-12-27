@@ -163,7 +163,7 @@ To keep a database whatever happens, protect it. Nothing drops or replaces it un
 branchkit protect
 ```
 
-`branchkit tree` shows a 🔒 after its name.
+`branchkit ls` shows a 🔒 after its name.
 
 ## Switch branches in one folder
 

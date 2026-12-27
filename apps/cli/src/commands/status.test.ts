@@ -168,7 +168,7 @@ describe("statusLines", () => {
       "  App       none connected",
       "  Branches  3 databases",
       "",
-      "See them all: branchkit tree",
+      "See them all: branchkit ls",
     ]);
     expect(lines(primary, 0).join("\n")).not.toContain("Branches");
     expect(lines(primary, 0).at(-1)).toContain("git worktree add <path> -b <branch>, then branchkit new on it");

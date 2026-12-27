@@ -9,7 +9,6 @@ import {
   backupBase,
   dropBackupDb,
   dropCheckpoint,
-  refreshSnapshot,
   restoreBackupDb,
   restoreCheckpoint,
   saveCheckpoint,
@@ -102,9 +101,6 @@ export async function execute(
       }
       await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
       return `restored ${db.name} over ${context.naming.baseDbName}`;
-    case "refresh":
-      await refreshSnapshot(ctx);
-      return `refreshed ${db.name} from ${context.naming.baseDbName}`;
     case "backup":
       return `backed up to ${await backupBase(ctx)}`;
     case "pin":

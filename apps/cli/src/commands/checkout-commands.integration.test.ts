@@ -508,9 +508,7 @@ suite("the commands of a checkout when something is off", () => {
         /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit promote --undo$/
       );
       const [backup] = (await dbNames()).filter((name) => name.includes("_bak_"));
-      expect((await cli(["tree", "--worktree", project.repo])).out).toMatch(
-        /Kept snapshot: start_shop_\w+ \(.*\), to undo the last promote with$/m
-      );
+      expect((await cli(["tree", "--worktree", project.repo])).out).toMatch(/^Not listed: shop_snapshot and 1 more copy \(/m);
 
       // A backup that was made since is not what the base was before the promote.
       await sql("shop", "INSERT INTO item VALUES (4)");

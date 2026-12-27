@@ -187,7 +187,7 @@ suite("the commands when something is off", () => {
     expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
       `protected ${own}: nothing drops or replaces it until \`branchkit unprotect feature\``
     );
-    for (const verb of ["ls", "status", "tree"]) {
+    for (const verb of ["ls", "status"]) {
       expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);
     }
     const before = await dbNames();
@@ -369,17 +369,20 @@ suite("the commands when something is off", () => {
     git("worktree", "add", "-q", "--detach", detached);
     await ok("rm", "--yes", "--worktree", project.feature);
     await ok("use-base", "--worktree", project.hotfix);
-    expect((await inFeature(["ls"])).out.split("\n")).toEqual([
-      "no branch databases yet — run `branchkit new` on a branch",
+    const { out } = await ok("ls", "--worktree", project.repo);
+    expect(out.split("\n").slice(2)).toEqual([
+      expect.stringMatching(/^● shop .* main · .*← here$/),
+      expect.stringMatching(/^├─ ○ \(detached\) +- {2}not chosen yet · .*detached$/),
+      expect.stringMatching(/^├─ ○ feature +- {2}not chosen yet · .*feature$/),
+      expect.stringMatching(/^└─ ○ hotfix +- {2}uses shop · .*hotfix$/),
       "",
-      "Worktrees without a database of their own (on shop):",
-      expect.stringMatching(/^ {2}\(detached\) +not chosen yet +.*detached$/),
-      expect.stringMatching(/^ {2}feature +not chosen yet +.*feature$/),
-      expect.stringMatching(/^ {2}hotfix +uses base +.*hotfix$/),
+      expect.stringMatching(/^Not listed: shop_snapshot \(.*\), which Branchkit needs/),
+      "",
+      "No branch has a database of its own yet: `branchkit new` on one makes it.",
     ]);
   }, 60_000);
 
-  it("ls: names a worktree on no branch as that, and lists no backup of the base as a branch's", async () => {
+  it("ls: tells a backup of the base from a branch's database", async () => {
     // With this base, the names of its backups start as those of its branches do.
     await sql("postgres", 'CREATE DATABASE "store_dev" TEMPLATE shop');
     const backup = "store_dev_bak_20261224201055";
@@ -388,14 +391,12 @@ suite("the commands when something is off", () => {
     git("worktree", "add", "-q", "--detach", detached);
     const on = ["--worktree", detached, "--url", uriFor("store_dev")];
     await ok("new", ...on);
-    const { out } = await ok("ls", ...on);
-    expect(out).toMatch(/^\* store_dev_wt_loose +\(detached\) /m);
-    expect(out).not.toContain(backup);
-    expect(JSON.parse((await ok("ls", "--json", ...on)).out).databases).toEqual([
-      expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose" }),
+    const { databases } = JSON.parse((await ok("ls", "--json", ...on)).out) as { databases: Array<{ role: string }> };
+    expect(databases.filter(({ role }) => role === "branch" || role === "backup")).toEqual([
+      expect.objectContaining({ name: backup, role: "backup" }),
+      expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose", role: "branch" }),
     ]);
-    // It is in the list with the others.
-    expect((await ok("tree", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
+    expect((await ok("ls", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
   }, 60_000);
 
   it("new: takes a fork or a fresh snapshot, not both", async () => {

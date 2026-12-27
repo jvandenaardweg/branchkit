@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 
-import { branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
+import { branchNow, branchOfPrimary, type LocalBranches } from "@branchkit/core/branch-id";
 import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
@@ -51,6 +51,8 @@ export interface TreeDb {
   doubt: Doubt | null;
   /** The snapshot only: whether base has data written since it was taken. Null for every other role. */
   freshness: SnapshotDataFreshness | null;
+  /** What there is no more of a branch database that is left over, as text. Undefined for every other row. */
+  gone?: string;
   /** Provenance: the database it was copied from, even when that one is gone. */
   from: string | null;
   /** A branch database only: how many rows the last merge into the base left only there. Undefined when none. */
@@ -73,6 +75,10 @@ export interface TreeDb {
   /** A worktree row only: whether it chose the shared base, or nothing yet. Null for a database. */
   usesBase: boolean | null;
 }
+
+/** A row as it is shown. The snapshot is not: nobody works with it, and `new` and `reset` bring it up to date. */
+export type ListedRow = TreeDb & { role: Exclude<TreeDb["role"], "snapshot"> };
+export const isListed = (db: TreeDb): db is ListedRow => db.role !== "snapshot";
 
 type CheckpointRow = TreeDb & { checkpoint: string; from: string };
 /** Whether a row is a checkpoint, which always has a name and the database it is of. */
@@ -207,16 +213,21 @@ export function buildTree({
   const branches = catalog
     .filter((db) => isWorktreeCloneDbName(db.name, naming) && isBranchDb(db))
     .map((db) => {
-      const branch = branchOfPrimary(db.name, db.meta, localBranches) ?? null;
       const holder = holders.get(db.name);
-      const isUsed = holder !== undefined || branch !== null;
+      const isUsed = holder !== undefined || branchOfPrimary(db.name, db.meta, localBranches) !== undefined;
+      const orphan = !isUsed && leftOver?.get(db.name) === null;
+      const doubt = isUsed ? null : (leftOver?.get(db.name) ?? null);
+      const gone = orphan || doubt?.reason === "switched" ? goneOf(db.meta, localBranches) : undefined;
+      const branch = orphan || doubt !== null ? undefined : branchNow(db.meta, localBranches);
       return row(db.name, "branch", {
         at: db.meta.clonedAt ?? null,
-        branch,
-        doubt: isUsed ? null : (leftOver?.get(db.name) ?? null),
+        // Also when it is not checked out, as long as it is there.
+        branch: branch !== undefined && localBranches?.has(branch) ? branch : null,
+        doubt,
         from: db.meta.clonedFrom ?? null,
         leftBehind: db.meta.leftBehind,
-        orphan: !isUsed && leftOver?.get(db.name) === null,
+        orphan,
+        ...(gone !== undefined && { gone }),
         pinned: Boolean(db.meta.protectedAt),
         sizeBytes: db.sizeBytes,
         ...(holder && { branch: holder.branch, path: holder.path }),
@@ -250,6 +261,15 @@ export function buildTree({
       })
     );
   return [base, ...without, ...backups, ...snapshots, ...saved, ...branches];
+}
+
+/** What there is no more of a branch database that is left over: its branch, or only the worktree that had it. */
+function goneOf(meta: DbMeta, branches: LocalBranches | undefined): string {
+  const branch = branchNow(meta, branches);
+  if (branch === undefined || branches === undefined) {
+    return "its worktree is gone";
+  }
+  return branches.has(branch) ? `the worktree of ${branch} is gone` : `${branch} is gone`;
 }
 
 /** Whether a database with a branch's name is one: not a shadow, nor a copy of another project whose base's name begins the same. */
