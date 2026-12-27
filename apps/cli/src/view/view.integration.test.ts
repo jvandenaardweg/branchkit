@@ -72,7 +72,7 @@ suite("the interactive view against a real Postgres", () => {
     // The same for the primary checkout, off the main branch, whose file is for all of them.
     project.git("switch", "-q", "-c", "side");
     writeFileSync(join(project.repo, "branchkit.json"), "{");
-    expect((await view(project.feature, [at("feature")])).last).toContain("Env file .env.local ✓ points here");
+    expect((await view(project.feature, [at("feature")])).last).toContain("Env file .env ✓ points here");
   });
 
   /** A server that answers nothing from `close` to `open`, and is gone from `fail` on. */
@@ -456,7 +456,7 @@ suite("the interactive view against a real Postgres", () => {
       change: (context) =>
         interrupted(context, () => {
           // Written last: what comes after it only looks.
-          if (existsSync(join(project.hotfix, ".env.local"))) {
+          if (existsSync(join(project.hotfix, ".env"))) {
             project.git("worktree", "remove", "--force", project.hotfix);
             clearGitCaches();
           }
@@ -471,7 +471,7 @@ suite("the interactive view against a real Postgres", () => {
     await ok("use-base", "--worktree", project.hotfix);
     const { last } = await view(project.feature, [at("hotfix"), pick("write env file")]);
     expect(last).toContain("wrote DATABASE_URL to");
-    expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
+    expect(readFileSync(join(project.hotfix, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
   }, 60_000);
 
   it("gives a worktree the shared database when its branch makes the name of another one's", async () => {

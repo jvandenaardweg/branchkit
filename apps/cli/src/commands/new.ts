@@ -38,12 +38,14 @@ async function branchDbName(context: CliContext, branch: string, own: string | n
 }
 
 /** After the first `new` of a branch in the primary checkout: have git change the env file as well on the next switch. */
-async function offerHook({ mainWorktreeRoot }: CliContext, io: Io): Promise<void> {
+async function offerHook({ mainWorktreeRoot }: CliContext, io: Io, dbName: string): Promise<void> {
   const isWanted =
     io.interactive &&
     (await io.confirm(
-      "The env file does not follow yet when you switch branches.",
-      "Add a git hook that points it to the right database?"
+      `When you switch branches, this folder keeps using ${dbName}, also on the main branch.`,
+      "Add a git hook that switches the database along?",
+      undefined,
+      true
     ));
   // The database is there, whatever comes of this.
   io.err(isWanted ? await installHook(mainWorktreeRoot).catch(messageOf) : HOOK_HINT);
@@ -54,7 +56,9 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
   const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
   const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
   // Without a saved setup there is nothing for `config` to keep it in.
-  const turnOn = existsSync(settingsFile) ? "branchkit config set auto-prune on" : "branchkit init";
+  const turnOn = existsSync(settingsFile)
+    ? "`branchkit config set auto-prune on`"
+    : "`branchkit init` and then `branchkit config set auto-prune on`";
   return [
     ...dropped.map(
       ({ checkpoints, name }) =>
@@ -70,7 +74,7 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
       ? []
       : [
           `${plural(staying, "database")} left over: ${their} worktree or branch is gone. \`branchkit prune\` shows and drops ${them}${
-            settings.saved?.autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run \`${turnOn}\`` : ""
+            settings.saved?.autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run ${turnOn}` : ""
           }`,
         ]),
   ].map((line) => escaped(`note: ${line}`));
@@ -105,7 +109,7 @@ export function runNew(globals: Globals, io: Io, name: string | undefined, opts:
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
     reportMade(target, made, io);
-    rememberUrl(target, globals);
+    await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));
@@ -123,7 +127,7 @@ export function runNew(globals: Globals, io: Io, name: string | undefined, opts:
     const { dropped, leftOver } = await sweep(target, io);
     print(globals, io, { ...made, created: !existing, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
     if (needsHook) {
-      await offerHook(target, io);
+      await offerHook(target, io, made.database);
     }
   };
   return onBranch(globals, io, name, make, { makes: true });

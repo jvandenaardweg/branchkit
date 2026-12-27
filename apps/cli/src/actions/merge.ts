@@ -2,8 +2,6 @@
  * Bringing over what one side of a branch changed: whether that is possible, what it would do, and doing it. For `merge`, `sync` and
  * the interactive view, which show the plan in their own way and ask.
  */
-import { homedir } from "node:os";
-
 import { RefusalError } from "@branchkit/core/errors";
 import { assertNotProtectedDb, noteLeftBehind, privateStart, step, withBranchLock } from "@branchkit/core/worktree-ops";
 import type { Conflict, Take } from "@branchkit/node/merge/classify";
@@ -13,11 +11,11 @@ import { migrateStart } from "@branchkit/node/merge/start-schema";
 import type { MergeSide } from "@branchkit/node/merge/state";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
-import { type CliContext, mainBranch, migrationsProblem, primaryOnBase } from "../context";
+import { type CliContext, mainBranch, migrationsProblem, primaryOnBase, shownSettings } from "../context";
 import { compareMigrations } from "../diff";
 import { aboutStayed, mergeFlags, type MergeResult } from "../output/merge-lines";
-import { plural, quoted, tilde } from "../output/text";
-import { mergedSettings, type MergeSettings, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
+import { plural, quoted } from "../output/text";
+import { mergedSettings, type MergeSettings, SETTINGS_FILENAME } from "../settings";
 
 /** What a conflict's row is called in `--take`. */
 export const takeName = ({ key, table }: Pick<Conflict, "key" | "table">): string =>
@@ -139,10 +137,10 @@ export function resultOf({ ctx, naming }: CliContext, plan: MergePlan, { branchD
  * that each time, as nobody typed it now.
  */
 function alwaysSkipped(context: CliContext, folder: string): { notes: string[]; settings: MergeSettings } {
-  const { inPrimary, mainWorktreeRoot, settings, settingsFile } = context;
+  const { settings } = context;
   const { project, saved } = settings.at(folder).merge;
   const [theirs, own] = [project, saved].map((merge) => mergeFlags(merge).join(" "));
-  const file = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
+  const file = shownSettings(context);
   return {
     notes: [
       ...(theirs === "" ? [] : [`with ${theirs}, from the project's ${SETTINGS_FILENAME}`]),

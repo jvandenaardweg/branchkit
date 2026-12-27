@@ -159,7 +159,7 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
    branchkit init
    ```
 
-Branchkit shows you the dev database it found. Press Enter if that’s the right one, and also at the questions after it. The last one asks if it can add a note for coding agents to `AGENTS.md` and `CLAUDE.md`. At the end you see that it built the snapshot, `shop_snapshot`.
+Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md` and `CLAUDE.md`. At the end you see that it built the snapshot, `shop_snapshot`.
 
 <H3 id="new">Start a branch with its own database</H3>
 
@@ -238,7 +238,7 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 
 <H2 id="agents">Give every coding agent its own database</H2>
 
-Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and without it Prisma 7, for example, finds no database.
+Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
 
 Branchkit’s skill is a short text that agents such as Claude Code and Codex read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
 

@@ -66,7 +66,7 @@ suite("a branch that is given by name", () => {
 
     const made = await here("new", "hotfix");
     expect(made).toMatchObject({ code: 0, out: expect.stringContaining("created shop_dev_hotfix") });
-    expect(readFileSync(join(project.hotfix, ".env.local"), "utf8")).toContain("shop_dev_hotfix");
+    expect(readFileSync(join(project.hotfix, ".env"), "utf8")).toContain("shop_dev_hotfix");
   }, 120_000);
 
   it("asks before it replaces or drops, with the name of the database", async () => {

@@ -151,7 +151,7 @@ This finds the databases of worktrees and branches that no longer exist, shows t
 once you say yes.
 
 `branchkit new` can also do this for you. It then drops a database once its worktree or branch has
-been gone for 7 days. That is off unless you say yes to it in `branchkit init`, or turn it on later:
+been gone for 7 days. That is off until you turn it on:
 
 ```bash
 branchkit config set auto-prune on
@@ -169,8 +169,8 @@ branchkit protect
 ## Switch branches in one folder
 
 Without worktrees, your env file still points to the old database after you switch branches.
-`branchkit run` starts your app on the right one anyway. To have the env file follow by itself, add
-the git hook once:
+`branchkit run` starts your app on the right one anyway. To have the env file follow by itself, say
+yes to the git hook that `branchkit new` offers, or add it later:
 
 ```bash
 branchkit hook install

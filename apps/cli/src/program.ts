@@ -93,13 +93,14 @@ export function defaultIo(): Io {
     },
     color,
     columns: process.stdout.isTTY ? process.stdout.columns : undefined,
-    async confirm(prompt, question, flags) {
+    async confirm(prompt, question, flags, enterIsYes = false) {
       if (!process.stdin.isTTY) {
         return refuseToAsk(prompt, question, flags);
       }
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try {
-        return /^y(es)?$/i.test((await rl.question(`${prompt} ${question ?? "Continue?"} [y/N] `)).trim());
+        const answer = (await rl.question(`${prompt} ${question ?? "Continue?"} ${enterIsYes ? "[Y/n]" : "[y/N]"} `)).trim();
+        return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;

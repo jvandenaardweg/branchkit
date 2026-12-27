@@ -249,6 +249,25 @@ export function findVariables(environment: Record<string, string | undefined>, f
 /** True for a file that only applies to a test or production run. */
 export const isOtherMode = (file: string): boolean => /^\.env\.(?:test|prod|production|staging|ci)(?:\.|$)/.test(basename(file));
 
+/** Whether `file` can take a connection string in the worktree at `root`, without a chance that it is committed. That can be gone. */
+export const isSafeFile = (root: string, file: string): boolean =>
+  existsSync(root) && envFileProblem(root, file) === null && isIgnored(root, file);
+
+/** What wins over `.env` in most loaders. */
+const OVER_DOTENV = [".envrc", ".env.development.local", ".env.local", ".env.development"];
+
+/**
+ * The env file that `key` goes in at `root` when nobody chose one. That is `.env` when the primary checkout has it there and
+ * in no other file: plain dotenv, which Prisma 7 and Drizzle projects use, reads nothing else. A worktree that has it in
+ * another file already goes on with that. `isSafe`: {@link isSafeFile}, for a caller that asks more often.
+ */
+export function detectEnvFile(root: string, mainWorktreeRoot: string, key: string, isSafe = isSafeFile): string {
+  const has = (dir: string, file: string): boolean => readEnvValue(join(dir, file), key) !== null;
+  const isInDotenv =
+    has(mainWorktreeRoot, ".env") && !OVER_DOTENV.some((file) => has(mainWorktreeRoot, file) || has(root, file)) && isSafe(root, ".env");
+  return isInDotenv ? ".env" : detectInjectionTarget(root).targetFile;
+}
+
 /** Where a setting that can't be changed in place is overridden: the configured file at the root, `.env.local` in a package. */
 function overrideFile(root: string, dir: string, injection: EnvSettings): { format: "dotenv" | "shell"; targetFile: string } {
   if (dir === ".") {
@@ -400,13 +419,16 @@ export function redirectEnvFiles(opts: {
   }
 
   for (const { dir, reason, ref } of overrides) {
-    const { format, targetFile } = overrideFile(root, dir, injection);
+    // One that only the primary checkout has: in the same file, for the same reason as in `detectEnvFile`.
+    const isInDotenv = dir !== "." && reason === null && basename(ref.file) === ".env" && isSafeFile(root, ref.file);
+    const { format, targetFile } = isInDotenv ? { format: "dotenv" as const, targetFile: ref.file } : overrideFile(root, dir, injection);
     const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
     if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
       // Overridden already, by the user and with a database that is not the project's: theirs to keep.
       continue;
     }
-    const writable = envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile));
+    const writable =
+      isInDotenv || (envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile)));
     const done = there === database;
     if (writable && !done) {
       setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);
@@ -515,12 +537,14 @@ export function envFor(opts: {
   worktreePath: string;
 }): RunEnv {
   const { database, family, worktreePath: root } = opts;
-  // The worktree's own files, plus the primary checkout's for what an ignored file would have set.
+  // The worktree's own files, plus what the primary checkout's would have set: git ignores those, and `new` only writes what leads to the project.
   const scans = scanEnvFiles(root, family);
-  for (const [file, scan] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
-    if (!scans.has(file)) {
-      scans.set(file, scan);
-    }
+  for (const [file, { keys, refs }] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
+    const own = scans.get(file);
+    scans.set(file, {
+      keys: new Map([...keys, ...(own?.keys ?? [])]),
+      refs: [...(own?.refs ?? []), ...refs.filter((ref) => !own?.keys.has(ref.key))],
+    });
   }
   // Of several lines that set a variable the last one counts, in every loader.
   for (const [file, { keys, refs }] of scans) {

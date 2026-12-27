@@ -15,8 +15,8 @@ You can [read the skill](../apps/cli/skill/SKILL.md), or print it with `branchki
 
 ## Help your agent remember
 
-An agent decides by itself when to read a skill, so it can miss the question. `branchkit init` offers
-two things that help:
+An agent decides by itself when to read a skill, so it can miss the question. `branchkit init` asks
+once whether you use a coding agent. A yes installs the skill and adds two things that help:
 
 - a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents read in
   every session

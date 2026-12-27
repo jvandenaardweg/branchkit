@@ -26,6 +26,8 @@ export interface Summary {
   alsoRedirected: { files: string[]; keys: string[] } | null;
   /** Null when no connection string was found anywhere. */
   base: {
+    /** The env file that names it. */
+    file?: string;
     name: string;
     /** Why it can't be used, or null when it was reached and checked. */
     problem: string | null;
@@ -69,7 +71,11 @@ export function summaryLines(summary: Summary, color: boolean, width: number): s
     rows.push(["Base database", paint("red", "not found"), ""]);
   } else {
     const size = base.sizeBytes === null ? "" : `, ${formatSize(base.sizeBytes)}`;
-    rows.push(["Base database", paint("bold", base.name), `${base.server}${size}, ${SOURCE_LABELS[base.source]}`]);
+    rows.push([
+      "Base database",
+      paint("bold", base.name),
+      `${base.server}${size}, ${base.file === undefined ? SOURCE_LABELS[base.source] : `from ${base.file}`}`,
+    ]);
     if (base.problem !== null) {
       rows.push(...problem(`✗ ${base.problem}`));
     } else if (base.serverMajor !== null) {

@@ -3,7 +3,7 @@
  * is none.
  */
 import { existsSync } from "node:fs";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 
 import { readDbMeta } from "@branchkit/core/db-meta";
 import { isIgnored, writtenFile } from "@branchkit/core/env-injection";
@@ -13,7 +13,16 @@ import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, 
 import { elsewhereError, OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { type CliContext, connectionCandidates, locateRepo, mainBranch, primaryOnBase, type RepoPlace, withContext } from "../context";
+import {
+  type CliContext,
+  connectionCandidates,
+  familyKey,
+  locateRepo,
+  mainBranch,
+  primaryOnBase,
+  type RepoPlace,
+  withContext,
+} from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import type { RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
@@ -281,13 +290,19 @@ export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io):
 }
 
 /** After a choice that the next commands go by: keep the `--url` it was made with, when no env file tells those where the base is. */
-export function rememberUrl(target: Target, { url }: Globals): void {
+export async function rememberUrl(target: Target, { url }: Globals): Promise<void> {
+  if (url === undefined) {
+    return;
+  }
   const { main } = target.settings;
-  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null }).some(({ source }) => source === "dotenv");
-  if (url !== undefined && !inFiles) {
-    saveSetup(
+  // The one of a package only when it is the same database: it is no more than a guess of what the base is.
+  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null }).some(
+    (found) => found.source === "dotenv" && (dirname(found.file as string) === "." || familyKey(found.url) === familyKey(url))
+  );
+  if (!inFiles) {
+    await saveSetup(
       target,
-      `no env file here has a ${main.envKey.value}, and without that the next command could not find ${target.naming.baseDbName}`
+      `no ${main.envKey.value} in the env files here leads to it, and without that the next command could not find ${target.naming.baseDbName}`
     );
   }
 }

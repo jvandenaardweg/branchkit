@@ -45,10 +45,6 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     const seat = computer.sit(main, `branchkit; ${AFTER}`, "110x32");
     await seat.sees("Use this setup?");
     seat.type(ENTER);
-    await seat.sees("Give new rows ids that no other branch uses?");
-    seat.type(ENTER);
-    await seat.sees("Drop left-over databases automatically?");
-    seat.type(ENTER);
     await seat.sees("Do you use an AI coding agent?");
     seat.type(DOWN + DOWN + ENTER);
     await seat.sees("✓ setup saved in .git/branchkit.json");
@@ -63,7 +59,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     expect(out.split(TAKES_SCREEN)).toHaveLength(2);
     expect(out.lastIndexOf(GIVES_SCREEN_BACK)).toBeGreaterThan(out.lastIndexOf(TAKES_SCREEN));
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 chair");
-    expect(readFileSync(join(sale, ".env.local"), "utf8")).toContain(uriFor("desk_dev_add_sale"));
+    expect(readFileSync(join(sale, ".env"), "utf8")).toContain(uriFor("desk_dev_add_sale"));
   }, 180_000);
 
   it("compares, saves and resets a database, on a screen that changes size", async () => {

@@ -115,12 +115,12 @@ suite("standalone CLI against a real Postgres", () => {
     rmSync(tmp, { force: true, recursive: true });
   });
 
-  it("new: clones the base's data with zero config and writes the URL into .env.local", async () => {
+  it("new: clones the base's data with zero config and writes the URL into .env", async () => {
     const result = await cli("new", "--worktree", feature);
 
     expect(result.code, result.err.join("\n")).toBe(0);
-    expect(result.json).toMatchObject({ created: true, database: FEATURE_DB, envFile: join(feature, ".env.local") });
-    expect(readFileSync(join(feature, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(FEATURE_DB)}`);
+    expect(result.json).toMatchObject({ created: true, database: FEATURE_DB, envFile: join(feature, ".env") });
+    expect(readFileSync(join(feature, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(FEATURE_DB)}`);
     expect(await widgets(FEATURE_DB)).toBe(3);
   }, 60_000);
 
@@ -130,8 +130,8 @@ suite("standalone CLI against a real Postgres", () => {
     const result = await cli("new", "--worktree", inside);
 
     expect(result.code, result.err.join("\n")).toBe(0);
-    expect(result.json.envFile).toBe(join(feature, ".env.local"));
-    expect(existsSync(join(inside, ".env.local"))).toBe(false);
+    expect(result.json.envFile).toBe(join(feature, ".env"));
+    expect(existsSync(join(inside, ".env"))).toBe(false);
     rmSync(join(feature, "apps"), { recursive: true });
   }, 60_000);
 
@@ -147,7 +147,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     expect(code).toBe(0);
     expect(out.join("\n")).toMatch(
-      new RegExp(`^${FEATURE_DB} is already there \\(created (just now|\\d+m ago)\\)\n  DATABASE_URL in .+\\.env\\.local points to it$`)
+      new RegExp(`^${FEATURE_DB} is already there \\(created (just now|\\d+m ago)\\)\n  DATABASE_URL in .+\\.env points to it$`)
     );
     expect((await cli("new", "--worktree", feature)).json).toMatchObject({ created: false, database: FEATURE_DB });
     expect(await widgets(FEATURE_DB)).toBe(3);
@@ -252,7 +252,7 @@ suite("standalone CLI against a real Postgres", () => {
       writeFileSync(repoFile(".env"), `DATABASE_URL=${uriFor("e2e_app")}\n`);
       rmSync(repoFile("packages"), { force: true, recursive: true });
       rmSync(join(feature, "packages"), { force: true, recursive: true });
-      rmSync(join(feature, ".env"));
+      writeFileSync(join(feature, ".env"), `DATABASE_URL=${uriFor(FEATURE_DB)}\n`);
     });
 
     it("new: redirects every setting that leads to the base, and only those", async () => {
@@ -265,7 +265,7 @@ suite("standalone CLI against a real Postgres", () => {
         `DATABASE_URL=${uriFor(FEATURE_DB)}\nDIRECT_URL="${direct}?schema=public" # migrations\nTEST_URL=${uriFor("e2e_test")}\n`
       );
       // Only the primary checkout has this one, as git ignores it.
-      expect(readFileSync(join(feature, "packages", "db", ".env.local"), "utf8")).toBe(`PGDATABASE=${FEATURE_DB}\n`);
+      expect(readFileSync(join(feature, "packages", "db", ".env"), "utf8")).toBe(`PGDATABASE=${FEATURE_DB}\n`);
       expect(readFileSync(repoFile("packages", "db", ".env"), "utf8")).toBe("PGDATABASE=e2e_app\n");
       expect(result.json.left).toEqual([]);
     }, 60_000);
@@ -375,7 +375,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect((await cli("rm", "--yes", "--worktree", choice)).code).toBe(0);
       expect(await cli("env", "--worktree", choice)).toMatchObject({ code: 2 });
       expect((await cli("use-base", "--worktree", choice)).code).toBe(0);
-      expect(readFileSync(join(choice, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor("e2e_app")}`);
+      expect(readFileSync(join(choice, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor("e2e_app")}`);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", choice]);
       execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "choice"]);
     }, 60_000);
@@ -419,7 +419,7 @@ suite("standalone CLI against a real Postgres", () => {
         }).trim()
       );
       expect(await run()).toBe(0);
-      expect(readFileSync(join(asked, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(`${NAMING.devDbPrefix}asked`)}`);
+      expect(readFileSync(join(asked, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(`${NAMING.devDbPrefix}asked`)}`);
       await sql("postgres", `DROP DATABASE "${NAMING.devDbPrefix}asked"`);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", asked]);
       execFileSync("git", ["-C", join(tmp, "repo"), "branch", "-q", "-D", "asked"]);
@@ -476,7 +476,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.json).toMatchObject({ created: true, from: FEATURE_DB, snapshot: null });
     expect(await widgets(HOTFIX_DB)).toBe(4);
     expect(await comment(HOTFIX_DB)).toMatchObject({ clonedFrom: FEATURE_DB });
-    expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(uriFor(HOTFIX_DB));
+    expect(readFileSync(join(hotfix, ".env"), "utf8")).toContain(uriFor(HOTFIX_DB));
   }, 60_000);
 
   it("new --from: says why a branch can't be forked, and which ones can", async () => {
@@ -635,7 +635,7 @@ suite("standalone CLI against a real Postgres", () => {
   }
 
   it("interactive: copies, writes the env file, checkpoints and drops, asking first", async () => {
-    rmSync(join(hotfix, ".env.local"), { force: true });
+    rmSync(join(hotfix, ".env"), { force: true });
     const { copied, frames } = await view(hotfix, [
       pick("copy url"),
       pick("write env file"),
@@ -654,13 +654,13 @@ suite("standalone CLI against a real Postgres", () => {
     ]);
 
     expect(copied).toEqual([uriFor(HOTFIX_DB)]);
-    expect(readFileSync(join(hotfix, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
+    expect(readFileSync(join(hotfix, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
     expect(frames.some((frame) => frame.includes(`saved checkpoint "mid" of ${HOTFIX_DB}`))).toBe(true);
     expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
     // The detail panel: the full connection string, and the env file going from unset to pointing here.
     expect(frames[0]).toContain(`URL          ${uriFor(HOTFIX_DB)}`);
-    expect(frames[0]).toContain(".env.local  ✗ no DATABASE_URL yet (`write env file` adds it)");
-    expect(frames.at(-2)).toContain(".env.local  ✓ points here");
+    expect(frames[0]).toContain(".env  ✗ no DATABASE_URL yet (`write env file` adds it)");
+    expect(frames.at(-2)).toContain(".env  ✓ points here");
     const names = await dbNames();
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
@@ -726,7 +726,7 @@ suite("standalone CLI against a real Postgres", () => {
         { branch: "spike-a", database: null, path: a, usesBase: true },
         { branch: "spike-b", database: ownDb, path: b, usesBase: false },
       ]);
-      expect(readFileSync(join(b, ".env.local"), "utf8")).toContain(`DATABASE_URL=${uriFor(ownDb)}`);
+      expect(readFileSync(join(b, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(ownDb)}`);
     } finally {
       await sql("postgres", `DROP DATABASE IF EXISTS "${ownDb}"`);
       execFileSync("git", ["-C", repo, "worktree", "remove", "--force", a]);
@@ -775,7 +775,7 @@ suite("standalone CLI against a real Postgres", () => {
   }, 60_000);
 
   it("a branch database in $DATABASE_URL is passed over for the primary checkout's env file", async () => {
-    // What a shell that loaded the worktree's .env.local hands the next invocation.
+    // What a shell that loaded the worktree's .env hands the next invocation.
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
     const result = await cli("new", "--worktree", feature);
     vi.stubEnv("DATABASE_URL", "");
@@ -2195,28 +2195,28 @@ warning: ${stayBehind}`,
     const { frames, out, saved } = await guided(key("return"), { worktree: feature });
 
     expect(saved).toBe(true);
-    expect(frames.join("")).toContain("from your env file");
+    expect(frames.join("")).toContain("from .env");
     expect(out.join("\n")).toContain(`Built the first snapshot, ${NAMING.snapshotDbName}`);
     expect(await dbNames()).toContain(NAMING.snapshotDbName);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });
   }, 60_000);
 
-  it("init: offers the agent skill and its commands once, then the note, and writes each only on yes", async () => {
+  it("init: offers the agent skill, its commands and the note in one question, once, and writes only what was picked", async () => {
     rmSync(join(tmp, "home"), { force: true, recursive: true });
     const agentsFile = join(feature, "AGENTS.md");
     const committed = readFileSync(agentsFile, "utf8");
     try {
-      const skipped = await guided(key("return", "return", "down", "down", "return"), { worktree: feature });
+      const skipped = await guided(key("return", "down", "down", "return"), { worktree: feature });
       expect([skipped.saved, skillInstalled(), commandsAllowed()]).toEqual([true, false, false]);
 
       rmSync(agentsFile);
       writeFileSync(join(feature, "CLAUDE.md"), "# Claude\n");
-      const declined = await guided(key("return", "down", "return", "down", "return"), { worktree: feature });
-      expect(declined.frames.join("")).toContain("Add a note to CLAUDE.md?");
+      const skill = await guided(key("return", "down", "return"), { worktree: feature });
+      expect(skill.frames.join("")).toContain("puts a note in CLAUDE.md");
+      expect(skill.frames.join("")).not.toContain("Add a note");
       expect([skillInstalled(), commandsAllowed(), readFileSync(join(feature, "CLAUDE.md"), "utf8")]).toEqual([true, false, "# Claude\n"]);
 
-      const { frames, out } = await guided(key("return", "return", "return"), { worktree: feature });
-      expect(frames.join("")).toContain("allow its safe commands");
+      const { out } = await guided(key("return", "return"), { worktree: feature });
       expect(out.join("\n")).toContain("Added the database note to CLAUDE.md");
       expect(commandsAllowed()).toBe(true);
       expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe(`# Claude\n\n${AGENT_NOTE}\n`);
@@ -2404,7 +2404,7 @@ warning: ${stayBehind}`,
     const { frames, saved } = await guided(key("e", "return", "down", "return", "return", "q", "q"), { worktree: feature });
 
     expect(frames.join("")).toMatch(/\n {2}other-app /);
-    expect(frames.join("")).toContain('invalid baseDbName: "other-app"');
+    expect(frames.join("")).toContain('"other-app" can\'t be the base');
     expect(saved).toBe(false);
     expect(existsSync(settingsFile())).toBe(false);
   }, 60_000);
@@ -2425,32 +2425,25 @@ warning: ${stayBehind}`,
     rmSync(settingsFile());
   }, 60_000);
 
-  it("init: offers to keep an env file that git would pick up out of git, in the repo's own exclude file", async () => {
+  it("init: keeps an env file that git would pick up out of git, in the repo's own exclude file", async () => {
     rmSync(settingsFile(), { force: true });
     const exclude = join(tmp, "repo", ".git", "info", "exclude");
     const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : null;
-    const question = "Keep config/db.env out of git?";
-
     mkdirSync(join(feature, "config"));
-    // Env file, Another file; then accept the summary and decline the offer.
-    const declined = await guided(
+    // Env file, Another file; then accept the summary. Run from a folder inside the worktree: the file is still the worktree's.
+    const inside = join(feature, "apps", "web");
+    mkdirSync(inside, { recursive: true });
+    const { frames, out } = await guided(
       [
         ...key("e", "down", "return", "down", "down", "down", "down", "return"),
         ...type("config/db.env"),
-        ...key("return", "return", "return", "down", "return"),
+        ...key("return", "return", "return"),
       ],
-      { worktree: feature }
+      { worktree: inside }
     );
-    expect(declined.saved).toBe(true);
-    expect(declined.frames.join("")).toContain(question);
-    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : null).toBe(before);
-
-    // Run from a folder inside the worktree: the file is still the worktree's.
-    const inside = join(feature, "apps", "web");
-    mkdirSync(inside, { recursive: true });
-    const nested = await guided(key("return", "return"), { worktree: inside });
+    expect(frames.join("")).toContain("not ignored by git yet: this setup does that");
     expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/config/db.env\n`);
-    expect(nested.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
+    expect(out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
     rmSync(join(feature, "apps"), { recursive: true });
     // Asked about again, the cursor is on the file in use: Enter keeps it.
     const kept = await guided(key("e", "down", "return", "return", "return", "return", "return"), { worktree: feature });
@@ -2465,7 +2458,7 @@ warning: ${stayBehind}`,
 
     const again = await guided(key("return"), { worktree: feature });
     expect(again.frames.join("")).toContain("ignored by git");
-    expect(again.frames.join("")).not.toContain(question);
+    expect(again.out.join("\n")).not.toContain("Git now ignores");
 
     if (before === null) {
       rmSync(exclude);
@@ -2477,8 +2470,8 @@ warning: ${stayBehind}`,
 
   it("init off a terminal: takes flags, and refuses what it can't use without saving", async () => {
     rmSync(settingsFile(), { force: true });
-    execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env.local"]);
-    const tracked = await cli("init", "--env-path", ".env.local", "--worktree", feature);
+    execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env"]);
+    const tracked = await cli("init", "--env-path", ".env", "--worktree", feature);
     execFileSync("git", ["-C", feature, "reset", "-q"]);
     const gits = await cli("init", "--env-path", ".git/config", "--worktree", join(tmp, "repo"));
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);

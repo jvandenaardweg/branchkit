@@ -101,7 +101,7 @@ suite("left-over databases, on every `new`", () => {
       dropped: [],
       leftOver: [{ dropsAt: null, name: "shop_dev_one" }],
       notes: [
-        "note: 1 database left over: its worktree or branch is gone. `branchkit prune` shows and drops it. To have `branchkit new` do that after 7 days, run `branchkit init`",
+        "note: 1 database left over: its worktree or branch is gone. `branchkit prune` shows and drops it. To have `branchkit new` do that after 7 days, run `branchkit init` and then `branchkit config set auto-prune on`",
       ],
     });
     await ok("init", "--no-snapshot", "--worktree", repo);

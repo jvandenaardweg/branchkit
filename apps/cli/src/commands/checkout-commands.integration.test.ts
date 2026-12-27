@@ -152,7 +152,7 @@ suite("the commands of a checkout when something is off", () => {
 
   it("env and check know a database of the user that is named like a branch's", async () => {
     await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
-    appendFileSync(join(project.feature, ".env.local"), `TEST_DATABASE_URL=${uriFor("shop_dev_test")}\n`);
+    appendFileSync(join(project.feature, ".env"), `TEST_DATABASE_URL=${uriFor("shop_dev_test")}\n`);
     const { env } = JSON.parse((await inFeature(["env", "--json"])).out) as { env: Record<string, string> };
     expect(env.DATABASE_URL).toBe(uriFor(own));
     expect(env).not.toHaveProperty("TEST_DATABASE_URL");
@@ -219,7 +219,7 @@ suite("the commands of a checkout when something is off", () => {
     it("leaves a package that has a database of its own to its own settings", async () => {
       const api = join(project.feature, "api");
       mkdirSync(api);
-      rmSync(join(project.feature, ".env.local"));
+      rmSync(join(project.feature, ".env"));
       writeFileSync(join(api, ".env"), "DATABASE_URL=postgres://localhost:5432/analytics\n");
       vi.stubEnv("DATABASE_URL", undefined);
       vi.stubEnv("PGAPPNAME", "worker");
@@ -235,7 +235,7 @@ suite("the commands of a checkout when something is off", () => {
     }, 60_000);
 
     it("warns of a file for tests that names another database than the command gets", async () => {
-      appendFileSync(join(project.feature, ".env.local"), `DIRECT_URL=${uriFor(own)}\n`);
+      appendFileSync(join(project.feature, ".env"), `DIRECT_URL=${uriFor(own)}\n`);
       // The other one leads to the project itself: that is no other database, and the command gets the branch's for it.
       const other = "DATABASE_URL=postgres://localhost:5432/shop_test";
       writeFileSync(join(project.feature, ".env.test"), `${other}\nDIRECT_URL=${uriFor("shop")}\n`);
