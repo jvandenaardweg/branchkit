@@ -7,7 +7,7 @@ import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 
 import { othersOf } from "../actions/env-files";
-import { judge, listBackends, listClientSockets, type Verdict } from "../connections";
+import { type Backend, type ClientSocket, judge, listBackends, listClientSockets, type Verdict } from "../connections";
 import { type CliContext, type ConnectionTargets, connectionTargets, isLocalTargets } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isProjectDb } from "../env-refs";
@@ -16,15 +16,31 @@ import { whileLoading } from "../output/loading";
 import { escaped, plural } from "../output/text";
 import { decidedDb, pointBack, withTarget } from "./target";
 
-/** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
-export async function lookAtApps(context: CliContext, expected: string, checkouts: string[]): Promise<Verdict> {
-  const { ctx, naming, worktreePath } = context;
-  const baseUrl = context.connectionStringForDb(naming.baseDbName);
+/** Every connection to the server, as both ends of it see them now. */
+export interface Connections {
+  backends: Backend[];
+  sockets: ClientSocket[];
+}
+
+/** Looking takes longer than most of a command does (`lsof` does), and needs nothing but the server: start it first. */
+export async function lookAtConnections({ connectionStringForDb, ctx, naming }: CliContext): Promise<Connections> {
+  const baseUrl = connectionStringForDb(naming.baseDbName);
   const targets = connectionTargets(baseUrl) as ConnectionTargets;
   const [sockets, backends] = await Promise.all([
     listClientSockets(pgConnectionParams(baseUrl).port, isLocalTargets(targets)),
     listBackends(ctx.connector),
   ]);
+  return { backends, sockets };
+}
+
+/** What the apps of this worktree have open, judged against `expected`. `checkouts`: those of the repo, to tell whose a process is. */
+export async function judgeApps(
+  context: CliContext,
+  expected: string,
+  checkouts: string[],
+  { backends, sockets }: Connections
+): Promise<Verdict> {
+  const { naming, worktreePath } = context;
   const isBranchName = (database: string): boolean =>
     database !== expected && database !== naming.baseDbName && isProjectDb(naming, database);
   const others = await othersOf(context, backends.map(({ database }) => database).filter(isBranchName));
@@ -63,19 +79,23 @@ export async function waitForApp(look: () => Promise<Verdict>, deadline: number)
 export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {}): Promise<number> {
   return withTarget(globals, io, async (target) => {
     const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
-    const checkouts = (await listWorktreesWithTokens(mainWorktreeRoot)).map((entry) => entry.path);
     const expected = await decidedDb(target, io);
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
-    const look = (): Promise<Verdict> => lookAtApps(target, expected, checkouts);
-    const verdict = opts.wait
-      ? await whileLoading(
+    const listed = listWorktreesWithTokens(mainWorktreeRoot).then((worktrees) => worktrees.map(({ path }) => path));
+    const look = async (): Promise<Verdict> => {
+      const [connections, checkouts] = await Promise.all([lookAtConnections(target), listed]);
+      return judgeApps(target, expected, checkouts, connections);
+    };
+    const looked = opts.wait
+      ? whileLoading(
           io,
           `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
           () => waitForApp(look, deadline)
         )
-      : await look();
-    // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const { here, settings } = await otherSettings(target, expected);
+      : look();
+    // What the env files say, for the next app that starts: an earlier one may have been told otherwise. They can be changed during a wait.
+    const said = opts.wait ? looked.then(() => otherSettings(target, expected)) : otherSettings(target, expected);
+    const [verdict, { here, settings }] = await Promise.all([looked, said]);
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`branchkit check --wait 30\` waits for that`,
       ok: `${expected} is what this worktree really uses`,

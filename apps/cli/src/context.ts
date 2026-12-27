@@ -285,9 +285,9 @@ export function serverKey(url: string): string {
 export const familyKey = (url: string): string => `${serverKey(url)}/${dbNameFromConnectionString(url)}`;
 
 /** The databases that the env files of the project's packages name in the variable, one connection string for each. */
-export function packageCandidates(mainWorktreeRoot: string, envKey: string): ConnectionCandidate[] {
+export async function packageCandidates(mainWorktreeRoot: string, envKey: string): Promise<ConnectionCandidate[]> {
   const found = new Map<string, ConnectionCandidate>();
-  for (const file of envFiles(mainWorktreeRoot).filter((path) => dirname(path) !== "." && !isOtherMode(path))) {
+  for (const file of (await envFiles(mainWorktreeRoot)).filter((path) => dirname(path) !== "." && !isOtherMode(path))) {
     const url = readEnvValue(join(mainWorktreeRoot, file), envKey);
     // One with another variable in it can't be read here.
     if (url !== null && !url.includes("${") && serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
@@ -302,11 +302,11 @@ export function packageCandidates(mainWorktreeRoot: string, envKey: string): Con
  * Every connection string on offer, in precedence order. `envKey`: when it is not the one that is set. One of a package only
  * when nothing else says it, and all packages that have one agree.
  */
-export function connectionCandidates(
+export async function connectionCandidates(
   opts: { envKey?: string; url?: string },
   mainWorktreeRoot: string,
   { main, saved }: Pick<CloneSettings, "main" | "saved">
-): ConnectionCandidate[] {
+): Promise<ConnectionCandidate[]> {
   const envKey = opts.envKey ?? main.envKey.value;
   const all: Array<Omit<ConnectionCandidate, "url"> & { url: string | null | undefined }> = [
     { source: "flag", url: opts.url },
@@ -319,7 +319,7 @@ export function connectionCandidates(
     })),
   ];
   const found = all.filter((candidate): candidate is ConnectionCandidate => Boolean(candidate.url));
-  const inPackages = found.every(({ source }) => source === "env") ? packageCandidates(mainWorktreeRoot, envKey) : [];
+  const inPackages = found.every(({ source }) => source === "env") ? await packageCandidates(mainWorktreeRoot, envKey) : [];
   return inPackages.length === 1 ? [...found, ...inPackages] : found;
 }
 
@@ -417,8 +417,8 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
 }
 
 /** For when no base was found: refuse a project whose packages name several databases, with what they are. */
-export function refuseSeveralBases(mainWorktreeRoot: string, envKey: string): void {
-  const candidates = packageCandidates(mainWorktreeRoot, envKey);
+export async function refuseSeveralBases(mainWorktreeRoot: string, envKey: string): Promise<void> {
+  const candidates = await packageCandidates(mainWorktreeRoot, envKey);
   if (candidates.length > 0) {
     throw new RefusalError(
       `this project has several databases: ${candidates.map(({ file, url }) => `${savedBaseName(url)} in ${file}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
@@ -524,10 +524,10 @@ export async function buildContext(
   for (const warning of settings.at(worktreePath).project?.warnings ?? []) {
     onEvent({ data: `warning: ${warning}`, type: "log" });
   }
-  const candidates = connectionCandidates(opts, mainWorktreeRoot, settings);
+  const candidates = await connectionCandidates(opts, mainWorktreeRoot, settings);
   if (candidates.length === 0) {
     const { envKey } = main;
-    refuseSeveralBases(mainWorktreeRoot, envKey.value);
+    await refuseSeveralBases(mainWorktreeRoot, envKey.value);
     const here = settings.at(worktreePath).envKey;
     const onlyHere =
       here.source === "project" && here.value !== envKey.value

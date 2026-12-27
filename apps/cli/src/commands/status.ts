@@ -5,10 +5,11 @@
 import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 import { isSharing } from "@branchkit/node/shared-counters";
 
 import type { Verdict } from "../connections";
-import { withContext } from "../context";
+import { type CliContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
@@ -16,7 +17,7 @@ import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
-import { lookAtApps } from "./check";
+import { judgeApps, lookAtConnections } from "./check";
 import { leftOverLines, orUseBase, pointBack } from "./target";
 
 export interface Status {
@@ -138,23 +139,34 @@ export function statusLines(
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
+/** The rest is worth showing without it. */
+const orNull = <T>(look: Promise<T>): Promise<T | null> => look.catch(() => null);
+
 export function runStatus(globals: Globals, io: Io): Promise<void> {
-  return withContext(globals, progress(io), async (context) => {
+  const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
+    const connections = orNull(lookAtConnections(context));
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
     const { state } = checkout;
     const { branch } = checkout.identity;
     const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
-    if (own) {
-      await assessBranches(context, [own]);
-    }
     const uses = usedDb(checkout, naming) ?? naming.baseDbName;
-    const { onBase, settings } = await otherSettings(context, uses);
+    const readApps = async (): Promise<Verdict | null> => {
+      const seen = await connections;
+      return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
+    };
+    const [apps, { onBase, settings }, sharedIds, folders, refusal] = await Promise.all([
+      orNull(readApps()),
+      otherSettings(context, uses),
+      own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
+      own ? migrationFolders(context, worktreePath) : null,
+      state === "base" || state === "primary" ? refusalAt(ctx, checkout.identity) : null,
+      own && assessBranches(context, [own]),
+    ]);
     const status: Status = {
-      // The rest is worth showing without it.
-      apps: await lookAtApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)]).catch(() => null),
+      apps,
       base: naming.baseDbName,
       branch,
       checkpoints: own ? checkpointsOf(databases, own.name).map((db) => ({ name: rowLabel(db), savedAt: db.at })) : [],
@@ -163,9 +175,9 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
       settings,
-      sharedIds: own ? await isSharing(connectionStringForDb(own.name), own.name).catch(() => null) : null,
+      sharedIds,
       state,
-      uncheckedMigrations: own ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
+      uncheckedMigrations: folders?.unchecked ?? [],
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
@@ -180,9 +192,10 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       now: Date.now(),
       onBase,
       pinned: own?.pinned ?? false,
-      refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
+      refusal: refusal?.message ?? null,
       sharesIds: ctx.shareCounters !== undefined,
     };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });
+  return withContext(globals, progress(io), show);
 }

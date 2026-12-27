@@ -213,7 +213,7 @@ export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Pro
 
 async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<FetchOriginResult> {
   const args = [...repoArgs(repoDir)];
-  const options: { env?: NodeJS.ProcessEnv; timeout?: number } = {};
+  const options: NonNullable<Parameters<typeof execGit>[1]> = { changes: true };
   if (opts.nonInteractive) {
     args.push("-c", "credential.interactive=false");
     options.env = buildFetchEnv(process.env, Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")));
@@ -626,7 +626,7 @@ export async function getBranchForPath(worktreePath: string): Promise<string | n
 
 /** Prune git's records for worktrees whose directory no longer exists. */
 export async function pruneWorktrees(repoDir: string): Promise<string[]> {
-  const { stderr, stdout } = await execGit([...repoArgs(repoDir), "worktree", "prune", "--verbose"]);
+  const { stderr, stdout } = await execGit([...repoArgs(repoDir), "worktree", "prune", "--verbose"], { changes: true });
   // Newer versions of git say it on stderr, older ones on stdout.
   return `${stdout}${stderr}`
     .split("\n")

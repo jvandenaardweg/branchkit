@@ -14,11 +14,12 @@ import { type CliContext, type EnvContext, isDerivedDb } from "../context";
 import {
   envSpot,
   envSpotProblem,
-  type Family,
   familyOf,
   findBeside,
   findEnvRefs,
   findVariables,
+  lookForEnvFiles,
+  type LookedAt,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
@@ -31,7 +32,7 @@ import { type EnvSettings, injectionFor, SETTINGS_FILENAME } from "../settings";
 const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
 
 /** What leads to another of the project's databases than the base: variables of this shell, then the env files at `root`. */
-export const strays = (root: string, family: Family): Array<{ database: string; file?: string; key: string }> =>
+export const strays = (root: string, family: LookedAt): Array<{ database: string; file?: string; key: string }> =>
   [...findVariables(process.env, family), ...findEnvRefs(root, family)].filter(({ database }) => database !== family.naming.baseDbName);
 
 /**
@@ -60,9 +61,10 @@ export async function othersOf(
  * The project's databases, for the settings of the checkout at `worktreePath`, without what {@link othersOf} finds in this
  * shell, there and in the primary checkout. `uses`: the database it is on, which is the project's whatever it says of itself.
  */
-export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath): Promise<Family> {
+export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath): Promise<LookedAt> {
   const { mainWorktreeRoot, naming } = context;
-  const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
+  const files = await lookForEnvFiles(worktreePath, mainWorktreeRoot);
+  const family = { ...familyOf(context.connectionStringForDb(naming.baseDbName), naming), files };
   const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family));
   const others = await othersOf(
     context,
@@ -72,12 +74,18 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   return { ...family, others };
 }
 
+/** `family`, with the env files that `root` has by now. */
+const lookedAgain = async (family: LookedAt, root: string): Promise<LookedAt> => ({
+  ...family,
+  files: new Map([...family.files, ...(await lookForEnvFiles(root))]),
+});
+
 /** Point the other settings of a worktree's env files that lead to this project's databases at `dbName` too. `family`: when known. */
 export async function redirectWorktree(
   context: EnvContext,
   dbName: string,
   worktreePath: string,
-  family?: Family
+  family?: LookedAt
 ): Promise<RedirectResult> {
   return redirectEnvFiles({
     database: dbName,
@@ -146,7 +154,10 @@ export async function pointWorktreeAt(
     worktreePath,
     context.connectionStringForDb(dbName)
   );
-  return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
+  return {
+    envFile: wroteFile as string,
+    ...(await redirectWorktree(context, dbName, worktreePath, await lookedAgain(family, worktreePath))),
+  };
 }
 
 /**
@@ -161,7 +172,7 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
   const spot = envSpot(mainWorktreeRoot, injection);
   const { file, key } = spot;
-  const there = findBeside(mainWorktreeRoot, spot, family, ({ database }) => database === dbName);
+  const there = findBeside(mainWorktreeRoot, spot, await lookedAgain(family, mainWorktreeRoot), ({ database }) => database === dbName);
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {

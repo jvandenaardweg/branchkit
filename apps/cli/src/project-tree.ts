@@ -12,8 +12,9 @@ import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/co
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
-import { type CheckpointInfo, type DbMeta, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
+import { type CheckpointInfo, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { type Checkout, type CheckoutCatalog, judgeCheckout, listHolders } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
@@ -89,9 +90,14 @@ export function worktreeOf({ name, path }: TreeDb): string {
   return path;
 }
 
+/** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
+interface CatalogRow extends DbWithMeta {
+  sizeBytes: number | null;
+  writes?: string | null;
+}
+
 export interface TreeInput {
-  /** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
-  catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number; writes?: string | null }>;
+  catalog: CatalogRow[];
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
@@ -344,8 +350,8 @@ export async function placeTree(
 ): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
   const { connector } = context.ctx;
   const { mainWorktreeRoot, naming, worktreePath } = context;
-  const catalog = listDatabases(connector, naming).then((dbs) =>
-    dbs.map(({ comment, name, sizeBytes, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes, writes }))
+  const catalog = listDatabases(connector, naming, { sizes: false }).then((dbs) =>
+    dbs.map(({ comment, name, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes: null, writes }))
   );
   const [listing, checkpoints] = await Promise.all([listHolders(mainWorktreeRoot, naming, catalog), listCheckpoints(connector, naming)]);
   const { dbs, holders, worktrees } = listing;
@@ -379,14 +385,20 @@ export async function placeTree(
 }
 
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
-export async function loadTree(context: CliContext): Promise<LoadedTree> {
+export const loadTree = askingGitOnce(async (context: CliContext): Promise<LoadedTree> => {
   const { connector } = context.ctx;
-  const [{ checkout: _, ...placed }, starts, major] = await Promise.all([
+  const [{ checkout: _, ...placed }, starts, major, measured] = await Promise.all([
     placeTree(context),
     listStartCopies(connector, context.naming),
     serverMajorVersion(connector),
+    // Last, as there is one connection: Postgres adds a size up from all of a database's files, and git is asked meanwhile.
+    listDatabases(connector, context.naming),
   ]);
   const { databases } = placed;
+  const sizes = new Map(measured.map(({ name, sizeBytes }) => [name, sizeBytes]));
+  for (const db of databases) {
+    db.sizeBytes = sizes.get(db.name) ?? null;
+  }
   const measure = async (db: TreeDb): Promise<void> => {
     db.sizeBytes = await databaseSizeBytes(connector, db.name);
   };
@@ -404,6 +416,6 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     ),
     server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
-}
+});
 
 export const checkpointsOf = (dbs: TreeDb[], name: string): TreeDb[] => dbs.filter((db) => db.role === "checkpoint" && db.from === name);

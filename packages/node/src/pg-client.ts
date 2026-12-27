@@ -355,9 +355,19 @@ const SERVER_VERSION_TTL_MS = 5 * 60_000;
  * pg_database_size() + the pg_stat_activity subquery don't run for every unrelated
  * database on the server — the biggest per-tick DB cost of the topology poll. The
  * LIKE prefixes are a superset (isBackupDbName in buildTopology stays the authority
- * for what counts as a backup).
+ * for what counts as a backup). Without `sizes` it takes a moment, however large the databases are.
  */
-export async function listDatabases(connector: PgConnector, naming?: NamingConfig): Promise<CatalogDb[]> {
+export async function listDatabases(connector: PgConnector, naming?: NamingConfig): Promise<CatalogDb[]>;
+export async function listDatabases(
+  connector: PgConnector,
+  naming: NamingConfig,
+  opts: { sizes: false }
+): Promise<Array<Omit<CatalogDb, "sizeBytes">>>;
+export async function listDatabases(
+  connector: PgConnector,
+  naming?: NamingConfig,
+  { sizes = true } = {}
+): Promise<Array<Omit<CatalogDb, "sizeBytes"> & { sizeBytes?: number }>> {
   const filter = naming ? `AND (d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\')` : "";
   const values = naming
     ? [naming.baseDbName, naming.snapshotDbName, `${escapeLikePrefix(naming.devDbPrefix)}%`, `${escapeLikePrefix(backupDbPrefix(naming))}%`]
@@ -383,12 +393,12 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       connections: string;
       name: string;
       recorded_collversion: string | null;
-      size_bytes: string;
+      size_bytes?: string;
       writes: string | null;
     }>(
       `SELECT
          d.datname AS name,
-         pg_catalog.pg_database_size(d.datname) AS size_bytes,
+         ${sizes ? "pg_catalog.pg_database_size(d.datname) AS size_bytes," : ""}
          pg_catalog.shobj_description(d.oid, 'pg_database') AS comment,
          ${collationColumns}
          (SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS connections,
@@ -404,7 +414,7 @@ export async function listDatabases(connector: PgConnector, naming?: NamingConfi
       connections: Number(row.connections),
       name: row.name,
       recordedCollversion: row.recorded_collversion ?? null,
-      sizeBytes: Number(row.size_bytes),
+      ...(sizes && { sizeBytes: Number(row.size_bytes) }),
       writes: row.writes ?? null,
     }));
   });

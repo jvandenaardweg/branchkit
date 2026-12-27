@@ -350,6 +350,16 @@ suite("the commands of a checkout when something is off", () => {
       expect((await ok("tree", "--worktree", test)).out).toMatch(
         /has no database of its own — `branchkit use-base` keeps the shared shop\. It can't get/
       );
+      // Also when no listing has that database, as it is a template or closed.
+      await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE true');
+      await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS false');
+      const unlisted = [await cli(["tree", "--worktree", test]), await cli(["status", "--worktree", project.repo])];
+      await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE false');
+      await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS true');
+      expect(unlisted.map(({ out }) => /can't get its own.*: refusing to use "(\w+)"/i.exec(out)?.[1])).toEqual([
+        "shop_dev_test",
+        "shop_dev_staging",
+      ]);
       // The primary checkout works on the base already.
       const inPrimary = await cli(["new", "--worktree", project.repo]);
       expect(inPrimary).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });

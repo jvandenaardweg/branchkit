@@ -139,7 +139,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   } catch (error) {
     problem = messageOf(error);
   }
-  const candidates = connectionCandidates(globals, mainWorktreeRoot, settings);
+  const candidates = await connectionCandidates(globals, mainWorktreeRoot, settings);
   // The same pick as every command; when that takes a server that is down, the first on offer.
   const candidate: ConnectionCandidate | undefined = await pickConnection(candidates, Boolean(globals.allowRemote)).catch(() =>
     candidates.at(0)

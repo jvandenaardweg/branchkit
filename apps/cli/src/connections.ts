@@ -151,7 +151,8 @@ export function linuxClientSockets(serverPort: number, loopback: boolean, proc =
 }
 
 async function lsofClientSockets(serverPort: number, loopback: boolean): Promise<ClientSocket[]> {
-  const sockets = parseLsof(await lsof([`-iTCP:${serverPort}`, "-sTCP:ESTABLISHED", "-Fpcn"])).flatMap(({ command, name, pid }) => {
+  // `-b` leaves out a look at the file systems: a third of the time, and it says nothing about sockets.
+  const sockets = parseLsof(await lsof(["-b", `-iTCP:${serverPort}`, "-sTCP:ESTABLISHED", "-Fpcn"])).flatMap(({ command, name, pid }) => {
     // `127.0.0.1:53042->127.0.0.1:5432`: the server's own end of it has the ports the other way round.
     const ends = name.match(/:(\d+)->(.*):(\d+)$/);
     // Another server can use the same port on another machine.

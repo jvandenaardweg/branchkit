@@ -205,7 +205,8 @@ export function fingerprintSql(ref: DataDiffTableRef, values: string[]): string 
     return `SELECT count(*)::text AS n, '0' AS fp FROM ${qualifiedName(ref)}`;
   }
   const row = `ROW(${values.join(", ")})`;
-  const fp = `coalesce(sum(('x' || substr(md5(${row}::text), 1, 16))::bit(64)::bigint), 0)::text`;
+  // Takes half the time of md5. Of the bytes, whatever the database's own collation makes equal.
+  const fp = `coalesce(sum(hashtextextended(${row}::text COLLATE "C", 0)), 0)::text`;
   return `SELECT count(*)::text AS n, ${fp} AS fp FROM ${qualifiedName(ref)}`;
 }
 

@@ -176,7 +176,7 @@ export async function rememberUrl(target: Target, { url }: Globals): Promise<voi
   }
   const { main } = target.settings;
   // The one of a package only when it is the same database: it is no more than a guess of what the base is.
-  const inFiles = connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null }).some(
+  const inFiles = (await connectionCandidates({}, target.mainWorktreeRoot, { main, saved: null })).some(
     (found) => found.source === "dotenv" && (dirname(found.file as string) === "." || familyKey(found.url) === familyKey(url))
   );
   if (!inFiles) {
