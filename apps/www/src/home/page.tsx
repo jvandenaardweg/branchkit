@@ -148,10 +148,10 @@ function Start() {
 
 /** In the words `branchkit` uses. `migration` is the one that a branch's database doesn't have. */
 const BRANCHES = [
-  { name: "add-sale", status: "in sync", ink: "g" },
+  { name: "add-sale", status: "same migrations", ink: "g" },
   { name: "fix-tax", migration: "0005_rename_price", status: "1 not on main", ink: "r" },
   { name: "new-cart", migration: "0004_add_stock", status: "1 missing", ink: "r" },
-  { name: "add-login", status: "in sync", ink: "g" },
+  { name: "add-login", status: "same migrations", ink: "g" },
 ];
 
 function Migrations() {
