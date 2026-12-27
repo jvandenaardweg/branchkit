@@ -15,6 +15,7 @@ import {
 import { dataDiffSummaryLine, dataDiffTableName } from "@branchkit/core/promote-presentation";
 import type { ColumnShape, ConstraintDiff, SchemaChange, TableSchemaDiff } from "@branchkit/core/schema-diff";
 import type { DifferingRow } from "@branchkit/core/table-rows";
+import { diffArrays } from "diff";
 
 import type { BranchDiff } from "../diff";
 import { escaped, plural, quoted, shorten, wrap } from "./text";
@@ -224,6 +225,32 @@ function differing(text: string, other: string): [from: number, end: number] {
   return [from, text.length - same];
 }
 
+/** The most characters in which words are looked for: more than the lines show, and a value can be megabytes. */
+const MAX_COMPARED = 2000;
+
+/** The words of `text`, and each character that ends one. */
+const wordsOf = (text: string): string[] => text.split(new RegExp(`(${WORD_END.source})`)).filter((part) => part !== "");
+
+/** A piece of a value, and whether the other side lacks it. */
+interface Piece {
+  differs: boolean;
+  text: string;
+}
+
+/** Where `side` differs from the other one, and that part in pieces: a single one when it is too long to look for words. */
+function differences(side: Side, base: string, branch: string): { pieces: Piece[]; span: [from: number, end: number] } {
+  const spans = { base: differing(base, branch), branch: differing(branch, base) };
+  const parts = { base: base.slice(...spans.base), branch: branch.slice(...spans.branch) };
+  const pieces =
+    Math.max(parts.base.length, parts.branch.length) > MAX_COMPARED
+      ? [{ differs: true, text: parts[side] }]
+      : // From base to branch for both sides, so that they agree on which words are the same.
+        diffArrays(wordsOf(parts.base), wordsOf(parts.branch))
+          .filter((part) => !(side === "base" ? part.added : part.removed))
+          .map((part) => ({ differs: part.added || part.removed, text: part.value.join("") }));
+  return { pieces, span: spans[side] };
+}
+
 /** `text` in lines of at most `width` columns, two at least, broken after a space or a comma where there is one. */
 function broken(text: string, width: number): string[] {
   const lines: string[] = [];
@@ -241,27 +268,45 @@ function broken(text: string, width: number): string[] {
 /** `index`, or the one before it when that would split a character in two. */
 const between = (text: string, index: number): number => (/[\uDC00-\uDFFF]/.test(text.charAt(index)) ? index - 1 : index);
 
-/** One side's text in a column of `width`: what differs from the other side in `style`. Of a long one only that, and `lead` characters before it. */
+/** One side's text in a column of `width`: the words that the other side lacks in colour. Of a long one only from where they differ, and `lead` characters before it. */
 function cell(
+  side: Side,
+  pair: Pair,
   text: string,
-  other: string | null,
-  { lead, paint, style, width }: { lead: number; paint: Paint; style: "green" | "red"; width: number }
+  { lead, paint, width }: { lead: number; paint: Paint; width: number }
 ): { isCut: boolean; lines: string[] } {
-  const [from, end] = other === null ? [0, text.length] : differing(text, other);
+  const { base, branch } = pair;
+  const { pieces, span } =
+    base === null || branch === null ? { pieces: [{ differs: true, text }], span: [0, text.length] } : differences(side, base, branch);
+  const [from, end] = span;
   const room = width * (MAX_LINES - 1);
   const isLong = text.length > room;
   const start = isLong ? between(text, Math.max(0, from - lead)) : 0;
   const stop = isLong ? between(text, start + room) : text.length;
   const before = start > 0 ? `…${text.slice(start, from).replace(/^\S*\s/, "")}` : text.slice(0, from);
   const after = stop < text.length ? `${text.slice(end, stop).replace(/\s\S*$/, "")}…` : text.slice(end);
-  const marked = [before, text.slice(from, Math.min(end, stop)), after].map(escaped);
-  const first = marked[0].length;
-  const last = first + marked[1].length;
+  let left = stop - from;
+  const shown = [
+    { differs: false, text: before },
+    ...pieces.map((piece) => {
+      const fits = piece.text.slice(0, Math.max(0, left));
+      left -= piece.text.length;
+      return { ...piece, text: fits };
+    }),
+    { differs: false, text: after },
+  ].map((piece) => ({ ...piece, text: escaped(piece.text) }));
   let at = 0;
-  const lines = broken(marked.join(""), width).map((line) => {
-    const [a, b] = [first - at, last - at].map((edge) => Math.max(0, Math.min(line.length, edge)));
+  const lines = broken(shown.map((piece) => piece.text).join(""), width).map((line) => {
+    let position = -at;
     at += line.length;
-    return `${line.slice(0, a)}${paint(style, line.slice(a, b))}${line.slice(b)}`.trimEnd();
+    return shown
+      .map((piece) => {
+        const part = line.slice(Math.max(0, position), Math.max(0, position + piece.text.length));
+        position += piece.text.length;
+        return piece.differs ? paint(SIDES[side].style, part) : part;
+      })
+      .join("")
+      .trimEnd();
   });
   const isTall = lines.length > MAX_LINES;
   return { isCut: isTall || start > 0 || stop < text.length, lines: isTall ? [...lines.slice(0, MAX_LINES - 1), "…"] : lines };
@@ -288,12 +333,7 @@ function pairsBlock(pairs: Pair[], sides: Side[], color: boolean, columns: numbe
       if (text === null) {
         return [paint("dim", "–")];
       }
-      const drawn = cell(text, pair[side === "base" ? "branch" : "base"], {
-        lead,
-        paint,
-        style: SIDES[side].style,
-        width: widths[position],
-      });
+      const drawn = cell(side, pair, text, { lead, paint, width: widths[position] });
       isCut ||= drawn.isCut;
       return drawn.lines;
     });
