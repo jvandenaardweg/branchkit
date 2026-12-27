@@ -46,7 +46,7 @@ export const ARTICLES = {
     slug: "prisma-reset-keep-your-data",
     title: "Prisma wants to reset your database: how to keep your data",
     description:
-      "Prisma says it has to reset your database, and that all data will be lost. Find the line that says why, and fix it without losing a row.",
+      "Does Prisma say “Drift detected” and want to reset your database? Find the line that says why, and fix it without losing data.",
     summary: "Why Prisma asks for a reset, and how to fix it without losing a row.",
     subject: "Migrations",
     published: "2026-12-27T10:01:00+01:00",

@@ -187,7 +187,7 @@ describe("a page under /blog in markdown", () => {
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
     const markdown = await markdownOf(`/blog/${slug}.md`);
-    expect(markdown).toMatch(new RegExp(`^# ${title}\n\n${description}\n`));
+    expect(markdown.split("\n").slice(0, 4)).toEqual([`# ${title}`, "", description, ""]);
     const html = await render(`/blog/${slug}`);
     const [, prose] = html.match(/<div class="cell prose">(.*)<section class="written-by"/s) ?? [];
     const text = unmarked(markdown);
