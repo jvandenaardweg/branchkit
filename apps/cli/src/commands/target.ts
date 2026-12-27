@@ -130,7 +130,9 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   }
   const options = `\`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${naming.baseDbName}`;
   const question = `this worktree has no database of its own${
-    io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
+    io.interactive
+      ? ` yet: ${options}`
+      : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load, means that nobody can. In other agents it doesn't`
   }`;
   throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "UNDECIDED" });
 }
