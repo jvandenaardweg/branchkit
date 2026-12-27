@@ -920,8 +920,10 @@ All databases live on one local Postgres server, and their names derive from you
 | **backup** | `shop_dev_bak_<timestamp>` | Safety copy of base, also made before every promote. |
 | **checkpoint** | `ckpt_<database>_<name>` | A save point of a branch database. |
 
-Branch names are slugified and truncated to Postgres's 63-character limit; slug collisions are
-detected, not silently overwritten.
+A branch's slug is its name in lower case, with an underscore for everything that is not a letter or digit. Postgres allows
+63 characters in a name. When a branch is too long for that, its slug is cut and ends in a short code, so that two long
+names that start the same still get a database each. Two branches can also make exactly the same name, such as `fix/tax`
+and `fix-tax`. Then the second one is refused, and the database of the first stays as it is.
 
 ```mermaid
 flowchart LR

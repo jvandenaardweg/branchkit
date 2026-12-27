@@ -3,7 +3,7 @@ import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PRISMA_MIGRATION_DIR_PATTERN } from "@branchkit/core/adapters/prisma";
 import { NO_RECORD } from "@branchkit/core/branch-id";
 import type { PgConnector } from "@branchkit/core/pg-ports";
-import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import { cutDbNameFor, type NamingConfig } from "@branchkit/core/worktree-naming";
 import type { WorktreeGitInfo, WorktreeInfo } from "@branchkit/node/git";
 import type { CatalogDb } from "@branchkit/node/pg-client";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -733,6 +733,29 @@ describe("buildTopology edge branches", () => {
     const byBranch = new Map(graph.worktrees.map((w) => [w.branch, w.slugCollisionBranches]));
     expect(byBranch.get("feature/foo")).toEqual(["feature-foo"]);
     expect(byBranch.get("feature-foo")).toEqual(["feature/foo"]);
+  });
+
+  it("warns of two long branches only while nothing says which of them a database from an older version is", async () => {
+    const [csv, pdf] = ["csv", "pdf"].map((end) => `feature/${"checkout-".repeat(8)}${end}`);
+    const name = cutDbNameFor(csv, "app_dev_wt_");
+    const worktrees: WorktreeInfo[] = [
+      { path: "/repo", branch: "main", isMain: true, head: "aaa" },
+      { path: "/repo/csv", branch: csv, isMain: false, head: "bbb" },
+      { path: "/repo/pdf", branch: pdf, isMain: false, head: "ccc" },
+    ];
+    const collisionsWith = async (comment: string): Promise<Array<{ collisions: string[]; dbName: string }>> => {
+      const databases = [{ actualCollversion: null, comment, connections: 0, name, recordedCollversion: null, sizeBytes: 1 }];
+      const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+      return graph.worktrees.map(({ dbName, slugCollisionBranches }) => ({ collisions: slugCollisionBranches, dbName }));
+    };
+    expect(await collisionsWith('{"clonedFrom":"app_snap"}')).toEqual([
+      { collisions: [pdf], dbName: name },
+      { collisions: [csv], dbName: "" },
+    ]);
+    expect(await collisionsWith(`{"clonedFrom":"app_snap","worktreeBranch":"${csv}"}`)).toEqual([
+      { collisions: [], dbName: name },
+      { collisions: [], dbName: expect.stringMatching(/_[0-9a-f]{8}$/) },
+    ]);
   });
 });
 

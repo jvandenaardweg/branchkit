@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertSafeIdentifier,
   backupDbName,
+  cutDbNameFor,
   dbNameFromConnectionString,
   defaultNamingForBase,
   devDbNameForBranch,
@@ -16,6 +17,7 @@ import {
   parseBackupTimestamp,
   SHADOW_DB_SUFFIX,
   shadowDbNameFor,
+  shadowDbNamesOf,
   slugifyBranch,
 } from "./worktree-naming";
 import { assertNamingSafe } from "./worktree-ops";
@@ -35,10 +37,20 @@ describe("slugifyBranch", () => {
     expect(slugifyBranch("--feat//my -- branch__", "app_dev_")).toBe("feat_my_branch");
   });
 
-  it("truncates long branch names to fit postgres identifier limit", () => {
-    const longBranch = "a".repeat(100);
-    const slug = slugifyBranch(longBranch, "app_dev_");
-    expect(`app_dev_${slug}`.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
+  it("leaves a name that just fits as it is, and ends one that is a character longer in a hash", () => {
+    const fits = "a".repeat(MAX_IDENTIFIER_LENGTH - "app_dev_".length);
+    expect(slugifyBranch(fits, "app_dev_")).toBe(fits);
+    expect(slugifyBranch(`${fits}a`, "app_dev_")).toMatch(/^a{46}_[0-9a-f]{8}$/);
+    // What a branch makes may never change: its database is found by it.
+    expect(devDbNameForBranch("feature/checkout-with-saved-payment-methods-and-coupon-codes-csv", DEFAULT_NAMING)).toBe(
+      "app_dev_feature_checkout_with_saved_payment_methods_an_a456b15a"
+    );
+  });
+
+  it("tells two long names apart that start the same, but not by case or punctuation, as with short ones", () => {
+    const long = `feature/${"checkout-".repeat(8)}`;
+    expect(slugifyBranch(`${long}csv`, "app_dev_")).not.toBe(slugifyBranch(`${long}pdf`, "app_dev_"));
+    expect(slugifyBranch(`${long}csv`, "app_dev_")).toBe(slugifyBranch(`${long.toUpperCase()}_CSV`, "app_dev_"));
   });
 });
 
@@ -56,9 +68,13 @@ describe("shadowDbNameFor", () => {
   it("truncates the parent (never the suffix) to stay within the identifier limit", () => {
     const parent = "p".repeat(MAX_IDENTIFIER_LENGTH);
     const shadow = shadowDbNameFor(parent);
-    expect(shadow.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
-    expect(shadow.endsWith(SHADOW_DB_SUFFIX)).toBe(true);
-    expect(shadow.startsWith("p".repeat(MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length))).toBe(true);
+    expect(shadow).toMatch(/^p{47}_[0-9a-f]{8}_shadow$/);
+    expect(shadow).toHaveLength(MAX_IDENTIFIER_LENGTH);
+    expect(shadowDbNameFor(`${parent.slice(1)}q`)).not.toBe(shadow);
+    const fits = "p".repeat(MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length);
+    expect(shadowDbNameFor(fits)).toBe(`${fits}_shadow`);
+    expect(shadowDbNamesOf(fits)).toEqual([`${fits}_shadow`]);
+    expect(shadowDbNamesOf(parent)).toEqual([shadow, `${fits}_shadow`]);
   });
 
   it("does not change how parent names themselves are derived", () => {
@@ -181,6 +197,15 @@ describe("findOrphanDbNames", () => {
     expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual([]);
   });
 
+  it("treats what an older version made of a long branch name, and its shadow, as claimed", () => {
+    const branch = "feature/checkout-with-saved-payment-methods-and-coupon-codes";
+    const cut = cutDbNameFor(branch, DEFAULT_NAMING.devDbPrefix);
+    const names = [cut, ...shadowDbNamesOf(cut), devDbNameForBranch(branch, DEFAULT_NAMING)];
+    expect(new Set(names).size).toBe(4);
+    expect(findOrphanDbNames(names, [branch], DEFAULT_NAMING)).toEqual([]);
+    expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual([...names].sort());
+  });
+
   it("reports a dead branch's shadow database as orphaned alongside its parent", () => {
     const names = ["app_dev_gone", "app_dev_gone_shadow"];
     expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual(["app_dev_gone", "app_dev_gone_shadow"]);
@@ -189,7 +214,9 @@ describe("findOrphanDbNames", () => {
 
 describe("findSlugCollisions", () => {
   it("groups branches that map to the same dev database", () => {
-    const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"], DEFAULT_NAMING);
+    const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"], (branch) =>
+      devDbNameForBranch(branch, DEFAULT_NAMING)
+    );
     expect(collisions.size).toBe(1);
     expect(collisions.get("app_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
   });

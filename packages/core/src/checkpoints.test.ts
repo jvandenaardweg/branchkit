@@ -6,6 +6,7 @@ import type { WorktreeOpEvent } from "./pg-ports";
 import { FakePg } from "./testing/fake-pg";
 import {
   checkpointDbName,
+  cutCheckpointDbName,
   defaultNamingForBase,
   findOrphanDbNames,
   isBackupDbName,
@@ -17,6 +18,7 @@ import {
 import {
   dropCheckpoint,
   dropCheckpointsOf,
+  existingCheckpoint,
   forkWorktreeDb,
   listCheckpoints,
   listManagedDbs,
@@ -51,7 +53,25 @@ describe("checkpoint naming", () => {
     expect(longParent).toHaveLength(MAX_IDENTIFIER_LENGTH);
     const name = checkpointDbName(longParent, "before_migration");
     expect(name).toHaveLength(MAX_IDENTIFIER_LENGTH);
-    expect(name.endsWith("_before_migration")).toBe(true);
+    expect(name).toMatch(/^ckpt_app_dev_wt_x+_[0-9a-f]{8}_before_migration$/);
+    expect(checkpointDbName(`${longParent.slice(0, -1)}y`, "before_migration")).not.toBe(name);
+  });
+
+  it("still finds, restores and drops a checkpoint of a long name that an older version made, and doesn't save it twice", async () => {
+    const { ctx, pg } = setup();
+    const long = `app_dev_wt_${"x".repeat(52)}`;
+    const old = cutCheckpointDbName(long, "good");
+    pg.dbs.add(long).add(old);
+    pg.comments.set(long, { clonedFrom: "app_snap" }).set(old, { checkpointName: "good", checkpointOf: long });
+
+    await expect(saveCheckpoint(ctx, long, "good")).rejects.toMatchObject({ code: "ALREADY_EXISTS" });
+    await expect(existingCheckpoint(ctx, long, "good")).resolves.toBe(old);
+    await restoreCheckpoint(ctx, long, "good");
+    expect(pg.comments.get(long)).toMatchObject({ restoredFrom: old });
+    await dropCheckpoint(ctx, long, "good");
+    expect(pg.dbs.has(old)).toBe(false);
+    // The branch that starts the same has its own.
+    await expect(existingCheckpoint(ctx, `${long.slice(0, -1)}y`, "good")).rejects.toMatchObject({ code: "NO_CHECKPOINT" });
   });
 
   it.each([NAMING, defaultNamingForBase("app_development"), defaultNamingForBase("myapp_dev")])(

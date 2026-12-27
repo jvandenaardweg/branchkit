@@ -8,7 +8,8 @@ the top what they are for.
 Each of these takes the place of a shorter way that looks right and isn't.
 
 - **Which database of its own a worktree has**: `matchWorktreeDb`, or `assignWorktreeDbs` for a list. Not `devDbNameForBranch` on
-  its own: a branch can be renamed, and then its database keeps the old name. They don't know when a checkout works on the base:
+  its own: a branch can be renamed, and then its database keeps the old name. One with a long name can also have the name that an older version gave it, which
+  `dbNameOfBranch` knows. They don't know when a checkout works on the base:
   outside core, use `checkout.ts` in `packages/node`.
 - **What the branch of a database is called now**: `branchNow`. Not `worktreeBranch` in its record, which is the name from when that
   was written.

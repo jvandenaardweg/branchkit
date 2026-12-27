@@ -140,25 +140,52 @@ function slugify(name: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+/** `text` as eight hex digits (FNV-1a). Not node:crypto: the renderer imports this module. */
+function shortHash(text: string): string {
+  let hash = 0x81_1c_9d_c5;
+  for (const char of text) {
+    hash = Math.imul(hash ^ (char.codePointAt(0) as number), 0x01_00_01_93);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** `name` when it fits in `room` characters. Else it is cut, and ends in a hash of all of it: two long names can start the same. */
+function fitName(name: string, room: number): string {
+  if (name.length <= room) {
+    return name;
+  }
+  const end = `_${shortHash(name)}`;
+  return `${name.slice(0, Math.max(0, room - end.length))}${end}`;
+}
+
+/**
+ * The part of a database's name that is the branch's. A long one ends in a hash of the slug, not of the branch: then names
+ * that only differ in case or punctuation make the same one at any length, and on macOS git gives a branch in the case it was typed.
+ */
 export function slugifyBranch(branch: string, devDbPrefix: string): string {
-  return slugify(branch).slice(0, MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
+  return fitName(slugify(branch), MAX_IDENTIFIER_LENGTH - devDbPrefix.length);
 }
 
 export function devDbNameForBranch(branch: string, cfg: NamingConfig): string {
   return `${cfg.devDbPrefix}${slugifyBranch(branch, cfg.devDbPrefix)}`;
 }
 
+/** `<prefix><slug of name>`, only cut to fit. Older versions called a branch's database this, so one with a long name can still be. */
+export function cutDbNameFor(name: string, prefix: string): string {
+  return `${prefix}${slugify(name)}`.slice(0, MAX_IDENTIFIER_LENGTH);
+}
+
 export const SHADOW_DB_SUFFIX = "_shadow";
 
-/**
- * Name of a worktree DB's Prisma shadow database. Derived from the PARENT name
- * (not the branch) so existing worktree names never change: the parent keeps the
- * full 63-char budget and only the shadow truncates further to fit the suffix.
- * Parents longer than 56 chars therefore share a shadow-name collision risk —
- * accepted, mirroring the existing slug-collision story.
- */
+/** Name of a worktree DB's Prisma shadow database, made from the name of that database and not from the branch. */
 export function shadowDbNameFor(dbName: string): string {
-  return `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
+  return `${fitName(dbName, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
+}
+
+/** What the shadow of `dbName` can be called: {@link shadowDbNameFor}, and for a long name also what older versions made of it, without a hash. */
+export function shadowDbNamesOf(dbName: string): string[] {
+  const cut = `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
+  return [...new Set([shadowDbNameFor(dbName), cut])];
 }
 
 /**
@@ -186,14 +213,18 @@ export const slugifyCheckpointName = slugify;
 
 /**
  * Database name of checkpoint `slug` (from {@link slugifyCheckpointName}) of the
- * worktree DB `dbName`. The parent part truncates to keep the whole name within
- * MAX_IDENTIFIER_LENGTH, so two long parents can derive the same name — the ops
- * detect that through provenance instead of overwriting (as with slug collisions).
+ * worktree DB `dbName`. A parent that is too long for it is cut, and then ends in a hash.
  */
 export function checkpointDbName(dbName: string, slug: string): string {
-  const parentBudget = MAX_IDENTIFIER_LENGTH - CHECKPOINT_DB_PREFIX.length - 1 - slug.length;
-  return `${CHECKPOINT_DB_PREFIX}${dbName.slice(0, parentBudget)}_${slug}`;
+  return `${CHECKPOINT_DB_PREFIX}${fitName(dbName, checkpointRoom(slug))}_${slug}`;
 }
+
+/** The same without the hash: what older versions called a checkpoint of a long name. */
+export function cutCheckpointDbName(dbName: string, slug: string): string {
+  return `${CHECKPOINT_DB_PREFIX}${dbName.slice(0, checkpointRoom(slug))}_${slug}`;
+}
+
+const checkpointRoom = (slug: string): number => MAX_IDENTIFIER_LENGTH - CHECKPOINT_DB_PREFIX.length - 1 - slug.length;
 
 /**
  * Database name of the starting copy `startId` of `baseDbName`: a snapshot kept because a branch
@@ -202,15 +233,6 @@ export function checkpointDbName(dbName: string, slug: string): string {
 export function startDbName(baseDbName: string, startId: string): string {
   const prefix = "start_";
   return `${prefix}${baseDbName.slice(0, MAX_IDENTIFIER_LENGTH - prefix.length - 1 - startId.length)}_${startId}`;
-}
-
-/** `text` as eight hex digits (FNV-1a). Not node:crypto: the renderer imports this module. */
-function shortHash(text: string): string {
-  let hash = 0x81_1c_9d_c5;
-  for (const char of text) {
-    hash = Math.imul(hash ^ (char.codePointAt(0) as number), 0x01_00_01_93);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 /**
@@ -222,11 +244,7 @@ function shortHash(text: string): string {
  */
 export function backupDbPrefix({ backupInfix, baseDbName }: NamingConfig): string {
   const room = MAX_IDENTIFIER_LENGTH - backupInfix.length - BACKUP_TIMESTAMP_LENGTH;
-  if (baseDbName.length <= room) {
-    return `${baseDbName}${backupInfix}`;
-  }
-  const end = `_${shortHash(baseDbName)}`;
-  return `${baseDbName.slice(0, Math.max(0, room - end.length))}${end}${backupInfix}`;
+  return `${fitName(baseDbName, room)}${backupInfix}`;
 }
 
 /** Name of a timestamped backup database created before a promote. */
@@ -278,19 +296,24 @@ export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean 
  * claimed when it is linked to a live worktree, is what an existing branch has in the primary checkout, or belongs to
  * a live branch by its id (`links`), or when ANY live
  * branch derives its name (so slug collisions keep it alive as long as one of the colliding branches exists). Branches whose slug
- * is empty derive the bare prefix and claim nothing. Each live branch also
+ * is empty derive the bare prefix and claim nothing. A branch with a long name also claims what older versions made of it
+ * ({@link cutDbNameFor}), whichever branch had it: in doubt a database is kept. Each live branch also
  * claims its shadow database name, so an opt-in shadow DB is never reported as
  * an orphan while its worktree lives — but IS orphaned (and swept) with it.
  */
 export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig, links?: OrphanLinkInfo): string[] {
-  const claimed = new Set(
-    liveBranches
-      .filter((branch) => slugifyBranch(branch, cfg.devDbPrefix).length > 0)
-      .flatMap((branch) => {
-        const dbName = devDbNameForBranch(branch, cfg);
-        return [dbName, shadowDbNameFor(dbName)];
-      })
-  );
+  const claimed = new Set<string>();
+  const claim = (dbName: string): void => {
+    for (const name of [dbName, ...shadowDbNamesOf(dbName)]) {
+      claimed.add(name);
+    }
+  };
+  for (const branch of liveBranches) {
+    if (slugifyBranch(branch, cfg.devDbPrefix).length > 0) {
+      claim(devDbNameForBranch(branch, cfg));
+      claim(cutDbNameFor(branch, cfg.devDbPrefix));
+    }
+  }
   // A database linked to a live worktree is claimed by that link whatever its name —
   // the worktree's branch may have been renamed since (see worktree-link.ts).
   for (const [dbName, meta] of links?.metas ?? []) {
@@ -300,8 +323,7 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
       (branch !== undefined && liveBranches.includes(branch)) ||
       branchOfPrimary(dbName, meta, links?.localBranches) !== undefined
     ) {
-      claimed.add(dbName);
-      claimed.add(shadowDbNameFor(dbName));
+      claim(dbName);
     }
   }
   return dbNames.filter((name) => isWorktreeCloneDbName(name, cfg) && !claimed.has(name)).sort();
@@ -315,11 +337,11 @@ export interface OrphanLinkInfo {
   metas: Iterable<readonly [string, DbMeta]>;
 }
 
-/** Branches that slugify to the same dev database name (collision risk). */
-export function findSlugCollisions(branches: string[], cfg: NamingConfig): Map<string, string[]> {
+/** Branches that have the same dev database name (collision risk). `nameOf`: that of a branch, `dbNameOfBranch` in worktree-link.ts. */
+export function findSlugCollisions(branches: string[], nameOf: (branch: string) => string): Map<string, string[]> {
   const byDb = new Map<string, string[]>();
   for (const branch of branches) {
-    const dbName = devDbNameForBranch(branch, cfg);
+    const dbName = nameOf(branch);
     const group = byDb.get(dbName) ?? [];
     group.push(branch);
     byDb.set(dbName, group);

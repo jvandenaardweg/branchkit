@@ -11,7 +11,6 @@
  * restarts or the situation resolves — the failure notifications have already
  * said why.
  */
-import { shadowDbNameFor } from "@branchkit/core/worktree-naming";
 
 import type { ActionResult, InjectionSettings, ProvisioningSettings, TopologyGraph } from "../shared/domain";
 import type { NotificationSpec } from "./notifications";
@@ -100,7 +99,7 @@ export function planAutoProvision(
     );
     const droppableNames = new Set(droppable.map((o) => o.name));
     for (const orphan of droppable) {
-      if (shadowParentOf(orphan.name, droppableNames) !== null) {
+      if (orphan.meta.shadowOf !== undefined && droppableNames.has(orphan.meta.shadowOf)) {
         continue;
       }
       const key = dropKey(orphan.name);
@@ -120,16 +119,6 @@ export function planAutoProvision(
   }
 
   return { ensures, drops, nextState };
-}
-
-/** The droppable parent whose shadow name equals `name`, if any. */
-function shadowParentOf(name: string, candidates: Set<string>): string | null {
-  for (const candidate of candidates) {
-    if (candidate !== name && shadowDbNameFor(candidate) === name) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------

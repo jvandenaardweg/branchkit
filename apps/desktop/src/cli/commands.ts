@@ -12,9 +12,8 @@ import { RefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
 import { aheadIsFullyMergedUpstream, dataDiffSummaryLine, dataDiffTableName, fetchAgeLabel } from "@branchkit/core/promote-presentation";
 import { readSnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
-import type { DbWithMeta, WorktreeLink } from "@branchkit/core/worktree-link";
+import { dbNameOfBranch, type DbWithMeta, type WorktreeLink } from "@branchkit/core/worktree-link";
 import { mainCheckoutDrift, readMigrationStatus } from "@branchkit/core/worktree-migrations";
-import { devDbNameForBranch } from "@branchkit/core/worktree-naming";
 import {
   dropWorktreeDb,
   listWorktreeDbsWithMeta,
@@ -443,9 +442,9 @@ async function handleRemoved(args: RemovedArgs, deps: CommandDeps): Promise<Remo
     return { action: "skipped", reason: "branch unresolved" };
   }
 
-  const dbName = devDbNameForBranch(branch, cli.entry.naming);
+  const dbName = dbNameOfBranch(branch, dbs, cli.entry.naming);
   const claimedBySurvivor = records.some(
-    (r) => !isTarget(r) && r.branch !== null && devDbNameForBranch(r.branch, cli.entry.naming) === dbName
+    (r) => !isTarget(r) && r.branch !== null && dbNameOfBranch(r.branch, dbs, cli.entry.naming) === dbName
   );
   if (claimedBySurvivor) {
     note(`${dbName} is still claimed by a live worktree branch (slug collision) — leaving it untouched`);

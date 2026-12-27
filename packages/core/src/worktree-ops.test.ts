@@ -492,10 +492,10 @@ describe("dropWorktreeDb", () => {
     expect(logText(events)).toMatch(/keeping app_dev_wt_x_shadow — protected/);
   });
 
-  it("skips the shadow-provenance lookup when the name IS already its own would-be shadow name", async () => {
-    // A max-length identifier ending in "_shadow" for which shadowDbNameFor(dbName) === dbName
+  it("is not taken for its own shadow when an older version would have called that the same", async () => {
+    // A max-length identifier ending in "_shadow", which an older version called its shadow too
     // (truncation lands exactly back on the same string) — dropWorktreeDb must not treat itself
-    // as its own shadow and must skip the (pointless) shadow-provenance read.
+    // as its own shadow.
     const dbName = `${"a".repeat(56)}_shadow`;
     expect(dbName).toHaveLength(63);
     const pg = new FakePg();
@@ -505,9 +505,7 @@ describe("dropWorktreeDb", () => {
     await dropWorktreeDb(ctx, dbName);
 
     expect(pg.dbs.has(dbName)).toBe(false);
-    // Only the two provenance reads of dbName itself, before and inside its lock —
-    // the shadow-provenance lookup was skipped because shadowName === dbName.
-    expect(pg.sqlLog.filter((s) => s.startsWith("SELECT pg_catalog.shobj_description")).length).toBe(2);
+    expect(pg.sqlLog.filter((s) => s.startsWith("DROP"))).toEqual([`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE);`]);
   });
 });
 
@@ -549,11 +547,21 @@ describe("ensureShadowDb with a branch that has the name of the shadow", () => {
     await expect(ensureShadowDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is not one, and Prisma would empty it/);
   });
 
-  it("lets two long names share one", async () => {
+  it("gives two long names each their own, and keeps the one that an older version made", async () => {
     const pg = new FakePg();
     const long = `app_dev_wt_${"x".repeat(45)}`;
+    const old = `${long}_shadow`;
+    pg.dbs.add(`${long}_csv`).add(old);
+    pg.comments.set(old, { shadowOf: `${long}_csv` });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
-    expect(await ensureShadowDb(ctx, `${long}_csv`)).toBe(await ensureShadowDb(ctx, `${long}_pdf`));
+    expect(await ensureShadowDb(ctx, `${long}_csv`)).toBe(old);
+    const pdf = await ensureShadowDb(ctx, `${long}_pdf`);
+    expect(pdf).toMatch(/_[0-9a-f]{8}_shadow$/);
+
+    await dropWorktreeDb(ctx, `${long}_pdf`);
+    expect([pg.dbs.has(old), pg.dbs.has(pdf)]).toEqual([true, false]);
+    await dropWorktreeDb(ctx, `${long}_csv`);
+    expect(pg.dbs.has(old)).toBe(false);
   });
 });
 

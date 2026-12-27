@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { NO_RECORD } from "@branchkit/core/branch-id";
 import { isRefusalError } from "@branchkit/core/errors";
 import type { PgConnector } from "@branchkit/core/pg-ports";
+import { cutDbNameFor } from "@branchkit/core/worktree-naming";
 import { worktreeLinkState } from "@branchkit/node/checkout";
 import { worktreeLinkAt } from "@branchkit/node/worktree-link";
 import { describe, expect, it } from "vitest";
@@ -338,6 +339,25 @@ describe("runRemoved", () => {
 
     expect(pg.dbs.has("app_wt_feature_foo")).toBe(true);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeUndefined();
+  });
+
+  it("drops what an older version made for a long branch only when no other one can have it", async () => {
+    const [csv, pdf] = ["csv", "pdf"].map((end) => `feature/${"checkout-".repeat(8)}${end}`);
+    const name = cutDbNameFor(csv, "app_wt_");
+    for (const worktreeBranch of [undefined, pdf, csv]) {
+      const { deps, pg } = fakeDeps({
+        branch: csv,
+        entry: AUTO_DROP,
+        gitResults: {
+          "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/${csv}\n\nworktree /wt2\nbranch refs/heads/${pdf}\n\n`,
+        },
+        paths: ["/wt"],
+      });
+      pg.dbs.add(name);
+      pg.comments.set(name, { clonedAt: "x", clonedFrom: "app_snap", ...(worktreeBranch ? { worktreeBranch } : {}) });
+      await runRemoved({ worktree: "/wt" }, deps);
+      expect(pg.dbs.has(name), String(worktreeBranch)).toBe(worktreeBranch !== csv);
+    }
   });
 
   it("leaves the database of a renamed branch alone when a new branch with the old name loses its worktree", async () => {
