@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, envFileProblem, injectConnection, setEnvKey } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, isIgnored, setEnvKey } from "./env-injection";
 import { isRefusalError } from "./errors";
 import { isRunning } from "./testing/is-running";
 
@@ -394,14 +394,17 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
   });
 
-  it("sees that a submodule tracks a file, and that git tracks one whose folder is gone", async () => {
+  it("sees that a submodule tracks or ignores a file, and that git tracks one whose folder is gone", async () => {
     const [dir, api] = [await repo(), await repo()];
     await writeFile(join(api, ".env"), "A=1\n");
-    await execFileAsync("git", ["-C", api, "add", ".env"]);
+    await writeFile(join(api, ".gitignore"), ".env.local\n");
+    await execFileAsync("git", ["-C", api, "add", ".env", ".gitignore"]);
     await execFileAsync("git", ["-C", api, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init"]);
     await execFileAsync("git", ["-C", dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", api, "api"]);
     expect(envFileProblem(dir, "api/.env")).toBe("api/.env is tracked by git, so the database password would be committed");
     expect(envFileProblem(dir, "api/.env.local")).toBeNull();
+    expect(isIgnored(dir, "api/.env.local")).toBe(true);
+    expect(isIgnored(dir, "api/.env.mine")).toBe(false);
 
     await mkdir(join(dir, "web"));
     await writeFile(join(dir, "web", ".env"), "A=1\n");
@@ -420,14 +423,31 @@ describe("files a connection string must not be written to", () => {
 
     const planted = join(dir, "planted");
     await execFileAsync("git", ["init", "-q", "--bare", planted]);
+    await execFileAsync("git", ["-C", planted, "config", "core.bare", "false"]);
+    await execFileAsync("git", ["-C", planted, "config", "core.worktree", planted]);
     const hook = join(dir, "hook.sh");
     await writeFile(hook, `#!/bin/sh\ntouch "${join(dir, "ran")}"\n`);
     await chmod(hook, 0o755);
-    await execFileAsync("git", ["-C", planted, "config", "core.fsmonitor", hook]);
-    await execFileAsync("git", ["-C", planted, "config", "core.bare", "false"]);
-    await execFileAsync("git", ["-C", planted, "config", "core.worktree", planted]);
+    for (const config of [join(planted, "config"), join(dir, "api", ".git", "config")]) {
+      await execFileAsync("git", ["config", "--file", config, "core.fsmonitor", hook]);
+    }
     expect(envFileProblem(dir, "planted/.env")).toBeNull();
+    expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
+    expect(isIgnored(dir, "api/.env")).toBe(false);
     expect(existsSync(join(dir, "ran"))).toBe(false);
+  });
+
+  it("sees that git ignores the file that a link leads to, also a link to its folder", async () => {
+    const dir = await repo();
+    await writeFile(join(dir, ".gitignore"), "/.env.local\n/conf\n/real/.env\n");
+    await mkdir(join(dir, "real"));
+    await writeFile(join(dir, "real", ".env"), "");
+    await writeFile(join(dir, "shared.txt"), "");
+    await symlink("shared.txt", join(dir, ".env.local"));
+    await symlink("real", join(dir, "conf"));
+    expect(isIgnored(dir, ".env.local")).toBe(false);
+    expect(isIgnored(dir, "conf/.env")).toBe(true);
+    expect(isIgnored(dir, "conf/.env.local")).toBe(false);
   });
 
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {

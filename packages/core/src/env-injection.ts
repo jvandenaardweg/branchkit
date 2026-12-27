@@ -95,28 +95,45 @@ const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionForm
 /** The file+format `autoDetect` falls back to when the worktree has no known env file. */
 export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
 
-/** For a folder of the project, which can hold something made to look like a repository: git must not run what the config in there names. */
-const SAFE_GIT = ["-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false"];
-
 /**
- * True when git tracks `targetFile`; false outside a repo, or without git. Asked in every folder from the file's own up to the
- * worktree: a submodule on the way has its own files, which the repo around it doesn't know, and the other way around.
+ * The repos that the file at `path` is in, the innermost first: a submodule has its own files, which the repo around it doesn't
+ * know. A folder without a `.git` is not one, even when it is made to look like a repo that has git run something.
  */
-function isGitTracked(worktreePath: string, targetFile: string): boolean {
-  const path = resolve(worktreePath, targetFile);
-  for (let dir = dirname(path); ; dir = dirname(dir)) {
-    try {
-      // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
-      const args = [...SAFE_GIT, "-C", dir, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", relative(dir, path)];
-      execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
-      return true;
-    } catch {
-      // Not in this one, or the folder isn't there.
-    }
-    if (dir === worktreePath || dir === dirname(dir)) {
-      return false;
+function reposOf(worktreePath: string, path: string): string[] {
+  const repos: string[] = [];
+  let dir = dirname(path);
+  for (; dir !== worktreePath && dir !== dirname(dir); dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) {
+      repos.push(dir);
     }
   }
+  return [...repos, dir];
+}
+
+/** Whether git says yes about the file at `path`; false outside a repo, or without git. */
+function gitSays(repo: string, path: string, ...args: string[]): boolean {
+  try {
+    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
+    const file = `./${relative(repo, path)}`;
+    execFileSync("git", ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether git tracks `targetFile`, in any of its repos. */
+function isGitTracked(worktreePath: string, targetFile: string): boolean {
+  const path = resolve(worktreePath, targetFile);
+  // Literal, for a folder with a name such as `[id]`.
+  return reposOf(worktreePath, path).some((repo) => gitSays(repo, path, "--literal-pathspecs", "ls-files", "--error-unmatch"));
+}
+
+/** Whether git ignores what a write to `targetFile` changes: through a link, that is the file it leads to. */
+export function isIgnored(worktreePath: string, targetFile: string): boolean {
+  const base = realpathSync(worktreePath);
+  const path = resolve(base, writtenFile(base, targetFile));
+  return gitSays(reposOf(base, path)[0], path, "check-ignore", "-q");
 }
 
 /**

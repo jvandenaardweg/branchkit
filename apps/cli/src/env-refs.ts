@@ -5,12 +5,10 @@
  * `DB_NAME` beside a `DB_HOST`), in every package of a monorepo. A setting that names
  * another database (`shop_test`) or another server is never touched.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 
-import { detectInjectionTarget, envFileProblem, setEnvKey, writtenFile } from "@branchkit/core/env-injection";
-import { gitEnv } from "@branchkit/core/git-env";
+import { detectInjectionTarget, envFileProblem, isIgnored, setEnvKey } from "@branchkit/core/env-injection";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { pgConnectionParams } from "@branchkit/node/pg-connection-url";
 import { tlsEnv } from "@branchkit/node/pg-tls";
@@ -342,17 +340,6 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
     writeFileSync(path, rest);
   }
   return true;
-}
-
-/** Whether git ignores what a write to `file` changes: through a link, that is the file it leads to. */
-export function isIgnored(root: string, file: string): boolean {
-  try {
-    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
-    execFileSync("git", ["-C", root, "check-ignore", "-q", "--", `./${writtenFile(root, file)}`], { env: gitEnv(), stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export interface RedirectResult {
