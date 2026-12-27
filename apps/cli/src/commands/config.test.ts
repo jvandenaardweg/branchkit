@@ -67,6 +67,36 @@ describe("configLines", () => {
     ]);
   });
 
+  it("writes out what would move the cursor or color the terminal, wherever a name comes from", () => {
+    const name = "shop\u001B[2J";
+    const value = <S>(source: S): { source: S; value: string } => ({ source, value: name });
+    const text = configLines(
+      {
+        ...config,
+        base: value("saved"),
+        branchDatabases: name,
+        checkout: name,
+        envFile: value("saved"),
+        envKey: value("saved"),
+        file: `${name}/.git/branchkit.json`,
+        ignoredEnv: name,
+        merge: { skip: [name] },
+        migrations: { ...value("detected"), path: name, value: "Prisma" },
+        problem: `${name} can't be read\nsee the docs`,
+        project: name,
+        refused: name,
+        server: { ...value("saved"), version: 18 },
+        warnings: [name],
+      },
+      false,
+      "/Users/me",
+      false
+    ).join("\n");
+    expect(text).not.toMatch(/[^\P{Cc}\n]/u);
+    expect(text).toContain(String.raw`  Base database     shop\x1b[2J   saved`);
+    expect(text).toContain(`✗ ${String.raw`shop\x1b[2J`} can't be read\nsee the docs`);
+  });
+
   it("says what is from the project's file, and what in it does nothing", () => {
     const lines = configLines(
       {

@@ -35,7 +35,7 @@ import {
 import { envSpot } from "../env-refs";
 import { folderOf, type Globals, type Io } from "../io";
 import { mergeFlags } from "../output/merge-lines";
-import { quoted, tilde } from "../output/text";
+import { escaped, escapedLines, quoted, tilde } from "../output/text";
 import { painter, textWidth } from "../output/text-width";
 import { hasOwnTools } from "../own-tools";
 import { installedToolMajors } from "../pg-tools";
@@ -235,30 +235,30 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const { base, server } = config;
   const rows: Array<[label: string, value: string, note: string]> = [
     base
-      ? ["Base database", paint("bold", base.value), from(base.source)]
+      ? ["Base database", paint("bold", escaped(base.value)), from(base.source)]
       : ["Base database", paint("red", "not found"), "run `branchkit init`"],
     ...(server
       ? [
           [
             "Server",
-            server.value,
+            escaped(server.value),
             server.version === null ? (config.refused ? "not contacted" : "not reachable right now") : `PostgreSQL ${server.version}`,
           ] as [string, string, string],
         ]
       : []),
-    ["Env file", config.envFile.value, FILE_NOTES[config.envFile.source]],
-    ["Variable", config.envKey.value, KEY_NOTES[config.envKey.source]],
+    ["Env file", escaped(config.envFile.value), FILE_NOTES[config.envFile.source]],
+    ["Variable", escaped(config.envKey.value), KEY_NOTES[config.envKey.source]],
     config.migrations
       ? [
           "Migrations",
           config.migrations.value,
-          `${config.migrations.source === "project" ? "" : "found "}in ${config.migrations.path}${config.migrations.source === "project" ? `, ${FROM_PROJECT}` : ""}`,
+          `${config.migrations.source === "project" ? "" : "found "}in ${escaped(config.migrations.path)}${config.migrations.source === "project" ? `, ${FROM_PROJECT}` : ""}`,
         ]
       : ["Migrations", "none found", ""],
     ["pg tools", config.pgTools.value.join(", ") || paint("yellow", "none found"), TOOLS_NOTES[config.pgTools.source]],
     ["Remote hosts", config.allowRemote.value ? "allowed" : "refused", REMOTE_NOTES[config.allowRemote.source]],
     ...(config.branchDatabases
-      ? [["Branch databases", paint("magenta", config.branchDatabases), "from the base's name"] as [string, string, string]]
+      ? [["Branch databases", paint("magenta", escaped(config.branchDatabases)), "from the base's name"] as [string, string, string]]
       : []),
     ["Auto-prune", config.autoPrune.value ? `after ${DAYS_KEPT} days` : "off", config.autoPrune.source],
     ["Ids of new rows", config.sharedIds.value ? "shared (experimental)" : "per database", config.sharedIds.source],
@@ -270,10 +270,10 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const setup = config.problem
     ? paint("red", "the setup can't be read")
     : config.saved
-      ? `setup saved in ${tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home)}`
+      ? `setup saved in ${escaped(tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home))}`
       : "no setup saved: this is what the commands detect";
   return [
-    `${paint("bold", config.project)}  ${paint("dim", setup)}`,
+    `${paint("bold", escaped(config.project))}  ${paint("dim", setup)}`,
     "",
     ...rows.map(([label, value, note]) =>
       `  ${label.padEnd(18)}${value}${note === "" ? "" : `${" ".repeat(width - textWidth(value))}  ${paint("dim", note)}`}`.trimEnd()
@@ -281,13 +281,13 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     "",
     ...flags(`Every merge has these flags, ${FROM_PROJECT}:`, shared),
     ...flags("Every merge has these flags too, which an earlier version saved. Take `merge` out of that file to end it:", saved),
-    ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${reason}`)] : [])),
+    ...[config.problem, config.refused].flatMap((reason) => (reason ? [paint("red", `✗ ${escapedLines(reason)}`)] : [])),
     ...(config.ignoredEnv && base
       ? [
-          `${paint("yellow", "!")} $DATABASE_URL names ${config.ignoredEnv}: ignored, ${base.source === "saved" ? "the saved setup" : from(base.source).replace(/^from /, "")} wins`,
+          `${paint("yellow", "!")} $DATABASE_URL names ${escaped(config.ignoredEnv)}: ignored, ${base.source === "saved" ? "the saved setup" : from(base.source).replace(/^from /, "")} wins`,
         ]
       : []),
-    ...config.warnings.map((warning) => `${paint("yellow", "!")} ${warning}`),
+    ...config.warnings.map((warning) => `${paint("yellow", "!")} ${escaped(warning)}`),
     `${paint("dim", config.saved ? "Change any of these with:" : "Save and change these with:")} branchkit init`,
     ...(config.saved ? [`${paint("dim", "Only auto-prune or shared ids:")} branchkit config set <auto-prune|shared-ids> <on|off>`] : []),
   ];
@@ -383,7 +383,9 @@ export async function runConfig(globals: Globals, io: Io, opts: ConfigChanges = 
     const { ignoredHere, names } = await share(place);
     io.err(`note: ${SETTINGS_FILENAME} now has ${names.join(", ")}. Commit it, and everyone who works on this project has the same`);
     if (ignoredHere !== null) {
-      io.err(`note: add ${ignoredHere} to .gitignore too. Without that, \`branchkit new\` refuses to write a password to it for your team`);
+      io.err(
+        `note: add ${escaped(ignoredHere)} to .gitignore too. Without that, \`branchkit new\` refuses to write a password to it for your team`
+      );
     }
   }
   const config = await readConfig(globals, place);
