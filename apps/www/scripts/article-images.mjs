@@ -1,6 +1,7 @@
-// Makes the image that link previews show for each article, public/og/<slug>.png, from its title in
-// src/blog/articles.ts. Run `pnpm article-images` after adding an article or changing a title, look at the new
-// image and commit it. Needs Google Chrome. With --check, the build fails when an image is missing or has another title.
+// Makes the image that link previews show for each article, public/og/<slug>.png, and for the overview,
+// public/og/blog.png, from their texts in src/blog/articles.ts. Run `pnpm article-images` after adding an article or
+// changing a title or the overview's description, look at the new image and commit it. Needs Google Chrome. With
+// --check, the build fails when an image is missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { crc32 } from "node:zlib";
 
 import { chromium } from "playwright-core";
 
-import { ALL, AUTHOR } from "../src/blog/articles.ts";
+import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
 
 const { resolve } = createRequire(import.meta.url);
 const FOLDER = join(import.meta.dirname, "../public/og");
@@ -27,6 +28,10 @@ const STYLE = `
   .text { position: absolute; left: 64px; top: 118px; width: 720px; height: 424px; display: flex; flex-direction: column; justify-content: center; gap: 34px; }
   h1 { font: 500 68px/1.1 Host; letter-spacing: -0.035em; text-wrap: balance; }
   .author { display: flex; align-items: center; gap: 16px; font: 500 30px Geist; letter-spacing: -0.015em; }
+  .overview .text { width: 690px; gap: 24px; }
+  .overview h1 { line-height: 1; letter-spacing: -0.04em; }
+  .overview p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
+  .overview .author, body:not(.overview) p { display: none; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
 `;
 const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height="630"></canvas>
@@ -38,6 +43,7 @@ const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height=
   </div>
   <div class="text">
     <h1></h1>
+    <p></p>
     <div class="author"><img alt="" src="data:image/jpeg;base64,${base64(join(import.meta.dirname, "../src/blog/author.jpg"))}" />${AUTHOR.name}</div>
   </div>`;
 
@@ -85,13 +91,15 @@ function drawPixels() {
   }
 }
 
-/** Runs in the page. Makes the title smaller until it fits, and says whether it did. */
-async function setTitle(title) {
+/** Runs in the page. Makes the title smaller until it fits, and says whether it did. The overview has a description and no author. */
+async function setText({ title, description = "" }) {
+  document.body.classList.toggle("overview", description !== "");
+  document.querySelector("p").textContent = description;
   const heading = document.querySelector("h1");
   // A line doesn't end on a small word.
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on) /gi, "$1\u00A0");
   await document.fonts.ready;
-  for (let size = 68; size >= 44; size -= 2) {
+  for (let size = description ? 108 : 68; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
       return true;
@@ -100,9 +108,10 @@ async function setTitle(title) {
   return false;
 }
 
-/** The image keeps the title it was made for in a text chunk, right before its last chunk, which is 12 bytes. */
-function titleChunk(title) {
-  const body = Buffer.from(`iTXtTitle\0\0\0\0\0${title}`);
+/** The image keeps the text it was made for in a chunk, right before its last chunk, which is 12 bytes. */
+function textChunk({ title, description }) {
+  const text = description ? `${title}\n${description}` : title;
+  const body = Buffer.from(`iTXtTitle\0\0\0\0\0${text}`);
   const chunk = Buffer.alloc(body.length + 8);
   chunk.writeUInt32BE(body.length - 4);
   body.copy(chunk, 4);
@@ -110,21 +119,22 @@ function titleChunk(title) {
   return chunk;
 }
 
-const articles = ALL.map(({ slug, title }) => ({ slug, title, path: join(FOLDER, `${slug}.png`) }));
+const images = [{ name: "blog", ...BLOG }, ...ALL.map(({ slug, title }) => ({ name: slug, title }))];
+const pathOf = (name) => join(FOLDER, `${name}.png`);
 
 if (process.argv.includes("--check")) {
-  for (const { slug, title, path } of articles) {
+  for (const { name, ...text } of images) {
     let image;
     try {
-      image = readFileSync(path);
+      image = readFileSync(pathOf(name));
     } catch {
-      throw new Error(`The article ${slug} has no image for link previews. Run \`pnpm article-images\` and commit public/og/${slug}.png.`);
+      throw new Error(`public/og/${name}.png, an image for link previews, is missing. Run \`pnpm article-images\` and commit it.`);
     }
-    if (!image.includes(titleChunk(title))) {
-      throw new Error(`public/og/${slug}.png has another title than the article. Run \`pnpm article-images\` and commit the new image.`);
+    if (!image.includes(textChunk(text))) {
+      throw new Error(`public/og/${name}.png has another text than its page. Run \`pnpm article-images\` and commit the new image.`);
     }
   }
-  console.log("Every article has an image with its title for link previews");
+  console.log("The overview and every article have an image with their text for link previews");
 } else {
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
@@ -133,13 +143,13 @@ if (process.argv.includes("--check")) {
     await page.setContent(PAGE);
     await page.evaluate(drawPixels);
     mkdirSync(FOLDER, { recursive: true });
-    for (const { slug, title, path } of articles) {
-      if (!(await page.evaluate(setTitle, title))) {
-        throw new Error(`The title of ${slug} is too long for its image: ${title}`);
+    for (const { name, ...text } of images) {
+      if (!(await page.evaluate(setText, text))) {
+        throw new Error(`The title of ${name} is too long for its image: ${text.title}`);
       }
       const image = await page.screenshot();
-      writeFileSync(path, Buffer.concat([image.subarray(0, -12), titleChunk(title), image.subarray(-12)]));
-      console.log(`Made public/og/${slug}.png`);
+      writeFileSync(pathOf(name), Buffer.concat([image.subarray(0, -12), textChunk(text), image.subarray(-12)]));
+      console.log(`Made public/og/${name}.png`);
     }
   } finally {
     await browser.close();

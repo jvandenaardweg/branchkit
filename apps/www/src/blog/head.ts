@@ -1,8 +1,10 @@
-import { HOME_IMAGE, pageHead, PERSON, WEBSITE } from "../head";
+import { pageHead, PERSON, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
 
+/** Made by scripts/article-images.mjs. */
+const imageOf = (name: string) => `${SITE}/og/${name}.png`;
 const BLOG_ID = { "@id": `${SITE}/blog#blog` };
 
 export const blogHead = () =>
@@ -11,7 +13,7 @@ export const blogHead = () =>
     title: "Blog: git branches, migrations and local Postgres | Branchkit",
     description: BLOG.description,
     type: "website",
-    image: HOME_IMAGE,
+    image: { url: imageOf("blog"), alt: `Branchkit blog: ${BLOG.description}` },
     markdown: markdownPath("/blog"),
     about: [
       {
@@ -27,8 +29,7 @@ export const blogHead = () =>
 
 export function articleHead({ slug, title, description, published, updated }: Article) {
   const path = articlePath(slug);
-  // Made by scripts/article-images.mjs.
-  const image = `${SITE}/og/${slug}.png`;
+  const image = imageOf(slug);
   return pageHead({
     path,
     title,
