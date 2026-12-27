@@ -10,6 +10,7 @@ import { startPictures } from "../home/start";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
+import { CardSquares } from "./card-squares";
 import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
@@ -63,10 +64,12 @@ interface CardProps {
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
 const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={articlePath(article.slug)}>
-    {article.cover && (
+    {article.cover ? (
       <div className="panel">
         <Cover scene={article.cover} />
       </div>
+    ) : (
+      <CardSquares slug={article.slug} />
     )}
     <div className="txt">
       <p className="meta">
