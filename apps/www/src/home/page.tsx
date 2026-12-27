@@ -64,7 +64,7 @@ function Hero() {
         </h1>
         <p className="lede">
           <span>Free, open source database branching for your local Postgres.</span>{" "}
-          <span>Give every branch or git worktree its own copy, so a migration on one can’t break the others.</span>
+          <span>Give every branch or git worktree its own copy, so one AI agent can’t break the others’ work.</span>
         </p>
         <div className="duo">
           <CopyButton kind="prompt" place="hero" />
@@ -106,18 +106,18 @@ function Problem() {
           Your branches aren’t <br />
           as separate as you think.
         </h2>
-        <p>Switch branches, or work on three at once with git worktrees. They all share one dev database.</p>
+        <p>Give every AI agent its own git worktree, or switch branches yourself. They all still share one dev database.</p>
       </div>
       <ul className="cards steps">
         <Step picture={<CodePerBranch />} title="Git splits your code.">
           Every branch has its own files. What you change on one stays on that one.
         </Step>
         <Step picture={<SharedDatabase />} title="Git skips your database.">
-          One branch renames <code>price</code> to <code>net_price</code>. The other two still ask for <code>price</code>, so they stop
-          working.
+          An agent renames <code>price</code> to <code>net_price</code> on one branch. The other two still ask for <code>price</code>, so
+          they stop working.
         </Step>
         <Step own picture={<DatabasePerBranch />} title="Branchkit branches your database.">
-          Every branch can have its own copy, with your data in it. Change what you like, the others keep working.
+          Every branch can have its own copy, with your data in it. Whatever you or an agent changes, the others keep working.
         </Step>
       </ul>
     </section>
@@ -191,7 +191,7 @@ function Migrations() {
 
 function Keep() {
   return (
-    <Section id="keep" title="See what a branch changed. Then merge it." sub="Always be sure which database you’re on.">
+    <Section id="keep" title="See what a branch changed. Then merge it." sub="Review the data your agent changed, just like its code.">
       <ul className="cards">
         <Card picture={<CheckPicture />} command="branchkit check">
           Asks Postgres which database your running app uses.
@@ -215,7 +215,11 @@ function Keep() {
 
 function Cli() {
   return (
-    <Section id="cli" title="Everything from your terminal." sub="One tool for every branch database, from create to clean up.">
+    <Section
+      id="cli"
+      title="A CLI for you and your agents."
+      sub="AI agents work in the terminal, just like you. So you use the same commands."
+    >
       <Demo />
     </Section>
   );
@@ -322,10 +326,10 @@ export function HomePage() {
           <Problem />
           <Start />
           <Cli />
-          <Keep />
-          <Migrations />
           <Agents />
           <Skill />
+          <Keep />
+          <Migrations />
           <Install place="end" />
         </div>
       </main>
