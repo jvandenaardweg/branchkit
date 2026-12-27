@@ -79,7 +79,7 @@ export function ConfirmDialog({
   // typeToConfirm from undefined to defined) — which would leave the confirm button
   // unlocked without the user having typed `expected`.
   useEffect(() => {
-    trigger();
+    void trigger();
   }, [expected, trigger]);
 
   const typeGateLocked = typeToConfirm !== undefined && !formState.isValid;

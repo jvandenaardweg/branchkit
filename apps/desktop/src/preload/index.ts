@@ -71,7 +71,8 @@ const api: Api = {
     const done = invoke(IPC.actionRun, { projectId, runId, request });
     // Trailing error/exit events can lose the ordering race against this reply and get
     // dropped — that's fine, because the reply itself carries the authoritative outcome.
-    done.finally(() => ipcRenderer.removeListener(channel, listener));
+    const removeChannelListener = () => ipcRenderer.removeListener(channel, listener);
+    done.then(removeChannelListener, removeChannelListener);
     return {
       done,
       cancel: () => send(IPC.actionCancel, runId),

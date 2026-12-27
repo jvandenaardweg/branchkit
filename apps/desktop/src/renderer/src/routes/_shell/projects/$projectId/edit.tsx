@@ -58,7 +58,7 @@ function EditProject() {
 function ProjectNotFound() {
   const navigate = useNavigate();
   useEffect(() => {
-    const timer = setTimeout(() => navigate({ replace: true, to: "/" }), 3000);
+    const timer = setTimeout(() => void navigate({ replace: true, to: "/" }), 3000);
     return () => clearTimeout(timer);
   }, [navigate]);
   return (

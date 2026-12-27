@@ -15,7 +15,7 @@ export interface TopologyViewContextValue {
   graph: TopologyGraph | null;
   loading: boolean;
   project: ProjectSummary;
-  refresh: () => void;
+  refresh: () => Promise<void>;
   run: (request: ActionRequest) => Promise<ActionResult | null>;
   selectedId: SelectionId;
   setSelectedId: (id: SelectionId) => void;

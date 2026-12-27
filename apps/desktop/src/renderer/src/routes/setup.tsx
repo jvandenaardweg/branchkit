@@ -15,7 +15,7 @@ function Setup() {
   // just deleted). Clear main's active pointer so the tray + poll stop chasing a project
   // that is gone (a no-op when it is already null). `store.remove` doesn't do this itself.
   useEffect(() => {
-    window.api.projects.setActive(null);
+    void window.api.projects.setActive(null);
   }, []);
 
   return <SetupWizard onDone={openProject} />;

@@ -64,7 +64,7 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
       if (!topologyProjectId) {
         return;
       }
-      navigate({
+      void navigate({
         to: "/projects/$projectId",
         params: { projectId: topologyProjectId },
         replace: true,
