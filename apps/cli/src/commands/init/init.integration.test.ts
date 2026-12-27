@@ -786,6 +786,21 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.local$/m);
     expect(isIgnored(feature, "api/.env.local")).toBe(true);
 
+    // The repo around it tracks a file in there, so it would take a new one along too.
+    writeFileSync(join(api, "a.txt"), "");
+    execFileSync("git", ["-C", api, "add", "a.txt"]);
+    rmSync(join(api, ".git"), { recursive: true });
+    execFileSync("git", ["-C", feature, "add", "api/a.txt"]);
+    execFileSync("git", ["init", "-q", api]);
+    const { out: both } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "api/b.env", snapshot: false });
+    const outer = join(realpathSync(repo), ".git", "info", "exclude");
+    expect(both.join("\n")).toContain(`Git now ignores api/b.env, by a line in ${exclude} and ${outer}`);
+    expect(isIgnored(feature, "api/b.env")).toBe(true);
+
+    writeFileSync(join(api, ".gitignore"), "!c.env\n");
+    const { out: still } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "api/c.env", snapshot: false });
+    expect(still.join("\n")).toMatch(/Git still does not ignore api\/c\.env.+a rule in \.gitignore takes it along/);
+
     // A folder in the project that git takes for a repo is not one: its files stay as they are.
     const planted = join(feature, "[id]");
     execFileSync("git", ["init", "-q", "--bare", planted]);

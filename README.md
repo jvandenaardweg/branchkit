@@ -21,7 +21,7 @@ whatever you like in it, and your other branches keep working. That helps when y
 two features, and even more when a few AI agents work at the same time.
 
 It uses the Postgres you already run, also in Docker, and works with any ORM. There is no account,
-and your data stays on your machine. It's for local development, not for production.
+and your data stays on your machine. It's for local development, not production.
 
 ## Install
 
@@ -50,7 +50,7 @@ branchkit new
 branchkit run -- npm run dev
 ```
 
-Say yes when it offers a git hook: then your env file follows when you switch branches. Switch while
+Say yes to its git hook: then your env file follows when you switch branches. Switch while
 your app runs, and Branchkit restarts it on the right database. With git worktrees, run
 `branchkit new` in the worktree instead.
 

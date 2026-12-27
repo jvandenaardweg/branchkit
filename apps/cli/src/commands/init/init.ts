@@ -49,12 +49,12 @@ async function guidedInit(
 ): Promise<{
   agents: AgentSetup | null;
   built: boolean;
-  ignoredIn: string | null;
+  ignored: string | null;
   moved: Moved | null;
   outcome: InitOutcome;
 }> {
   const screen = new Screen(terminal);
-  let ignoredIn: string | null;
+  let ignored: string | null;
   let moved: Moved | null;
   let agents: AgentSetup;
   let toolsReady: boolean;
@@ -64,14 +64,14 @@ async function guidedInit(
     if (outcome !== "saved") {
       screen.keep();
       io.err(setup.hasSaved ? "nothing changed" : "nothing saved — run `branchkit init` to set this repo up");
-      return { agents: null, built: false, ignoredIn: null, moved: null, outcome };
+      return { agents: null, built: false, ignored: null, moved: null, outcome };
     }
     // The summary stays on screen with its answer, and where that went, in place of the question.
     const accepted = { ...(await setup.summary()), leave: "", savedIn: setup.shownPath() };
     setup.save();
     screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();
-    ignoredIn = await ignoreEnvFile(setup);
+    ignored = await ignoreEnvFile(setup);
     moved = await offerMove(setup, screen);
     agents = await offerAgentSetup(setup, screen);
     toolsReady = await fixTools(setup, terminal, screen);
@@ -83,7 +83,7 @@ async function guidedInit(
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
-  return { agents, built, ignoredIn, moved, outcome: "saved" };
+  return { agents, built, ignored, moved, outcome: "saved" };
 }
 
 function snapshotFailed(error: unknown): never {
@@ -98,7 +98,7 @@ function snapshotFailed(error: unknown): never {
 export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, injected?: Terminal): Promise<InitOutcome> {
   const setup = await Setup.open(globals, opts);
   let built = false;
-  let ignoredIn: string | null = null;
+  let ignored: string | null = null;
   let agents: AgentSetup | null = null;
   let left: string | null = null;
   let moved: Moved | null = null;
@@ -108,7 +108,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     if (done.outcome !== "saved") {
       return done.outcome;
     }
-    ({ agents, built, ignoredIn, moved } = done);
+    ({ agents, built, ignored, moved } = done);
   } else {
     if (setup.draft.base === null) {
       refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey);
@@ -158,7 +158,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ...(agents?.skill ? [`Installed the agent skill, ${agents.skill}`] : []),
     ...(agents?.allowedIn ? [`Claude Code may run the safe branchkit commands without asking, by rules in ${agents.allowedIn}`] : []),
     ...(agents?.noteIn.length ? [`Added the database note to ${agents.noteIn.join(" and ")} — commit it to share it with your team`] : []),
-    ...(ignoredIn ? [`Git now ignores ${setup.envFileShown()}, by a line in ${ignoredIn}`] : []),
+    ...(ignored ? [ignored] : []),
     ...(moved && moved.moved > 0 ? [`Moved the database URL of ${plural(moved.moved, "worktree")} to ${moved.to}`] : []),
     ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
     nextStep(await setup.newTarget()),
