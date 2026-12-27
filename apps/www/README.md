@@ -49,7 +49,8 @@ the text itself, and uses these:
 
 Figures draw themselves when they come into view. An article can also have a `cover` in `articles.ts`: the picture
 on its card and at the top of its page, which never moves. It is data: things, the lines between them, and the
-number of each thing. No article has one now, and without it both places have only text.
+number of each thing. No article has one now. Without it, both places have green squares in the corner, as in the
+image for link previews. They come from the article's slug, so there is nothing to draw (`green-squares.tsx`).
 
 Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button

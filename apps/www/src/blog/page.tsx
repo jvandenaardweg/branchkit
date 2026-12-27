@@ -14,6 +14,7 @@ import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
 import { Figure } from "./figures";
+import { GreenSquares } from "./green-squares";
 import { InstallBox } from "./install";
 import { useCopy } from "./use-copy";
 import { Opening, Ways } from "./ways";
@@ -64,10 +65,12 @@ interface CardProps {
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
 const Card = ({ article, big, next }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={articlePath(article.slug)}>
-    {article.cover && (
+    {article.cover ? (
       <div className="panel">
         <Cover scene={article.cover} />
       </div>
+    ) : (
+      <GreenSquares slug={article.slug} />
     )}
     <div className="txt">
       <p className="meta">
@@ -321,6 +324,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
     <BlogLayout path={articlePath(article.slug)}>
       <article>
         <div className={article.cover ? "cell a-head with-cover" : "cell a-head"}>
+          {!article.cover && <GreenSquares slug={article.slug} />}
           <div>
             <p className="over">
               <a href="/blog">Blog</a>

@@ -369,6 +369,7 @@ describe("the picture of an article", () => {
     const articles = [{ ...first, cover }, ...others];
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover .cover")).toHaveLength(1);
+    expect($$(".with-cover canvas")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
     expect($$(".a-card").map((card) => card.querySelectorAll(".panel .cover").length)).toEqual([1, 0]);
   });
@@ -379,6 +380,112 @@ describe("the picture of an article", () => {
     expect($$(".with-cover, .cover, .panel")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
     expect($$(".cover, .panel")).toHaveLength(0);
+  });
+});
+
+describe("the green squares", () => {
+  const motion = (value: "reduce" | "no-preference") =>
+    cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+  /** How much of a part of the canvas is green, from 0 to 1. Without a part: all of it. */
+  const drawn = (canvas: HTMLCanvasElement, box: DOMRect = canvas.getBoundingClientRect()) => {
+    const at = canvas.getBoundingClientRect();
+    const [left, top] = [Math.max(box.left, at.left), Math.max(box.top, at.top)];
+    const [width, height] = [Math.min(box.right, at.right) - left, Math.min(box.bottom, at.bottom) - top];
+    if (width < 1 || height < 1) {
+      return 0;
+    }
+    const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+    const { data } = context.getImageData(left - at.left, top - at.top, width, height);
+    return data.filter((value, i) => i % 4 === 3 && value > 0).length / (data.length / 4);
+  };
+  const canvases = () => $$(".a-card canvas") as HTMLCanvasElement[];
+  /** They are there, and none of them is behind a text or a button of the same place. */
+  async function expectClear(canvas: HTMLCanvasElement) {
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0.01);
+    const range = document.createRange();
+    for (const part of $$(":is(h1, h2, h3, p, .btn)", canvas.parentElement as HTMLElement)) {
+      range.selectNodeContents(part);
+      for (const box of part.matches(".btn") ? [part.getBoundingClientRect()] : range.getClientRects()) {
+        expect(drawn(canvas, box as DOMRect)).toBe(0);
+      }
+    }
+  }
+
+  afterEach(() => motion("no-preference"));
+
+  it.each([320, 390, 700, 1280])("are never behind the text or the button of a card on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    for (const articles of [undefined, made(7)]) {
+      await show(<BlogPage articles={articles} />);
+      await document.fonts.ready;
+      expect(canvases()).toHaveLength(titles().length);
+      for (const canvas of canvases()) {
+        await expectClear(canvas);
+      }
+    }
+  });
+
+  it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    const long = {
+      ...ARTICLES.worktrees,
+      slug: "long",
+      title: "A long title about databases ".repeat(5),
+      description: "More about it. ".repeat(20),
+    };
+    for (const article of [...Object.values(ARTICLES), long]) {
+      await show(<ArticlePage article={article} text={text} />);
+      await document.fonts.ready;
+      await expectClear($(".a-head canvas") as HTMLCanvasElement);
+    }
+  });
+
+  it("are different for every article, and the same every time", async () => {
+    await motion("reduce");
+    const pictures = async () => {
+      await show(<BlogPage articles={made(4)} />);
+      await expect.poll(() => canvases().every((canvas) => drawn(canvas) > 0)).toBe(true);
+      return canvases().map((canvas) => canvas.toDataURL());
+    };
+    const first = await pictures();
+    expect(new Set(first).size).toBe(4);
+    await show(null);
+    expect(await pictures()).toEqual(first);
+  });
+
+  it("come in once the card is in view", async () => {
+    const open = async () => {
+      await show(null);
+      await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+      return canvases()[0];
+    };
+    await motion("reduce");
+    const still = await open();
+    await expect.poll(() => drawn(still)).toBeGreaterThan(0);
+    const finished = drawn(still);
+    await motion("no-preference");
+    const canvas = await open();
+    await expect.poll(() => canvas.width).toBe(still.width);
+    expect(drawn(canvas)).toBe(0);
+    canvas.scrollIntoView({ behavior: "instant" });
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+    expect(drawn(canvas)).toBeLessThan(finished);
+    // After about a second nothing moves any more, and it is the same picture as without motion.
+    const isStill = async () => {
+      const before = canvas.toDataURL();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return canvas.toDataURL() === before;
+    };
+    await expect.poll(isStill, { timeout: 4000 }).toBe(true);
+    expect(drawn(canvas)).toBeCloseTo(finished, 2);
+  });
+
+  it("are left out when the browser doesn't let the page draw", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await show(<BlogPage articles={made(2)} />);
+    expect(titles()).toEqual(["Article 1", "Article 2"]);
   });
 });
 
