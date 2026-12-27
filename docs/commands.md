@@ -8,6 +8,7 @@ A command works on the branch you're on. To work on another one, name it, from a
 
 - [See all your databases](#see-all-your-databases)
 - [Check which database your app uses](#check-which-database-your-app-uses)
+- [Keep jobs from running twice](#keep-jobs-from-running-twice)
 - [Try something risky](#try-something-risky)
 - [Start from another branch](#start-from-another-branch)
 - [See what a branch changed](#see-what-a-branch-changed)
@@ -53,6 +54,32 @@ branchkit check
 
 This asks Postgres which database your running app is connected to, so you don't have to trust the
 env file.
+
+## Keep jobs from running twice
+
+Some apps keep a queue of jobs in Postgres, such as emails to send. A branch's database is a full copy,
+so it has the jobs that were waiting too. If you start your worker on the branch, it can do them a second
+time and send the same email twice.
+
+The simplest is not to start the worker on a branch. If you need it there, first delete the waiting jobs
+from the copy. `branchkit status` has to say that the branch has its own database. Then, for a table
+called `jobs` with a `done_at` column:
+
+```bash
+branchkit run -- psql -c "DELETE FROM jobs WHERE done_at IS NULL"
+```
+
+After that, `merge` would also delete those jobs from your dev database, and `sync` would bring new ones
+into the branch. To have both leave the table alone, put it in your project's `branchkit.json`:
+
+```json
+{
+  "merge": { "skip": ["jobs"] }
+}
+```
+
+`merge` reads that file on your main branch, so commit it there. Until then, add `--skip jobs` to each
+`branchkit merge`.
 
 ## Try something risky
 
