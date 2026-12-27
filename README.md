@@ -60,7 +60,7 @@ When you're done with the branch, `branchkit rm` drops its database. You can als
 
 The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and
 GitHub Copilot. Your agent then asks before it changes your database: a branched database, or the
-shared one? If you're not there to answer, it takes a branched one and tells you.
+shared one? When nobody can answer, it takes a branched one and tells you.
 
 Your agent can do the whole setup too. Paste this:
 
