@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
-import { baseChoices, familyKey } from "./server";
+import { familyKey } from "../../context";
+import { baseChoices } from "./server";
 
 it("offers every database that can be a base: no copy, no backup of any of them, and not Postgres' own", () => {
   const db = (name: string, meta = {}) => ({ meta, name, sizeBytes: null });

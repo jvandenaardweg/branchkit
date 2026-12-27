@@ -29,9 +29,9 @@ and your data stays on your machine. It's for local development, not for product
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, git and a local Postgres. The script installs into your home folder and
-never uses sudo. You can [read it first](apps/cli/install.sh), and
-[uninstall](apps/cli/README.md#uninstall) whenever you want.
+You need macOS or Linux, git and a local Postgres. The script installs into your home folder,
+without sudo. You can [read it first](apps/cli/install.sh), and
+[uninstall](apps/cli/README.md#uninstall) later.
 
 ## Get started
 
@@ -50,10 +50,11 @@ branchkit new
 branchkit run -- npm run dev
 ```
 
-Switch to another branch while that runs, and Branchkit restarts your app on the right database.
-If you use git worktrees, run `branchkit new` in the worktree instead.
+Say yes when it offers a git hook: then your env file follows when you switch branches. Switch while
+your app runs, and Branchkit restarts it on the right database. With git worktrees, run
+`branchkit new` in the worktree instead.
 
-When you're done with the branch, `branchkit rm` drops its database. You can also
+When you're done with the branch, `branchkit rm` drops its database. You can
 [merge your changes back](docs/commands.md#bring-the-data-back) first.
 
 ## Use it with AI agents
@@ -81,7 +82,7 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Contributing
 
-Is something broken or missing? [Open an issue](https://github.com/jvandenaardweg/branchkit/issues),
+Something broken or missing? [Open an issue](https://github.com/jvandenaardweg/branchkit/issues),
 or run `branchkit feedback` to start one from your terminal. To work on the code, read
 [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems [in private](SECURITY.md).
 

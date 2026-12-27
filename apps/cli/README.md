@@ -35,7 +35,7 @@ branchkit rm                     # drop the database and its checkpoints
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
+| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in [the env file your project uses](#which-env-file). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. In the primary checkout there is nothing to remember: a branch without a database of its own uses the base there. | no |
 | `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
@@ -94,16 +94,15 @@ which databases of the old one stay behind on the server, unlisted.
 A URL that names no database lists the ones on that server. Branchkit's own copies are
 never a base, and `postgres` only when your app keeps its tables there.
 A connection that fails says why and can't be saved; neither can an env file git tracks,
-since the URL carries a password. For an env file git would pick up, it offers to add a
-line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
+since the URL carries a password. For an env file git would pick up, the summary says that
+it adds a line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
 have their URL where it was written before: it offers to move it, which writes the new line
 in each worktree first and then removes the old one (and a file that held nothing else).
 It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
-offers to install them with Homebrew or to use a folder you name. When the base has ids that count up, it asks once whether branches
-should [share them](../../docs/merge.md#share-ids-between-branches), which is experimental and off without a yes. Then it builds the first
-snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
+offers to install them with Homebrew or to use a folder you name. It asks once whether you use an [AI coding agent](#agent-skill).
+Then it builds the first snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
 is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the tree says how to get one.
@@ -188,9 +187,7 @@ copying and acting on other databases — only the actions that would touch a da
 running one holds are locked (dimmed) until it finishes. `q` does not quit while
 an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
 
-`e` writes the same file `new` does: the one saved by `init`, else the worktree's `.env.development.local`,
-`.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
-plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
+`e` writes [the same file `new` does](#which-env-file). `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
 destructive key asks `[y/N]` first. `?` lists the view's own keys, `ctrl+r` reads the
 databases again after something else changed them, `Esc` backs out of a question, and
@@ -225,10 +222,24 @@ it goes by the setting, which is in `.env.test` or has `TEST` in its name. These
 - A file that is a **link out of the worktree** is not written: it is usually the primary
   checkout's own `.env`. It is overridden the same way.
 
+### Which env file
+
+A new worktree has no env files, as git ignores those. `new` writes the URL to the first of these that fits:
+
+1. The file that `init` saved, or that [`branchkit.json`](#settings-for-your-team) names.
+2. `.env`, when that is the only env file in the primary checkout with the variable and git ignores it in the worktree. Tools
+   that read only `.env`, such as Prisma 7 and Drizzle with plain `dotenv`, then work without `run`.
+3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
+4. A new `.env.local`.
+
+A worktree that has the variable in one of the files of 3 keeps it there. When its own `.env` names
+another database, that line stays, and `.env.local` overrides it. A package that has its settings in a `.env` in the
+primary checkout gets them in a `.env` too, when git ignores it.
+
 An env file that Branchkit makes is readable for you only. One that is there keeps its permissions.
 
-An override only helps an app that reads `.env.local`. Plain `dotenv`, which Prisma 7
-recommends, reads only `.env`. `new` says when that can matter, and `run` settles it:
+An override only helps an app that reads `.env.local`, and plain `dotenv` reads only `.env`. `new` says when that can
+matter, and `run` settles it:
 
 ```bash
 branchkit run -- npm run dev              # real variables win over env files
@@ -456,8 +467,8 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 - To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
   (a protected one first needs `p`, or `branchkit unprotect <branch>`).
 
-**`new` can do that by itself, 7 days later.** `init` asks whether it may. It is off until you say yes, and
-`branchkit config --auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.
+**`new` can do that by itself, 7 days later.** It is off until you turn it on with
+`branchkit config --auto-prune on`. While it is off, `new` only says how many databases are left over.
 
 - Once it is on, every `new` in this clone looks for databases that `prune` would list. The 7 days start when it first sees
   one, and it then says how to keep it. The first `new` after those days drops it with its checkpoints, and says so. There is
@@ -498,8 +509,9 @@ Two guards keep a zero-config tool from surprising you (both exit 2):
 - **The main branch has no branch database.** In the primary checkout it works on the base, and so does a
   detached HEAD: `new` and `reset` refuse there.
 - **Local Postgres only.** A connection string whose host is not this machine is
-  refused; `--allow-remote`, or a yes in `init`'s change menu, accepts one (a container's service name, a dev VM). The
-  host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
+  refused; `--allow-remote`, or a yes in `init`'s change menu, accepts one (a container's service name, a dev VM). When
+  the host is the name of a Compose service, such as `db`, give `init --url` the address on your own machine instead,
+  such as `localhost:5432`. The host and port must be in the URL itself: a string whose `?host=`/`?port=` parameters
   (or `$PGHOST`/`$PGPORT`) would send SQL and `pg_dump`/`pg_restore` to different
   servers is always refused.
 
@@ -546,7 +558,7 @@ In the primary checkout, the folder you cloned, a branch works on the base until
 ```bash
 git switch -c feature/coupons    # or: git checkout -b feature/coupons
 branchkit new                    # a database for this branch, and the env file leads to it
-branchkit hook install           # once per clone: the env file follows when you switch branches
+branchkit hook install           # once per clone, unless you said yes when `new` offered it: the env file follows a switch
 branchkit run -- npm run dev     # after a switch it starts again, on the database of that branch
 ```
 
@@ -791,7 +803,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |
 | `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |
-| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, or it can't be used as it is. |
+| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, packages name several databases, or it can't be used as it is. |
 | `REMOTE_SERVER` | It is not a server on this computer: see `--allow-remote`. |
 | `UNREACHABLE_SERVER` | Nothing answers there. |
 | `NO_BASE`, `BAD_BASE` | The connection string leads to a database that doesn't exist, or to one that can't be the base. |
@@ -850,8 +862,8 @@ run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoi
 `update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. The exception is `new` once you turned on that it [drops left-over
-databases](#left-over-databases). It then offers a
-short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
+databases](#left-over-databases). The same yes puts a
+short note in the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
 so they ask about the database even when they skip the skill. Both files are committed, so
 the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that
 imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links
@@ -966,7 +978,8 @@ Legend: ✓ yes · ⚠️ partly, or only some tools · ✗ no. Spot an inaccura
 - **Connection** — `--url` → the setup saved by `init` → `$DATABASE_URL` → `DATABASE_URL`, or the variable that `init` saved or
   [`branchkit.json`](#settings-for-your-team) names, in an env file of the primary checkout: the one that `branchkit.json` names, or else
   `.env`, `.env.local`, `.env.development.local`, `.env.development` or `.envrc`. A `$DATABASE_URL` that
-  names a branch database is passed over.
+  names a branch database is passed over. When none of these say it, the env files of the packages in a monorepo do, as long as
+  they all name the same database. With several, `branchkit init` lists them to choose from.
   The database in that URL is the base.
 - **Names** — `defaultNamingForBase` in core (`shop_dev` → `shop_snapshot`, `shop_dev_<branch>`).
 - **pg_dump / pg_restore** — `$BRANCHKIT_PG_DIR`, else the folder saved by `init`, those inside the program, and every install it finds (`PATH`,

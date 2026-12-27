@@ -8,13 +8,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { isIgnored } from "@branchkit/core/env-injection";
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { Client } from "pg";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { allowCommands } from "../../agents";
 import { setOwnTools } from "../../own-tools";
 import { majorOfTool, toolDirsByMajor, versionedBinDirs } from "../../pg-tools";
 import { defaultIo, runCli } from "../../program";
+import { installSkill } from "../../skill";
 import { fakeTools } from "../../testing/fake-tools";
 import { type FakeTty, fakeTty } from "../../testing/fake-tty";
 import { clear, guided, key, type } from "../../testing/guided";
@@ -133,8 +136,8 @@ suite("the setup against a real Postgres", () => {
     vi.stubEnv("PGPASSWORD", password);
   }
 
-  /** Past the offers: left-over databases stay, and nothing for coding agents. */
-  const skipOffers = key("return", "down", "down", "return");
+  /** Past the offer: nothing for coding agents. */
+  const skipOffers = key("down", "down", "return");
 
   describe("without a connection string", () => {
     it("finds the server on the usual port, with the user Postgres itself makes when yours has no access", async () => {
@@ -206,6 +209,17 @@ suite("the setup against a real Postgres", () => {
       expect(drawn).toContain("connection string must be a postgres:// URL");
       expect(saved).toBe(true);
       expect(settings()).toMatchObject({ url: uriFor("shop") });
+    });
+
+    it("goes on to the usual server when none of the databases that the packages name is the one", async () => {
+      for (const name of ["shop", "jobs"]) {
+        mkdirSync(join(repo, "apps", name), { recursive: true });
+        writeFileSync(join(repo, "apps", name, ".env"), `DATABASE_URL=${uriFor(name)}\n`);
+      }
+      const { frames, saved } = await guided(key("return", "down", "down", "return", "escape", "q"), { worktree: feature });
+      expect(frames.find((frame) => frame.includes("name several"))).toMatch(/❯ jobs +localhost:\d+, from apps\/jobs\/\.env/);
+      expect(frames.join("")).toContain("Base database URL");
+      expect(saved).toBe(false);
     });
 
     it("can be left at every question, with nothing saved", async () => {
@@ -479,7 +493,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const summaries = frames.filter((frame) => frame.includes("Use this setup?")).map((frame) => frame.slice(frame.indexOf("\n")));
       expect(summaries).toHaveLength(2);
       expect(summaries[1]).toBe(summaries[0]);
-      expect(summaries[0]).toMatch(/Base database +shop +.*from your env file/);
+      expect(summaries[0]).toMatch(/Base database +shop +.*from .env/);
     });
 
     it("moves with j and k too, and passes over a key that does nothing", async () => {
@@ -719,7 +733,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     writeFileSync(join(repo, ".gitignore"), "");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-am", "ignore nothing");
     git("-C", feature, "merge", "-q", "main");
-    const answers = [...key("return", "return"), ...skipOffers];
+    const answers = [...key("return"), ...skipOffers];
     const opts = { snapshot: false };
     rmSync(dirname(exclude), { force: true, recursive: true });
     const first = await guided([...answers], { url: uriFor("shop"), worktree: feature }, opts);
@@ -732,97 +746,70 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(readFileSync(exclude, "utf8")).toBe(`*.log\n${rule}\n`);
   }, 60_000);
 
-  describe("the ids of new rows", () => {
-    const TITLE = "Give new rows ids that no other branch uses? (experimental)";
-    /** The setup of a base with ids that count up, or of one without. `keys`: from that question on. */
-    const setUp = async (url: string, ...keys: string[]) =>
-      await guided([...key("return", ...keys), ...skipOffers], { url, worktree: feature }, { snapshot: false });
-
-    beforeEach(async () => {
-      await sql("postgres", 'CREATE DATABASE "other"');
-      await sql("other", "CREATE TABLE sale (id serial PRIMARY KEY)");
-    });
-
-    it("are asked about once, with no as the answer that is there", async () => {
-      const { frames, out } = await setUp(uriFor("other"), "return");
-      const lines = lastWith({ frames }, TITLE).split("\r\n");
-      expect(lines.slice(lines.indexOf(TITLE), -2)).toEqual([
-        TITLE,
-        "Branches that add rows side by side give them the same ids, and a merge then leaves rows behind.",
-        "With one branch at a time, `branchkit promote` is enough: it replaces other with a copy.",
-        "This adds a hidden function to other, and a role to your Postgres server that can only count.",
-        "",
-        "❯ No   adds nothing, and `branchkit config --shared-ids on` turns it on later",
-        "  Yes  branches that you make from now on take their ids from other",
-      ]);
-      expect(settings()).toMatchObject({ sharedIds: false });
-      expect(out.join("\n")).not.toContain("take their ids");
-      expect((await setUp(uriFor("other"))).frames.join("")).not.toContain(TITLE);
-      expect(settings()).toMatchObject({ sharedIds: false });
-    }, 60_000);
-
-    it("are shared after a yes, and stay as they are on esc", async () => {
-      await setUp(uriFor("other"), "escape");
-      expect(settings()).not.toHaveProperty("sharedIds");
-      const { out } = await setUp(uriFor("other"), "down", "return");
-      expect(settings()).toMatchObject({ sharedIds: true });
-      expect(out.join("\n")).toContain("Branches that you make from now on take their ids from other (experimental)");
-    }, 60_000);
-
-    it("are left alone when none count up, when it can't be told, and off a terminal", async () => {
-      expect((await setUp(uriFor("shop"))).frames.join("")).not.toContain(TITLE);
-      const close = (): Promise<unknown> => sql("postgres", "ALTER DATABASE other ALLOW_CONNECTIONS false");
-      const { frames, saved } = await guided(
-        [close, ...key("return"), ...skipOffers],
-        { url: uriFor("other"), worktree: feature },
-        { snapshot: false }
-      );
-      expect({ asked: frames.join("").includes(TITLE), saved }).toEqual({ asked: false, saved: true });
-      await sql("postgres", "ALTER DATABASE other ALLOW_CONNECTIONS true");
-      await cli("init", "--no-snapshot", "--url", uriFor("other"));
-      expect(settings()).not.toHaveProperty("sharedIds");
-    }, 60_000);
-  });
-
-  describe("the databases that are left over", () => {
-    const TITLE = "Drop left-over databases automatically?";
-    const setUp = async (...keys: string[]) =>
-      await guided(key("return", ...keys), { url: uriFor("shop"), worktree: feature }, { snapshot: false });
-
-    it("are asked about once, with no as the answer that is there", async () => {
-      const { frames, out } = await setUp("return");
-      const lines = lastWith({ frames }, TITLE).split("\r\n");
-      expect(lines.slice(lines.indexOf(TITLE), -2)).toEqual([
-        TITLE,
-        "When a worktree or branch is gone, its database stays behind and takes up space.",
-        "A database that is dropped is gone for good: there is no backup.",
-        "",
-        "❯ No   `branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
-        "  Yes  `branchkit new` drops one when its worktree or branch has been gone for 7 days",
-      ]);
-      expect(settings()).toMatchObject({ autoPrune: false });
-      expect(out.join("\n")).not.toContain("7 days");
-      expect((await setUp()).frames.join("")).not.toContain(TITLE);
-    }, 60_000);
-
-    it("are dropped after a yes, which the next setup keeps, and left alone on esc and off a terminal", async () => {
-      await cli("init", "--no-snapshot", "--url", uriFor("shop"));
-      await setUp("escape");
-      expect(settings()).not.toHaveProperty("autoPrune");
-      const { out } = await setUp("down", "return");
-      expect(settings()).toMatchObject({ autoPrune: true });
-      expect(out.join("\n")).toContain("`branchkit new` drops a database when its worktree or branch has been gone for 7 days");
-      await cli("init", "--no-snapshot", "--url", uriFor("shop"));
-      expect(settings()).toMatchObject({ autoPrune: true });
-    }, 60_000);
-  });
-
-  it("offers to begin a file with the note for agents where there is none", async () => {
-    const answers = key("return", "return", "down", "return", "return");
-    const { frames, out } = await guided(answers, { url: uriFor("shop"), worktree: feature }, { snapshot: false });
-    expect(lastWith({ frames }, "Add a note to")).toMatch(/Yes, add it +creates AGENTS\.md and CLAUDE\.md/);
+  it("asks two questions the first time, and nothing about what stays off", async () => {
+    await sql("postgres", 'CREATE DATABASE "other"');
+    await sql("other", "CREATE TABLE sale (id serial PRIMARY KEY)");
+    const setUp = { url: uriFor("other"), worktree: feature };
+    const { frames, out } = await guided(key("return", "return"), setUp, { snapshot: false });
+    const lines = (frames.at(-2) ?? "").split("\r\n");
+    const title = "Do you use an AI coding agent?";
+    expect(lines.slice(lines.indexOf(title), -2)).toEqual([
+      title,
+      "It then asks you before its work touches the database: a branched database, or the shared one?",
+      "Yes installs the Branchkit skill and lets Claude Code run its safe commands without asking. It also puts a note in AGENTS.md and CLAUDE.md,",
+      "for you to commit.",
+      "",
+      "❯ Yes, set it up",
+      "  Only the skill  changes nothing in this project",
+      "  No              `branchkit skill install` does it later",
+    ]);
+    expect(frames.join("")).not.toMatch(/Give new rows ids|Drop left-over|Add a note/);
     expect(out.join("\n")).toContain("Added the database note to AGENTS.md and CLAUDE.md");
     expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    expect(settings()).not.toHaveProperty("autoPrune");
+    expect(settings()).not.toHaveProperty("sharedIds");
+
+    // What somebody turned on stays on.
+    await cli("config", "--auto-prune", "on");
+    await cli("config", "--shared-ids", "on");
+    expect((await guided(key("return"), setUp, { snapshot: false })).saved).toBe(true);
+    expect(settings()).toMatchObject({ autoPrune: true, sharedIds: true });
+  }, 60_000);
+
+  it("has the repo that the env file is in ignore it, which can be a nested one", async () => {
+    const api = join(feature, "api");
+    execFileSync("git", ["init", "-q", api]);
+    const setUp = { url: uriFor("shop"), worktree: feature };
+    const { out } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "api/.env.local", snapshot: false });
+    const exclude = join(realpathSync(api), ".git", "info", "exclude");
+    expect(out.join("\n")).toContain(`Git now ignores api/.env.local, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.local$/m);
+    expect(isIgnored(feature, "api/.env.local")).toBe(true);
+
+    // A folder in the project that git takes for a repo is not one: its files stay as they are.
+    const planted = join(feature, "[id]");
+    execFileSync("git", ["init", "-q", "--bare", planted]);
+    const before = readFileSync(join(planted, "info", "exclude"), "utf8");
+    const { out: own } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "[id]/app.env", snapshot: false });
+    expect(own.join("\n")).toContain(`Git now ignores [id]/app.env, by a line in ${join(realpathSync(repo), ".git", "info", "exclude")}`);
+    expect(readFileSync(join(planted, "info", "exclude"), "utf8")).toBe(before);
+    expect(isIgnored(feature, "[id]/app.env")).toBe(true);
+  }, 60_000);
+
+  it("offers only the note in the next project, and begins a file for it where there is none", async () => {
+    installSkill();
+    allowCommands();
+    const at = { url: uriFor("shop"), worktree: feature };
+    const { frames } = await guided(key("return", "escape"), at, { snapshot: false });
+    expect(frames.join("")).not.toContain("AI coding agent");
+    expect(lastWith({ frames }, "Add a note to")).toMatch(/Yes, add it +creates AGENTS\.md and CLAUDE\.md/);
+    expect(existsSync(join(feature, "AGENTS.md"))).toBe(false);
+    const { out } = await guided(key("return", "return"), at, { snapshot: false });
+    expect(out.join("\n")).toContain("Added the database note to AGENTS.md and CLAUDE.md");
+
+    writeFileSync(join(feature, "AGENTS.md"), "# Agents\n");
+    const existing = await guided(key("return", "escape"), at, { snapshot: false });
+    expect(lastWith(existing, "Add a note to AGENTS.md?")).toMatch(/Yes, add it +eight lines at the end/);
   }, 60_000);
 
   it("leaves the menu about other machines as it was on esc", async () => {
@@ -867,7 +854,6 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       }
     };
     await press("Use this setup?", "\r");
-    await press("Drop left-over databases automatically?", "\r");
     await press("Do you use an AI coding agent?", "\u001B[B", "\u001B[B", "\r");
     await press("\u001B[?1049h", "q");
     expect(await done).toBe(0);
