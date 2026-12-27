@@ -13,6 +13,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { RefusalError } from "./errors";
 import { gitEnv } from "./git-env";
+import { gitProgram } from "./git-program";
 import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 import { killProcessGroup } from "./process-tree";
 
@@ -114,7 +115,8 @@ function reposOf(worktreePath: string, path: string): string[] {
 function askGit(repo: string, path: string, ...args: string[]): number | null {
   // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
   const file = `./${relative(repo, path)}`;
-  return spawnSync("git", ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" }).status;
+  return spawnSync(gitProgram(), ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" })
+    .status;
 }
 
 /** Whether git tracks `targetFile`, in any of its repos. */

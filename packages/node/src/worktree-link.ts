@@ -371,7 +371,7 @@ export async function writeConfig(repoDir: string, args: string[]): Promise<bool
   const deadline = Date.now() + CONFIG_WAIT_MS;
   while (Date.now() < deadline) {
     try {
-      await execGit(["-C", repoDir, "config", "--local", ...args], { env: { ...process.env, LC_ALL: "C" } });
+      await execGit(["-C", repoDir, "config", "--local", ...args], { changes: true, env: { ...process.env, LC_ALL: "C" } });
       return true;
     } catch (error) {
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {

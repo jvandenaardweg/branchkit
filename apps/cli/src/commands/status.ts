@@ -5,10 +5,11 @@
 import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 import { isSharing } from "@branchkit/node/shared-counters";
 
 import type { Verdict } from "../connections";
-import { withContext } from "../context";
+import { type CliContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
 import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
@@ -16,7 +17,7 @@ import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
-import { lookAtApps } from "./check";
+import { judgeApps, lookAtConnections } from "./check";
 import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
 
 export interface Status {
@@ -144,12 +145,16 @@ export function statusLines(
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
+/** The rest is worth showing without it. */
+const orNull = <T>(look: Promise<T>): Promise<T | null> => look.catch(() => null);
+
 /** `status` — `name`: the branch to look at from here. One that no folder has checked out only has its database to look at. */
 export async function runStatus(globals: Globals, io: Io, name?: string): Promise<void> {
   const found: Partial<NamedBranch> = name === undefined ? globals : await findNamed(globals, name);
   const { alone = null, named, place } = found;
-  await withContext({ ...globals, place }, progress(io), async (context) => {
+  const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
+    const connections = alone === null ? orNull(lookAtConnections(context)) : null;
     const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
@@ -158,15 +163,20 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
-    if (own) {
-      await assessBranches(context, [own]);
-    }
-    const { onBase, settings } = checkout === null ? { onBase: [], settings: [] } : await otherSettings(context, uses);
-    const seenApps = (): Promise<Verdict | null> =>
-      // The rest is worth showing without it.
-      lookAtApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)]).catch(() => null);
+    const readApps = async (): Promise<Verdict | null> => {
+      const seen = await connections;
+      return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
+    };
+    const [apps, { onBase, settings }, sharedIds, folders, refusal] = await Promise.all([
+      orNull(readApps()),
+      checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
+      own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
+      own && checkout ? migrationFolders(context, worktreePath) : null,
+      checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
+      own && assessBranches(context, [own]),
+    ]);
     const status: Status = {
-      apps: checkout && (await seenApps()),
+      apps,
       base: naming.baseDbName,
       branch,
       checkpoints: own ? checkpointsOf(databases, own.name).map((db) => ({ name: rowLabel(db), savedAt: db.at })) : [],
@@ -175,14 +185,13 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
       settings,
-      sharedIds: own ? await isSharing(connectionStringForDb(own.name), own.name).catch(() => null) : null,
+      sharedIds,
       state,
-      uncheckedMigrations: own && checkout ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
+      uncheckedMigrations: folders?.unchecked ?? [],
       worktree: checkout && worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
     const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
-    const worksOnBase = checkout !== null && (state === "base" || state === "primary");
     const options = {
       branchDbs,
       color: io.color,
@@ -194,9 +203,10 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       now: Date.now(),
       onBase,
       pinned: own?.pinned ?? false,
-      refusal: worksOnBase ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
+      refusal: refusal?.message ?? null,
       sharesIds: ctx.shareCounters !== undefined,
     };
     print(globals, io, status, statusLines(status, options).join("\n"));
   });
+  await withContext({ ...globals, place }, progress(io), show);
 }

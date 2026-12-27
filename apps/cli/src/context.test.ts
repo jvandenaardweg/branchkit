@@ -38,11 +38,11 @@ describe("the base's connection string", () => {
     ["postgres://localhost/app # local", "postgres://localhost/app"],
     ["'postgres://localhost/app' ", "postgres://localhost/app"],
     ["postgres://localhost/old\nDATABASE_URL=postgres://localhost/app\r", "postgres://localhost/app"],
-  ])("is read from an env file as a loader reads it: %j", (line, url) => {
+  ])("is read from an env file as a loader reads it: %j", async (line, url) => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     try {
       writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
-      expect(connectionCandidates({}, dir, savedSettingsOnly(null)).filter((candidate) => candidate.source === "dotenv")).toEqual([
+      expect((await connectionCandidates({}, dir, savedSettingsOnly(null))).filter((candidate) => candidate.source === "dotenv")).toEqual([
         { file: ".env", source: "dotenv", url },
       ]);
     } finally {

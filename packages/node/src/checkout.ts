@@ -149,7 +149,10 @@ export async function readCheckout(ctx: Pick<WorktreeOpsContext, "connector" | "
   return judgeCheckout(identity, await catalogAt(ctx, identity.path));
 }
 
-/** Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is written. */
+/**
+ * Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is
+ * written. It reads the databases itself: a listing leaves out templates and closed ones, whose names are taken too.
+ */
 export async function refusalAt(
   ctx: Pick<WorktreeOpsContext, "connector" | "naming">,
   identity: WorktreeIdentityInfo
