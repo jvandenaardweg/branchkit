@@ -46,7 +46,7 @@ There are other causes too, and you can fix each one without the reset. This gui
   }}
 />
 
-<H2 id="message">What Prisma says when it wants a reset</H2>
+<H2 id="message">What “Drift detected” and “We need to reset” mean</H2>
 
 Prisma wants a reset when your migration files, its own list of the migrations that ran, and your tables don’t match.
 
@@ -176,7 +176,7 @@ Undo what the migration already did, correct its file, and let Prisma run it aga
 3. Give the field the same default in `schema.prisma`, here `@default(0)`.
 4. Run `npx prisma migrate resolve --rolled-back 0004_add_stock`, so Prisma tries it again the next time.
 
-<H3 id="edited">A migration file changed after it ran</H3>
+<H3 id="edited">A migration “was modified after it was applied”</H3>
 
 Put the old file back, and make your change in a new migration. Prisma remembers what each migration looked like when it ran, so even a new comment counts as a change.
 

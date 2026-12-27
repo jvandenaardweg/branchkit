@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { HOME_IMAGE, pageHead, PERSON, WEBSITE } from "../head";
+import { HOME_IMAGE, pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { REPO, SITE } from "../home/commands";
 import { HomePage } from "../home/page";
 
@@ -10,7 +10,7 @@ const DESCRIPTION =
 
 /** The site's name, and which of the projects called Branchkit this one is. */
 const ABOUT = [
-  { "@type": "WebSite", ...WEBSITE, name: "Branchkit", alternateName: "branchkit.dev", url: `${SITE}/` },
+  { "@type": "WebSite", ...WEBSITE, name: "Branchkit", alternateName: "branchkit.dev", url: `${SITE}/`, publisher: PUBLISHER },
   {
     "@type": "SoftwareApplication",
     "@id": `${SITE}/#software`,

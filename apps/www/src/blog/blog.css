@@ -256,7 +256,9 @@
   .ways { grid-template-columns: 1fr; margin-top: 30px; } .way { border-radius: 6px 6px 0 0; } .way.own { border-radius: 0 0 6px 6px; } .way span { padding: 0 18px 22px; } .way .pic { margin-top: 4px; }
 }
 
-@media (max-width: 379px) { .strip .whole { display: block; } .strip .meta i { display: none; } .strip .name b { font-size: 15px; } .strip .profiles { margin-left: 2px; } .strip .profiles a { width: 30px; } }
+/* Too narrow for the date next to who wrote it, so it gets a line of its own. */
+@media (max-width: 479px) { .strip .whole { display: block; } .strip .meta i { display: none; } }
+@media (max-width: 379px) { .strip .name b { font-size: 15px; } .strip .profiles { margin-left: 2px; } .strip .profiles a { width: 30px; } }
 
 /* ---------- High contrast mode: what is picked gets an outline ---------- */
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }

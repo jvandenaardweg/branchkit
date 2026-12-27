@@ -1,5 +1,5 @@
 import { AUTHOR } from "./blog/articles";
-import { SITE } from "./home/commands";
+import { REPO, SITE } from "./home/commands";
 
 /** What the website and Branchkit itself are called in the data for search engines. */
 export const WEBSITE = { "@id": `${SITE}/#website` };
@@ -14,6 +14,15 @@ export const PERSON = {
   sameAs: [AUTHOR.linkedin],
   jobTitle: AUTHOR.job,
   worksFor: { "@type": "Organization", ...AUTHOR.company },
+};
+/** Who is behind the website. Google shows the logo, and wants it to be at least 112 pixels wide. */
+export const PUBLISHER = {
+  "@type": "Organization",
+  "@id": `${SITE}/#organization`,
+  name: "Branchkit",
+  url: `${SITE}/`,
+  logo: `${SITE}/apple-touch-icon.png`,
+  sameAs: [REPO],
 };
 interface PageHead extends Record<"path" | "title" | "description" | "type", string> {
   image: { url: string; alt: string };
