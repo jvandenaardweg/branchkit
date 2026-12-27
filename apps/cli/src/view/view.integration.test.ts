@@ -69,6 +69,26 @@ suite("the interactive view against a real Postgres", () => {
     expect(last).toContain("branchkit.json is not valid JSON");
   });
 
+  it("looks up the env file of a checkout once, until the tree is read again", async () => {
+    const looked: string[] = [];
+    const change = (context: CliContext): CliContext => ({
+      ...context,
+      settings: {
+        ...context.settings,
+        at: (path) => {
+          looked.push(path);
+          return context.settings.at(path);
+        },
+      },
+    });
+    const times = (): number => looked.filter((path) => path === project.feature).length;
+    await view(project.repo, [at("feature"), ...key("up", "down", "up", "down")], { change });
+    expect(times()).toBe(1);
+    looked.length = 0;
+    await view(project.repo, [at("feature"), { ctrl: true, name: "r" }, ...key("up", "down")], { change });
+    expect(times()).toBe(2);
+  }, 60_000);
+
   /** A server that answers nothing from `close` to `open`, and is gone from `fail` on. */
   function server(): { change(context: CliContext): CliContext; close(): void; fail(): void; open(): void } {
     let opened = Promise.resolve();

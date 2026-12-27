@@ -29,6 +29,7 @@ import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
+import type { EnvSettings } from "../settings";
 import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../terminal";
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
@@ -67,10 +68,10 @@ const hint = (text: string): Prompt => ({ kind: "status", text, tone: "info" });
 /** How many rows of each kind the comparison page lists per table. */
 const DIFF_ROWS = 500;
 
-/** What the env file of the checkout at `path` leads to. Null when its `branchkit.json` can't be used: whatever is done there says why. */
-function envStateAt({ naming, settings }: CliContext, path: string, database: string, url: string, found?: string): EnvState | null {
+/** Which env file the checkout at `path` has its URL in. Null when its `branchkit.json` can't be used: whatever is done there says why. */
+function injectionAt({ settings }: CliContext, path: string): EnvSettings | null {
   try {
-    return envState(settings.at(path).injection, path, database, url, naming, found);
+    return settings.at(path).injection;
   } catch {
     return null;
   }
@@ -111,6 +112,18 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   // The ids first: they and the tree take turns on one connection, so a database replaced in between has an id that is no longer right.
   const load = () => Promise.all([readDbIds(context.ctx.connector), loadTree(context), primaryEnvFile(context)]);
   let [ids, tree, primaryFile] = await load();
+  // Kept until the tree is read again: finding the file starts git, which is too slow for every frame.
+  const injections = new Map<string, EnvSettings | null>();
+  /** What the env file of the checkout at `path` leads to. */
+  const envStateAt = (path: string, database: string, url: string): EnvState | null => {
+    if (!injections.has(path)) {
+      injections.set(path, injectionAt(context, path));
+    }
+    const injection = injections.get(path);
+    return injection
+      ? envState(injection, path, database, url, context.naming, path === context.mainWorktreeRoot ? primaryFile : undefined)
+      : null;
+  };
   let rows: TreeDb[] = [];
   let selected = 0;
   // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
@@ -155,6 +168,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     if (own > landed) {
       landed = own;
       [ids, tree, primaryFile] = loaded;
+      injections.clear();
     }
   };
 
@@ -201,10 +215,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         ),
         color: terminal.color,
         details: detailLines(db, tree.databases, {
-          env:
-            hasEnv && db.path !== null && worksOn !== null
-              ? envStateAt(context, db.path, worksOn, url, db.path === context.mainWorktreeRoot ? primaryFile : undefined)
-              : null,
+          env: hasEnv && db.path !== null && worksOn !== null ? envStateAt(db.path, worksOn, url) : null,
           home: homedir(),
           now,
           url,

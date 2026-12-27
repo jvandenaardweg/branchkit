@@ -803,7 +803,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |
 | `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |
-| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, or it can't be used as it is. |
+| `NO_CONNECTION_STRING`, `BAD_CONNECTION_STRING` | There is none, packages name several databases, or it can't be used as it is. |
 | `REMOTE_SERVER` | It is not a server on this computer: see `--allow-remote`. |
 | `UNREACHABLE_SERVER` | Nothing answers there. |
 | `NO_BASE`, `BAD_BASE` | The connection string leads to a database that doesn't exist, or to one that can't be the base. |
