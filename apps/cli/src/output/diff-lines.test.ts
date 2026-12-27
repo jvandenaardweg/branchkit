@@ -474,12 +474,13 @@ describe("rowLines", () => {
     );
   });
 
-  it("colours all of what differs when that is too long to look for words in it", () => {
-    const value = (word: string): string => `${word} same `.repeat(700);
-    const drawn = rowLines("orders", row({ v: value("x") }, { v: value("y") }), true, 80)[3];
+  it("looks for words only in the first part of what differs, and colours the rest", () => {
+    const words = "same ".repeat(300);
+    const drawn = (width: number): string => rowLines("orders", row({ v: `x ${words}x` }, { v: `y ${words}y` }), true, width).join("\n");
 
-    expect(drawn).toContain(`${ESC}x same x same`);
-    expect(drawn).toContain("\u001B[32my same y same");
+    expect(drawn(80)).toMatch(/x\S+ same same .*y\S+ same same/);
+    // A terminal this wide shows more than that.
+    expect(drawn(1000)).toContain(`${ESC}same same`);
   });
 
   it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {
