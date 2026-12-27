@@ -146,7 +146,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
   const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const connections = orNull(lookAtConnections(context));
-    const { branchWithoutDb, catalog, checkout: placed, databases, worktrees } = await placeTree(context);
+    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
     const { state } = checkout;
@@ -162,7 +162,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       otherSettings(context, uses),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
       own ? migrationFolders(context, worktreePath) : null,
-      state === "base" || state === "primary" ? refusalAt(ctx, checkout.identity, catalog) : null,
+      state === "base" || state === "primary" ? refusalAt(ctx, checkout.identity) : null,
       own && assessBranches(context, [own]),
     ]);
     const status: Status = {

@@ -331,8 +331,6 @@ async function assessSnapshot(context: CliContext, dbs: TreeDb[]): Promise<void>
 export interface LoadedTree {
   /** The branch of this checkout, when that is the primary one, works on the base, and can have a database: not the main branch. */
   branchWithoutDb: string | null;
-  /** What all of this was judged by. */
-  catalog: CheckoutCatalog;
   /** The database the invoking worktree works on (the base while the primary checkout works on that); null when none can be told. */
   currentDb: string | null;
   /** Every row of the tree: the databases, and a row for each worktree that has none of its own. */
@@ -349,7 +347,7 @@ export interface LoadedTree {
 /** The project's databases, each in its place: `tree` without what takes a look at each of them. `checkout`: null when it can't be told. */
 export async function placeTree(
   context: CliContext
-): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "catalog" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
+): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
   const { connector } = context.ctx;
   const { mainWorktreeRoot, naming, worktreePath } = context;
   const catalog = listDatabases(connector, naming, { sizes: false }).then((dbs) =>
@@ -379,7 +377,6 @@ export async function placeTree(
   });
   return {
     branchWithoutDb: branch === main ? null : branch,
-    catalog: listing,
     checkout,
     currentDb,
     databases,
