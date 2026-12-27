@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, readdir, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -392,6 +392,42 @@ describe("files a connection string must not be written to", () => {
     await writeFile(join(dir, ":", "t.env"), "A=1\n");
     await execFileAsync("git", ["-C", dir, "add", "-A"]);
     expect(envFileProblem(dir, ":/t.env")).toBe(":/t.env is tracked by git, so the database password would be committed");
+  });
+
+  it("sees that a submodule tracks a file, and that git tracks one whose folder is gone", async () => {
+    const [dir, api] = [await repo(), await repo()];
+    await writeFile(join(api, ".env"), "A=1\n");
+    await execFileAsync("git", ["-C", api, "add", ".env"]);
+    await execFileAsync("git", ["-C", api, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init"]);
+    await execFileAsync("git", ["-C", dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", api, "api"]);
+    expect(envFileProblem(dir, "api/.env")).toBe("api/.env is tracked by git, so the database password would be committed");
+    expect(envFileProblem(dir, "api/.env.local")).toBeNull();
+
+    await mkdir(join(dir, "web"));
+    await writeFile(join(dir, "web", ".env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", "web/.env"]);
+    await rm(join(dir, "web"), { recursive: true });
+    expect(envFileProblem(dir, "web/.env")).toContain("tracked by git");
+  });
+
+  it("still asks the repo around a nested one, and runs nothing that a folder with a git config names", async () => {
+    const dir = await repo();
+    await mkdir(join(dir, "api"));
+    await writeFile(join(dir, "api", ".env"), "A=1\n");
+    await execFileAsync("git", ["-C", dir, "add", "api/.env"]);
+    await execFileAsync("git", ["init", "-q", join(dir, "api")]);
+    expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
+
+    const planted = join(dir, "planted");
+    await execFileAsync("git", ["init", "-q", "--bare", planted]);
+    const hook = join(dir, "hook.sh");
+    await writeFile(hook, `#!/bin/sh\ntouch "${join(dir, "ran")}"\n`);
+    await chmod(hook, 0o755);
+    await execFileAsync("git", ["-C", planted, "config", "core.fsmonitor", hook]);
+    await execFileAsync("git", ["-C", planted, "config", "core.bare", "false"]);
+    await execFileAsync("git", ["-C", planted, "config", "core.worktree", planted]);
+    expect(envFileProblem(dir, "planted/.env")).toBeNull();
+    expect(existsSync(join(dir, "ran"))).toBe(false);
   });
 
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {

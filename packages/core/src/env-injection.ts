@@ -95,15 +95,27 @@ const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionForm
 /** The file+format `autoDetect` falls back to when the worktree has no known env file. */
 export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
 
-/** True when git tracks `targetFile`; false outside a repo, or without git. */
+/** For a folder of the project, which can hold something made to look like a repository: git must not run what the config in there names. */
+const SAFE_GIT = ["-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false"];
+
+/**
+ * True when git tracks `targetFile`; false outside a repo, or without git. Asked in every folder from the file's own up to the
+ * worktree: a submodule on the way has its own files, which the repo around it doesn't know, and the other way around.
+ */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
-  try {
-    // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
-    const args = ["-C", worktreePath, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", targetFile];
-    execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
+  const path = resolve(worktreePath, targetFile);
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    try {
+      // Literal: a name such as `:/.env` is a pattern to git otherwise, for another file than the one that is written.
+      const args = [...SAFE_GIT, "-C", dir, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", relative(dir, path)];
+      execFileSync("git", args, { env: gitEnv(), stdio: "ignore" });
+      return true;
+    } catch {
+      // Not in this one, or the folder isn't there.
+    }
+    if (dir === worktreePath || dir === dirname(dir)) {
+      return false;
+    }
   }
 }
 
@@ -112,7 +124,7 @@ function isGitTracked(worktreePath: string, targetFile: string): boolean {
  * a worktree's env file to the primary checkout's, and writing through that link would
  * point the base checkout at a branch database.
  */
-function leavesWorktree(worktreePath: string, targetFile: string): boolean {
+export function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
   try {
