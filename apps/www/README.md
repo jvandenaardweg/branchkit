@@ -11,14 +11,61 @@ prerendered, so we can add dynamic routes later without changing the deploy mode
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
-who asked for less motion, they are simply finished.
+who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
+copy buttons, and `from-blog.tsx` shows the newest articles.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
 The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
-in `scripts/og-image.mjs`.
+in `scripts/og-image.mjs`. An article has [an image of its own](#the-image-of-an-article).
+
+## The blog
+
+`/blog` lists the articles in `src/blog/articles.ts`, newest first. An article with `first` is one to begin
+with, so it is on top. From six articles on, visitors can filter them by subject. Below an article are at most
+three others, first those about the same subject.
+
+Each article is an `.mdx` file in `src/blog`. It exports its contents, links to its sources in
+the text itself, and uses these:
+
+- `<H2 id>` and `<H3 id>`: a heading with a link to itself. The first one is “Key takeaways”, with a few bullets.
+  Every heading is also in `contents`, where `inside` makes it a part of the one before it.
+- ` ```sh `: commands, with a copy button. ` ```ansi ` shows what a terminal prints, where `\e[31m` starts red
+  text and `\e[0m` ends it. [Shiki](https://shiki.style) colors both while the site is built, with the colors in
+  `highlight.ts`.
+- `<Figure of title>`: a drawing from `figures.tsx`, with a sentence or two that say the same without the picture.
+  Each drawing has the tables and names of the shop, and is there in two sizes, for a phone and for a desktop.
+- `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
+  each. Every article has it. `only="prompt"` leaves out the command. Both texts come from `src/home/commands.ts`, also
+  on the homepage, so don't type them in an article: a test fails when you do.
+- `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
+  a row says what the row is about.
+- `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
+  small pictures are in `ways.tsx`.
+- `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
+  the homepage.
+
+Figures draw themselves when they come into view. An article can also have a `cover` in `articles.ts`: the picture
+on its card and at the top of its page, which never moves. It is data: things, the lines between them, and the
+number of each thing. No article has one now, and without it both places have only text.
+
+Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
+versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button
+“Copy page” copies. A new component needs its own lines in `markdown.ts`: the tests fail when the markdown misses
+some of the text.
+
+To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
+the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
+every article by itself. Then make its image. Run every command before you publish it.
+
+### The image of an article
+
+Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
+`pnpm article-images` makes one for every article (it needs Google Chrome). Run it after adding an article or changing
+a title, look at the new image and commit it. The build fails when an image is missing or has another title. The design
+is in `scripts/article-images.mjs`.
 
 ## Fonts
 
@@ -44,9 +91,11 @@ Cloudflare's free plan. Past that, the homepage answers with an error until the 
 ## Counting clicks on the copy buttons
 
 Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
-`/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`. Cloudflare counts the
-requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan
-keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+`/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`, and on the pages under
+`/blog` `/c/prompt-blog` or `/c/install-blog`, or `/c/prompt-article` and `/c/install-article` in the text of an
+article. Cloudflare counts the requests to every
+address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan keeps those for
+about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 
 ## Keeping our own tests out of the numbers
 
@@ -78,6 +127,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
+pnpm article-images # remake the link preview images of the articles
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit

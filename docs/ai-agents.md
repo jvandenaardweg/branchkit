@@ -7,7 +7,7 @@ With it, your agent:
 
 - asks you once before it changes the database: a branched database, or the shared one? The shared
   one is your dev database.
-- takes a branched one when nobody can answer, for example while you're away, and tells you.
+- takes a branched one when nobody can answer, for example in a scheduled run, and tells you.
 - saves a checkpoint before a risky change, and goes back to it when the change goes wrong.
 - never merges a branch's data into your dev database unless you ask for it.
 
