@@ -188,7 +188,10 @@ describe("a page under /blog in markdown", () => {
       .filter((part) => !/<(?:p|pre)\b/.test(part))
       .map(wordsOf);
     expect(parts.length).toBeGreaterThan(50);
-    expect(markdown).toContain(`## Written by ${AUTHOR.name}\n\n${AUTHOR.story}\n`);
+    expect(markdown).toContain(
+      `## Written by ${AUTHOR.name}\n\nAt [Promptwatch](https://promptwatch.com), where I’m the founding engineer, `
+    );
+    expect(html).toMatch(/<p>At <a [^>]*href="https:\/\/promptwatch\.com"[^>]*>Promptwatch<\/a>, where I’m the founding engineer, /);
     expect(parts.filter((part) => !text.includes(unmarked(part)))).toEqual([]);
     // Nothing is left of the components, the comments or the colors of the terminal.
     expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);

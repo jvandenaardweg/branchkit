@@ -129,7 +129,7 @@ export function articleMarkdown({ slug, title, description, published, updated }
     `From ${url}`,
     ...blocks(content, url),
     `## Written by ${AUTHOR.name}`,
-    AUTHOR.story,
+    AUTHOR.story.join(`[${AUTHOR.company.name}](${AUTHOR.company.url})`),
   ]);
 }
 
