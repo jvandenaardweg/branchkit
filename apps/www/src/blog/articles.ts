@@ -16,7 +16,7 @@ export interface Article {
   first?: boolean;
   /** The picture on its card and at the top of its page. Without one, both have only text. */
   cover?: Scene;
-  /** The day it went live, and the last day that its text really changed. */
+  /** When it went live, and when its text last really changed: the full date, with the time zone. */
   published: string;
   updated: string;
 }
@@ -49,8 +49,8 @@ export const ARTICLES = {
       "Prisma says it has to reset your database, and that all data will be lost. Find the line that says why, and fix it without losing a row.",
     summary: "Why Prisma asks for a reset, and how to fix it without losing a row.",
     subject: "Migrations",
-    published: "2026-12-27",
-    updated: "2026-12-27",
+    published: "2026-12-27T10:01:00+01:00",
+    updated: "2026-12-27T20:50:00+01:00",
   },
   worktrees: {
     slug: "postgres-database-per-git-worktree",
@@ -60,8 +60,8 @@ export const ARTICLES = {
     summary: "Worktrees share one local database, so one branch can break the others. Give each its own copy.",
     subject: "Branches",
     first: true,
-    published: "2026-12-26",
-    updated: "2026-12-26",
+    published: "2026-12-26T17:15:00+01:00",
+    updated: "2026-12-26T17:15:00+01:00",
   },
 } satisfies Record<string, Article>;
 
@@ -85,7 +85,11 @@ export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
     (other) => other.subject === subject
   ).slice(0, 3);
 
-const format = (date: string, dateStyle: "long" | "medium") => new Date(date).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
+/** The day as it is written, so that no time zone turns it into the day before or after. */
+const format = (date: string, dateStyle: "long" | "medium") =>
+  new Date(date.slice(0, 10)).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
 export const dayOf = (date: string) => format(date, "long");
 /** With a short month, for where there is little room. */
 export const shortDayOf = (date: string) => format(date, "medium");
+/** Only a later day is worth a mention. */
+export const wasUpdated = ({ published, updated }: Article) => dayOf(updated) !== dayOf(published);

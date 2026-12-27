@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ALL, ARTICLES, AUTHOR, BLOG } from "./blog/articles";
+import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
 import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -78,6 +78,11 @@ describe("a page", () => {
     expect(html).toContain('<meta property="og:type" content="article"/>');
     const image = `${SITE}/og/${slug}.png`;
     expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
+    for (const date of [published, updated]) {
+      expect(date).toMatch(/^\d{4}(-\d\d){2}T\d\d(:\d\d){2}[+-]\d\d:\d\d$/);
+    }
+    expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse(published));
+    expect(html).toContain(`<time dateTime="${published}">${dayOf(published)}</time>`);
     expect(html).toContain(`<meta property="og:image:alt" content="${title}, by Jordy van den Aardweg"/>`);
     expect(html).toContain(`<meta property="article:published_time" content="${published}"/>`);
     expect(html).toContain(`<meta property="article:modified_time" content="${updated}"/>`);
@@ -226,7 +231,7 @@ describe("a page under /blog in markdown", () => {
       contents: [],
     };
     const { articleMarkdown } = await import("./blog/markdown");
-    const changed = { ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" };
+    const changed = { ...ARTICLES.worktrees, published: "2027-01-12T00:30:00+01:00", updated: "2027-05-20T23:30:00-05:00" };
     const markdown = articleMarkdown(changed, text as unknown as typeof import("*.mdx"));
     expect(markdown).toContain("creator of Branchkit · 12 January 2027 · Updated on 20 May 2027\n");
     expect(markdown).toContain(String.raw`3 \* 4 \* 5 is \[not\] a \_link\_`);
