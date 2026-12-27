@@ -460,6 +460,28 @@ describe("rowLines", () => {
     );
   });
 
+  it("leaves the words between two that differ as they are, the same ones on both sides", () => {
+    const [red, green] = [31, 32].map((code) => (word: string) => `\u001B[${code}m${word}\u001B[39m`);
+    const line = rowLines(
+      "orders",
+      row({ v: "ships in three days, with a two year warranty" }, { v: "ships in one day, with a five year warranty" }),
+      true,
+      120
+    )[3];
+
+    expect(line).toBe(
+      `  v       ships in ${red("three")} ${red("days")}, with a ${red("two")} year warranty  ships in ${green("one")} ${green("day")}, with a ${green("five")} year warranty`
+    );
+  });
+
+  it("colours all of what differs when that is too long to look for words in it", () => {
+    const value = (word: string): string => `${word} same `.repeat(700);
+    const drawn = rowLines("orders", row({ v: value("x") }, { v: value("y") }), true, 80)[3];
+
+    expect(drawn).toContain(`${ESC}x same x same`);
+    expect(drawn).toContain("\u001B[32my same y same");
+  });
+
   it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {
     const same = "word ".repeat(200);
     const [first] = lines({ v: `x${same}` }, { v: `y${same}` }, 60).slice(3);
