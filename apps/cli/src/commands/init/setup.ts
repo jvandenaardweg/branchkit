@@ -13,7 +13,7 @@ import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/co
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 import { canShare } from "@branchkit/node/shared-counters";
 
-import { familyAt, pointWorktreeAt } from "../../actions/env-files";
+import { envFilesFor, familyAt, pointWorktreeAt } from "../../actions/env-files";
 import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
@@ -29,7 +29,17 @@ import {
   savedBaseName,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
+import {
+  envSpot,
+  envSpotProblem,
+  familyOf,
+  findEnvRefs,
+  isIgnored,
+  isLeftover,
+  lookForEnvFiles,
+  onlyForTests,
+  removeLeftover,
+} from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
@@ -310,7 +320,7 @@ export class Setup {
   }
 
   /** The primary checkout's other settings that lead to the base, which `new` redirects as well. */
-  alsoRedirected(): Summary["alsoRedirected"] {
+  async alsoRedirected(): Promise<Summary["alsoRedirected"]> {
     const { base, envKey } = this.draft;
     if (base === null || base.problem !== null) {
       return null;
@@ -319,7 +329,7 @@ export class Setup {
     const onServer = new Set(this.server.databases.map(({ name }) => name));
     const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
     const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others: new Set(own.map(({ name }) => name)) };
-    const found = findEnvRefs(this.mainWorktreeRoot, family);
+    const found = findEnvRefs(this.mainWorktreeRoot, family, await lookForEnvFiles(this.mainWorktreeRoot));
     const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
     const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
@@ -342,7 +352,7 @@ export class Setup {
         source: base.source,
       },
       branchPattern: base && base.problem === null ? `${defaultNamingForBase(base.name).devDbPrefix}<branch>` : null,
-      alsoRedirected: this.alsoRedirected(),
+      alsoRedirected: await this.alsoRedirected(),
       currentIn: this.currentIn(),
       envFile: file,
       envFileAuto: envFile === null,
@@ -394,8 +404,12 @@ export class Setup {
           const worksOn = database ?? (usesBase ? baseDbName : null);
           const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
           // A worktree that has not chosen was never written to: a line there is its user's.
-          if (worksOn !== null && isLeftover({ ...line, family: await familyAt(context, worksOn, path), mainWorktreeRoot, root: path })) {
-            old.push({ ...line, database: worksOn, path });
+          if (worksOn !== null) {
+            const files = await envFilesFor(context, path);
+            const family = await familyAt(context, worksOn, path, files);
+            if (isLeftover({ ...line, family, files, mainWorktreeRoot, root: path })) {
+              old.push({ ...line, database: worksOn, path });
+            }
           }
         }
         return old;

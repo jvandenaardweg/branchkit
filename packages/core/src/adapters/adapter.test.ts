@@ -45,7 +45,7 @@ describe("memoizeListDirEntries", () => {
 
 describe("findRepoDir", () => {
   /** A repo of directories only; `isMatch` looks for one with the name `target`. */
-  const find = (paths: string[]) => {
+  const find = (paths: string[], isListed = false) => {
     const listed: string[] = [];
     const list = (path: string): DirEntry[] => {
       listed.push(path);
@@ -54,7 +54,7 @@ describe("findRepoDir", () => {
       );
       return [...new Set(names)].filter(Boolean).map((name) => ({ isDirectory: !name.endsWith(".txt"), name }));
     };
-    return findRepoDir("/repo", list, (name) => name === "target").then((found) => ({ found, listed }));
+    return findRepoDir("/repo", list, (name) => name === "target", isListed).then((found) => ({ found, listed }));
   };
 
   it("finds the shallowest match, and does not take the repo itself for one", async () => {
@@ -68,6 +68,11 @@ describe("findRepoDir", () => {
     const { found, listed } = await find(["node_modules/target", ".git/target", "notes.txt"]);
     expect(found).toBeNull();
     expect(listed).toEqual(["/repo"]);
+  });
+
+  it("looks everywhere in folders that are known without a disk", async () => {
+    const deep = "1/2/3/4/5/6/7/8/target";
+    expect((await find([deep], true)).found).toBe(deep);
   });
 
   it("gives up six levels down, and after two thousand directories", async () => {

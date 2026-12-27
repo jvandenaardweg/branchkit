@@ -9,9 +9,9 @@ import { envFileProblem } from "@branchkit/core/env-injection";
 import { listBranchDbs } from "@branchkit/node/checkout";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { familyAt } from "./actions/env-files";
+import { envFilesFor, familyAt } from "./actions/env-files";
 import type { CliContext } from "./context";
-import { type EnvRef, isOtherMode, scanEnvFiles } from "./env-refs";
+import { type EnvFiles, type EnvRef, isOtherMode, scanEnvFiles } from "./env-refs";
 
 /** A setting that leads to another database of the project than the one this worktree uses. */
 export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> {
@@ -27,10 +27,11 @@ export interface OtherSettings {
   settings: OtherSetting[];
 }
 
-/** The settings in this worktree's env files that don't lead to `expected`. */
-export async function otherSettings(context: CliContext, expected: string): Promise<OtherSettings> {
+/** The settings in this worktree's env files that don't lead to `expected`. `known`: {@link envFilesFor} it, when the caller has them. */
+export async function otherSettings(context: CliContext, expected: string, known?: EnvFiles): Promise<OtherSettings> {
   const { ctx, naming, worktreePath } = context;
-  const scans = scanEnvFiles(worktreePath, await familyAt(context, expected));
+  const files = known ?? (await envFilesFor(context, worktreePath));
+  const scans = scanEnvFiles(worktreePath, await familyAt(context, expected, worktreePath, files), files);
   const all = [...scans.values()].flatMap((scan) => scan.refs);
   const refs = all.filter((ref) => ref.database !== expected);
   // A file that git tracks keeps the base, with the branch's database in an env file beside it. One that can be changed was

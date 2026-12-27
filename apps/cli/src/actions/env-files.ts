@@ -11,6 +11,7 @@ import { recordedBranchDbs } from "@branchkit/node/worktree-link";
 
 import { type CliContext, type EnvContext, isDerivedDb } from "../context";
 import {
+  type EnvFiles,
   envSpot,
   envSpotProblem,
   type Family,
@@ -19,6 +20,7 @@ import {
   findEnvRefs,
   findVariables,
   isIgnored,
+  lookForEnvFiles,
   onlyForTests,
   readEnvValue,
   redirectEnvFiles,
@@ -30,8 +32,10 @@ import { type EnvSettings, SETTINGS_FILENAME } from "../settings";
 const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
 
 /** What leads to another of the project's databases than the base: variables of this shell, then the env files at `root`. */
-export const strays = (root: string, family: Family): Array<{ database: string; file?: string; key: string }> =>
-  [...findVariables(process.env, family), ...findEnvRefs(root, family)].filter(({ database }) => database !== family.naming.baseDbName);
+export const strays = (root: string, family: Family, files: EnvFiles): Array<{ database: string; file?: string; key: string }> =>
+  [...findVariables(process.env, family), ...findEnvRefs(root, family, files)].filter(
+    ({ database }) => database !== family.naming.baseDbName
+  );
 
 /**
  * Those of `names` that only have the name of a branch database: the user's own, such as a test database. With the server
@@ -55,14 +59,20 @@ export async function othersOf(
   return new Set(names.filter(isOther));
 }
 
+/** The env files that say which database the checkout at `worktreePath` leads to: its own, and those of the primary checkout. */
+export const envFilesFor = ({ mainWorktreeRoot }: Pick<EnvContext, "mainWorktreeRoot">, worktreePath: string): Promise<EnvFiles> =>
+  lookForEnvFiles(worktreePath, mainWorktreeRoot);
+
 /**
  * The project's databases, for the settings of the checkout at `worktreePath`, without what {@link othersOf} finds in this
  * shell, there and in the primary checkout. `uses`: the database it is on, which is the project's whatever it says of itself.
+ * `known`: {@link envFilesFor} it, when the caller has them.
  */
-export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath): Promise<Family> {
+export async function familyAt(context: EnvContext, uses?: string, worktreePath = context.worktreePath, known?: EnvFiles): Promise<Family> {
   const { mainWorktreeRoot, naming } = context;
   const family = familyOf(context.connectionStringForDb(naming.baseDbName), naming);
-  const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family));
+  const files = known ?? (await envFilesFor(context, worktreePath));
+  const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family, files));
   const others = await othersOf(
     context,
     found.flatMap(({ database }) => (database === uses ? [] : [database])),
@@ -78,9 +88,11 @@ export async function redirectWorktree(
   worktreePath: string,
   family?: Family
 ): Promise<RedirectResult> {
+  const files = await envFilesFor(context, worktreePath);
   return redirectEnvFiles({
     database: dbName,
-    family: family ?? (await familyAt(context, dbName, worktreePath)),
+    family: family ?? (await familyAt(context, dbName, worktreePath, files)),
+    files,
     fromProject: context.settings.at(worktreePath).envFile.source === "project",
     injection: injectionAt(context, worktreePath),
     mainWorktreeRoot: context.mainWorktreeRoot,
@@ -96,7 +108,8 @@ export async function envFileFor(context: EnvContext): Promise<string> {
     return spot.file;
   }
   const canChange = ({ file }: { file: string }): boolean => envFileProblem(worktreePath, file) === null;
-  return findBeside(worktreePath, spot, await familyAt(context), canChange)?.file ?? spot.file;
+  const files = await envFilesFor(context, worktreePath);
+  return findBeside(worktreePath, spot, await familyAt(context, undefined, worktreePath, files), files, canChange)?.file ?? spot.file;
 }
 
 /** Refuse a worktree whose env file can't take the URL. Before anything is cloned: another branch can track the file the setup names, or lack its folder. */
@@ -146,7 +159,8 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   const redirect = await redirectWorktree(context, dbName, mainWorktreeRoot, family);
   const spot = envSpot(mainWorktreeRoot, injection);
   const { file, key } = spot;
-  const there = findBeside(mainWorktreeRoot, spot, family, ({ database }) => database === dbName);
+  const files = await envFilesFor(context, mainWorktreeRoot);
+  const there = findBeside(mainWorktreeRoot, spot, family, files, ({ database }) => database === dbName);
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {

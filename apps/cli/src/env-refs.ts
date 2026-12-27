@@ -6,7 +6,8 @@
  * another database (`shop_test`) or another server is never touched.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import { detectInjectionTarget, envFileProblem, setEnvKey, writtenFile } from "@branchkit/core/env-injection";
@@ -146,18 +147,15 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "out", "target", 
 const MAX_DEPTH = 4;
 
 /** Every env file of a checkout, relative to it, shallowest first. Templates (`.env.example`) and other checkouts inside it are left out. */
-export function envFiles(root: string): string[] {
+async function envFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   let level = [root];
   for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
+    // One by one, the thousands of folders of a large repo take longer than all the rest of a command.
+    const listed = await Promise.all(level.map((dir) => readdir(dir, { withFileTypes: true }).catch(() => [])));
     const next: string[] = [];
-    for (const dir of level) {
-      let entries;
-      try {
-        entries = readdirSync(dir, { withFileTypes: true }).toSorted((a, b) => a.name.localeCompare(b.name));
-      } catch {
-        continue;
-      }
+    for (const [index, dir] of level.entries()) {
+      const entries = listed[index].toSorted((a, b) => a.name.localeCompare(b.name));
       if (dir !== root && entries.some((entry) => entry.name === ".git")) {
         continue;
       }
@@ -179,6 +177,12 @@ export function envFiles(root: string): string[] {
   }
   return files;
 }
+
+/** The env files that checkouts have, by their root. As they were when this was made: look again after one can have been added. */
+export type EnvFiles = ReadonlyMap<string, string[]>;
+
+export const lookForEnvFiles = async (...roots: string[]): Promise<EnvFiles> =>
+  new Map(await Promise.all([...new Set(roots)].map(async (root) => [root, await envFiles(root)] as const)));
 
 function readText(path: string): string {
   try {
@@ -208,8 +212,9 @@ function scanText(file: string, text: string, family: Family): FileScan {
   return { keys, refs };
 }
 
-export function scanEnvFiles(root: string, family: Family): Map<string, FileScan> {
-  return new Map(envFiles(root).map((file) => [file, scanText(file, readText(join(root, file)), family)]));
+/** `files`: has those of `root`. */
+export function scanEnvFiles(root: string, family: Family, files: EnvFiles): Map<string, FileScan> {
+  return new Map((files.get(root) as string[]).map((file) => [file, scanText(file, readText(join(root, file)), family)]));
 }
 
 /** The project database that `spot` leads to in the worktree at `root`; null when it leads elsewhere, or is not set. */
@@ -220,8 +225,8 @@ export function spotDatabase(root: string, spot: EnvSpot, family: Family): strin
 }
 
 /** Every setting of a checkout that leads to one of the project's databases. */
-export const findEnvRefs = (root: string, family: Family): EnvRef[] =>
-  [...scanEnvFiles(root, family).values()].flatMap((scan) => scan.refs);
+export const findEnvRefs = (root: string, family: Family, files: EnvFiles): EnvRef[] =>
+  [...scanEnvFiles(root, family, files).values()].flatMap((scan) => scan.refs);
 
 /**
  * The databases that only the settings for tests name: `.env.test`, or a variable like `TEST_DATABASE_URL`. `spot`: where a
@@ -235,8 +240,16 @@ export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: 
 }
 
 /** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
-export function findBeside(root: string, spot: EnvSpot, family: Family, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
-  const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));
+export function findBeside(
+  root: string,
+  spot: EnvSpot,
+  family: Family,
+  files: EnvFiles,
+  holds: (ref: EnvRef) => boolean
+): EnvRef | undefined {
+  const beside = findEnvRefs(root, family, files).filter(
+    (ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref)
+  );
   return beside.find((ref) => ref.file === spot.file) ?? beside.at(0);
 }
 
@@ -299,8 +312,15 @@ const leadsToProject = (root: string, spot: EnvSpot, family: Family): boolean =>
  * user's own, a file git tracks is never edited, and a variable that another env file of the worktree
  * or the primary checkout still sets is an override `new` would write back.
  */
-export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRoot: string; root: string; to: EnvSpot }): boolean {
-  const { family, from, mainWorktreeRoot, root, to } = opts;
+export function isLeftover(opts: {
+  family: Family;
+  files: EnvFiles;
+  from: EnvSpot;
+  mainWorktreeRoot: string;
+  root: string;
+  to: EnvSpot;
+}): boolean {
+  const { family, files, from, mainWorktreeRoot, root, to } = opts;
   if (
     (from.key === to.key && isSameFile(root, from.file, to.file)) ||
     !leadsToProject(root, from, family) ||
@@ -311,8 +331,8 @@ export function isLeftover(opts: { family: Family; from: EnvSpot; mainWorktreeRo
   return (
     from.key === to.key ||
     !(
-      findEnvRefs(mainWorktreeRoot, family).some((ref) => ref.key === from.key) ||
-      findEnvRefs(root, family).some((ref) => ref.key === from.key && ref.file !== from.file)
+      findEnvRefs(mainWorktreeRoot, family, files).some((ref) => ref.key === from.key) ||
+      findEnvRefs(root, family, files).some((ref) => ref.key === from.key && ref.file !== from.file)
     )
   );
 }
@@ -375,17 +395,18 @@ export interface RedirectResult {
 export function redirectEnvFiles(opts: {
   database: string;
   family: Family;
+  files: EnvFiles;
   /** The project names the env file, not somebody here: it gets no connection string unless git ignores it. */
   fromProject?: boolean;
   injection: EnvSettings;
   mainWorktreeRoot: string;
   worktreePath: string;
 }): RedirectResult {
-  const { database, family, injection, mainWorktreeRoot, worktreePath: root } = opts;
+  const { database, family, files, injection, mainWorktreeRoot, worktreePath: root } = opts;
   const changed = new Map<string, Set<string>>();
   const left: RedirectResult["left"] = [];
   const note = (file: string, key: string): void => void changed.set(file, (changed.get(file) ?? new Set()).add(key));
-  const scans = scanEnvFiles(root, family);
+  const scans = scanEnvFiles(root, family, files);
   const overrides: Array<{ dir: string; reason: string | null; ref: EnvRef }> = [];
 
   for (const [file, { refs }] of scans) {
@@ -407,7 +428,7 @@ export function redirectEnvFiles(opts: {
   }
 
   if (mainWorktreeRoot !== root) {
-    for (const ref of findEnvRefs(mainWorktreeRoot, family)) {
+    for (const ref of findEnvRefs(mainWorktreeRoot, family, files)) {
       const dir = dirname(ref.file);
       const known = [...scans].some(([file, scan]) => dirname(file) === dir && scan.keys.has(ref.key));
       if (!(known || isOtherMode(ref.file)) && existsSync(join(root, dir))) {
@@ -526,15 +547,16 @@ export function envFor(opts: {
   database: string;
   environment: Record<string, string | undefined>;
   family: Family;
+  files: EnvFiles;
   key: string;
   mainWorktreeRoot: string;
   url: string;
   worktreePath: string;
 }): RunEnv {
-  const { database, family, worktreePath: root } = opts;
+  const { database, family, files, worktreePath: root } = opts;
   // The worktree's own files, plus the primary checkout's for what an ignored file would have set.
-  const scans = scanEnvFiles(root, family);
-  for (const [file, scan] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
+  const scans = scanEnvFiles(root, family, files);
+  for (const [file, scan] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family, files)) {
     if (!scans.has(file)) {
       scans.set(file, scan);
     }
