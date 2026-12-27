@@ -434,6 +434,14 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, "planted/.env")).toBeNull();
     expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
     expect(isIgnored(dir, "api/.env")).toBe(false);
+    // The repo around it tracks a file in there, so it would take a new one along too.
+    await writeFile(join(dir, "api", ".gitignore"), "");
+    await writeFile(join(dir, "api", ".git", "info", "exclude"), ".env.local\n");
+    await writeFile(join(dir, "api", ".env.local"), "");
+    await execFileAsync("git", ["-C", dir, "add", "-A", "api"]);
+    expect((await execFileAsync("git", ["-C", dir, "ls-files", "api"])).stdout).toContain("api/.env.local");
+    await execFileAsync("git", ["-C", dir, "rm", "-q", "--cached", "api/.env.local"]);
+    expect(isIgnored(dir, "api/.env.local")).toBe(false);
     expect(existsSync(join(dir, "ran"))).toBe(false);
   });
 

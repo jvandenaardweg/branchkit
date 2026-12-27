@@ -7,7 +7,7 @@
  * the CLI both inject, and they must write the exact same thing. Node-only (uses
  * fs) — unlike worktree-naming this must not be imported from the renderer.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
@@ -110,30 +110,29 @@ function reposOf(worktreePath: string, path: string): string[] {
   return [...repos, dir];
 }
 
-/** Whether git says yes about the file at `path`; false outside a repo, or without git. */
-function gitSays(repo: string, path: string, ...args: string[]): boolean {
-  try {
-    // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
-    const file = `./${relative(repo, path)}`;
-    execFileSync("git", ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
+/** The exit code of git, asked about the file at `path`: 0 for yes, 1 for no, and another one, or null, when it can't say. */
+function askGit(repo: string, path: string, ...args: string[]): number | null {
+  // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
+  const file = `./${relative(repo, path)}`;
+  return spawnSync("git", ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" }).status;
 }
 
 /** Whether git tracks `targetFile`, in any of its repos. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   const path = resolve(worktreePath, targetFile);
   // Literal, for a folder with a name such as `[id]`.
-  return reposOf(worktreePath, path).some((repo) => gitSays(repo, path, "--literal-pathspecs", "ls-files", "--error-unmatch"));
+  return reposOf(worktreePath, path).some((repo) => askGit(repo, path, "--literal-pathspecs", "ls-files", "--error-unmatch") === 0);
 }
 
-/** Whether git ignores what a write to `targetFile` changes: through a link, that is the file it leads to. */
+/**
+ * Whether git ignores what a write to `targetFile` changes: through a link, that is the file it leads to. A repo around the
+ * innermost one can still pick the file up, when it tracks others in that folder. Around a submodule it can't say.
+ */
 export function isIgnored(worktreePath: string, targetFile: string): boolean {
   const base = realpathSync(worktreePath);
   const path = resolve(base, writtenFile(base, targetFile));
-  return gitSays(reposOf(base, path)[0], path, "check-ignore", "-q");
+  const [own, ...around] = reposOf(base, path).map((repo) => askGit(repo, path, "check-ignore", "-q"));
+  return own === 0 && !around.includes(1);
 }
 
 /**
