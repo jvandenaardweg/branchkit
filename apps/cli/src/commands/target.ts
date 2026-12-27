@@ -130,7 +130,9 @@ export async function decidedDb(target: Target, io: Io): Promise<string> {
   }
   const options = `\`branchkit new\` creates a branched database, \`branchkit use-base\` keeps the shared ${naming.baseDbName}`;
   const question = `this worktree has no database of its own${
-    io.interactive ? ` yet: ${options}` : `. Ask the user which one to use: ${options}. When nobody can answer, take the branched one`
+    io.interactive
+      ? ` yet: ${options}`
+      : `. Ask the user which one to use: ${options}. When nobody can answer (in Claude Code: you have no AskUserQuestion tool), take the branched one and say so`
   }`;
   throw new RefusalError([...(await envWarnings(target, checkout.dbName)), question].join("\n"), { code: "UNDECIDED" });
 }

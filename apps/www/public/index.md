@@ -40,7 +40,7 @@ Whether a worktree or branch gets its own database is the user's choice. Before 
 - Branched: `branchkit new`
 - Shared: `branchkit use-base`
 
-When nobody can answer, take the branched one, and say so in your report.
+When nobody can answer, take the branched one, and say so in your report. In Claude Code, that is when you have no `AskUserQuestion` tool.
 
 After installing, run `branchkit skill` and follow it. It prints the full instructions for the installed version. `branchkit skill install` saves them as a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot.
 

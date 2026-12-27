@@ -13,12 +13,14 @@ its own, so that its changes reach nobody else.
 Run `branchkit status` before you edit a schema, model or migration file, and before the first write to the database.
 
 - **It has its own database, or works on the base by choice**: go on with that, without asking.
-- **It has none yet, or this is the primary checkout on the base**: change nothing, files included, and ask the user: "This
+- **It has none yet, or this is the primary checkout on the base**: change nothing, files included. If the user can answer, ask: "This
   needs <the change>. A branched database, which only this branch uses, or the shared `<base>`, which every checkout uses?"
   A user who already said which one has answered. Then run `branchkit new`, or `branchkit use-base` to stay on the base.
   `branchkit new --from <branch>` copies another branch's database instead of the base, and cuts the connections to it.
-- **Nobody can answer** (a subagent, a headless or scheduled run): take the branched one. Report its name, and that `<base>` is
-  unchanged.
+- **Nobody can answer**: take the branched one without asking, as a question would end your work here. Report its name, and that
+  `<base>` is unchanged. This is so when the user said to be away, and for a subagent or a headless or scheduled run. **In Claude
+  Code, your tools tell**: when `AskUserQuestion` is not among them, nor among those you can load, nobody can answer. Other agents
+  can lack such a tool while the user reads along: ask in the chat there, unless you know that nobody does.
 - **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
   ignores. `branchkit run -- <command>` sets the URL, once a database is chosen. When Postgres itself is down, tell the user.
 - **"No connection string found"**: when the app reads another variable than `DATABASE_URL`, run `branchkit init --env-key <variable>`,
