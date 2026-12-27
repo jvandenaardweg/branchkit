@@ -94,7 +94,7 @@ class FakeDataPg implements PgConnector {
 
   /** Hashes a row as `sql` does: by its columns, and by whether it has a value of its own in one of the new ones. */
   private rowHasher(sql: string): ((row: Record<string, string | null>) => string) | null {
-    const [, list] = sql.match(/ROW\((.*?)\)::text\)(?:,| AS)/) ?? [];
+    const [, list] = sql.match(/ROW\((.*?)\)::text(?:\)(?:,| AS)| COLLATE)/) ?? [];
     if (list === undefined) {
       return null;
     }
@@ -208,7 +208,7 @@ describe("sharedColumns", () => {
 describe("SQL builders", () => {
   it("fingerprintSql hashes the values, order-independently", () => {
     expect(fingerprintSql(REF, ['"id"', '"email"'])).toBe(
-      'SELECT count(*)::text AS n, coalesce(sum((\'x\' || substr(md5(ROW("id", "email")::text), 1, 16))::bit(64)::bigint), 0)::text AS fp' +
+      'SELECT count(*)::text AS n, coalesce(sum(hashtextextended(ROW("id", "email")::text COLLATE "C", 0)), 0)::text AS fp' +
         ' FROM "public"."users"'
     );
   });
