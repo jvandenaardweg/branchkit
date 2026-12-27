@@ -17,7 +17,7 @@ import { promoteRequest } from "@branchkit/node/origin-migrations";
 import { type CliContext, migrationsProblem } from "../context";
 import { type BranchDiff, compareWithBase } from "../diff";
 import { migrationFolders } from "../migration-folders";
-import { formatAge } from "../output/text";
+import { escapedLines, formatAge } from "../output/text";
 import { assertStillOn } from "./branch-db";
 
 /** A promote the guard allows, and what to show before asking for it. */
@@ -70,7 +70,7 @@ export async function planPromote(
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
   const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = messageOf(error);
-    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${why}`);
+    notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${escapedLines(why)}`);
     return null;
   });
   if (!ctx.migrations.guardsPromote) {

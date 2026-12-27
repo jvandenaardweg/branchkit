@@ -40,6 +40,9 @@ const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw
 export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
+/** The same for a message, which can have lines of its own. */
+export const escapedLines = (text: string): string => text.split("\n").map(escaped).join("\n");
+
 /** `value` as a shell takes it. */
 export function quoted(value: string): string {
   if (/^[\w.:@%+=/-]+$/.test(value)) {
