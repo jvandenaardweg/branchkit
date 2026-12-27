@@ -42,7 +42,8 @@ function start(canvas: HTMLCanvasElement, slug: string) {
       right: box.right - left,
       bottom: box.bottom - top,
     }));
-    const pile = getComputedStyle(canvas).getPropertyValue("--pile") as Pile;
+    // Some older browsers keep the space after the colon.
+    const pile = getComputedStyle(canvas).getPropertyValue("--pile").trim() as Pile;
     squares = squaresOf({ slug, pile, width, height, texts });
     canvas.width = Math.round(width * devicePixelRatio);
     canvas.height = Math.round(height * devicePixelRatio);
