@@ -18,10 +18,10 @@ import {
   listCheckpoints,
   listStartCopies,
   listWorktreeDbsWithMeta,
-  parseDbMeta,
   readDbMetas,
 } from "@branchkit/core/worktree-ops";
 import { type Checkout, type CheckoutCatalog, judgeCheckout, listHolders } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
 import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit/node/pg-client";
@@ -351,22 +351,18 @@ export interface LoadedTree {
   worktrees: WorktreeUse[];
 }
 
-/** The project's databases as the server lists them. */
-async function readCatalog({ ctx: { connector }, naming }: CliContext, sizes: boolean): Promise<CatalogRow[]> {
-  if (sizes) {
-    const dbs = await listDatabases(connector, naming);
-    return dbs.map(({ comment, name, sizeBytes, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes, writes }));
-  }
+/** The project's databases with what Branchkit knows about each. Not all backups: that they are one is only in their name. */
+async function listNames({ ctx: { connector }, naming }: CliContext): Promise<DbWithMeta[]> {
   const [own, branches] = await Promise.all([
     readDbMetas(connector, [naming.baseDbName, naming.snapshotDbName]),
     listWorktreeDbsWithMeta(connector, naming),
   ]);
-  return [...[...own].map(([name, meta]) => ({ meta, name })), ...branches].map((db) => ({ ...db, sizeBytes: null }));
+  return [...[...own].map(([name, meta]) => ({ meta, name })), ...branches];
 }
 
 /**
  * The project's databases, each in its place: `tree` without what takes a look at each of them. `checkout`: null when it can't be told.
- * Without `sizes`, which Postgres adds up from all of a database's files, there are no backups either.
+ * Without `sizes`, which Postgres adds up from all of a database's files, backups can be missing too.
  */
 export async function placeTree(
   context: CliContext,
@@ -374,21 +370,32 @@ export async function placeTree(
 ): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
   const { connector } = context.ctx;
   const { mainWorktreeRoot, naming, worktreePath } = context;
-  const [listing, checkpoints] = await Promise.all([
-    listHolders(mainWorktreeRoot, naming, readCatalog(context, sizes)),
-    listCheckpoints(connector, naming),
+  const place = async () => {
+    const [listing, checkpoints] = await Promise.all([
+      listHolders(mainWorktreeRoot, naming, listNames(context)),
+      listCheckpoints(connector, naming),
+    ]);
+    const [checkout, main, leftOver] = await Promise.all([
+      listedCheckout(worktreePath, listing),
+      mainBranch(context),
+      leftOverDbs(mainWorktreeRoot, naming, listing.dbs, (path) => tilde(path, homedir())),
+    ]);
+    return { checkout, checkpoints, leftOver, listing, main };
+  };
+  // The sizes last, as there is one connection: they take the longest, and git is asked meanwhile.
+  const [{ checkout, checkpoints, leftOver, listing, main }, measured] = await Promise.all([
+    place(),
+    sizes ? listDatabases(connector, naming) : [],
   ]);
   const { dbs, holders, worktrees } = listing;
   const sharing = onSharedBase(worktrees);
-  const [checkout, main, leftOver] = await Promise.all([
-    listedCheckout(worktreePath, listing),
-    mainBranch(context),
-    leftOverDbs(mainWorktreeRoot, naming, dbs, (path) => tilde(path, homedir())),
-  ]);
+  const sized = new Map(measured.map(({ name, sizeBytes, writes }) => [name, { sizeBytes, writes }]));
+  const backups = measured.filter(({ name }) => isBackupDbName(name, naming)).map(({ name }) => ({ meta: {}, name }));
   const currentDb = listedDb(checkout, naming);
   const branch = checkout?.state === "primary" ? checkout.identity.branch : null;
   const databases = buildTree({
-    catalog: dbs,
+    // Some bases have a name that makes their backups look like branches: then those are in both.
+    catalog: [...new Map([...backups, ...dbs].map((db) => [db.name, { ...db, sizeBytes: null, ...sized.get(db.name) }])).values()],
     checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
     currentDb,
     herePath: worktreePath,
@@ -409,7 +416,7 @@ export async function placeTree(
 }
 
 /** Everything `tree` shows: the project's databases, placed and assessed. Shared with the interactive view. */
-export async function loadTree(context: CliContext): Promise<LoadedTree> {
+export const loadTree = askingGitOnce(async (context: CliContext): Promise<LoadedTree> => {
   const { connector } = context.ctx;
   const [{ checkout: _, ...placed }, starts, major] = await Promise.all([
     placeTree(context),
@@ -434,6 +441,6 @@ export async function loadTree(context: CliContext): Promise<LoadedTree> {
     ),
     server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
-}
+});
 
 export const checkpointsOf = (dbs: TreeDb[], name: string): TreeDb[] => dbs.filter((db) => db.role === "checkpoint" && db.from === name);

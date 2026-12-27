@@ -7,8 +7,9 @@ import { branchNow, branchOfPrimary } from "@branchkit/core/branch-id";
 import { isWorktreeCloneDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listWorktreeDbsWithMeta } from "@branchkit/core/worktree-ops";
 import { listHolders } from "@branchkit/node/checkout";
+import { askingGitOnce } from "@branchkit/node/exec-git";
 
-import { withContext } from "../context";
+import { type CliContext, withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
 import { escaped, lock, tilde } from "../output/text";
 import { table } from "../output/text-width";
@@ -16,7 +17,7 @@ import { isBranchDb, listedCheckout, listedDb, onSharedBase, worktreeUses } from
 
 /** `ls` — every branch database of this project, with where it came from and its checkpoints. */
 export function runLs(globals: Globals, io: Io): Promise<void> {
-  return withContext(globals, progress(io), async (context) => {
+  const list = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { mainWorktreeRoot, naming, worktreePath } = context;
     const { connector } = context.ctx;
     const [listing, checkpoints] = await Promise.all([
@@ -80,4 +81,5 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     ].join("\n");
     print(globals, io, { databases, worktrees: uses }, human);
   });
+  return withContext(globals, progress(io), list);
 }
