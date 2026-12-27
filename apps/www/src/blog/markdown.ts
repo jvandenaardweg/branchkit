@@ -1,5 +1,5 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
-import { INSTALLS, SITE, waysToInstall } from "../home/commands";
+import { INSTALLS, SITE, WAYS_TO_INSTALL } from "../home/commands";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
 import type { Article } from "./articles";
 
@@ -96,7 +96,7 @@ function blocks(content: Content, url: string): string[] {
         return [`**Picture: ${inline(props.title, url)}**`, ...blocks(props.children, url)];
       }
       case "Install": {
-        return waysToInstall(props.only).flatMap((kind) => [
+        return WAYS_TO_INSTALL.flatMap((kind) => [
           `${INSTALLS[kind].name}:`,
           `\`\`\`${kind === "install" ? "sh" : ""}\n${INSTALLS[kind].text}\n\`\`\``,
         ]);

@@ -1,5 +1,4 @@
-import { INSTALLS, waysToInstall } from "../home/commands";
-import type { CopyKind } from "../home/commands";
+import { INSTALLS, WAYS_TO_INSTALL } from "../home/commands";
 import { Glyph } from "../home/drawing";
 import { Command, CopyButton } from "../home/parts";
 
@@ -15,10 +14,10 @@ const Prompt = ({ text }: { text: string }) =>
     )
   );
 
-/** `<Install />` in an article: the prompt for a coding agent and the command, each with a button to copy it. `only` leaves out the other one. */
-export const InstallBox = ({ only }: { only?: CopyKind }) => (
+/** `<Install />` in an article: the prompt for a coding agent and the command, each with a button to copy it. */
+export const InstallBox = () => (
   <div className="install-box">
-    {waysToInstall(only).map((kind) => (
+    {WAYS_TO_INSTALL.map((kind) => (
       <div key={kind}>
         <p>
           <Glyph name={kind === "prompt" ? "bot" : "prompt"} />
