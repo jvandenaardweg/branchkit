@@ -84,8 +84,8 @@ database for this worktree or the shared one. When nobody can answer, take a bra
 one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load,
 means that nobody can. In other agents it doesn't. \`branchkit status\` shows whether
 the choice is already made, and the branchkit skill has the commands. If the
-\`branchkit\` command is missing, ask the user to install it from
-https://branchkit.dev.
+\`branchkit\` command is missing, ask the user to install it
+from https://branchkit.dev.
 ${END}`;
 
 /**

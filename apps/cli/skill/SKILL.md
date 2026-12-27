@@ -16,7 +16,8 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
 - **It has none yet, or this is the primary checkout on the base**: change nothing, files included. If the user can answer, ask: "This
   needs <the change>. A branched database, which only this branch uses, or the shared `<base>`, which every checkout uses?"
   A user who already said which one has answered. One who dismisses the question has not: wait. After an answer,
-  run `branchkit new`, or `branchkit use-base` to stay on the base. `branchkit new --from <branch>` copies another branch's database instead of the base, and cuts the connections to it.
+  run `branchkit new`, or `branchkit use-base` to stay on the base. `branchkit new --from <branch>` copies
+  another branch's database instead of the base, and cuts the connections to it.
 - **Nobody can answer** (you are a subagent, or in a headless or scheduled run, or the user said they are away): don't ask, as a
   question would end your work here. Take the branched one, and report its name and that `<base>` is unchanged. In Claude Code,
   having no `AskUserQuestion` tool, nor one you can load, means the same. In other agents a missing tool means nothing: ask in the
