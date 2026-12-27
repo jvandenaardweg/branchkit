@@ -1,9 +1,15 @@
 # Branchkit
 
-Branchkit gives every git branch or worktree its own copy of a local Postgres database. It is a database tool, not a
-worktree manager: git only tells it which database belongs where. Worktrees are the user's to create and remove, and can be
-outside the repo's folder. The two places where the desktop app does touch them, its `claude-create` hook and its prune action,
-are deliberate.
+Branchkit gives every git branch or worktree its own copy of a local Postgres database. It exists so that several AI agents,
+and people, can work at the same time without sharing one dev database.
+
+**It's a CLI because that is the easiest interface for an agent and a person alike.** So every feature of the CLI has to work for
+an agent on its own: clear output, `--json`, useful errors, and no step that only works with a person at the keyboard. Before
+data is dropped or replaced, the agent still asks its user, and passes `--yes` after a yes.
+
+It is a database tool, not a worktree manager: git only tells it which database belongs where. Worktrees are the user's to
+create and remove, and can be outside the repo's folder. The two places where the desktop app does touch them, its
+`claude-create` hook and its prune action, are deliberate.
 
 Two products share `packages/core` and `packages/node`:
 
