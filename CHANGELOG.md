@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.8.0](https://github.com/jvandenaardweg/branchkit/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** `merge --undo` on a branch takes back what was done last with that branch, which can now be its merge into the base. It says which one before it asks.
+* **cli:** `branchkit ls --json` prints what `branchkit tree --json` does. The branch databases are the `databases` with the `role` `branch`, and their checkpoints those with the `role` `checkpoint` that have its name as `from`.
+* **cli:** `merge --skip` counts for that merge only, and `branchkit config --forget` is gone. Put tables that no merge may touch in `branchkit.json`, as `"merge": {"skip": ["audit"]}`. What an earlier version remembered still counts, and each merge says so.
+* **cli:** the letter keys that did something with a row of the interactive view are gone, and so is the row of the snapshot. Press `enter` on a row and choose from the list.
+
+### Features
+
+* **cli:** bring what changed in the base into a branch with `sync` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** change settings with `config set` and `config share` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** choose what to do from a list in the interactive view ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** color only the words that changed in a row ([f8d1990](https://github.com/jvandenaardweg/branchkit/commit/f8d1990aec02688271d3ff7a0b51c6a1b034f0bc))
+* **cli:** find a database in the list with / ([e042b88](https://github.com/jvandenaardweg/branchkit/commit/e042b8837785e1f49ed01b332eb39c636a2199a9))
+* **cli:** let `merge` always go into the base ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** name a branch from any folder, as in `branchkit status add-sale` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** run other words for the same command, and `run` without `--` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** set up a project with two questions ([ca761e6](https://github.com/jvandenaardweg/branchkit/commit/ca761e6425180cea872f18863e67c4364d3062a5))
+* **cli:** shorter help, and an answer to more words that are no command ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** show one list with `ls` and `tree` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** undo a promote with `promote --undo` ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+
+
+### Bug Fixes
+
+* **cli:** find the database and its env file in more projects ([ca761e6](https://github.com/jvandenaardweg/branchkit/commit/ca761e6425180cea872f18863e67c4364d3062a5))
+* **cli:** let agents go on by themselves when nobody can answer ([#175](https://github.com/jvandenaardweg/branchkit/issues/175)) ([a25f00f](https://github.com/jvandenaardweg/branchkit/commit/a25f00fd77b31f8b72c20fc74632238992567f2b))
+* **cli:** show control characters in names and errors as text ([c9fc215](https://github.com/jvandenaardweg/branchkit/commit/c9fc215db833fdd4cc40de0894d83f700ab9a24b))
+* **cli:** show names in the setup as plain text ([#182](https://github.com/jvandenaardweg/branchkit/issues/182)) ([c919e6e](https://github.com/jvandenaardweg/branchkit/commit/c919e6e2a47e7476441bf3a1dc94e09b95ea68d2))
+
+
+### Performance Improvements
+
+* **cli:** wait less for git, lsof and the disk in everyday commands ([#180](https://github.com/jvandenaardweg/branchkit/issues/180)) ([23361bb](https://github.com/jvandenaardweg/branchkit/commit/23361bbccbe8481d4bf1545b157b317679afbc8a))
+
 ## [0.7.0](https://github.com/jvandenaardweg/branchkit/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
