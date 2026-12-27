@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, posix } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
-import { detectInjectionTarget } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, isIgnored } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
@@ -29,7 +29,7 @@ import {
   savedBaseName,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isIgnored, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
+import { envSpot, envSpotProblem, familyOf, findEnvRefs, isLeftover, onlyForTests, removeLeftover } from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
