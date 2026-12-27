@@ -195,7 +195,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(path, "switch", "-q", "-c", "feature/b");
 
       const question =
-        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development. When nobody can answer (in Claude Code: you have no AskUserQuestion tool), take the branched one and say so";
+        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development. When nobody can answer, take the branched one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load, means that nobody can. In other agents it doesn't";
       const refused = {
         code: 2,
         err: `error: you're on feature/b, but ${TO_A}\nthis worktree has no database of its own. ${question}`,
