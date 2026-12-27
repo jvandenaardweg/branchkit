@@ -785,6 +785,15 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     expect(out.join("\n")).toContain(`Git now ignores api/.env.local, by a line in ${exclude}`);
     expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.local$/m);
     expect(isIgnored(feature, "api/.env.local")).toBe(true);
+
+    // A folder in the project that git takes for a repo is not one: its files stay as they are.
+    const planted = join(feature, "[id]");
+    execFileSync("git", ["init", "-q", "--bare", planted]);
+    const before = readFileSync(join(planted, "info", "exclude"), "utf8");
+    const { out: own } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "[id]/app.env", snapshot: false });
+    expect(own.join("\n")).toContain(`Git now ignores [id]/app.env, by a line in ${join(realpathSync(repo), ".git", "info", "exclude")}`);
+    expect(readFileSync(join(planted, "info", "exclude"), "utf8")).toBe(before);
+    expect(isIgnored(feature, "[id]/app.env")).toBe(true);
   }, 60_000);
 
   it("offers only the note in the next project, and begins a file for it where there is none", async () => {

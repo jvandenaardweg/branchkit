@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { detectInjectionTarget, envFileProblem, injectConnection, isIgnored, setEnvKey } from "./env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, isIgnored, repoOfEnvFile, setEnvKey } from "./env-injection";
 import { isRefusalError } from "./errors";
 import { isRunning } from "./testing/is-running";
 
@@ -405,6 +405,7 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, "api/.env.local")).toBeNull();
     expect(isIgnored(dir, "api/.env.local")).toBe(true);
     expect(isIgnored(dir, "api/.env.mine")).toBe(false);
+    expect(repoOfEnvFile(dir, "api/.env.local")).toEqual({ file: ".env.local", repo: join(realpathSync(dir), "api") });
 
     await mkdir(join(dir, "web"));
     await writeFile(join(dir, "web", ".env"), "A=1\n");
@@ -432,6 +433,7 @@ describe("files a connection string must not be written to", () => {
       await execFileAsync("git", ["config", "--file", config, "core.fsmonitor", hook]);
     }
     expect(envFileProblem(dir, "planted/.env")).toBeNull();
+    expect(repoOfEnvFile(dir, "planted/.env")).toEqual({ file: "planted/.env", repo: realpathSync(dir) });
     expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
     expect(isIgnored(dir, "api/.env")).toBe(false);
     // The repo around it tracks a file in there, so it would take a new one along too.

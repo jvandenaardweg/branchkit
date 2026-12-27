@@ -2,9 +2,9 @@
  * What `init` does once the setup is saved: keep the env file out of git, and offer the agent skill and to move old URLs.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname } from "node:path";
 
-import { writtenFile } from "@branchkit/core/env-injection";
+import { repoOfEnvFile } from "@branchkit/core/env-injection";
 import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, writeNote } from "../../agents";
@@ -86,11 +86,12 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   if ((await checkEnvFile(setup.worktreePath, file)).ignored) {
     return null;
   }
-  // In the repo that the file is in, which can be a submodule: the one around it has no say there.
-  const written = join(setup.worktreePath, writtenFile(setup.worktreePath, file));
-  const git = ["-C", dirname(written), "rev-parse", "--path-format=absolute", "--show-prefix", "--git-path", "info/exclude"];
-  const [prefix, path] = (await execGit(git)).stdout.split("\n");
-  const rule = `/${prefix}${basename(written)}`;
+  // Not what git finds from the file's folder: a project can hold a folder that only looks like a repo.
+  const { file: inRepo, repo } = repoOfEnvFile(setup.worktreePath, file);
+  const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
+  const path = (await execGit(git)).stdout.trim();
+  // A folder such as `[id]` is a pattern to git otherwise.
+  const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
   mkdirSync(dirname(path), { recursive: true });
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
