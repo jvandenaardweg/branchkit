@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.7.0](https://github.com/jvandenaardweg/branchkit/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** a `DATABASE_URL` that names no user, such as `postgres://localhost/shop`, no longer connects as `postgres`. It now connects as `$PGUSER`, or else as the user of your computer, like `psql` does. If your server only has the role `postgres`, put it in the URL (`postgres://postgres@localhost/shop`) or in `$PGUSER`. A URL that names a user works as before.
+
+
+### Features
+
+* **cli:** name the system in `branchkit -v` on a terminal, and in the issue that `branchkit feedback` fills in ([#167](https://github.com/jvandenaardweg/branchkit/issues/167)) ([c7a56bf](https://github.com/jvandenaardweg/branchkit/commit/c7a56bf42e650b869eff128f7b22908eeb8de8d4))
+
+
+### Bug Fixes
+
+* **cli:** connect as `psql` does with a URL that names no user, so that it works with a Postgres from Homebrew ([#160](https://github.com/jvandenaardweg/branchkit/issues/160)) ([825f970](https://github.com/jvandenaardweg/branchkit/commit/825f970e4fafa0d9b1f6c6c84656a2a6aa23f855))
+* **cli:** check env files in nested repositories too ([d083ba5](https://github.com/jvandenaardweg/branchkit/commit/d083ba56bda2c71bca3e7822a495cedaea44eba8))
+* **cli:** see that a nested repository ignores its env file ([#178](https://github.com/jvandenaardweg/branchkit/issues/178)) ([5d8c446](https://github.com/jvandenaardweg/branchkit/commit/5d8c4469a21a1bb1129d5559ca456674a39b432a))
+* **cli:** never lose a new column when a merge is undone while a migration adds it ([#152](https://github.com/jvandenaardweg/branchkit/issues/152)) ([9da6705](https://github.com/jvandenaardweg/branchkit/commit/9da6705126668d590494a50b052819e1477a81b4))
+* **cli:** run the migrations of a merge in the schema that `?schema=` in the URL names, with Prisma 7 ([#156](https://github.com/jvandenaardweg/branchkit/issues/156)) ([49f3bfd](https://github.com/jvandenaardweg/branchkit/commit/49f3bfd7b7b7fc3d35e3aa4540ff1d917a56720b))
+* **cli:** leave out rows with a random id that a migration adds itself, and warn about them, instead of merging them twice ([#156](https://github.com/jvandenaardweg/branchkit/issues/156)) ([49f3bfd](https://github.com/jvandenaardweg/branchkit/commit/49f3bfd7b7b7fc3d35e3aa4540ff1d917a56720b))
+* **cli:** merge right when a migration has to run twice, renames a column for a moment, or when rows point at a row that is gone ([#156](https://github.com/jvandenaardweg/branchkit/issues/156)) ([49f3bfd](https://github.com/jvandenaardweg/branchkit/commit/49f3bfd7b7b7fc3d35e3aa4540ff1d917a56720b))
+* **cli:** refuse a promote in a repo with several migration folders also when one is deep in the repo, which can refuse a promote that worked before ([#157](https://github.com/jvandenaardweg/branchkit/issues/157)) ([b3f61df](https://github.com/jvandenaardweg/branchkit/commit/b3f61df29d6dfba7f3afd7c2f9aeb94084c481e8))
+* **cli:** keep the backups of projects apart when the names of their databases are 45 characters or longer; backups made earlier for such a name stay on the server, but are no longer listed ([#153](https://github.com/jvandenaardweg/branchkit/issues/153)) ([d4af56f](https://github.com/jvandenaardweg/branchkit/commit/d4af56f4eceb8250d2164bf592f96fef91672260))
+* **cli:** don't show every row of a partitioned table as changed in diff when it has a new column with a default ([#158](https://github.com/jvandenaardweg/branchkit/issues/158)) ([990e428](https://github.com/jvandenaardweg/branchkit/commit/990e4288f1fa46c608f31e77e957bd6c3bcf03cb))
+* **cli:** compare tables with a new column of type `box`, and show values with a long run of joined Korean letters in diff ([#158](https://github.com/jvandenaardweg/branchkit/issues/158)) ([990e428](https://github.com/jvandenaardweg/branchkit/commit/990e4288f1fa46c608f31e77e957bd6c3bcf03cb))
+* **cli:** show an error when the connection is lost while shared ids are set up, instead of a stack trace ([#159](https://github.com/jvandenaardweg/branchkit/issues/159)) ([4353b86](https://github.com/jvandenaardweg/branchkit/commit/4353b86b98c14dc6c2e8d29861f959bdb7b4a506))
+* **cli:** warn that git does not ignore an env file only when that is so ([#147](https://github.com/jvandenaardweg/branchkit/issues/147)) ([6f8962a](https://github.com/jvandenaardweg/branchkit/commit/6f8962af4460aa741ffb31553709afa6682bba11))
+
 ## [0.6.0](https://github.com/jvandenaardweg/branchkit/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 

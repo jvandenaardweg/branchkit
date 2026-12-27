@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 
-import { envFileProblem, injectConnection, writtenFile } from "@branchkit/core/env-injection";
+import { envFileProblem, injectConnection, isIgnored, writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { readDbMetas } from "@branchkit/core/worktree-ops";
 import { recordedBranchDbs } from "@branchkit/node/worktree-link";
@@ -17,7 +17,6 @@ import {
   findBeside,
   findEnvRefs,
   findVariables,
-  isIgnored,
   lookForEnvFiles,
   type LookedAt,
   onlyForTests,
