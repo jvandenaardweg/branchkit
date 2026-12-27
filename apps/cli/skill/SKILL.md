@@ -40,6 +40,9 @@ The **primary checkout** is the folder that was cloned, and the user works in it
 
 - **Start everything that uses the database with `branchkit run -- <command>`**: the app, migrations, seeds, `psql -c '<sql>'`.
   Env files can still lead to the base. It covers one command: in `run -- a && b`, b needs a `branchkit run --` of its own.
+- **Don't start a worker of a job queue that is in Postgres, unless the task needs it**: the copy has the base's waiting jobs too, and
+  would do them again, such as sending the same email. When it does, delete the waiting jobs in the branch's own database first, and
+  pass `--skip <table>` to each `sync` and `merge`: without it, a merge deletes those jobs in the base too.
 - **Before a script, migration or bulk change that is hard to undo**: `branchkit checkpoint save <name>`. To go back:
   `branchkit checkpoint restore <name>`. Both cut the connections to the database, which can stop an app: check that the user's
   app still runs. `reset` is no undo: it takes the newest data of the base.

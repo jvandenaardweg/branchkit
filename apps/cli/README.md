@@ -1031,6 +1031,8 @@ to `dist/`.
   the copy (`CREATE DATABASE … TEMPLATE` needs it connection-free). An app that doesn't handle a dropped connection
   stops then, such as one with a `pg.Pool` without an `error` listener. A client that
   connects right then is disconnected too. If Postgres refuses the copy all the same, nothing has changed: try again.
+- **A branch gets the waiting jobs too**, when your app keeps its queue in Postgres. A worker on the branch can then do them
+  a second time. [Keep jobs from running twice](../../docs/commands.md#keep-jobs-from-running-twice) says how to prevent that.
 - **A reset or a restore needs room for both copies for a moment.** The new copy is finished before
   the old database goes, so when it fails, the database is still as it was. Copies that share files take no room.
 - **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app
