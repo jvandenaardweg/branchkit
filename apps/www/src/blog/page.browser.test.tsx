@@ -396,9 +396,12 @@ describe("below an article", () => {
     expect($$(".two .a-card")).toHaveLength(1);
   });
 
-  it("says when the article was updated, only if that was later", async () => {
+  it("says when the article was updated, only if that was on a later day", async () => {
     expect($(".strip .meta").textContent).not.toContain("Updated");
-    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
+    const published = "2027-01-12T00:30:00+01:00";
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-01-12T23:30:00+01:00" }} text={text} />);
+    expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · 12 January 2027 ");
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
   });
 });

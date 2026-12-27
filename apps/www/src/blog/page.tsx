@@ -7,7 +7,7 @@ import { ICONS } from "../home/drawing";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
 import { $, startAll } from "../home/stage";
 import { startPictures } from "../home/start";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
@@ -343,7 +343,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
                   <i>· </i>
                   <Day date={article.published} />
                 </span>{" "}
-                {article.updated !== article.published && (
+                {wasUpdated(article) && (
                   <span className="whole">
                     <i>· </i>
                     Updated on <Day date={article.updated} />

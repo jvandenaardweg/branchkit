@@ -1,6 +1,6 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
 import { INSTALLS, SITE, waysToInstall } from "../home/commands";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
 import type { Article } from "./articles";
 
 /** What the text of an article is made of, before React draws it. */
@@ -125,7 +125,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   const url = SITE + articlePath(slug);
   // Not drawn by React: only what it would draw. The names in COMPONENTS are not components, so their type is wrong.
   const content = (text.default as unknown as (props: object) => Content)({ components: COMPONENTS });
-  const changed = updated === published ? "" : ` · Updated on ${dayOf(updated)}`;
+  const changed = wasUpdated(article) ? ` · Updated on ${dayOf(updated)}` : "";
   return join([
     `# ${title}`,
     description,
