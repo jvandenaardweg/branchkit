@@ -149,6 +149,16 @@ suite("the first commands in a project", () => {
       }
     }, 60_000);
 
+    it("writes no password to a .env.local that git tracks, to override that", async () => {
+      const path = worktree();
+      write(join(path, ".env"), url("shop_test"));
+      write(join(path, ".env.local"), "PORT=1\n");
+      git(path, "add", "-f", ".env.local");
+      expect(await at(path, "new")).toMatchObject({ code: 2, err: expect.stringContaining(".env.local is tracked by git") });
+      expect(read(path, ".env.local")).toBe("PORT=1\n");
+      expect(read(path, ".env")).toBe(url("shop_test"));
+    }, 60_000);
+
     it.each<[why: string, prepare: (path: string) => void]>([
       ["the project has one in .env.local too", () => write(join(repo, ".env.local"), url("shop_development"))],
       ["the worktree has it there already", (path) => write(join(path, ".env.local"), url("shop_development"))],
