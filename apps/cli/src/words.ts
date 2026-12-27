@@ -37,8 +37,8 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   [["commit", "save", "snapshot", "stash"], KEEP],
   [["checkpoints", "snapshots"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
   [["restore", "revert", "undo"], `${GO_BACK}, \`branchkit merge --undo\` takes the last merge back`],
-  [["fetch", "pull", "rebase", "sync"], "`branchkit merge main`, on a branch, brings what the base changed into its database"],
-  [["push"], "`branchkit merge <branch>`, on the main branch, brings what a branch changed into the base"],
+  [["fetch", "pull", "rebase"], "`branchkit sync` brings what changed in the base into this branch's database"],
+  [["push"], "`branchkit merge` brings what this branch changed into the base"],
   [
     ["delete", "drop", "remove"],
     "`branchkit rm` drops this branch's database, `branchkit prune` those of worktrees and branches that are gone",

@@ -56,7 +56,7 @@ suite("the commands of a checkout when something is off", () => {
       const both = "note: shop can have changed too since feature began, so not every difference is a change of feature";
       const { err, out } = await ok("diff", "--json", "--worktree", project.feature);
       expect(JSON.parse(out)).toMatchObject({ data: { totals: { removedRows: 1 } } });
-      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run --worktree ${project.repo}\``);
+      expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge --dry-run\``);
       const inPrimary = await ok("diff", "feature", "item", "--worktree", project.repo);
       expect(inPrimary.err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run\``);
       expect((await ok("diff", "item", "3", "--worktree", project.feature)).err).not.toContain("note:");

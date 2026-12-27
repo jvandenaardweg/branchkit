@@ -343,7 +343,7 @@ describe("renderTree", () => {
         "● shop_development                        412 MB  base · main · ~/shop",
         "├─ ◇ shop_development_bak_20261213120000  412 MB  backup · 2d ago",
         "└─ ◌ shop_snapshot                        412 MB  snapshot · refreshed 2h ago",
-        "   ├─ ● shop_dev_feature_add_sale         428 MB  feature/add-sale · ~/shop-add-sale  ✓ in sync",
+        "   ├─ ● shop_dev_feature_add_sale         428 MB  feature/add-sale · ~/shop-add-sale  ✓ same migrations",
         "   │  ├─ ◆ before                              -  checkpoint · 14m ago",
         "   │  ├─ ◆ seeded                         420 MB  checkpoint · 2d ago",
         "   │  └─ ● shop_dev_hotfix 🔒             428 MB  hotfix · /srv/shop-hotfix           ▲ 1 not on main  ← here",

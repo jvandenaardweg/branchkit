@@ -19,7 +19,8 @@ Go back
   checkpoint          save the database under a name, or go back to a save
   reset [branch]      start again with a fresh copy of the base
 Bring data over
-  merge [name]        bring what a branch changed into the base, or back
+  sync [branch]       bring what changed in the base into a branch
+  merge [branch]      bring what a branch changed into the base
   promote [branch]    replace the whole base with a branch's database
 Clean up
   rm [branch]         drop a branch's database

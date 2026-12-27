@@ -99,7 +99,7 @@ describe("snapshotSync", () => {
 
   it("says whether the snapshot matches base: schema first, then data written since", () => {
     expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
-      "✓ in sync"
+      "✓ up to date"
     );
     expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
       "▲ base has newer data (~42 rows)"
@@ -109,8 +109,8 @@ describe("snapshotSync", () => {
     );
   });
 
-  it("counts current data as in sync when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
-    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ in sync");
+  it("counts current data as up to date when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
+    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ up to date");
     expect(sync({ freshness: null, snapshotDrift: null })).toBeUndefined();
   });
 });

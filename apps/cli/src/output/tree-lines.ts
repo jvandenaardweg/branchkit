@@ -2,7 +2,13 @@
  * `branchkit tree` as text: the databases as a tree, each with its state.
  */
 import { formatSize } from "@branchkit/core/format-size";
-import { migrationPillLabel, snapshotDriftStatus, type StatusTone } from "@branchkit/core/promote-presentation";
+import {
+  migrationPillLabel,
+  type MigrationPillLabel,
+  type MigrationStatus,
+  snapshotDriftStatus,
+  type StatusTone,
+} from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
@@ -65,15 +71,24 @@ function detail(db: TreeDb, { home, naming, now }: RenderOptions): string {
 
 const TONE_GLYPH: Record<StatusTone, string> = { amber: "▲", green: "✓", muted: "·", red: "✕" };
 
+/** Core's label, in words that can't be about the rows, which `sync` brings over. */
+export function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
+  const label = migrationPillLabel(migrations);
+  return migrations.state === "in_sync" ? { ...label, text: "same migrations" } : label;
+}
+
 /**
  * Whether the snapshot matches base: core's verdict (schema drift first, then rows
- * written to base since the snapshot). Data that is current counts as in sync even
+ * written to base since the snapshot). Data that is current counts as up to date even
  * when the schema cannot be compared (no migration tool). Null when nothing is known.
  */
 export function snapshotSync(db: TreeDb): { summary: string; text: string; tone: StatusTone } | null {
   const verdict = snapshotDriftStatus(db.snapshotDrift, db.freshness);
+  if (verdict.inSync || (!verdict.known && db.freshness?.state === "fresh")) {
+    return { summary: "up to date with base", text: "✓ up to date", tone: "green" };
+  }
   if (!verdict.known) {
-    return db.freshness?.state === "fresh" ? { summary: "in sync with base", text: "✓ in sync", tone: "green" } : null;
+    return null;
   }
   const short =
     verdict.short === "base has newer data" && db.freshness?.changedRows
@@ -99,7 +114,7 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.migrations === null) {
     return null;
   }
-  const label = migrationPillLabel(db.migrations);
+  const label = migrationLabel(db.migrations);
   return { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
 }
 

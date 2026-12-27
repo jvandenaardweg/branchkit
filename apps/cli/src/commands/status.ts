@@ -2,7 +2,7 @@
  * `branchkit status` — which database this worktree, or the branch that is named, uses and how that one is doing, on one
  * screen, as `git status` is for the code. An app on the wrong database, or none chosen yet, is an answer here: `check` is the one that fails.
  */
-import { migrationPillLabel, type MigrationStatus } from "@branchkit/core/promote-presentation";
+import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
 import { isSharing } from "@branchkit/node/shared-counters";
@@ -14,7 +14,7 @@ import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
-import { TONE_STYLE } from "../output/tree-lines";
+import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { lookAtApps } from "./check";
 import { findNamed, leftOverLines, orUseBase, pointBack, sameBranch } from "./target";
@@ -114,7 +114,7 @@ export function statusLines(
     }[apps.state];
   };
   const source = from === naming.snapshotDbName ? base : from;
-  const label = migrations && migrationPillLabel(migrations);
+  const label = migrations && migrationLabel(migrations);
   const facts: Array<[string, string | false | null]> = [
     ["Branch", status.worktree !== null && escaped(status.branch ?? "(detached)")],
     ["Checked out", status.worktree === null && "in no folder"],
@@ -138,9 +138,7 @@ export function statusLines(
       : [];
   const alone =
     sharesIds && status.sharedIds === false
-      ? [
-          `this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit merge ${base}`,
-        ]
+      ? [`this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: ${command("sync")}`]
       : [];
   const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];

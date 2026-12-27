@@ -74,7 +74,7 @@ describe("statusLines", () => {
   it("says when a database gives out ids by itself, unless it is meant to", () => {
     const alone = { ...own, sharedIds: false };
     expect(lines(alone)).toContain(
-      "! this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit merge shop_development"
+      "! this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: branchkit sync"
     );
     expect(lines(alone, 1, false, [], null, false)).toEqual(lines(own));
   });

@@ -454,11 +454,14 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
         "but not on the branch main. Merge first:\n20260102000000_coupons"
       );
       expect((await cli(["merge", "main", "--worktree", repo])).err).toContain(`in ${repo}, on main, then merge the data`);
-      const other = await cli(["merge", "feature/a", "--worktree", repo]);
-      expect(other.err).toContain(`\`git switch main\` in ${repo}, and then \`branchkit merge feature/a\` there`);
+      git(repo, "switch", "-q", "-c", "feature/b");
+      await json("new", "--worktree", repo);
+      git(repo, "switch", "-q", "feature/a");
+      const other = await cli(["merge", "feature/b", "--worktree", repo]);
+      expect(other.err).toContain(`\`git switch main\` in ${repo}, and then \`branchkit merge feature/b\` there`);
 
       git(repo, "branch", "-f", "main", "feature/a");
-      expect((await cli(["status", "--worktree", repo])).out).toContain("in sync");
+      expect((await cli(["status", "--worktree", repo])).out).toContain("same migrations");
       expect(await json("promote", "--yes", "--worktree", repo)).toMatchObject({ database: A_DB });
     }, 90_000);
 

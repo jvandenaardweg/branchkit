@@ -85,12 +85,12 @@ suite("merge when something is off", () => {
 
     it("--list shows the last merge of every branch, and --undo takes back that of the branch it is given", async () => {
       const limit =
-        "Only the last merge of a branch can be undone, until a migration changes the tables or its database is gone.\nA merge from before one that can't be undone, can't be either.";
+        "Only the last merge or sync of a branch can be undone, until a migration changes the tables or its database is gone.\nOne from before another that can't be undone, can't be either.";
       const undo = async (...argv: string[]): Promise<Record<string, unknown>> => {
         const { code, out } = await merge(project.repo, ["--undo", ...argv, "--yes", "--json"]);
         return { code, json: JSON.parse(out) };
       };
-      expect(await merge(project.repo, ["--list"])).toEqual({ code: 0, err: "", out: `no merge can be undone\n\n${limit}` });
+      expect(await merge(project.repo, ["--list"])).toEqual({ code: 0, err: "", out: `no merge or sync can be undone\n\n${limit}` });
       expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [] });
 
       const other = "shop_dev_hotfix";
@@ -100,11 +100,11 @@ suite("merge when something is off", () => {
       await ok("merge", "feature", "--yes", "--worktree", project.repo);
       await ok("merge", "hotfix", "--yes", "--worktree", project.repo);
       expect((await merge(project.hotfix, ["--list"])).out.split("\n")).toEqual([
-        "  MERGED    FROM              INTO  ROWS",
+        "  WHEN      FROM              INTO  ROWS",
         `  just now  ${other}   shop  1 new`,
         `  just now  ${own}  shop  2 new · 1 deleted`,
         "",
-        "To undo one: `branchkit merge --undo <from>` in the primary checkout, or `branchkit merge --undo` in the worktree it went into.",
+        "To undo one into shop: `branchkit merge --undo <from>`. One into a branch: `branchkit sync --undo <into>`.",
         ...limit.split("\n"),
       ]);
       const date = expect.stringMatching(/^\d{4}-\d\d-\d\dT/);
@@ -126,8 +126,8 @@ suite("merge when something is off", () => {
       expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [latest] });
 
       const code = "NOTHING_TO_UNDO";
-      const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where one that brought shop into the branch counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
-      const others = "\n`branchkit merge --list` shows those of other branches, which `--undo <branch>` takes back";
+      const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where a sync of it counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
+      const others = "\n`branchkit merge --list` shows what can be undone, and how";
       expect(await undo("feature")).toEqual({ code: 2, json: { code, error: already + others, refused: true } });
       // By the name that the list has for it, which is the last one now.
       await ok("merge", "feature", "--yes", "--worktree", project.repo);
@@ -148,7 +148,7 @@ suite("merge when something is off", () => {
       expect(await undo()).toEqual({ code: 2, json: { code, error: none, refused: true } });
       expect(await undo("main")).toMatchObject({ code: 2, json: { code: "PRIMARY_CHECKOUT" } });
       expect((await merge(project.repo, ["feature", "--list", "--undo", "--skip", "item"])).err).toContain(
-        "--list shows every merge that can be undone: leave feature, --undo, --skip out"
+        "--list shows everything that can be undone: leave feature, --undo, --skip out"
       );
 
       // The other way round, it is undone in the worktree.
@@ -433,8 +433,8 @@ suite("merge when something is off", () => {
       expect(lost.out).toBe(
         `nothing new to merge: ${own} was merged into shop before that was replaced\n\nwarning: shop was replaced since ${own} was merged into it, so what came over then can be missing there`
       );
-      expect(lost.err).toContain(`first run \`branchkit merge shop --worktree ${feature}\`: it asks about each row`);
-      expect(lost.err).toContain(`Then run \`branchkit merge ${own}\` here again`);
+      expect(lost.err).toContain("first run `branchkit sync feature`: it asks about each row");
+      expect(lost.err).toContain("Then run `branchkit merge feature` again");
       const { code, out } = await merge(feature, ["shop"]);
       expect({ code, out }).toEqual({ code: 2, out: expect.stringContaining("--take item:100=branch") });
       await ok("merge", "shop", "--take", "item:100=branch", "--yes", "--worktree", feature);
@@ -444,9 +444,7 @@ suite("merge when something is off", () => {
 
       await ok("promote", "--yes", "--worktree", hotfix);
       git("worktree", "remove", "--force", feature);
-      expect((await merge(repo, ["feature", "--dry-run"])).err).toContain(
-        "first run `branchkit merge shop` in a worktree of that branch: it asks"
-      );
+      expect((await merge(repo, ["feature", "--dry-run"])).err).toContain("first run `branchkit sync feature`: it asks");
     }, 60_000);
 
     it("does not take a side that would break a rule of the tables", async () => {
@@ -509,20 +507,119 @@ suite("merge when something is off", () => {
       const { code, err } = await merge(project.hotfix, ["feature"]);
       expect(code).toBe(2);
       expect(err).toBe(
-        `error: a branch gets another one's changes through shop: first \`branchkit merge feature --worktree ${project.repo}\`, then \`branchkit merge main\` here`
+        `error: a branch gets another one's changes through shop: first \`branchkit merge feature --worktree ${project.repo}\`, then \`branchkit sync\` here`
       );
     }, 60_000);
 
-    it("names the databases where there is no branch to name", async () => {
+    describe("from a branch", () => {
+      const product = async (db: string): Promise<unknown> => (await sql(db, "SELECT name, price FROM products"))[0];
+      const ran = (argv: string[], at = project.feature): ReturnType<typeof cli> => cli([...argv, "--yes", "--worktree", at]);
+      beforeEach(async () => {
+        await begin("CREATE TABLE products (id int PRIMARY KEY, name text, price int); INSERT INTO products VALUES (1, 'Lamp', 10)");
+        await sql(own, "UPDATE products SET price = 50");
+        await sql("shop", "UPDATE products SET name = 'Big lamp'");
+      });
+
+      it("`sync` brings what the base changed into it, `merge` what it changed into the base, the same from any folder", async () => {
+        const plans = async (at: string, sync: string[], merges: string[]): Promise<unknown[]> => {
+          const runs = await Promise.all([sync, merges].map((argv) => ran([...argv, "--dry-run", "--json"], at)));
+          return runs.map(({ out }) => JSON.parse(out) as unknown);
+        };
+        const here = await plans(project.feature, ["sync"], ["merge"]);
+        expect(here).toMatchObject([
+          { from: "shop", into: own, tables: [{ table: "products", updated: 1 }] },
+          { from: own, into: "shop", tables: [{ table: "products", updated: 1 }] },
+        ]);
+        expect(await plans(project.feature, ["sync", "main"], ["merge", "feature"])).toEqual(here);
+        expect(await plans(project.feature, ["merge", "main"], ["merge", own])).toEqual(here);
+        expect(await plans(project.repo, ["sync", "feature"], ["merge", "feature"])).toEqual(here);
+        expect((await ran(["sync", "feature", "--dry-run", "--json"], project.hotfix)).out).toBe(JSON.stringify(here[0]));
+
+        const asked = await cli(["sync", "--worktree", project.feature], false);
+        expect(asked).toMatchObject({ code: 0, out: "" });
+        expect(asked.err).toContain(`shop into ${own}\n\n  TABLE     ROWS\n  products  1 changed\n`);
+        expect(asked.err).toContain(
+          `This writes these changes to ${own}. \`branchkit sync --undo\` takes them back.\nSync is experimental.\naborted`
+        );
+        expect((await cli(["sync", "feature", "--worktree", project.repo], false)).err).toContain(
+          "`branchkit sync --undo feature` takes them back"
+        );
+        expect((await cli(["merge", "--worktree", project.feature], false)).err).toContain("`branchkit merge --undo` takes them back");
+
+        expect((await ran(["sync"])).out).toBe(`synced shop into ${own}\n\n  TABLE     ROWS\n  products  1 changed`);
+        expect(await product(own)).toEqual({ name: "Big lamp", price: 50 });
+        expect((await ran(["sync"])).out).toBe(`nothing to sync: ${own} has what changed in shop`);
+        expect((await ran(["merge"])).out).toBe(`merged ${own} into shop\n\n  TABLE     ROWS\n  products  1 changed`);
+        expect(await product("shop")).toEqual({ name: "Big lamp", price: 50 });
+      }, 90_000);
+
+      it("`sync --undo` takes a sync back, and `merge --undo` what was done last, which can be a sync", async () => {
+        await ran(["sync"]);
+        const synced = { from: "shop", into: own, undone: true };
+        expect((await cli(["merge", "--undo", "--worktree", project.feature], false)).err).toBe(
+          `This takes what was synced from shop just now out of ${own} again.\naborted`
+        );
+        expect((await ran(["sync", "--undo"])).out).toBe(
+          `took the sync with shop out of ${own}\n\n  TABLE     ROWS\n  products  1 changed`
+        );
+        expect(await product(own)).toEqual({ name: "Lamp", price: 50 });
+        expect(await ran(["sync", "--undo"])).toMatchObject({ code: 2, err: `error: there is no sync of ${own} to undo` });
+
+        for (const [argv, at] of [
+          [["merge", "--undo"], project.feature],
+          [["merge", "--undo", "feature"], project.feature],
+          [["merge", "--undo", "main"], project.feature],
+          [["sync", "--undo", "main"], project.feature],
+          [["sync", "--undo", "feature"], project.repo],
+        ] as const) {
+          await ran(["sync"]);
+          expect(JSON.parse((await ran([...argv, "--json"], at)).out), argv.join(" ")).toMatchObject(synced);
+        }
+
+        await ran(["sync"]);
+        await ran(["merge"]);
+        expect((await cli(["merge", "--undo", "--worktree", project.feature], false)).err).toBe(
+          `This takes what was merged from ${own} just now out of shop again.\naborted`
+        );
+        // The merge has what the undo of the sync needs.
+        expect(JSON.parse((await ran(["sync", "--undo", "--json"])).out)).toMatchObject({ code: "UNDO_LOST" });
+        expect((await ran(["merge", "--undo", "main"])).err).toContain("can't be undone any more");
+        // Also from the folder of another branch, by name.
+        expect(JSON.parse((await ran(["merge", "--undo", "feature", "--json"], project.hotfix)).out)).toMatchObject({
+          from: own,
+          into: "shop",
+        });
+        expect(await product("shop")).toEqual({ name: "Big lamp", price: 10 });
+      }, 120_000);
+
+      it("has no `sync` of the base with itself, and none without a database", async () => {
+        const which =
+          "say which branch to bring the changes of shop into: `branchkit sync <branch>`\nBranches that have a database: feature";
+        for (const argv of [["sync"], ["sync", "main"], ["sync", "shop"], ["sync", "--undo"]]) {
+          expect(await ran(argv, project.repo), argv.join(" ")).toMatchObject({ code: 2, err: `error: ${which}` });
+        }
+        expect((await ran(["sync"], project.hotfix)).err).toContain("this worktree has no database of its own to sync");
+        expect((await ran(["sync", "nope"])).err).toContain('there is no branch "nope"');
+        expect((await ran(["sync", "--undo", "--dry-run"])).err).toContain("--undo takes back all of it: leave --dry-run out");
+        expect((await ran(["sync", "feature", "--list"])).err).toContain("leave feature out");
+        expect((await ran(["sync", "--list"])).out).toContain("no merge or sync can be undone");
+        // A database that no folder has checked out is enough.
+        git("worktree", "remove", "--force", project.feature);
+        expect(JSON.parse((await ran(["sync", "feature", "--json"], project.repo)).out)).toMatchObject({ into: own, merged: true });
+      }, 60_000);
+    });
+
+    it("goes by the names of the databases where there is no branch to name", async () => {
       const detached = join(project.tmp, "detached");
       git("worktree", "add", "-q", "--detach", detached);
       await ok("new", "--worktree", detached);
       git("switch", "-q", "--detach");
       git("branch", "-m", "main", "trunk");
-      const { code, err } = await merge(detached, []);
-      expect(code).toBe(2);
-      expect(err).toContain("`branchkit merge shop` brings those of shop into shop_dev_wt_detached");
-      expect(err).toContain(`The other way round: \`branchkit merge shop_dev_wt_detached --worktree ${project.repo}\``);
+      expect((await merge(detached, [])).out).toBe("nothing to merge: shop has what changed in shop_dev_wt_detached");
+      expect((await merge(detached, ["shop"])).out).toBe("nothing to sync: shop_dev_wt_detached has what changed in shop");
+      expect((await cli(["sync", "shop_dev_wt_detached", "--worktree", project.repo])).out).toBe(
+        "nothing to sync: shop_dev_wt_detached has what changed in shop"
+      );
     }, 60_000);
 
     it("needs the migrations of the base in the branch, also in one whose worktree is gone", async () => {

@@ -338,7 +338,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(run).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one"), out: "" });
       expect(await cli("check", "--worktree", hotfix)).toMatchObject({ code: 2 });
       expect((await cli("merge", "--undo", "--worktree", hotfix)).json).toEqual({
-        error: expect.stringContaining("no database of its own to undo a merge in"),
+        error: expect.stringContaining("no database of its own to undo a merge of"),
         code: "NO_DATABASE",
         refused: true,
       });
@@ -1400,14 +1400,13 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await refusal("--worktree", hotfix)).toContain("no database of its own to compare");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "sibling", join(tmp, "sibling")]);
       expect((await cli("new", "--worktree", join(tmp, "sibling"), "--url", uriFor("e2e_promote"))).code).toBe(0);
-      expect(await refusal("sibling")).toBe(
-        `error: here \`branchkit diff\` compares ${branchDb} with e2e_promote. For sibling: \`branchkit diff sibling --worktree ${join(tmp, "repo")}\``
-      );
+      const sibling = { branch: "sibling", database: `${naming.devDbPrefix}sibling` };
+      expect((await diff("sibling")).json).toMatchObject(sibling);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", join(tmp, "sibling")]);
       // Its database is still there, and so it can still be compared.
       expect((await diff("--worktree", join(tmp, "repo"), "sibling")).json).toMatchObject({
+        ...sibling,
         branch: null,
-        database: `${naming.devDbPrefix}sibling`,
       });
       await sql("postgres", `DROP DATABASE "${naming.devDbPrefix}sibling"`);
     }, 60_000);
@@ -1787,7 +1786,7 @@ suite("standalone CLI against a real Postgres", () => {
     const BASE = "e2e_merge";
     const branchDb = `${defaultNamingForBase(BASE).devDbPrefix}prices`;
     /** What it says when a new row of the branch can't come over. */
-    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
+    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
     let main: string;
     let worktree: string;
     const mergeIn = (checkout: string, ...args: string[]): ReturnType<typeof cli> =>
@@ -1856,27 +1855,21 @@ suite("standalone CLI against a real Postgres", () => {
       }
     });
 
-    it("goes into the database of the checkout it runs in, and says what to run for anything else", async () => {
-      const intoBase = `\`branchkit merge prices --worktree ${main}\``;
+    it("says what to run for what it can't tell or does not do", async () => {
       const refusals: [string, string[], string][] = [
         [main, [], `say whose changes to bring into ${BASE}: \`branchkit merge <branch>\`\nBranches that have a database: prices`],
         [main, ["nope"], 'branch "nope" has no database to merge'],
-        [main, ["main"], "run `branchkit merge main` in that branch's worktree"],
+        [main, ["main"], "this checkout works on e2e_merge itself. `branchkit sync <branch>` brings its changes into a branch"],
         [hotfix, ["main"], "this worktree has no database of its own to merge"],
-        [
-          worktree,
-          [],
-          `say whose changes to bring in: \`branchkit merge main\` brings those of ${BASE} into ${branchDb}\nThe other way round: ${intoBase}`,
-        ],
-        [worktree, ["prices"], `To bring this branch into ${BASE}: ${intoBase}`],
-        [worktree, ["nope"], `Here, \`branchkit merge main\` brings in the changes of ${BASE}`],
+        [worktree, ["nope"], 'branch "nope" has no database to merge\nBranches that have a database: prices'],
         [main, ["prices", "--take", "mine"], "--take mine does not say which side wins"],
         [main, ["prices", "--take", "item:3=base"], "there is no conflict in item:3"],
         [main, ["prices", "--skip", "nope"], "there is no table nope to merge"],
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
         [main, ["--undo", "prices"], `there is no merge of ${branchDb} into ${BASE} that can be undone`],
-        [worktree, ["--undo", "main"], "leave the name out"],
-        [main, ["--undo", "--dry-run"], "--undo takes back all of a merge: leave --dry-run out"],
+        [worktree, ["--undo"], `there is no merge of ${branchDb} into ${BASE} to undo, and no sync either`],
+        [worktree, ["--undo", "main"], `there is no sync of ${branchDb} to undo`],
+        [main, ["--undo", "--dry-run"], "--undo takes back all of it: leave --dry-run out"],
         [main, ["--undo", "--plan", "1a2b3c4d"], "leave --plan out"],
         [main, ["--undo", "--take", "base", "--skip", "item"], "leave --skip, --take out"],
       ];
@@ -1937,7 +1930,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const declined = await mergeText(main, false, ...settled);
       expect(declined).toMatchObject({ code: 0, out: "" });
       expect(declined.err).toContain(
-        `This writes these changes to ${BASE}. \`branchkit merge --undo\` takes them back.\nMerge is experimental. When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${BASE}.`
+        `This writes these changes to ${BASE}. \`branchkit merge --undo prices\` takes them back.\nMerge is experimental. When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${BASE}.`
       );
       expect(await items(BASE)).toBe(before);
 
@@ -2083,9 +2076,7 @@ warning: ${stayBehind}`,
 
     it("brings what the base changed into a branch", async () => {
       const { err } = await mergeText(worktree, false, "main", "--take", "item:2=branch");
-      expect(err).toContain(
-        `This writes these changes to ${branchDb}. \`branchkit merge --undo\` takes them back.\nMerge is experimental.`
-      );
+      expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit sync --undo\` takes them back.\nSync is experimental.`);
       expect(err).not.toContain("branchkit promote");
       const result = await mergeIn(worktree, "main", "--take", "item:2=branch", "--yes");
       expect(result).toMatchObject({ code: 0, json: { from: BASE, into: branchDb, tables: [{ inserted: 0, table: "item", updated: 1 }] } });

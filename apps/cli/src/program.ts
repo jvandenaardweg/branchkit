@@ -269,22 +269,34 @@ export function buildProgram(io: Io): Command {
     .description("show every database of this project under the one it came from, with its worktree, size and migration state")
     .action(run(async (globals) => (await import("./commands/tree")).runTree(globals, io)));
 
-  program
-    .command("merge [name]")
-    .description(
-      "bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest (experimental)"
-    )
-    .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
-    .option("--dry-run", "only show what it would do")
-    .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
-    .option("--undo", "take the last merge into this checkout's database back, or in the primary checkout that of the branch you name")
-    .option("--list", "only show which merges can be undone")
-    .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
-    .action(
-      run<[string | undefined, MergeOptions]>(async (globals, name, opts) =>
-        (await import("./commands/merge")).runMerge(globals, io, name, opts)
-      )
-    );
+  for (const [verb, description, undone] of [
+    [
+      "sync",
+      "bring what changed in the base since a branch began into the branch's database, and keep what the branch changed (experimental)",
+      "take the last sync of the branch back",
+    ],
+    [
+      "merge",
+      "bring what a branch changed into the base, and keep the rest of it (experimental)",
+      "take the last merge into the base back, or that of the branch you name; on a branch, the last merge or sync of it",
+    ],
+  ] as const) {
+    program
+      .command(`${verb} [branch]`)
+      .description(description)
+      .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
+      .option("--dry-run", "only show what it would do")
+      .option("--plan <code>", "do only what was shown with this code, and stop when that changed since")
+      .option("--undo", undone)
+      .option("--list", "only show what can be undone")
+      .option("--skip <tables>", "leave these tables alone, e.g. audit,sessions", collect)
+      .action(
+        run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
+          const { runMerge, runSync } = await import("./commands/merge");
+          return (verb === "sync" ? runSync : runMerge)(globals, io, name, opts);
+        })
+      );
+  }
 
   program
     .command("reset [branch]")

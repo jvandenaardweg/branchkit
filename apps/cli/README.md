@@ -20,13 +20,13 @@ branchkit hook install           # no worktrees? then the env file follows when 
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
-branchkit new --from add-sale    # in another worktree: fork that branch's data
+branchkit new --from add-sale    # on another branch: fork that branch's data
 branchkit tree                   # what exists, what came from what, and where it is
 branchkit diff                   # which tables differ from the base; then: diff products, diff products 1042
-branchkit diff add-sale          # in the primary checkout: the same for that branch
+branchkit diff add-sale          # the same for another branch, from any folder
 branchkit reset                  # fresh clone of the snapshot
-branchkit merge main             # bring what the base got in the meantime into this database
-branchkit merge add-sale         # in the primary checkout: bring what that branch changed into the base
+branchkit sync                   # bring what the base got in the meantime into this database
+branchkit merge                  # bring what this branch changed into the base
 branchkit protect                # nothing drops or replaces this database, until `branchkit unprotect`
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
@@ -46,7 +46,8 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `status [branch]` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check [branch]` | Ask Postgres which database the apps running in this worktree really use. | no |
 | `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. For another branch, name that first: `diff <branch> <table>`. Of a branch and a table with the same name it takes the table, unless you give that as `--table <table>`. | no |
-| `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back, and `--list` shows which merges can be undone. | yes |
+| `sync [branch]` | Experimental. Bring the rows that changed in the base since the branch began into the branch, and keep what the branch changed. `--dry-run` only shows them, `--undo` takes the last sync back, and `--list` shows what can be undone. | yes |
+| `merge [branch]` | Experimental. The other way round: bring the rows that the branch changed into the base, and keep the rest of it. With the same options. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
@@ -74,7 +75,8 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree add`, `git checkout -b` | `new` | Run it in the new worktree, or on the new branch. Git makes the branch, Branchkit its database. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | In the primary checkout: `diff <branch>`. |
-| `git merge <branch>` | `merge <branch>` | It goes into the database of the checkout you run it in. `merge --undo` takes it back. |
+| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It always goes into the base. `merge --undo` takes it back. |
+| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `sync --undo` takes it back. |
 | `git stash`, `git commit` | `checkpoint save <name>` | A database has no history: only a checkpoint can bring back what was in it. |
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get the base's data as it is now, not as it was when the branch began. |
@@ -347,7 +349,7 @@ products 1042 compared with base
   The other 3 columns are the same.
 ```
 
-- In the primary checkout, which works on the base itself, name the branch first, as with `merge`:
+- For another branch, and in the primary checkout, which works on the base itself, name the branch first:
   `branchkit diff feature/coupons products`. That also works when the branch's worktree is gone. In a worktree,
   `branchkit diff main` is the same as `branchkit diff`.
 - It reads every table of both databases, which can take a minute when they are large. On a terminal it
@@ -365,18 +367,20 @@ products 1042 compared with base
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
-**`merge` brings over what changed, and keeps the rest.** It is experimental. As with git, it goes into the checkout it runs
-in: `branchkit merge feature/coupons` in the primary checkout writes the branch's changes to the base, and
-`branchkit merge main` in a worktree brings the base's changes into the branch. When only one branch has data to keep,
-`promote` is simpler. [Merge the data of a branch](../../docs/merge.md) explains all of it: conflicts, new rows with the same
+**`merge` and `sync` bring over what changed, and keep the rest.** Both are experimental. `merge` writes the changes of a branch
+to the base, and `sync` those of the base to the branch. They work on the branch you're on, or on the one you name, and the
+first line says what goes where. When only one branch has data to keep, `promote` is simpler. [Merge the data of a branch](../../docs/merge.md) explains all of it: conflicts, new rows with the same
 id, what it needs and what it can't do.
 
-- `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database. That puts back only
-  the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
+- Two other spellings still work. `merge main`, on a branch, is `sync`, and `sync main` too. But `merge` with the name of a third
+  branch is refused there: git would merge that into your branch, and here it would go into the base.
+- `--dry-run` only shows what it would do, and `--undo` takes it back. `sync --undo` is about the last sync of the branch.
+  `merge --undo` is about the last merge into the base in the primary checkout, and on a branch about what was done last with that:
+  a merge or a sync. Before it does anything, it says which one that is. It puts back only the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
   values changed again, it changes nothing, says which one and exits 2.
-- `--undo <branch>` in the primary checkout takes back the merge of that branch, also when others were merged after it, and `--list`
-  shows which merges can be undone. That is only the last one of each branch, and only until a migration changes the tables or the
-  branch's database is gone. A merge from before one that can't be undone, can't be either.
+- `merge --undo <branch>` takes back the merge of that branch, also when others were merged after it, and `--list` shows what can
+  be undone, in both directions. That is only the last merge or sync of each branch, and only until a migration changes the tables
+  or the branch's database is gone. One from before another that can't be undone, can't be either.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
   its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
@@ -484,7 +488,7 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 ● shop_dev                        412 MB  base · main · ~/code/shop
 ├─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
 └─ ◌ shop_snapshot                412 MB  snapshot · refreshed 2h ago
-   ├─ ● shop_dev_add_sale         428 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
+   ├─ ● shop_dev_add_sale         428 MB  add-sale · ~/code/shop-add-sale  ✓ same migrations
    │  ├─ ◆ before_migration       428 MB  checkpoint · 14m ago
    │  └─ ● shop_dev_hotfix        428 MB  hotfix · ~/code/shop-hotfix      ▲ 1 not on main  ← here
    └─ ○ shop_dev_old_search       398 MB  no worktree · created 21d ago    orphan
@@ -742,13 +746,13 @@ refused (exit 2) or failed (exit 1).
   `notCompared` names what it does not look at, such as views.
   `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
   `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
-- `merge` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
+- `merge` and `sync` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
   `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
   a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out. `kind` and `because`
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
   it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
   for one that is in both databases and whose change stayed behind. `plan` is the code for `--plan`, and null once it is merged.
-  `merge --undo` → `{undone, from, into, tables}`. `merge --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first.
+  `--undo` → `{undone, from, into, tables}`. `--list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first and of both.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;

@@ -70,15 +70,21 @@ async function whatIsAsked(target: Target, typed: string[], table: string | unde
 }
 
 /** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */
-async function noteSides(io: Io, target: Target, { base, branch, database, migrations }: SchemaComparison, data: DataDiff): Promise<void> {
+async function noteSides(
+  io: Io,
+  target: Target,
+  branchArg: string[],
+  { base, branch, database, migrations }: SchemaComparison,
+  data: DataDiff
+): Promise<void> {
   if (data.tables.length === 0) {
     return;
   }
   const name = branch ?? database;
-  const command = `branchkit merge ${quoted(name)} --dry-run`;
+  const command = `branchkit merge ${branchArg.map((arg) => `${quoted(arg)} `).join("")}--dry-run`;
   const { start } = await readDbMeta(target.ctx.connector, database);
   const isSame = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
-  const how = target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
+  const how = branchArg.length === 0 || target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
   io.err(
     `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${isSame && start !== undefined ? `. What ${name} changed itself: ${how}` : ""}`
   );
@@ -105,7 +111,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
       show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
-      await noteSides(io, context, comparison, data);
+      await noteSides(io, context, branchArg, comparison, data);
       return;
     }
     const ref = findTable(tables, wanted);
@@ -141,6 +147,6 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
     const [item = { name, ref }] = tableItems({ data, schema });
     show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
-    await noteSides(io, context, comparison, data);
+    await noteSides(io, context, branchArg, comparison, data);
   });
 }

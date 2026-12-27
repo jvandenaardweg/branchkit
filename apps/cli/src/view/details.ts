@@ -2,11 +2,10 @@
  * The panel of the interactive view with everything about the selected row.
  */
 import { formatSize } from "@branchkit/core/format-size";
-import { migrationPillLabel } from "@branchkit/core/promote-presentation";
 
 import type { EnvState } from "../env-state";
 import { escaped, formatAge, tilde } from "../output/text";
-import { snapshotSync } from "../output/tree-lines";
+import { migrationLabel, snapshotSync } from "../output/tree-lines";
 import { baseOf, checkpointsOf, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
@@ -33,7 +32,7 @@ export const NO_VALUE = "—";
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
 export function detailLines(db: TreeDb, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
-  const migrations = db.migrations && migrationPillLabel(db.migrations);
+  const migrations = db.migrations && migrationLabel(db.migrations);
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     Checkpoints:
