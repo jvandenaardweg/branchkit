@@ -38,6 +38,9 @@ env:
 jobs:
   # A prerelease is never "latest": until the files are up, everybody keeps getting the
   # version before this one.
+  #
+  # release-please doesn't make a release the latest either ("make-latest" in its config), as this job can wait
+  # minutes for a runner. `publish` does that at the end.
   hold:
     runs-on: ubuntu-latest
     timeout-minutes: 5
