@@ -81,8 +81,10 @@ export const AGENT_NOTE = `${BEGIN}
 Every checkout of this repo shares one local Postgres database. Before the first
 migration, schema change, seed or data write, ask the user whether to use a branched
 database for this worktree or the shared one. When nobody can answer, take a branched
-one. \`branchkit status\` shows whether that is already decided, and the branchkit skill
-has the commands. If the \`branchkit\` command is missing, ask the user to install it
+one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load,
+means that nobody can. In other agents it doesn't. \`branchkit status\` shows whether
+the choice is already made, and the branchkit skill has the commands. If the
+\`branchkit\` command is missing, ask the user to install it
 from https://branchkit.dev.
 ${END}`;
 

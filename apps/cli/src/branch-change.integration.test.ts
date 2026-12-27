@@ -111,7 +111,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(made).toMatchObject({ code: 0, out: expect.stringContaining(`${A_DB} is already there`) });
       expect(made.err).toContain(`${A_DB} is this worktree's database (its branch was renamed from feature/a)`);
       expect(await metaOf(A_DB)).toMatchObject({ worktreeBranch: "feature/login", worktreePath: again });
-      expect(readFileSync(join(again, ".env.local"), "utf8")).toContain(A_DB);
+      expect(readFileSync(join(again, ".env"), "utf8")).toContain(A_DB);
       expect(await branchDbs()).toEqual([A_DB, "shop_dev_fork"]);
     }, 90_000);
 
@@ -187,7 +187,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
   });
 
   describe("a switch inside a worktree", () => {
-    const TO_A = `DATABASE_URL in .env.local leads to ${A_DB}, the database of feature/a`;
+    const TO_A = `DATABASE_URL in .env leads to ${A_DB}, the database of feature/a`;
     const NODE = [process.execPath, "-e", ""];
 
     it("to a branch without a database: says that the env file leads to the other branch's", async () => {
@@ -195,7 +195,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(path, "switch", "-q", "-c", "feature/b");
 
       const question =
-        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development. When nobody can answer, take the branched one";
+        "Ask the user which one to use: `branchkit new` creates a branched database, `branchkit use-base` keeps the shared shop_development. When nobody can answer, take the branched one and say so. In Claude Code, having no AskUserQuestion tool, nor one you can load, means that nobody can. In other agents it doesn't";
       const refused = {
         code: 2,
         err: `error: you're on feature/b, but ${TO_A}\nthis worktree has no database of its own. ${question}`,
@@ -205,7 +205,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await cli(["env", "--worktree", path])).toEqual(refused);
       expect(await cli(["--worktree", path, "run", "--", ...NODE])).toEqual(refused);
       expect(await json("status", "--worktree", path)).toMatchObject({
-        settings: [{ branch: "feature/a", database: A_DB, file: ".env.local", key: "DATABASE_URL" }],
+        settings: [{ branch: "feature/a", database: A_DB, file: ".env", key: "DATABASE_URL" }],
         state: "undecided",
       });
       expect((await cli(["status", "--worktree", path])).out).toContain(`\n! you're on feature/b, but ${TO_A}\n`);
@@ -230,7 +230,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(path, "switch", "-q", "-c", "feature/b");
       await json("new", "--worktree", path);
       git(path, "switch", "-q", "feature/a");
-      const line = `you're on feature/a, but DATABASE_URL in .env.local leads to ${B_DB}, the database of feature/b`;
+      const line = `you're on feature/a, but DATABASE_URL in .env leads to ${B_DB}, the database of feature/b`;
 
       const run = await cli(["--worktree", path, "run", "--", ...NODE]);
       expect(run).toMatchObject({ code: 0, out: "" });
@@ -243,7 +243,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(check.out).toContain(`\n  ${line} — \`branchkit new\` points this worktree to ${A_DB}`);
       expect(JSON.parse((await cli(["check", "--json", "--worktree", path])).out)).toMatchObject({
         database: A_DB,
-        settings: [{ branch: "feature/b", database: B_DB, file: ".env.local", key: "DATABASE_URL" }],
+        settings: [{ branch: "feature/b", database: B_DB, file: ".env", key: "DATABASE_URL" }],
       });
 
       await json("new", "--worktree", path);
@@ -267,14 +267,14 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).not.toContain("you're on");
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toBe(`${NODE[0]} runs on ${A_DB} (DATABASE_URL, PGDATABASE)`);
 
-      writeFileSync(join(path, ".env.local"), `DATABASE_URL=${uriFor("shop_development")}\n`);
-      const toBase = "DATABASE_URL in .env.local leads to the shared shop_development";
+      writeFileSync(join(path, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
+      const toBase = "DATABASE_URL in .env leads to the shared shop_development";
       const back = `\`branchkit new\` points this worktree to ${A_DB}`;
       expect((await cli(["--worktree", path, "run", "--", ...NODE])).err).toContain(
         `warning: ${toBase}. Apps started without \`branchkit run\` can use that one: ${back}`
       );
       expect((await cli(["status", "--worktree", path])).out).toContain(`\n! ${toBase} — ${back}\n`);
-      expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env.local leads to shop_development");
+      expect((await cli(["check", "--worktree", path])).out).toContain("\n  DATABASE_URL in .env leads to shop_development");
 
       writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development")}\nDIRECT_URL=${uriFor(A_DB)}\n`);
       expect((await cli(["check", "--worktree", repo])).out).toContain(
@@ -623,7 +623,10 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       git(repo, "switch", "-q", "-c", "feature/a");
       const confirm = vi.fn(() => Promise.resolve(true));
       const { err } = await cli(["new", "--worktree", repo], { confirm, interactive: true });
-      expect(confirm).toHaveBeenCalledTimes(1);
+      // Enter is a yes: without the hook, the main branch would go on with this branch's database.
+      expect(confirm.mock.calls).toEqual([
+        [expect.stringContaining(`keeps using ${A_DB}, also on the main branch`), expect.stringContaining("git hook"), undefined, true],
+      ]);
       expect(err).toContain("added a git hook");
       git(repo, "switch", "-q", "-c", "feature/b");
       await cli(["new", "--worktree", repo], { confirm, interactive: true });

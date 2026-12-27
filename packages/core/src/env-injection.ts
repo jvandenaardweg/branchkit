@@ -137,6 +137,14 @@ export function isIgnored(worktreePath: string, targetFile: string): boolean {
   return own === 0 && !around.includes(1);
 }
 
+/** The innermost repo that a write to `targetFile` changes a file in, and that file's path in there. */
+export function repoOfEnvFile(worktreePath: string, targetFile: string): { file: string; repo: string } {
+  const base = realpathSync(worktreePath);
+  const path = resolve(base, writtenFile(base, targetFile));
+  const [repo] = reposOf(base, path);
+  return { file: relative(repo, path), repo };
+}
+
 /**
  * True when writing `targetFile` would change a file outside the worktree: projects link
  * a worktree's env file to the primary checkout's, and writing through that link would

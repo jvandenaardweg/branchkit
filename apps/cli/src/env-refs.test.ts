@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   databaseOf,
+  envFiles,
   envFor,
   envSpotProblem,
   type Family,
@@ -43,7 +44,6 @@ function checkout(files: Record<string, string>, ...tracked: string[]): string {
   return root;
 }
 const read = (root: string, file: string): string => readFileSync(join(root, file), "utf8");
-const envFiles = async (root: string): Promise<string[] | undefined> => (await lookForEnvFiles(root)).get(root);
 /** `opts` with the env files that both checkouts have now. */
 const looked = async <T extends { family: Family; mainWorktreeRoot: string }>(
   root: string,
@@ -202,8 +202,8 @@ describe("redirecting a worktree's env files", () => {
     const own = "URL=postgres://localhost:5432/analytics\n";
     const root = checkout({ "apps/api/index.js": "", "apps/web/.env": own, ".env": "URL=1\n" });
 
-    expect(await redirect(root, main)).toEqual({ changed: [{ file: "apps/api/.env.local", keys: ["URL"] }], left: [] });
-    expect(await envFiles(root)).toEqual([".env", "apps/api/.env.local", "apps/web/.env"]);
+    expect(await redirect(root, main)).toEqual({ changed: [{ file: "apps/api/.env", keys: ["URL"] }], left: [] });
+    expect(await envFiles(root)).toEqual([".env", "apps/api/.env", "apps/web/.env"]);
     expect(read(root, "apps/web/.env")).toBe(own);
   });
 
@@ -424,6 +424,30 @@ describe("the variables for a command", () => {
       worktreePath: root,
     });
     expect(env).toEqual({ DATABASE_URL: url, OTHER_URL: url });
+  });
+
+  it("the primary checkout's files count for what the worktree's of that name leaves out", async () => {
+    const main = checkout({
+      ".env": `DATABASE_URL=${BASE}\nDIRECT_URL=${BASE}\n`,
+      "apps/jobs/.env": `DATABASE_URL=postgres://localhost:5432/jobs\nSHOP_URL=${BASE}\n`,
+    });
+    // As `new` writes them: with only what leads to the project.
+    const root = checkout({ ".env": `DATABASE_URL=${url}\n`, "apps/jobs/.env": `SHOP_URL=${url}\n` });
+    const at = {
+      command: undefined,
+      database: BRANCH,
+      environment: {},
+      family,
+      key: "DATABASE_URL",
+      mainWorktreeRoot: main,
+      url,
+      worktreePath: root,
+    };
+    expect((await envWith({ ...at, cwd: root })).env).toMatchObject({ DATABASE_URL: url, DIRECT_URL: url });
+    const inJobs = await envWith({ ...at, cwd: join(root, "apps", "jobs") });
+    expect(inJobs.kept).toEqual({ file: "apps/jobs/.env", key: "DATABASE_URL" });
+    expect(inJobs.env).not.toHaveProperty("DATABASE_URL");
+    expect(inJobs.env).toHaveProperty("SHOP_URL", url);
   });
 
   it("says which test database it overrides", async () => {

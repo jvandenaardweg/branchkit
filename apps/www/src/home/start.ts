@@ -1,5 +1,5 @@
 import { startCopy } from "./copy";
-import { $, $$, attempt } from "./stage";
+import { $, $$, startAll } from "./stage";
 import type { Stage } from "./stage";
 
 /** The top bar offers the prompt once the hero's own buttons have scrolled away. */
@@ -192,13 +192,4 @@ function startDemo({ reduced, signal }: Stage) {
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
-/** Brings the static page to life. Returns how to stop it. */
-export function startHome() {
-  const controller = new AbortController();
-  const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
-  attempt("pictures", () => startPictures(stage));
-  attempt("demo", () => startDemo(stage));
-  attempt("copy", () => startCopy(stage));
-  attempt("header", () => startHeader(stage));
-  return () => controller.abort();
-}
+export const startHome = () => startAll({ pictures: startPictures, demo: startDemo, copy: startCopy, header: startHeader });

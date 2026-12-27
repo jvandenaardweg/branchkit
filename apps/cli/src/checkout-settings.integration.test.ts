@@ -49,7 +49,7 @@ suite("a project with settings of its own", () => {
     commit({ envKey: "POSTGRES_URL" });
     await ok("new", "--worktree", hotfix);
     expect(existsSync(saved())).toBe(false);
-    expect(read(hotfix, ".env.local")).toContain(`POSTGRES_URL=${uriFor("shop_dev_hotfix")}`);
+    expect(read(hotfix, ".env")).toContain(`POSTGRES_URL=${uriFor("shop_dev_hotfix")}`);
     expect(JSON.parse((await ok("env", "--json", "--worktree", hotfix)).out)).toMatchObject({
       env: { POSTGRES_URL: uriFor("shop_dev_hotfix") },
     });
@@ -61,7 +61,7 @@ suite("a project with settings of its own", () => {
     const third = join(project.tmp, "third");
     git("worktree", "add", "-q", third);
     const { err } = await ok("use-base", "--worktree", third, "--url", uriFor("shop"), "--yes");
-    expect(err).toContain("no env file here has a POSTGRES_URL");
+    expect(err).toContain("no POSTGRES_URL in the env files here leads to it");
     expect(JSON.parse(read(saved()))).toMatchObject({ injection: { key: "DATABASE_URL" } });
   }, 60_000);
 
@@ -97,7 +97,7 @@ suite("a project with settings of its own", () => {
     const { err } = await ok("new", "--worktree", hotfix);
     expect(err).toContain(`warning: allowRemote in ${join(hotfix, "branchkit.json")} does nothing`);
     expect(err).toContain(`warning: url in ${join(hotfix, "branchkit.json")} does nothing`);
-    expect(read(hotfix, ".env.local")).toContain(`OTHER_URL=${uriFor("shop_dev_hotfix")}`);
+    expect(read(hotfix, ".env")).toContain(`OTHER_URL=${uriFor("shop_dev_hotfix")}`);
 
     git("switch", "-q", "-c", "theirs");
     write(repo, { envKey: "OTHER_URL" });
@@ -192,7 +192,7 @@ suite("a project with settings of its own", () => {
       commit({ envFile: ".env.shared", envKey: "POSTGRES_URL", migrations: "db" });
       const { frames, saved: isSaved } = await guided(
         // Down from the base: right on to the tools. Then the summary, and past the offers.
-        [...key("e", "down", "return", "escape", "escape", "return"), ...key("return", "down", "down", "return")],
+        [...key("e", "down", "return", "escape", "escape", "return"), ...key("down", "down", "return")],
         { worktree: repo },
         { snapshot: false }
       );

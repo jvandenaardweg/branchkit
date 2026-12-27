@@ -38,12 +38,12 @@ describe("the base's connection string", () => {
     ["postgres://localhost/app # local", "postgres://localhost/app"],
     ["'postgres://localhost/app' ", "postgres://localhost/app"],
     ["postgres://localhost/old\nDATABASE_URL=postgres://localhost/app\r", "postgres://localhost/app"],
-  ])("is read from an env file as a loader reads it: %j", (line, url) => {
+  ])("is read from an env file as a loader reads it: %j", async (line, url) => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
     try {
       writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
-      expect(connectionCandidates({}, dir, savedSettingsOnly(null)).filter((candidate) => candidate.source === "dotenv")).toEqual([
-        { source: "dotenv", url },
+      expect((await connectionCandidates({}, dir, savedSettingsOnly(null))).filter((candidate) => candidate.source === "dotenv")).toEqual([
+        { file: ".env", source: "dotenv", url },
       ]);
     } finally {
       rmSync(dir, { recursive: true });
@@ -51,7 +51,9 @@ describe("the base's connection string", () => {
   });
 
   it("is refused when no database names can be derived from it", () => {
-    expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(/invalid baseDbName: "my-app"/);
+    expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(
+      /^the database "my-app" can't be the base: .+ for example to my_app,/
+    );
     for (const url of ["not a url", "mysql://localhost/app", "postgres://localhost", "postgres://localhost/"]) {
       expect(refusal(url)).toMatch(/^connection string must be a postgres:\/\/ URL that includes a database name/);
     }
@@ -147,6 +149,13 @@ describe("the local-only guard", () => {
   ])("refuses %s", (url) => {
     expect(refusal(url)).toMatch(REMOTE);
     expect(refusal(url, true)).toBeNull();
+  });
+
+  it("says what to do with the name of a container", () => {
+    const message = refusal("postgres://me:secret@db:5432/app");
+    expect(message).toMatch(/points at "db", which looks like the name of a container.+localhost:5432\/app`\. Pass --allow-remote when/);
+    expect(message).not.toContain("secret");
+    expect(refusal("postgres://db/app", true)).toBeNull();
   });
 
   // The driver dials the host/port PARAMETER, the pg tools the URL's own authority.

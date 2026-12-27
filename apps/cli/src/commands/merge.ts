@@ -3,7 +3,6 @@
  * base, or those of the base into a branch. The merge itself is @branchkit/node's; this module works out which
  * databases are meant and what `--take` settles, asks, and prints.
  */
-import { homedir } from "node:os";
 
 import { listStartCopies } from "@branchkit/core/db-catalog";
 import { RefusalError } from "@branchkit/core/errors";
@@ -25,13 +24,13 @@ import type { MergeSide } from "@branchkit/node/merge/state";
 import { hasMerge, type KeptMerge, keptMerges, undoMerge, type UndoRequest } from "@branchkit/node/merge/undo";
 import { assertCanMerge } from "@branchkit/node/merge/write";
 
-import { type CliContext, mainBranch, migrationsProblem } from "../context";
+import { type CliContext, mainBranch, migrationsProblem, shownSettings } from "../context";
 import { compareMigrations } from "../diff";
 import { confirmed, type Globals, type Io, print } from "../io";
 import { aboutStayed, cameOver, changedTables, keptLines, mergeFlags, mergeLines, type MergeResult } from "../output/merge-lines";
-import { escaped, formatAge, plural, quoted, tilde } from "../output/text";
+import { escaped, formatAge, plural, quoted } from "../output/text";
 import { painter } from "../output/text-width";
-import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME, shownSettingsPath } from "../settings";
+import { changeSettings, mergedSettings, type MergeSettings, mergeSettingsBeside, SETTINGS_FILENAME } from "../settings";
 import { isBaseName, namedBranchDb, onTheBase, ownDb, primaryOnBase, type Target, withTarget } from "./target";
 
 export interface MergeOptions {
@@ -269,9 +268,6 @@ function aboutReplaced({ branchDb, branchPath }: Place, base: string): string {
   const there = branchPath === null ? `\`${command}\` in a worktree of that branch` : `\`${command} --worktree ${quoted(branchPath)}\``;
   return `note: to bring back what ${branchDb} brought over before, first run ${there}: it asks about each row that is missing or older. Then run \`branchkit merge ${quoted(branchDb)}\` here again`;
 }
-
-const shownSettings = ({ inPrimary, mainWorktreeRoot, settingsFile }: CliContext): string =>
-  tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
 /** Remembers those of `typed` in the saved setup that the project's file says nothing of, and says so. */
 function remember(context: CliContext, typed: MergeSettings, io: Io): void {

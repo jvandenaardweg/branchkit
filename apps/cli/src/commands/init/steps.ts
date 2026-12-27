@@ -4,12 +4,11 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { detectInjectionTarget } from "@branchkit/core/env-injection";
 import { messageOf } from "@branchkit/core/errors";
 import { formatSize } from "@branchkit/core/format-size";
 import { connectionStringForDb } from "@branchkit/node/pg-client";
 
-import { assertBaseUrl } from "../../context";
+import { assertBaseUrl, type ConnectionCandidate, familyKey, savedBaseName } from "../../context";
 import { plural, tilde } from "../../output/text";
 import { hasOwnTools } from "../../own-tools";
 import { installedToolMajors, localToolsIssue, majorOfTool, runInstall, toolDirsByMajor } from "../../pg-tools";
@@ -18,7 +17,7 @@ import { isEnter, type Terminal } from "../../terminal";
 import type { InitOutcome } from "./init";
 import { type Choice, summaryLines } from "./init-view";
 import { type Screen, withProgress } from "./screen";
-import { type Base, familyKey, findLocalServer, type FoundServer, listBases, readServer, serverLabel, serverOnlyUrl } from "./server";
+import { type Base, findLocalServer, type FoundServer, listBases, readServer, serverLabel, serverOnlyUrl } from "./server";
 import { checkEnvFile, type Setup } from "./setup";
 
 /** Make `next` the base, after saying what the saved one's databases become. False when the user kept the old one. */
@@ -43,9 +42,31 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
   return true;
 }
 
+/** Which of the databases that the project's packages name: undefined for another one, null when the user backed out. */
+const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
+  screen.choose<ConnectionCandidate | null | undefined>(
+    "Which database do your branches start from?",
+    ["The env files of this project name several."],
+    [
+      ...candidates.map((candidate) => ({
+        label: savedBaseName(candidate.url),
+        note: `${serverLabel(candidate.url)}, from ${candidate.file}`,
+        value: candidate,
+      })),
+      { label: "Another one", value: undefined },
+    ]
+  );
+
 /** Pick a database from the server in use (a local one when nothing was found), or type a URL. False when the user backed out. */
 async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
+  const inPackages = base === null ? await setup.inPackages() : [];
+  if (inPackages.length > 0) {
+    const picked = await chooseFromPackages(screen, inPackages);
+    if (picked !== undefined) {
+      return picked !== null && switchBase(setup, screen, await setup.check(picked));
+    }
+  }
   // A URL that can't connect is one to correct, not a reason to offer some other server.
   let found: FoundServer | null = base === null ? await findLocalServer() : base.server && { server: base.server, url: base.url };
   let typed = base?.url ?? (found ? connectionStringForDb(found.url, "") : "postgres://localhost:5432/");
@@ -69,8 +90,8 @@ async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
         return false;
       }
       if (picked !== undefined) {
-        const source = picked === base?.name && !typedServer ? base.source : "picked";
-        if (await switchBase(setup, screen, await setup.check(connectionStringForDb(server.url, picked), source))) {
+        const from = picked === base?.name && !typedServer ? { file: base.file, source: base.source } : { source: "picked" as const };
+        if (await switchBase(setup, screen, await setup.check({ ...from, url: connectionStringForDb(server.url, picked) }))) {
           return true;
         }
         continue;
@@ -109,7 +130,7 @@ async function askBaseUrl(
     const probe = serverOnlyUrl(value);
     let listed: FoundServer;
     if (probe === null) {
-      const checked = await setup.check(value, "picked");
+      const checked = await setup.check({ source: "picked", url: value });
       if (checked.problem === null || checked.name !== "postgres" || checked.server === null) {
         base = checked;
         return checked.problem;
@@ -136,7 +157,7 @@ async function askBaseUrl(
 }
 
 async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
-  const detected = detectInjectionTarget(setup.worktreePath).targetFile;
+  const detected = setup.envFileFound();
   const files = [".env.local", ".env.development.local", ".envrc"];
   const notes = await Promise.all(
     files.map(async (file) => {
@@ -286,7 +307,7 @@ export async function confirmSummary(setup: Setup, terminal: Terminal, screen: S
       if (base === null) {
         await pickBase(setup, screen);
       } else if (base.problem !== null) {
-        setup.draft.base = await setup.check(base.url, base.source);
+        setup.draft.base = await setup.check(base);
       } else if (summary.envFileProblem === null) {
         // A base that --url switched to has not been through the change menu: say what it leaves, once.
         if (await switchBase(setup, screen, base)) {

@@ -7,7 +7,7 @@ With it, your agent:
 
 - asks you once before it changes the database: a branched database, or the shared one? The shared
   one is your dev database.
-- takes a branched one when nobody can answer, for example while you're away, and tells you.
+- takes a branched one when nobody can answer, for example in a scheduled run, and tells you.
 - saves a checkpoint before a risky change, and goes back to it when the change goes wrong.
 - never merges a branch's data into your dev database unless you ask for it.
 
@@ -15,8 +15,8 @@ You can [read the skill](../apps/cli/skill/SKILL.md), or print it with `branchki
 
 ## Help your agent remember
 
-An agent decides by itself when to read a skill, so it can miss the question. `branchkit init` offers
-two things that help:
+An agent decides by itself when to read a skill, so it can miss the question. `branchkit init` asks
+once whether you use a coding agent. A yes installs the skill and adds two things that help:
 
 - a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents read in
   every session

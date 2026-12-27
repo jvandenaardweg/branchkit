@@ -5,31 +5,44 @@ import { homedir } from "node:os";
 import { basename, posix } from "node:path";
 
 import { listManagedDbs } from "@branchkit/core/db-catalog";
-import { detectInjectionTarget, isIgnored } from "@branchkit/core/env-injection";
+import { isIgnored } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
-import { canShare } from "@branchkit/node/shared-counters";
 
 import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
   type CliContext,
+  type ConnectionCandidate,
   connectionCandidates,
   detectMigration,
+  familyKey,
   isDerivedDb,
   locateRepo,
   mainBranch,
   migrationToolName,
   namingFor,
+  packageCandidates,
   type RepoPlace,
   savedBaseName,
+  serverKey,
   withContext,
 } from "../../context";
-import { envSpot, envSpotProblem, familyOf, findEnvRefs, isLeftover, lookForEnvFiles, onlyForTests, removeLeftover } from "../../env-refs";
+import {
+  detectEnvFile,
+  envSpot,
+  envSpotProblem,
+  familyOf,
+  findEnvRefs,
+  isLeftover,
+  lookForEnvFiles,
+  onlyForTests,
+  removeLeftover,
+} from "../../env-refs";
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
@@ -45,7 +58,7 @@ import {
 } from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
-import { type Base, checkBase, familyKey, findBase, type Server, serverKey, serverLabel } from "./server";
+import { type Base, type BaseSource, checkBase, findBase, type Server, serverLabel } from "./server";
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
 export async function checkEnvFile(
@@ -57,20 +70,16 @@ export async function checkEnvFile(
     return { ignored: false, note: null, problem: `${problem}. Choose another file that git ignores.` };
   }
   const ignored = isIgnored(worktreePath, file);
-  return { ignored, note: ignored ? "ignored by git" : "not in .gitignore yet", problem: null };
+  return { ignored, note: ignored ? "ignored by git" : "not ignored by git yet: this setup does that", problem: null };
 }
 
 /** The values being set up. */
 interface Draft {
-  /** Undefined while that was not asked, or not answered. */
-  autoPrune?: boolean;
   base: Base | null;
   /** Null: whichever env file each worktree has. */
   envFile: string | null;
   envKey: string;
   pgBinDir?: string;
-  /** Undefined while that was not asked, or not answered. */
-  sharedIds?: boolean;
 }
 
 /** A worktree that still has its connection string where the setup wrote it before a switch of env file or variable. */
@@ -176,14 +185,12 @@ export class Setup {
       throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
     const setup = new Setup(globals, place, settings, {
-      autoPrune: saved?.autoPrune,
       base: null,
       envFile: opts.envPath ?? envFile.value,
       envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
-      sharedIds: saved?.sharedIds,
     });
-    const candidates = connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
+    const candidates = await connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
     return setup;
   }
@@ -196,7 +203,7 @@ export class Setup {
   async chooseRemote(allow: boolean): Promise<void> {
     this.allowRemoteChosen = allow;
     const { base } = this.draft;
-    this.draft.base = base && (await this.check(base.url, base.source));
+    this.draft.base = base && (await this.check(base));
   }
 
   /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
@@ -236,12 +243,22 @@ export class Setup {
     }
   }
 
-  check(url: string, source: Base["source"]): Promise<Base> {
-    return checkBase(url, source, this.allowsRemote(source));
+  check(base: BaseSource): Promise<Base> {
+    return checkBase(base, this.allowsRemote(base.source));
+  }
+
+  /** The databases that the project's packages name. With one it is found already, with more they are to choose from. */
+  inPackages(): Promise<ConnectionCandidate[]> {
+    return packageCandidates(this.mainWorktreeRoot, this.draft.envKey);
   }
 
   envFileShown(): string {
-    return this.draft.envFile ?? detectInjectionTarget(this.worktreePath).targetFile;
+    return this.draft.envFile ?? this.envFileFound();
+  }
+
+  /** The env file that a worktree gets when none is chosen. */
+  envFileFound(): string {
+    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey);
   }
 
   async envProblem(): Promise<string | null> {
@@ -285,12 +302,6 @@ export class Setup {
       return "this worktree";
     }
     return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
-  }
-
-  /** Whether branches of this base could take their ids from it, and that would help. */
-  canShareIds(): Promise<boolean> {
-    const { name, url } = this.draft.base as Base;
-    return canShare(url, name).catch(() => false);
   }
 
   snapshotName(): string {
@@ -338,6 +349,7 @@ export class Setup {
     const checked = invalid === null ? await checkEnvFile(this.worktreePath, file) : { note: null, problem: invalid };
     return {
       base: base && {
+        file: base.file,
         name: base.name,
         problem: base.problem,
         server: serverLabel(base.url),
@@ -362,20 +374,20 @@ export class Setup {
   }
 
   save(): void {
-    const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
+    const { base, envFile, envKey, pgBinDir } = this.draft;
     const { fromProject, saved } = this;
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "NO_CONNECTION_STRING" });
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
-      autoPrune,
+      autoPrune: saved?.autoPrune,
       // A copy of what the project says would stay behind when that changes.
       envFile: fromProject.envFile ? saved?.envFile : (envFile ?? undefined),
       envKey: fromProject.envKey ? (saved?.envKey ?? DEFAULT_ENV_KEY) : envKey,
       merge: saved?.merge,
       pgBinDir,
-      sharedIds,
+      sharedIds: saved?.sharedIds,
       url: base.url,
     });
   }

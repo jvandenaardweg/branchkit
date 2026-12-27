@@ -196,6 +196,19 @@ describe("on the terminal that it is started from", () => {
     expect(tty.written()).toMatch(/\[y\/N\] .*\n$/);
   });
 
+  it.each([
+    ["\r", true],
+    ["y\r", true],
+    ["n\r", false],
+    ["what\r", false],
+  ])("takes Enter for a yes where that is easy to take back: %j", async (typed, agreed) => {
+    tty = fakeTty();
+    const answer = defaultIo().confirm("It stays.", "Add it?", undefined, true);
+    await vi.waitFor(() => expect(tty.written()).toContain("It stays. Add it? [Y/n] "));
+    tty.type(typed);
+    expect(await answer).toBe(agreed);
+  });
+
   it("says what is wrong when it can't ask", async () => {
     tty = fakeTty();
     vi.spyOn(process.stderr, "write").mockImplementation(() => {

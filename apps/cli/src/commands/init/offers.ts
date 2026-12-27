@@ -1,13 +1,13 @@
 /**
- * What `init` offers once the setup is there: the agent skill, a line in .gitignore, and moving old URLs out of the way.
+ * What `init` does once the setup is saved: keep the env file out of git, and offer the agent skill and to move old URLs.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, posix } from "node:path";
+import { dirname } from "node:path";
 
+import { repoOfEnvFile } from "@branchkit/core/env-injection";
 import { execGit } from "@branchkit/node/exec-git";
 
-import { DAYS_KEPT } from "../../actions/left-over";
-import { allowCommands, commandsAllowed, noteTargets, SAFE_COMMANDS, writeNote } from "../../agents";
+import { allowCommands, commandsAllowed, noteTargets, writeNote } from "../../agents";
 import { plural, wrap } from "../../output/text";
 import { installSkill, skillInstalled } from "../../skill";
 import type { Moved } from "./init";
@@ -22,154 +22,80 @@ export interface AgentSetup {
   skill: string | null;
 }
 
+/** Offer the note alone, for `files`. Null when the user backed out. */
+const offerNote = (targets: ReturnType<typeof noteTargets>, files: string, screen: Screen): Promise<boolean | null> =>
+  screen.choose(
+    `Add a note to ${files}?`,
+    [
+      "Agents read it in every session, so they ask about the database even without the skill.",
+      "It is a file you commit, so your team gets it too.",
+    ],
+    [
+      { label: "Yes, add it", note: targets.some((target) => target.create) ? `creates ${files}` : "eight lines at the end", value: true },
+      { label: "No", value: false },
+    ]
+  );
+
 /**
- * Offer the agent skill, with the commands agents may run without asking, unless both are in place;
- * then the note in the project's agent instructions, unless it is there.
+ * Offer the agent skill, with the commands agents may run without asking and the note in the project's agent instructions. Where
+ * the first two are in place, which is for every repo, only the note is offered. Nothing is asked when that is there too.
  */
 export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<AgentSetup> {
   const done: AgentSetup = { allowedIn: null, noteIn: [], skill: null };
+  const targets = noteTargets(setup.worktreePath);
+  const files = targets.map((target) => target.file).join(" and ");
   if (!(skillInstalled() && commandsAllowed())) {
-    const picked = await screen.choose<"all" | "skill" | "skip">(
+    const picked = await screen.choose<"all" | "no" | "skill">(
       "Do you use an AI coding agent?",
-      ["The Branchkit skill tells it to ask you before its work touches the database:", "a branched database, or the shared one?"],
+      // Wrapped, so that what a yes changes is never cut off.
       [
-        {
-          label: "Install the skill and allow its safe commands",
-          note: `in every repo, Claude Code may run ${SAFE_COMMANDS.join(", ")} without asking`,
-          value: "all",
-        },
-        {
-          label: "Install the skill only",
-          note: "for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot",
-          value: "skill",
-        },
-        { label: "Skip", note: "`branchkit skill install` does it later", value: "skip" },
+        "It then asks you before its work touches the database: a branched database, or the shared one?",
+        `Yes installs the Branchkit skill and lets Claude Code run its safe commands without asking${files && `. It also puts a note in ${files}, for you to commit`}.`,
+      ].flatMap((text) => wrap(text, screen.width - 1)),
+      [
+        { label: "Yes, set it up", value: "all" },
+        { label: "Only the skill", note: "changes nothing in this project", value: "skill" },
+        { label: "No", note: "`branchkit skill install` does it later", value: "no" },
       ]
     );
     if (picked !== "all" && picked !== "skill") {
       return done;
     }
     done.skill = installSkill().path;
-    if (picked === "all") {
-      try {
-        done.allowedIn = allowCommands();
-      } catch {
-        // Settings it can't read are left as they are; the commands just ask.
-      }
+    if (picked === "skill") {
+      return done;
     }
-  }
-  const targets = noteTargets(setup.worktreePath);
-  if (targets.length > 0) {
-    const files = targets.map((target) => target.file).join(" and ");
-    const add = await screen.choose(
-      `Add a note to ${files}?`,
-      [
-        "Agents read it in every session, so they ask about the database even without the skill.",
-        "It is a file you commit, so your team gets it too.",
-      ],
-      [
-        {
-          label: "Yes, add it",
-          note: targets.some((target) => target.create) ? `creates ${files}` : "eight lines at the end",
-          value: true,
-        },
-        { label: "No", value: false },
-      ]
-    );
-    if (add) {
-      done.noteIn = writeNote(setup.worktreePath);
+    try {
+      done.allowedIn = allowCommands();
+    } catch {
+      // Settings it can't read are left as they are; the commands just ask.
     }
+  } else if (targets.length === 0 || !(await offerNote(targets, files, screen))) {
+    return done;
   }
+  done.noteIn = writeNote(setup.worktreePath);
   return done;
 }
 
 /**
- * Offer to keep an env file that git would pick up out of it: the file gets a connection string. The rule goes
- * into the repo's own exclude file, which its worktrees share and no commit carries. Returns that file.
+ * Keep an env file that git would pick up out of it: the file gets a connection string. The rule goes into the repo's own
+ * exclude file, which its worktrees share and no commit carries. Returns that file, or null when nothing had to change.
  */
-export async function offerIgnore(setup: Setup, screen: Screen): Promise<string | null> {
+export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   const file = setup.envFileShown();
-  const { ignored, problem } = await checkEnvFile(setup.worktreePath, file);
-  if (ignored || problem !== null) {
+  if ((await checkEnvFile(setup.worktreePath, file)).ignored) {
     return null;
   }
-  const add = await screen.choose(
-    `Keep ${file} out of git?`,
-    ["It will hold your database URL, and git does not ignore it yet."],
-    [
-      { label: "Yes, ignore it in this repo", note: "one line in .git/info/exclude, nothing to commit", value: true },
-      { label: "No, leave it", note: "add it to .gitignore yourself", value: false },
-    ]
-  );
-  if (!add) {
-    return null;
-  }
-  const git = ["-C", setup.worktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
+  // Not what git finds from the file's folder: a project can hold a folder that only looks like a repo.
+  const { file: inRepo, repo } = repoOfEnvFile(setup.worktreePath, file);
+  const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
   const path = (await execGit(git)).stdout.trim();
-  const rule = `/${posix.normalize(file)}`;
+  // A folder such as `[id]` is a pattern to git otherwise.
+  const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
   mkdirSync(dirname(path), { recursive: true });
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
   return path;
-}
-
-/**
- * Offer to have branches take their ids from the base, once, and only when it has ids that count up. Returns whether they
- * will. No is what happens without an answer too, but then the next `init` asks again.
- */
-export async function offerSharedIds(setup: Setup, screen: Screen): Promise<boolean> {
-  if (setup.draft.sharedIds !== undefined || !(await setup.canShareIds())) {
-    return false;
-  }
-  const base = setup.baseName;
-  const about = [
-    "Branches that add rows side by side give them the same ids, and a merge then leaves rows behind.",
-    `With one branch at a time, \`branchkit promote\` is enough: it replaces ${base} with a copy.`,
-    `This adds a hidden function to ${base}, and a role to your Postgres server that can only count.`,
-  ];
-  const picked = await screen.choose(
-    "Give new rows ids that no other branch uses? (experimental)",
-    about.flatMap((text) => wrap(text, screen.width - 1)),
-    [
-      { label: "No", note: "adds nothing, and `branchkit config --shared-ids on` turns it on later", value: false },
-      { label: "Yes", note: `branches that you make from now on take their ids from ${base}`, value: true },
-    ]
-  );
-  if (picked === null) {
-    return false;
-  }
-  setup.draft.sharedIds = picked;
-  setup.save();
-  return picked;
-}
-
-/** Offer to have `new` drop the databases that are left over, once. Returns whether it will. Without an answer the next `init` asks again. */
-export async function offerAutoPrune(setup: Setup, screen: Screen): Promise<boolean> {
-  if (setup.draft.autoPrune !== undefined) {
-    return false;
-  }
-  const about = [
-    "When a worktree or branch is gone, its database stays behind and takes up space.",
-    "A database that is dropped is gone for good: there is no backup.",
-  ];
-  const picked = await screen.choose(
-    "Drop left-over databases automatically?",
-    about.flatMap((text) => wrap(text, screen.width - 1)),
-    [
-      {
-        label: "No",
-        note: "`branchkit prune` drops them when you want, and `branchkit config --auto-prune on` turns this on later",
-        value: false,
-      },
-      { label: "Yes", note: `\`branchkit new\` drops one when its worktree or branch has been gone for ${DAYS_KEPT} days`, value: true },
-    ]
-  );
-  if (picked === null) {
-    return false;
-  }
-  setup.draft.autoPrune = picked;
-  setup.save();
-  return picked;
 }
 
 /**

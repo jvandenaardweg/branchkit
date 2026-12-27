@@ -4,6 +4,8 @@
 
 # Branchkit
 
+Free, open source database branching for your local Postgres.
+
 [![Latest release](https://img.shields.io/github/v/release/jvandenaardweg/branchkit)](https://github.com/jvandenaardweg/branchkit/releases/latest)
 [![License](https://img.shields.io/github/license/jvandenaardweg/branchkit)](LICENSE)
 
@@ -19,8 +21,7 @@ whatever you like in it, and your other branches keep working. That helps when y
 two features, and even more when a few AI agents work at the same time.
 
 It uses the Postgres you already run, also in Docker, and works with any ORM. There is no account,
-and your data stays on your machine. It's made for local development, so keep it away from
-production.
+and your data stays on your machine. It's for local development, not for production.
 
 ## Install
 
@@ -28,9 +29,9 @@ production.
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, git and a local Postgres. The script installs into your home folder and
-never uses sudo. You can [read it first](apps/cli/install.sh), and
-[uninstall](apps/cli/README.md#uninstall) whenever you want.
+You need macOS or Linux, git and a local Postgres. The script installs into your home folder,
+without sudo. You can [read it first](apps/cli/install.sh), and
+[uninstall](apps/cli/README.md#uninstall) later.
 
 ## Get started
 
@@ -49,17 +50,18 @@ branchkit new
 branchkit run -- npm run dev
 ```
 
-Switch to another branch while that runs, and Branchkit restarts your app on the right database.
-If you use git worktrees, run `branchkit new` in the worktree instead.
+Say yes when it offers a git hook: then your env file follows when you switch branches. Switch while
+your app runs, and Branchkit restarts it on the right database. With git worktrees, run
+`branchkit new` in the worktree instead.
 
-When you're done with the branch, `branchkit rm` drops its database. You can also
+When you're done with the branch, `branchkit rm` drops its database. You can
 [merge your changes back](docs/commands.md#bring-the-data-back) first.
 
 ## Use it with AI agents
 
 The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and
 GitHub Copilot. Your agent then asks before it changes your database: a branched database, or the
-shared one? If you're not there to answer, it takes a branched one and tells you.
+shared one? When nobody can answer, it takes a branched one and tells you.
 
 Your agent can do the whole setup too. Paste this:
 
@@ -80,7 +82,7 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Contributing
 
-Is something broken or missing? [Open an issue](https://github.com/jvandenaardweg/branchkit/issues),
+Something broken or missing? [Open an issue](https://github.com/jvandenaardweg/branchkit/issues),
 or run `branchkit feedback` to start one from your terminal. To work on the code, read
 [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems [in private](SECURITY.md).
 
