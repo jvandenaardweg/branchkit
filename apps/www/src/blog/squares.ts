@@ -1,4 +1,4 @@
-/** The green squares of the share images (scripts/article-images.mjs), which pile up in the corner of a card. */
+/** The green squares of the share images (scripts/article-images.mjs), which pile up in a corner. */
 export interface Square {
   x: number;
   y: number;
@@ -10,10 +10,9 @@ export interface Square {
 }
 export type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
 
-/** From the middle of one square to the next. */
-const STEP = 12;
 const GREENS = ["#2fbf7d", "#17a567", "#0a8f55", "#3fd693"];
 const BRIGHT = "#7ff0bb";
+const GRAY = "#8b8a82";
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const smooth = (value: number) => clamp(value) ** 2 * (3 - 2 * clamp(value));
@@ -31,42 +30,95 @@ function numbers(seed: number) {
 const gap = (boxes: Box[], x: number, y: number) =>
   Math.min(...boxes.map(({ left, top, right, bottom }) => Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom))));
 
-interface Pile {
+interface Shape {
+  /** From the middle of one square to the next. */
+  step: number;
+  /** Where the pile starts, from the top. Above it are only loose squares. */
+  top: (x: number, width: number, height: number, wave: number) => number;
+  /** How far into the pile the squares get their full size and color. */
+  deep: number;
+  /** How far above the pile there are loose squares. */
+  loose: number;
+  /** Also a few small gray squares behind it, up to the top. */
+  gray?: boolean;
+}
+
+/** `high` and `wide` say how much of the place the corner takes, from 0 to 1. */
+const opening = (high: number, wide: number, shape: Pick<Shape, "step" | "deep" | "loose">): Shape => ({
+  ...shape,
+  gray: true,
+  top: (x, width, height, wave) =>
+    height *
+      (1 - high * smooth((x / width - 1 + wide) / wide) ** 1.3 - 0.054 * Math.sin(x / 95 + wave) - 0.032 * Math.sin(x / 41 + wave + 1)) +
+    10,
+});
+const cardRise = (x: number, width: number) => smooth((x / width - 0.08) / 0.92);
+
+/** The stylesheet picks one of these with `--pile`, because it depends on the place and the size of the screen. */
+const SHAPES = {
+  card: {
+    step: 12,
+    deep: 190,
+    loose: 45,
+    top: (x, width, height, wave) =>
+      height * (1 - 0.86 * cardRise(x, width) ** 1.25 - 0.07 * Math.sin(x / 61 + wave) - 0.05 * Math.sin(x / 27 + wave * 2)) + 16,
+  },
+  /** On phones a card has them in a row along its bottom. */
+  "card-row": {
+    step: 12,
+    deep: 190,
+    loose: 45,
+    top: (x, width, height, wave) => height * (0.6 - 0.5 * cardRise(x, width)) - 7 * Math.sin(x / 37 + wave),
+  },
+  /** The top of an article. */
+  opening: opening(0.62, 0.36, { step: 14, deep: 190, loose: 34 }),
+  "opening-small": opening(0.26, 0.62, { step: 12, deep: 95, loose: 26 }),
+} satisfies Record<string, Shape>;
+export type Pile = keyof typeof SHAPES;
+
+interface Place {
   /** Every article has its own squares, which stay the same: its slug decides. */
   slug: string;
+  pile: Pile;
   width: number;
   height: number;
-  /** Along the whole bottom of a card, instead of in its corner. */
-  low: boolean;
-  /** The texts and buttons of the card. No square comes close to one. */
+  /** The texts and buttons there. No square comes close to one. */
   texts: Box[];
 }
 
-export function squaresOf({ slug, width, height, low, texts }: Pile): Square[] {
+export function squaresOf({ slug, pile, width, height, texts }: Place): Square[] {
+  const { step, top, deep, loose, gray }: Shape = SHAPES[pile];
   const seed = new TextEncoder().encode(slug).reduce((sum, byte) => (sum * 31 + byte) % 1_000_003, 7) + 11;
   const random = numbers(seed);
-  const wave = seed % 7;
-  /** Where the pile starts, from the top. Above it are only loose squares. */
-  const top = (x: number) => {
-    const right = smooth((x / width - 0.08) / 0.92);
-    return low
-      ? height * (0.6 - 0.5 * right) - 7 * Math.sin(x / 37 + wave)
-      : height * (1 - 0.86 * right ** 1.25 - 0.07 * Math.sin(x / 61 + wave) - 0.05 * Math.sin(x / 27 + wave * 2)) + 16;
-  };
-  const squares: Square[] = [];
   // The grid starts in the corner, so the squares there are whole. At the top none is cut off either.
-  for (let y = height - STEP / 2; y >= STEP / 2; y -= STEP) {
-    for (let x = width - STEP / 2; x > -STEP / 2; x -= STEP) {
+  const columns = Array.from({ length: Math.ceil(width / step) }, (_, i) => width - step / 2 - i * step);
+  const rows = Array.from({ length: Math.floor(height / step) }, (_, i) => height - step / 2 - i * step);
+  const squares: Square[] = [];
+  if (gray) {
+    // Some rows and columns have more of them than others.
+    const [inColumn, inRow] = [columns.map(random), rows.map(random)];
+    for (const [i, y] of rows.entries()) {
+      for (const [j, x] of columns.entries()) {
+        const [chance, extra] = [random(), random()];
+        const alpha = 0.21 * smooth((x / width - 0.55) / 0.4) * (0.25 + extra * 0.75);
+        if (alpha > 0 && chance < 0.1 + inColumn[j] * inRow[i] * 0.5 && gap(texts, x, y) > 7) {
+          squares.push({ x, y, size: (4.5 * step) / 14, color: GRAY, alpha, at: extra * 0.6 });
+        }
+      }
+    }
+  }
+  for (const y of rows) {
+    for (const x of columns) {
       const [chance, extra, bright, green] = [random(), random(), random(), random()];
-      const below = y - top(x);
-      const depth = clamp(below / 190 + 0.12);
+      const below = y - top(x, width, height, seed % 7);
+      const depth = clamp(below / deep + 0.12);
       const space = gap(texts, x, y);
-      const share = below < 0 ? Math.exp(below / 45) * 0.55 : 0.55 + depth * 0.45;
-      if (space >= STEP && chance < share * smooth((space - 6) / 46)) {
+      const share = below < 0 ? Math.exp(below / loose) * 0.55 : 0.55 + depth * 0.45;
+      if (space >= 12 && chance < share * smooth((space - 6) / 46)) {
         squares.push({
           x,
           y,
-          size: Math.min(STEP, 2.6 + clamp(depth * 1.1 + extra * 0.25) * 7.3),
+          size: Math.min(step, ((3 + clamp(depth * 1.1 + extra * 0.25) * 8.5) * step) / 14),
           color: bright < 0.07 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
           alpha: 0.35 + 0.55 * clamp(depth + 0.2),
           // From the corner to the left and up.

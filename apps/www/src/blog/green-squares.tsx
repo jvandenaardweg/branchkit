@@ -2,15 +2,15 @@ import { useEffect, useRef } from "react";
 
 import { $$ } from "../home/stage";
 import { paint, squaresOf } from "./squares";
-import type { Box, Square } from "./squares";
+import type { Box, Pile, Square } from "./squares";
 
 /** How long it takes until all squares are there, in milliseconds. */
 const TAKES = 1100;
 
-/** Every line of text in the card, and its button. */
-function textsOf(card: HTMLElement): Box[] {
+/** Every line of text in the same place, and the button. */
+function textsOf(place: HTMLElement): Box[] {
   const range = document.createRange();
-  return $$(":is(h2, h3, p, .btn)", card).flatMap((part) => {
+  return $$(":is(h1, h2, h3, p, .btn)", place).flatMap((part) => {
     if (part.matches(".btn")) {
       return [part.getBoundingClientRect()];
     }
@@ -19,10 +19,10 @@ function textsOf(card: HTMLElement): Box[] {
   });
 }
 
-/** Draws the squares behind the text of a card. They come in once, when the card comes into view. */
+/** Draws the squares. They come in once, when the canvas comes into view. */
 function start(canvas: HTMLCanvasElement, slug: string) {
   const context = canvas.getContext("2d");
-  // Some browsers don't let a page draw, against tracking. The card is complete without the squares.
+  // Some browsers don't let a page draw, against tracking. The page is complete without the squares.
   if (!context) {
     return;
   }
@@ -42,9 +42,8 @@ function start(canvas: HTMLCanvasElement, slug: string) {
       right: box.right - left,
       bottom: box.bottom - top,
     }));
-    // The stylesheet puts them in a row of their own on phones.
-    const low = getComputedStyle(canvas).getPropertyValue("--low") !== "";
-    squares = squaresOf({ slug, width, height, low, texts });
+    const pile = getComputedStyle(canvas).getPropertyValue("--pile") as Pile;
+    squares = squaresOf({ slug, pile, width, height, texts });
     canvas.width = Math.round(width * devicePixelRatio);
     canvas.height = Math.round(height * devicePixelRatio);
     context.scale(devicePixelRatio, devicePixelRatio);
@@ -62,7 +61,7 @@ function start(canvas: HTMLCanvasElement, slug: string) {
   };
   const sizes = new ResizeObserver(measure);
   sizes.observe(canvas);
-  document.fonts.ready.then(measure);
+  void document.fonts.ready.then(measure);
   const views = new IntersectionObserver(
     (entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting)) {
@@ -82,8 +81,8 @@ function start(canvas: HTMLCanvasElement, slug: string) {
   };
 }
 
-/** Green squares in the corner of a card, other ones for every article. */
-export function CardSquares({ slug }: { slug: string }) {
+/** Green squares in the corner of a card and at the top of an article, behind the text. Every article has its own. */
+export function GreenSquares({ slug }: { slug: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => start(canvas.current as HTMLCanvasElement, slug), [slug]);
   return <canvas ref={canvas} aria-hidden="true" />;

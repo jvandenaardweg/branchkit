@@ -22,6 +22,9 @@
 .a-head::after { clip-path: inset(12px 0 0); }
 .a-head h1 { max-width: 15em; font-size: clamp(44px, 5vw, 64px); } .a-head .over + h1 { margin-top: 18px; font-size: clamp(34px, 4.2vw, 56px); }
 .a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
+/* The green squares are behind the text, and in front of the background of the card or the page. */
+:is(.a-head, .a-card) canvas { position: absolute; right: 0; bottom: 0; pointer-events: none; } :is(.a-head, .a-card) canvas + div { position: relative; }
+.a-head canvas { --pile: opening; width: 100%; height: 100%; }
 .with-cover { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; column-gap: 30px; padding: 0; }
 .with-cover > div { padding: 60px var(--in); } .with-cover .over + h1 { font-size: clamp(34px, 3.6vw, 46px); }
 .with-cover .cover { --panel: var(--ground); padding-right: 30px; }
@@ -65,8 +68,7 @@
 .a-card .go { display: flex; margin-top: auto; padding-top: 24px; } .go .btn { min-height: 46px; }
 @media (hover: hover) { .a-card:hover :is(h2, h3) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } .a-card:hover .btn.line { background: #232321; box-shadow: inset 0 0 0 1px #6d6d67; } }
 .a-card { transition: background-color .15s; } .a-card:active { background: #181816; } .a-card:active .btn.line { background: #2a2a28; }
-/* The squares are behind the text, and in front of the card's own background. */
-.a-card canvas { position: absolute; right: 0; bottom: 0; width: 62%; height: 62%; pointer-events: none; } .a-card canvas + .txt { position: relative; }
+.a-card canvas { --pile: card; width: 62%; height: 62%; }
 .big .panel { padding-block: 24px; } .big .txt { padding-block: 34px 32px; }
 .big h2 { font-size: clamp(26px, 2.5vw, 34px); line-height: 1.15; letter-spacing: -.026em; }
 .big p:not(.meta) { margin-top: 14px; font-size: 18px; } .big .meta { font-size: 16px; }
@@ -236,7 +238,7 @@
   .three > :last-child:nth-child(odd) { grid-column: span 2; flex-direction: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
-  .a-head .sub { margin-top: 16px; font-size: 17px; }
+  .a-head .sub { margin-top: 16px; font-size: 17px; } .a-head canvas { --pile: opening-small; }
   .prose { padding-block: 30px 34px; } .prose h2 { margin-top: 60px; } .prose > .opening { margin-block: 64px 40px; padding-block: 40px 36px; }
   .code pre { padding: 16px; font-size: 13.5px; }
   .prose .install-box code { font-size: 13.5px; } .install-box > div { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 18px; } .install-box .btn { grid-area: auto; margin-top: 8px; } li > .install-box { margin-left: -22px; }
@@ -252,7 +254,7 @@
   .strip { flex-wrap: wrap; gap: 12px; } .strip .by { flex: 0 0 100%; } .copy-page, .copy-page .btn:first-child { flex: 1; }
   .strip .meta { font-size: 15px; } .strip .name b { font-size: 16px; } .strip .author { width: 40px; height: 40px; } .strip .whole + .whole { display: block; } .strip .whole + .whole i { display: none; }
   .blog .panel { padding: 14px calc(var(--in) - 2.8%); } .blog .txt { padding: 22px var(--in) 24px; } .go .btn { width: 100%; }
-  .a-card canvas { --low: 1; width: 100%; height: 74px; } .blog .a-card canvas + .txt { padding-bottom: 84px; }
+  .a-card canvas { --pile: card-row; width: 100%; height: 74px; } .blog .a-card canvas + .txt { padding-bottom: 84px; }
   .written-by { padding: 18px 16px 20px; } .written-by .by { gap: 12px; } .written-by .profiles { margin-right: -6px; } .written-by .profiles a { width: 34px; }
   .where { border-inline: 0; } .where .list { left: 0; right: 0; padding-inline: 8px; border-inline: 0; } .where ul { columns: auto; }
   .prose { font-size: 17px; line-height: 1.62; } .prose h2 { font-size: 26px; } .prose h3 { font-size: 21px; }
@@ -269,7 +271,7 @@
 /* ---------- On paper: dark text on white, and only the article itself ---------- */
 @media print {
   :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
-  .blog :is(.top, .skip, .copy-page, .where, .side, .copy, .to-here, .profiles, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
+  .blog :is(.top, .skip, .a-head canvas, .copy-page, .where, .side, .copy, .to-here, .profiles, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
   .blog :is(.body, .prose, .a-head:has(.over), .with-cover > div, .strip) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
   .with-side, .with-cover { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
   .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }

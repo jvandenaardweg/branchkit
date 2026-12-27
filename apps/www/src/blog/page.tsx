@@ -10,11 +10,11 @@ import { startPictures } from "../home/start";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
-import { CardSquares } from "./card-squares";
 import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
 import { Figure } from "./figures";
+import { GreenSquares } from "./green-squares";
 import { InstallBox } from "./install";
 import { useCopy } from "./use-copy";
 import { Opening, Ways } from "./ways";
@@ -70,7 +70,7 @@ const Card = ({ article, big, next }: CardProps) => (
         <Cover scene={article.cover} />
       </div>
     ) : (
-      <CardSquares slug={article.slug} />
+      <GreenSquares slug={article.slug} />
     )}
     <div className="txt">
       <p className="meta">
@@ -324,6 +324,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
     <BlogLayout path={articlePath(article.slug)}>
       <article>
         <div className={article.cover ? "cell a-head with-cover" : "cell a-head"}>
+          {!article.cover && <GreenSquares slug={article.slug} />}
           <div>
             <p className="over">
               <a href="/blog">Blog</a>

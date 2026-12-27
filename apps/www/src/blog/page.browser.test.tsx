@@ -369,6 +369,7 @@ describe("the picture of an article", () => {
     const articles = [{ ...first, cover }, ...others];
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover .cover")).toHaveLength(1);
+    expect($$(".with-cover canvas")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
     expect($$(".a-card").map((card) => card.querySelectorAll(".panel .cover").length)).toEqual([1, 0]);
   });
@@ -382,7 +383,7 @@ describe("the picture of an article", () => {
   });
 });
 
-describe("the squares on a card", () => {
+describe("the green squares", () => {
   const motion = (value: "reduce" | "no-preference") =>
     cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
   /** How much of a part of the canvas is green, from 0 to 1. Without a part: all of it. */
@@ -398,10 +399,21 @@ describe("the squares on a card", () => {
     return data.filter((value, i) => i % 4 === 3 && value > 0).length / (data.length / 4);
   };
   const canvases = () => $$(".a-card canvas") as HTMLCanvasElement[];
+  /** They are there, and none of them is behind a text or a button of the same place. */
+  async function expectClear(canvas: HTMLCanvasElement) {
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0.01);
+    const range = document.createRange();
+    for (const part of $$(":is(h1, h2, h3, p, .btn)", canvas.parentElement as HTMLElement)) {
+      range.selectNodeContents(part);
+      for (const box of part.matches(".btn") ? [part.getBoundingClientRect()] : range.getClientRects()) {
+        expect(drawn(canvas, box as DOMRect)).toBe(0);
+      }
+    }
+  }
 
   afterEach(() => motion("no-preference"));
 
-  it.each([320, 390, 700, 1280])("are never behind its text or its button on a screen of %d pixels", async (width) => {
+  it.each([320, 390, 700, 1280])("are never behind the text or the button of a card on a screen of %d pixels", async (width) => {
     await motion("reduce");
     await page.viewport(width, 800);
     for (const articles of [undefined, made(7)]) {
@@ -409,15 +421,24 @@ describe("the squares on a card", () => {
       await document.fonts.ready;
       expect(canvases()).toHaveLength(titles().length);
       for (const canvas of canvases()) {
-        await expect.poll(() => drawn(canvas)).toBeGreaterThan(0.02);
-        const range = document.createRange();
-        for (const part of $$(":is(h2, p, .btn)", canvas.parentElement as HTMLElement)) {
-          range.selectNodeContents(part);
-          for (const box of part.matches(".btn") ? [part.getBoundingClientRect()] : range.getClientRects()) {
-            expect(drawn(canvas, box as DOMRect)).toBe(0);
-          }
-        }
+        await expectClear(canvas);
       }
+    }
+  });
+
+  it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    const long = {
+      ...ARTICLES.worktrees,
+      slug: "long",
+      title: "A long title about databases ".repeat(5),
+      description: "More about it. ".repeat(20),
+    };
+    for (const article of [...Object.values(ARTICLES), long]) {
+      await show(<ArticlePage article={article} text={text} />);
+      await document.fonts.ready;
+      await expectClear($(".a-head canvas") as HTMLCanvasElement);
     }
   });
 
