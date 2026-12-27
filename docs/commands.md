@@ -70,13 +70,16 @@ branchkit run -- psql -c "DELETE FROM jobs WHERE done_at IS NULL"
 ```
 
 After that, `merge` would also delete those jobs from your dev database, and `sync` would bring new ones
-into the branch. To have both leave the table alone, put it in your project's `branchkit.json` and commit that:
+into the branch. To have both leave the table alone, put it in your project's `branchkit.json`:
 
 ```json
 {
   "merge": { "skip": ["jobs"] }
 }
 ```
+
+`merge` reads that file on your main branch, so commit it there. Until then, add `--skip jobs` to each
+`branchkit merge`.
 
 ## Try something risky
 
