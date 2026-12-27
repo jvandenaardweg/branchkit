@@ -21,7 +21,9 @@
     "@branchkit/core": "workspace:*",
     "@branchkit/node": "workspace:*",
     "commander": "^15.1.0",
+    "diff": "^10.0.1",
     "fast-string-width": "^3.0.2",
+    "fuzzysort": "^4.1.0",
     "pg": "^8.23.1",
     "pg-connection-string": "^2.14.1"
   },

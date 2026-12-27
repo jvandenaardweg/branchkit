@@ -551,6 +551,58 @@ suite("the interactive view against a real Postgres", () => {
     expect(moved).toEqual([own, base, other, snapshot, other, base, base, own, own, other, own, other]);
   }, 60_000);
 
+  describe("/", () => {
+    /** The names on the rows of a frame, the selected one with ❯ before it. */
+    const names = (frame: string | undefined): string[] =>
+      (frame ?? "").split("\r\n").flatMap((line) => {
+        const [, cursor, name] = /^([❯ ]) [⌂ ] [│├└─ ]*[●○◌◆] (\S+)/u.exec(line) ?? [];
+        return name === undefined ? [] : [cursor.trim() + name];
+      });
+    const find = async (...steps: Parameters<typeof press>[1]): Promise<string[][]> =>
+      (await view(project.feature, [{ sequence: "/" }, ...steps])).frames.map(names);
+    const all = ["shop", "hotfix", "shop_snapshot", "❯shop_dev_feature"];
+
+    it("goes to the database whose name matches, and shows the whole tree again", async () => {
+      const shown = await find(...type("snp"), ...key("return"));
+      expect(shown.slice(0, 2)).toEqual([all, all]);
+      expect(shown.slice(-2)).toEqual([["❯shop_snapshot"], ["shop", "hotfix", "❯shop_snapshot", "shop_dev_feature"]]);
+    }, 60_000);
+
+    it("walks through what it found with the arrow keys, and starts at the best match again when more is typed", async () => {
+      const shown = await find(...type("shop"), ...key("down"), ...type("_"), ...key("down", "up", "left", "return"));
+      expect(shown.slice(5, -1)).toEqual([
+        ["❯shop", "shop_snapshot", "shop_dev_feature"],
+        ["shop", "❯shop_snapshot", "shop_dev_feature"],
+        ["❯shop_snapshot", "shop_dev_feature"],
+        ["shop_snapshot", "❯shop_dev_feature"],
+        ["❯shop_snapshot", "shop_dev_feature"],
+        ["❯shop_snapshot", "shop_dev_feature"],
+      ]);
+    }, 60_000);
+
+    it("goes back to where it was on esc, and when nothing matches or is typed", async () => {
+      expect((await find(...type("snp"), ...key("escape"))).at(-1)).toEqual(all);
+      expect((await find(...type("s"), ...key("backspace", "return"))).at(-1)).toEqual(all);
+      const { frames, last } = await view(project.feature, [{ sequence: "/" }, ...type("zz"), ...key("down", "return")]);
+      expect(names(frames.at(-2))).toEqual([]);
+      expect(plain(frames.at(-2))).toContain("Find: zz nothing found esc back");
+      expect(names(frames.at(-1))).toEqual(all);
+      expect(last).not.toContain("Find:");
+    }, 60_000);
+
+    it("finds a branch as git writes it, and takes a space alone for nothing typed", async () => {
+      expect((await find(...type("dev-fea"), ...key("return"))).at(-2)).toEqual(["❯shop_dev_feature"]);
+      expect((await find(...type(" "), ...key("return"))).slice(-2)).toEqual([all, all]);
+    }, 60_000);
+
+    it("leaves the tree's own selection alone: that goes along to the database that is ready meanwhile", async () => {
+      const { change, close, open } = server();
+      const steps = [at("hotfix"), close, ...key("n"), ...early([{ sequence: "/" }, ...type("snap")]), open, ...key("escape")];
+      const { frames } = await view(project.feature, steps, { change });
+      expect(names(frames.at(-1))).toContain("❯shop_dev_hotfix");
+    }, 60_000);
+  });
+
   describe("the env file", () => {
     it("says which settings it could not change, and how to start the app then", async () => {
       mkdirSync(join(project.feature, "api"));

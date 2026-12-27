@@ -39,7 +39,7 @@ It lists every database under the one it was copied from:
   Here, `fix-tax` has one that isn't on main yet.
 
 In a terminal you can walk through the list with the arrow keys. The bottom line shows what you can
-do with the selected database.
+do with the selected database. With a long list, press `/` and type a few letters of the name.
 
 `branchkit status` tells you about one database: the one you're using now.
 
