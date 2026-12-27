@@ -234,7 +234,7 @@ describe("layoutFrame", () => {
     expect(lines).toHaveLength(3 + 10 + 2 + DETAIL_HEIGHT + 4);
     // Keys read as keycaps; off a colour terminal, as [k].
     expect(lines.at(-4)).toBe(" ACTIONS  [c] copy URL  [d] drop");
-    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
+    expect(lines.at(-3)).toBe(" MOVE     [↑↓] select  [/] find  [?] help  [q] quit");
     expect(lines.at(-2)).toBe("");
     expect(lines.at(-1)).toBe("Drop it? [y/N]");
   });
@@ -363,8 +363,9 @@ describe("layoutFrame on a narrow terminal", () => {
   it("keeps the view's own keys on one line, dropping what the help page also lists before quit", () => {
     const move = (width: number): string | undefined => layoutFrame({ ...frame, width }, 30).lines.find((line) => line.startsWith(" MOVE"));
 
-    expect(move(60)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit");
-    expect(move(58)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
+    expect(move(70)).toBe(" MOVE     [↑↓] select  [/] find  [ctrl+r] reload  [?] help  [q] quit");
+    expect(move(60)).toBe(" MOVE     [↑↓] select  [/] find  [?] help  [q] quit");
+    expect(move(48)).toBe(" MOVE     [↑↓] select  [?] help  [q] quit");
     expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
     expect(move(30)).toBe(" MOVE     [?] help  [q] quit");
   });
@@ -372,7 +373,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("offers a newer version there, the last to go but for the help and quit", () => {
     const move = (width: number): string | undefined =>
       layoutFrame({ ...frame, update: "0.4.0", width }, 30).lines.find((line) => line.startsWith(" MOVE"));
-    expect(move(80)).toBe(" MOVE     [↑↓] select  [ctrl+r] reload  [?] help  [q] quit  [v] update to 0.4.0");
+    expect(move(90)).toBe(" MOVE     [↑↓] select  [/] find  [ctrl+r] reload  [?] help  [q] quit  [v] update to 0.4.0");
     expect(move(50)).toBe(" MOVE     [?] help  [q] quit  [v] update to 0.4.0");
     expect(move(40)).toBe(" MOVE     [?] help  [q] quit");
   });
@@ -391,6 +392,11 @@ describe("layoutFrame on a narrow terminal", () => {
     const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
     expect(last("abc", all.length + 1)).toBe(all);
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
+  });
+
+  it("says what ends the typing where that is not saving", () => {
+    const prompt = { help: "esc back", kind: "input" as const, label: "Find", value: "abc" };
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("Find: abc   esc back");
   });
 
   it("says which row of how many it is only when there are more than fit", () => {
@@ -420,11 +426,13 @@ describe("helpLines", () => {
   it("lists the view's keys and stays within the terminal's width", () => {
     const wide = helpLines(false, 100);
 
-    expect(wide).toContain(" ctrl+r     reload: read the databases again");
+    expect(wide).toContain(" ctrl+r     read the databases again");
     expect(wide).toContain(" q          quit (ctrl+c also while an action runs)");
     expect(wide.at(-1)).toBe(" Press any key to go back.");
     // Narrow: a description goes on under itself instead of being cut.
-    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" ctrl+r     reload: read the databases", "            again"]));
+    expect(helpLines(false, 40)).toEqual(
+      expect.arrayContaining([" v          install a newer Branchkit,", "            when there is one"])
+    );
     expect(Math.max(...helpLines(false, 40).map((line) => line.length))).toBeLessThanOrEqual(39);
     expect(helpLines(false, 40).length).toBeLessThanOrEqual(24);
   });

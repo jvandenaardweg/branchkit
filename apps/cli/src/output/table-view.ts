@@ -1,8 +1,9 @@
 import { formatSize } from "@branchkit/core/format-size";
+import { go as search } from "fuzzysort";
 
 import { rowLabel, type TreeDb } from "../project-tree";
 import { escaped, formatAge, lock, shorten, tilde } from "./text";
-import { cut, painter, textWidth } from "./text-width";
+import { cut, graphemes, type Paint, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
 /** The interactive view's tree: fixed columns under a header row, the worktree path last so it is the one cut short. */
@@ -17,7 +18,20 @@ export interface TableView {
 /** `14m ago` → `14m`: the AGE column's compact form. */
 const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
 
-export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number }): TableView {
+/** `name` with the characters at the indexes in `found` marked. */
+function marked(name: string, found: readonly number[], paint: Paint): string {
+  let end = 0;
+  return graphemes(name)
+    .map((character) => {
+      const start = end;
+      end += character.length;
+      return found.some((index) => index >= start && index < end) ? paint(["cyan", "underline"], character) : character;
+    })
+    .join("");
+}
+
+/** `find`: only the databases with these letters in their name, in this order, the best match first. All of them when it is empty. */
+export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number; find?: string }): TableView {
   const paint = painter(options.color);
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
@@ -51,11 +65,18 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
       "  "
     )
   );
-  const rows = cells.map((c) => {
+  const find = options.find?.trim() ?? "";
+  const shown =
+    find === ""
+      ? cells.map((c) => ({ ...c, found: [] }))
+      : // All that match, a weak match too. In this order the lines of the tree lead nowhere.
+        search(find, cells, { key: "name", limit: 0, threshold: 0 }).map(({ indexes, obj }) => ({ ...obj, found: indexes, prefix: "" }));
+  const rows = shown.map((c) => {
     const { char, style } = glyph(c.db);
     // The end of a long name goes, never the lock.
-    const name = cut(c.name, nameWidth - c.prefix.length - 2 - textWidth(c.lock)) + c.lock;
-    const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
+    const plain = cut(c.name, nameWidth - c.prefix.length - 2 - textWidth(c.lock));
+    const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(plain + c.lock));
+    const name = marked(plain, c.found, paint) + c.lock;
     const statusText = c.pill ? paint(c.pill.style, c.pill.text) : "";
     const worktree = shorten(c.worktree, worktreeWidth);
     return {
