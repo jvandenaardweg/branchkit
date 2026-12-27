@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NoneAdapter } from "./adapters/none";
-import { listStartUsers, type StartCopy } from "./db-catalog";
+import { startUse, type StartCopy } from "./db-catalog";
 import type { DbLock, PgConnector, SnapshotSync, WorktreeOpEvent } from "./pg-ports";
 import { FakePg, interceptQueries } from "./testing/fake-pg";
 import { type NamingConfig, startDbName } from "./worktree-naming";
@@ -93,7 +93,7 @@ describe("the start of a branch", () => {
     expect(pg.comments.get(A)?.startPoint).toBe("server/1");
     // Base had not changed, so the snapshot was not touched either, only marked as checked.
     expect(pg.comments.get("app_snap")?.syncPoint).toBe("checked");
-    expect(await listStartUsers(pg, pg.comments.get(A)?.start as string)).toEqual([A, B]);
+    expect(await startUse(pg, pg.comments.get(A)?.start as string)).toEqual({ isForUndo: false, usedBy: [A, B] });
   });
 
   it("is copied before the snapshot gets base's new data", async () => {
@@ -109,7 +109,9 @@ describe("the start of a branch", () => {
     expect(startData(B)).toEqual(["v2"]);
     expect(pg.comments.get(kept)).toMatchObject({ clonedFrom: "app_dev", syncPoint: "copied" });
     expect(events.map((event) => event.data)).toContain(`kept the old snapshot as ${kept}: a branch began with it`);
-    expect(await listStartCopies(pg, NAMING)).toEqual([{ dbName: kept, startId: pg.comments.get(A)?.start, usedBy: [A] }]);
+    expect(await listStartCopies(pg, NAMING)).toEqual([
+      { dbName: kept, isForUndo: false, startId: pg.comments.get(A)?.start, usedBy: [A] },
+    ]);
     expect(copies()).toEqual([kept]);
   });
 
@@ -260,16 +262,41 @@ describe("the start of a branch", () => {
 
     it("stays the promoted data for a branch that was made again since, and nothing happens to one that is gone", async () => {
       const { backup, ctx, pg, startData } = await promoted();
+      for (const name of ["promoted", "again"]) {
+        await saveCheckpoint(ctx, A, name);
+      }
       await createWorktreeDb(ctx, A);
       setDbCommentOf(pg, A, { clonedAt: "9999-01-01T00:00:00.000Z" });
+      setDbCommentOf(pg, "ckpt_app_dev_wt_a_again", { clonedAt: "9999-01-02T00:00:00.000Z" });
       await restoreBackupDb(ctx, backup, "/main");
       expect(startData(A)).toEqual(["a's work"]);
+      expect(startData("ckpt_app_dev_wt_a_again")).toEqual(["a's work"]);
+      // It has what the branch had before it was made again.
+      expect(startData("ckpt_app_dev_wt_a_promoted")).toEqual(["v1"]);
+
+      // Nothing says when that data was taken, so it can be of a later reset.
+      const undated = await promoted();
+      const { snapshotAt: _, ...rest } = undated.pg.comments.get("app_snap") ?? {};
+      undated.pg.comments.set("app_snap", rest);
+      await restoreBackupDb(undated.ctx, undated.backup, "/main");
+      expect(undated.startData(A)).toEqual(["a's work"]);
 
       const other = await promoted();
       await dropWorktreeDb(other.ctx, A);
       await restoreBackupDb(other.ctx, other.backup, "/main");
       expect(other.pg.dbs.has(A)).toBe(false);
       expect(other.copies()).toEqual(other.startsOf("ckpt_app_dev_wt_a_before"));
+    });
+
+    it("is kept for that, though no database began with it", async () => {
+      const { copies, ctx, pg } = await promoted();
+      await dropCheckpoint(ctx, A, "before");
+      const start = pg.comments.get("app_dev")?.start as string;
+      expect(await listStartCopies(pg, NAMING)).toEqual([{ dbName: copies()[0], isForUndo: true, startId: start, usedBy: [] }]);
+      // Another branch that began with it gets one of its own to write to.
+      setDbCommentOf(pg, B, { start });
+      pg.dbs.add(B);
+      expect((await withBranchLock(ctx, B, () => privateStart(ctx, B))).dbName).not.toBe(copies()[0]);
     });
 
     it("says so when it can't be put back", async () => {
@@ -450,7 +477,9 @@ describe("the start a merge writes to", () => {
     const first = await privateStart(ctx, A);
     expect(first).toEqual({ basePoint: "checked", branchPoint: "server/1", dbName: copies()[0] });
     expect([startsOf(A), startsOf(B)]).toEqual([[first.dbName], ["app_snap"]]);
-    expect(await listStartCopies(pg, NAMING)).toEqual([{ dbName: first.dbName, startId: pg.comments.get(A)?.start, usedBy: [A] }]);
+    expect(await listStartCopies(pg, NAMING)).toEqual([
+      { dbName: first.dbName, isForUndo: false, startId: pg.comments.get(A)?.start, usedBy: [A] },
+    ]);
 
     // It is used again as long as it is A's alone.
     expect(await privateStart(ctx, A)).toEqual(first);

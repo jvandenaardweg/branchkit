@@ -65,6 +65,8 @@ export interface MergeRequest {
   from: MergeSide;
   /** `skip` of earlier merges. A table that is not there any more is passed over. */
   remembered?: string[];
+  /** Ends the search for changes before the next table. */
+  signal?: AbortSignal;
   skip?: string[];
   start: MergeStart;
 }
@@ -183,7 +185,7 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
 
 /** Runs `fn` with the merge, whose changes are loaded once. Runs inside core's lock on the branch: nothing else may use the start. */
 export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promise<T>): Promise<T> {
-  const { base, branch, connectionString, from, remembered = [], skip = [], start: mergeStart } = request;
+  const { base, branch, connectionString, from, remembered = [], signal, skip = [], start: mergeStart } = request;
   const [sourceDb, targetDb] = from === "branch" ? [branch, base] : [base, branch];
   const into: MergeSide = from === "branch" ? "base" : "branch";
 
@@ -235,6 +237,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
       if (isSkipped && !catalog.foreignKeys.some(({ child, parent }) => parent === table.name && !skipped.has(child))) {
         continue;
       }
+      signal?.throwIfAborted();
       if (await loadChange(loader, change, view.isFresh(table.name))) {
         await markNew(loader, change);
         (isSkipped ? leftOut : loaded).set(table.name, change);

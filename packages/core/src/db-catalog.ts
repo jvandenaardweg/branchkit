@@ -89,28 +89,35 @@ export async function listCheckpoints(connector: PgConnector, naming: NamingConf
   return checkpoints;
 }
 
-/**
- * Of `rows`, every database on the server, those that refer to the data `startId`. A base does for as long as its last promote
- * can be undone, which takes the backup and the branch that gets this start back.
- */
-function usersOf(startId: string, rows: { meta: DbMeta; name: string }[]): string[] {
+/** What refers to the data that a snapshot or a copy of it has. */
+interface StartUse {
+  /** The base does, for as long as its last promote can be undone: the promoted branch then gets this start back. */
+  isForUndo: boolean;
+  /** The databases that began with it. */
+  usedBy: string[];
+}
+
+/** What of `rows`, every database on the server, refers to the data `startId`. */
+function startUseIn(startId: string, rows: { meta: DbMeta; name: string }[]): StartUse {
   const isThere = (name: string | undefined): boolean => rows.some((row) => row.name === name);
-  return rows
-    .filter(({ meta }) => meta.start === startId && (meta.kind !== "base" || (isThere(meta.oldBase) && isThere(meta.promotedFrom))))
-    .map(({ name }) => name);
+  const users = rows.filter(({ meta }) => meta.start === startId);
+  return {
+    isForUndo: users.some(({ meta }) => meta.kind === "base" && isThere(meta.oldBase) && isThere(meta.promotedFrom)),
+    usedBy: users.filter(({ meta }) => meta.kind !== "base").map(({ name }) => name),
+  };
 }
 
-/** The databases, of any project on the server, that began with the data `startId`. */
-export async function listStartUsers(connector: PgConnector, startId: string): Promise<string[]> {
-  return usersOf(startId, await listDbsWithMetaByPrefix(connector, ""));
+export const isStartInUse = ({ isForUndo, usedBy }: StartUse): boolean => isForUndo || usedBy.length > 0;
+
+/** {@link StartUse} of the data `startId`, by the databases of any project on the server. */
+export async function startUse(connector: PgConnector, startId: string): Promise<StartUse> {
+  return startUseIn(startId, await listDbsWithMetaByPrefix(connector, ""));
 }
 
-/** A snapshot kept under a name of its own when its data was about to change, because a branch began with it. */
-export interface StartCopy {
+/** A snapshot kept under a name of its own when its data was about to change, because it is in use. Otherwise it can go. */
+export interface StartCopy extends StartUse {
   dbName: string;
   startId: string;
-  /** The databases that began with it. With none left it can go. */
-  usedBy: string[];
 }
 
 /** The starting copies of this project's base. The snapshot itself, which newer branches began with, is not among them. */
@@ -118,7 +125,7 @@ export async function listStartCopies(connector: PgConnector, { baseDbName }: Na
   const rows = await listDbsWithMetaByPrefix(connector, "");
   return rows.flatMap(({ meta: { clonedFrom, startId }, name }) =>
     clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId)
-      ? [{ dbName: name, startId, usedBy: usersOf(startId, rows) }]
+      ? [{ dbName: name, startId, ...startUseIn(startId, rows) }]
       : []
   );
 }
