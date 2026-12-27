@@ -26,21 +26,22 @@ branchkit
 It lists every database under the one it was copied from:
 
 ```text
-● shop_dev                 7.7 MB  base · main · ~/code/shop
-└─ ◌ shop_snapshot         7.7 MB  snapshot · refreshed just now    ✓ up to date
-   ├─ ● shop_dev_add_sale  7.7 MB  add-sale · ~/code/shop-add-sale  ✓ same migrations
-   └─ ● shop_dev_fix_tax   7.7 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
-      └─ ◆ before_rename   7.7 MB  checkpoint · just now
+● shop_dev              7.8 MB  main · ~/code/shop
+├─ ● shop_dev_add_sale  7.8 MB  add-sale · ~/code/shop-add-sale  ✓ same migrations
+└─ ● shop_dev_fix_tax   7.8 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
+   └─ ◆ before_rename   7.8 MB  checkpoint · just now
+
+Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and merges
 ```
 
-- `base` is your dev database.
-- `snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
+- The first one is your dev database.
+- `shop_snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
   stay connected to your dev database.
 - With Prisma or Drizzle, the last column compares each database's migrations with your main branch.
   Here, `fix-tax` has one that isn't on main yet.
 
-In a terminal you can walk through the list with the arrow keys. The bottom line shows what you can
-do with the selected database.
+In a terminal you can walk through the list with the arrow keys. Press `enter` to choose what to do
+with the selected database.
 
 `branchkit status` tells you about one database: the one you're using now.
 

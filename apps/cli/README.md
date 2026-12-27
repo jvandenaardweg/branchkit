@@ -34,7 +34,7 @@ branchkit rm                     # drop the database and its checkpoints
 
 A command works on the branch you're on. Where the table has a `[branch]`, you can name another one and stay where you are:
 `branchkit status add-sale` does what `branchkit status` does in the folder of that branch. With `run`, `env`, `use-base` and
-`checkpoint`, name it as `--worktree add-sale`. A branch that no folder has checked out can still be named for `status`, `diff`, `protect` and `rm`.
+`checkpoint`, name it as `--worktree add-sale`. A branch that no folder has checked out can still be named for `status`, `diff`, `merge`, `sync`, `protect` and `rm`.
 
 | Verb | What it does | Destructive |
 |---|---|---|
@@ -113,7 +113,7 @@ offers to install them with Homebrew or to use a folder you name. When the base 
 should [share them](../../docs/merge.md#share-ids-between-branches), which is experimental and off without a yes. Then it builds the first
 snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the list with what was detected. After a setup the
-list opens on the first worktree that still has to choose, where `n` gives it its database: that
+list opens on the first worktree that still has to choose, where `enter` and then `new` gives it its database: that
 is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the list says how to get one.
 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
@@ -769,7 +769,7 @@ refused (exit 2) or failed (exit 1).
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
 - `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase}]}`: `databases` is a flat list with every
   database, also the snapshot, and `role` says what each is: `base`, `branch`, `checkpoint`, `backup` or `snapshot`. `from` is the one it was copied from,
-  and `parent` the one it is under, which differs once the source has been dropped. `worktrees` has every linked worktree: `database: null` with
+  which for most branches is the snapshot, and `parent` the one it is listed under: that branch, or else the base. `worktrees` has every linked worktree: `database: null` with
   `usesBase: false` is one whose user has not chosen yet. `orphan: true`: its worktree or branch is
   gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may, or with the `reason`
   `switched` the worktree that made it, which is on another branch now that its own was deleted.
@@ -801,7 +801,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
 | `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config share` would put that in it. |
 | `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
-| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config share` would put in it. |
+| `NOTHING_TO_SHARE` | The project's `branchkit.json` already has what `config share` would put in it, or your setup has nothing for it. |
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |
 | `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |
