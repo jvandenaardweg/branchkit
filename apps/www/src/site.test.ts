@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ALL, ARTICLES, AUTHOR } from "./blog/articles";
+import { ALL, ARTICLES, AUTHOR, BLOG } from "./blog/articles";
 import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -62,7 +62,8 @@ describe("a page", () => {
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);
-    expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og/blog.png"/>`);
+    expect(html).toContain(`<meta property="og:image:alt" content="Branchkit blog: ${BLOG.description}"/>`);
     expect(structured(html)).toMatchObject([{ "@type": "Blog" }]);
     for (const { slug, title } of ALL) {
       expect(html).toContain(`href="/blog/${slug}"`);

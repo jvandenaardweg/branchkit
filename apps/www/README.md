@@ -63,9 +63,10 @@ every article by itself. Then make its image. Run every command before you publi
 ### The image of an article
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
-`pnpm article-images` makes one for every article (it needs Google Chrome). Run it after adding an article or changing
-a title, look at the new image and commit it. The build fails when an image is missing or has another title. The design
-is in `scripts/article-images.mjs`.
+The overview has `public/og/blog.png`, with its description and without the author. `pnpm article-images` makes them all
+(it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
+new image and commit it. The build fails when an image is missing or has another text. The design is in
+`scripts/article-images.mjs`.
 
 ## Fonts
 
@@ -127,7 +128,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
-pnpm article-images # remake the link preview images of the articles
+pnpm article-images # remake the link preview images of the blog
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
