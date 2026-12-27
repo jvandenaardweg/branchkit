@@ -55,9 +55,10 @@ export function useCachedIpcValue<T>(
   }, [key]);
 
   useEffect(() => {
-    reload();
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
+    const update = () => void reload();
+    update();
+    window.addEventListener("focus", update);
+    return () => window.removeEventListener("focus", update);
   }, [reload]);
 
   return [value, setValue, reload];

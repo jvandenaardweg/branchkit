@@ -1,5 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["tsconfig.base.json"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -8,8 +9,13 @@
     "type-check": {
       "dependsOn": ["^build"]
     },
-    "lint": {},
-    "format": {},
+    "lint": {
+      "dependsOn": ["dependencies"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oxlint.config.mjs"]
+    },
+    "format": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oxfmt.config.mjs"]
+    },
     "dependencies": {
       "dependsOn": ["^dependencies"]
     },

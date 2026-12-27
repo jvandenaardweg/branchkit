@@ -2,7 +2,14 @@ import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
 import react from "ultracite/oxlint/react";
 
+// The names that the app's window may import from core as code; from the other files it takes types only.
+const RENDERER_SAFE = ["worktree-naming", "injection-settings", "promote-presentation", "project-schema"];
+const NO_ELECTRON = { group: ["electron"], message: "this package is bundled into the CLI and must stay electron-free" };
+/** One block per folder: a later block for the same file replaces an earlier one, it doesn't add to it. */
+const noImports = (files, ...patterns) => ({ files, rules: { "typescript/no-restricted-imports": ["error", { patterns }] } });
+
 export default defineConfig({
+  options: { typeAware: true, reportUnusedDisableDirectives: "error" },
   extends: [core, react],
   ignorePatterns: ["**/node_modules", "**/dist", "**/out", "**/.turbo", "**/coverage", "**/resources", "**/routeTree.gen.ts"],
   // The overrides below carry over the repo's Biome-era rule philosophy: correctness
@@ -37,6 +44,45 @@ export default defineConfig({
     "typescript/method-signature-style": "off",
     // disallowTypeAnnotations off: vitest's `importOriginal<typeof import("…")>()` needs them.
     "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+    // ── typescript, with types ─────────────────────────────────────────
+    // On for promises that nobody waits for. What is off is mostly about style, and `--fix` can do harm with some:
+    // no-unnecessary-boolean-literal-compare removes checks of what the app's window sends to main.
+    "typescript/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    "typescript/await-thenable": "off",
+    "typescript/consistent-return": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-confusing-void-expression": "off",
+    "typescript/no-deprecated": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-unnecessary-boolean-literal-compare": "off",
+    "typescript/no-unnecessary-template-expression": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/no-unsafe-argument": "off",
+    "typescript/no-unsafe-assignment": "off",
+    "typescript/no-unsafe-call": "off",
+    "typescript/no-unsafe-class-instance-assignment": "off",
+    "typescript/no-unsafe-member-access": "off",
+    "typescript/no-unsafe-return": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/non-nullable-type-assertion-style": "off",
+    "typescript/only-throw-error": "off",
+    "typescript/prefer-includes": "off",
+    "typescript/prefer-nullish-coalescing": "off",
+    "typescript/prefer-readonly": "off",
+    "typescript/prefer-regexp-exec": "off",
+    "typescript/prefer-string-starts-ends-with": "off",
+    "typescript/promise-function-async": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/strict-boolean-expressions": "off",
+    "typescript/strict-void-return": "off",
+    "typescript/switch-exhaustiveness-check": "off",
+    "typescript/unbound-method": "off",
+    "typescript/use-unknown-in-catch-callback-variable": "off",
     // ── import ─────────────────────────────────────────────────────────
     "import/consistent-type-specifier-style": "off",
     "import/first": "off",
@@ -115,23 +161,33 @@ export default defineConfig({
         ],
       },
     },
-    // These packages are bundled into the standalone CLI (and core is also imported
-    // from the sandboxed renderer) — they must stay electron-free.
-    {
-      files: ["packages/node/**", "packages/core/**"],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          {
-            paths: [
-              {
-                name: "electron",
-                message: "this package is bundled into the standalone CLI and must stay electron-free",
-              },
-            ],
-          },
-        ],
+    { files: ["**/*.test.{ts,tsx}"], rules: { "typescript/no-misused-promises": "off" } },
+    noImports(["packages/core/**"], NO_ELECTRON, {
+      group: ["pg", "@branchkit/node/*"],
+      allowTypeImports: true,
+      message: "what needs pg goes in packages/node",
+    }),
+    noImports(["packages/core/src/testing/**", "packages/core/**/*.test.ts"], NO_ELECTRON),
+    noImports(["packages/node/**"], NO_ELECTRON),
+    noImports(["packages/node/src/worktree-ops-factory.ts"], NO_ELECTRON, {
+      group: ["**/snapshot-sync", "**/shared-counters", "**/merge/**"],
+      allowTypeImports: true,
+      message: "only for apps/cli: the desktop app would bundle it for nothing",
+    }),
+    noImports(["apps/cli/src/output/**", "apps/cli/src/actions/**"], {
+      group: ["**/commands/**", "**/view/**"],
+      message: "output and actions don't import from commands or view",
+    }),
+    noImports(["apps/cli/src/view/**"], { group: ["**/commands/**"], message: "view and commands don't import from each other" }),
+    noImports(["apps/cli/src/commands/**"], { group: ["**/view/**"], message: "view and commands don't import from each other" }),
+    noImports(
+      ["apps/desktop/src/renderer/**"],
+      {
+        group: ["@branchkit/core/*", ...RENDERER_SAFE.map((name) => `!@branchkit/core/${name}`)],
+        allowTypeImports: true,
+        message: "the window has no Node: types only",
       },
-    },
+      { group: ["node:*", "electron", "@branchkit/node/*"], allowTypeImports: true, message: "the window has no Node" }
+    ),
   ],
 });

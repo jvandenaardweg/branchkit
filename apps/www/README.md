@@ -38,8 +38,8 @@ the text itself, and uses these:
 - `<Figure of title>`: a drawing from `figures.tsx`, with a sentence or two that say the same without the picture.
   Each drawing has the tables and names of the shop, and is there in two sizes, for a phone and for a desktop.
 - `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
-  each. Every article has it. `only="prompt"` leaves out the command. Both texts come from `src/home/commands.ts`, also
-  on the homepage, so don't type them in an article: a test fails when you do.
+  each. Every article has it. Both texts come from `src/home/commands.ts`, also on the homepage, so don't type them in an
+  article: a test fails when you do.
 - `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
   a row says what the row is about.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their

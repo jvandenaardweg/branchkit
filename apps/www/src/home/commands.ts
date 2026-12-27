@@ -10,5 +10,5 @@ export const INSTALLS: Record<CopyKind, { name: string; text: string; button: st
   prompt: { name: "With your coding agent", text: PROMPT, button: "Copy install prompt" },
   install: { name: "In your terminal", text: INSTALL, button: "Copy install command" },
 };
-/** The ways that an article offers: both, or `only` one. */
-export const waysToInstall = (only?: CopyKind): CopyKind[] => (only ? [only] : ["prompt", "install"]);
+/** The order in which an article has them. */
+export const WAYS_TO_INSTALL: CopyKind[] = ["prompt", "install"];

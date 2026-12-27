@@ -125,7 +125,7 @@ export function SetupProjectStep({
     if (!dbNameFromConnectionString(connection)) {
       return;
     }
-    const timer = setTimeout(() => runTest(), 500);
+    const timer = setTimeout(() => void runTest(), 500);
     return () => clearTimeout(timer);
   }, [connection, runTest]);
 
@@ -299,7 +299,7 @@ export function SetupProjectStep({
               autoCorrect="off"
               onBlur={() => {
                 connectionControl.onBlur();
-                runTest();
+                void runTest();
               }}
               onChange={(e) => setValue("connection", e.target.value, { shouldValidate: true })}
               placeholder="postgres://postgres:postgres@localhost:5432/myapp_development"

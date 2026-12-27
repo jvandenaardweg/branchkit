@@ -7,7 +7,7 @@ import { ICONS } from "../home/drawing";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
 import { $, startAll } from "../home/stage";
 import { startPictures } from "../home/start";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { CardSquares } from "./card-squares";
@@ -59,10 +59,11 @@ function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: 
 interface CardProps {
   article: Article;
   big?: boolean;
-  heading?: "h2" | "h3";
+  /** Under an article, below a heading of its own. Without a date there, so nobody takes it for the date of the article itself. */
+  next?: boolean;
 }
 /** The whole card is the link. What looks like a button shows that, also without a mouse to point at it. */
-const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
+const Card = ({ article, big, next }: CardProps) => (
   <a className={big ? "cell a-card big" : "cell a-card"} href={articlePath(article.slug)}>
     {article.cover ? (
       <div className="panel">
@@ -74,9 +75,9 @@ const Card = ({ article, big, heading: Heading = "h2" }: CardProps) => (
     <div className="txt">
       <p className="meta">
         <span>{article.subject}</span>
-        <Day date={article.published} />
+        {!next && <Day date={article.published} />}
       </p>
-      <Heading>{article.title}</Heading>
+      {next ? <h3>{article.title}</h3> : <h2>{article.title}</h2>}
       <p>{article.summary}</p>
       <div className="go">
         <span className="btn line">Read the article</span>
@@ -344,9 +345,9 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
                 Creator of Branchkit{" "}
                 <span className="whole">
                   <i>· </i>
-                  <Day date={article.published} />
+                  Published on <Day date={article.published} />
                 </span>{" "}
-                {article.updated !== article.published && (
+                {wasUpdated(article) && (
                   <span className="whole">
                     <i>· </i>
                     Updated on <Day date={article.updated} />
@@ -371,7 +372,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
           </div>
           <div className={next.length === 3 ? "grid three" : "grid two"}>
             {next.map((other) => (
-              <Card article={other} heading="h3" key={other.slug} />
+              <Card article={other} next key={other.slug} />
             ))}
           </div>
         </>

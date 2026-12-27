@@ -1,4 +1,4 @@
-import { pageHead, PERSON, WEBSITE } from "../head";
+import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
@@ -53,6 +53,7 @@ export function articleHead({ slug, title, description, published, updated }: Ar
         mainEntityOfPage: `${SITE}${path}`,
         isPartOf: BLOG_ID,
         author: PERSON,
+        publisher: PUBLISHER,
       },
       {
         "@type": "BreadcrumbList",

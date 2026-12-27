@@ -265,6 +265,8 @@ export function createPooledConnector(connectionString: string, options: PooledC
     max: 1,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
     allowExitOnIdle: options.allowExitOnIdle ?? false,
+    // The pool waits for it, but its types say that it returns nothing.
+    // oxlint-disable-next-line typescript/no-misused-promises
     onConnect: (client) => prepareMaintenance(client, isOnlyMaintenance(connectionString)),
   });
   // Idle-time errors (e.g. the server restarting while the connection is parked) must

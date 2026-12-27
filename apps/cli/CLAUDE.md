@@ -14,8 +14,8 @@ files say at the top what they are for.
 - `program.ts` decides the exit code. It imports a command only when it runs, so `--help` stays fast.
 - What the desktop app needs too goes to `packages/node` or `packages/core`. The engine of `merge` is in `packages/node` as well.
 
-`output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other. No check
-looks at that.
+`output` and `actions` don't import from `commands` or `view`, and `commands` and `view` don't import from each other. Lint checks
+that.
 
 ## Rules
 

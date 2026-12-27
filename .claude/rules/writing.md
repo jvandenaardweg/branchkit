@@ -26,7 +26,7 @@ of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
 ## Where each thing goes
 
 The root README is for someone who hears about Branchkit for the first time. In this order, it says what
-problem it solves, how to install it, the first commands, how AI agents use it and where to read on.
+problem it solves, why it's a CLI, how to install it, the first commands, how AI agents use it and where to read on.
 Everything else has one home, and the other places link to it:
 
 | What | Its home |

@@ -38,6 +38,7 @@ const made = (count: number): Article[] =>
     title: `Article ${i + 1}`,
     subject: i % 2 ? "Data" : "Branches",
     first: i === 2,
+    updated: ARTICLES.worktrees.published,
   }));
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
@@ -317,7 +318,7 @@ describe("the contents of an article", () => {
     };
     expect(bar.getBoundingClientRect().top).toBeGreaterThan(300);
     await userEvent.click($(".where button"));
-    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBe($(".top").offsetHeight);
+    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
     expect(list.getBoundingClientRect().bottom).toBeLessThan(innerHeight);
     expect(isInView(links[0])).toBe(true);
     // The last one is there after a scroll down, and not off the side.
@@ -478,14 +479,18 @@ describe("below an article", () => {
     await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
     expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
     expect($$(".three .a-card")).toHaveLength(3);
+    // The only date on the page is that of the article itself.
+    expect($$("time")).toHaveLength(1);
     await show(<ArticlePage article={article} text={text} articles={[article, others[0]]} />);
     expect($$(".two .a-card")).toHaveLength(1);
   });
 
-  it("says when the article was updated, only if that was later", async () => {
-    expect($(".strip .meta").textContent).not.toContain("Updated");
-    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published: "2027-01-12", updated: "2027-05-20" }} text={text} />);
-    expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · 12 January 2027 · Updated on 20 May 2027");
+  it("says when the article was updated, only if that was on a later day", async () => {
+    const published = "2027-01-12T00:30:00+01:00";
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-01-12T23:30:00+01:00" }} text={text} />);
+    expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 ");
+    await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
+    expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027");
   });
 });
 

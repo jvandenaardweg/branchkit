@@ -306,7 +306,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     loading += 1;
     ticker ??= setInterval(draw, FRAME_MS);
     const givenUp = new Promise<never>((_, reject) => {
-      signal?.addEventListener("abort", () => reject(signal.reason));
+      signal?.addEventListener("abort", () => reject(signal.reason as Error));
     });
     try {
       return await Promise.race([work, givenUp]);

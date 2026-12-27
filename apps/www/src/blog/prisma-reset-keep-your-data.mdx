@@ -24,7 +24,7 @@ export const contents = [
 - Don’t run `prisma migrate reset`, and don’t let a coding agent run it: your rows are still there, and you can keep them.
 - If another branch ran a migration, merge that branch, or undo its migration by hand.
 - If you changed a migration file, put the old one back and make a new migration.
-- Branchkit, the free command-line tool I made, gives each branch its own database, so other branches can’t cause this.
+- Branchkit, the free command-line tool I made, gives each branch its own database, so your agents can’t cause this for each other.
 
 You run `npx prisma migrate dev`, and Prisma wants to reset your database. It’s only a dev database, but you’d still lose every product, user and order you made to test with.
 
@@ -42,15 +42,15 @@ There are other causes too, and you can fix each one without the reset. This gui
   branchkit={{
     picture: "one-each",
     title: "Prevent it with Branchkit",
-    text: "Give every branch its own database, so other branches can’t cause this.",
+    text: "Give every branch its own database, so your agents can’t cause this for each other.",
   }}
 />
 
-<H2 id="message">What Prisma says when it wants a reset</H2>
+<H2 id="message">What “Drift detected” and “We need to reset” mean</H2>
 
 Prisma wants a reset when your migration files, its own list of the migrations that ran, and your tables don’t match.
 
-It says first what’s different, and you need that part to fix it. Take a small shop, where the main branch uses the dev database `shop_dev`. On the branch `fix-tax`, an agent renamed the column `price` to `net_price`. You start `add-sale` from `main`, run `npx prisma migrate dev`, and get this:
+It says first what’s different, and you need that part to fix it. Take a small shop, where two agents share `shop_dev`, the dev database that the main branch uses too. The one on the branch `fix-tax` renamed the column `price` to `net_price`. The one on `add-sale` starts from `main`, runs `npx prisma migrate dev --name add_sale`, and gets this:
 
 ```ansi
 - Drift detected: Your database schema is not in sync with your migration history.
@@ -131,7 +131,7 @@ Don’t use `prisma migrate status` for this. With three of these five problems 
 
 <H2 id="fix">Fix the cause by hand</H2>
 
-None of these fixes empties your database, and we warn you where one can delete a column or a table. Afterwards, run `npx prisma migrate dev` again. It worked if Prisma says “Already in sync” or “Your database is now in sync with your schema”. If it names another cause, go back to the table.
+None of these fixes empties your database, and we warn you where one can delete a column or a table. Afterwards, run `npx prisma migrate dev --name add_sale`, with a name for the change on your own branch. Without a name, Prisma asks for one, and an agent can’t answer that. It worked if Prisma says “Already in sync” or “Your database is now in sync with your schema”. If it names another cause, go back to the table.
 
 The first cause comes from another branch. The other four can happen on any branch, also when you work alone.
 
@@ -163,7 +163,7 @@ The answer names the branch, here `fix-tax`. If it says `origin/fix-tax`, use th
    psql shop_dev -c "delete from _prisma_migrations where migration_name = '0005_rename_price'"
    ```
 
-The app on `fix-tax` breaks now, unless that branch gets its own database. When you merge it later, Prisma runs its migration again.
+The app on `fix-tax` breaks now, also for the agent that works there. And if that agent runs its migration again, you’re back at the start. So give that branch [its own database](#branchkit). When you merge it later, Prisma runs its migration again.
 
 If `git log` finds nothing, run `git fetch` and try again. If nobody committed the migration, do step 2 for what Prisma lists under “Drift detected”, and then step 3. If you deleted the folder yourself, `git restore prisma/migrations/0004_add_stock` brings it back.
 
@@ -176,7 +176,7 @@ Undo what the migration already did, correct its file, and let Prisma run it aga
 3. Give the field the same default in `schema.prisma`, here `@default(0)`.
 4. Run `npx prisma migrate resolve --rolled-back 0004_add_stock`, so Prisma tries it again the next time.
 
-<H3 id="edited">A migration file changed after it ran</H3>
+<H3 id="edited">A migration “was modified after it was applied”</H3>
 
 Put the old file back, and make your change in a new migration. Prisma remembers what each migration looked like when it ran, so even a new comment counts as a change.
 
@@ -248,7 +248,7 @@ In Prisma 8.0.1, these steps kept every price:
 
 <H2 id="branchkit">Prevent it with Branchkit: a database for every branch</H2>
 
-Give every branch its own database, and the migration of one agent can’t get in the way of another. Otherwise you repair your dev database today, and the next worktree with a migration breaks it again. That’s why I made Branchkit.
+Give every branch its own database, and the migration of one agent can’t get in the way of another. Otherwise you repair your dev database today, and the next agent with a migration breaks it again. That’s why I made Branchkit.
 
 </Opening>
 
@@ -280,7 +280,9 @@ Every copy starts from your dev database, so that one has to work first. If it s
 
 <H3 id="new">Start a branch with its own database</H3>
 
-Run `branchkit new` once on every new branch, before its first migration. This is the shop again, with you on `add-sale`:
+Your agents do this by themselves. Before the first migration on a branch, the agent asks you: a branched database, or the shared one? Pick the branched one, and it runs `branchkit new`. If you’re away and can’t answer, it takes a branched one too.
+
+On a branch of your own, you run it once, before the first migration. This is the shop again, with you on `add-sale`:
 
 ```sh
 git checkout -b add-sale
@@ -309,8 +311,8 @@ Install the packages in the new folder, for example with `npm install`, and the 
 A changed file, a `db push` or a failed migration can still happen on a branch with its own database. Then a fresh copy is enough, but you lose the data you changed on that branch.
 
 1. Correct the migration file or `schema.prisma`.
-2. Run `branchkit reset`, and answer yes. It replaces the branch’s database with a new copy of your dev database.
-3. Run `npx prisma migrate dev`.
+2. Run `branchkit reset`, and answer yes. It replaces the branch’s database with a new copy of your dev database. An agent has to ask you first.
+3. Run `npx prisma migrate dev --name add_sale`.
 
 Prisma’s own reset leaves you with empty tables. After `branchkit reset`, all 240 rows were there again, and Prisma ran the corrected migration on them.
 
@@ -318,7 +320,7 @@ To keep that data too, run `branchkit checkpoint save before-tax` before a migra
 
 <H2 id="compare">Fixing it by hand and Branchkit compared</H2>
 
-Fix it by hand if it happens once, or if you need the data that you changed on a branch. Use Branchkit if you often switch between branches with migrations.
+Fix it by hand if it happens once, or if you need the data that you changed on a branch. Use Branchkit if several agents work at the same time, or if you often switch between branches with migrations.
 
 <Table
   caption="What went wrong"
@@ -332,4 +334,4 @@ Fix it by hand if it happens once, or if you need the data that you changed on a
   ]}
 />
 
-We tested all of this in December 2026, on a Mac with Postgres 18.4, Prisma 7.10.1 and 8.0.1, and Branchkit 0.7.0.
+We tested all of this in December 2026, on a Mac with Postgres 18.4, Prisma 7.10.1 and 8.0.1, and Branchkit 0.8.0.
