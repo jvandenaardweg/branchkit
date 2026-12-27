@@ -16,12 +16,15 @@ Free, open source database branching for your local Postgres.
 All your git branches share one local database. Rename a column on one branch, and the code on
 the others stops working.
 
-With Branchkit, a branch can have its own copy of your dev database, data included. Change
-whatever you like in it, and your other branches keep working. That helps when you switch between
-two features, and even more when a few AI agents work at the same time.
+With Branchkit, a branch can have its own copy of your dev database, data included. Change what
+you like in it, and your other branches keep working. That helps when you switch between two
+features, and even more when a few AI agents work at the same time.
 
 It uses the Postgres you already run, also in Docker, and works with any ORM. There is no account,
 and your data stays on your machine. It's for local development, not production.
+
+**Why a CLI?** AI agents already work in the terminal, just like you. So Branchkit is a command-line
+tool: you and your agents use the same commands, with no extra app to open.
 
 ## Install
 
@@ -29,14 +32,13 @@ and your data stays on your machine. It's for local development, not production.
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, git and a local Postgres. The script installs into your home folder,
-without sudo. You can [read it first](apps/cli/install.sh), and
-[uninstall](apps/cli/README.md#uninstall) later.
+You need macOS or Linux, git and a local Postgres. You can
+[read the script first](apps/cli/install.sh), and [uninstall](apps/cli/README.md#uninstall) later.
 
 ## Get started
 
-Run this once in your project. It finds your dev database, the one your main branch uses, and gets
-a copy ready for your branches to start from:
+Run this once in your project. It finds your dev database, the one your main branch uses, and makes
+the copy your branches start from:
 
 ```bash
 branchkit init
@@ -50,9 +52,8 @@ branchkit new
 branchkit run -- npm run dev
 ```
 
-Say yes to its git hook: then your env file follows when you switch branches. Switch while
-your app runs, and Branchkit restarts it on the right database. With git worktrees, run
-`branchkit new` in the worktree instead.
+Say yes to its git hook: then your env file follows when you switch branches. With git worktrees,
+run `branchkit new` in the worktree instead.
 
 When you're done with the branch, `branchkit rm` drops its database. You can
 [merge your changes back](docs/commands.md#bring-the-data-back) first.
@@ -63,7 +64,7 @@ The install script also adds a skill for Claude Code, Codex, OpenCode, Grok Buil
 GitHub Copilot. Your agent then asks before it changes your database: a branched database, or the
 shared one? When nobody can answer, it takes a branched one and tells you.
 
-Your agent can do the whole setup too. Paste this:
+Your agent can do the setup too. Paste this:
 
 ```text
 Install the branchkit CLI with
@@ -78,13 +79,13 @@ If this project uses Postgres, offer to give this branch its own copy now.
 - [Merge the data of a branch](docs/merge.md): bring the data of several branches together
 - [AI agents](docs/ai-agents.md): what the skill does, and how to share it with your team
 - [Working without worktrees](apps/cli/README.md#branches-without-worktrees): switching branches in one folder
-- [Full reference](apps/cli/README.md): every command and setting, how it works and the known limits
+- [Full reference](apps/cli/README.md): every command and setting, and the known limits
 
 ## Contributing
 
 Something broken or missing? [Open an issue](https://github.com/jvandenaardweg/branchkit/issues),
-or run `branchkit feedback` to start one from your terminal. To work on the code, read
-[CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems [in private](SECURITY.md).
+or run `branchkit feedback`. To work on the code, read [CONTRIBUTING.md](CONTRIBUTING.md). Please
+report security problems [in private](SECURITY.md).
 
 ## License
 
