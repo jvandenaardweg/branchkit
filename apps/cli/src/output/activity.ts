@@ -5,6 +5,7 @@ import { messageOf } from "@branchkit/core/errors";
 import type { WorktreeOpEvent } from "@branchkit/core/pg-ports";
 
 import { loadingLine } from "./loading";
+import { escapedLines } from "./text";
 
 /** What there is to draw of it: core's steps, and the bytes of a dump or restore, so that one of minutes visibly moves. */
 export interface Activity {
@@ -96,5 +97,5 @@ export function failureText(error: unknown, activity: Activity = startActivity("
   const message = messageOf(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
   const recovery = activity.failure === null ? "" : ` — ${activity.failure}`;
-  return `error: ${message}${reason}${recovery}`;
+  return escapedLines(`error: ${message}${reason}${recovery}`);
 }

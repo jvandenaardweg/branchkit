@@ -33,7 +33,7 @@ export interface SavedSettings {
   envFile?: string;
   /** The variable for it. */
   envKey: string;
-  /** What `merge` was told once. */
+  /** What `merge` was told once, by a version up to 0.7.0. */
   merge?: MergeSettings;
   /** A directory holding pg_dump/pg_restore, besides the ones found automatically. */
   pgBinDir?: string;
@@ -94,8 +94,8 @@ function mergeSettings(saved: Partial<MergeSettings> | undefined): MergeSettings
 }
 
 /** Both together. */
-export const mergedSettings = (first: MergeSettings | undefined, second: MergeSettings): MergeSettings => ({
-  skip: [...new Set([...(first?.skip ?? []), ...second.skip])],
+export const mergedSettings = (first: MergeSettings, second: MergeSettings): MergeSettings => ({
+  skip: [...new Set([...first.skip, ...second.skip])],
 });
 
 /** What of `settings` is about a table that `other` says nothing of. */
@@ -157,11 +157,11 @@ export function writeSettings(path: string, { envFile, envKey, ...rest }: SavedS
   writeJson(path, settings, 0o600);
 }
 
-/** Saves what `change` makes of the saved settings, which keep the rest. False when nothing was saved to change. */
-export function changeSettings(path: string, change: (saved: SavedSettings) => Partial<SavedSettings>): boolean {
+/** Saves `change` in the settings, which keep the rest. False when nothing was saved to change. */
+export function changeSettings(path: string, change: Partial<SavedSettings>): boolean {
   const saved = readSettings(path);
   if (saved !== null) {
-    writeSettings(path, { ...saved, ...change(saved) });
+    writeSettings(path, { ...saved, ...change });
   }
   return saved !== null;
 }

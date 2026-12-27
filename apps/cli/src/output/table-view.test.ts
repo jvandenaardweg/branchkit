@@ -2,11 +2,10 @@ import { assessMigrationStatus } from "@branchkit/core/worktree-migrations";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
-import type { TreeDb } from "../project-tree";
 import { treeOf } from "../testing/tree";
 import { tableView } from "./table-view";
 import { painter } from "./text-width";
-import { type RenderOptions, snapshotSync } from "./tree-lines";
+import type { RenderOptions } from "./tree-lines";
 
 const naming = defaultNamingForBase("shop_development");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
@@ -66,7 +65,7 @@ describe("tableView", () => {
       naming,
       worktrees: [],
     });
-    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(16);
+    expect(tableView(chain, { ...options, columns: 60 }).rows).toHaveLength(15);
   });
 
   it("lines every row up under the column titles, with the worktree last", () => {
@@ -78,9 +77,9 @@ describe("tableView", () => {
     for (const row of rows) {
       expect(row.slice(columnAt("WORKTREE") - 2, columnAt("WORKTREE"))).toBe("  ");
     }
-    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
-    expect(rows[3].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
-    expect(rows[2].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
+    expect(rows[1].slice(columnAt("STATUS"))).toMatch(/^▲ 1 not on main/);
+    expect(rows[2].slice(columnAt("STATUS"))).toMatch(/^orphan\s+–$/);
+    expect(rows[1].slice(columnAt("AGE") - 1, columnAt("STATUS"))).toContain("14d");
   });
 
   it("cuts the worktree path, never the status, to fit the terminal", () => {
@@ -89,8 +88,8 @@ describe("tableView", () => {
     for (const row of rows) {
       expect(row.length).toBeLessThanOrEqual(100);
     }
-    expect(rows[2]).toContain("▲ 1 not on main");
-    expect(rows[2]).toContain("…");
+    expect(rows[1]).toContain("▲ 1 not on main");
+    expect(rows[1]).toContain("…");
   });
 
   describe("while a database is looked for", () => {
@@ -118,27 +117,5 @@ describe("tableView", () => {
       const { columns } = tableView(dbs, options);
       expect(found("me5")[0].indexOf("▲")).toBe(columns.indexOf("STATUS"));
     });
-  });
-});
-
-describe("snapshotSync", () => {
-  const snapshot = dbs.find((db) => db.role === "snapshot") as TreeDb;
-  const sync = (fields: Partial<TreeDb>): string | undefined => snapshotSync({ ...snapshot, ...fields })?.text;
-
-  it("says whether the snapshot matches base: schema first, then data written since", () => {
-    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
-      "✓ in sync"
-    );
-    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 0 } })).toBe(
-      "▲ base has newer data (~42 rows)"
-    );
-    expect(sync({ freshness: { changedRows: 42, snapshotAt: null, state: "stale" }, snapshotDrift: { ahead: 0, behind: 2 } })).toBe(
-      "▲ 2 behind base"
-    );
-  });
-
-  it("counts current data as in sync when there is no migration tool to compare schemas, and says nothing when nothing is known", () => {
-    expect(sync({ freshness: { changedRows: null, snapshotAt: null, state: "fresh" }, snapshotDrift: null })).toBe("✓ in sync");
-    expect(sync({ freshness: null, snapshotDrift: null })).toBeUndefined();
   });
 });

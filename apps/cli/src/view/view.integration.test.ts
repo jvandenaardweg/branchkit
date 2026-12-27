@@ -4,7 +4,7 @@
  * fails) without them.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -18,7 +18,7 @@ import { programsIn } from "../testing/on-path";
 import { interrupted, useProject } from "../testing/project";
 import { cliFile, startReleases } from "../testing/releases";
 import { systemPgMajor, toolsCanBeMissing } from "../testing/system-pg";
-import { early, press, type Pressed } from "../testing/view-keys";
+import { early, pick, press, type Pressed } from "../testing/view-keys";
 import { interact } from "./view";
 
 const machine = vi.hoisted(() => ({ hasTools: true }));
@@ -64,9 +64,15 @@ suite("the interactive view against a real Postgres", () => {
 
   it("shows a worktree whose branchkit.json can't be used too, and says that once something is done there", async () => {
     writeFileSync(join(project.feature, "branchkit.json"), "{");
-    const { frames, last } = await view(project.repo, [at("feature"), ...key("e")]);
+    const { frames, last } = await view(project.repo, [at("feature"), pick("write env file")]);
     expect(frames.length).toBeGreaterThan(1);
     expect(last).toContain("branchkit.json is not valid JSON");
+
+    rmSync(join(project.feature, "branchkit.json"));
+    // The same for the primary checkout, off the main branch, whose file is for all of them.
+    project.git("switch", "-q", "-c", "side");
+    writeFileSync(join(project.repo, "branchkit.json"), "{");
+    expect((await view(project.feature, [at("feature")])).last).toContain("Env file .env ✓ points here");
   });
 
   /** A server that answers nothing from `close` to `open`, and is gone from `fail` on. */
@@ -108,10 +114,13 @@ suite("the interactive view against a real Postgres", () => {
 
   it("saves a checkpoint, rolls back to it, and drops it with its database", async () => {
     const saved = await view(project.feature, [
-      ...key("s", "escape", "s"),
+      pick("checkpoint"),
+      ...key("escape"),
+      pick("checkpoint"),
       clear,
       // Nothing typed is no name.
-      ...key("return", "s"),
+      ...key("return"),
+      pick("checkpoint"),
       clear,
       ...type("before"),
       ...key("return"),
@@ -122,12 +131,12 @@ suite("the interactive view against a real Postgres", () => {
     expect(await dbNames()).toEqual(["ckpt_shop_dev_feature_before", "shop", "shop_dev_feature", "shop_snapshot"]);
 
     await sql("shop_dev_feature", "DELETE FROM item");
-    const rolledBack = await view(project.feature, [at("before"), ...key("r", "y")]);
+    const rolledBack = await view(project.feature, [at("before"), pick("restore"), ...key("y")]);
     expect(rolledBack.frames.join("")).toContain('Roll shop_dev_feature back to checkpoint "before"? Everything written since is lost.');
     expect(rolledBack.last).toContain('rolled shop_dev_feature back to checkpoint "before"');
     expect(await items("shop_dev_feature")).toBe(2);
 
-    const dropped = await view(project.feature, [at("feature"), ...key("d", "y")]);
+    const dropped = await view(project.feature, [at("feature"), pick("rm"), ...key("y")]);
     expect(dropped.frames.join("")).toContain("Drop shop_dev_feature and its checkpoint? Its data is lost.");
     expect(dropped.last).toContain("dropped shop_dev_feature");
     expect(await dbNames()).toEqual(["shop", "shop_snapshot"]);
@@ -138,7 +147,9 @@ suite("the interactive view against a real Postgres", () => {
     await project.editMeta("shop_dev_feature", { leftBehind: "80" });
     const { change, close, open } = server();
     // As behind a copy of another database: the one connection is taken.
-    const { frames } = await view(project.feature, [at("feature"), close, ...key("r", "n", "d", "n"), open], { change });
+    const { frames } = await view(project.feature, [at("feature"), close, pick("reset"), ...key("n"), pick("rm"), ...key("n"), open], {
+      change,
+    });
     const asked = [
       ...new Set(frames.map(plain).flatMap((frame) => /(?:80 rows .*)?(?:Replace|Drop) shop_dev_feature.*lost\./.exec(frame)?.[0] ?? [])),
     ];
@@ -146,15 +157,15 @@ suite("the interactive view against a real Postgres", () => {
       `${only} Replace shop_dev_feature with a fresh clone of the snapshot? Its data is lost.`,
       `${only} Drop shop_dev_feature? Its data is lost.`,
     ]);
-    expect((await view(project.feature, [at("feature"), ...key("d", "y")])).last).toContain("dropped shop_dev_feature");
+    expect((await view(project.feature, [at("feature"), pick("rm"), ...key("y")])).last).toContain("dropped shop_dev_feature");
   }, 60_000);
 
-  it.each(["r", "d"])(
+  it.each(["reset", "rm"])(
     "does nothing on a yes to %s when a merge left rows behind since it asked, and warns the next time",
     async (action) => {
       const merged = () => project.editMeta("shop_dev_feature", { leftBehind: "1" });
       const only = "1 row is only in shop_dev_feature: the last merge into shop left it behind";
-      const { frames } = await view(project.feature, [at("feature"), ...key(action), merged, ...key("y", action)]);
+      const { frames } = await view(project.feature, [at("feature"), pick(action), merged, ...key("y"), pick(action)]);
       expect(frames.map(plain).some((frame) => frame.includes(`error: ${only} — nothing done`))).toBe(true);
       expect(plain(frames.findLast((frame) => frame.includes("[y/N]")))).toContain(`${only}. `);
       expect(await dbNames()).toContain("shop_dev_feature");
@@ -167,8 +178,8 @@ suite("the interactive view against a real Postgres", () => {
     app.on("error", () => undefined);
     await app.connect();
     const [first, second] = [
-      await view(project.feature, [at("feature"), ...key("r", "y")]),
-      await view(project.feature, [at("feature"), ...key("r", "y")]),
+      await view(project.feature, [at("feature"), pick("reset"), ...key("y")]),
+      await view(project.feature, [at("feature"), pick("reset"), ...key("y")]),
     ];
     expect(first.last).toContain("closed 1 open connection to shop_dev_feature: restart an app that does not connect again by itself");
     expect(second.last).toContain("shop_dev_feature reset");
@@ -177,13 +188,13 @@ suite("the interactive view against a real Postgres", () => {
 
   it("keeps a pinned database, and every checkpoint of it", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
-    const pinned = await view(project.feature, [at("feature"), ...key("p", "d", "y")]);
+    const pinned = await view(project.feature, [at("feature"), pick("protect"), pick("rm"), ...key("y")]);
     expect(pinned.frames.join("")).toContain("protected shop_dev_feature");
     expect(pinned.last).toMatch(/error: .*shop_dev_feature.* is protected/);
     expect(await dbNames()).toEqual(["ckpt_shop_dev_feature_before", "shop", "shop_dev_feature", "shop_snapshot"]);
     expect(await isPinned("shop_dev_feature")).toBe(true);
 
-    expect((await view(project.feature, [at("feature"), ...key("p")])).last).toContain("unprotected shop_dev_feature");
+    expect((await view(project.feature, [at("feature"), pick("unprotect")])).last).toContain("unprotected shop_dev_feature");
     expect(await isPinned("shop_dev_feature")).toBe(false);
   }, 60_000);
 
@@ -191,32 +202,28 @@ suite("the interactive view against a real Postgres", () => {
     await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
     const path = join(project.tmp, "test");
     execFileSync("git", ["-C", project.repo, "worktree", "add", "-q", "-b", "test", path]);
-    for (const [did, pinned] of [
-      ["protected", true],
-      ["unprotected", false],
+    for (const [verb, pinned] of [
+      ["protect", true],
+      ["unprotect", false],
     ] as const) {
-      expect((await view(project.feature, [at("shop_dev_test"), ...key("p")])).last).toContain(`${did} shop_dev_test`);
+      expect((await view(project.feature, [at("shop_dev_test"), pick(verb)])).last).toContain(`${verb}ed shop_dev_test`);
       expect(await isPinned("shop_dev_test")).toBe(pinned);
       await expect(ok("new", "--worktree", path)).rejects.toThrow("nothing records that Branchkit made it");
     }
   }, 60_000);
 
-  it("backs the base up, restores and drops a backup, and refreshes the snapshot", async () => {
-    await view(project.feature, [at("shop "), ...key("b")]).then(({ last }) => expect(last).toMatch(/backed up to shop_bak_\d+/));
+  it("backs the base up, and restores and drops a backup", async () => {
+    await view(project.feature, [at("shop "), pick("back up")]).then(({ last }) => expect(last).toMatch(/backed up to shop_bak_\d+/));
     const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_")) ?? "";
     expect(await items(backup)).toBe(2);
 
     await sql("shop", "INSERT INTO item VALUES (3)");
-    const refreshed = await view(project.feature, [at("shop_snapshot"), ...key("r")]);
-    expect(refreshed.last).toContain("refreshed shop_snapshot from shop");
-    expect(await items("shop_snapshot")).toBe(3);
-
-    const restored = await view(project.feature, [at(backup), ...key("r", "y")]);
+    const restored = await view(project.feature, [at(backup), pick("restore"), ...key("y")]);
     expect(restored.frames.join("")).toContain(`Restore ${backup} over shop? The current base is backed up first.`);
     expect(restored.last).toContain(`restored ${backup} over shop`);
     expect(await items("shop")).toBe(2);
 
-    const dropped = await view(project.feature, [at(backup), ...key("d", "n", "d", "y")]);
+    const dropped = await view(project.feature, [at(backup), pick("rm"), ...key("n"), pick("rm"), ...key("y")]);
     expect(dropped.frames.join("")).toContain(`Drop backup ${backup}? Its data is lost.`);
     expect(dropped.last).toContain(`dropped ${backup}`);
     // The one that the restore made is still there.
@@ -227,14 +234,14 @@ suite("the interactive view against a real Postgres", () => {
     const { change, close, open } = server();
     const { frames, last } = await view(
       project.feature,
-      [at("feature"), close, ...key("p"), ...early(key("s", "q")), open, ...key("escape")],
+      [at("feature"), close, pick("protect"), ...early([pick("checkpoint")]), ...early(key("q")), open, ...key("escape")],
       {
         change,
       }
     );
-    expect(frames.some((frame) => frame.includes("save checkpoint waits for the running action on this database to finish"))).toBe(true);
+    expect(frames.some((frame) => frame.includes("checkpoint waits for the running action on this database to finish"))).toBe(true);
     expect(frames.some((frame) => frame.includes("still running — wait for it to finish, or press ctrl+c to quit anyway"))).toBe(true);
-    expect(last).toContain("ACTIONS");
+    expect(last).toContain("what you can do");
     expect(await isPinned("shop_dev_feature")).toBe(true);
   }, 60_000);
 
@@ -246,7 +253,7 @@ suite("the interactive view against a real Postgres", () => {
       };
       return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
     };
-    const { frames } = await view(project.feature, [at("feature"), ...key("p")], { change: slow });
+    const { frames } = await view(project.feature, [at("feature"), pick("protect")], { change: slow });
     const [running, done] = ["protect: shop_dev_feature", "protected shop_dev_feature"].map((text) =>
       frames.filter((frame) => frame.includes(text))
     );
@@ -264,7 +271,7 @@ suite("the interactive view against a real Postgres", () => {
         at("shop_dev_hotfix"),
         close,
         { ctrl: true, name: "r" },
-        ...early(key("d")),
+        ...early([pick("rm")]),
         async (drawn) => {
           await sql("postgres", 'DROP DATABASE "shop_dev_hotfix"');
           open();
@@ -287,7 +294,7 @@ suite("the interactive view against a real Postgres", () => {
     };
     const { frames, last } = await view(project.feature, [
       at("shop_dev_hotfix"),
-      ...key("d"),
+      pick("rm"),
       () => replace("shop_dev_hotfix", "shop"),
       ...key("y"),
     ]);
@@ -298,7 +305,10 @@ suite("the interactive view against a real Postgres", () => {
     const again = await view(project.feature, [
       at("shop_dev_hotfix"),
       () => replace("shop_dev_hotfix", "shop"),
-      ...key("d", "y", "d", "y"),
+      pick("rm"),
+      ...key("y"),
+      pick("rm"),
+      ...key("y"),
     ]);
     expect(again.frames.join("")).toContain("nothing done");
     expect(again.last).toContain("dropped shop_dev_hotfix");
@@ -315,22 +325,19 @@ suite("the interactive view against a real Postgres", () => {
       await sql("postgres", `COMMENT ON DATABASE "${name}" IS '${meta}'`);
       await sql(name, "INSERT INTO item VALUES (7)");
     };
-    const refused = async (row: string, replaced: string, ...keys: string[]): Promise<void> => {
-      const { last } = await view(project.feature, [
-        at(row),
-        ...key(...keys.slice(0, -1)),
-        () => replace(replaced),
-        ...key(...keys.slice(-1)),
-      ]);
-      expect(last, keys.join(" ")).toContain(`error: ${replaced} was dropped or replaced meanwhile — nothing done`);
-      expect(await items(replaced), keys.join(" ")).toBe(3);
+    const refused = async (row: string, replaced: string, action: string): Promise<void> => {
+      const swap = (): Promise<void> => replace(replaced);
+      const steps = action === "protect" ? [swap, pick(action)] : [pick(action), swap, ...key("y")];
+      const { last } = await view(project.feature, [at(row), ...steps]);
+      expect(last, action).toContain(`error: ${replaced} was dropped or replaced meanwhile — nothing done`);
+      expect(await items(replaced), action).toBe(3);
     };
-    await refused("shop_dev_feature", "shop_dev_feature", "r", "y");
-    await refused("shop_dev_feature", "shop_dev_feature", "b", "y");
-    await refused("shop_dev_feature", "shop_dev_feature", "p");
-    await refused("shop_dev_feature", checkpoint, "d", "y");
-    await refused("before", "shop_dev_feature", "r", "y");
-    await refused("before", checkpoint, "r", "y");
+    await refused("shop_dev_feature", "shop_dev_feature", "reset");
+    await refused("shop_dev_feature", "shop_dev_feature", "promote");
+    await refused("shop_dev_feature", "shop_dev_feature", "protect");
+    await refused("shop_dev_feature", checkpoint, "rm");
+    await refused("before", "shop_dev_feature", "restore");
+    await refused("before", checkpoint, "restore");
     expect(await items("shop")).toBe(2);
     expect(await isPinned("shop_dev_feature")).toBe(false);
   }, 60_000);
@@ -363,7 +370,9 @@ suite("the interactive view against a real Postgres", () => {
 
   it("stays open when the server goes away, and says what failed", async () => {
     const { change, close, fail } = server();
-    const { frames, last } = await view(project.feature, [at("feature"), close, ...key("p"), fail, { ctrl: true, name: "r" }], { change });
+    const { frames, last } = await view(project.feature, [at("feature"), close, pick("protect"), fail, { ctrl: true, name: "r" }], {
+      change,
+    });
     expect(frames.some((frame) => frame.includes("error: the server is gone"))).toBe(true);
     expect(last).toContain("reload failed: the server is gone");
     // What was there is still on screen.
@@ -426,7 +435,16 @@ suite("the interactive view against a real Postgres", () => {
     const { change, close, open } = server();
     const { copied } = await view(
       project.feature,
-      [at("feature"), close, ...key("p"), ...early(key("home", "c")), shows("copied the connection string of shop"), open, ...key("x")],
+      [
+        at("feature"),
+        close,
+        pick("protect"),
+        ...early(key("home")),
+        ...early([pick("copy url")]),
+        shows("copied the connection string of shop"),
+        open,
+        ...key("x"),
+      ],
       { change }
     );
     expect(copied).toEqual([uriFor("shop")]);
@@ -434,7 +452,7 @@ suite("the interactive view against a real Postgres", () => {
   }, 60_000);
 
   it("stays where it is when the worktree goes away that it did something for", async () => {
-    const { last } = await view(project.feature, [at("hotfix"), ...key("n")], {
+    const { last } = await view(project.feature, [at("hotfix"), pick("new")], {
       change: (context) =>
         interrupted(context, () => {
           // Written last: what comes after it only looks.
@@ -451,7 +469,7 @@ suite("the interactive view against a real Postgres", () => {
 
   it("writes the shared database to the env file of a worktree that is on it", async () => {
     await ok("use-base", "--worktree", project.hotfix);
-    const { last } = await view(project.feature, [at("hotfix"), ...key("e")]);
+    const { last } = await view(project.feature, [at("hotfix"), pick("write env file")]);
     expect(last).toContain("wrote DATABASE_URL to");
     expect(readFileSync(join(project.hotfix, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
   }, 60_000);
@@ -459,7 +477,7 @@ suite("the interactive view against a real Postgres", () => {
   it("gives a worktree the shared database when its branch makes the name of another one's", async () => {
     const other = join(project.tmp, "other");
     project.git("worktree", "add", "-q", "-b", "Feature!", other);
-    const { last } = await view(project.repo, [at("other"), ...key("u")]);
+    const { last } = await view(project.repo, [at("other"), pick("use-base")]);
     expect(last).toContain("now uses the shared shop");
     expect(await dbNames()).toContain("shop_dev_feature");
   }, 60_000);
@@ -467,37 +485,208 @@ suite("the interactive view against a real Postgres", () => {
   it("forks a database for the branch of the primary checkout", async () => {
     project.git("switch", "-q", "-c", "prices");
     await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
-    const { last } = await view(project.repo, [at("feature"), ...key("f")]);
+    const { last } = await view(project.repo, [at("feature"), pick("new from this")]);
     expect(last).toContain("shop_dev_prices ready — DATABASE_URL written to ");
     expect(await items("shop_dev_prices")).toBe(3);
   }, 60_000);
 
   it("forks a database for the worktree that it was opened in, once", async () => {
     await sql("shop_dev_feature", "INSERT INTO item VALUES (3)");
-    const { last } = await view(project.hotfix, [at("shop_dev_feature"), ...key("f")]);
+    const { last } = await view(project.hotfix, [at("shop_dev_feature"), pick("new from this")]);
     expect(last).toContain("shop_dev_hotfix ready");
     expect(await items("shop_dev_hotfix")).toBe(3);
   }, 60_000);
 
   it("says which database keeps what the base was before a promote", async () => {
-    const { last } = await view(project.feature, [at("feature"), ...key("b", "y")]);
+    const { last } = await view(project.feature, [at("feature"), pick("promote"), ...key("y")]);
     const backup = (await dbNames()).find((name) => name.startsWith("shop_bak_"));
     expect(last).toContain(`promoted shop_dev_feature into shop — the old one is kept as ${String(backup)}`);
   }, 60_000);
 
   it("makes a base again by a promote when that is gone, with nothing to compare it with", async () => {
     await sql("postgres", 'DROP DATABASE "shop"');
-    const { frames, last } = await view(project.feature, [at("feature"), ...key("b", "y")]);
+    const { frames, last } = await view(project.feature, [at("feature"), pick("promote"), ...key("y")]);
     expect(frames.map(plain)).toContainEqual(expect.stringMatching(/could not compare shop_dev_feature with shop/));
     expect(last).toMatch(/promoted shop_dev_feature into shop(?! — the old one)/);
     expect(await items("shop")).toBe(2);
   }, 60_000);
 
+  it("moves through what can be done, from the first to the last, and goes back", async () => {
+    const chosen = (frame: string): string[] => /^ ❯ ([\w-]+)/mu.exec(frame.replaceAll("\r", ""))?.slice(1) ?? [];
+    const { frames, last } = await view(project.feature, [
+      at("feature"),
+      ...key("return", "down", "j", "up", "k", "k", "x", "end", "down", "home"),
+      // One that has no name.
+      { sequence: "é" },
+      ...key("escape", "return", "q"),
+    ]);
+    expect(frames.flatMap(chosen)).toEqual(["diff", "sync", "merge", "sync", "diff", "diff", "diff", "rm", "rm", "diff", "diff", "diff"]);
+    expect(last).toContain("what you can do");
+  }, 60_000);
+
+  it("keeps to what was chosen when a job that ends changes the list, and does nothing once that is gone", async () => {
+    const { change, close, open } = server();
+    const gone = (frames: string[]): unknown => vi.waitFor(() => expect(frames.at(-1)).not.toContain("new from this"), { timeout: 10_000 });
+    /** `new` for hotfix, which ends while the list of feature is open with the cursor where `moves` go. */
+    const during = async (...moves: string[]): ReturnType<typeof view> =>
+      view(
+        project.hotfix,
+        [
+          at("hotfix"),
+          close,
+          pick("new"),
+          ...early([at("shop_dev_feature"), ...key("return", ...moves)]),
+          open,
+          gone,
+          ...key("return", "n"),
+        ],
+        { change }
+      );
+    const onLast = await during("end");
+    expect(onLast.frames.some((frame) => frame.includes("❯ rm") && frame.includes("new from this"))).toBe(true);
+    expect(onLast.frames.some((frame) => frame.includes("❯ rm") && !frame.includes("new from this"))).toBe(true);
+    expect(onLast.frames.join("")).toContain("Drop shop_dev_feature?");
+    // What the job had to say is there once nothing is in front of it.
+    expect(onLast.last).toContain("shop_dev_hotfix ready");
+
+    await ok("rm", "--yes", "--worktree", project.hotfix);
+    const onGone = await during("down", "down", "down", "down", "down", "down");
+    expect(onGone.frames.some((frame) => frame.includes("❯ new from this"))).toBe(true);
+    expect(onGone.last).toContain("the tree changed meanwhile — nothing done");
+  }, 60_000);
+
+  describe("a merge and a sync", () => {
+    const names = async (db: string): Promise<string> =>
+      (await sql(db, "SELECT string_agg(id || name, ' ' ORDER BY id) AS all FROM person"))[0].all as string;
+    beforeEach(async () => {
+      await sql("shop", "CREATE TABLE person (id int PRIMARY KEY, name text); INSERT INTO person VALUES (1, 'a'), (2, 'b')");
+      await ok("reset", "--yes", "--worktree", project.feature);
+    });
+
+    it("show what they do, do that on a yes, and say how to undo it", async () => {
+      await sql("shop_dev_feature", "UPDATE person SET name = 'A' WHERE id = 1");
+      await sql("shop", "INSERT INTO person VALUES (3, 'c')");
+      const { frames, last } = await view(project.repo, [
+        at("feature"),
+        pick("merge"),
+        ...key("n"),
+        pick("merge"),
+        ...key("y"),
+        pick("sync"),
+        ...key("y"),
+      ]);
+      const shown = frames.map(plain);
+      expect(shown).toContainEqual(expect.stringContaining("→ find what changed in shop_dev_feature"));
+      expect(shown).toContainEqual(
+        expect.stringMatching(
+          /shop_dev_feature into shop TABLE ROWS person 1 changed .*`branchkit merge --undo feature` takes them back\. Continue\? \[y\/N\]/
+        )
+      );
+      expect(shown).toContainEqual(expect.stringContaining("cancelled"));
+      expect(shown).toContainEqual(
+        expect.stringContaining("merged shop_dev_feature into shop — `branchkit merge --undo feature` takes it back")
+      );
+      expect(last).toContain("synced shop into shop_dev_feature — `branchkit sync --undo feature` takes it back");
+      expect([await names("shop"), await names("shop_dev_feature")]).toEqual(["1A 2b 3c", "1A 2b 3c"]);
+
+      const again = await view(project.feature, [at("feature"), pick("merge"), ...key("y")]);
+      expect(again.frames.map(plain)).toContainEqual(
+        expect.stringMatching(/nothing to merge: shop has what changed in shop_dev_feature Press any key to go back\./)
+      );
+    }, 60_000);
+
+    it("leave a conflict to the command, and say which tables no merge touches", async () => {
+      writeFileSync(join(project.repo, "branchkit.json"), '{ "merge": { "skip": ["item"] } }');
+      for (const [db, name] of [
+        ["shop", "x"],
+        ["shop_dev_feature", "y"],
+      ]) {
+        await sql(db, `UPDATE person SET name = '${name}' WHERE id = 1`);
+      }
+      const { frames } = await view(project.feature, [at("feature"), pick("merge"), ...key("y")]);
+      const page = plain(frames.findLast((frame) => frame.includes("1 conflict")));
+      expect(page).toContain("note: with --skip item, from the project's branchkit.json");
+      expect(page).toContain("Only the command can settle a conflict: `branchkit merge feature --take …` Press any key to go back.");
+      expect(await names("shop")).toBe("1x 2b");
+    }, 60_000);
+
+    it("do nothing on a yes when they would do something else by then", async () => {
+      await sql("shop_dev_feature", "UPDATE person SET name = 'A' WHERE id = 1");
+      const { last } = await view(project.feature, [
+        at("feature"),
+        pick("merge"),
+        shows("Continue? [y/N]"),
+        () => sql("shop_dev_feature", "UPDATE person SET name = 'B' WHERE id = 2"),
+        ...key("y"),
+      ]);
+      expect(last).toContain("error: what a merge does changed since it was shown — nothing done");
+      expect(await names("shop")).toBe("1a 2b");
+    }, 60_000);
+
+    it("show every warning in full, above the question", async () => {
+      await sql("shop", "CREATE TABLE topic (id serial PRIMARY KEY, name text); CREATE TABLE note (id uuid PRIMARY KEY, body text)");
+      await ok("reset", "--yes", "--worktree", project.feature);
+      await sql("shop", "INSERT INTO topic (name) VALUES ('of the base')");
+      await sql(
+        "shop_dev_feature",
+        "INSERT INTO topic (name) VALUES ('of the branch'); INSERT INTO note VALUES (gen_random_uuid(), 'see /topics/1')"
+      );
+      const { frames } = await view(project.feature, [at("feature"), pick("merge"), ...key("n")], { rows: 14 });
+      expect(frames.map(plain)).toContainEqual(
+        expect.stringMatching(
+          /warning: note\.body seems to hold the id of a row of topic that stays behind.*--skip note.*Continue\? \[y\/N\]/
+        )
+      );
+    }, 60_000);
+
+    it("leave a database that another clone works with alone, as the command does", async () => {
+      const clone = join(project.tmp, "clone");
+      const theirs = join(project.tmp, "theirs");
+      project.git("clone", "-q", project.repo, clone);
+      writeFileSync(join(clone, ".env"), readFileSync(join(project.repo, ".env")));
+      project.git("-C", clone, "worktree", "add", "-q", "-b", "report", theirs);
+      await ok("new", "--worktree", theirs);
+      await sql("shop", "INSERT INTO person VALUES (3, 'c')");
+      const { frames } = await view(project.repo, [at("shop_dev_report"), pick("sync"), ...key("y")]);
+      expect(frames.map(plain)).toContainEqual(
+        expect.stringMatching(/shop_dev_report was not synced .*shop_dev_report belongs to another clone of this repository/)
+      );
+      expect(await names("shop_dev_report")).toBe("1a 2b");
+    }, 60_000);
+
+    it("give up looking on esc", async () => {
+      const { change, close, open } = server();
+      const { frames, last } = await view(
+        project.feature,
+        [at("feature"), close, pick("merge"), ...early(key("escape")), shows("cancelled"), open],
+        { change }
+      );
+      expect(frames.map(plain)).toContainEqual(expect.stringContaining("Press Esc to cancel."));
+      expect(last).toContain("cancelled");
+      expect(await ok("merge", "feature", "--yes", "--worktree", project.repo)).toMatchObject({ code: 0 });
+    }, 60_000);
+
+    it("say why they can't be done, and work without a worktree too", async () => {
+      await ok("protect", "--worktree", project.feature);
+      await sql("shop", "INSERT INTO person VALUES (3, 'c')");
+      const refused = await view(project.feature, [at("feature"), pick("sync"), ...key("y")]);
+      expect(refused.frames.map(plain)).toContainEqual(expect.stringMatching(/shop_dev_feature was not synced .*is protected/));
+      expect(await names("shop_dev_feature")).toBe("1a 2b");
+
+      await sql("shop_dev_feature", "UPDATE person SET name = 'A' WHERE id = 1");
+      project.git("worktree", "remove", "--force", project.feature);
+      expect((await view(project.repo, [at("shop_dev_feature"), pick("merge"), ...key("y")])).last).toContain(
+        "merged shop_dev_feature into shop"
+      );
+      expect(await names("shop")).toBe("1A 2b 3c");
+    }, 60_000);
+  });
+
   describe("the page that compares", () => {
     /** The last it showed, before the way back to the databases. */
     const page = ({ frames }: Pressed): string => plain(frames.findLast((frame) => frame.includes("  ›  ")));
     /** Into the table of prices, until its rows are there. */
-    const prices = (): Parameters<typeof press>[1] => [at("feature"), ...key("return", "down", "return"), shows("COLUMNS THAT DIFFER")];
+    const prices = (): Parameters<typeof press>[1] => [at("feature"), pick("diff"), ...key("down", "return"), shows("COLUMNS THAT DIFFER")];
     beforeEach(async () => {
       await sql("shop", "CREATE TABLE price (id int PRIMARY KEY, amount int); INSERT INTO price VALUES (1, 10), (2, 20)");
       await ok("reset", "--yes", "--worktree", project.feature);
@@ -535,7 +724,7 @@ suite("the interactive view against a real Postgres", () => {
     it("waits for the comparison whatever is pressed, also of a database whose worktree is gone", async () => {
       project.git("worktree", "remove", "--force", project.feature);
       const { change, close, open } = server();
-      const steps = [at("shop_dev_feature"), close, ...key("return"), ...early(key("x")), open, ...key("x")];
+      const steps = [at("shop_dev_feature"), close, pick("diff"), ...early(key("x")), open, ...key("x")];
       expect(page(await view(project.repo, steps, { change }))).toMatch(/price same 2 changed/);
     }, 60_000);
   });
@@ -546,9 +735,9 @@ suite("the interactive view against a real Postgres", () => {
     const moved = selected(
       await view(project.feature, key("home", "down", "j", "up", "k", "k", "end", "down", "pageup", "pagedown", "pageup"), { rows: 8 })
     );
-    const [base, other, snapshot, own] = ["shop", "hotfix", "shop_snapshot", "shop_dev_feature"];
+    const [base, own, other] = ["shop", "shop_dev_feature", "hotfix"];
     // It starts on this worktree's own database, and a page is two rows here.
-    expect(moved).toEqual([own, base, other, snapshot, other, base, base, own, own, other, own, other]);
+    expect(moved).toEqual([own, base, own, other, own, base, base, other, other, base, other, base]);
   }, 60_000);
 
   describe("/", () => {
@@ -560,28 +749,33 @@ suite("the interactive view against a real Postgres", () => {
       });
     const find = async (...steps: Parameters<typeof press>[1]): Promise<string[][]> =>
       (await view(project.feature, [{ sequence: "/" }, ...steps])).frames.map(names);
-    const all = ["shop", "hotfix", "shop_snapshot", "❯shop_dev_feature"];
+    const all = ["shop", "❯shop_dev_feature", "hotfix"];
 
     it("goes to the database whose name matches, and shows the whole tree again", async () => {
-      const shown = await find(...type("snp"), ...key("return"));
+      const shown = await find(...type("htx"), ...key("return"));
       expect(shown.slice(0, 2)).toEqual([all, all]);
-      expect(shown.slice(-2)).toEqual([["❯shop_snapshot"], ["shop", "hotfix", "❯shop_snapshot", "shop_dev_feature"]]);
+      expect(shown.slice(-2)).toEqual([["❯hotfix"], ["shop", "shop_dev_feature", "❯hotfix"]]);
     }, 60_000);
 
     it("walks through what it found with the arrow keys, and starts at the best match again when more is typed", async () => {
-      const shown = await find(...type("shop"), ...key("down"), ...type("_"), ...key("down", "up", "left", "return"));
-      expect(shown.slice(5, -1)).toEqual([
-        ["❯shop", "shop_snapshot", "shop_dev_feature"],
-        ["shop", "❯shop_snapshot", "shop_dev_feature"],
-        ["❯shop_snapshot", "shop_dev_feature"],
-        ["shop_snapshot", "❯shop_dev_feature"],
-        ["❯shop_snapshot", "shop_dev_feature"],
-        ["❯shop_snapshot", "shop_dev_feature"],
+      const shown = await find(...type("o"), ...key("down", "down", "up"), ...type("p"), ...key("down", "up", "left", "return"));
+      const [first, second, third] = shown[2].map((name) => name.replace("❯", ""));
+      expect(shown.slice(2, 6)).toEqual([
+        [`❯${first}`, second, third],
+        [first, `❯${second}`, third],
+        [first, second, `❯${third}`],
+        [first, `❯${second}`, third],
+      ]);
+      expect(shown.slice(6, -1)).toEqual([
+        ["❯shop", "shop_dev_feature"],
+        ["shop", "❯shop_dev_feature"],
+        ["❯shop", "shop_dev_feature"],
+        ["❯shop", "shop_dev_feature"],
       ]);
     }, 60_000);
 
     it("goes back to where it was on esc, and when nothing matches or is typed", async () => {
-      expect((await find(...type("snp"), ...key("escape"))).at(-1)).toEqual(all);
+      expect((await find(...type("htx"), ...key("escape"))).at(-1)).toEqual(all);
       expect((await find(...type("s"), ...key("backspace", "return"))).at(-1)).toEqual(all);
       const { frames, last } = await view(project.feature, [{ sequence: "/" }, ...type("zz"), ...key("down", "return")]);
       expect(names(frames.at(-2))).toEqual([]);
@@ -597,7 +791,7 @@ suite("the interactive view against a real Postgres", () => {
 
     it("leaves the tree's own selection alone: that goes along to the database that is ready meanwhile", async () => {
       const { change, close, open } = server();
-      const steps = [at("hotfix"), close, ...key("n"), ...early([{ sequence: "/" }, ...type("snap")]), open, ...key("escape")];
+      const steps = [at("hotfix"), close, pick("new"), ...early([{ sequence: "/" }, ...type("shop")]), open, ...key("escape")];
       const { frames } = await view(project.feature, steps, { change });
       expect(names(frames.at(-1))).toContain("❯shop_dev_hotfix");
     }, 60_000);
@@ -608,7 +802,7 @@ suite("the interactive view against a real Postgres", () => {
       mkdirSync(join(project.feature, "api"));
       writeFileSync(join(project.feature, "api", ".env.shared"), `API_DATABASE_URL=${uriFor("shop")}\n`);
       execFileSync("git", ["-C", project.feature, "add", "-f", "api/.env.shared"]);
-      const { last } = await view(project.feature, [at("feature"), ...key("e")]);
+      const { last } = await view(project.feature, [at("feature"), pick("write env file")]);
       expect(last).toContain("API_DATABASE_URL could not be changed: start the app with `branchkit run`");
     }, 60_000);
 
@@ -622,11 +816,11 @@ suite("the interactive view against a real Postgres", () => {
       writeFileSync(join(project.repo, ".env.local"), "PORT=1\n");
       expect(await shown()).toBe(".env ✓ points here");
       writeFileSync(join(project.repo, ".env.local"), "DATABASE_URL=postgres://example.com/other\n");
-      expect(await shown()).toBe(".env.local ✗ points at another database (e fixes it)");
+      expect(await shown()).toBe(".env.local ✗ points at another database (`write env file` fixes that)");
     }, 60_000);
 
     it("copies through the terminal where there is no other way, and says so", async () => {
-      const { copied, last } = await view(project.feature, [at("feature"), ...key("c")], { copy: "terminal" });
+      const { copied, last } = await view(project.feature, [at("feature"), pick("copy url")], { copy: "terminal" });
       expect(copied).toEqual([uriFor("shop_dev_feature")]);
       expect(last).toContain("copied the connection string of shop_dev_feature (through the terminal)");
     }, 60_000);
@@ -642,11 +836,11 @@ suite("the interactive view against a real Postgres", () => {
       await sql(db, `CREATE TABLE _prisma_migrations (migration_name text, finished_at timestamptz); ${applied("20260101000000_init")}`);
     }
     await sql("shop_dev_feature", applied("20260102000000_coupons"));
-    const { frames, last } = await view(project.feature, [at("feature"), ...key("b", "y")]);
+    const { frames, last } = await view(project.feature, [at("feature"), pick("promote"), ...key("y")]);
     expect(frames.map(plain)).toContainEqual(
       expect.stringMatching(/shop_dev_feature was not promoted .*_coupons.* Press any key to go back\./)
     );
-    expect(last).toContain("ACTIONS");
+    expect(last).toContain("what you can do");
     expect(await dbNames()).toEqual(["shop", "shop_dev_feature", "shop_snapshot"]);
   }, 60_000);
 
@@ -654,7 +848,7 @@ suite("the interactive view against a real Postgres", () => {
     const issue = { found: "only 12 found", install: null, message: "client tools missing", serverMajor: 18 };
 
     it("says so at once, and refuses only what needs them", async () => {
-      const { frames, last } = await view(project.feature, [at("shop "), ...key("b"), at("feature"), ...key("p", "i")], {
+      const { frames, last } = await view(project.feature, [at("shop "), pick("back up"), at("feature"), pick("protect"), ...key("i")], {
         change: (context) => ({ ...context, toolsIssue: () => issue }),
       });
       const refusal = /Postgres 18 client tools missing \(only 12 found\)/;
@@ -687,7 +881,7 @@ suite("the interactive view against a real Postgres", () => {
             const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
             vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
           };
-          const { frames, last } = await view(project.feature, [goMissing, at("shop "), ...key("b")]);
+          const { frames, last } = await view(project.feature, [goMissing, at("shop "), pick("back up")]);
           expect(frames[0]).not.toContain("client tools missing");
           expect(last).toContain(`Postgres ${major} client tools missing (only 12 found)`);
           expect((await dbNames()).filter((name) => name.startsWith("shop_bak_"))).toEqual([]);

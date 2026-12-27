@@ -20,46 +20,53 @@ branchkit hook install           # no worktrees? then the env file follows when 
 branchkit status                 # which database this worktree uses, and how it is doing
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
-branchkit new --from add-sale    # in another worktree: fork that branch's data
-branchkit tree                   # what exists, what came from what, and where it is
+branchkit new --from add-sale    # on another branch: fork that branch's data
+branchkit ls                     # every branch and its database, and where it is checked out
 branchkit diff                   # which tables differ from the base; then: diff products, diff products 1042
-branchkit diff add-sale          # in the primary checkout: the same for that branch
+branchkit diff add-sale          # the same for another branch, from any folder
 branchkit reset                  # fresh clone of the snapshot
-branchkit merge main             # bring what the base got in the meantime into this database
-branchkit merge add-sale         # in the primary checkout: bring what that branch changed into the base
+branchkit sync                   # bring what the base got in the meantime into this database
+branchkit merge                  # bring what this branch changed into the base
 branchkit protect                # nothing drops or replaces this database, until `branchkit unprotect`
 branchkit promote                # make this database the new base, once its migrations are on main
 branchkit rm                     # drop the database and its checkpoints
 ```
 
+A command works on the branch you're on. Where the table has a `[branch]`, you can name another one and stay where you are:
+`branchkit status add-sale` does what `branchkit status` does in the folder of that branch. With `run`, `env`, `use-base` and
+`checkpoint`, name it as `--worktree add-sale`. A branch that no folder has checked out can still be named for `status`, `diff`, `merge`, `sync`, `protect` and `rm`.
+
 | Verb | What it does | Destructive |
 |---|---|---|
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
-| `new` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in [the env file your project uses](#which-env-file). In the primary checkout: a database for the branch it is on. | no |
+| `new [branch]` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in [the env file your project uses](#which-env-file). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. In the primary checkout there is nothing to remember: a branch without a database of its own uses the base there. | no |
-| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
+| `run <command>` | Run a command, with or without a `--` before it, with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
-| `status` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
-| `check` | Ask Postgres which database the apps running in this worktree really use. | no |
-| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. In the primary checkout, name the branch first: `diff <branch> <table>`. | no |
-| `merge <branch>` in the primary checkout, `merge main` in a worktree | Experimental. Bring over the rows that one side changed since the branch began, and keep the other side's. `--dry-run` only shows them, `--undo` takes the last merge back, and `--list` shows which merges can be undone. | yes |
+| `status [branch]` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
+| `check [branch]` | Ask Postgres which database the apps running in this worktree really use. | no |
+| `diff`, `diff <table>`, `diff <table> <id>` | Compare this database with the base: which tables differ, what differs in one table, or in one row. For another branch, name that first: `diff <branch> <table>`. Of a branch and a table with the same name it takes the table, unless you give that as `--table <table>`. | no |
+| `sync [branch]` | Experimental. Bring the rows that changed in the base since the branch began into the branch, and keep what the branch changed. `--dry-run` only shows them, `--undo` takes the last sync back, and `--list` shows what can be undone. | yes |
+| `merge [branch]` | Experimental. The other way round: bring the rows that the branch changed into the base, and keep the rest of it. With the same options. | yes |
 | `new --from <branch>` | Fork: clone another branch's database instead of the snapshot. That closes the connections to it for a moment. | no |
 | `checkpoint save <name>` | Save point of this database, kept beside it. | no |
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
-| `reset` | Replace this database with a fresh clone of the snapshot. | yes |
-| `promote` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
-| `rm` | Drop this database and its checkpoints. | yes |
-| `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls`, `tree` and the interactive view show a 🔒 after the name of a protected one. | no |
+| `reset [branch]` | Replace this database with a fresh clone of the snapshot. | yes |
+| `promote [branch]` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. `--undo` puts that backup back. | yes |
+| `rm [branch]` | Drop this database and its checkpoints. | yes |
+| `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
-| `tree` | Every database of the project under the one it came from, with its worktree, size and migration state. A worktree without a database of its own is a row under the base: `uses base` once it chose that, `not chosen yet` until then. | no |
-| `ls`, `checkpoint ls` | List branch databases (and the worktrees that have none) / this database's checkpoints. | no |
+| `ls` | Every branch and its database, under the one it was copied from, with its worktree, size and migration state. A worktree without a database of its own is a row too: `uses shop_dev` once it chose the base, `not chosen yet` until then. `tree` is the same command. | no |
+| `checkpoint ls` | List this database's checkpoints. | no |
 | `hook install`, `hook remove` | Add a git hook that points the env file of the primary checkout to the right database when you switch branches, or take it out again. | no |
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
-| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. Also the tables that `merge` remembers of `--skip`, which `--forget <table>` takes back. `--share` puts what a team can share in `branchkit.json`. `--shared-ids on` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `--auto-prune on` has `new` [drop left-over databases](#left-over-databases) by itself. | no |
+| `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. | no |
+| `config set <setting> <on\|off>` | Turn a setting on or off. `auto-prune` has `new` [drop left-over databases](#left-over-databases) by itself. `shared-ids` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `init` changes the rest of the setup. | no |
+| `config share` | Put what a team can share in [`branchkit.json`](#settings-for-your-team). | no |
 
 ### If you know git
 
@@ -70,18 +77,19 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree add`, `git checkout -b` | `new` | Run it in the new worktree, or on the new branch. Git makes the branch, Branchkit its database. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | In the primary checkout: `diff <branch>`. |
-| `git merge <branch>` | `merge <branch>` | It goes into the database of the checkout you run it in. `merge --undo` takes it back. |
+| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It always goes into the base. `merge --undo` takes it back. |
+| `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `sync --undo` takes it back. |
 | `git stash`, `git commit` | `checkpoint save <name>` | A database has no history: only a checkpoint can bring back what was in it. |
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |
 | `git reset --hard main` | `reset` | You get the base's data as it is now, not as it was when the branch began. |
-| `git branch`, `git log --graph` | `ls`, `tree` | |
-| `git branch -D` | `rm` | It drops the database of the checkout you are in. The branch itself stays. |
+| `git branch` | `ls` | |
+| `git branch -D <branch>` | `rm <branch>` | The branch itself stays: only its database goes. |
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
-| `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
+| `git config` | `config` | It shows the setup. `config set` turns `auto-prune` or `shared-ids` on or off, and `init` changes the rest. |
 
-Only `diff`, `merge` and `new --from` take the name of a branch. The other commands for one database use that of
-the worktree they run in, or of `--worktree <path>`. Type a word of git that is not a command here, such as
-`branchkit checkout`, and it says what to use.
+A word that can only mean one command runs that one, and says so: `create` is `new`, `list` is `ls`, `delete`, `drop` and
+`remove` are `rm`, `pull` is `sync`, `upgrade` is `update` and `hooks` is `hook`. After `checkpoint`, `create` is `save`. Type
+another word of git, such as `branchkit checkout`, and it says what to use.
 
 ## Setup
 
@@ -103,9 +111,9 @@ A variable that another env file still sets is left, since `new` would write it 
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
 offers to install them with Homebrew or to use a folder you name. It asks once whether you use an [AI coding agent](#agent-skill).
 Then it builds the first snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
-that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
-tree opens on the first worktree that still has to choose, where `n` gives it its database: that
-is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the tree says how to get one.
+that has none saved; `q` skips it and opens the list with what was detected. After a setup the
+list opens on the first worktree that still has to choose, where `enter` and then `new` gives it its database: that
+is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the list says how to get one.
 
 The setup is saved in `.git/branchkit.json` (readable by you alone): shared by every
 worktree, never committed. `branchkit config` shows it, with where each value comes from. Run
@@ -135,15 +143,15 @@ when the app reads `DATABASE_URL` from an env file, Branchkit finds that by itse
 | `migrations` | The folder with the migrations that Branchkit compares, in a project where it finds the wrong one. While there are none in it, `promote` and `merge` refuse. In a project with several folders `promote` still refuses, as it can check only one. |
 | `merge` | The tables that every `merge` leaves alone (`skip`). |
 
-`branchkit config --share` writes the variable, the env file and what `merge` remembers from your own setup into the file, for you
-to commit. What is there already stays.
+`branchkit config share` writes the variable and the env file from your own setup into the file, for you to commit. What is
+there already stays.
 
 - **It wins over your own setup** in `.git/branchkit.json`, which stays as it is: `init` always saved a variable, also when nobody
   chose one. `init` shows what is from the file and does not offer to change it. The tables for `merge` of both are added together.
 - **A worktree goes by the copy on its own branch**, so a branch that renames the variable works right away. A branch from before the
   file goes by the one on the main branch. The base and the migrations are always looked up with the main branch's copy: nobody
   else's branch decides which database is your base.
-- **It only has facts about the code.** The connection string, `--allow-remote`, `--auto-prune`, `--shared-ids` and the folder of
+- **It only has facts about the code.** The connection string, `--allow-remote`, `auto-prune`, `shared-ids` and the folder of
   the pg tools are your own: in this file they do nothing, and a warning says so. So does a setting that your version does not know.
   A value that can't be used is refused, such as an env file outside the project or in `.git`, or a variable
   without a word such as `URL` or `DATABASE` in its name.
@@ -160,40 +168,37 @@ the new line, and the old one is yours to remove.
 
 ## Interactive view
 
-Run **`branchkit`** with no verb on a terminal to get `tree` as a full-screen view you
-move through (↑/↓ or j/k) and act on. The footer lists the keys the selected row offers:
+Run **`branchkit`** with no verb on a terminal to get `ls` as a full-screen view. Select a row with ↑/↓ or
+j/k, and press `enter` for a list of what you can do with it. What a command does too has the name of that command:
 
-| Row | Keys |
+| Row | What you can do |
 |---|---|
-| base | `c` copy its connection string · `b` back up |
-| snapshot | `r` refresh from base |
-| backup | `r` restore over base · `d` drop |
-| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` protect/unprotect · `d` drop (with its checkpoints) |
-| checkpoint | `r` roll its database back to it · `d` drop |
-| worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
-| any other row | `n` create this worktree's database, or that of the branch in the primary checkout, while it has none |
+| base | `new`, while this worktree or the branch of the primary checkout has no database · `copy url` · `back up` |
+| branch database | `diff` · `sync` · `merge` · `checkpoint` · `reset` · `promote` · `new from this`, for this worktree while it has no database · `copy url` · `write env file` · `protect` or `unprotect` · `rm` |
+| checkpoint, backup | `restore` · `rm` |
+| worktree without a database | `new` · `use-base`, while it has not chosen · on the base: `copy url` · `write env file` |
 
-`enter` on a branch opens the comparison with the base: the tables that differ. `enter` on a table
+`merge`, `sync` and `promote` first show what they change, and `reset`, `restore` and `rm` say what is lost. All of
+them ask `[y/N]`. A merge with a conflict can't be done here: the view shows the command that settles it.
+
+`diff` opens the comparison with the base: the tables that differ. `enter` on a table
 shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back
 a step.
 
-A panel under the tree shows the selected row in full: a database's connection string
+A panel under the list shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
 worktree's env file points at it, where it came from, its migration state and
-checkpoints. Actions run in the background, their progress in one fixed place under
-the shortcuts — a line per running action: the current step, a progress bar for
-dump/restore copies and the elapsed time, with the outcome below — while you keep moving around,
-copying and acting on other databases — only the actions that would touch a database the
-running one holds are locked (dimmed) until it finishes. `q` does not quit while
-an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
+checkpoints. Actions run in the background, with a line for each under the panel: the current step, a
+progress bar for dump/restore copies and the elapsed time, with the outcome below. Meanwhile you can go on with
+other databases. What would touch a database that a running action holds has to wait until that finishes.
+`q` does not quit while an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
 
-`e` writes [the same file `new` does](#which-env-file). `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
-falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
-destructive key asks `[y/N]` first. `/` finds a database: type some letters of its name in
-the right order, such as `adsa` for `shop_dev_add_sale`, and `Enter` goes to it. `?` lists the
-view's own keys, `ctrl+r` reads the databases again after something else changed them, `Esc`
-backs out of a question, and `q` quits. Off a terminal, or with `--json`, bare `branchkit`
-prints the plain `tree`, so scripts and agents see no change.
+`write env file` writes [the same file `new` does](#which-env-file). `copy url` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
+falling back to the terminal's own clipboard (OSC 52), which also works over SSH. `/` finds a database: type some letters of
+its name in the right order, such as `adsa` for `shop_dev_add_sale`, and `Enter` goes to it. `?` lists the view's keys, `ctrl+r`
+reads the databases again after something else changed them, `Esc` backs out of a list or a question, and
+`q` quits. Off a terminal, or with `--json`, bare `branchkit`
+prints the plain `ls`, for scripts and agents.
 
 ## Optional, and your choice
 
@@ -307,7 +312,7 @@ changed, the next `new` or `reset` keeps the old snapshot as `start_<base>_<id>`
 branch database and checkpoint that began with it are gone. On Postgres 18 and later, on a disk
 that can share files between copies (APFS, XFS, Btrfs), that takes no time and no space.
 Elsewhere it is one more copy of base. The first `merge` of a branch, also with `--dry-run`, gives it such a
-copy of its own when it still shares one. `tree` names these copies and counts them in its total.
+copy of its own when it still shares one. `ls` says how many of these copies there are and counts them in its total.
 
 **`diff` shows what a branch changed.** It compares this worktree's database with the base as they
 both are now, reads only, and needs no migration tool. It has three steps, each closer than the last:
@@ -356,7 +361,7 @@ products 1042 compared with base
   The other 3 columns are the same.
 ```
 
-- In the primary checkout, which works on the base itself, name the branch first, as with `merge`:
+- For another branch, and in the primary checkout, which works on the base itself, name the branch first:
   `branchkit diff feature/coupons products`. That also works when the branch's worktree is gone. In a worktree,
   `branchkit diff main` is the same as `branchkit diff`.
 - It reads every table of both databases, which can take a minute when they are large. On a terminal it
@@ -374,18 +379,20 @@ products 1042 compared with base
 - It exits 0 whether or not something differs. `--json` has the same three steps, with up to 1,000 rows
   of each kind for a table, and long values in full for a row. Only a row has values in it.
 
-**`merge` brings over what changed, and keeps the rest.** It is experimental. As with git, it goes into the checkout it runs
-in: `branchkit merge feature/coupons` in the primary checkout writes the branch's changes to the base, and
-`branchkit merge main` in a worktree brings the base's changes into the branch. When only one branch has data to keep,
-`promote` is simpler. [Merge the data of a branch](../../docs/merge.md) explains all of it: conflicts, new rows with the same
+**`merge` and `sync` bring over what changed, and keep the rest.** Both are experimental. `merge` writes the changes of a branch
+to the base, and `sync` those of the base to the branch. They work on the branch you're on, or on the one you name, and the
+first line says what goes where. When only one branch has data to keep, `promote` is simpler. [Merge the data of a branch](../../docs/merge.md) explains all of it: conflicts, new rows with the same
 id, what it needs and what it can't do.
 
-- `--dry-run` only shows what it would do, and `--undo` takes back the last merge into this checkout's database. That puts back only
-  the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
+- Two other spellings still work. `merge main`, on a branch, is `sync`, and `sync main` too. But `merge` with the name of a third
+  branch is refused there: git would merge that into your branch, and here it would go into the base.
+- `--dry-run` only shows what it would do, and `--undo` takes it back. `sync --undo` is about the last sync of the branch.
+  `merge --undo` is about the last merge into the base in the primary checkout, and on a branch about what was done last with that:
+  a merge or a sync. Before it does anything, it says which one that is. It puts back only the values that the merge wrote. What was written since stays, also in another column of the same row. When one of the merge's
   values changed again, it changes nothing, says which one and exits 2.
-- `--undo <branch>` in the primary checkout takes back the merge of that branch, also when others were merged after it, and `--list`
-  shows which merges can be undone. That is only the last one of each branch, and only until a migration changes the tables or the
-  branch's database is gone. A merge from before one that can't be undone, can't be either.
+- `merge --undo <branch>` takes back the merge of that branch, also when others were merged after it, and `--list` shows what can
+  be undone, in both directions. That is only the last merge or sync of each branch, and only until a migration changes the tables
+  or the branch's database is gone. One from before another that can't be undone, can't be either.
 - `--plan <code>` merges only what was shown with that code: by `--dry-run`, by a merge that waits for a conflict to be settled, or
   by one without `--yes` where nobody can answer. When the merge would do anything else by now, it writes nothing, shows that with
   its new code, and exits 2. Pass the same `--skip`. With the code of an open conflict, `--take` settles that conflict.
@@ -393,8 +400,9 @@ id, what it needs and what it can't do.
   on the screen. `--yes` without `--plan` merges whatever is there at that moment.
 - `--take` settles conflicts: `--take products:1042=branch` for a row, `--take products=base` for a table, `--take base` for
   everything. Nothing is written while one is open.
-- `--skip audit,sessions` leaves tables alone. They are remembered in the saved setup (see [Setup](#setup)): `config` shows
-  them, and `config --forget audit` ends that. For your whole team, put them in [`branchkit.json`](#settings-for-your-team).
+- `--skip audit,sessions` leaves tables alone, in this merge only. To leave them out of every merge, put them in
+  [`branchkit.json`](#settings-for-your-team). Versions up to 0.7.0 remembered them in the saved setup. What they saved still
+  counts, and every merge says so, until you take `merge` out of `.git/branchkit.json`.
 
 **`promote` replaces the base.** The base becomes a copy of this worktree's database. It is not a merge:
 rows that only the base has are gone from it afterwards, and so are its versions of rows that differ. So it
@@ -412,8 +420,9 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
 - **It needs a single migration folder.** Branchkit can check only one, so in a repo with several it refuses and
   names them. Folders that git ignores don't count, nor do those for another database than Postgres, such as SQLite. Merge the branch's code, run its migrations on the base and
   bring its rows over with `merge` instead.
-- **The old base is kept**, as `shop_dev_bak_<timestamp>`. To go back to it, select it in
-  `branchkit` and press `r`; `d` drops it when you no longer need it.
+- **The old base is kept**, as `shop_dev_bak_<timestamp>`. `branchkit promote --undo` puts it back, and first makes a backup of
+  what the base is by then, with what you wrote to it since the promote. An older backup is in `branchkit`: select it and press
+  `enter` to put it back, or to drop it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
   to the backup and the copy to the base, in one transaction: its clients are disconnected for a
   moment (about 0.1 seconds, also for a large database), and a promote that fails or is stopped
@@ -465,11 +474,11 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 - It looks again right before each drop, and skips a database that changed since you saw the list. It never
   disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
   with the others, names the one that failed and exits 1.
-- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
-  (a protected one first needs `p`, or `branchkit unprotect <branch>`).
+- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `enter`
+  (a protected one first needs `unprotect`).
 
 **`new` can do that by itself, 7 days later.** It is off until you turn it on with
-`branchkit config --auto-prune on`. While it is off, `new` only says how many databases are left over.
+`branchkit config set auto-prune on`. While it is off, `new` only says how many databases are left over.
 
 - Once it is on, every `new` in this clone looks for databases that `prune` would list. The 7 days start when it first sees
   one, and it then says how to keep it. The first `new` after those days drops it with its checkpoints, and says so. There is
@@ -481,7 +490,7 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 
 ### Every command
 
-Every command takes `--worktree <path>` (default: cwd), `--url`, `--json` and `--yes`.
+Every command takes `--worktree <path>` (default: cwd; the branch it is on will do as well), `--url`, `--json` and `--yes`.
 Destructive commands confirm on a terminal and refuse without `--yes` off one, or with `--json`. Exit
 codes: 0 ok, 1 failed, 2 usage error or guard refusal.
 
@@ -490,18 +499,20 @@ With `--json`, stdout is [one JSON object](#json-output).
 ```text
 shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
 
-● shop_dev                        412 MB  base · main · ~/code/shop
-├─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
-└─ ◌ shop_snapshot                412 MB  snapshot · refreshed 2h ago
-   ├─ ● shop_dev_add_sale         428 MB  add-sale · ~/code/shop-add-sale  ✓ in sync
-   │  ├─ ◆ before_migration       428 MB  checkpoint · 14m ago
-   │  └─ ● shop_dev_hotfix        428 MB  hotfix · ~/code/shop-hotfix      ▲ 1 not on main  ← here
-   └─ ○ shop_dev_old_search       398 MB  no worktree · created 21d ago    orphan
+● shop_dev                        412 MB  main · ~/code/shop
+├─ ● shop_dev_add_sale            428 MB  add-sale · ~/code/shop-add-sale     ✓ same migrations
+│  ├─ ◆ before_migration          428 MB  checkpoint · 14m ago
+│  └─ ● shop_dev_hotfix           428 MB  hotfix · ~/code/shop-hotfix         ▲ 1 not on main  ← here
+├─ ○ shop_dev_old_search          398 MB  old-search is gone · created 21d ago
+├─ ○ fix-tax                           -  uses shop_dev · ~/code/shop-fix-tax
+└─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
+
+Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges
 ```
 
-`tree` uses the same migration verdicts as the desktop app. A fork whose source was
-dropped moves up under the snapshot, marked `forked from …`. An `orphan` is a database whose worktree or branch is
-gone for certain, as `prune` judges it. When its branch was deleted while its worktree goes on with another, it says `left over`. One that no worktree here uses, but that may still be in use, says `other clone`
+`ls` uses the same migration verdicts as the desktop app. A fork whose source was
+dropped moves up under the base, marked `forked from …`. One that `is gone` has lost its branch or its worktree
+for certain, as `prune` judges it. When its branch was deleted while its worktree goes on with another, it says `left over`. One that no worktree here uses, but that may still be in use, says `other clone`
 or `unclear`: in `branchkit` its details say why, and so does the question before a drop. Colour is for terminals
 only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
 
@@ -527,7 +538,7 @@ and the same token into the database's provenance, with the clone it is of (an i
 `.git/branchkit-repo-id`, and its path). A branch rename or a `git worktree move`
 keeps the database (`new` says so: "its branch was renamed from …"), while switching the
 worktree to another branch that still exists gives that branch its own database; removing the worktree
-deletes the token, which is how `tree` and `prune` know the database is an orphan. Databases made before
+deletes the token, which is how `ls` and `prune` know that nothing uses the database any more. Databases made before
 links existed, and what a removed worktree on the same branch left, are picked up by their
 branch-derived name and linked by the next command that uses them. A database with such a name that Branchkit has no
 record on is never taken: it can be yours, like a test database `app_dev_test` beside a branch `test`. Commands on that branch
@@ -743,7 +754,7 @@ refused (exit 2) or failed (exit 1).
   `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
-  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
+  `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `worktree` is null for a branch that no folder has checked out.
 - `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this
   worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
 - `env` → `{database, env}`: `database` is null in a primary checkout that works on the base.
@@ -752,25 +763,28 @@ refused (exit 2) or failed (exit 1).
   `notCompared` names what it does not look at, such as views.
   `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
   `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
-- `merge` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
+- `merge` and `sync` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
   `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has
   a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out. `kind` and `because`
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
   it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
   for one that is in both databases and whose change stayed behind. `plan` is the code for `--plan`, and null once it is merged.
-  `merge --undo` → `{undone, from, into, tables}`. `merge --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first.
+  `merge --undo` and `sync --undo` → `{undone, from, into, tables}`.
+  `merge --list` and `sync --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first, in both directions.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
+  `promote --undo` → `{undone, base, restored, backup}`: `restored` is the backup that was put back, and `backup` what the base was until then.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
 - `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
 - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error, code}]}`: `leftBehind` of
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
-- `ls` → `{databases: [{name, branch, from, checkpoints, current, pinned, clonedAt}], worktrees: [{path, branch, database, usesBase}]}`:
-  every linked worktree; `database: null` with `usesBase: false` is one whose user has not chosen yet.
-- `tree` → `{databases, startCopies, worktrees}`: `databases` is a flat list: `from` is the database each was copied from,
-  `parent` the one it is drawn under (they differ once the source has been dropped). `orphan: true`: its worktree or branch is
+- `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase}]}`: `databases` is a flat list with every
+  database, also the snapshot, and `role` says what each is: `base`, `branch`, `checkpoint`, `backup` or `snapshot`. `from` is the one it was copied from,
+  and `parent` the one it is under, which differs once the source has been dropped. `startCopies` has the older copies of the base
+  that a merge or `promote --undo` still needs, and `usedBy` which databases began with one. `worktrees` has every linked worktree: `database: null` with
+  `usesBase: false` is one whose user has not chosen yet. `orphan: true`: its worktree or branch is
   gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may, or with the `reason`
   `switched` the worktree that made it, which is on another branch now that its own was deleted.
 - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
@@ -792,15 +806,16 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
 | `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
 | `NOT_FOUND` | There is no such table, column, row or conflict. |
+| `NOT_CHECKED_OUT` | No folder has that branch checked out, and this needs one. |
 | `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
 | **Your repo and setup** | |
 | `NO_REPOSITORY` | This folder is not in a git repository. |
 | `DETACHED_HEAD` | A branch has to be checked out for this. |
 | `NO_MAIN_BRANCH` | git doesn't say which branch is the main one. |
 | `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
-| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config --share` would put that in it. |
+| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](#settings-for-your-team) has something that can't be used, or `config share` would put that in it. |
 | `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
-| `NOTHING_TO_SHARE` | The project's `branchkit.json` has all that `config --share` would put in it. |
+| `NOTHING_TO_SHARE` | The project's `branchkit.json` already has what `config share` would put in it, or your setup has nothing for it. |
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |
 | `GIT_CONFIG`, `GIT_HOOK` | git's config can't be written, or the hook can't be added or taken out. |
 | **Your Postgres** | |
@@ -843,7 +858,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `NO_MERGE_START` | The copy of what the branch began with is gone. |
 | `MERGE_FAILED` | The merge stopped halfway, and nothing was written. |
 | `MERGE_NOT_NOTED` | The rows were merged, and only that could not be noted. Merge once more. |
-| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge to undo, or what the undo needs is gone. |
+| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge, sync or promote to undo, or what the undo needs is gone. |
 | `CHANGED_SINCE_MERGE` | What was written after the merge is in the way of the undo. Nothing was changed. |
 | **The rest** | |
 | `CANT_UPDATE`, `UPDATE_FAILED` | This `branchkit` was not installed by `install.sh`, or the update did not work. |
@@ -942,7 +957,7 @@ flowchart LR
 Branchkit never writes DDL, and it never runs your ORM's migrations for you. `diff` shows how two
 schemas differ, but the migration that brings them together is your ORM's.
 Prisma (7 and 8, also a project that is moving between them) and Drizzle are detected
-automatically: `branchkit tree` then shows for each branch database whether its migrations are in
+automatically: `branchkit ls` then shows for each branch database whether its migrations are in
 sync with your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
 branching without that status.
 

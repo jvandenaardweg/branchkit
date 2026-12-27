@@ -64,7 +64,6 @@ suite("the commands when something is off", () => {
       "a command that is not installed": await codeOf(feature, "run", "--", "no-such-program"),
       "a database that is not there": await codeOf(hotfix, "new", "--url", uriFor("shop_nosuch")),
       "a folder without a repo": await codeOf(tmp, "status"),
-      "a merge into itself": await codeOf(feature, "merge", "feature"),
       "a merge that was never made": await codeOf(repo, "merge", "--undo", "--yes"),
       "a password for an issue": await codeOf(repo, "feedback", uri.replace(/:\/\/.*?@/, "://me:hunter2@")),
       "a question that nobody answers": await codeOf(feature, "rm"),
@@ -75,7 +74,7 @@ suite("the commands when something is off", () => {
       "a worktree that has a database": await codeOf(feature, "use-base"),
       "a worktree where nobody chose": await codeOf(hotfix, "env"),
       "no database for the main branch": await codeOf(repo, "new"),
-      "no setup": await codeOf(repo, "config", "--shared-ids", "on"),
+      "no setup": await codeOf(repo, "config", "set", "shared-ids", "on"),
       "no url": await codeOf(feature, "status", "--url", "shop"),
       "the database of a branch as the base": await codeOf(hotfix, "new", "--url", uriFor(own)),
     };
@@ -86,7 +85,6 @@ suite("the commands when something is off", () => {
       "a command that is not installed": "NO_PROGRAM, exit 1",
       "a database that is not there": "NO_BASE, exit 1",
       "a folder without a repo": "NO_REPOSITORY, exit 2",
-      "a merge into itself": "WRONG_CHECKOUT, exit 2",
       "a merge that was never made": "NOTHING_TO_UNDO, exit 2",
       "a password for an issue": "SECRET_IN_TEXT, exit 2",
       "a question that nobody answers": "NEEDS_YES, exit 2",
@@ -113,6 +111,8 @@ suite("the commands when something is off", () => {
     await sql(own, "INSERT INTO item VALUES (101)");
     expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("PLAN_CHANGED, exit 2");
 
+    await ok("new", "--worktree", hotfix);
+    expect(await codeOf(feature, "merge", "hotfix")).toBe("WRONG_CHECKOUT, exit 2");
     await ok("protect", "--worktree", feature);
     expect(await codeOf(feature, "rm", "--yes")).toBe("PROTECTED, exit 2");
     await sql("postgres", `DROP DATABASE ${own} WITH (FORCE)`);
@@ -129,11 +129,11 @@ suite("the commands when something is off", () => {
     const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
     const bare = join(tmp, "bare.git");
     git("init", "-q", "--bare", bare);
-    expect(await codeOf(bare, "config", "--share")).toBe("WRONG_CHECKOUT, exit 2");
+    expect(await codeOf(bare, "config", "share")).toBe("WRONG_CHECKOUT, exit 2");
 
-    expect(await codeOf(repo, "config", "--share")).toBe("NO_SETUP, exit 2");
+    expect(await codeOf(repo, "config", "share")).toBe("NO_SETUP, exit 2");
     await ok("init", "--no-snapshot", "--worktree", repo);
-    expect(await codeOf(repo, "config", "--share")).toBe("NOTHING_TO_SHARE, exit 2");
+    expect(await codeOf(repo, "config", "share")).toBe("NOTHING_TO_SHARE, exit 2");
 
     write("{");
     expect(await codeOf(feature, "status")).toBe("BAD_PROJECT_FILE, exit 2");
@@ -152,8 +152,6 @@ suite("the commands when something is off", () => {
 
     write('{ "envKey": "DATABASE_URL", "merge": { "skip": ["audit"] } }');
     expect(await init("--env-key", "OTHER_URL")).toBe("SET_BY_PROJECT, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "audit")).toBe("SET_BY_PROJECT, exit 2");
-    expect(await codeOf(repo, "config", "--forget", "orders")).toBe("NOT_FOUND, exit 2");
 
     write('{ "envFile": ".git/config" }');
     expect(await init()).toBe("BAD_PROJECT_FILE, exit 2");
@@ -185,9 +183,9 @@ suite("the commands when something is off", () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     // By the branch's name, from another checkout.
     expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
-      `protected ${own}: nothing drops or replaces it until \`branchkit unprotect\``
+      `protected ${own}: nothing drops or replaces it until \`branchkit unprotect feature\``
     );
-    for (const verb of ["ls", "status", "tree"]) {
+    for (const verb of ["ls", "status"]) {
       expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);
     }
     const before = await dbNames();
@@ -369,17 +367,20 @@ suite("the commands when something is off", () => {
     git("worktree", "add", "-q", "--detach", detached);
     await ok("rm", "--yes", "--worktree", project.feature);
     await ok("use-base", "--worktree", project.hotfix);
-    expect((await inFeature(["ls"])).out.split("\n")).toEqual([
-      "no branch databases yet — run `branchkit new` on a branch",
+    const { out } = await ok("ls", "--worktree", project.repo);
+    expect(out.split("\n").slice(2)).toEqual([
+      expect.stringMatching(/^● shop .* main · .*← here$/),
+      expect.stringMatching(/^├─ ○ \(detached\) +- {2}not chosen yet · .*detached$/),
+      expect.stringMatching(/^├─ ○ feature +- {2}not chosen yet · .*feature$/),
+      expect.stringMatching(/^└─ ○ hotfix +- {2}uses shop · .*hotfix$/),
       "",
-      "Worktrees without a database of their own (on shop):",
-      expect.stringMatching(/^ {2}\(detached\) +not chosen yet +.*detached$/),
-      expect.stringMatching(/^ {2}feature +not chosen yet +.*feature$/),
-      expect.stringMatching(/^ {2}hotfix +uses base +.*hotfix$/),
+      expect.stringMatching(/^Not listed: shop_snapshot \(.*\), which Branchkit needs/),
+      "",
+      "No branch has a database of its own yet: `branchkit new` on one makes it.",
     ]);
   }, 60_000);
 
-  it("ls: names a worktree on no branch as that, and lists no backup of the base as a branch's", async () => {
+  it("ls: tells a backup of the base from a branch's database", async () => {
     // With this base, the names of its backups start as those of its branches do.
     await sql("postgres", 'CREATE DATABASE "store_dev" TEMPLATE shop');
     const backup = "store_dev_bak_20261224201055";
@@ -388,14 +389,12 @@ suite("the commands when something is off", () => {
     git("worktree", "add", "-q", "--detach", detached);
     const on = ["--worktree", detached, "--url", uriFor("store_dev")];
     await ok("new", ...on);
-    const { out } = await ok("ls", ...on);
-    expect(out).toMatch(/^\* store_dev_wt_loose +\(detached\) /m);
-    expect(out).not.toContain(backup);
-    expect(JSON.parse((await ok("ls", "--json", ...on)).out).databases).toEqual([
-      expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose" }),
+    const { databases } = JSON.parse((await ok("ls", "--json", ...on)).out) as { databases: Array<{ role: string }> };
+    expect(databases.filter(({ role }) => role === "branch" || role === "backup")).toEqual([
+      expect.objectContaining({ name: backup, role: "backup" }),
+      expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose", role: "branch" }),
     ]);
-    // It is in the list with the others.
-    expect((await ok("tree", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
+    expect((await ok("ls", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
   }, 60_000);
 
   it("new: takes a fork or a fresh snapshot, not both", async () => {

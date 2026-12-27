@@ -12,7 +12,7 @@ import { type Globals, type Io, print } from "../io";
 import { diffCommand, NOT_COMPARED, overviewLines, rowLines, tableItems, tableLines, tableName } from "../output/diff-lines";
 import { quoted } from "../output/text";
 import { painter } from "../output/text-width";
-import { isBaseName, namedBranchDb, onTheBase, ownDb, type Target, withTarget } from "./target";
+import { isBaseName, namedBranchDb, onTheBase, ownDb, refuseUnnamed, type Target, withTarget } from "./target";
 
 /** Off a terminal there is no width to stay in, but a long value must still not make a line of pages. */
 const DIFF_COLUMNS = 160;
@@ -21,29 +21,72 @@ const DIFF_COLUMNS = 160;
 const DIFF_ROWS = 10;
 const DIFF_ROWS_JSON = 1000;
 
-/** The database `diff` compares with the base: in the primary checkout that of the branch it is given, as with `merge`, elsewhere the worktree's own. */
-async function comparedDb(target: Target, name: string | undefined): Promise<Pick<BranchDb, "dbName" | "path">> {
-  if (target.checkout.state === "primary") {
-    const { baseDbName } = target.naming;
-    return namedBranchDb(target, name, {
-      base: "Name the branch to compare with it: `branchkit diff <branch>`",
-      none: `say which branch to compare with ${baseDbName}: \`branchkit diff <branch>\``,
-      verb: "compare",
-    });
+/** What `diff` was asked to compare with the base. */
+interface Asked {
+  /** The branch, for a command that says more: nothing when that is the one it runs on. */
+  branchArg: string[];
+  dbName: string;
+  schemas: Awaited<ReturnType<typeof compareSchemas>>;
+  /** The table and the key of a row, as far as they were given. */
+  words: string[];
+}
+
+/**
+ * Where the primary checkout works on the base, the first word is the branch, as with `merge`. Elsewhere it is a table of the
+ * checkout's own database, unless that has none: then the branch it can be too. `table`: the one of `--table`, so the first word is none.
+ */
+async function whatIsAsked(target: Target, typed: string[], table: string | undefined): Promise<Asked> {
+  const { checkout, ctx, mainWorktreeRoot, naming, worktreePath } = target;
+  const [first, ...rest] = typed;
+  const { baseDbName } = naming;
+  const wordsOf = (words: string[]): string[] => (table === undefined ? words : [table, ...words]);
+  const compare = async (db: Pick<BranchDb, "dbName" | "path">, branchArg: string[], words: string[]): Promise<Asked> => ({
+    branchArg,
+    dbName: db.dbName,
+    schemas: await compareSchemas(target, db.dbName, db.path),
+    words: wordsOf(words),
+  });
+  if (checkout.state === "primary") {
+    if (first === undefined) {
+      return refuseUnnamed(target, `say which branch to compare with ${baseDbName}: \`branchkit diff <branch>\``);
+    }
+    const words = { base: "Name the branch to compare with it: `branchkit diff <branch>`", verb: "compare" };
+    return compare(await namedBranchDb(target, first, words), [first], rest);
   }
-  return { dbName: await ownDb(target, "compare"), path: target.worktreePath };
+  const compareOwn = async (words: string[]): Promise<Asked> =>
+    compare({ dbName: await ownDb(target, "compare"), path: worktreePath }, [], words);
+  const isOwn = checkout.state === "own";
+  // Its tables tell whether the first word is one.
+  const own = isOwn && table === undefined ? await compareOwn(typed) : null;
+  if (first !== undefined && findTable(own?.schemas.tables ?? [], first) === undefined) {
+    // `diff main` is what `diff` does anyway, and so is the branch itself, or its database.
+    if (isOwn && ([checkout.identity.branch, checkout.dbName].includes(first) || (await isBaseName(target, first)))) {
+      return own === null ? compareOwn(rest) : { ...own, words: wordsOf(rest) };
+    }
+    const other = await findBranchDb(ctx, mainWorktreeRoot, first);
+    if (other.exists) {
+      return compare(other, [first], rest);
+    }
+  }
+  return own ?? compareOwn(typed);
 }
 
 /** Says of what differs that the base can have changed it too, and what tells who did. That is a merge, which refuses while migrations differ, and without a record of what the branch began with. */
-async function noteSides(io: Io, target: Target, { base, branch, database, migrations }: SchemaComparison, data: DataDiff): Promise<void> {
+async function noteSides(
+  io: Io,
+  target: Target,
+  branchArg: string[],
+  { base, branch, database, migrations }: SchemaComparison,
+  data: DataDiff
+): Promise<void> {
   if (data.tables.length === 0) {
     return;
   }
   const name = branch ?? database;
-  const command = `branchkit merge ${quoted(name)} --dry-run`;
+  const command = `branchkit merge ${branchArg.map((arg) => `${quoted(arg)} `).join("")}--dry-run`;
   const { start } = await readDbMeta(target.ctx.connector, database);
   const isSame = migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0;
-  const how = target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
+  const how = branchArg.length === 0 || target.checkout.state === "primary" ? `\`${command}\`` : await onTheBase(target, command);
   io.err(
     `note: ${base} can have changed too since ${name} began, so not every difference is a change of ${name}${isSame && start !== undefined ? `. What ${name} changed itself: ${how}` : ""}`
   );
@@ -54,42 +97,28 @@ async function noteSides(io: Io, target: Target, { base, branch, database, migra
  * the tables that differ, one table, and one row of it by its primary key. Only reads.
  * Row values are printed only for that one row: agents may run the bare command unasked.
  * `typed`: the branch, the table and the key. The branch is only needed while the primary checkout works on the base.
+ * `opts.table`: the table, when that is not one of them.
  */
-export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void> {
+export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table?: string }): Promise<void> {
   return withTarget(globals, io, async (context) => {
-    const { checkout, ctx, mainWorktreeRoot, naming } = context;
-    const [first] = typed;
-    const { dbName, path } = await comparedDb(context, first);
-    const onBase = checkout.state === "primary";
+    const { ctx, naming } = context;
+    const { branchArg, dbName, schemas, words } = await whatIsAsked(context, typed, opts.table);
+    const { comparison, tables } = schemas;
+    const [wanted, ...pk] = words;
     const columns = io.columns ?? DIFF_COLUMNS;
     const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
-    const { comparison, tables } = await compareSchemas(context, dbName, path);
-    const branchArg = onBase ? [first] : [];
-    // In a worktree `diff main` is what `diff` does anyway, and so is its own branch or database. A table with that name comes first.
-    const hasBranch =
-      onBase ||
-      (first !== undefined &&
-        findTable(tables, first) === undefined &&
-        ([comparison.branch, dbName].includes(first) || (await isBaseName(context, first))));
-    const [wanted, ...pk] = hasBranch ? typed.slice(1) : typed;
     if (wanted === undefined) {
       const { data } = await compareData(context, dbName);
       const diff = { ...comparison, data };
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
       show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
-      await noteSides(io, context, comparison, data);
+      await noteSides(io, context, branchArg, comparison, data);
       return;
     }
     const ref = findTable(tables, wanted);
     if (ref === undefined) {
-      const other = !onBase && (await findBranchDb(ctx, mainWorktreeRoot, wanted)).exists;
-      throw new RefusalError(
-        other
-          ? `here \`branchkit diff\` compares ${dbName} with ${naming.baseDbName}. For ${wanted}: ${await onTheBase(context, diffCommand([wanted]))}`
-          : `neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`,
-        { code: other ? "WRONG_CHECKOUT" : "NOT_FOUND" }
-      );
+      throw new RefusalError(`neither ${naming.baseDbName} nor ${dbName} has a table ${wanted}`, { code: "NOT_FOUND" });
     }
     const name = tableName(ref);
     if (pk.length > 0) {
@@ -120,6 +149,6 @@ export function runDiff(globals: Globals, io: Io, typed: string[]): Promise<void
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
     const [item = { name, ref }] = tableItems({ data, schema });
     show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
-    await noteSides(io, context, comparison, data);
+    await noteSides(io, context, branchArg, comparison, data);
   });
 }

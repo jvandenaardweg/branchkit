@@ -80,8 +80,8 @@ function check(argv: string[], code: number, printed: string[]): void {
   const words = argv.filter((word) => /^[a-z]/.test(word));
   const verb = words.includes("checkpoint")
     ? `checkpoint ${words[words.indexOf("checkpoint") + 1]}`
-    : // Bare `branchkit` prints the tree.
-      (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "tree" : undefined));
+    : // Bare `branchkit` prints the list.
+      (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "ls" : undefined));
   const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {

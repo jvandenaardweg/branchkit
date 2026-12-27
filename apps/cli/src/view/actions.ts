@@ -1,7 +1,7 @@
 /**
  * Which actions the interactive view offers on a row, what they touch, and what it asks first.
  */
-import { checkpointsOf, isCheckpoint, type TreeDb } from "../project-tree";
+import { baseOf, checkpointsOf, isCheckpoint, type ListedRow, type TreeDb } from "../project-tree";
 
 export type ActionId =
   | "backup"
@@ -11,18 +11,19 @@ export type ActionId =
   | "drop"
   | "env"
   | "fork"
-  | "install-tools"
+  | "merge"
   | "new"
   | "pin"
   | "promote"
-  | "refresh"
   | "reset"
   | "restore"
+  | "sync"
   | "use-base";
 
 export interface Action {
+  /** What it does, for next to its name. */
+  about: string;
   id: ActionId;
-  key: string;
   label: string;
   /** Set while a running action holds a database this one would touch. */
   locked?: boolean;
@@ -44,60 +45,59 @@ export function canProvisionHere(dbs: TreeDb[], scope: Scope): boolean {
 /** A checkpoint whose database was dropped hangs elsewhere and has nothing to roll back. */
 const isLostCheckpoint = (db: TreeDb): boolean => db.role === "checkpoint" && db.parent !== db.from;
 
-/** The actions the selected row offers, in footer order. `n` (this worktree's database) is offered on every row but another worktree's. */
-export function actionsFor(db: TreeDb, dbs: TreeDb[], scope: Scope): Action[] {
+/**
+ * What can be done with a row, in the order of the list that enter opens. It is called what the command is that does the same, where
+ * there is one, and means the same on every row.
+ */
+export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[] {
+  const base = baseOf(dbs).name;
   const here = canProvisionHere(dbs, scope);
-  const into = scope.branchWithoutDb === null ? "into this worktree" : `for ${scope.branchWithoutDb}`;
-  const actions: Array<Action | false> = [];
+  const its = scope.branchWithoutDb ?? "this worktree";
+  const copy: Action = { about: "its connection string, to the clipboard", id: "copy", label: "copy url" };
+  const env: Action = { about: "have the env file of its worktree lead to it", id: "env", label: "write env file" };
   switch (db.role) {
     case "base":
-      actions.push({ id: "copy", key: "c", label: "copy URL" }, { id: "backup", key: "b", label: "back up" });
-      break;
-    case "snapshot":
-      // An internal cache of base: refreshed, never dropped by hand.
-      actions.push({ id: "refresh", key: "r", label: "refresh from base" });
-      break;
+      return [
+        ...(here ? [{ about: `a database for ${its}, copied from this one`, id: "new" as const, label: "new" }] : []),
+        copy,
+        { about: "keep a copy of it as it is now", id: "backup", label: "back up" },
+      ];
     case "backup":
-      actions.push({ id: "restore", key: "r", label: "restore over base" }, { id: "drop", key: "d", label: "drop" });
-      break;
+      return [
+        { about: `put it back as ${base}`, id: "restore", label: "restore" },
+        { about: "drop it", id: "drop", label: "rm" },
+      ];
     case "checkpoint":
-      actions.push(!isLostCheckpoint(db) && { id: "restore", key: "r", label: "roll back to this" }, {
-        id: "drop",
-        key: "d",
-        label: "drop",
-      });
-      break;
-    case "branch": {
-      const live = db.path !== null && !db.orphan;
-      actions.push(
-        { id: "diff", key: "enter", label: "compare with base" },
-        { id: "copy", key: "c", label: "copy URL" },
-        live && { id: "env", key: "e", label: "write to env file" },
-        { id: "checkpoint", key: "s", label: "save checkpoint" },
-        here && db.name !== scope.currentDb && { id: "fork", key: "f", label: `fork ${into}` },
-        live && { id: "reset", key: "r", label: "reset" },
-        // Only with a worktree: its migrations are judged against the main checkout's.
-        live && { id: "promote", key: "b", label: "promote to base" },
-        { id: "pin", key: "p", label: db.pinned ? "unprotect" : "protect" },
-        { id: "drop", key: "d", label: "drop" }
-      );
-      break;
-    }
+      return [
+        ...(isLostCheckpoint(db) ? [] : [{ about: `put ${db.from} back to how it was then`, id: "restore" as const, label: "restore" }]),
+        { about: "drop it", id: "drop", label: "rm" },
+      ];
     case "worktree":
-      // `n` is about the row's worktree here, whichever one this view was opened in.
-      actions.push(
-        db.usesBase === true && { id: "copy", key: "c", label: "copy URL" },
-        db.usesBase === true && { id: "env", key: "e", label: "write to env file" },
-        { id: "new", key: "n", label: "give it its own database" },
-        !db.usesBase && { id: "use-base", key: "u", label: "use the shared base" }
-      );
-      break;
-    // no default
+      return [
+        { about: "give it a database of its own", id: "new", label: "new" },
+        ...(db.usesBase ? [copy, env] : [{ about: `keep it on the shared ${base}`, id: "use-base" as const, label: "use-base" }]),
+      ];
+    default: {
+      // With a worktree or the primary checkout on it: what is done goes by the files there.
+      const live = db.path !== null && !db.orphan;
+      const actions: Array<Action | false> = [
+        { about: `what it and ${base} have that the other has not`, id: "diff", label: "diff" },
+        { about: `bring what changed in ${base} into it`, id: "sync", label: "sync" },
+        { about: `bring what changed in it into ${base}`, id: "merge", label: "merge" },
+        { about: "keep it as it is now, to go back to", id: "checkpoint", label: "checkpoint" },
+        live && { about: `start again with a fresh copy of ${base}`, id: "reset", label: "reset" },
+        live && { about: `put a copy of it in the place of ${base}`, id: "promote", label: "promote" },
+        here && db.name !== scope.currentDb && { about: `a database for ${its}, copied from this one`, id: "fork", label: "new from this" },
+        copy,
+        live && env,
+        db.pinned
+          ? { about: "let it be dropped and replaced again", id: "pin", label: "unprotect" }
+          : { about: "keep it from being dropped or replaced", id: "pin", label: "protect" },
+        { about: "drop it, with its checkpoints", id: "drop", label: "rm" },
+      ];
+      return actions.filter((action) => action !== false);
+    }
   }
-  if (here && db.role !== "worktree") {
-    actions.push({ id: "new", key: "n", label: scope.branchWithoutDb === null ? "new database here" : `new database ${into}` });
-  }
-  return actions.filter((action): action is Action => action !== false);
 }
 
 /**
@@ -119,11 +119,11 @@ export function touchedBy(
   switch (action) {
     case "backup":
       return [naming.baseDbName];
-    case "refresh":
-      return [naming.baseDbName, naming.snapshotDbName];
     case "restore":
       return isCheckpoint(db) ? [db.name, db.from] : [db.name, naming.baseDbName, naming.snapshotDbName];
     case "diff":
+    case "merge":
+    case "sync":
       return [db.name, naming.baseDbName];
     case "promote":
       return [db.name, naming.baseDbName, naming.snapshotDbName];
@@ -146,7 +146,7 @@ export function touchedBy(
   }
 }
 
-/** The question a destructive action asks before it runs; null for the ones that need none, and for a promote, which has a page of its own. */
+/** The question a destructive action asks before it runs; null for the ones that need none, and for those that have a page of their own ({@link hasPlan}). */
 export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], baseDbName: string): string | null {
   switch (action) {
     case "drop": {
@@ -172,6 +172,10 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
   }
 }
 
+/** The actions that first show what they would do, on a page of their own. */
+export type Planned = "merge" | "promote" | "sync";
+export const hasPlan = (action: ActionId): action is Planned => ["merge", "promote", "sync"].includes(action);
+
 /** The checkpoint name prompt's editable default: the local time, e.g. `2026-12-15-1618`. */
 export function defaultCheckpointName(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
@@ -180,5 +184,5 @@ export function defaultCheckpointName(date: Date): string {
 
 /** Actions that always copy with pg_dump/pg_restore (others only when they must rebuild the snapshot). */
 export function needsPgTools(action: ActionId): boolean {
-  return action === "refresh" || action === "backup" || action === "promote";
+  return action === "backup" || action === "promote";
 }

@@ -99,6 +99,10 @@ describe("failureText", () => {
     expect(failureText(new Error("refusing: pinned"), activity)).toBe("error: refusing: pinned");
   });
 
+  it("shows a control character in a message instead of sending it to the terminal", () => {
+    expect(failureText(new Error("no table \u001B[2Jx\nin shop"))).toBe(`${String.raw`error: no table \x1b[2Jx`}\nin shop`);
+  });
+
   it("adds core's way back when a promote failed halfway", () => {
     const activity = startActivity("promote to base: shop_dev_feature", 0);
     applyEvent(activity, {

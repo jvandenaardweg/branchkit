@@ -487,7 +487,8 @@ describe("findBranchDb", () => {
     const wt = worktree("feat");
     await give(wt, "app_dev_feat");
     git(wt, "branch", "-m", "login");
-    expect(await find("login")).toEqual({ branches: ["login"], dbName: "app_dev_feat", exists: true, isPrimary: false, path: wt });
+    const found = { dbName: "app_dev_feat", exists: true, isElsewhere: false, isPrimary: false };
+    expect(await find("login")).toEqual({ ...found, branch: "login", branches: ["login"], path: wt });
     expect(await find("login", "app_dev_feat")).toMatchObject({ branches: [] });
     expect(await find("app_dev_feat")).toMatchObject({ dbName: "app_dev_feat", exists: true, path: wt });
     // The old name of a renamed branch, used again.
@@ -516,9 +517,10 @@ describe("findBranchDb", () => {
     await give(wt, "app_dev_feat");
     git(repo, "worktree", "remove", wt);
     git(repo, "branch", "-m", "feat", "login");
-    expect(await find("login")).toEqual({ branches: [], dbName: "app_dev_feat", exists: true, isPrimary: false, path: null });
+    const found = { dbName: "app_dev_feat", exists: true, isElsewhere: false, isPrimary: false };
+    expect(await find("login")).toEqual({ ...found, branch: "login", branches: [], path: null });
     // Nobody else can be meant by the old name, until there is another branch with it.
-    expect(await find("feat")).toMatchObject({ dbName: "app_dev_feat", exists: true });
+    expect(await find("feat")).toMatchObject({ branch: "login", dbName: "app_dev_feat", exists: true });
     git(repo, "branch", "feat");
     expect(await find("feat")).toMatchObject({ dbName: "app_dev_feat", exists: false });
     expect(await find("a")).toMatchObject({ dbName: "app_dev_a", exists: true });
@@ -534,9 +536,11 @@ describe("findBranchDb", () => {
     expect(await find("feature")).toMatchObject({ exists: true, isPrimary: false, path: repo });
     git(repo, "switch", "-q", "main");
     expect(await find("feature")).toEqual({
+      branch: "feature",
       branches: ["feature"],
       dbName: "app_dev_feature",
       exists: true,
+      isElsewhere: false,
       isPrimary: false,
       path: null,
     });
@@ -586,6 +590,8 @@ describe("the desktop app's lookups", () => {
     const { dbs, holders, links, naming, worktrees } = await listHolders(repo, NAMING, listWorktreeDbsWithMeta(pg, NAMING));
     expect([...holders].map(([name, { path }]) => [name, path])).toEqual([["app_dev_feat", wt]]);
     expect(dbs.find(({ name }) => name === "app_dev_none")).toMatchObject({ usedElsewhere: true });
+    expect(await findBranchDb(ctx, repo, "none")).toMatchObject({ exists: false, isElsewhere: true });
+    expect(await findBranchDb(ctx, repo, "app_dev_none")).toMatchObject({ exists: true, isElsewhere: true });
     expect(new Set(worktrees.map(({ branch }) => branch))).toEqual(new Set(["main", "feat", "Feat!", "none"]));
     // It is also what a checkout is judged by.
     const identity = await readWorktreeIdentity(none);

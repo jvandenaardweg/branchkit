@@ -40,6 +40,8 @@ export interface DbMeta {
   mergedFrom?: string;
   /** When the merges into this database were that nobody undid, the last one at the end. Also one that found nothing to write. */
   merges?: string;
+  /** On base: the backup that is what was here before the last promote or restore. */
+  oldBase?: string;
   promotedAt?: string;
   promotedFrom?: string;
   /** Set when the user pins the database; destructive ops refuse while present. */
@@ -49,7 +51,10 @@ export interface DbMeta {
   /** On a shadow database: the worktree DB it belongs to. */
   shadowOf?: string;
   snapshotAt?: string;
-  /** On a worktree or checkpoint database: the {@link startId} of the data it began with. */
+  /**
+   * On a worktree or checkpoint database: the {@link startId} of the data it began with. On base: what the last promoted database
+   * had here until then, for when that promote is undone, as are the `startPoint` and `leftBehind` there.
+   */
   start?: string;
   /**
    * On the snapshot and on a starting copy (see listStartCopies in ./db-catalog): a random id
@@ -86,7 +91,19 @@ export interface DbMeta {
  */
 const FIELDS = {
   backup: ["protectedAt"],
-  base: ["mergedAt", "mergedFrom", "merges", "promotedAt", "promotedFrom", "restoredAt", "restoredFrom"],
+  base: [
+    "leftBehind",
+    "mergedAt",
+    "mergedFrom",
+    "merges",
+    "oldBase",
+    "promotedAt",
+    "promotedFrom",
+    "restoredAt",
+    "restoredFrom",
+    "start",
+    "startPoint",
+  ],
   branch: [
     "clonedAt",
     "clonedFrom",

@@ -5,7 +5,7 @@ import { chooseBase, onBaseAnyhow } from "../actions/branch-db";
 import { locateRepo } from "../context";
 import { folderOf, type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { rememberUrl, reportRedirect, withTarget } from "./target";
+import { holderOf, rememberUrl, reportRedirect, sameBranch, withTarget } from "./target";
 
 /** `use-base` — keep this worktree on the shared base database, and remember that so nothing asks again. */
 export async function runUseBase(globals: Globals, io: Io): Promise<void> {
@@ -23,7 +23,7 @@ export async function runUseBase(globals: Globals, io: Io): Promise<void> {
       { changed: redirect.changed, database: baseDbName, left: redirect.left },
       checkout.identity.isPrimary
         ? `this checkout uses the base database ${baseDbName}. Nothing is remembered: every branch here uses it, until \`branchkit new\` gives one a database of its own`
-        : `this worktree uses the shared ${baseDbName}${refusal === null ? " — `branchkit new` gives it its own database" : `. It can't get its own: ${escaped(refusal.message)}`}`
+        : `${holderOf(target)} uses the shared ${baseDbName}${refusal === null ? ` — \`${sameBranch("new", target)}\` gives it its own database` : `. It can't get its own: ${escaped(refusal.message)}`}`
     );
   });
 }

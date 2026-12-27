@@ -24,13 +24,13 @@ import type { Io } from "./io";
 import type { TreeDb } from "./project-tree";
 import { readSettings, writeSettings } from "./settings";
 import { installSkill, skillInstalled } from "./skill";
-import type { Key, Terminal } from "./terminal";
 import { documented, runCli, seen as seenCommands } from "./testing/documented-cli";
 import { clear, guided, key, type } from "./testing/guided";
 import { PROGRAM } from "./testing/one-file";
 import { useServer } from "./testing/server";
 import { systemPgMajor } from "./testing/system-pg";
-import { interact, runInteractive } from "./view/view";
+import { early, isLoading, pick, press, type Step, typing } from "./testing/view-keys";
+import { runInteractive } from "./view/view";
 
 // From source it is "dev", which no release is newer than.
 vi.mock("./version", () => ({ VERSION: "0.2.0" }));
@@ -49,9 +49,6 @@ const NAMING = defaultNamingForBase("e2e_app");
 const FEATURE_DB = `${NAMING.devDbPrefix}feature`;
 const HOTFIX_DB = `${NAMING.devDbPrefix}hotfix`;
 const CHECKPOINT_DB = `ckpt_${FEATURE_DB}_before`;
-
-/** Whether a frame of the interactive view has a moving line. */
-const isLoading = (frame: string | undefined): boolean => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u.test(frame ?? "");
 
 suite("standalone CLI against a real Postgres", () => {
   const { sql, uriFor } = useServer(major as number);
@@ -283,7 +280,12 @@ suite("standalone CLI against a real Postgres", () => {
       expect(spawnCli(feature, ["run", "--", process.execPath, "-e", "process.exit(7)"]).code).toBe(7);
       const missing = spawnCli(feature, ["run", "--", "no-such-command"]);
       expect([missing.code, missing.err]).toEqual([1, expect.stringContaining("command not found: no-such-command")]);
-      expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 2, err: expect.stringContaining("put -- before") });
+      // Options of the command are its own, with and without a -- before it.
+      expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 0, out: expect.stringMatching(/^v\d+/) });
+      const args = ["-e", "console.log(process.argv.slice(1).join())", "a", "--", "--json"];
+      expect(spawnCli(feature, ["run", process.execPath, ...args]).out).toBe(
+        spawnCli(feature, ["run", "--", process.execPath, ...args]).out
+      );
     }, 60_000);
 
     it("run and env: lead there too what is given no URL, as psql and a driver without settings are", () => {
@@ -338,7 +340,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(run).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one"), out: "" });
       expect(await cli("check", "--worktree", hotfix)).toMatchObject({ code: 2 });
       expect((await cli("merge", "--undo", "--worktree", hotfix)).json).toEqual({
-        error: expect.stringContaining("no database of its own to undo a merge in"),
+        error: expect.stringContaining("no database of its own to undo a merge of"),
         code: "NO_DATABASE",
         refused: true,
       });
@@ -504,13 +506,14 @@ suite("standalone CLI against a real Postgres", () => {
     expect(out.join("\n")).toMatch(/^NAME +SAVED\nbefore +(just now|\d+m ago)$/);
   });
 
-  it("ls: lists branch databases with their branch, parent and checkpoints", async () => {
-    const result = await cli("ls", "--worktree", feature);
+  it("ls: is the same list as `tree`", async () => {
+    const [ls, tree] = [await cli("ls", "--worktree", feature), await cli("tree", "--worktree", feature)];
 
-    expect(result.code, result.err.join("\n")).toBe(0);
-    expect(result.json.databases).toEqual([
-      expect.objectContaining({ branch: "feature", checkpoints: ["before"], current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
-      expect.objectContaining({ branch: "hotfix", checkpoints: [], current: false, from: FEATURE_DB, name: HOTFIX_DB }),
+    expect(ls.code, ls.err.join("\n")).toBe(0);
+    expect(ls.json).toEqual(tree.json);
+    expect((ls.json.databases as TreeDb[]).filter(({ role }) => role === "branch")).toEqual([
+      expect.objectContaining({ branch: "feature", current: true, from: NAMING.snapshotDbName, name: FEATURE_DB }),
+      expect.objectContaining({ branch: "hotfix", current: false, from: FEATURE_DB, name: HOTFIX_DB }),
     ]);
   });
 
@@ -617,58 +620,47 @@ suite("standalone CLI against a real Postgres", () => {
     expect((result.json.databases as Array<{ name: string }>).map((db) => db.name)).toContain(HOTFIX_DB);
   });
 
-  it("interactive: copies, writes the env file, checkpoints and drops, by key, asking first", async () => {
-    const press = (...names: string[]): Key[] => names.map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
-    const keys = [
-      // The name comes prefilled with a timestamp: ctrl+u clears it.
-      ...press("c", "e", "s"),
-      { ctrl: true, name: "u" },
-      ...press("m", "i", "d", "return"),
-      // The checkpoint hangs right under this worktree's row, where the selection stays.
-      // Resizing the terminal while it asks is no answer.
-      ...press("down", "d", "resize", "y"),
-      // A declined drop changes nothing.
-      ...press("d", "n", "q"),
-    ];
-    const copied: string[] = [];
-    const frames: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 120,
-      copy: (text) => {
-        copied.push(text);
-        return Promise.resolve("tool");
-      },
-      enter: () => undefined,
-      leave: () => undefined,
-      // Actions run in the background; a script waits for each to finish before its next key.
-      readKey: async () => {
-        while (isLoading(frames.at(-1))) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        return keys.shift() ?? { name: "q" };
-      },
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
-    rmSync(join(hotfix, ".env"), { force: true });
+  /** Presses `steps` in the view as bare `branchkit` opens it in `worktree`; what it drew and said comes back. */
+  async function view(worktree: string, steps: Step[], opening?: string) {
+    const errors: string[] = [];
+    const { copied, frames, terminal } = typing(steps);
     clearGitCaches();
-
     await runInteractive(
-      { json: false, worktree: hotfix, yes: false },
-      { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
-      terminal
+      { json: false, worktree, yes: false },
+      { color: false, confirm: () => Promise.resolve(false), err: (line) => errors.push(line), out: () => undefined },
+      { ...terminal, leave: () => frames.push("(left)") },
+      opening
     );
+    return { copied, errors, frames };
+  }
 
-    expect(keys).toEqual([]);
+  it("interactive: copies, writes the env file, checkpoints and drops, asking first", async () => {
+    rmSync(join(hotfix, ".env"), { force: true });
+    const { copied, frames } = await view(hotfix, [
+      pick("copy url"),
+      pick("write env file"),
+      pick("checkpoint"),
+      // The name comes prefilled with a timestamp.
+      clear,
+      ...type("mid"),
+      // The checkpoint hangs right under this worktree's row, where the selection stays.
+      ...key("return", "down"),
+      pick("rm"),
+      // Resizing the terminal while it asks is no answer.
+      ...key("resize", "y"),
+      // A declined drop changes nothing.
+      pick("rm"),
+      ...key("n"),
+    ]);
+
     expect(copied).toEqual([uriFor(HOTFIX_DB)]);
     expect(readFileSync(join(hotfix, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(HOTFIX_DB)}`);
     expect(frames.some((frame) => frame.includes(`saved checkpoint "mid" of ${HOTFIX_DB}`))).toBe(true);
     expect(frames.some((frame) => frame.includes("cancelled"))).toBe(true);
     // The detail panel: the full connection string, and the env file going from unset to pointing here.
     expect(frames[0]).toContain(`URL          ${uriFor(HOTFIX_DB)}`);
-    expect(frames[0]).toContain(".env  ✗ no DATABASE_URL yet (e writes it)");
-    expect(frames.at(-1)).toContain(".env  ✓ points here");
+    expect(frames[0]).toContain(".env  ✗ no DATABASE_URL yet (`write env file` adds it)");
+    expect(frames.at(-2)).toContain(".env  ✓ points here");
     const names = await dbNames();
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
@@ -676,44 +668,15 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("interactive: ? shows the keys, ctrl+r reads what changed elsewhere, and Esc clears the footer without quitting", async () => {
     const elsewhere = `${NAMING.devDbPrefix}elsewhere`;
-    const keys: Key[] = [{ sequence: "?" }, { name: "space", sequence: " " }, { ctrl: true, name: "r" }, { name: "escape" }];
-    const drawn: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 120,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: async () => {
-        while (isLoading(drawn.at(-1))) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        const next = keys.shift() ?? { name: "q" };
-        if (next.ctrl) {
-          // Another terminal creates a database while the view is open.
-          await sql("postgres", `CREATE DATABASE "${elsewhere}"`);
-        }
-        return next;
-      },
-      rows: () => 40,
-      write: (text) => drawn.push(text),
-    };
-    clearGitCaches();
-
-    try {
-      await runInteractive(
-        { json: false, worktree: hotfix, yes: false },
-        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
-        terminal
-      );
-    } finally {
-      await sql("postgres", `DROP DATABASE IF EXISTS "${elsewhere}"`);
-    }
+    // Another terminal creates a database while the view is open.
+    const create = (): Promise<unknown> => sql("postgres", `CREATE DATABASE "${elsewhere}"`);
+    const { frames: drawn } = await view(hotfix, [{ sequence: "?" }, ...key("space"), create, { ctrl: true, name: "r" }, ...key("escape")]);
+    await sql("postgres", `DROP DATABASE "${elsewhere}"`);
 
     // However long the reload took, its line is one frame here.
     const frames = drawn.filter((frame, index) => !isLoading(frame) || !isLoading(drawn[index - 1]));
-    expect(frames).toHaveLength(6);
-    expect(frames[0]).toContain("[ctrl+r] reload  [?] help  [q] quit");
+    expect(frames).toHaveLength(7);
+    expect(frames[0]).toContain("[ctrl+r] reload   [?] help   [q] quit");
     expect(frames[1]).toContain("Press any key to go back.");
     expect(frames[1]).not.toContain(HOTFIX_DB);
     expect(frames[2]).not.toContain(elsewhere);
@@ -743,52 +706,22 @@ suite("standalone CLI against a real Postgres", () => {
     // `databases` stays databases only.
     expect((before.json.databases as Array<{ role: string }>).map((db) => db.role)).not.toContain("worktree");
 
-    const keys: Key[] = ["u", "down", "n"].map((name) => ({ name, sequence: name.length === 1 ? name : undefined }));
-    const frames: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 140,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: async () => {
-        while (isLoading(frames.at(-1))) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        return keys.shift() ?? { name: "q" };
-      },
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
-    clearGitCaches();
     try {
       // Right after the setup, in the primary checkout: the saved mark, and the first worktree still to choose.
-      const first: string[] = [];
-      await runInteractive(
-        { json: false, worktree: repo, yes: false },
-        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
-        { ...terminal, readKey: () => Promise.resolve({ name: "q" }), write: (text) => first.push(text) },
-        "✓ setup saved in .git/branchkit.json"
-      );
-      expect(first[0]).toMatch(/❯ +├─ ○ spike-a +– +– +not chosen yet/);
+      const { frames: first } = await view(repo, [], "✓ setup saved in .git/branchkit.json");
+      expect(first[0]).toMatch(/❯ +[├└]─ ○ spike-a +– +– +not chosen yet/);
       expect(first[0]).toMatch(/ ⌂ ● e2e_app /);
       expect(first[0]).toContain("✓ setup saved in .git/branchkit.json");
 
-      clearGitCaches();
-      await runInteractive(
-        { json: false, worktree: a, yes: false },
-        { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined },
-        terminal
-      );
-
+      const { frames } = await view(a, [pick("use-base"), ...key("down"), pick("new")]);
       // It opens on this worktree's own row, with its two choices.
-      expect(frames[0]).toMatch(/❯ ⌂ ├─ ○ spike-a +– +– +not chosen yet/);
-      expect(frames[0]).toContain("[n] give it its own database  [u] use the shared base");
+      expect(frames[0]).toMatch(/❯ ⌂ [├└]─ ○ spike-a +– +– +not chosen yet/);
+      expect(frames[1]).toMatch(/❯ new +give it a database of its own[^]* use-base +keep it on the shared e2e_app/);
       expect(frames.some((frame) => frame.includes("spike-a now uses the shared e2e_app"))).toBe(true);
       expect(frames.some((frame) => frame.includes(`${ownDb} ready`))).toBe(true);
       // The other worktree's row became its database, and the selection followed it there.
-      expect(frames.at(-1)).toMatch(new RegExp(`❯ +[├└]─ ● ${ownDb} `));
-      expect(frames.at(-1)).toMatch(/⌂ ├─ ○ spike-a +– +– +uses base/);
+      expect(frames.at(-2)).toMatch(new RegExp(`❯ +[├└]─ ● ${ownDb} `));
+      expect(frames.at(-2)).toMatch(/⌂ [├└]─ ○ spike-a +– +– +uses base/);
       expect(await uses("ls")).toEqual([
         { branch: "spike-a", database: null, path: a, usesBase: true },
         { branch: "spike-b", database: ownDb, path: b, usesBase: false },
@@ -804,35 +737,13 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("interactive: warns up front when the server's client tools are missing, and installs them on i", async () => {
     const marker = join(mkdtempSync(join(tmpdir(), "bk-tools-")), "installed");
-    const keys: Key[] = [
-      { name: "i", sequence: "i" },
-      { name: "y", sequence: "y" },
-    ];
-    const frames: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 160,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: async () => {
-        while (isLoading(frames.at(-1))) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        return keys.shift() ?? { name: "q" };
-      },
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
     // Stands in for a Homebrew install: the "tools" exist once the command has run.
     const missing = { found: "only 14 found", install: `touch ${marker}`, message: "tools missing", serverMajor: 16 };
-    try {
-      await interact({ ...context, toolsIssue: () => (existsSync(marker) ? null : missing) }, terminal);
-    } finally {
-      await context.dispose();
-    }
+    const { frames } = await press({ ...context, toolsIssue: () => (existsSync(marker) ? null : missing) }, key("i", "y")).finally(
+      context.dispose
+    );
 
     expect(frames[0]).toContain("Postgres 16 client tools missing (only 14 found)");
     expect(frames[0]).toContain("install pg 16 tools");
@@ -842,41 +753,16 @@ suite("standalone CLI against a real Postgres", () => {
   }, 60_000);
 
   it("interactive: offers a newer Branchkit, shows what changed, and installs it on v then y", async () => {
-    const press = (name: string): Key => ({ name, sequence: name });
-    const keys = [press("v"), press("n"), press("v"), press("y"), press("v"), press("y")];
-    const frames: string[] = [];
-    const terminal: Terminal = {
-      color: false,
-      columns: () => 120,
-      copy: () => Promise.resolve("tool"),
-      enter: () => undefined,
-      leave: () => undefined,
-      readKey: async () => {
-        while (isLoading(frames.at(-1)) || !frames.some((frame) => frame.includes("update to 9.0.0"))) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        return keys.shift() ?? { name: "q" };
-      },
-      rows: () => 40,
-      write: (text) => frames.push(text),
-    };
     // Longer than the screen.
     const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
     const release = { changelog, programs: {}, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
-    try {
-      await interact(context, terminal, undefined, {
-        available: () => Promise.resolve(release),
-        install,
-        latest: () => Promise.resolve(release),
-      });
-    } finally {
-      await context.dispose();
-    }
+    const updates = { available: () => Promise.resolve(release), install, latest: () => Promise.resolve(release) };
+    const offered = (frames: string[]): Promise<void> => vi.waitFor(() => expect(frames.at(-1)).toContain("update to 9.0.0"));
+    const { frames } = await press(context, [offered, ...key("v", "n", "v", "y", "v", "y")], { updates }).finally(context.dispose);
 
-    expect(keys).toEqual([]);
     const offer = frames.find((frame) => frame.includes("Install it now? [y/N]"));
     expect(offer).toContain("- one thing is gone");
     expect(offer).toContain("- one new thing");
@@ -975,34 +861,6 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("e2e_app", `DROP DATABASE "${SWITCHED_DB}"`);
   }, 60_000);
 
-  /** A view of `worktree` that gets `keys`, each once `ready` says so for the last frame; what it drew and said comes back. */
-  async function view(worktree: string, keys: Key[], ready: (frame: string, left: number) => boolean | Promise<boolean>) {
-    const frames: string[] = [];
-    const errors: string[] = [];
-    clearGitCaches();
-    await runInteractive(
-      { json: false, worktree, yes: false },
-      { color: false, confirm: () => Promise.resolve(false), err: (line) => errors.push(line), out: () => undefined },
-      {
-        color: false,
-        columns: () => 140,
-        copy: () => Promise.resolve("tool"),
-        enter: () => undefined,
-        leave: () => frames.push("(left)"),
-        readKey: async () => {
-          while (!(await ready(frames.at(-1) ?? "", keys.length))) {
-            await new Promise((resolve) => setTimeout(resolve, 5));
-          }
-          return keys.shift() ?? { name: "q" };
-        },
-        rows: () => 40,
-        write: (text) => frames.push(text),
-      }
-    );
-    return { errors, frames };
-  }
-  const idle = (frame: string): boolean => !isLoading(frame);
-
   it("status: refuses, as every command does, when it can't be told which of the worktree's databases is meant", async () => {
     const switched = join(tmp, "switched");
     const git = (...args: string[]): Buffer => execFileSync("git", ["-C", switched, ...args]);
@@ -1060,12 +918,11 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("interactive: refuses a reset once the worktree is on another branch, whose database is not the row's", async () => {
     await sql(HOTFIX_DB, "CREATE TABLE kept (id int)");
-    const { frames } = await view(hotfix, key("r", "y"), (frame, left) => {
-      if (left === 1) {
-        execFileSync("git", ["-C", hotfix, "switch", "-q", "-C", "hotfix-2"]);
-      }
-      return idle(frame);
-    });
+    const { frames } = await view(hotfix, [
+      pick("reset"),
+      () => execFileSync("git", ["-C", hotfix, "switch", "-q", "-C", "hotfix-2"]),
+      ...key("y"),
+    ]);
     execFileSync("git", ["-C", hotfix, "switch", "-q", "hotfix"]);
     execFileSync("git", ["-C", hotfix, "branch", "-q", "-D", "hotfix-2"]);
 
@@ -1076,7 +933,7 @@ suite("standalone CLI against a real Postgres", () => {
   }, 60_000);
 
   it("interactive: ctrl+c during a clone waits for it off the screen, so the database keeps its provenance", async () => {
-    const { errors, frames } = await view(hotfix, [...key("r", "y"), { ctrl: true, name: "c" }], () => true);
+    const { errors, frames } = await view(hotfix, [pick("reset"), ...key("y"), ...early([{ ctrl: true, name: "c" }])]);
 
     expect(errors.join("\n")).toMatch(/^finishing reset: /);
     expect(frames.at(-1)).toBe("(left)");
@@ -1087,8 +944,8 @@ suite("standalone CLI against a real Postgres", () => {
     const other = join(tmp, "moved-on");
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "moved-on", other]);
     try {
-      // n on the worktree's own row, then home to the base while it runs.
-      const { frames } = await view(other, key("n", "home"), (frame, left) => left === 1 || idle(frame));
+      // From the worktree's own row to the base while it runs.
+      const { frames } = await view(other, [pick("new"), ...early(key("home"))]);
 
       expect(frames.join("")).toContain(`${NAMING.devDbPrefix}moved_on ready`);
       expect(frames.at(-2)).toMatch(/❯ +● e2e_app /);
@@ -1212,40 +1069,11 @@ suite("standalone CLI against a real Postgres", () => {
       (await sql(db, "SELECT id || name AS row FROM item ORDER BY id")).map((row) => String(row.row)).join(" ");
     const backups = async (): Promise<string[]> => (await dbNames()).filter((db) => db.startsWith("e2e_promote_bak_")).sort();
 
-    /** Presses `pressed` in the view, each once nothing is compared, read or run anymore, and returns every frame drawn. */
-    const pressIn = async (pressed: string[], change: (context: CliContext) => CliContext = (context) => context): Promise<string[]> => {
-      const keys = key(...pressed);
-      const frames: string[] = [];
+    /** Every frame that the view draws while someone presses `steps` in it. */
+    const pressIn = async (steps: Step[], change: (context: CliContext) => CliContext = (context) => context): Promise<string[]> => {
       clearGitCaches();
       const context = await buildContext({ url: uriFor("e2e_promote"), worktree }, () => undefined);
-      try {
-        await interact(change(context), {
-          color: false,
-          columns: () => 140,
-          copy: () => Promise.resolve("tool"),
-          enter: () => undefined,
-          leave: () => undefined,
-          readKey: async () => {
-            const next = keys.shift() ?? { name: "q" };
-            if (next.name?.startsWith("early ")) {
-              return { name: next.name.slice("early ".length) };
-            }
-            if (next.name === "pause") {
-              await new Promise((resolve) => setTimeout(resolve, 600));
-              return { name: "resize" };
-            }
-            while (isLoading(frames.at(-1))) {
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            return next;
-          },
-          rows: () => 40,
-          write: (text) => frames.push(text),
-        });
-      } finally {
-        await context.dispose();
-      }
-      return frames;
+      return (await press(change(context), steps).finally(context.dispose)).frames;
     };
 
     beforeAll(async () => {
@@ -1400,14 +1228,13 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await refusal("--worktree", hotfix)).toContain("no database of its own to compare");
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "sibling", join(tmp, "sibling")]);
       expect((await cli("new", "--worktree", join(tmp, "sibling"), "--url", uriFor("e2e_promote"))).code).toBe(0);
-      expect(await refusal("sibling")).toBe(
-        `error: here \`branchkit diff\` compares ${branchDb} with e2e_promote. For sibling: \`branchkit diff sibling --worktree ${join(tmp, "repo")}\``
-      );
+      const sibling = { branch: "sibling", database: `${naming.devDbPrefix}sibling` };
+      expect((await diff("sibling")).json).toMatchObject(sibling);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", join(tmp, "sibling")]);
       // Its database is still there, and so it can still be compared.
       expect((await diff("--worktree", join(tmp, "repo"), "sibling")).json).toMatchObject({
+        ...sibling,
         branch: null,
-        database: `${naming.devDbPrefix}sibling`,
       });
       await sql("postgres", `DROP DATABASE "${naming.devDbPrefix}sibling"`);
     }, 60_000);
@@ -1436,7 +1263,7 @@ suite("standalone CLI against a real Postgres", () => {
     }, 60_000);
 
     it("interactive: enter goes from the tables to one table to one row, and esc goes back", async () => {
-      const frames = await pressIn(["enter", "down", "enter", "resize", "enter", "escape", "escape", "escape"]);
+      const frames = await pressIn([pick("diff"), ...key("down", "return", "resize", "return", "escape", "escape", "escape")]);
       const at = (pattern: RegExp): number => frames.findIndex((frame) => pattern.test(frame));
 
       const steps = [
@@ -1451,7 +1278,7 @@ suite("standalone CLI against a real Postgres", () => {
       // Back through the same steps: each from where it was left.
       const later = frames.slice(steps[4] + 1);
       expect(later.findIndex((frame) => /❯ 2 +changed/.test(frame))).toBeLessThan(later.findIndex((frame) => /❯ item/.test(frame)));
-      expect(frames.at(-1)).toContain("ACTIONS");
+      expect(frames.at(-1)).toContain("what you can do");
     }, 60_000);
 
     /** The same context with a database that takes a while to count a table's rows. */
@@ -1472,12 +1299,15 @@ suite("standalone CLI against a real Postgres", () => {
     const atLastTable = /→ compare [^]*. table 2 of 2: item {2}· {2}0s/u;
 
     it("interactive: says which table it is at while it compares", async () => {
-      const frames = await pressIn(["enter"], slow);
+      const frames = await pressIn([pick("diff")], slow);
       expect(frames.some((frame) => atLastTable.test(frame))).toBe(true);
     }, 60_000);
 
     it("interactive: draws nothing anymore for a comparison that was cancelled, while Postgres still works on it", async () => {
-      const frames = await pressIn(["enter", "early escape", "pause"], (context) => slow(context, 1000));
+      const frames = await pressIn(
+        [pick("diff"), ...early(key("escape")), () => new Promise((resolve) => setTimeout(resolve, 600)), ...key("resize")],
+        (context) => slow(context, 1000)
+      );
       const cancelled = frames.slice(frames.findLastIndex((frame) => isLoading(frame)) + 1);
       // For esc, for its end and for the resize that the pause ends with.
       expect(cancelled).toHaveLength(3);
@@ -1490,10 +1320,10 @@ suite("standalone CLI against a real Postgres", () => {
           db === branchDb ? Promise.reject(new Error("no such luck")) : connector.withClient(db, fn);
         return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
       };
-      const frames = await pressIn(["enter", "x"], failing);
+      const frames = await pressIn([pick("diff"), ...key("x")], failing);
 
       expect(frames.some((frame) => new RegExp(`${branchDb} was not compared[^]*no such luck`).test(frame))).toBe(true);
-      expect(frames.at(-1)).toContain("ACTIONS");
+      expect(frames.at(-1)).toContain("what you can do");
     }, 60_000);
 
     it("refuses a migration the main checkout does not have, even with --yes, and changes nothing", async () => {
@@ -1561,27 +1391,46 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await comment("e2e_promote")).toMatchObject({ promotedFrom: branchDb });
     }, 60_000);
 
-    it("interactive: b shows the comparison, replaces the base on y only, and r on the backup undoes it", async () => {
+    it("interactive: a promote shows the comparison and replaces the base on y only, and restoring the backup undoes it", async () => {
       await sql(branchDb, "INSERT INTO item VALUES (4, 'd')");
       // A y typed while it still compares is no answer.
-      const declined = await pressIn(["b", "early y", "n"], slow);
+      const declined = await pressIn([pick("promote"), ...early(key("y")), ...key("n")], slow);
       expect(declined.some((frame) => atLastTable.test(frame))).toBe(true);
       expect(declined.some((frame) => /1 table differs[^]*This REPLACES e2e_promote .*\[y\/N\]/.test(frame))).toBe(true);
       expect(declined.at(-1)).toContain("cancelled");
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
 
-      const promoted = await pressIn(["b", "y"]);
+      const promoted = await pressIn([pick("promote"), ...key("y")]);
       expect(promoted.at(-1)).toContain(`promoted ${branchDb} into e2e_promote`);
       expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
       expect(await backups()).toHaveLength(2);
 
       const undo = (await backups()).at(-1) ?? "";
-      const lines = (promoted.at(-1) ?? "").split("\r\n");
-      const down = lines.findIndex((line) => line.includes(undo)) - lines.findIndex((line) => line.includes("● e2e_promote "));
-      await pressIn(["home", ...Array.from({ length: down }, () => "down"), "r", "y"]);
+      await pressIn([{ row: undo }, pick("restore"), ...key("y")]);
       expect(await comment("e2e_promote")).toMatchObject({ restoredFrom: undo });
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
     }, 90_000);
+
+    it("--undo puts the base back that a promote replaced, once that was agreed to", async () => {
+      const at = ["--worktree", worktree, "--url", uriFor("e2e_promote")];
+      expect((await cli("promote", "--yes", ...at)).code).toBe(0);
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+      const before = (await backups()).at(-1);
+      expect((await cli("promote", "--undo", ...at)).json).toMatchObject({
+        code: "NEEDS_YES",
+        error: expect.stringContaining(
+          `This REPLACES e2e_promote with ${before}, which it was before the promote of ${branchDb}, just now, and disconnects its clients. e2e_promote as it is now is backed up first.`
+        ),
+      });
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+
+      const { code, json } = await cli("promote", "--undo", "--yes", ...at);
+      expect({ code, json }).toEqual({
+        code: 0,
+        json: { backup: (await backups()).at(-1), base: "e2e_promote", restored: before, undone: true },
+      });
+      expect(await names("e2e_promote")).toBe("1a 2B 3c");
+    }, 60_000);
 
     it("needs a database of its own to promote", async () => {
       const primary = await cli("promote", "--yes", "--worktree", join(tmp, "repo"), "--url", uriFor("e2e_promote"));
@@ -1630,7 +1479,7 @@ suite("standalone CLI against a real Postgres", () => {
           },
         },
       });
-      const last = (await pressIn(["b", "y"], failing)).at(-1) ?? "";
+      const last = (await pressIn([pick("promote"), ...key("y")], failing)).at(-1) ?? "";
 
       expect(last).toMatch(/error: connection lost — promote failed: e2e_promote was not replaced and is as it was/);
       expect([await names("e2e_promote"), await backups()]).toEqual(before);
@@ -1686,7 +1535,7 @@ suite("standalone CLI against a real Postgres", () => {
         "SELECT proname FROM pg_proc WHERE proname LIKE 'branchkit%' UNION ALL SELECT rolname FROM pg_roles WHERE rolname LIKE 'branchkit%'";
       expect([...(await sql(BASE, added)), ...(await sql(one.db, added))]).toEqual([]);
 
-      const { code, err, json } = await cli("config", "--shared-ids", "on", ...at(one));
+      const { code, err, json } = await cli("config", "set", "shared-ids", "on", ...at(one));
       expect({ code, json }).toMatchObject({ code: 0, json: { sharedIds: { source: "saved", value: true } } });
       expect(err.join("\n")).toContain("`branchkit reset` replaces a branch database with one that shares its ids");
       expect((await cli("reset", "--yes", ...at(one))).code).toBe(0);
@@ -1772,7 +1621,7 @@ suite("standalone CLI against a real Postgres", () => {
         const { code, err } = await cli("reset", "--yes", ...at(two));
         expect(code).toBe(0);
         expect(err.join("\n")).toMatch(
-          /note: this database gives out ids by itself, .* is not permitted to log in.* To not try this again: branchkit config --shared-ids off/
+          /note: this database gives out ids by itself, .* is not permitted to log in.* To not try this again: branchkit config set shared-ids off/
         );
       } finally {
         await sql("postgres", "ALTER ROLE branchkit_counter LOGIN");
@@ -1787,7 +1636,7 @@ suite("standalone CLI against a real Postgres", () => {
     const BASE = "e2e_merge";
     const branchDb = `${defaultNamingForBase(BASE).devDbPrefix}prices`;
     /** What it says when a new row of the branch can't come over. */
-    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit merge main\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config --shared-ids on\``;
+    const stayBehind = `what stays behind is only in ${branchDb}, and goes when that is dropped or reset. To have a new row in ${BASE} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${BASE} did not give out yet. Or have new branches take their ids from ${BASE}, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``;
     let main: string;
     let worktree: string;
     const mergeIn = (checkout: string, ...args: string[]): ReturnType<typeof cli> =>
@@ -1856,27 +1705,21 @@ suite("standalone CLI against a real Postgres", () => {
       }
     });
 
-    it("goes into the database of the checkout it runs in, and says what to run for anything else", async () => {
-      const intoBase = `\`branchkit merge prices --worktree ${main}\``;
+    it("says what to run for what it can't tell or does not do", async () => {
       const refusals: [string, string[], string][] = [
         [main, [], `say whose changes to bring into ${BASE}: \`branchkit merge <branch>\`\nBranches that have a database: prices`],
         [main, ["nope"], 'branch "nope" has no database to merge'],
-        [main, ["main"], "run `branchkit merge main` in that branch's worktree"],
+        [main, ["main"], "this checkout works on e2e_merge itself. `branchkit sync <branch>` brings its changes into a branch"],
         [hotfix, ["main"], "this worktree has no database of its own to merge"],
-        [
-          worktree,
-          [],
-          `say whose changes to bring in: \`branchkit merge main\` brings those of ${BASE} into ${branchDb}\nThe other way round: ${intoBase}`,
-        ],
-        [worktree, ["prices"], `To bring this branch into ${BASE}: ${intoBase}`],
-        [worktree, ["nope"], `Here, \`branchkit merge main\` brings in the changes of ${BASE}`],
+        [worktree, ["nope"], 'branch "nope" has no database to merge\nBranches that have a database: prices'],
         [main, ["prices", "--take", "mine"], "--take mine does not say which side wins"],
         [main, ["prices", "--take", "item:3=base"], "there is no conflict in item:3"],
         [main, ["prices", "--skip", "nope"], "there is no table nope to merge"],
         [main, ["--undo"], `there is no merge into ${BASE} to undo`],
         [main, ["--undo", "prices"], `there is no merge of ${branchDb} into ${BASE} that can be undone`],
-        [worktree, ["--undo", "main"], "leave the name out"],
-        [main, ["--undo", "--dry-run"], "--undo takes back all of a merge: leave --dry-run out"],
+        [worktree, ["--undo"], `there is no merge of ${branchDb} into ${BASE} to undo, and no sync either`],
+        [worktree, ["--undo", "main"], `there is no sync of ${branchDb} to undo`],
+        [main, ["--undo", "--dry-run"], "--undo takes back all of it: leave --dry-run out"],
         [main, ["--undo", "--plan", "1a2b3c4d"], "leave --plan out"],
         [main, ["--undo", "--take", "base", "--skip", "item"], "leave --skip, --take out"],
       ];
@@ -1937,7 +1780,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const declined = await mergeText(main, false, ...settled);
       expect(declined).toMatchObject({ code: 0, out: "" });
       expect(declined.err).toContain(
-        `This writes these changes to ${BASE}. \`branchkit merge --undo\` takes them back.\nMerge is experimental. When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${BASE}.`
+        `This writes these changes to ${BASE}. \`branchkit merge --undo prices\` takes them back.\nMerge is experimental. When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${BASE}.`
       );
       expect(await items(BASE)).toBe(before);
 
@@ -1957,7 +1800,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
 
 warning: ${stayBehind}`,
       });
-      expect(err).toContain("note: --skip holds for this merge only.");
+      expect(err).toContain('note: --skip note was for this merge only. For all of them, put "merge": {"skip":["note"]} in branchkit.json');
       expect(await items(BASE)).toBe("1 a 10, 2 b 10, 3 C 3, 5 base 6");
       expect(await comment(BASE)).toMatchObject({ mergedFrom: branchDb });
 
@@ -2060,37 +1903,44 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("remembers --skip in the saved setup, and says so", async () => {
+    it("takes --skip for one merge, and still goes by what an earlier version saved of it", async () => {
       const saved = join(main, ".git", "branchkit.json");
       writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
       try {
-        expect((await mergeText(main, false, "prices", "--take", "branch", "--skip", "note")).code).toBe(0);
-        expect(readSettings(saved)?.merge, "what was not merged is not remembered").toBeUndefined();
         const first = await mergeIn(main, "prices", "--take", "branch", "--skip", "item,note", "--yes");
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(first.err).toContain(
-          "note: --skip is remembered in .git/branchkit.json, until `branchkit config --forget <table>`. To give it to your team: `branchkit config --share`"
+          'note: --skip item --skip note was for this merge only. For all of them, put "merge": {"skip":["item","note"]} in branchkit.json'
         );
-        const second = await mergeIn(main, "prices", "--yes");
+        expect(readSettings(saved)?.merge).toBeUndefined();
+
+        writeSettings(saved, { envKey: "DATABASE_URL", merge: { skip: ["item", "note"] }, url: uriFor(BASE) });
+        const second = await mergeIn(main, "prices", "--skip", "item", "--yes");
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
         expect(second.err).toContain(
-          "note: with --skip item --skip note, as remembered in .git/branchkit.json. `branchkit config --forget <table>` ends that"
+          "note: with --skip item --skip note, which an earlier version saved in .git/branchkit.json: take `merge` out of that file to end it, or run `branchkit config share` to give it to your team"
         );
+        expect(second.err.join("\n")).not.toContain("for this merge only");
       } finally {
         rmSync(saved);
       }
     });
 
-    it("brings what the base changed into a branch", async () => {
+    it("brings what the base changed into a branch, with `sync` or as git would say it", async () => {
       const { err } = await mergeText(worktree, false, "main", "--take", "item:2=branch");
-      expect(err).toContain(
-        `This writes these changes to ${branchDb}. \`branchkit merge --undo\` takes them back.\nMerge is experimental.`
-      );
+      expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit sync --undo\` takes them back.\nSync is experimental.`);
       expect(err).not.toContain("branchkit promote");
       const result = await mergeIn(worktree, "main", "--take", "item:2=branch", "--yes");
       expect(result).toMatchObject({ code: 0, json: { from: BASE, into: branchDb, tables: [{ inserted: 0, table: "item", updated: 1 }] } });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
       expect((await mergeIn(worktree, "--undo", "--yes")).code).toBe(0);
+      expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 c 3, 5 branch 5");
+
+      const sync = (...args: string[]): ReturnType<typeof cli> => cli("sync", ...args, "--worktree", worktree, "--url", uriFor(BASE));
+      expect((await sync("--take", "item:2=branch", "--yes")).json).toMatchObject({ from: BASE, into: branchDb });
+      expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
+      expect((await sync("--list")).json).toMatchObject({ merges: expect.arrayContaining([expect.objectContaining({ into: branchDb })]) });
+      expect((await sync("--undo", "--yes")).json).toMatchObject({ from: BASE, into: branchDb, undone: true });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 c 3, 5 branch 5");
     });
 
@@ -2268,7 +2118,8 @@ warning: ${stayBehind}`,
     it("leaves no copy of what the branch began with once that is dropped", async () => {
       await sql(branchDb, "UPDATE item SET price = 34 WHERE id = 3");
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
-      expect(await starts()).toHaveLength(1);
+      // Its own, and the one that it had until its promote, to undo that.
+      expect(await starts()).toHaveLength(2);
       expect((await cli("rm", "--worktree", worktree, "--url", uriFor(BASE), "--yes")).code).toBe(0);
       expect(await starts()).toEqual([]);
       expect((await mergeIn(main, "--undo", "--yes")).err.join("\n")).toContain(
@@ -2310,7 +2161,7 @@ warning: ${stayBehind}`,
     expect(names).not.toContain(CHECKPOINT_DB);
     // Other branches still began with the old snapshots that are left.
     const { startCopies } = (await cli("tree", "--worktree", hotfix)).json as { startCopies: Array<{ name: string; usedBy: string[] }> };
-    expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_")).sort());
+    expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_e2e_app_")).sort());
     expect(startCopies.every(({ usedBy }) => usedBy.length > 0 && !usedBy.includes(FEATURE_DB))).toBe(true);
     expect(names).toContain("e2e_app");
   }, 60_000);

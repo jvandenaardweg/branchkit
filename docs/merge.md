@@ -1,7 +1,8 @@
 # Merge the data of a branch
 
 `branchkit merge` brings the rows that a branch changed into your dev database, the one your main
-branch uses. Everything else in there stays as it is.
+branch uses. Everything else in there stays as it is. `branchkit sync` goes the other way: it brings
+what changed in your dev database [into a branch](#bring-your-dev-databases-changes-into-a-branch).
 
 **This is experimental.** It shows what it will do before it writes anything, and you can take a
 merge back. Still, read what it shows before you say yes.
@@ -29,7 +30,8 @@ If you do want to keep data, there are two ways:
 
 - **Only one branch has data to keep:** run `branchkit promote` on it. A copy of its database
   replaces your dev database. This is the simple way, but what only your dev database had is gone
-  from it. Branchkit first shows what you would lose, and keeps the old database as a backup.
+  from it. Branchkit first shows what you would lose, and keeps the old database as a backup, which
+  `branchkit promote --undo` puts back.
 - **Several branches have data to keep, or your dev database has new data too:** use
   `branchkit merge`. A second `promote` would replace what the first one brought in. A merge keeps
   that.
@@ -39,11 +41,13 @@ If you do want to keep data, there are two ways:
 Merge the code first, and run its migrations on your main branch. Both databases need the same
 migrations. If one lacks any, `merge` stops and gives you the command to run.
 
-Then run this on your main branch, in the folder you cloned:
+Then run this on the branch:
 
 ```bash
-branchkit merge add-sale
+branchkit merge
 ```
+
+From another folder, or on your main branch, name the branch: `branchkit merge add-sale`.
 
 It shows what will change, and asks:
 
@@ -66,7 +70,7 @@ With --plan 1a5522cc, a merge does only this: it stops when something in it chan
 Use that code to look first and merge later, or to let an agent merge what it showed you:
 
 ```bash
-branchkit merge add-sale --yes --plan 1a5522cc
+branchkit merge --yes --plan 1a5522cc
 ```
 
 Suppose somebody deletes a product on the branch in the meantime. Then this writes nothing. It shows
@@ -102,7 +106,7 @@ shop_dev_add_sale into shop_dev: nothing is merged yet
 `base` is your dev database. Run the merge again with your choice:
 
 ```bash
-branchkit merge add-sale --take products:1=branch
+branchkit merge --take products:1=branch
 ```
 
 - `--take products=base` settles a whole table, and `--take branch` settles everything. You can
@@ -134,8 +138,8 @@ What you can do:
 
 - **Now:** add the row to your dev database again, by hand or with your app. It gets another id
   there.
-- **Next time:** run `branchkit merge main` on the branch before you add rows. New rows then get ids
-  that your dev database has not used yet. This helps as long as your dev database gets no new rows
+- **Next time:** run `branchkit sync` on the branch before you add rows. New rows then get ids that
+  your dev database has not used yet. This helps as long as your dev database gets no new rows
   in the same tables before you merge.
 - **With several branches side by side:** let them share ids, as the next part explains.
 
@@ -156,7 +160,7 @@ your dev database adds a product   gets id 10
 It is experimental too, and off until you turn it on:
 
 ```bash
-branchkit config --shared-ids on
+branchkit config set shared-ids on
 ```
 
 It works for the branch databases that you make from then on. For one that you have already, `branchkit reset`
@@ -196,18 +200,19 @@ None of it shows up in a schema dump, or in a migration that Prisma or Drizzle m
   itself.
 - `branchkit status` warns you when a branch counts for itself while the setting is on.
 
-`branchkit config --shared-ids off` turns it off for the branch databases that you make after that.
+`branchkit config set shared-ids off` turns it off for the branch databases that you make after that.
 The function and the role stay until you [remove them](../apps/cli/README.md#uninstall).
 
 ## Take a merge back
-
-Run this where you ran the merge:
 
 ```bash
 branchkit merge --undo
 ```
 
-It puts back every value that the last merge wrote, takes out the rows it added and brings back the
+On a branch, it takes back what you did last with that branch: a merge, or a `sync`. On your main
+branch, it is the last merge into your dev database. It says which one it is before it does anything.
+
+It puts back every value that the merge wrote, takes out the rows it added and brings back the
 rows it deleted. What was written since stays, also in another column of the same row: when the merge
 changed a price and you changed the name after that, the price goes back and the name stays.
 
@@ -225,15 +230,15 @@ merge added.
 
 ### Take back an older one
 
-`--undo` without a name takes back the last merge. On your main branch you can also name a branch, to
-take back its merge when other branches were merged after it. `--list` shows which ones you can undo:
+You can also name a branch, to take back its merge when other branches were merged after it. `--list`
+shows what you can undo:
 
 ```bash
 branchkit merge --list
 ```
 
 ```text
-  MERGED    FROM               INTO      ROWS
+  WHEN      FROM               INTO      ROWS
   just now  shop_dev_fix_tax   shop_dev  2 changed
   just now  shop_dev_add_sale  shop_dev  1 new · 1 changed
 ```
@@ -247,8 +252,8 @@ says which one. That is also so when both branches made the same change: undo th
 
 ### What can't be undone
 
-- **An earlier merge of the same branch.** Only its last one can be undone. Bringing your dev
-  database's changes into the branch counts as a merge too.
+- **An earlier merge of the same branch.** Only its last one can be undone, and a `sync` of the branch
+  counts too.
 - **A merge of a branch whose database is gone**, after `rm` or `prune`. What an undo puts back is kept
   with that database.
 - **A merge from before a migration** that added or changed a table or column, in either database. What
@@ -263,23 +268,33 @@ says which one. That is also so when both branches made the same change: undo th
 
 ## Bring your dev database's changes into a branch
 
-It works the other way too. Run this on the branch, with the name of your main branch:
+Run this on the branch:
 
 ```bash
-branchkit merge main
+branchkit sync
 ```
 
-The branch gets what your dev database got since, and keeps its own changes.
+The branch gets what your dev database got since, and keeps its own changes. It is a merge in the other
+direction, so everything on this page goes for it too: it shows what it will do and asks first, it has
+the same options, and `branchkit sync --undo` takes it back.
+
+From another folder, name the branch: `branchkit sync add-sale`. `branchkit merge main`, which did this
+before there was a `sync`, still works.
 
 ## Leave tables out
 
 ```bash
-branchkit merge add-sale --skip sessions,audit
+branchkit merge --skip sessions,audit
 ```
 
-New rows that point at a new row in one of those tables stay behind too. Branchkit remembers the
-tables for the next merge. `branchkit config` shows them, and `branchkit config --forget audit` ends
-it for one. To leave them out for your whole team, [share your settings](commands.md#share-settings-with-your-team).
+New rows that point at a new row in one of those tables stay behind too. This is for one merge. To
+leave the tables out of every merge, name them in the [settings of your project](commands.md#share-settings-with-your-team):
+
+```json
+{
+  "merge": { "skip": ["sessions", "audit"] }
+}
+```
 
 ## Ids without a foreign key
 
@@ -327,8 +342,8 @@ GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO <role>;
   they stay behind.
 - The same goes for a checkpoint from before a merge, once you restore it.
 - If you replaced your dev database after a merge, with a promote of another branch or with a
-  backup, it can lack rows that this branch brought in. `branchkit merge main` then asks about each
-  of those rows, so you don't lose them.
+  backup, it can lack rows that this branch brought in. `branchkit sync` then asks about each of those
+  rows, so you don't lose them.
 
 **What it can't merge**
 

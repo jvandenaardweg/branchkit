@@ -9,8 +9,6 @@ import {
   backupBase,
   dropBackupDb,
   dropCheckpoint,
-  refreshSnapshot,
-  restoreBackupDb,
   restoreCheckpoint,
   saveCheckpoint,
   setWorktreeDbProtected,
@@ -21,22 +19,23 @@ import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 import { assertStillOn, chooseBase, createBranchDb, dropBranchDb, onBaseAnyhow, resetBranchDb } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
 import { pointWorktreeAt } from "../actions/env-files";
-import { promoteBranchDb } from "../actions/promote";
+import { promoteBranchDb, restoreBackup } from "../actions/promote";
 import type { CliContext } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { escaped, tilde } from "../output/text";
 import { isCheckpoint, type LoadedTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import type { Terminal } from "../terminal";
 import type { ActionId } from "./actions";
+import { writePlanned } from "./plans";
 
 /** Whether the checkout this view was opened in is still on the branch that `tree` was read for. */
 const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean =>
   dbName === null ? identity.branch === tree.branchWithoutDb : dbName === tree.currentDb;
 
-/** What a key does here; for the others the view has pages of its own. */
-export type Executed = Exclude<ActionId, "diff" | "install-tools">;
+/** What is done here; a comparison is a page of the view. */
+export type Executed = Exclude<ActionId, "diff">;
 
-/** Run one action against the selected database; returns the line to show when it succeeds. */
+/** Run one action against the selected database; returns the line to show when it succeeds. `input`: a checkpoint's name, or the plan that was shown. */
 export async function execute(
   action: Executed,
   db: TreeDb,
@@ -93,18 +92,18 @@ export async function execute(
     }
     case "promote": {
       const backup = await promoteBranchDb(context, db.name, worktreeOf(db));
-      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}`}`;
+      return `promoted ${db.name} into ${context.naming.baseDbName}${backup === null ? "" : ` — the old one is kept as ${backup}, and \`branchkit promote --undo\` puts it back`}`;
     }
+    case "merge":
+    case "sync":
+      return writePlanned(action, db, context, input);
     case "restore":
       if (isCheckpoint(db)) {
         await restoreCheckpoint(ctx, db.from, db.checkpoint);
         return `rolled ${db.from} back to checkpoint "${db.checkpoint}"`;
       }
-      await restoreBackupDb(ctx, db.name, context.mainWorktreeRoot);
+      await restoreBackup(context, db.name);
       return `restored ${db.name} over ${context.naming.baseDbName}`;
-    case "refresh":
-      await refreshSnapshot(ctx);
-      return `refreshed ${db.name} from ${context.naming.baseDbName}`;
     case "backup":
       return `backed up to ${await backupBase(ctx)}`;
     case "pin":

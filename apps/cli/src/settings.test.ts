@@ -61,7 +61,7 @@ describe("saved settings", () => {
     ];
     for (const file of files) {
       writeFileSync(path, JSON.stringify(file));
-      expect(changeSettings(path, () => ({}))).toBe(true);
+      expect(changeSettings(path, {})).toBe(true);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(file);
     }
     expect(readSettings(path)).toMatchObject({ envFile: "apps/web/.envrc", envKey: "PG_URL" });
