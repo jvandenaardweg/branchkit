@@ -186,9 +186,7 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("run")
-    .description(
-      "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run npm run dev`"
-    )
+    .description("run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run npm run dev`")
     .argument("<command...>", "the command and its arguments, after --")
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
 
@@ -314,7 +312,12 @@ export function buildProgram(io: Io): Command {
   program
     .command("promote [branch]")
     .description("replace the base with a copy of a branch's database, after a backup of the base (destructive; needs pg_dump/pg_restore)")
-    .action(run<[string | undefined]>(async (globals, branch) => (await import("./commands/promote")).runPromote(globals, io, branch)));
+    .option("--undo", "put back what the base was before the last promote, after a backup of what it is now")
+    .action(
+      run<[string | undefined, { undo?: boolean }]>(async (globals, branch, opts) =>
+        (await import("./commands/promote")).runPromote(globals, io, branch, opts)
+      )
+    );
 
   program
     .command("rm [branch]")

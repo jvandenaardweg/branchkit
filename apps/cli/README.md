@@ -54,7 +54,7 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
 | `reset [branch]` | Replace this database with a fresh clone of the snapshot. | yes |
-| `promote [branch]` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. | yes |
+| `promote [branch]` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. `--undo` puts that backup back. | yes |
 | `rm [branch]` | Drop this database and its checkpoints. | yes |
 | `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls`, `tree` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
@@ -408,8 +408,9 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
 - **It needs a single migration folder.** Branchkit can check only one, so in a repo with several it refuses and
   names them. Folders that git ignores don't count, nor do those for another database than Postgres, such as SQLite. Merge the branch's code, run its migrations on the base and
   bring its rows over with `merge` instead.
-- **The old base is kept**, as `shop_dev_bak_<timestamp>`. To go back to it, select it in
-  `branchkit` and press `r`; `d` drops it when you no longer need it.
+- **The old base is kept**, as `shop_dev_bak_<timestamp>`. `branchkit promote --undo` puts it back, and first makes a backup of
+  what the base is by then, with what you wrote to it since the promote. An older backup is in `branchkit`: select it and press
+  `r` to put it back, or `d` to drop it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
   to the backup and the copy to the base, in one transaction: its clients are disconnected for a
   moment (about 0.1 seconds, also for a large database), and a promote that fails or is stopped
@@ -753,9 +754,11 @@ refused (exit 2) or failed (exit 1).
   say what clashes, and a `kind` with `replaced-` that the base was replaced since. `values` has the row as it was (`start`), and as
   it is in the `base` and in the `branch`. `stayed` has the rows that did not come over and the `reason`, with `isNew: false`
   for one that is in both databases and whose change stayed behind. `plan` is the code for `--plan`, and null once it is merged.
-  `--undo` → `{undone, from, into, tables}`. `--list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first and of both.
+  `merge --undo` and `sync --undo` → `{undone, from, into, tables}`.
+  `merge --list` and `sync --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first, in both directions.
 - `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the base rows that are now only in
   the backup; `diff` is null when the comparison failed.
+  `promote --undo` → `{undone, base, restored, backup}`: `restored` is the backup that was put back, and `backup` what the base was until then.
 - `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`;
   `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
 - `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
@@ -839,7 +842,7 @@ The exit 2 of a conflict in a merge, or of an update that breaks something, is a
 | `NO_MERGE_START` | The copy of what the branch began with is gone. |
 | `MERGE_FAILED` | The merge stopped halfway, and nothing was written. |
 | `MERGE_NOT_NOTED` | The rows were merged, and only that could not be noted. Merge once more. |
-| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge to undo, or what the undo needs is gone. |
+| `NOTHING_TO_UNDO`, `UNDO_LOST` | There is no merge, sync or promote to undo, or what the undo needs is gone. |
 | `CHANGED_SINCE_MERGE` | What was written after the merge is in the way of the undo. Nothing was changed. |
 | **The rest** | |
 | `CANT_UPDATE`, `UPDATE_FAILED` | This `branchkit` was not installed by `install.sh`, or the update did not work. |

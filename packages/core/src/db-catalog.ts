@@ -89,10 +89,20 @@ export async function listCheckpoints(connector: PgConnector, naming: NamingConf
   return checkpoints;
 }
 
+/**
+ * Of `rows`, every database on the server, those that refer to the data `startId`. A base does for as long as its last promote
+ * can be undone, which takes the backup and the branch that gets this start back.
+ */
+function usersOf(startId: string, rows: { meta: DbMeta; name: string }[]): string[] {
+  const isThere = (name: string | undefined): boolean => rows.some((row) => row.name === name);
+  return rows
+    .filter(({ meta }) => meta.start === startId && (meta.kind !== "base" || (isThere(meta.oldBase) && isThere(meta.promotedFrom))))
+    .map(({ name }) => name);
+}
+
 /** The databases, of any project on the server, that began with the data `startId`. */
 export async function listStartUsers(connector: PgConnector, startId: string): Promise<string[]> {
-  const rows = await listDbsWithMetaByPrefix(connector, "");
-  return rows.filter(({ meta }) => meta.start === startId).map(({ name }) => name);
+  return usersOf(startId, await listDbsWithMetaByPrefix(connector, ""));
 }
 
 /** A snapshot kept under a name of its own when its data was about to change, because a branch began with it. */
@@ -108,7 +118,7 @@ export async function listStartCopies(connector: PgConnector, { baseDbName }: Na
   const rows = await listDbsWithMetaByPrefix(connector, "");
   return rows.flatMap(({ meta: { clonedFrom, startId }, name }) =>
     clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId)
-      ? [{ dbName: name, startId, usedBy: rows.filter((row) => row.meta.start === startId).map((row) => row.name) }]
+      ? [{ dbName: name, startId, usedBy: usersOf(startId, rows) }]
       : []
   );
 }

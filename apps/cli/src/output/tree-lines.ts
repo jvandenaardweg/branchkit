@@ -181,10 +181,13 @@ export function renderTree(dbs: TreeDb[], options: RenderOptions): string {
     ].join("  ");
   };
   // They take space, so what they are for is said, below the tree they are no part of.
-  const kept = options.startCopies.map(
-    ({ name, sizeBytes, usedBy }) =>
-      `Kept snapshot: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, the data ${usedBy.join(", ") || "no branch"} began with`
-  );
+  const kept = options.startCopies.map(({ name, sizeBytes, usedBy }) => {
+    // The base goes by what the last promoted branch began with, to undo that.
+    const branches = usedBy.filter((user) => !dbs.some((db) => db.name === user && db.role === "base"));
+    const isForUndo = branches.length === 0 && usedBy.length > 0;
+    const what = isForUndo ? "to undo the last promote with" : `the data ${branches.join(", ") || "no branch"} began with`;
+    return `Kept snapshot: ${name}${sizeBytes === null ? "" : ` (${formatSize(sizeBytes)})`}, ${what}`;
+  });
   return [
     headerLine(headerFacts(dbs, options), paint),
     "",

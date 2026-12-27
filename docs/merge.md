@@ -30,7 +30,8 @@ If you do want to keep data, there are two ways:
 
 - **Only one branch has data to keep:** run `branchkit promote` on it. A copy of its database
   replaces your dev database. This is the simple way, but what only your dev database had is gone
-  from it. Branchkit first shows what you would lose, and keeps the old database as a backup.
+  from it. Branchkit first shows what you would lose, and keeps the old database as a backup, which
+  `branchkit promote --undo` puts back.
 - **Several branches have data to keep, or your dev database has new data too:** use
   `branchkit merge`. A second `promote` would replace what the first one brought in. A merge keeps
   that.

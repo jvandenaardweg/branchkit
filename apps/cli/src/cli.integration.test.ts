@@ -286,7 +286,9 @@ suite("standalone CLI against a real Postgres", () => {
       // Options of the command are its own, with and without a -- before it.
       expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 0, out: expect.stringMatching(/^v\d+/) });
       const args = ["-e", "console.log(process.argv.slice(1).join())", "a", "--", "--json"];
-      expect(spawnCli(feature, ["run", process.execPath, ...args]).out).toBe(spawnCli(feature, ["run", "--", process.execPath, ...args]).out);
+      expect(spawnCli(feature, ["run", process.execPath, ...args]).out).toBe(
+        spawnCli(feature, ["run", "--", process.execPath, ...args]).out
+      );
     }, 60_000);
 
     it("run and env: lead there too what is given no URL, as psql and a driver without settings are", () => {
@@ -1585,6 +1587,27 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
     }, 90_000);
 
+    it("--undo puts the base back that a promote replaced, once that was agreed to", async () => {
+      const at = ["--worktree", worktree, "--url", uriFor("e2e_promote")];
+      expect((await cli("promote", "--yes", ...at)).code).toBe(0);
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+      const before = (await backups()).at(-1);
+      expect((await cli("promote", "--undo", ...at)).json).toMatchObject({
+        code: "NEEDS_YES",
+        error: expect.stringContaining(
+          `This REPLACES e2e_promote with ${before}, which it was before the promote of ${branchDb}, just now, and disconnects its clients. e2e_promote as it is now is backed up first.`
+        ),
+      });
+      expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
+
+      const { code, json } = await cli("promote", "--undo", "--yes", ...at);
+      expect({ code, json }).toEqual({
+        code: 0,
+        json: { backup: (await backups()).at(-1), base: "e2e_promote", restored: before, undone: true },
+      });
+      expect(await names("e2e_promote")).toBe("1a 2B 3c");
+    }, 60_000);
+
     it("needs a database of its own to promote", async () => {
       const primary = await cli("promote", "--yes", "--worktree", join(tmp, "repo"), "--url", uriFor("e2e_promote"));
       expect([primary.code, primary.err.join("\n")]).toEqual([2, expect.stringContaining("is the primary checkout")]);
@@ -2077,7 +2100,7 @@ warning: ${stayBehind}`,
       }
     });
 
-    it("brings what the base changed into a branch", async () => {
+    it("brings what the base changed into a branch, with `sync` or as git would say it", async () => {
       const { err } = await mergeText(worktree, false, "main", "--take", "item:2=branch");
       expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit sync --undo\` takes them back.\nSync is experimental.`);
       expect(err).not.toContain("branchkit promote");
@@ -2085,6 +2108,13 @@ warning: ${stayBehind}`,
       expect(result).toMatchObject({ code: 0, json: { from: BASE, into: branchDb, tables: [{ inserted: 0, table: "item", updated: 1 }] } });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
       expect((await mergeIn(worktree, "--undo", "--yes")).code).toBe(0);
+      expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 c 3, 5 branch 5");
+
+      const sync = (...args: string[]): ReturnType<typeof cli> => cli("sync", ...args, "--worktree", worktree, "--url", uriFor(BASE));
+      expect((await sync("--take", "item:2=branch", "--yes")).json).toMatchObject({ from: BASE, into: branchDb });
+      expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
+      expect((await sync("--list")).json).toMatchObject({ merges: expect.arrayContaining([expect.objectContaining({ into: branchDb })]) });
+      expect((await sync("--undo", "--yes")).json).toMatchObject({ from: BASE, into: branchDb, undone: true });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 c 3, 5 branch 5");
     });
 

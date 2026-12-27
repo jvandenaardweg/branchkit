@@ -144,7 +144,7 @@ describe("help", () => {
     ["branches log", ["ls", "tree"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
-    ["restore revert undo", ["checkpoint", "merge"]],
+    ["restore revert undo", ["checkpoint", "merge", "promote"]],
     ["fetch rebase", ["sync"]],
     ["push", ["merge"]],
     ["lock", ["protect"]],
@@ -196,8 +196,13 @@ describe("help", () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
     try {
       const { code, err } = await cli("--worktree", dir, "list");
-      expect({ code, err }).toEqual({ code: 2, err: expect.stringMatching(/^`list` is the same as `ls`\nerror: .* is not inside a git repository/) });
-      expect((await cli("checkpoint", "list", "--worktree", dir)).err).toMatch(/^`checkpoint list` is the same as `checkpoint ls`\nerror: /);
+      expect({ code, err }).toEqual({
+        code: 2,
+        err: expect.stringMatching(/^`list` is the same as `ls`\nerror: .* is not inside a git repository/),
+      });
+      expect((await cli("checkpoint", "list", "--worktree", dir)).err).toMatch(
+        /^`checkpoint list` is the same as `checkpoint ls`\nerror: /
+      );
       expect((await cli("--worktree", dir, "list", "--json")).out).toContain("is not inside a git repository");
     } finally {
       rmSync(dir, { recursive: true });

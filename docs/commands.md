@@ -118,7 +118,7 @@ branchkit promote
 
 A copy of the branch's database becomes your new dev database. What only the old
 one had is not in it, so Branchkit first shows what you would lose. It keeps the old database as a
-backup.
+backup, and `branchkit promote --undo` puts that back.
 
 With several branches, a second `promote` would replace what the first one brought in. Use `merge`
 then, also on the branch:

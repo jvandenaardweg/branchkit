@@ -492,6 +492,54 @@ suite("the commands of a checkout when something is off", () => {
       expect(await inFeature(["promote", "--yes"], true)).toMatchObject({ code: 0 });
     }, 60_000);
 
+    it("undoes the last one, and only that one", async () => {
+      const undo = (...args: string[]): ReturnType<typeof cli> => cli(["promote", "--undo", "--worktree", project.repo, ...args], true);
+      const comment = async (): Promise<string> =>
+        String((await sql("postgres", "SELECT shobj_description(oid, 'pg_database') AS c FROM pg_database WHERE datname = 'shop'"))[0].c);
+      expect(await undo()).toMatchObject({ code: 2, err: "error: there is no promote to undo in shop" });
+      expect(await undo("feature")).toMatchObject({
+        code: 2,
+        err: "error: --undo is about the last promote, of whichever branch: leave feature out",
+      });
+
+      await sql(own, "INSERT INTO item VALUES (3)");
+      const promoted = await inFeature(["promote"], true);
+      expect(promoted.out).toMatch(
+        /^promoted shop_dev_feature into shop\n {2}the old shop is kept as (\S+)\n {2}To go back to it: branchkit promote --undo$/
+      );
+      const [backup] = (await dbNames()).filter((name) => name.includes("_bak_"));
+      expect((await cli(["tree", "--worktree", project.repo])).out).toMatch(
+        /Kept snapshot: start_shop_\w+ \(.*\), to undo the last promote with$/m
+      );
+
+      // A backup that was made since is not what the base was before the promote.
+      await sql("shop", "INSERT INTO item VALUES (4)");
+      const undone = await undo();
+      expect(undone.code, undone.err).toBe(0);
+      const [, newer] = (await dbNames()).filter((name) => name.includes("_bak_"));
+      expect(undone.out).toBe(
+        `put ${backup} back as shop\n  what shop was until now is kept as ${newer}\n  In \`branchkit\` you can put that one back too, or drop it`
+      );
+      expect([await items("shop"), await items("shop_snapshot"), await items(newer)]).toEqual([2, 2, 4]);
+      expect(await undo()).toMatchObject({ code: 2, err: `error: there is no promote to undo in shop: ${backup} was put back just now` });
+
+      // The branch's rows count as its own again.
+      expect(await cli(["merge", "feature", "--worktree", project.repo], true)).toMatchObject({ code: 0 });
+      expect(await items("shop")).toBe(3);
+
+      expect(await inFeature(["promote"], true)).toMatchObject({ code: 0 });
+      const { oldBase, ...before } = JSON.parse(await comment()) as Record<string, string>;
+      await sql("postgres", `COMMENT ON DATABASE shop IS '${JSON.stringify(before)}'`);
+      expect(await undo("--json")).toMatchObject({ code: 2, out: expect.stringContaining('"NOTHING_TO_UNDO"') });
+      expect((await undo()).err).toContain(`it is not on record what shop was before the promote of ${own}, just now: `);
+      await sql("postgres", `COMMENT ON DATABASE shop IS '${JSON.stringify({ ...before, oldBase })}'`);
+      await sql("postgres", `DROP DATABASE "${oldBase}"`);
+      expect(await undo()).toMatchObject({
+        code: 2,
+        err: `error: ${oldBase}, which is shop from before the promote of ${own}, just now, is gone`,
+      });
+    }, 60_000);
+
     it("makes a base again when that is gone, and has nothing to compare or keep", async () => {
       await sql(own, "INSERT INTO item VALUES (3)");
       await sql("postgres", 'DROP DATABASE "shop"');
