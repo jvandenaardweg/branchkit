@@ -16,7 +16,7 @@ import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { TONE_STYLE } from "../output/tree-lines";
 import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
-import { lookAtApps } from "./check";
+import { judgeApps, lookAtConnections } from "./check";
 import { leftOverLines, orUseBase, pointBack } from "./target";
 
 export interface Status {
@@ -141,20 +141,29 @@ export function statusLines(
 export function runStatus(globals: Globals, io: Io): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
-    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
+    // The rest is worth showing without it.
+    const connections = lookAtConnections(context).catch(() => null);
+    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context, { sizes: false });
     // Asked again when it can't be told: that says why.
     const checkout = placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary));
     const { state } = checkout;
     const { branch } = checkout.identity;
     const own = state === "own" ? databases.find(({ name }) => name === checkout.dbName) : undefined;
-    if (own) {
-      await assessBranches(context, [own]);
-    }
     const uses = usedDb(checkout, naming) ?? naming.baseDbName;
-    const { onBase, settings } = await otherSettings(context, uses);
+    const readApps = async (): Promise<Verdict | null> => {
+      const seen = await connections;
+      return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
+    };
+    const [apps, { onBase, settings }, sharedIds, folders, refusal] = await Promise.all([
+      readApps().catch(() => null),
+      otherSettings(context, uses),
+      own ? isSharing(connectionStringForDb(own.name), own.name).catch(() => null) : null,
+      own ? migrationFolders(context, worktreePath) : null,
+      state === "base" || state === "primary" ? refusalAt(ctx, checkout.identity) : null,
+      own && assessBranches(context, [own]),
+    ]);
     const status: Status = {
-      // The rest is worth showing without it.
-      apps: await lookAtApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)]).catch(() => null),
+      apps,
       base: naming.baseDbName,
       branch,
       checkpoints: own ? checkpointsOf(databases, own.name).map((db) => ({ name: rowLabel(db), savedAt: db.at })) : [],
@@ -163,9 +172,9 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       from: own?.from ?? null,
       migrations: own?.migrations ?? null,
       settings,
-      sharedIds: own ? await isSharing(connectionStringForDb(own.name), own.name).catch(() => null) : null,
+      sharedIds,
       state,
-      uncheckedMigrations: own ? ((await migrationFolders(context, worktreePath))?.unchecked ?? []) : [],
+      uncheckedMigrations: folders?.unchecked ?? [],
       worktree: worktreePath,
     };
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
@@ -180,7 +189,7 @@ export function runStatus(globals: Globals, io: Io): Promise<void> {
       now: Date.now(),
       onBase,
       pinned: own?.pinned ?? false,
-      refusal: state === "base" || state === "primary" ? ((await refusalAt(ctx, checkout.identity))?.message ?? null) : null,
+      refusal: refusal?.message ?? null,
       sharesIds: ctx.shareCounters !== undefined,
     };
     print(globals, io, status, statusLines(status, options).join("\n"));

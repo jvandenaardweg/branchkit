@@ -12,7 +12,15 @@ import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/co
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
 import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
-import { type CheckpointInfo, type DbMeta, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
+import {
+  type CheckpointInfo,
+  kindOf,
+  listCheckpoints,
+  listStartCopies,
+  listWorktreeDbsWithMeta,
+  parseDbMeta,
+  readDbMetas,
+} from "@branchkit/core/worktree-ops";
 import { type Checkout, type CheckoutCatalog, judgeCheckout, listHolders } from "@branchkit/node/checkout";
 import { leftOverDbs } from "@branchkit/node/left-over";
 import { resolveOriginMigrations } from "@branchkit/node/origin-migrations";
@@ -89,9 +97,14 @@ export function worktreeOf({ name, path }: TreeDb): string {
   return path;
 }
 
+/** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
+interface CatalogRow extends DbWithMeta {
+  sizeBytes: number | null;
+  writes?: string | null;
+}
+
 export interface TreeInput {
-  /** `writes`: the database's cumulative row-write counter (pg_stat_database), when known. */
-  catalog: Array<{ meta: DbMeta; name: string; sizeBytes: number; writes?: string | null }>;
+  catalog: CatalogRow[];
   checkpoints: Array<CheckpointInfo & { sizeBytes: number | null }>;
   /** The database the invoking worktree works on; null on a detached HEAD. */
   currentDb: string | null;
@@ -338,16 +351,33 @@ export interface LoadedTree {
   worktrees: WorktreeUse[];
 }
 
-/** The project's databases, each in its place: `tree` without what takes a look at each of them. `checkout`: null when it can't be told. */
+/** The project's databases as the server lists them. */
+async function readCatalog({ ctx: { connector }, naming }: CliContext, sizes: boolean): Promise<CatalogRow[]> {
+  if (sizes) {
+    const dbs = await listDatabases(connector, naming);
+    return dbs.map(({ comment, name, sizeBytes, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes, writes }));
+  }
+  const [own, branches] = await Promise.all([
+    readDbMetas(connector, [naming.baseDbName, naming.snapshotDbName]),
+    listWorktreeDbsWithMeta(connector, naming),
+  ]);
+  return [...[...own].map(([name, meta]) => ({ meta, name })), ...branches].map((db) => ({ ...db, sizeBytes: null }));
+}
+
+/**
+ * The project's databases, each in its place: `tree` without what takes a look at each of them. `checkout`: null when it can't be told.
+ * Without `sizes`, which Postgres adds up from all of a database's files, there are no backups either.
+ */
 export async function placeTree(
-  context: CliContext
+  context: CliContext,
+  { sizes = true } = {}
 ): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
   const { connector } = context.ctx;
   const { mainWorktreeRoot, naming, worktreePath } = context;
-  const catalog = listDatabases(connector, naming).then((dbs) =>
-    dbs.map(({ comment, name, sizeBytes, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes, writes }))
-  );
-  const [listing, checkpoints] = await Promise.all([listHolders(mainWorktreeRoot, naming, catalog), listCheckpoints(connector, naming)]);
+  const [listing, checkpoints] = await Promise.all([
+    listHolders(mainWorktreeRoot, naming, readCatalog(context, sizes)),
+    listCheckpoints(connector, naming),
+  ]);
   const { dbs, holders, worktrees } = listing;
   const sharing = onSharedBase(worktrees);
   const [checkout, main, leftOver] = await Promise.all([
