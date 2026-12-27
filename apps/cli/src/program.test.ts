@@ -46,9 +46,9 @@ describe("--json", () => {
       code: 1,
       result: { error: expect.stringContaining("Could not connect to Postgres"), code: "UNREACHABLE_SERVER", refused: false },
     });
-    expect(await failure("--json", "run", "npm", "test")).toEqual({
+    expect(await failure("--json", "merge", "--take", "mine")).toEqual({
       code: 2,
-      result: { error: "put -- before the command: branchkit run -- npm run dev", code: "USAGE", refused: true },
+      result: { error: expect.stringContaining("--take mine does not say which side wins"), code: "USAGE", refused: true },
     });
   });
 
@@ -140,21 +140,20 @@ describe("help", () => {
   });
 
   it.each([
-    ["add branch checkout clone create switch fork", ["new"]],
-    ["branches list log", ["ls", "tree"]],
+    ["add branch checkout clone switch fork", ["new"]],
+    ["branches log", ["ls", "tree"]],
     ["commit save snapshot stash", ["checkpoint"]],
     ["checkpoints snapshots", ["checkpoint"]],
     ["restore revert undo", ["checkpoint", "merge"]],
-    ["fetch pull rebase", ["sync"]],
+    ["fetch rebase", ["sync"]],
     ["push", ["merge"]],
-    ["delete drop remove", ["rm", "prune"]],
-    ["lock pin", ["protect"]],
+    ["lock", ["protect"]],
+    ["pin", ["protect", "use-base", "new"]],
     ["clean cleanup gc", ["prune"]],
     ["base disable ignore share shared skip use use-shared", ["use-base", "new"]],
     ["connection connections doctor info verify which whoami", ["status", "check"]],
     ["dev exec start", ["run"]],
-    ["hooks", ["hook"]],
-    ["self-update upgrade", ["update"]],
+    ["self-update", ["update"]],
     ["settings", ["config"]],
   ])("names a verb that exists instead of %s", async (words, instead) => {
     for (const word of words.split(" ")) {
@@ -168,10 +167,46 @@ describe("help", () => {
     const advice = async (...argv: string[]): Promise<string> => (await cli(...argv)).err.split("\n").slice(1).join("\n");
 
     expect(await advice("db", "reset")).toBe("Leave `db` out: `branchkit reset`");
-    expect(await advice("db", "drop", "add-sale", "--force")).toBe(await advice("drop"));
+    expect(await advice("db", "drop", "add-sale", "--force")).toBe("Leave `db` out: `branchkit rm`");
+    expect(await advice("db", "stash")).toBe(await advice("stash"));
     expect(await advice("db")).toBe("`branchkit ls` lists the databases");
     expect(await advice("databases", "--all")).toBe("`branchkit ls` lists the databases");
     expect(await advice("db", "frobnicate")).toBe("");
+  });
+
+  it("knows a checkpoint by the name that others have for it", async () => {
+    const instead = async (...argv: string[]): Promise<string> =>
+      (await cli(...argv)).err.replace(/^[^]*What you save of a branch's database is a checkpoint here: `branchkit (.*)`$/, "$1");
+
+    expect(await instead("snapshot")).toBe("checkpoint save <name>");
+    expect(await instead("snapshot", "create", "before-rename")).toBe("checkpoint save before-rename");
+    expect(await instead("snapshot", "save", "--json")).toBe("checkpoint save <name>");
+    expect(await instead("snapshot", "before rename")).toBe("checkpoint save 'before rename'");
+    expect(await instead("snapshot", "restore", "before-rename")).toBe("checkpoint restore before-rename");
+    expect(await instead("snapshot", "delete", "before-rename")).toBe("checkpoint rm before-rename");
+    for (const argv of [["snapshots"], ["snapshot", "list"], ["snapshots", "ls"]]) {
+      expect(await instead(...argv), argv.join(" ")).toBe("checkpoint ls");
+    }
+    expect((await cli("checkpoint", "before-rename")).err).toBe(
+      "error: unknown command 'before-rename'\n`branchkit checkpoint save before-rename` saves the database under that name, `branchkit checkpoint restore before-rename` goes back to it"
+    );
+  });
+
+  it("runs a word that can only mean one verb, and says so", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
+    try {
+      const { code, err } = await cli("--worktree", dir, "list");
+      expect({ code, err }).toEqual({ code: 2, err: expect.stringMatching(/^`list` is the same as `ls`\nerror: .* is not inside a git repository/) });
+      expect((await cli("checkpoint", "list", "--worktree", dir)).err).toMatch(/^`checkpoint list` is the same as `checkpoint ls`\nerror: /);
+      expect((await cli("--worktree", dir, "list", "--json")).out).toContain("is not inside a git repository");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect((await cli("help", "delete")).out).toBe((await cli("help", "rm")).out);
+    // The help has one name for each.
+    for (const word of ["create", "list", "delete", "remove", "upgrade", "pull", "hooks"]) {
+      expect(HELP.split(/[^a-z-]+/), word).not.toContain(word);
+    }
   });
 });
 
@@ -334,27 +369,6 @@ describe("the verbs that are about this computer", () => {
   it("`changelog` takes a whole version only, with or without a v", async () => {
     for (const version of ["1.2", "v1.2.3.4", "x1.2.3", "1.2.3-beta"]) {
       expect(await cli("changelog", version)).toMatchObject({ code: 2, err: expect.stringContaining("give a version, e.g. 0.1.1") });
-    }
-  });
-});
-
-describe("run without -- before the command", () => {
-  it.each([
-    ["run", "node", "-v"],
-    ["run", "npm", "test", "--", "--watch"],
-    ["run", "--worktree", "/x", "npx", "-y", "tool", "--", "arg"],
-  ])("is refused: %s %s %s", async (...argv) => {
-    expect(await cli(...argv)).toMatchObject({ code: 2, err: expect.stringContaining("put -- before the command") });
-  });
-
-  it("is no concern of options of its own, nor of another verb", async () => {
-    for (const argv of [
-      ["run", "--worktree", "/nowhere", "--", "true"],
-      ["new", "--from", "run", "--worktree", "/nowhere"],
-      ["--worktree", "run", "ls", "npm"],
-      ["--url", "run", "ls", "npm"],
-    ]) {
-      expect((await cli(...argv)).err).not.toContain("put --");
     }
   });
 });

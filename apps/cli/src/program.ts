@@ -15,7 +15,7 @@ import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { systemName, VERSION } from "./version";
-import { insteadOf, nearestVerb } from "./words";
+import { insteadOf, insteadOfCheckpoint, meantOption, nearestVerb, sameVerb, understood } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -49,6 +49,9 @@ function withAdvice(program: Command, error: string): string {
   // Of `checkout -b x` commander only says that there is no `-b`.
   if (error.startsWith("error: unknown option") && !program.commands.some((command) => command.name() === typed)) {
     return unknownVerbText(program, program.args);
+  }
+  if (typed === "checkpoint" && error.startsWith("error: unknown command")) {
+    return `${error}${insteadOfCheckpoint(program.args[1])}`;
   }
   if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
     return error;
@@ -184,7 +187,7 @@ export function buildProgram(io: Io): Command {
   program
     .command("run")
     .description(
-      "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run -- npm run dev`"
+      "run a command on the database this worktree uses, asking first when that is undecided, e.g. `branchkit run npm run dev`"
     )
     .argument("<command...>", "the command and its arguments, after --")
     .action(run<[string[]]>(async (globals, command) => (await import("./commands/run")).runRun(globals, io, command)));
@@ -442,7 +445,7 @@ export function buildProgram(io: Io): Command {
     .command("help [command]")
     .description("show help, for one command when it is named")
     .action((name?: string) => {
-      const verb = name === undefined ? program : program.commands.find((command) => command.name() === name);
+      const verb = name === undefined ? program : program.commands.find((command) => command.name() === sameVerb(name));
       return verb ? verb.help() : unknownVerb(name as string);
     });
 
@@ -469,22 +472,6 @@ export function buildProgram(io: Io): Command {
   );
 
   return program;
-}
-
-/** Whether `argv[index]` is the verb, and not an argument of one or the value of a global option before it. */
-const isVerb = (argv: string[], index: number): boolean =>
-  argv.slice(0, index).every((arg, at) => arg.startsWith("-") || ["--url", "--worktree"].includes(argv[at - 1] ?? "")) &&
-  !["--url", "--worktree"].includes(argv[index - 1] ?? "");
-
-/**
- * Whether `run`'s command starts before a `--`: options of it would then be taken as branchkit's own
- * (`run npx -y …`, `run node -v`), and a `--` of its own (`run npm test -- --watch`) would be swallowed.
- */
-function runsWithoutDashes(argv: string[]): boolean {
-  const verb = argv.findIndex((arg, at) => arg === "run" && isVerb(argv, at));
-  const dashes = argv.indexOf("--", verb + 1);
-  const own = argv.slice(verb + 1, dashes === -1 ? undefined : dashes);
-  return verb !== -1 && own.some((arg, at) => !(arg.startsWith("-") || ["--url", "--worktree"].includes(own[at - 1] ?? "")));
 }
 
 /**
@@ -530,7 +517,8 @@ function wantsJson(argv: string[]): boolean {
  * Run one invocation; never rejects — every outcome is an exit code. With --json, stdout gets one object whatever happens:
  * the result, or `{error, code, refused}` when there is none.
  */
-export async function runCli(argv: string[], given: Io = defaultIo()): Promise<number> {
+export async function runCli(typed: string[], given: Io = defaultIo()): Promise<number> {
+  const { argv, note } = understood(typed);
   let hasResult = false;
   const io: Io = {
     ...given,
@@ -569,15 +557,16 @@ export async function runCli(argv: string[], given: Io = defaultIo()): Promise<n
     }
     // It can quote what is in a database, which must not steer the terminal.
     const { escaped } = await import("./output/text");
-    const message = messageOf(error).split("\n").map(escaped).join("\n");
+    const option = isRefusalError(error) && ["NO_DATABASE", "NOT_FOUND"].includes(codeOf(error)) ? meantOption(program.args) : null;
+    const message = [...messageOf(error).split("\n"), ...(option === null ? [] : [option])].map(escaped).join("\n");
     io.err(`error: ${message}`);
     return fail(message, codeOf(error), isRefusalError(error));
   };
   const program = buildProgram(io);
   const noticeAtTheEnd = noticeUpdates(program, io);
   try {
-    if (runsWithoutDashes(argv)) {
-      throw new RefusalError("put -- before the command: branchkit run -- npm run dev", { code: "USAGE" });
+    if (note !== null) {
+      io.err(note);
     }
     await program.parseAsync(argv, { from: "user" });
     await noticeAtTheEnd(false);

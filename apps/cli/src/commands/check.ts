@@ -80,8 +80,8 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("check", target)} --wait 30\` waits for that`,
       ok: `${expected} is what ${holder} really uses`,
-      unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run -- <command>\``,
-      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run -- <command>\``,
+      unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run <command>\``,
+      wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run <command>\``,
     }[verdict.state];
     const lines = [
       `${verdict.state === "ok" ? "✓" : "✗"} ${escaped(answer)}`,

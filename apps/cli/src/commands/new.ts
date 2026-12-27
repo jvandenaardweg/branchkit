@@ -118,7 +118,7 @@ export function runNew(globals: Globals, io: Io, name: string | undefined, opts:
           `created ${made.database}`,
           `  a copy of ${from ?? `${naming.baseDbName}${taken}`}`,
           `  ${key} written to ${file}`,
-          "  Restart your app, or start it with: branchkit run -- <command>",
+          "  Restart your app, or start it with: branchkit run <command>",
         ];
     const { dropped, leftOver } = await sweep(target, io);
     print(globals, io, { ...made, created: !existing, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));

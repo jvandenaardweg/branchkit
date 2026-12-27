@@ -256,8 +256,8 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
   for (const { file, key, overriddenIn, reason } of result.left) {
     const line =
       overriddenIn === null
-        ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run -- <command>\``
-        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run -- <command>\``;
+        ? `warning: ${key} in ${file} still leads to another database (${reason}) — start the app with \`branchkit run <command>\``
+        : `note: ${key} in ${file} was left alone (${reason}); ${overriddenIn} overrides it. If your app reads only ${file}, start it with \`branchkit run <command>\``;
     io.err(escaped(line));
   }
 }

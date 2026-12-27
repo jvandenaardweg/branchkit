@@ -10,7 +10,7 @@ one, from any folder: branchkit status add-sale
 Start
   init                set up this project, once
   new [branch]        give a branch its own database
-  run -- <command>    start your app on the branch's database
+  run <command>       start your app on the branch's database
 Look
   status [branch]     which database a branch uses, and how it is doing
   ls, tree            every branch and its database

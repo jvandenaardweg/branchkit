@@ -41,7 +41,7 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `init` | Guided setup: base database, env file, variable, first snapshot. | no |
 | `new [branch]` | Clone the snapshot into this worktree's database if it is missing; point the worktree's env files to it: settings that led to the base in place, a `.env` that git ignores included, and its URL in `.env.local` (unless the worktree has another one or the setup names it). In the primary checkout: a database for the branch it is on. | no |
 | `use-base` | Keep this worktree on the shared base, and remember that. In the primary checkout there is nothing to remember: a branch without a database of its own uses the base there. | no |
-| `run -- <command>` | Run a command with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
+| `run <command>` | Run a command, with or without a `--` before it, with every variable that leads to the base leading to the database this worktree uses; asks first while that is undecided. In the primary checkout it starts the command again when you switch to a branch with another database. | no |
 | `env` | Print those variables for a shell. | no |
 | `status [branch]` | The database this worktree uses: what it was copied from and when, its migration state, the app that is connected to it, and its checkpoints. Says so when nothing was chosen yet. | no |
 | `check [branch]` | Ask Postgres which database the apps running in this worktree really use. | no |
@@ -85,8 +85,9 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree prune` | `prune` | It drops the databases of worktrees and branches that are gone. |
 | `git config` | `config` | It shows the setup, and `init` changes it. `--forget` only ends a `--skip` that `merge` remembers, `--share` writes the file for your team, `--shared-ids` is only about new branch databases, and `--auto-prune` about left-over ones. |
 
-Type a word of git that is not a command here, such as
-`branchkit checkout`, and it says what to use.
+A word that can only mean one command runs that one, and says so: `create` is `new`, `list` is `ls`, `delete`, `drop` and
+`remove` are `rm`, `pull` is `sync`, `upgrade` is `update` and `hooks` is `hook`. After `checkpoint`, `create` is `save`. Type
+another word of git, such as `branchkit checkout`, and it says what to use.
 
 ## Setup
 

@@ -283,7 +283,10 @@ suite("standalone CLI against a real Postgres", () => {
       expect(spawnCli(feature, ["run", "--", process.execPath, "-e", "process.exit(7)"]).code).toBe(7);
       const missing = spawnCli(feature, ["run", "--", "no-such-command"]);
       expect([missing.code, missing.err]).toEqual([1, expect.stringContaining("command not found: no-such-command")]);
-      expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 2, err: expect.stringContaining("put -- before") });
+      // Options of the command are its own, with and without a -- before it.
+      expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 0, out: expect.stringMatching(/^v\d+/) });
+      const args = ["-e", "console.log(process.argv.slice(1).join())", "a", "--", "--json"];
+      expect(spawnCli(feature, ["run", process.execPath, ...args]).out).toBe(spawnCli(feature, ["run", "--", process.execPath, ...args]).out);
     }, 60_000);
 
     it("run and env: lead there too what is given no URL, as psql and a driver without settings are", () => {
