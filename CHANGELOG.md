@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/jvandenaardweg/branchkit/compare/v0.8.0...v0.8.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **cli:** use the new command names in the agent skill ([#186](https://github.com/jvandenaardweg/branchkit/issues/186)) ([9f664ed](https://github.com/jvandenaardweg/branchkit/commit/9f664ed425c92ac9ef0f8cbdd102a87ad67d82ff))
+* **cli:** warn that a branch also copies waiting jobs ([#183](https://github.com/jvandenaardweg/branchkit/issues/183)) ([006e1f3](https://github.com/jvandenaardweg/branchkit/commit/006e1f309fe94ac7446b14360a5ce83c12f1cd01))
+* **core:** give long branch names that start the same their own database ([#184](https://github.com/jvandenaardweg/branchkit/issues/184)) ([9d1aa51](https://github.com/jvandenaardweg/branchkit/commit/9d1aa5172398c8346107ee8ea862a44ac728435f))
+
 ## [0.8.0](https://github.com/jvandenaardweg/branchkit/compare/v0.7.0...v0.8.0) (2026-12-27)
 
 
