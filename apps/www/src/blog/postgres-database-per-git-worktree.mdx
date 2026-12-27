@@ -8,23 +8,23 @@ export const contents = [
   { id: "look-after", name: "Look after the copy", inside: true },
   { id: "branchkit", name: "Let Branchkit do it" },
   { id: "setup", name: "Set it up", inside: true },
+  { id: "agents", name: "What your agents do", inside: true },
   { id: "new", name: "Start a branch", inside: true },
   { id: "merge", name: "Merge your data", inside: true },
   { id: "clean", name: "Clean up", inside: true },
-  { id: "agents", name: "With coding agents" },
   { id: "compare", name: "Both ways compared" },
 ];
 
 <H2 id="takeaways">Key takeaways</H2>
 
 - Give every worktree its own copy of your dev database, with `createdb` or `branchkit new`.
-- On a shared database, a migration in one branch can break the app in all the others.
+- If your coding agents share one database, a migration by one of them can break the app for all the others.
 - If that already happened, you can often repair the database by hand and keep your data.
 - Branchkit can also merge the rows you changed on a branch, but that’s still experimental.
 
-Git gives every worktree its own folder, with its own files. But the app in each folder still uses the same local database: your dev database, the one your main branch uses. That goes well until two branches need different tables.
+You give every coding agent its own git worktree, so they don’t change each other’s files. But the app in each folder still uses the same local database: your dev database, the one your main branch uses. That goes well until one of them runs a migration.
 
-If a branch already broke your dev database, [repair that first](#repair).
+If that already happened, [repair your dev database first](#repair).
 
 <Ways
   byHand={{
@@ -36,7 +36,7 @@ If a branch already broke your dev database, [repair that first](#repair).
   branchkit={{
     picture: "many-copies",
     title: "Let Branchkit do it",
-    text: "One command copies the database and changes .env, while your app stays on.",
+    text: "Your agents take a copy of their own with one command, while your app stays on.",
   }}
 />
 
@@ -44,7 +44,7 @@ If a branch already broke your dev database, [repair that first](#repair).
 
 Worktrees that share a database also share its tables. A migration in one worktree changes them for all the others.
 
-Say your project is a shop with two worktrees. In the branch `add-sale` you lower some prices. In the branch `fix-tax` you rename the column `price` to `net_price`, and run the migration. The app in `add-sale` still asks for `price`, so now it fails:
+Say your project is a shop, and two agents work on it, each in its own worktree. The one in `add-sale` lowers some prices. The one in `fix-tax` renames the column `price` to `net_price`, and runs the migration. The app in `add-sale` still asks for `price`, so now it fails:
 
 ```ansi
 \e[31merror:\e[0m column "price" does not exist
@@ -55,6 +55,8 @@ Say your project is a shop with two worktrees. In the branch `add-sale` you lowe
 The column has a new name for both branches, but only the code of `fix-tax` uses it.
 
 </Figure>
+
+The agent in `add-sale` sees only this error. Nothing in its own folder explains it.
 
 Prisma gets stuck too. If you run a migration in `add-sale` with Prisma 7, it finds a change that this branch knows nothing about. Its advice is to start over:
 
@@ -113,7 +115,7 @@ Then, or if you already have the worktree:
 1. Stop everything that uses `shop_dev`, your database client too.
 2. Run `createdb --template=shop_dev shop_fix_tax` to make the copy.
 3. Open `.env` in the new folder, and change `shop_dev` to `shop_fix_tax`.
-4. Install the packages in the new folder, for example with `npm install`.
+4. Install the packages in the new folder, for example with `npm install`. If the branch has migrations that `shop_dev` doesn’t have, run them now.
 5. Start both apps, each on its own port.
 
 Postgres can’t copy a database while something is connected to it. If you forgot something at step 1, such as a database client that’s still open, step 2 fails:
@@ -137,11 +139,13 @@ The copy doesn’t get what changes in `shop_dev` later. For that, stop both app
 
 When you merge the branch, git merges the code, but the rows you changed stay behind in the copy. Bring over what you need, and then run `dropdb`. Otherwise the copy stays on your disk.
 
+With several agents, you do this for each of them. For every copy, everything that uses `shop_dev` has to stop first, also the apps of agents that are still at work there.
+
 <Opening>
 
 <H2 id="branchkit">Let Branchkit copy the database for you</H2>
 
-Branchkit copies your dev database and puts the new address in `.env`, with one command. Your app can stay on, because Branchkit copies from a snapshot that nothing else connects to.
+Branchkit copies your dev database and puts the new address in `.env`, with one command. Your app can stay on, and your other agents can go on working, because Branchkit copies from a snapshot that nothing else connects to.
 
 </Opening>
 
@@ -149,7 +153,7 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
 
 <H3 id="setup">Set up Branchkit once for your project</H3>
 
-1. Install Branchkit. Let your [coding agent](#agents) do it, or run the command yourself. Both also add a skill for your agents:
+1. Install Branchkit. Let your coding agent do it, or run the command yourself. Both also add a skill for [your agents](#agents):
 
    <Install />
 
@@ -161,9 +165,17 @@ It’s our own command-line tool, free and open source. You need macOS or Linux,
 
 Branchkit shows you the dev database it found. Press Enter if that’s the right one. It then asks if you use an AI coding agent. If you do, press Enter again: that also adds a note for agents to `AGENTS.md` and `CLAUDE.md`. At the end you see that it built the snapshot, `shop_snapshot`.
 
+<H3 id="agents">Your agents take their own database</H3>
+
+From now on, an agent asks you a question before it changes your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
+
+We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
+
+Agents know when to ask from Branchkit’s skill, a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
+
 <H3 id="new">Start a branch with its own database</H3>
 
-Run `branchkit new` in a worktree, and that branch gets its own copy of your dev database. This is how you start on `add-sale`, from the folder of your main branch:
+Run `branchkit new` in a worktree, and that branch gets its own copy of your dev database. This is how you start on `add-sale` yourself, from the folder of your main branch:
 
 ```sh
 git worktree add -b add-sale ../shop-add-sale
@@ -236,17 +248,9 @@ branchkit prune
 
 It shows you what it found, and asks before it deletes anything. It skips the copies you made by hand.
 
-<H2 id="agents">Give every coding agent its own database</H2>
-
-Two coding agents on one database break each other’s work, just like two branches do. So give each agent its own worktree and its own database. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
-
-Branchkit’s skill is a short text that agents such as Claude Code and Codex read. It tells them to ask you a question before they change your dev database: a branched database, or the shared one? Pick the branched one, and the agent runs `branchkit new` by itself. If you’re away and can’t answer, it takes a branched one too.
-
-<Install only="prompt" />
-
 <H2 id="compare">Copying by hand and Branchkit compared</H2>
 
-Copying by hand is enough if you rarely work on two branches at the same time. Use Branchkit if you do that often, or if you want the data of a branch back in your dev database.
+Copying by hand is enough if you rarely work on two branches at the same time. Use Branchkit if you do that often, if several agents work for you, or if you want the data of a branch back in your dev database.
 
 <Table
   caption="What you do for every branch"

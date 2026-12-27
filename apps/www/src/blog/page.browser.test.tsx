@@ -38,6 +38,7 @@ const made = (count: number): Article[] =>
     title: `Article ${i + 1}`,
     subject: i % 2 ? "Data" : "Branches",
     first: i === 2,
+    updated: ARTICLES.worktrees.published,
   }));
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
@@ -399,7 +400,6 @@ describe("below an article", () => {
   });
 
   it("says when the article was updated, only if that was on a later day", async () => {
-    expect($(".strip .meta").textContent).not.toContain("Updated");
     const published = "2027-01-12T00:30:00+01:00";
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-01-12T23:30:00+01:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 ");

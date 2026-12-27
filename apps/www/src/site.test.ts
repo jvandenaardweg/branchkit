@@ -236,6 +236,8 @@ describe("a page under /blog in markdown", () => {
     const changed = { ...ARTICLES.worktrees, published: "2027-01-12T00:30:00+01:00", updated: "2027-05-20T23:30:00-05:00" };
     const markdown = articleMarkdown(changed, text as unknown as typeof import("*.mdx"));
     expect(markdown).toContain("creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027\n");
+    const same = articleMarkdown({ ...changed, updated: changed.published }, text as unknown as typeof import("*.mdx"));
+    expect(same).toContain("creator of Branchkit · Published on 12 January 2027\n");
     expect(markdown).toContain(String.raw`3 \* 4 \* 5 is \[not\] a \_link\_`);
     expect(markdown).toContain("| a \\| b |\n| --- |\n| `x \\| y` |");
     expect(markdown).toContain("1. First\n\n   ```\n   one\n\n   two\n   ```\n");

@@ -61,7 +61,7 @@ export const ARTICLES = {
     subject: "Branches",
     first: true,
     published: "2026-12-26T17:15:00+01:00",
-    updated: "2026-12-26T17:15:00+01:00",
+    updated: "2026-12-27T22:11:00+01:00",
   },
 } satisfies Record<string, Article>;
 
