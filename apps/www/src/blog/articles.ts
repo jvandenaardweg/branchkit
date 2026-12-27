@@ -72,12 +72,18 @@ export const articlePath = (slug: string) => `/blog/${slug}`;
 export const markdownPath = (path: string) => `${path}.md`;
 
 /** The ones that `isFirst` picks, then the others. */
-export const firstWhere = (articles: Article[], isFirst: (article: Article) => unknown) => [
+const firstWhere = (articles: Article[], isFirst: (article: Article) => unknown) => [
   ...articles.filter(isFirst),
   ...articles.filter((article) => !isFirst(article)),
 ];
 /** The ones to begin with come first. */
 export const inOrder = (articles: Article[]) => firstWhere(articles, ({ first }) => first);
+/** What to read after an article: at most three others, first the ones about the same subject. */
+export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
+  firstWhere(
+    articles.filter((other) => other.slug !== slug),
+    (other) => other.subject === subject
+  ).slice(0, 3);
 
 const format = (date: string, dateStyle: "long" | "medium") => new Date(date).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
 export const dayOf = (date: string) => format(date, "long");

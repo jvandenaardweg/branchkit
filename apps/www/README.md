@@ -53,8 +53,8 @@ number of each thing. No article has one now, and without it both places have on
 
 Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button
-“Copy page” copies. A new component needs its own lines in `markdown.ts`: the tests fail when the markdown misses
-some of the text.
+“Copy page” copies. It ends with the same articles under “Read next” as the page, and a link to `/blog.md`. A new
+component needs its own lines in `markdown.ts`: the tests fail when the markdown misses some of the text.
 
 To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
