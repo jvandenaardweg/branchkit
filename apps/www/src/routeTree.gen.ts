@@ -18,6 +18,8 @@ import { Route as BlogPostgresDatabasePerGitWorktreeRouteImport } from './routes
 import { Route as BlogPostgresDatabasePerGitWorktreeDotmdRouteImport } from './routes/blog_.postgres-database-per-git-worktree[.]md'
 import { Route as BlogPrismaResetKeepYourDataRouteImport } from './routes/blog_.prisma-reset-keep-your-data'
 import { Route as BlogPrismaResetKeepYourDataDotmdRouteImport } from './routes/blog_.prisma-reset-keep-your-data[.]md'
+import { Route as BlogSetUpGitWorktreeRouteImport } from './routes/blog_.set-up-git-worktree'
+import { Route as BlogSetUpGitWorktreeDotmdRouteImport } from './routes/blog_.set-up-git-worktree[.]md'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -68,6 +70,17 @@ const BlogPrismaResetKeepYourDataDotmdRoute =
     path: '/blog/prisma-reset-keep-your-data.md',
     getParentRoute: () => rootRouteImport,
   } as any)
+const BlogSetUpGitWorktreeRoute = BlogSetUpGitWorktreeRouteImport.update({
+  id: '/blog_/set-up-git-worktree',
+  path: '/blog/set-up-git-worktree',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSetUpGitWorktreeDotmdRoute =
+  BlogSetUpGitWorktreeDotmdRouteImport.update({
+    id: '/blog_/set-up-git-worktree.md',
+    path: '/blog/set-up-git-worktree.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -79,6 +92,8 @@ export interface FileRoutesByFullPath {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -90,6 +105,8 @@ export interface FileRoutesByTo {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -102,6 +119,8 @@ export interface FileRoutesById {
   '/blog_/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog_/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog_/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/blog_/set-up-git-worktree': typeof BlogSetUpGitWorktreeRoute
+  '/blog_/set-up-git-worktree.md': typeof BlogSetUpGitWorktreeDotmdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -115,6 +134,8 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/blog/set-up-git-worktree'
+    | '/blog/set-up-git-worktree.md'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -126,6 +147,8 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/blog/set-up-git-worktree'
+    | '/blog/set-up-git-worktree.md'
   id:
     | '__root__'
     | '/'
@@ -137,6 +160,8 @@ export interface FileRouteTypes {
     | '/blog_/postgres-database-per-git-worktree.md'
     | '/blog_/prisma-reset-keep-your-data'
     | '/blog_/prisma-reset-keep-your-data.md'
+    | '/blog_/set-up-git-worktree'
+    | '/blog_/set-up-git-worktree.md'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -149,6 +174,8 @@ export interface RootRouteChildren {
   BlogPostgresDatabasePerGitWorktreeDotmdRoute: typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   BlogPrismaResetKeepYourDataRoute: typeof BlogPrismaResetKeepYourDataRoute
   BlogPrismaResetKeepYourDataDotmdRoute: typeof BlogPrismaResetKeepYourDataDotmdRoute
+  BlogSetUpGitWorktreeRoute: typeof BlogSetUpGitWorktreeRoute
+  BlogSetUpGitWorktreeDotmdRoute: typeof BlogSetUpGitWorktreeDotmdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -216,6 +243,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BlogPrismaResetKeepYourDataDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/blog_/set-up-git-worktree': {
+      id: '/blog_/set-up-git-worktree'
+      path: '/blog/set-up-git-worktree'
+      fullPath: '/blog/set-up-git-worktree'
+      preLoaderRoute: typeof BlogSetUpGitWorktreeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/set-up-git-worktree.md': {
+      id: '/blog_/set-up-git-worktree.md'
+      path: '/blog/set-up-git-worktree.md'
+      fullPath: '/blog/set-up-git-worktree.md'
+      preLoaderRoute: typeof BlogSetUpGitWorktreeDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -231,6 +272,8 @@ const rootRouteChildren: RootRouteChildren = {
     BlogPostgresDatabasePerGitWorktreeDotmdRoute,
   BlogPrismaResetKeepYourDataRoute: BlogPrismaResetKeepYourDataRoute,
   BlogPrismaResetKeepYourDataDotmdRoute: BlogPrismaResetKeepYourDataDotmdRoute,
+  BlogSetUpGitWorktreeRoute: BlogSetUpGitWorktreeRoute,
+  BlogSetUpGitWorktreeDotmdRoute: BlogSetUpGitWorktreeDotmdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

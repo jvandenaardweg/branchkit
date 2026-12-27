@@ -7,7 +7,7 @@ const text = (value: string) => ({ type: "text" as const, value });
  * Green, amber, red and gray are the ones in home.css.
  */
 export const highlight: RehypeShikiOptions = {
-  langs: ["sh"],
+  langs: ["sh", "json", "yaml"],
   theme: {
     name: "branchkit",
     // What has no color of its own gets the one of the text around it.
