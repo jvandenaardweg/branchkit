@@ -20,7 +20,7 @@ export function toolsIssueText(issue: ToolsIssue): string {
 /** What the footer shows under the tree. */
 export type Prompt =
   | { kind: "confirm"; question: string }
-  | { cursor?: number; kind: "input"; label: string; value: string }
+  | { cursor?: number; help?: string; kind: "input"; label: string; value: string }
   | { kind: "status"; text: string; tone: "error" | "info" | "loading" | "ok" };
 
 /** What the view says where the branch databases will be, while there are none; empty once there is one. */
@@ -116,6 +116,7 @@ export interface Frame {
 
 const MOVE_HELP = [
   { key: "↑↓", label: "select" },
+  { key: "/", label: "find" },
   { key: "ctrl+r", label: "reload" },
   { key: "?", label: "help" },
   { key: "q", label: "quit" },
@@ -128,7 +129,8 @@ export function helpLines(color: boolean, width: number): string[] {
     ["↑↓  j k", "select a row"],
     ["PgUp PgDn", "move a page"],
     ["Home End", "the first and the last row"],
-    ["ctrl+r", "reload: read the databases again"],
+    ["/", "find a database by name"],
+    ["ctrl+r", "read the databases again"],
     ["v", "install a newer Branchkit, when there is one"],
     ["?", "this help"],
     ["q", "quit (ctrl+c also while an action runs)"],
@@ -211,7 +213,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   // The view's own keys keep to one line: on a narrow terminal the ones the help page also lists go, never `q quit`.
   // The update goes last: it is offered again after every command.
   let moves = frame.update ? [...MOVE_HELP, { key: "v", label: `update to ${frame.update}` }] : MOVE_HELP;
-  for (const dropped of ["ctrl+r", "↑↓", "v"]) {
+  for (const dropped of ["ctrl+r", "/", "↑↓", "v"]) {
     if (foldActions(moves, frame.width).length > 1) {
       moves = moves.filter((entry) => entry.key !== dropped);
     }
@@ -299,10 +301,11 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
       return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
     }
     case "input": {
+      const help = prompt.help ?? INPUT_HELP;
       const room = Math.max(1, width - textWidth(prompt.label) - 3);
       const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
-      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + INPUT_HELP.length <= width;
-      return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
+      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + help.length <= width;
+      return fits ? [`${typed}  ${paint("dim", help)}`] : [typed, paint("dim", help)];
     }
     default: {
       return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(TONE[prompt.tone], line));

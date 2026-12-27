@@ -189,9 +189,10 @@ an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished fir
 
 `e` writes [the same file `new` does](#which-env-file). `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
-destructive key asks `[y/N]` first. `?` lists the view's own keys, `ctrl+r` reads the
-databases again after something else changed them, `Esc` backs out of a question, and
-`q` quits. Off a terminal, or with `--json`, bare `branchkit`
+destructive key asks `[y/N]` first. `/` finds a database: type some letters of its name in
+the right order, such as `adsa` for `shop_dev_add_sale`, and `Enter` goes to it. `?` lists the
+view's own keys, `ctrl+r` reads the databases again after something else changed them, `Esc`
+backs out of a question, and `q` quits. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `tree`, so scripts and agents see no change.
 
 ## Optional, and your choice

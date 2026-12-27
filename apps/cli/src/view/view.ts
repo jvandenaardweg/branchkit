@@ -49,6 +49,7 @@ import { execute, type Executed } from "./execute";
 import {
   emptyHint,
   foldActions,
+  type Frame,
   helpLines,
   layoutFrame,
   lineWidth,
@@ -143,6 +144,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   /** A page in place of the tree, until a key closes it. */
   let page: (() => string[]) | null = null;
+  /** What is typed to find a database, which leaves only the rows that match; null while nobody looks for one. */
+  let find: Field | null = null;
   let update: string | null = null;
 
   let loads = 0;
@@ -156,6 +159,23 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       landed = own;
       [ids, tree, primaryFile] = loaded;
     }
+  };
+
+  /** What the panel shows for `db`. */
+  const detailsOf = (db: TreeDb, now: number): Frame["details"] => {
+    // A worktree's row shows the base it shares, and nothing while it has not chosen.
+    const worksOn = db.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : db.name;
+    const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
+    const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
+    return detailLines(db, tree.databases, {
+      env:
+        hasEnv && db.path !== null && worksOn !== null
+          ? envStateAt(context, db.path, worksOn, url, db.path === context.mainWorktreeRoot ? primaryFile : undefined)
+          : null,
+      home: homedir(),
+      now,
+      url,
+    });
   };
 
   const draw = (): void => {
@@ -174,6 +194,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       color: terminal.color,
       // The gutter takes four columns, and the last one stays free (see layoutFrame).
       columns: terminal.columns() - 5,
+      find: find?.value,
       home: homedir(),
       naming: context.naming,
       now,
@@ -183,36 +204,28 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     });
     rows = view.rows.map((row) => row.db);
     const named = rows.findIndex((db) => db.name === selectedName);
-    selected = named === -1 ? Math.min(selected, rows.length - 1) : named;
-    const db = rows[selected];
-    selectedName = db.name;
-    // A worktree's row shows the base it shares, and nothing while it has not chosen.
-    const worksOn = db.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : db.name;
-    const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
-    const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
+    selected = named === -1 ? Math.max(0, Math.min(selected, rows.length - 1)) : named;
+    // None when nothing matches what is typed.
+    const db: TreeDb | undefined = rows[selected];
+    selectedName = db?.name ?? null;
     const layout = layoutFrame(
       {
         // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
-        actionRows: Math.max(1, ...rows.map((row) => foldActions(actionsAt(row), terminal.columns()).length)),
-        actions: actionsAt(db),
+        actionRows: Math.max(1, ...tree.databases.map((row) => foldActions(actionsAt(row), terminal.columns()).length)),
+        actions: db ? actionsAt(db) : [],
         busy: busyLines(
           jobs.map((candidate) => candidate.activity),
           now
         ),
         color: terminal.color,
-        details: detailLines(db, tree.databases, {
-          env:
-            hasEnv && db.path !== null && worksOn !== null
-              ? envStateAt(context, db.path, worksOn, url, db.path === context.mainWorktreeRoot ? primaryFile : undefined)
-              : null,
-          home: homedir(),
-          now,
-          url,
-        }),
+        details: db ? detailsOf(db, now) : [],
         columns: view.columns,
-        empty: emptyHint(tree.databases, tree),
+        empty: find === null ? emptyHint(tree.databases, tree) : [],
         header: view.facts,
-        prompt,
+        prompt:
+          find === null
+            ? prompt
+            : { ...find, help: db ? "enter go to it  ↑↓ select  esc back" : "nothing found  esc back", kind: "input", label: "Find" },
         rows: view.rows.map((row) => row.text),
         here: rows.findIndex((row) => row.current),
         selected,
@@ -638,7 +651,35 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   const move = (to: number): void => {
     selected = Math.max(0, Math.min(rows.length - 1, to));
-    selectedName = rows[selected].name;
+    selectedName = rows[selected]?.name ?? null;
+  };
+
+  /** /: only the databases whose name matches what is typed, until enter goes to one of them or esc back to where it began. */
+  const findDatabase = async (): Promise<void> => {
+    const before = selectedName;
+    let field: Field = { cursor: 0, value: "" };
+    prompt = null;
+    for (;;) {
+      find = field;
+      draw();
+      const key = await terminal.readKey();
+      if (isEnter(key) || isCancel(key)) {
+        find = null;
+        selectedName = isCancel(key) ? before : (selectedName ?? before);
+        return;
+      }
+      if (key.name === "up" || key.name === "down") {
+        move(selected + (key.name === "up" ? -1 : 1));
+        continue;
+      }
+      const edited = editField(field, key);
+      if (edited.value !== field.value) {
+        // Another best match, or the whole tree again.
+        selected = 0;
+        selectedName = edited.value === "" ? before : null;
+      }
+      field = edited;
+    }
   };
 
   // Only now that there is something to show: until keys are read, ctrl+c has to end the program by itself.
@@ -669,6 +710,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       const pageRows = Math.max(1, terminal.rows() - 6);
       if (key.sequence === "?") {
         await showPage(() => helpLines(terminal.color, terminal.columns()));
+      } else if (key.sequence === "/") {
+        await findDatabase();
       } else if (key.name === "v" && !key.ctrl && update !== null) {
         await offerUpdate();
       } else if (key.ctrl && key.name === "r") {
