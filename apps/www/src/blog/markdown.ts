@@ -1,6 +1,6 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
 import { INSTALLS, SITE, waysToInstall } from "../home/commands";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter } from "./articles";
 import type { Article } from "./articles";
 
 /** What the text of an article is made of, before React draws it. */
@@ -117,7 +117,11 @@ function blocks(content: Content, url: string): string[] {
 
 const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
 
-export function articleMarkdown({ slug, title, description, published, updated }: Article, text: typeof import("*.mdx")) {
+/** The address of the markdown of an article. */
+const addressOf = ({ slug }: Article) => SITE + markdownPath(articlePath(slug));
+
+export function articleMarkdown(article: Article, text: typeof import("*.mdx")) {
+  const { slug, title, description, published, updated } = article;
   const url = SITE + articlePath(slug);
   // Not drawn by React: only what it would draw. The names in COMPONENTS are not components, so their type is wrong.
   const content = (text.default as unknown as (props: object) => Content)({ components: COMPONENTS });
@@ -130,6 +134,11 @@ export function articleMarkdown({ slug, title, description, published, updated }
     ...blocks(content, url),
     `## Written by ${AUTHOR.name}`,
     AUTHOR.story.join(`[${AUTHOR.company.name}](${AUTHOR.company.url})`),
+    "## Read next",
+    [
+      ...nextAfter(article, ALL).map((other) => `- [${other.title}](${addressOf(other)}): ${other.summary}`),
+      `- [All articles](${SITE}${markdownPath("/blog")})`,
+    ].join("\n"),
   ]);
 }
 
@@ -137,8 +146,8 @@ export const blogMarkdown = () =>
   join([
     "# Branchkit blog",
     BLOG.description,
-    ...inOrder(ALL).map(({ slug, title, summary, subject, published }) =>
-      [`## [${title}](${SITE}${markdownPath(articlePath(slug))})`, `${subject}, ${dayOf(published)}`, summary].join("\n\n")
+    ...inOrder(ALL).map((article) =>
+      [`## [${article.title}](${addressOf(article)})`, `${article.subject}, ${dayOf(article.published)}`, article.summary].join("\n\n")
     ),
   ]);
 

@@ -203,6 +203,18 @@ describe("a page under /blog in markdown", () => {
     expect(markdown).not.toContain("](#");
   });
 
+  it.each(ALL)("ends $slug with the same articles to read next as its page, and the index", async ({ slug }) => {
+    const html = await render(`/blog/${slug}`);
+    const [, cards] = html.split("<h2>Read next</h2>");
+    const next = [...cards.matchAll(/ a-card" href="\/blog\/([^"]+)"/g)].map(([, found]) => ALL.find((other) => other.slug === found));
+    expect(next.length).toBeGreaterThan(0);
+    const markdown = await markdownOf(`/blog/${slug}.md`);
+    const [, end] = markdown.split("\n\n## Read next\n\n");
+    const lines = end.trimEnd().split("\n");
+    expect(lines.pop()).toBe(`- [All articles](${SITE}/blog.md)`);
+    expect(lines).toEqual(next.map((other) => `- [${other?.title}](${SITE}/blog/${other?.slug}.md): ${other?.summary}`));
+  });
+
   it("keeps characters that mean something in markdown", async () => {
     const text = {
       default: () => [

@@ -7,7 +7,7 @@ import { ICONS } from "../home/drawing";
 import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
 import { $, startAll } from "../home/stage";
 import { startPictures } from "../home/start";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, firstWhere, inOrder, markdownPath, SUBJECTS } from "./articles";
+import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
@@ -315,8 +315,7 @@ interface ArticlePageProps {
 }
 export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps) {
   const { default: Text, contents } = text;
-  const others = articles.filter(({ slug }) => slug !== article.slug);
-  const next = firstWhere(others, ({ subject }) => subject === article.subject).slice(0, 3);
+  const next = nextAfter(article, articles);
   return (
     <BlogLayout path={articlePath(article.slug)}>
       <article>
