@@ -3,10 +3,13 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import { articles } from "./mdx.ts";
+
 export default defineConfig({
   // Lets a phone on the same network open the dev server (`vite dev --host`) at the computer's .local name.
   server: { allowedHosts: [".local"] },
   plugins: [
+    articles,
     // `viteEnvironment: { name: "ssr" }` hands TanStack Start's SSR/server-entry code to
     // the Cloudflare Workers runtime (workerd) instead of Node.
     cloudflare({ viteEnvironment: { name: "ssr" } }),
@@ -16,9 +19,13 @@ export default defineConfig({
     tanstackStart({
       // The styles are part of the page, so the browser can draw it without waiting for another file.
       server: { build: { inlineCss: true } },
+      // No page links to it.
+      pages: [{ path: "/sitemap.xml" }],
       prerender: {
         enabled: true,
         crawlLinks: true,
+        // blog.html and not blog/index.html, so the address is /blog, without a slash at the end.
+        autoSubfolderIndex: false,
         // The first is a file in public/, linked in the footer. The second is only for the dev server.
         filter: ({ path }) => path !== "/index.md" && path !== "/library",
       },
