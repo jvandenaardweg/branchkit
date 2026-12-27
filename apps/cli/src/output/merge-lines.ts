@@ -165,6 +165,21 @@ export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "table
   return left === 0 ? "" : `: ${count(came)} of ${count(came + left)} new ${came + left === 1 ? "row" : "rows"} came over`;
 }
 
+/** Whether there is nothing to do. Settling a conflict can change no row, and still says what the next merges do. */
+export const isNothing = ({ conflicts, tables }: MergeResult): boolean => conflicts.length + tables.length === 0;
+
+/** The line for that. `isLost`: the base was replaced since the branch was merged into it. */
+export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boolean; verb: "merge" | "sync" }): string {
+  const { from, heldBack, into, stayed } = result;
+  if (isLost) {
+    return `nothing new to ${verb}: ${from} was merged into ${into} before that was replaced`;
+  }
+  const some = cameOver(result);
+  return some === ""
+    ? `nothing to ${verb}: ${into} has what changed in ${from}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`
+    : `nothing ${verb === "merge" ? "merged" : "synced"} from ${from} into ${into}${some}`;
+}
+
 /**
  * What it means that rows of a branch stayed behind, and what to do; null when none did. `sharesIds`: new branches take their ids
  * from the base already.

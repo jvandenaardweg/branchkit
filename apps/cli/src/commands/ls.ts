@@ -34,7 +34,8 @@ export function runLs(globals: Globals, io: Io): Promise<void> {
     const own = here?.usesBase
       ? `This worktree uses the shared ${baseDbName}. \`branchkit new\` gives it a database of its own.`
       : `This worktree has no database of its own — ${refusal ? `${keep} It can't get its own: ${escaped(refusal.message)}` : `\`branchkit new\` creates one, ${keep}`}`;
-    const none = databases.every((db) => db.role !== "branch") && "No branch has a database of its own yet: `branchkit new` on one makes it.";
+    const none =
+      databases.every((db) => db.role !== "branch") && "No branch has a database of its own yet: `branchkit new` on one makes it.";
     const note = missing ? own : none;
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases.filter((db) => db.role !== "worktree").map(({ gone: _, leftBehind: __, usesBase: ___, ...db }) => db);

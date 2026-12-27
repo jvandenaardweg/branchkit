@@ -379,9 +379,7 @@ describe("renderList", () => {
     ];
     const lines = renderList(full(), { ...options, startCopies }).split("\n");
     expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
-    expect(lines.at(-1)).toBe(
-      "Not listed: shop_snapshot and 2 more copies (512 MB), which Branchkit needs for new databases and merges"
-    );
+    expect(lines.at(-1)).toBe("Not listed: shop_snapshot and 2 more copies (512 MB), which Branchkit needs for new databases and merges");
     const one = renderList(full(), { ...options, startCopies: startCopies.slice(0, 1) });
     expect(one.split("\n").at(-1)).toContain("shop_snapshot and 1 more copy (512 MB)");
   });

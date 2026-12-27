@@ -44,7 +44,7 @@ export interface WorktreeOps {
   purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]>;
   refreshSnapshot(ctx: WorktreeOpsContext): Promise<void>;
   repairCollation(ctx: WorktreeOpsContext): Promise<void>;
-  restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<void>;
+  restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<unknown>;
   sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[]): Promise<{ dropped: string[]; skipped: string[] }>;
 }
 

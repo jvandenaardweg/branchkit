@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseTake, takeName } from "./merge";
+import { takeName } from "../actions/merge";
+import { parseTake } from "./merge";
 
 describe("--take", () => {
   const read = (...typed: string[]): unknown => {

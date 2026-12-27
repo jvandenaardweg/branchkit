@@ -263,7 +263,9 @@ export function buildProgram(io: Io): Command {
     );
   config
     .command("share")
-    .description("put the variable, the env file and the tables that `merge` skips in branchkit.json, for you to commit: your team then has the same")
+    .description(
+      "put the variable, the env file and the tables that `merge` skips in branchkit.json, for you to commit: your team then has the same"
+    )
     .action(run(async (globals) => (await import("./commands/config")).runConfig(globals, io, { share: true })));
 
   program

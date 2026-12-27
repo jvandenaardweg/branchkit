@@ -169,38 +169,36 @@ the new line, and the old one is yours to remove.
 
 ## Interactive view
 
-Run **`branchkit`** with no verb on a terminal to get `ls` as a full-screen view you
-move through (↑/↓ or j/k) and act on. The footer lists the keys the selected row offers:
+Run **`branchkit`** with no verb on a terminal to get `ls` as a full-screen view. Select a row with ↑/↓ or
+j/k, and press `enter` for a list of what you can do with it. What a command does too has the name of that command:
 
-| Row | Keys |
+| Row | What you can do |
 |---|---|
-| base | `c` copy its connection string · `b` back up |
-| backup | `r` restore over base · `d` drop |
-| branch database | `enter` compare with base · `c` copy its connection string · `e` write it into its worktree's env file · `s` save a checkpoint · `f` fork it into this worktree · `r` reset · `b` promote to base · `p` protect/unprotect · `d` drop (with its checkpoints) |
-| checkpoint | `r` roll its database back to it · `d` drop |
-| worktree without a database | `n` give it its own database · `u` use the shared base, while it has not chosen · on the base: `c` copy the base's connection string · `e` write it into the worktree's env file |
-| any other row | `n` create this worktree's database, or that of the branch in the primary checkout, while it has none |
+| base | `new`, while this worktree or the branch of the primary checkout has no database · `copy url` · `back up` |
+| branch database | `diff` · `sync` · `merge` · `checkpoint` · `reset` · `promote` · `new from this`, for this worktree while it has no database · `copy url` · `write env file` · `protect` or `unprotect` · `rm` |
+| checkpoint, backup | `restore` · `rm` |
+| worktree without a database | `new` · `use-base`, while it has not chosen · on the base: `copy url` · `write env file` |
 
-`enter` on a branch opens the comparison with the base: the tables that differ. `enter` on a table
+`merge`, `sync` and `promote` first show what they change, and `reset`, `restore` and `rm` say what is lost. All of
+them ask `[y/N]`. A merge with a conflict can't be done here: the view shows the command that settles it.
+
+`diff` opens the comparison with the base: the tables that differ. `enter` on a table
 shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back
 a step.
 
 A panel under the list shows the selected row in full: a database's connection string
 (password included — these are local dev databases), its worktree, whether that
 worktree's env file points at it, where it came from, its migration state and
-checkpoints. Actions run in the background, their progress in one fixed place under
-the shortcuts — a line per running action: the current step, a progress bar for
-dump/restore copies and the elapsed time, with the outcome below — while you keep moving around,
-copying and acting on other databases — only the actions that would touch a database the
-running one holds are locked (dimmed) until it finishes. `q` does not quit while
-an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
+checkpoints. Actions run in the background, with a line for each under the panel: the current step, a
+progress bar for dump/restore copies and the elapsed time, with the outcome below. Meanwhile you can go on with
+other databases. What would touch a database that a running action holds has to wait until that finishes.
+`q` does not quit while an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
 
-`e` writes the same file `new` does: the one saved by `init`, else the worktree's `.env.development.local`,
-`.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
-plain `.env`, which projects often commit. `c` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
-falling back to the terminal's own clipboard (OSC 52), which also works over SSH. Every
-destructive key asks `[y/N]` first. `?` lists the view's own keys, `ctrl+r` reads the
-databases again after something else changed them, `Esc` backs out of a question, and
+`write env file` writes the same file `new` does: the one saved by `init`, else the worktree's
+`.env.development.local`, `.env.local` or `.envrc`, whichever exists first, else a new `.env.local` — never a
+plain `.env`, which projects often commit. `copy url` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
+falling back to the terminal's own clipboard (OSC 52), which also works over SSH. `?` lists the view's keys, `ctrl+r`
+reads the databases again after something else changed them, `Esc` backs out of a list or a question, and
 `q` quits. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `ls`, for scripts and agents.
 
@@ -412,7 +410,7 @@ This REPLACES shop_dev with a copy of shop_dev_feature_coupons and disconnects i
   bring its rows over with `merge` instead.
 - **The old base is kept**, as `shop_dev_bak_<timestamp>`. `branchkit promote --undo` puts it back, and first makes a backup of
   what the base is by then, with what you wrote to it since the promote. An older backup is in `branchkit`: select it and press
-  `r` to put it back, or `d` to drop it when you no longer need it.
+  `enter` to put it back, or to drop it when you no longer need it.
 - The copy is made beside the base, which stays in use until it is ready. Then the base is renamed
   to the backup and the copy to the base, in one transaction: its clients are disconnected for a
   moment (about 0.1 seconds, also for a large database), and a promote that fails or is stopped
@@ -464,8 +462,8 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 - It looks again right before each drop, and skips a database that changed since you saw the list. It never
   disconnects anybody: Postgres refuses to drop what a client is connected to. When one drop fails, it goes on
   with the others, names the one that failed and exits 1.
-- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
-  (a protected one first needs `p`, or `branchkit unprotect <branch>`).
+- To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `enter`
+  (a protected one first needs `unprotect`).
 
 **`new` can do that by itself, 7 days later.** `init` asks whether it may. It is off until you say yes, and
 `branchkit config set auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.

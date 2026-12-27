@@ -8,12 +8,11 @@ import { readDbMeta } from "@branchkit/core/db-meta";
 import { writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
 import { type BranchDb, type Checkout, findBranchDb, refusalAt, settleCheckout, usedDb } from "@branchkit/node/checkout";
-import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import { OTHER_BRANCH, type Provisioned, saveSetup, worksOnBaseError } from "../actions/branch-db";
 import { countingClosed } from "../actions/closed-connections";
 import { assertSameDbs, readDbIds } from "../actions/same-db";
-import { type CliContext, connectionCandidates, locateRepo, mainBranch, type RepoPlace, withContext } from "../context";
+import { type CliContext, connectionCandidates, locateRepo, mainBranch, primaryOnBase, type RepoPlace, withContext } from "../context";
 import { otherBranchLines, otherSettings } from "../env-owner";
 import { isIgnored, type RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress } from "../io";
@@ -281,12 +280,6 @@ export function rememberUrl(target: Target, { url }: Globals): void {
       `no env file here has a ${main.envKey.value}, and without that the next command could not find ${target.naming.baseDbName}`
     );
   }
-}
-
-/** What the primary checkout is on while that works on the base; null when its branch has a database of its own. */
-export async function primaryOnBase({ mainWorktreeRoot }: CliContext): Promise<{ branch: string | null } | null> {
-  const { branch, worksOnBase } = await readWorktreeIdentity(mainWorktreeRoot);
-  return worksOnBase ? { branch } : null;
 }
 
 /** How to run `command` where the base is used, from a checkout that has its own database. */

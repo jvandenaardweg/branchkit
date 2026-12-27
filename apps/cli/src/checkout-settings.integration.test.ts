@@ -181,7 +181,9 @@ suite("a project with settings of its own", () => {
 
     await project.sql("shop_dev_feature", "INSERT INTO item VALUES (4)");
     const second = await merge("--skip", "other");
-    expect(second.err).toContain('note: --skip other was for this merge only. For all of them, put "merge": {"skip":["other"]} in branchkit.json');
+    expect(second.err).toContain(
+      'note: --skip other was for this merge only. For all of them, put "merge": {"skip":["other"]} in branchkit.json'
+    );
     expect(JSON.parse(read(saved()))).not.toHaveProperty("merge");
   }, 60_000);
 

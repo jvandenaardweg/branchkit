@@ -13,10 +13,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildContext } from "./context";
 import type { Io } from "./io";
 import { readSettings } from "./settings";
-import type { Key } from "./terminal";
+import { key } from "./testing/guided";
 import { useShop } from "./testing/shop";
 import { systemPgMajor } from "./testing/system-pg";
-import { interact } from "./view/view";
+import { pick, press, type Step } from "./testing/view-keys";
 
 const major = systemPgMajor();
 const suite = major === null ? describe.skip : describe;
@@ -256,7 +256,9 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       await json("new", "--worktree", path);
       const ls = async (): Promise<string> => (await cli(["ls", "--worktree", path])).out;
 
-      expect(await ls()).toMatch(/─ ● shop_dev_feature_a .* feature\/a · not checked out\n.*─ ● shop_dev_feature_b .* feature\/b · .*← here$/m);
+      expect(await ls()).toMatch(
+        /─ ● shop_dev_feature_a .* feature\/a · not checked out\n.*─ ● shop_dev_feature_b .* feature\/b · .*← here$/m
+      );
       removeWorktree(path);
       expect((await cli(["ls", "--worktree", repo])).out).toContain("the worktree of feature/a is gone");
     }, 60_000);
@@ -528,60 +530,44 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
     }, 60_000);
 
     /** Press `keys` in the interactive view, and return all it drew. `before`: what happens elsewhere ahead of the first one. */
-    async function view(keys: Key[], before: () => void = () => undefined): Promise<string> {
-      const frames: string[] = [];
+    async function view(...steps: Step[]): Promise<string> {
       clearGitCaches();
       const context = await buildContext({ worktree: repo }, () => undefined);
-      let isFirst = true;
-      try {
-        const jobs = await interact(context, {
-          color: false,
-          columns: () => 200,
-          copy: () => Promise.resolve("tool"),
-          enter: () => undefined,
-          leave: () => undefined,
-          readKey: () => {
-            if (isFirst) {
-              isFirst = false;
-              before();
-              clearGitCaches();
-            }
-            return Promise.resolve(keys.shift() ?? { ctrl: true, name: "c" });
-          },
-          rows: () => 40,
-          write: (text) => frames.push(text),
-        });
-        await Promise.all(jobs.map((job) => job.done));
-      } finally {
-        await context.dispose();
-      }
-      return frames.join("\n");
+      return (await press(context, steps).finally(context.dispose)).frames.join("\n");
     }
+    const gitSwitch =
+      (...branch: string[]) =>
+      (): void => {
+        git(repo, "switch", "-q", ...branch);
+        clearGitCaches();
+      };
 
     it("the interactive view gives a branch a database as `new` does, and none to the main branch", async () => {
-      expect(await view([])).not.toContain("new database");
+      const offer = /❯ new +a database for feature\/a, copied from this one/;
+      expect(await view(...key("return", "escape"))).not.toMatch(/❯ new|This worktree has no database/);
 
       git(repo, "switch", "-q", "-c", "feature/a");
-      const drawn = await view([{ name: "n" }]);
-      expect(drawn).toContain("[n] new database for feature/a");
-      expect(drawn).not.toContain("u to use the shared base");
+      const drawn = await view(pick("new"));
+      expect(drawn).toMatch(offer);
+      expect(drawn).not.toContain("use-base");
       expect(await branchDbs()).toEqual([A_DB]);
       expect(envFile()).toContain(uriFor(A_DB));
       expect(await json("status", "--worktree", repo)).toMatchObject({ database: A_DB, state: "own" });
       expect(readSettings(join(repo, ".git", "branchkit.json"))).not.toBeNull();
-      expect(await view([])).not.toContain("new database");
+      expect(await view(...key("home", "return", "escape"))).not.toMatch(offer);
     }, 60_000);
 
     it("the interactive view does nothing for a branch that was switched away from", async () => {
       git(repo, "switch", "-q", "-c", "feature/a");
-      await view([{ name: "n" }], () => git(repo, "switch", "-q", "-c", "feature/b"));
+      await view(gitSwitch("-c", "feature/b"), pick("new"));
       expect(await branchDbs()).toEqual([]);
     }, 60_000);
 
     it("the interactive view goes along with a switch", async () => {
       git(repo, "switch", "-q", "-c", "feature/a");
       await json("new", "--worktree", repo);
-      await view([{ ctrl: true, name: "r" }, { name: "n" }], () => git(repo, "switch", "-q", "main"));
+      const drawn = await view(gitSwitch("main"), { ctrl: true, name: "r" }, ...key("home", "return", "escape"));
+      expect(drawn).toContain("❯ copy url");
       expect(await branchDbs()).toEqual([A_DB]);
       expect(git(repo, "config", "--get-regexp", "branchkitdb").trim()).toBe(`branch.feature/a.branchkitdb ${A_DB} feature/a`);
     }, 60_000);

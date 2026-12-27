@@ -64,7 +64,6 @@ suite("the commands when something is off", () => {
       "a command that is not installed": await codeOf(feature, "run", "--", "no-such-program"),
       "a database that is not there": await codeOf(hotfix, "new", "--url", uriFor("shop_nosuch")),
       "a folder without a repo": await codeOf(tmp, "status"),
-      "a merge of the base into itself": await codeOf(repo, "merge", "main"),
       "a merge that was never made": await codeOf(repo, "merge", "--undo", "--yes"),
       "a password for an issue": await codeOf(repo, "feedback", uri.replace(/:\/\/.*?@/, "://me:hunter2@")),
       "a question that nobody answers": await codeOf(feature, "rm"),
@@ -86,7 +85,6 @@ suite("the commands when something is off", () => {
       "a command that is not installed": "NO_PROGRAM, exit 1",
       "a database that is not there": "NO_BASE, exit 1",
       "a folder without a repo": "NO_REPOSITORY, exit 2",
-      "a merge of the base into itself": "WRONG_CHECKOUT, exit 2",
       "a merge that was never made": "NOTHING_TO_UNDO, exit 2",
       "a password for an issue": "SECRET_IN_TEXT, exit 2",
       "a question that nobody answers": "NEEDS_YES, exit 2",
@@ -113,6 +111,8 @@ suite("the commands when something is off", () => {
     await sql(own, "INSERT INTO item VALUES (101)");
     expect(await codeOf(repo, "merge", "feature", "--yes", "--plan", "12345678")).toBe("PLAN_CHANGED, exit 2");
 
+    await ok("new", "--worktree", hotfix);
+    expect(await codeOf(feature, "merge", "hotfix")).toBe("WRONG_CHECKOUT, exit 2");
     await ok("protect", "--worktree", feature);
     expect(await codeOf(feature, "rm", "--yes")).toBe("PROTECTED, exit 2");
     await sql("postgres", `DROP DATABASE ${own} WITH (FORCE)`);

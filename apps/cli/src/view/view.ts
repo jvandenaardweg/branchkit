@@ -1,8 +1,7 @@
 /**
- * Bare `branchkit` on a terminal: the `tree` overview as a full-screen view you move
- * through and act on — compare a branch's database with the base, copy a connection string, write it into its
- * worktree's env file, fork, checkpoint, reset, restore, promote, pin and drop. This module only routes keys and
- * redraws: ./actions has what a row offers, ./execute does it, and ./frame lays the screen out.
+ * Bare `branchkit` on a terminal: the list of `ls` as a full-screen view you move through and act on. This module only routes
+ * keys and redraws: ./actions has what a row offers, ./plans what some of those show first, ./execute does it, and ./frame lays the
+ * screen out.
  */
 import { homedir } from "node:os";
 
@@ -12,7 +11,6 @@ import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
 import { envFileFor } from "../actions/env-files";
-import { planPromote } from "../actions/promote";
 import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
 import { buildContext, type CliContext } from "../context";
@@ -22,13 +20,12 @@ import { editField, type Field } from "../field";
 import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
 import { changeLines } from "../output/changelog-lines";
-import { lostDataLine, overviewLines } from "../output/diff-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { tableView } from "../output/table-view";
 import { leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
-import { type ListedRow, loadTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
+import { type ListedRow, loadTree, rowLabel, type TreeDb } from "../project-tree";
 import { isCancel, isEnter, type Key, processTerminal, type Terminal } from "../terminal";
 import { fetchLatest, installRelease, type Release } from "../update";
 import { availableUpdate } from "../update-notice";
@@ -40,24 +37,27 @@ import {
   canProvisionHere,
   confirmationFor,
   defaultCheckpointName,
+  hasPlan,
   needsPgTools,
+  type Planned,
   touchedBy,
 } from "./actions";
-import { detailLines } from "./details";
+import { detailLines, titleOf } from "./details";
 import { diffKey, diffPage, type DiffView, openDiff } from "./diff-view";
 import { execute, type Executed } from "./execute";
 import {
+  actionLines,
+  ANY_KEY,
   emptyHint,
-  foldActions,
   helpLines,
   layoutFrame,
-  lineWidth,
-  promoteLines,
-  type PromoteView,
+  planLines,
+  type PlanView,
   type Prompt,
   toolsIssueText,
   updateLines,
 } from "./frame";
+import { planFor } from "./plans";
 
 // Not Esc: it backs out of a question, and one press too many must not close the view.
 const isQuit = (key: Key): boolean => key.name === "q" || (key.ctrl === true && key.name === "c");
@@ -113,7 +113,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   let [ids, tree, primaryFile] = await load();
   let rows: ListedRow[] = [];
   let selected = 0;
-  // A worktree without a database starts on its own row, where n and u are. Right after the setup in the
+  // A worktree without a database starts on its own row, where it can get one. Right after the setup in the
   // primary checkout, the first worktree still to choose is the next step.
   const next = opening === undefined ? undefined : tree.databases.find((db) => db.role === "worktree" && !db.usesBase);
   let selectedName: string | null = tree.databases.find((db) => db.current && db.role === "worktree")?.name ?? next?.name ?? tree.currentDb;
@@ -127,19 +127,16 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
     : opening === undefined
       ? tree.branchWithoutDb === null && canProvisionHere(tree.databases, tree) && !tree.databases.some((db) => db.current && db.usesBase)
-        ? hint("This worktree has no database yet — press n to create it, u to use the shared base, or f on a branch to fork it.")
+        ? hint("This worktree has no database yet. Press enter to give it one, or enter on a branch to start from that one.")
         : null
       : { kind: "status", text: opening, tone: "ok" };
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
-  const actionsAt = (db: ListedRow): Action[] => [
-    ...actionsFor(db, tree.databases, tree).map((action) => {
+  const actionsAt = (db: ListedRow): Action[] =>
+    actionsFor(db, tree.databases, tree).map((action) => {
       const touched = touchedBy(action.id, db, tree.databases, tree, context.naming);
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
-    }),
-    // On every row while the server's client tools are missing: it isn't about the selected database.
-    ...(toolsIssue?.install ? [{ id: "install-tools" as const, key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
-  ];
+    });
 
   /** A page in place of the tree, until a key closes it. */
   let page: (() => string[]) | null = null;
@@ -192,9 +189,6 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
     const layout = layoutFrame(
       {
-        // As many lines as the row with the most shortcuts needs, so moving the selection never moves the panel.
-        actionRows: Math.max(1, ...rows.map((row) => foldActions(actionsAt(row), terminal.columns()).length)),
-        actions: actionsAt(db),
         busy: busyLines(
           jobs.map((candidate) => candidate.activity),
           now
@@ -212,12 +206,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         columns: view.columns,
         empty: emptyHint(tree.databases, tree),
         header: view.facts,
+        offers: [
+          ...(toolsIssue?.install ? [{ key: "i", label: `install pg ${toolsIssue.serverMajor} tools` }] : []),
+          ...(update === null ? [] : [{ key: "v", label: `update to ${update}` }]),
+        ],
         prompt,
         rows: view.rows.map((row) => row.text),
         here: rows.findIndex((row) => row.current),
         selected,
         top,
-        update,
         width: terminal.columns(),
       },
       terminal.rows()
@@ -474,15 +471,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     );
   };
 
-  /** What a page shows while it compares a branch with the base, and the context that comparison reports to. */
-  const comparingPage = (db: TreeDb): { own: CliContext; page: PromoteView } => {
+  /** What a page shows while it looks up `what`, and the context that reports to. */
+  const lookingPage = (what: string): { own: CliContext; page: PlanView } => {
     const activity = startActivity("", Date.now());
     return {
       own: reportingTo(activity),
       page: {
         get body() {
           const line = loadingLine(howFar(activity), activity.startedAt, Date.now());
-          return [`→ compare ${db.name} with ${context.naming.baseDbName}`, painter(terminal.color)("cyan", line)];
+          return [`→ ${what}`, painter(terminal.color)("cyan", line)];
         },
         notes: [],
         prompt: hint("Press Esc to cancel."),
@@ -491,29 +488,29 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   };
 
   /** What a page shows for a branch that could not be `done`. */
-  const failedPage = (db: TreeDb, done: string, error: unknown): PromoteView => ({
+  const failedPage = (db: TreeDb, done: string, error: unknown): PlanView => ({
     body: [`${db.name} was not ${done}`],
     notes: [...failureText(error).split("\n"), ""],
-    prompt: hint("Press any key to go back."),
+    prompt: ANY_KEY,
   });
 
-  /** b: show what a promote changes and loses, and ask. Whether the answer was yes. */
-  const confirmPromote = async (db: TreeDb): Promise<boolean> => {
+  /** Show what `id` changes and loses, and ask. What it takes to do only that when the answer was yes, else null. */
+  const confirmPlan = async (id: Planned, db: TreeDb): Promise<string | null> => {
     const cancel = new AbortController();
-    const { own, page: comparing } = comparingPage(db);
+    const { baseDbName } = context.naming;
+    const { own, page: comparing } = lookingPage(
+      id === "promote" ? `compare ${db.name} with ${baseDbName}` : `find what changed in ${id === "merge" ? db.name : baseDbName}`
+    );
+    let input = "";
     let view = comparing;
-    void moving(planPromote(own, db.name, worktreeOf(db), { signal: cancel.signal }), cancel.signal)
+    const opts = { color: terminal.color, signal: cancel.signal, width: terminal.columns() };
+    void moving(planFor(id, db, own, opts), cancel.signal)
       .then(
-        ({ diff, notes, question }) => {
-          const lost = diff === null ? [] : [lostDataLine(diff, terminal.color)];
-          view = {
-            body: diff === null ? [] : overviewLines(diff, terminal.color, lineWidth(terminal.columns()) - 1),
-            notes: [...lost, ...notes],
-            prompt: { kind: "confirm", question },
-          };
+        (planned) => {
+          ({ input, view } = planned);
         },
         (error: unknown) => {
-          view = failedPage(db, "promoted", error);
+          view = failedPage(db, { merge: "merged", promote: "promoted", sync: "synced" }[id], error);
         }
       )
       .then(draw);
@@ -521,22 +518,22 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const drawn = { view };
     const lines = (): string[] => {
       drawn.view = view;
-      return promoteLines(view, terminal.color, terminal.columns(), terminal.rows());
+      return planLines(view, terminal.color, terminal.columns(), terminal.rows());
     };
     let key: Key;
     do {
       key = await showPage(lines);
     } while (drawn.view === comparing && !isCancel(key) && !isQuit(key));
     cancel.abort();
-    return drawn.view.prompt.kind === "confirm" && key.name === "y";
+    return drawn.view.prompt.kind === "confirm" && key.name === "y" ? input : null;
   };
 
-  /** enter: what a branch's database and the base have that the other has not, to walk through until esc. */
+  /** diff: what a branch's database and the base have that the other has not, to walk through until esc. */
   const browseDiff = async (db: TreeDb): Promise<void> => {
     const { connector } = context.ctx;
     const cancel = new AbortController();
-    const { own, page: comparing } = comparingPage(db);
-    const state: { message: PromoteView; view: DiffView | null } = { message: comparing, view: null };
+    const { own, page: comparing } = lookingPage(`compare ${db.name} with ${context.naming.baseDbName}`);
+    const state: { message: PlanView; view: DiffView | null } = { message: comparing, view: null };
     /** Read what the page now shows and has not read yet: the rows of a table that was opened, or the one row. */
     const read = async (view: DiffView): Promise<void> => {
       view.readingSince = Date.now();
@@ -569,7 +566,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       const key = await showPage(() => {
         const [color, width, height] = [terminal.color, terminal.columns(), terminal.rows()];
         if (state.view === null) {
-          return promoteLines(state.message, color, width, height);
+          return planLines(state.message, color, width, height);
         }
         const { lines, ...drawn } = diffPage(state.view, color, width, height, Date.now());
         // Where the page really is: a scroll past the end stops there.
@@ -591,7 +588,26 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     cancel.abort();
   };
 
-  const run = async (action: Action, db: TreeDb): Promise<void> => {
+  /** enter: what can be done with a row. What was chosen, or null. */
+  const choose = async (db: ListedRow): Promise<Action | null> => {
+    let at = 0;
+    const list = (): string[] => actionLines(titleOf(db), actionsAt(db), at, terminal.color, terminal.columns(), terminal.rows());
+    for (;;) {
+      const key = await showPage(list);
+      const actions = actionsAt(db);
+      if (isEnter(key)) {
+        return actions[at];
+      }
+      if (isCancel(key) || isQuit(key)) {
+        return null;
+      }
+      const to = { down: at + 1, end: actions.length, home: 0, j: at + 1, k: at - 1, up: at - 1 }[key.name ?? ""] ?? at;
+      at = Math.max(0, Math.min(actions.length - 1, to));
+    }
+  };
+
+  /** `shown`: the ids of the databases when the list with this action opened. */
+  const run = async (action: Action, db: TreeDb, shown: DbIds): Promise<void> => {
     if (action.locked) {
       prompt = hint(`${action.label} waits for the running action on this database to finish`);
       return;
@@ -601,32 +617,27 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
     const { id } = action;
-    if (id === "install-tools") {
-      await install();
-      return;
-    }
     if (id === "diff") {
       prompt = null;
       await browseDiff(db);
       return;
     }
-    const shown = ids;
     const question = questionFor(id, db);
-    const agreed = id === "promote" ? await confirmPromote(db) : question === null || (await ask(question));
-    if (!agreed) {
+    /** What the action needs to know of the answer; null for a no. */
+    let input: string | null = "";
+    if (hasPlan(id)) {
+      input = await confirmPlan(id, db);
+    } else if (id === "checkpoint") {
+      input = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
+    } else if (question !== null && !(await ask(question))) {
+      input = null;
+    }
+    if (input === null) {
       prompt = hint("cancelled");
       return;
     }
-    let input = "";
-    if (id === "checkpoint") {
-      const name = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
-      if (name === null) {
-        prompt = hint("cancelled");
-        return;
-      }
-      input = name;
-    }
-    // A job that finished while the question was up may have changed the tree: ask again.
+    // A job that finished while the list or the question was up may have changed the tree: ask again.
+    draw();
     const fresh = actionsAt(rows[selected]).find((candidate) => candidate.id === id);
     if (rows[selected].name !== db.name || !fresh || fresh.locked) {
       prompt = hint("the tree changed meanwhile — nothing done");
@@ -671,6 +682,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         await showPage(() => helpLines(terminal.color, terminal.columns()));
       } else if (key.name === "v" && !key.ctrl && update !== null) {
         await offerUpdate();
+      } else if (key.name === "i" && !key.ctrl && toolsIssue?.install) {
+        await install();
       } else if (key.ctrl && key.name === "r") {
         // What other terminals, the desktop app or psql changed since this view last looked.
         // Not waited for: behind a running clone it takes as long as that does, and keys must keep working.
@@ -694,12 +707,12 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         move(0);
       } else if (key.name === "end") {
         move(rows.length - 1);
-      } else if (key.name !== "resize") {
-        const db = rows[selected];
-        const pressed = isEnter(key) ? "enter" : key.name;
-        const action = actionsAt(db).find((candidate) => !key.ctrl && candidate.key === pressed);
-        if (action) {
-          await run(action, db);
+      } else if (isEnter(key)) {
+        const [db, shown] = [rows[selected], ids];
+        prompt = null;
+        const action = await choose(db);
+        if (action !== null) {
+          await run(action, db, shown);
         }
       }
     }

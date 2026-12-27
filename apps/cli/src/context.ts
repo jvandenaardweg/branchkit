@@ -54,6 +54,12 @@ export interface CliContext {
   worktreePath: string;
 }
 
+/** What the primary checkout is on while that works on the base; null when its branch has a database of its own. */
+export async function primaryOnBase({ mainWorktreeRoot }: CliContext): Promise<{ branch: string | null } | null> {
+  const { branch, worksOnBase } = await readWorktreeIdentity(mainWorktreeRoot);
+  return worksOnBase ? { branch } : null;
+}
+
 /** The branch whose work the base has, as far as git can tell. */
 export async function mainBranch({ mainWorktreeRoot }: Pick<CliContext, "mainWorktreeRoot">): Promise<string | null> {
   return (await findMainBranch(mainWorktreeRoot))?.name ?? null;

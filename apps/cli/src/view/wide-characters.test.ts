@@ -55,7 +55,6 @@ describe("the database views with wide characters in a path", () => {
     }
     const { lines } = layoutFrame(
       {
-        actions: [],
         busy: [],
         color: false,
         columns: view.columns,

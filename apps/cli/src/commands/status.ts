@@ -105,7 +105,7 @@ export function statusLines(
     const { clients, wrong } = apps;
     const about = apps.state === "wrong" ? wrong : [uses];
     const meant = clients.filter(({ databases }) => databases === null || databases.some((database) => about.includes(database)));
-    const who = `${few(meant.map(({ command, pid }) => `${escaped(command)} (pid ${pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
+    const who = `${few(meant.map((client) => `${escaped(client.command)} (pid ${client.pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
     return {
       none: "none connected",
       ok: `${paint("green", "✓")} ${who} ${uses}`,

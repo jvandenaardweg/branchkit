@@ -2,12 +2,7 @@
  * `branchkit ls` as text: the databases as a tree, each with its state.
  */
 import { formatSize } from "@branchkit/core/format-size";
-import {
-  migrationPillLabel,
-  type MigrationPillLabel,
-  type MigrationStatus,
-  type StatusTone,
-} from "@branchkit/core/promote-presentation";
+import { migrationPillLabel, type MigrationPillLabel, type MigrationStatus, type StatusTone } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
 import { isListed, type ListedRow, rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";

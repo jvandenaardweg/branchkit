@@ -29,10 +29,10 @@ export function emptyHint(dbs: TreeDb[], { branchWithoutDb }: Pick<Scope, "branc
     return [];
   }
   if (branchWithoutDb !== null) {
-    return ["No branch databases yet.", `Press n to give ${branchWithoutDb} its own, or run \`branchkit new\`.`];
+    return ["No branch databases yet.", `Press enter to give ${branchWithoutDb} its own, or run \`branchkit new\`.`];
   }
   return dbs.some((db) => db.role === "worktree")
-    ? ["No branch databases yet.", "Select a worktree and press n, or run `branchkit new` in it."]
+    ? ["No branch databases yet.", "Select a worktree and press enter, or run `branchkit new` in it."]
     : [
         "No branch databases yet.",
         "Any branch but the main one can have its own: run `branchkit new` on it.",
@@ -49,17 +49,20 @@ function pageLines(body: string[], footer: string[], width: number, height: numb
   return lines.slice(-height).map((line) => clip(` ${line}`, lineWidth(width)));
 }
 
-/** What the page `b` opens shows. */
-export interface PromoteView {
+/** Under a page that has nothing to ask. */
+export const ANY_KEY: Prompt = { kind: "status", text: "Press any key to go back.", tone: "info" };
+
+/** What a page shows that first says what an action would do, or why it can't be done. */
+export interface PlanView {
   body: string[];
-  /** Above the prompt: what is lost, the warnings, or why a promote is refused. */
+  /** Above the prompt: what is lost, the warnings, or why it is refused. */
   notes: string[];
-  /** The question, or a hint while the databases are compared and when a promote is refused. */
+  /** The question, or a hint while that is looked up and when there is nothing to ask. */
   prompt: Prompt;
 }
 
-/** The page `b` opens: what a promote changes and loses, and whether to do it. */
-export function promoteLines(view: PromoteView, color: boolean, width: number, height: number): string[] {
+/** That page: what an action changes and loses, and whether to do it. */
+export function planLines(view: PlanView, color: boolean, width: number, height: number): string[] {
   const paint = painter(color);
   const room = Math.max(20, lineWidth(width) - 2);
   const prompt = promptLines(view.prompt, paint, room);
@@ -86,9 +89,6 @@ export function updateLines(
 }
 
 export interface Frame {
-  /** Lines the shortcuts always take: the most any row needs at this width, so the panel never moves with the selection. */
-  actionRows?: number;
-  actions: Action[];
   color: boolean;
   /** A line per action running in the background (see busyLines); empty when none is. */
   busy: string[];
@@ -102,20 +102,28 @@ export interface Frame {
   details: Array<{ label: string; value: string }>;
   /** The header's facts, unstyled: the project first. */
   header: string[];
+  /** Keys that are there now and then, such as the one for a newer Branchkit, by how long they stay on a narrow terminal. */
+  offers?: KeyHelp[];
   prompt: Prompt | null;
   /** Each row already drawn by tableView, to the width less the four-column gutter. */
   rows: string[];
   selected: number;
   /** The first row shown; the caller keeps it, so the view scrolls only when it has to. */
   top: number;
-  /** A newer Branchkit to offer among the view's own keys. */
-  update?: string | null;
   /** The terminal's width, for the panel's rules. */
   width: number;
 }
 
-const MOVE_HELP = [
+interface KeyHelp {
+  key: string;
+  label: string;
+}
+
+const keyLine = (keys: KeyHelp[], color: boolean): string => keys.map(({ key, label }) => `${keycap(key, color)} ${label}`).join("  ");
+
+const MOVE_HELP: KeyHelp[] = [
   { key: "↑↓", label: "select" },
+  { key: "enter", label: "what you can do" },
   { key: "ctrl+r", label: "reload" },
   { key: "?", label: "help" },
   { key: "q", label: "quit" },
@@ -126,15 +134,16 @@ export function helpLines(color: boolean, width: number): string[] {
   const paint = painter(color);
   const keys: Array<[string, string]> = [
     ["↑↓  j k", "select a row"],
+    ["enter", "what you can do with it"],
     ["PgUp PgDn", "move a page"],
     ["Home End", "the first and the last row"],
     ["ctrl+r", "reload: read the databases again"],
-    ["v", "install a newer Branchkit, when there is one"],
+    ["i  v", "install what is offered"],
     ["?", "this help"],
     ["q", "quit (ctrl+c also while an action runs)"],
   ];
   const notes = [
-    "The keys next to ACTIONS act on the selected row. An action that loses data asks first: y confirms, any other key cancels.",
+    "What loses data asks first: y confirms, any other key cancels.",
     "While you type a name: Enter saves it, Esc cancels, ctrl+u clears it.",
     "⌂ marks the worktree you are in.",
   ];
@@ -151,32 +160,34 @@ export function helpLines(color: boolean, width: number): string[] {
   ].map((line) => clip(line, lineWidth(width)));
 }
 
+/** The page enter opens: what can be done with the row called `title`, with the cursor on the action at `at`. */
+export function actionLines(title: string, actions: Action[], at: number, color: boolean, width: number, height: number): string[] {
+  const paint = painter(color);
+  const labelWidth = Math.max(...actions.map(({ label }) => label.length));
+  const rows = actions.map(({ about, label, locked }, index) => {
+    const text = `${label.padEnd(labelWidth)}  `;
+    const said = locked ? "waits for what is running" : about;
+    return `${index === at ? paint("cyan", "❯") : " "} ${locked ? paint("dim", text) : text}${paint("dim", said)}`;
+  });
+  // The title and the keys take four lines. On a short terminal, the list goes along with the cursor.
+  const room = Math.max(1, height - 4);
+  const top = Math.max(0, Math.min(at - Math.floor(room / 2), rows.length - room));
+  const keys = keyLine(
+    [
+      { key: "↑↓", label: "select" },
+      { key: "enter", label: "do it" },
+      { key: "esc", label: "back" },
+    ],
+    color
+  );
+  return pageLines([paint("bold", title), "", ...rows.slice(top, top + room)], [keys], width, height);
+}
+
 /** Under this many tree rows, the detail panel gives its room back and keeps only its title. */
 const MIN_TREE_ROWS = 3;
 
-const ACTIONS_LABEL = " ACTIONS  ";
-
 /** The widest a drawn line may be: one short of the terminal, whose last column a line-clearing code can wipe. */
 export const lineWidth = (width: number): number => Math.max(1, width - 1);
-
-/** A row's shortcuts in the lines they take on a terminal `width` wide; always at least one line. */
-export function foldActions<T extends { key: string; label: string }>(actions: T[], width: number): T[][] {
-  const rows: T[][] = [[]];
-  let used = ACTIONS_LABEL.length;
-  for (const action of actions) {
-    // `[k] label`, and two spaces before it when it is not the first on its line.
-    const length = action.key.length + 3 + action.label.length;
-    let row = rows[rows.length - 1];
-    if (row.length > 0 && used + 2 + length > lineWidth(width)) {
-      row = [];
-      rows.push(row);
-      used = ACTIONS_LABEL.length;
-    }
-    used += (row.length > 0 ? 2 : 0) + length;
-    row.push(action);
-  }
-  return rows;
-}
 
 /** The header within `width`: first set closer, then whole facts go from the end, so nothing reads as a typo. */
 function fitHeader(facts: string[], width: number, paint: Parameters<typeof headerLine>[1]): string {
@@ -192,32 +203,24 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
 
 /**
  * Lines of a frame for a terminal `height` rows tall; returns the scroll offset that keeps the selection in view.
- * No line is wider than the terminal: a wrapped one would push the header off the top. The shortcuts, the
- * progress and the prompt fold onto further lines instead (all of each has to stay readable), the rest is cut.
- * Nor are there more lines than the terminal has: the selected row, its shortcuts and the question are the last to go.
+ * No line is wider than the terminal: a wrapped one would push the header off the top. The progress and the
+ * prompt fold onto further lines instead (all of each has to stay readable), the rest is cut.
+ * Nor are there more lines than the terminal has: the selected row and the question are the last to go.
  */
 export function layoutFrame(frame: Frame, height: number): { lines: string[]; top: number } {
   const paint = painter(frame.color);
   const width = lineWidth(frame.width);
   const fold = (text: string): string[] => (textWidth(text) <= width ? [text] : wrap(text, width));
-  const actionRows = foldActions(frame.actions, frame.width);
-  const actions = Array.from({ length: Math.max(actionRows.length, frame.actionRows ?? 0) }, (_, index) => {
-    const row = (actionRows[index] ?? []).map(
-      (action) => `${keycap(action.key, frame.color, action.locked)} ${action.locked ? paint("dim", action.label) : action.label}`
-    );
-    const label = index === 0 ? ` ${paint("dim", "ACTIONS")}  ` : " ".repeat(ACTIONS_LABEL.length);
-    return index === 0 && row.length === 0 ? `${label}${paint("dim", "none here")}` : row.length === 0 ? "" : `${label}${row.join("  ")}`;
-  });
-  // The view's own keys keep to one line: on a narrow terminal the ones the help page also lists go, never `q quit`.
-  // The update goes last: it is offered again after every command.
-  let moves = frame.update ? [...MOVE_HELP, { key: "v", label: `update to ${frame.update}` }] : MOVE_HELP;
-  for (const dropped of ["ctrl+r", "↑↓", "v"]) {
-    if (foldActions(moves, frame.width).length > 1) {
-      moves = moves.filter((entry) => entry.key !== dropped);
+  // The keys keep to one line: on a narrow terminal the ones the help page also lists go, never `q quit`. An offer goes last: it is
+  // made again after every command.
+  const offers = frame.offers ?? [];
+  let moves = [...MOVE_HELP, ...offers];
+  for (const dropped of ["ctrl+r", "↑↓", ...offers.map(({ key }) => key).toReversed(), "enter"]) {
+    if (textWidth(keyLine(moves, false)) >= width) {
+      moves = moves.filter(({ key }) => key !== dropped);
     }
   }
-  const move = moves.map(({ key, label }) => `${keycap(key, frame.color)} ${label}`).join("  ");
-  // header, blank, columns, …rows…, rule, …panel…, rule, …actions…, move, blank, …status…
+  // header, blank, columns, …rows…, rule, …panel…, rule, keys, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.
   const status = [
@@ -227,7 +230,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   if (status.length === 0) {
     status.push("");
   }
-  const fixed = 7 + actions.length + status.length;
+  const fixed = 7 + status.length;
   // On a short terminal the tree comes first: the panel keeps only its title.
   const panelHeight = height - fixed - DETAIL_HEIGHT < MIN_TREE_ROWS ? 1 : DETAIL_HEIGHT;
   const room = Math.max(1, height - fixed - panelHeight);
@@ -271,8 +274,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     rule,
     ...panel,
     rule,
-    ...actions,
-    ` ${paint("dim", "MOVE   ")}  ${move}`,
+    ` ${keyLine(moves, frame.color)}`,
     "",
     ...status,
   ];

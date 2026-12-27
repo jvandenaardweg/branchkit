@@ -882,7 +882,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     tty = fakeTty({ columns: 120, rows: 40 });
     machine.hidesVersion = true;
     const again = runCli(["--worktree", feature], defaultIo());
-    await press("shop_snapshot", "q");
+    await press("not chosen yet", "q");
     expect(await again).toBe(0);
     expect(tty.written()).not.toContain("Use this setup?");
     expect(tty.written()).toMatch(/localhost:\d+/);
