@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { treeOf } from "../testing/tree";
 import { tableView } from "./table-view";
+import { painter } from "./text-width";
 import type { RenderOptions } from "./tree-lines";
 
 const naming = defaultNamingForBase("shop_development");
@@ -89,5 +90,32 @@ describe("tableView", () => {
     }
     expect(rows[1]).toContain("▲ 1 not on main");
     expect(rows[1]).toContain("…");
+  });
+
+  describe("while a database is looked for", () => {
+    const found = (find: string, color = false): string[] => tableView(dbs, { ...options, color, find }).rows.map((row) => row.text);
+
+    it("shows only the names with those letters in that order, the best match first, without the lines of the tree", () => {
+      expect(found("dev").map((row) => /\S+(?= {2})/.exec(row.slice(2))?.[0])).toEqual([
+        "shop_dev_me_5f6376",
+        "shop_development",
+        "shop_dev_feat_report_data",
+      ]);
+      expect(found("ftrep")).toEqual([expect.stringMatching(/^○ shop_dev_feat_report_data +1\.8 GB/)]);
+      expect(found("data feat")).toHaveLength(1);
+      expect(found("zz")).toEqual([]);
+    });
+
+    it("finds all of them, however many there are", () => {
+      const many = Array.from({ length: 30 }, (_, index) => ({ ...dbs[0], name: `shop_dev_${index}` }));
+      expect(tableView(many, { ...options, find: "sd" }).rows).toHaveLength(30);
+    });
+
+    it("marks the letters it was found by, and keeps the columns where they were", () => {
+      const mark = (letters: string): string => painter(true)(["cyan", "underline"], letters);
+      expect(found("me5", true)[0]).toContain(`shop_dev_${mark("me")}_${mark("5")}f6376`);
+      const { columns } = tableView(dbs, options);
+      expect(found("me5")[0].indexOf("▲")).toBe(columns.indexOf("STATUS"));
+    });
   });
 });

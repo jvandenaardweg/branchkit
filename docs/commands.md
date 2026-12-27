@@ -41,7 +41,7 @@ Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and 
   Here, `fix-tax` has one that isn't on main yet.
 
 In a terminal you can walk through the list with the arrow keys. Press `enter` to choose what to do
-with the selected database.
+with the selected database. With a long list, press `/` and type a few letters of the name.
 
 `branchkit status` tells you about one database: the one you're using now.
 

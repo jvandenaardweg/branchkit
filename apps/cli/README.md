@@ -194,7 +194,8 @@ other databases. What would touch a database that a running action holds has to 
 `q` does not quit while an action runs; `ctrl+c` does, and a clone it can't stop halfway is finished first.
 
 `write env file` writes [the same file `new` does](#which-env-file). `copy url` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
-falling back to the terminal's own clipboard (OSC 52), which also works over SSH. `?` lists the view's keys, `ctrl+r`
+falling back to the terminal's own clipboard (OSC 52), which also works over SSH. `/` finds a database: type some letters of
+its name in the right order, such as `adsa` for `shop_dev_add_sale`, and `Enter` goes to it. `?` lists the view's keys, `ctrl+r`
 reads the databases again after something else changed them, `Esc` backs out of a list or a question, and
 `q` quits. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `ls`, for scripts and agents.

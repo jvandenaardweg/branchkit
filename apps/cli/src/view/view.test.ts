@@ -379,8 +379,9 @@ describe("layoutFrame on a narrow terminal", () => {
     layoutFrame({ ...frame, offers, width }, 30).lines.find((line) => line.includes("[q] quit"));
 
   it("keeps the keys on one line, dropping what the help page also lists before quit", () => {
-    expect(keysAt(80)).toBe(" [↑↓] select   [enter] what you can do   [ctrl+r] reload   [?] help   [q] quit");
-    expect(keysAt(74)).toBe(" [↑↓] select   [enter] what you can do   [?] help   [q] quit");
+    expect(keysAt(92)).toBe(" [↑↓] select   [enter] what you can do   [/] find   [ctrl+r] reload   [?] help   [q] quit");
+    expect(keysAt(80)).toBe(" [↑↓] select   [enter] what you can do   [/] find   [?] help   [q] quit");
+    expect(keysAt(70)).toBe(" [↑↓] select   [enter] what you can do   [?] help   [q] quit");
     expect(keysAt(50)).toBe(" [enter] what you can do   [?] help   [q] quit");
     expect(keysAt(30)).toBe(" [?] help   [q] quit");
   });
@@ -412,6 +413,11 @@ describe("layoutFrame on a narrow terminal", () => {
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
   });
 
+  it("says what ends the typing where that is not saving", () => {
+    const prompt = { help: "esc back", kind: "input" as const, label: "Find", value: "abc" };
+    expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("Find: abc   esc back");
+  });
+
   it("says which row of how many it is only when there are more than fit", () => {
     const wide = { ...frame, prompt: null, width: 100 };
     const first = (rows: number, height: number): string => {
@@ -439,11 +445,11 @@ describe("helpLines", () => {
   it("lists the view's keys and stays within the terminal's width", () => {
     const wide = helpLines(false, 100);
 
-    expect(wide).toContain(" ctrl+r     reload: read the databases again");
+    expect(wide).toContain(" ctrl+r     read the databases again");
     expect(wide).toContain(" q          quit (ctrl+c also while an action runs)");
     expect(wide.at(-1)).toBe(" Press any key to go back.");
     // Narrow: a description goes on under itself instead of being cut.
-    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" ctrl+r     reload: read the databases", "            again"]));
+    expect(helpLines(false, 40)).toEqual(expect.arrayContaining([" q          quit (ctrl+c also while an", "            action runs)"]));
     expect(Math.max(...helpLines(false, 40).map((line) => line.length))).toBeLessThanOrEqual(39);
     expect(helpLines(false, 40).length).toBeLessThanOrEqual(24);
   });

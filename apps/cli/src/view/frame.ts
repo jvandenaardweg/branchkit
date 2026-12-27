@@ -20,7 +20,7 @@ export function toolsIssueText(issue: ToolsIssue): string {
 /** What the footer shows under the tree. */
 export type Prompt =
   | { kind: "confirm"; question: string }
-  | { cursor?: number; kind: "input"; label: string; value: string }
+  | { cursor?: number; help?: string; kind: "input"; label: string; value: string }
   | { kind: "status"; text: string; tone: "error" | "info" | "loading" | "ok" };
 
 /** What the view says where the branch databases will be, while there are none; empty once there is one. */
@@ -119,6 +119,7 @@ type KeyHelp = readonly [key: string, label: string];
 const MOVE_HELP: KeyHelp[] = [
   ["↑↓", "select"],
   ["enter", "what you can do"],
+  ["/", "find"],
   ["ctrl+r", "reload"],
   ["?", "help"],
   ["q", "quit"],
@@ -132,7 +133,8 @@ export function helpLines(color: boolean, width: number): string[] {
     ["enter", "what you can do with it"],
     ["PgUp PgDn", "move a page"],
     ["Home End", "the first and the last row"],
-    ["ctrl+r", "reload: read the databases again"],
+    ["/", "find a database by name"],
+    ["ctrl+r", "read the databases again"],
     ["i  v", "install what is offered"],
     ["?", "this help"],
     ["q", "quit (ctrl+c also while an action runs)"],
@@ -203,7 +205,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   // made again after every command.
   const offers = frame.offers ?? [];
   let moves = [...MOVE_HELP, ...offers];
-  for (const dropped of ["ctrl+r", "↑↓", ...offers.map(([key]) => key).toReversed(), "enter"]) {
+  for (const dropped of ["ctrl+r", "/", "↑↓", ...offers.map(([key]) => key).toReversed(), "enter"]) {
     if (textWidth(keyLine(false, ...moves)) >= width) {
       moves = moves.filter(([key]) => key !== dropped);
     }
@@ -289,10 +291,11 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
       return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
     }
     case "input": {
+      const help = prompt.help ?? INPUT_HELP;
       const room = Math.max(1, width - textWidth(prompt.label) - 3);
       const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
-      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + INPUT_HELP.length <= width;
-      return fits ? [`${typed}  ${paint("dim", INPUT_HELP)}`] : [typed, paint("dim", INPUT_HELP)];
+      const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + help.length <= width;
+      return fits ? [`${typed}  ${paint("dim", help)}`] : [typed, paint("dim", help)];
     }
     default: {
       return (textWidth(prompt.text) <= width ? [prompt.text] : wrap(prompt.text, width)).map((line) => paint(TONE[prompt.tone], line));

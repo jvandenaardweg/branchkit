@@ -1,8 +1,9 @@
 import { formatSize } from "@branchkit/core/format-size";
+import { go as search } from "fuzzysort";
 
 import { type ListedRow, rowLabel, type TreeDb } from "../project-tree";
-import { escaped, formatAge, lock, shorten, tilde } from "./text";
-import { cut, painter, textWidth } from "./text-width";
+import { clip, escaped, formatAge, lock, shorten, tilde } from "./text";
+import { painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
 /** The interactive view's tree: fixed columns under a header row, the worktree path last so it is the one cut short. */
@@ -17,7 +18,8 @@ export interface TableView {
 /** `14m ago` → `14m`: the AGE column's compact form. */
 const shortAge = (iso: string, now: number): string => formatAge(iso, now).replace(/ ago$/, "").replace("just now", "now");
 
-export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number }): TableView {
+/** `find`: only the databases with these letters in their name, in this order, the best match first. All of them when it is empty. */
+export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number; find?: string }): TableView {
   const paint = painter(options.color);
   const cells = treeLines(dbs).map(({ db, prefix }) => {
     const pill = status(db);
@@ -51,10 +53,19 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
       "  "
     )
   );
-  const rows = cells.map((c) => {
+  // All that match, a weak match too. In this order the lines of the tree lead nowhere.
+  const shown = options.find
+    ? search(options.find, cells, { key: "name", limit: 0, threshold: 0 }).map((result) => ({
+        ...result.obj,
+        name: result.highlight((letters) => paint(["cyan", "underline"], letters)).join(""),
+        prefix: "",
+      }))
+    : cells;
+  const rows = shown.map((c) => {
     const { char, style } = glyph(c.db);
     // The end of a long name goes, never the lock.
-    const name = cut(c.name, nameWidth - c.prefix.length - 2 - textWidth(c.lock)) + c.lock;
+    const room = nameWidth - c.prefix.length - 2 - textWidth(c.lock);
+    const name = (textWidth(c.name) <= room ? c.name : `${clip(c.name, room - 1)}…`) + c.lock;
     const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
     const statusText = c.pill ? paint(c.pill.style, c.pill.text) : "";
     const worktree = shorten(c.worktree, worktreeWidth);
