@@ -6,7 +6,8 @@ import { join } from "node:path";
 import type { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildProgram, defaultIo, nearestVerb, runCli } from "./program";
+import { HELP } from "./help";
+import { buildProgram, defaultIo, runCli } from "./program";
 import { type FakeTty, fakeTty } from "./testing/fake-tty";
 
 const io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: () => undefined };
@@ -67,14 +68,18 @@ describe("--json", () => {
 });
 
 describe("help", () => {
-  it("answers `help` like --help: the verbs by what they are for, then examples", async () => {
+  const verbs = (): string[] => buildProgram(io).commands.map((command) => command.name());
+
+  it("answers `help` like --help: a page that fits on a screen, with every command on it", async () => {
     const help = await cli("help");
 
-    expect(help.code).toBe(0);
-    expect(help.out).toBe((await cli("--help")).out);
-    expect(help.out.match(/^[A-Z][a-z]+:$/gm)).toEqual(["Options:", "Setup:", "Everyday:", "Inspect:", "Destructive:", "Examples:"]);
-    expect(help.out).toMatch(/Destructive:\n {2}reset[^]*\n {2}rm /);
-    expect(help.out).toContain("branchkit run -- npm run dev   start your app");
+    expect(help).toEqual({ code: 0, err: "", out: HELP });
+    expect((await cli("--help")).out).toBe(HELP);
+    const lines = HELP.split("\n");
+    expect(lines.length).toBeLessThanOrEqual(30);
+    expect(lines.filter((line) => line.length > 80)).toEqual([]);
+    const words = new Set(HELP.split(/[^a-z-]+/));
+    expect(verbs().filter((verb) => !words.has(verb))).toEqual([]);
   });
 
   it("answers `help <verb>` like `<verb> --help`", async () => {
@@ -82,7 +87,8 @@ describe("help", () => {
 
     expect(help.out).toContain("Usage: branchkit new [options]");
     expect(help.out).toBe((await cli("new", "--help")).out);
-    expect(help.out).not.toContain("Examples:");
+    // With what every command takes, which the short page only names.
+    expect(help.out).toMatch(/Global Options:[^]*--worktree <path>[^]*--url [^]*--allow-remote[^]*--json [^]*--yes /);
   });
 
   it("suggests the verb a typo was meant to be, and exits 2", async () => {
@@ -137,30 +143,34 @@ describe("help", () => {
     ["add branch checkout clone create switch fork", ["new"]],
     ["branches list log", ["ls", "tree"]],
     ["commit save snapshot stash", ["checkpoint"]],
+    ["checkpoints snapshots", ["checkpoint"]],
     ["restore revert undo", ["checkpoint", "merge"]],
     ["fetch pull rebase sync push", ["merge"]],
     ["delete drop remove", ["rm", "prune"]],
     ["lock pin", ["protect"]],
     ["clean cleanup gc", ["prune"]],
+    ["base disable ignore share shared skip use use-shared", ["use-base", "new"]],
+    ["connection connections doctor info verify which whoami", ["status", "check"]],
+    ["dev exec start", ["run"]],
+    ["hooks", ["hook"]],
+    ["self-update upgrade", ["update"]],
+    ["settings", ["config"]],
   ])("names a verb that exists instead of %s", async (words, instead) => {
     for (const word of words.split(" ")) {
       const [, advice] = (await cli(word)).err.split("\n");
       expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
-    const verbs = buildProgram(io).commands.map((command) => command.name());
-    expect(verbs).toEqual(expect.arrayContaining(instead));
+    expect(verbs()).toEqual(expect.arrayContaining(instead));
   });
 
-  it("only suggests a verb that is close", () => {
-    const verbs = ["init", "new", "use-base", "run", "env", "check", "diff", "ls", "tree", "reset", "rm", "checkpoint", "skill"];
+  it("answers what comes after a group that other tools have", async () => {
+    const advice = async (...argv: string[]): Promise<string> => (await cli(...argv)).err.split("\n").slice(1).join("\n");
 
-    expect(nearestVerb("chekpoint", verbs)).toBe("checkpoint");
-    expect(nearestVerb("usebase", verbs)).toBe("use-base");
-    expect(nearestVerb("rest", verbs)).toBe("reset");
-    expect(nearestVerb("ld", verbs)).toBe("ls");
-    expect(nearestVerb("stash", verbs)).toBeNull();
-    expect(nearestVerb("db", verbs)).toBeNull();
-    expect(nearestVerb("x", [])).toBeNull();
+    expect(await advice("db", "reset")).toBe("Leave `db` out: `branchkit reset`");
+    expect(await advice("db", "drop", "add-sale", "--force")).toBe(await advice("drop"));
+    expect(await advice("db")).toBe("`branchkit ls` lists the databases");
+    expect(await advice("databases", "--all")).toBe("`branchkit ls` lists the databases");
+    expect(await advice("db", "frobnicate")).toBe("");
   });
 });
 

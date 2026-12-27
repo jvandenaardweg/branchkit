@@ -11,9 +11,11 @@ import { Command, CommanderError, InvalidArgumentError, Option } from "commander
 
 import type { InitOptions } from "./commands/init/init";
 import type { MergeOptions } from "./commands/merge";
+import { HELP } from "./help";
 import { folderOf, type Globals, type Io, print } from "./io";
 import { movingLine } from "./output/loading";
 import { systemName, VERSION } from "./version";
+import { insteadOf, nearestVerb, NEW_BRANCH } from "./words";
 
 /** Ends a command with a code of its own, when there is nothing more to print. */
 class ExitWithError extends Error {
@@ -26,54 +28,13 @@ class ExitWithError extends Error {
   }
 }
 
-/** The verb closest to a mistyped one, when it is close enough to be what was meant. */
-export function nearestVerb(typed: string, verbs: string[]): string | null {
-  const distance = (a: string, b: string): number => {
-    let row = [...Array.from({ length: b.length + 1 }).keys()];
-    for (let i = 1; i <= a.length; i += 1) {
-      const next = [i];
-      for (let j = 1; j <= b.length; j += 1) {
-        next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
-      }
-      row = next;
-    }
-    return row[b.length];
-  };
-  const [best] = verbs.map((verb) => ({ away: distance(typed, verb), verb })).sort((a, b) => a.away - b.away);
-  // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `stash` is another word.
-  return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
-}
-
-const NEW_BRANCH =
-  "Git makes the branch: `git switch -c <branch>`, or `git worktree add <path> -b <branch>` for a folder of its own. Then `branchkit new` on it";
-
-/** Words of git, and like them, that are no verb here, with what does that to a database. */
-const OTHER_WORDS: Array<[words: string[], instead: string]> = [
-  [["add", "branch", "checkout", "clone", "create", "switch"], NEW_BRANCH],
-  [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
-  [["branches", "list", "log"], "`branchkit ls` lists the branch databases, `branchkit tree` shows which was copied from which"],
-  [["commit", "save", "snapshot", "stash"], "`branchkit checkpoint save <name>` keeps the database as it is now, to go back to"],
-  [
-    ["restore", "revert", "undo"],
-    "`branchkit checkpoint restore <name>` goes back to a checkpoint, `branchkit merge --undo` takes the last merge back",
-  ],
-  [["fetch", "pull", "rebase", "sync"], "`branchkit merge main`, on a branch, brings what the base changed into its database"],
-  [["push"], "`branchkit merge <branch>`, on the main branch, brings what a branch changed into the base"],
-  [
-    ["delete", "drop", "remove"],
-    "`branchkit rm` drops this branch's database, `branchkit prune` those of worktrees and branches that are gone",
-  ],
-  [["lock", "pin"], "`branchkit protect` keeps a branch's database from being dropped or replaced"],
-  [["clean", "cleanup", "gc"], "`branchkit prune` drops the databases of worktrees and branches that are gone"],
-];
-
-function unknownVerbText(program: Command, typed: string): string {
-  const instead = OTHER_WORDS.find(([words]) => words.includes(typed))?.[1];
+function unknownVerbText(program: Command, typed: string[]): string {
   const verbs = program.commands.map((command) => command.name());
-  const meant = instead === undefined ? nearestVerb(typed, verbs) : null;
+  const instead = insteadOf(typed, verbs);
+  const meant = instead === null ? nearestVerb(typed[0], verbs) : null;
   const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
-  const error = `error: unknown command '${typed}'${guess} (\`branchkit help\` lists the commands)`;
-  return instead === undefined ? error : `${error}\n${instead}`;
+  const error = `error: unknown command '${typed[0]}'${guess} (\`branchkit help\` lists the commands)`;
+  return instead === null ? error : `${error}\n${instead}`;
 }
 
 /** The verbs that act on the worktree they run in, and take no name. */
@@ -87,7 +48,7 @@ function withAdvice(program: Command, error: string): string {
   }
   // Of `checkout -b x` commander only says that there is no `-b`.
   if (error.startsWith("error: unknown option") && !program.commands.some((command) => command.name() === typed)) {
-    return unknownVerbText(program, typed);
+    return unknownVerbText(program, program.args);
   }
   if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
     return error;
@@ -104,12 +65,6 @@ const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promis
   Promise.reject(
     new RefusalError(`nothing is done yet. ${prompt} Pass ${flags ?? "--yes"} once the user has agreed to this`, { code: "NEEDS_YES" })
   );
-
-const EXAMPLES = `
-Examples:
-  branchkit                      browse this project's databases and act on them
-  branchkit new                  give the worktree you are in its own database
-  branchkit run -- npm run dev   start your app on the database this worktree uses`;
 
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
@@ -177,21 +132,22 @@ export function buildProgram(io: Io): Command {
     .description(
       "Database branching for local Postgres: any git worktree or branch can get its own database, cloned from your dev database."
     )
-    .option("--worktree <path>", "the worktree to act on (default: the current directory)")
+    .option("--worktree <path>", "the worktree to act on, instead of the one you are in")
     .option(
       "--url <connection-string>",
-      "base database URL (default: what `init` saved, then $DATABASE_URL, then DATABASE_URL in the primary checkout's .env)"
+      "the dev database (default: what `init` saved, then $DATABASE_URL, then the .env of the primary checkout)"
     )
-    .option("--allow-remote", "accept a connection string whose host is not this machine", false)
-    .option("--json", "print the result as one JSON object on stdout", false)
-    .option("-y, --yes", "skip the confirmation of destructive commands", false)
+    .option("--allow-remote", "accept a connection string whose host is not this machine")
+    .option("--json", "print the result as one JSON object on stdout")
+    .option("-y, --yes", "don't ask before something is dropped or replaced")
     .exitOverride()
     .configureOutput({
       outputError: (text, write) => write(withAdvice(program, text)),
       writeErr: (text) => io.err(text.trimEnd()),
       writeOut: (text) => io.out(text.trimEnd()),
     })
-    .addHelpText("after", EXAMPLES)
+    // Only the names of the options that every command has are in the help of the program itself.
+    .configureHelp({ showGlobalOptions: true })
     // Not commander's own `version`, which would need the text at every launch.
     .on("option:version", () => {
       // Only the number for a script. `update` of every release compares that too, before it installs the next one.
@@ -200,7 +156,6 @@ export function buildProgram(io: Io): Command {
     });
 
   program
-    .commandsGroup("Setup:")
     .command("init")
     .description("set this repo up: base database, env file and first snapshot — guided on a terminal, from flags otherwise")
     // Not --env-file: node takes that flag for itself, even after the script name.
@@ -214,7 +169,6 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .commandsGroup("Everyday:")
     .command("new")
     .description("create this worktree's database (if missing) and write its URL into the worktree's env file")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
@@ -240,7 +194,6 @@ export function buildProgram(io: Io): Command {
     .action(run(async (globals) => (await import("./commands/run")).runEnv(globals, io)));
 
   program
-    .commandsGroup("Inspect:")
     .command("status")
     .description("show which database this worktree uses, what it was copied from, its migrations, app and checkpoints")
     .action(
@@ -320,7 +273,6 @@ export function buildProgram(io: Io): Command {
     .description(
       "bring what a branch changed into the base, or, in a worktree, what the base changed into its database; keeps the rest (experimental)"
     )
-    .helpGroup("Everyday:")
     .option("--take <side>", "who wins a conflict, base or branch: for everything, or as products=base or products:1=branch", collect)
     .option("--dry-run", "only show what it would do")
     .option("--plan <code>", "merge only what was shown with this code, and stop when that changed since")
@@ -334,7 +286,6 @@ export function buildProgram(io: Io): Command {
     );
 
   program
-    .commandsGroup("Destructive:")
     .command("reset")
     .description("replace this worktree's database with a fresh clone (destructive)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
@@ -365,10 +316,7 @@ export function buildProgram(io: Io): Command {
       )
     );
 
-  const checkpoint = program
-    .command("checkpoint")
-    .description("save points of this worktree's database: save, roll back in place")
-    .helpGroup("Everyday:");
+  const checkpoint = program.command("checkpoint").description("save points of this worktree's database: save, roll back in place");
   checkpoint
     .command("save <name>")
     .description("save a checkpoint (briefly disconnects the database's clients)")
@@ -393,7 +341,6 @@ export function buildProgram(io: Io): Command {
     program
       .command(`${verb} [branch]`)
       .description(description)
-      .helpGroup("Everyday:")
       .action(
         run<[string | undefined]>(async (globals, name) =>
           (await import("./commands/protect")).runProtect(globals, io, name, verb === "protect")
@@ -403,8 +350,7 @@ export function buildProgram(io: Io): Command {
 
   const hook = program
     .command("hook")
-    .description("have git point the env file to the right database when you switch branches in the primary checkout")
-    .helpGroup("Setup:");
+    .description("have git point the env file to the right database when you switch branches in the primary checkout");
   const changeHook = (change: "installHook" | "removeHook") =>
     run(async (globals) => {
       const said = await (await import("./git-hook"))[change](folderOf(globals));
@@ -426,7 +372,6 @@ export function buildProgram(io: Io): Command {
   const skill = program
     .command("skill")
     .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
-    .helpGroup("Setup:")
     .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
   skill
     .command("install")
@@ -445,7 +390,6 @@ export function buildProgram(io: Io): Command {
     .command("update")
     .description("install the newest Branchkit, and show what changed; asks first when something no longer works as it did")
     .option("--check", "only look for a newer version and show what changed, without installing it")
-    .helpGroup("Setup:")
     .action(run<[{ check?: boolean }]>(async (globals, opts) => (await import("./commands/update")).runUpdate(globals, io, opts)));
 
   program
@@ -458,7 +402,6 @@ export function buildProgram(io: Io): Command {
       }
       return version;
     })
-    .helpGroup("Setup:")
     .action(
       run<[string | undefined]>(async (globals, version) => (await import("./commands/changelog")).runChangelog(globals, io, version))
     );
@@ -468,21 +411,21 @@ export function buildProgram(io: Io): Command {
     .description("write a GitHub issue about Branchkit and open it in your browser; you submit it there")
     // One argument: of an unquoted text, `--yes` or `--json` would be taken as branchkit's own.
     .argument("[message]", 'what you want to say, in quotes, e.g. "diff is slow"')
-    .helpGroup("Setup:")
     .action(
       run<[string | undefined]>(async (globals, message) => {
         await (await import("./commands/feedback")).runFeedback(globals, io, message);
       })
     );
 
-  const unknownVerb = (typed: string): never =>
+  program.helpInformation = () => HELP;
+
+  const unknownVerb = (...typed: string[]): never =>
     program.error(unknownVerbText(program, typed), { code: "commander.unknownCommand", exitCode: 2 });
 
   // Its own command: the root's action leaves commander's implicit one out, and that one answers a mistyped verb with the whole help.
   program
     .command("help [command]")
     .description("show help, for one command when it is named")
-    .helpGroup("Inspect:")
     .action((name?: string) => {
       const verb = name === undefined ? program : program.commands.find((command) => command.name() === name);
       return verb ? verb.help() : unknownVerb(name as string);
@@ -494,7 +437,7 @@ export function buildProgram(io: Io): Command {
   program.allowExcessArguments(true).action(
     run(async (globals) => {
       if (program.args.length > 0) {
-        unknownVerb(program.args[0]);
+        unknownVerb(...program.args);
       }
       if (io.interactive) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.

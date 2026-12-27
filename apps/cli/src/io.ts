@@ -35,12 +35,12 @@ export interface Io {
 
 export interface Globals {
   allowRemote?: boolean;
-  json: boolean;
+  json?: boolean;
   /** Where `worktree` is, for a command that looked that up already. */
   place?: RepoPlace;
   url?: string;
   worktree?: string;
-  yes: boolean;
+  yes?: boolean;
 }
 
 /** The folder a command is about: `--worktree`, else the one it runs in. */
