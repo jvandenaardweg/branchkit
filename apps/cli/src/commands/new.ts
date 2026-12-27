@@ -56,7 +56,9 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
   const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
   const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
   // Without a saved setup there is nothing for `config` to keep it in.
-  const turnOn = existsSync(settingsFile) ? "branchkit config --auto-prune on" : "branchkit init";
+  const turnOn = existsSync(settingsFile)
+    ? "`branchkit config --auto-prune on`"
+    : "`branchkit init` and then `branchkit config --auto-prune on`";
   return [
     ...dropped.map(
       ({ checkpoints, name }) =>
@@ -72,7 +74,7 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
       ? []
       : [
           `${plural(staying, "database")} left over: ${their} worktree or branch is gone. \`branchkit prune\` shows and drops ${them}${
-            settings.saved?.autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run \`${turnOn}\`` : ""
+            settings.saved?.autoPrune === undefined ? `. To have \`branchkit new\` do that after ${DAYS_KEPT} days, run ${turnOn}` : ""
           }`,
         ]),
   ].map((line) => escaped(`note: ${line}`));

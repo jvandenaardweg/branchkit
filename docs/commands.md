@@ -136,7 +136,7 @@ This finds the databases of worktrees and branches that no longer exist, shows t
 once you say yes.
 
 `branchkit new` can also do this for you. It then drops a database once its worktree or branch has
-been gone for 7 days. That is off unless you say yes to it in `branchkit init`, or turn it on later:
+been gone for 7 days. That is off until you turn it on:
 
 ```bash
 branchkit config --auto-prune on

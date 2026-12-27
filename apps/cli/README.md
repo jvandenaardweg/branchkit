@@ -94,16 +94,15 @@ which databases of the old one stay behind on the server, unlisted.
 A URL that names no database lists the ones on that server. Branchkit's own copies are
 never a base, and `postgres` only when your app keeps its tables there.
 A connection that fails says why and can't be saved; neither can an env file git tracks,
-since the URL carries a password. For an env file git would pick up, it offers to add a
-line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
+since the URL carries a password. For an env file git would pick up, the summary says that
+it adds a line to `.git/info/exclude`. After a switch of env file or variable, the worktrees still
 have their URL where it was written before: it offers to move it, which writes the new line
 in each worktree first and then removes the old one (and a file that held nothing else).
 It asks at the switch only, so a no leaves the old lines to you.
 A variable that another env file still sets is left, since `new` would write it back, and so
 is a line that leads to another database. When the server's `pg_dump`/`pg_restore` are missing it
-offers to install them with Homebrew or to use a folder you name. When the base has ids that count up, it asks once whether branches
-should [share them](../../docs/merge.md#share-ids-between-branches), which is experimental and off without a yes. Then it builds the first
-snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
+offers to install them with Homebrew or to use a folder you name. It asks once whether you use an [AI coding agent](#agent-skill).
+Then it builds the first snapshot, so the first `new` is fast. Bare `branchkit` starts with this setup in a repo
 that has none saved; `q` skips it and opens the tree with what was detected. After a setup the
 tree opens on the first worktree that still has to choose, where `n` gives it its database: that
 is the whole first run. `branchkit init` itself ends with the next step for the branch or worktree you are in. While there is no branch database yet, the tree says how to get one.
@@ -468,8 +467,8 @@ This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y
 - To drop one that it leaves alone, or a checkpoint that stayed behind, select it in `branchkit` and press `d`
   (a protected one first needs `p`, or `branchkit unprotect <branch>`).
 
-**`new` can do that by itself, 7 days later.** `init` asks whether it may. It is off until you say yes, and
-`branchkit config --auto-prune <on|off>` changes it. While it is off, `new` only says how many databases are left over.
+**`new` can do that by itself, 7 days later.** It is off until you turn it on with
+`branchkit config --auto-prune on`. While it is off, `new` only says how many databases are left over.
 
 - Once it is on, every `new` in this clone looks for databases that `prune` would list. The 7 days start when it first sees
   one, and it then says how to keep it. The first `new` after those days drops it with its checkpoints, and says so. There is
@@ -863,8 +862,8 @@ run `new`, `use-base`, `env`, `status`, `check`, `diff`, `ls`, `tree`, `checkpoi
 `update --check` without asking, bare or with `--json`, by rules in `~/.claude/settings.json`. Other flags still ask, since
 `--url` or `--worktree` would point a command elsewhere, and so do `run`, which starts any
 command, and everything that drops or replaces data. The exception is `new` once you turned on that it [drops left-over
-databases](#left-over-databases). It then offers a
-short note for the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
+databases](#left-over-databases). The same yes puts a
+short note in the project's `AGENTS.md` or `CLAUDE.md`, which agents read in every session,
 so they ask about the database even when they skip the skill. Both files are committed, so
 the note reaches your team; a repo with neither gets an `AGENTS.md` and a `CLAUDE.md` that
 imports it. `branchkit skill install` writes it to `~/.claude/skills/branchkit/` and links

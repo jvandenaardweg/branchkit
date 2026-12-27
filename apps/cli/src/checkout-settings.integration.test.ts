@@ -192,7 +192,7 @@ suite("a project with settings of its own", () => {
       commit({ envFile: ".env.shared", envKey: "POSTGRES_URL", migrations: "db" });
       const { frames, saved: isSaved } = await guided(
         // Down from the base: right on to the tools. Then the summary, and past the offers.
-        [...key("e", "down", "return", "escape", "escape", "return"), ...key("return", "down", "down", "return")],
+        [...key("e", "down", "return", "escape", "escape", "return"), ...key("down", "down", "return")],
         { worktree: repo },
         { snapshot: false }
       );

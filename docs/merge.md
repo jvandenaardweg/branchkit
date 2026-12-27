@@ -159,8 +159,7 @@ It is experimental too, and off until you turn it on:
 branchkit config --shared-ids on
 ```
 
-`branchkit init` also asks about it once, if your dev database has ids that count up. It works for
-the branch databases that you make from then on. For one that you have already, `branchkit reset`
+It works for the branch databases that you make from then on. For one that you have already, `branchkit reset`
 makes a new copy, without the changes of the branch.
 
 You don't have to change your code. It works for every `serial` and identity column that your dev

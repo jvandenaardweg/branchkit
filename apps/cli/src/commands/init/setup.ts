@@ -10,7 +10,6 @@ import type { OnEvent } from "@branchkit/core/pg-ports";
 import { defaultNamingForBase, isBackupDbName } from "@branchkit/core/worktree-naming";
 import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/core/worktree-ops";
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
-import { canShare } from "@branchkit/node/shared-counters";
 
 import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import { type CloneSettings, loadSettings } from "../../checkout-settings";
@@ -70,20 +69,16 @@ export async function checkEnvFile(
     return { ignored: false, note: null, problem: `${problem}. Choose another file that git ignores.` };
   }
   const ignored = isIgnored(worktreePath, file);
-  return { ignored, note: ignored ? "ignored by git" : "not in .gitignore yet", problem: null };
+  return { ignored, note: ignored ? "ignored by git" : "not ignored by git yet: this setup does that", problem: null };
 }
 
 /** The values being set up. */
 interface Draft {
-  /** Undefined while that was not asked, or not answered. */
-  autoPrune?: boolean;
   base: Base | null;
   /** Null: whichever env file each worktree has. */
   envFile: string | null;
   envKey: string;
   pgBinDir?: string;
-  /** Undefined while that was not asked, or not answered. */
-  sharedIds?: boolean;
 }
 
 /** A worktree that still has its connection string where the setup wrote it before a switch of env file or variable. */
@@ -189,12 +184,10 @@ export class Setup {
       throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
     const setup = new Setup(globals, place, settings, {
-      autoPrune: saved?.autoPrune,
       base: null,
       envFile: opts.envPath ?? envFile.value,
       envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
-      sharedIds: saved?.sharedIds,
     });
     const candidates = connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
@@ -310,12 +303,6 @@ export class Setup {
     return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
   }
 
-  /** Whether branches of this base could take their ids from it, and that would help. */
-  canShareIds(): Promise<boolean> {
-    const { name, url } = this.draft.base as Base;
-    return canShare(url, name).catch(() => false);
-  }
-
   snapshotName(): string {
     return defaultNamingForBase(this.baseName).snapshotDbName;
   }
@@ -382,20 +369,20 @@ export class Setup {
   }
 
   save(): void {
-    const { autoPrune, base, envFile, envKey, pgBinDir, sharedIds } = this.draft;
+    const { base, envFile, envKey, pgBinDir } = this.draft;
     const { fromProject, saved } = this;
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "NO_CONNECTION_STRING" });
     }
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
-      autoPrune,
+      autoPrune: saved?.autoPrune,
       // A copy of what the project says would stay behind when that changes.
       envFile: fromProject.envFile ? saved?.envFile : (envFile ?? undefined),
       envKey: fromProject.envKey ? (saved?.envKey ?? DEFAULT_ENV_KEY) : envKey,
       merge: saved?.merge,
       pgBinDir,
-      sharedIds,
+      sharedIds: saved?.sharedIds,
       url: base.url,
     });
   }

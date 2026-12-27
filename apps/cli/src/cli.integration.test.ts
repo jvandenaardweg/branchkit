@@ -2350,22 +2350,22 @@ warning: ${stayBehind}`,
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { autoDetect: true }, url: uriFor("e2e_app") });
   }, 60_000);
 
-  it("init: offers the agent skill and its commands once, then the note, and writes each only on yes", async () => {
+  it("init: offers the agent skill, its commands and the note in one question, once, and writes only what was picked", async () => {
     rmSync(join(tmp, "home"), { force: true, recursive: true });
     const agentsFile = join(feature, "AGENTS.md");
     const committed = readFileSync(agentsFile, "utf8");
     try {
-      const skipped = await guided(key("return", "return", "down", "down", "return"), { worktree: feature });
+      const skipped = await guided(key("return", "down", "down", "return"), { worktree: feature });
       expect([skipped.saved, skillInstalled(), commandsAllowed()]).toEqual([true, false, false]);
 
       rmSync(agentsFile);
       writeFileSync(join(feature, "CLAUDE.md"), "# Claude\n");
-      const declined = await guided(key("return", "down", "return", "down", "return"), { worktree: feature });
-      expect(declined.frames.join("")).toContain("Add a note to CLAUDE.md?");
+      const skill = await guided(key("return", "down", "return"), { worktree: feature });
+      expect(skill.frames.join("")).toContain("puts a note in CLAUDE.md");
+      expect(skill.frames.join("")).not.toContain("Add a note");
       expect([skillInstalled(), commandsAllowed(), readFileSync(join(feature, "CLAUDE.md"), "utf8")]).toEqual([true, false, "# Claude\n"]);
 
-      const { frames, out } = await guided(key("return", "return", "return"), { worktree: feature });
-      expect(frames.join("")).toContain("allow its safe commands");
+      const { out } = await guided(key("return", "return"), { worktree: feature });
       expect(out.join("\n")).toContain("Added the database note to CLAUDE.md");
       expect(commandsAllowed()).toBe(true);
       expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe(`# Claude\n\n${AGENT_NOTE}\n`);
@@ -2574,32 +2574,25 @@ warning: ${stayBehind}`,
     rmSync(settingsFile());
   }, 60_000);
 
-  it("init: offers to keep an env file that git would pick up out of git, in the repo's own exclude file", async () => {
+  it("init: keeps an env file that git would pick up out of git, in the repo's own exclude file", async () => {
     rmSync(settingsFile(), { force: true });
     const exclude = join(tmp, "repo", ".git", "info", "exclude");
     const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : null;
-    const question = "Keep config/db.env out of git?";
-
     mkdirSync(join(feature, "config"));
-    // Env file, Another file; then accept the summary and decline the offer.
-    const declined = await guided(
+    // Env file, Another file; then accept the summary. Run from a folder inside the worktree: the file is still the worktree's.
+    const inside = join(feature, "apps", "web");
+    mkdirSync(inside, { recursive: true });
+    const { frames, out } = await guided(
       [
         ...key("e", "down", "return", "down", "down", "down", "down", "return"),
         ...type("config/db.env"),
-        ...key("return", "return", "return", "down", "return"),
+        ...key("return", "return", "return"),
       ],
-      { worktree: feature }
+      { worktree: inside }
     );
-    expect(declined.saved).toBe(true);
-    expect(declined.frames.join("")).toContain(question);
-    expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : null).toBe(before);
-
-    // Run from a folder inside the worktree: the file is still the worktree's.
-    const inside = join(feature, "apps", "web");
-    mkdirSync(inside, { recursive: true });
-    const nested = await guided(key("return", "return"), { worktree: inside });
+    expect(frames.join("")).toContain("not ignored by git yet: this setup does that");
     expect(readFileSync(exclude, "utf8")).toBe(`${before ?? ""}/config/db.env\n`);
-    expect(nested.out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
+    expect(out.join("\n")).toContain(`Git now ignores config/db.env, by a line in ${exclude}`);
     rmSync(join(feature, "apps"), { recursive: true });
     // Asked about again, the cursor is on the file in use: Enter keeps it.
     const kept = await guided(key("e", "down", "return", "return", "return", "return", "return"), { worktree: feature });
@@ -2614,7 +2607,7 @@ warning: ${stayBehind}`,
 
     const again = await guided(key("return"), { worktree: feature });
     expect(again.frames.join("")).toContain("ignored by git");
-    expect(again.frames.join("")).not.toContain(question);
+    expect(again.out.join("\n")).not.toContain("Git now ignores");
 
     if (before === null) {
       rmSync(exclude);
