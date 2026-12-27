@@ -1,6 +1,6 @@
 # Branchkit
 
-> Database branching for local Postgres. A command-line tool that gives any git worktree or branch its own copy of your dev database, data included.
+> Free, open source database branching for your local Postgres. A command-line tool that gives any git worktree or branch its own copy of your dev database, data included.
 
 Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree or branch can have its own database, cloned on the Postgres you already run.
 
@@ -74,6 +74,8 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 
 - [Full documentation](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/README.md): every command, setup options, uninstall, known limits
 - [Agent skill](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/skill/SKILL.md): what `branchkit skill` prints
+- [A separate Postgres database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree.md): an article that shows how to do it by hand, and how to do it with Branchkit
+- [Prisma wants to reset your database: how to keep your data](https://branchkit.dev/blog/prisma-reset-keep-your-data.md): an article about the five causes, with how to fix each one by hand, and how Branchkit keeps other branches from causing it
 - [Source code](https://github.com/jvandenaardweg/branchkit)
 - [Releases](https://github.com/jvandenaardweg/branchkit/releases)
 - [Report an issue](https://github.com/jvandenaardweg/branchkit/issues)

@@ -13,7 +13,6 @@ import {
   envSpotProblem,
   familyOf,
   findBeside,
-  isIgnored,
   isLeftover,
   readEnvValue,
   redirected,
@@ -605,17 +604,6 @@ describe("the line a switch of env file or variable leaves", () => {
     symlinkSync("shared.env", join(linked, ".env.local"));
     expect(removeLeftover(linked, old, otherFile, family)).toBe(true);
     expect(read(linked, ".env.local")).toBe("");
-  });
-});
-
-describe("isIgnored", () => {
-  it("looks at the file that a link leads to, also one to its folder", () => {
-    const root = checkout({ ".gitignore": "/.env.local\n/conf\n/real/.env\n", "real/.env": "", "shared.txt": "" });
-    symlinkSync("shared.txt", join(root, ".env.local"));
-    symlinkSync("real", join(root, "conf"));
-    expect(isIgnored(root, ".env.local")).toBe(false);
-    expect(isIgnored(root, "conf/.env")).toBe(true);
-    expect(isIgnored(root, "conf/.env.local")).toBe(false);
   });
 });
 

@@ -2,8 +2,9 @@
  * What `init` does once the setup is saved: keep the env file out of git, and offer the agent skill and to move old URLs.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, posix } from "node:path";
+import { basename, dirname, join } from "node:path";
 
+import { writtenFile } from "@branchkit/core/env-injection";
 import { execGit } from "@branchkit/node/exec-git";
 
 import { allowCommands, commandsAllowed, noteTargets, writeNote } from "../../agents";
@@ -85,9 +86,11 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   if ((await checkEnvFile(setup.worktreePath, file)).ignored) {
     return null;
   }
-  const git = ["-C", setup.worktreePath, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
-  const path = (await execGit(git)).stdout.trim();
-  const rule = `/${posix.normalize(file)}`;
+  // In the repo that the file is in, which can be a submodule: the one around it has no say there.
+  const written = join(setup.worktreePath, writtenFile(setup.worktreePath, file));
+  const git = ["-C", dirname(written), "rev-parse", "--path-format=absolute", "--show-prefix", "--git-path", "info/exclude"];
+  const [prefix, path] = (await execGit(git)).stdout.split("\n");
+  const rule = `/${prefix}${basename(written)}`;
   mkdirSync(dirname(path), { recursive: true });
   const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
   appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);

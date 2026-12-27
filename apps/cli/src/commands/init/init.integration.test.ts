@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { isIgnored } from "@branchkit/core/env-injection";
 import { startPostgres } from "@branchkit/core/testing/postgres-container";
 import { Client } from "pg";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -773,6 +774,17 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     await cli("config", "--shared-ids", "on");
     expect((await guided(key("return"), setUp, { snapshot: false })).saved).toBe(true);
     expect(settings()).toMatchObject({ autoPrune: true, sharedIds: true });
+  }, 60_000);
+
+  it("has the repo that the env file is in ignore it, which can be a nested one", async () => {
+    const api = join(feature, "api");
+    execFileSync("git", ["init", "-q", api]);
+    const setUp = { url: uriFor("shop"), worktree: feature };
+    const { out } = await guided([...key("return"), ...skipOffers], setUp, { envPath: "api/.env.local", snapshot: false });
+    const exclude = join(realpathSync(api), ".git", "info", "exclude");
+    expect(out.join("\n")).toContain(`Git now ignores api/.env.local, by a line in ${exclude}`);
+    expect(readFileSync(exclude, "utf8")).toMatch(/^\/\.env\.local$/m);
+    expect(isIgnored(feature, "api/.env.local")).toBe(true);
   }, 60_000);
 
   it("offers only the note in the next project, and begins a file for it where there is none", async () => {
