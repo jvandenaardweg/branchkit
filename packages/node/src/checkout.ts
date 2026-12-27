@@ -149,14 +149,18 @@ export async function readCheckout(ctx: Pick<WorktreeOpsContext, "connector" | "
   return judgeCheckout(identity, await catalogAt(ctx, identity.path));
 }
 
-/** Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is written. */
+/**
+ * Why the checkout with this identity, which has no database of its own, can't get one; null when the name is free. Nothing is
+ * written. `known`: what a listing has read already, to judge by the same.
+ */
 export async function refusalAt(
   ctx: Pick<WorktreeOpsContext, "connector" | "naming">,
-  identity: WorktreeIdentityInfo
+  identity: WorktreeIdentityInfo,
+  known?: CheckoutCatalog
 ): Promise<RefusalError | null> {
   // In the primary checkout a branch only gets its token with its database: any will do that no database has.
   const token = identity.isPrimary ? "" : identity.token;
-  const match = matchOf({ ...identity, choseBase: true, token }, await catalogAt(ctx, identity.path));
+  const match = matchOf({ ...identity, choseBase: true, token }, known ?? (await catalogAt(ctx, identity.path)));
   return match instanceof Error ? match : null;
 }
 

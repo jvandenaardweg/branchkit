@@ -13,7 +13,7 @@ import { listCheckpoints, listStartCopies, refreshSnapshot } from "@branchkit/co
 import { createConnector, databaseSizeBytes } from "@branchkit/node/pg-client";
 import { canShare } from "@branchkit/node/shared-counters";
 
-import { envFilesFor, familyAt, pointWorktreeAt } from "../../actions/env-files";
+import { familyAt, pointWorktreeAt } from "../../actions/env-files";
 import { type CloneSettings, loadSettings } from "../../checkout-settings";
 import {
   assertBaseUrl,
@@ -43,7 +43,7 @@ import {
 import { folderOf, type Globals, silent } from "../../io";
 import { tilde } from "../../output/text";
 import { localToolsIssue, type ToolsFor, type ToolsIssue } from "../../pg-tools";
-import { loadTree } from "../../project-tree";
+import { placeTree } from "../../project-tree";
 import {
   DEFAULT_ENV_KEY,
   injectionProblem,
@@ -328,8 +328,12 @@ export class Setup {
     // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
     const onServer = new Set(this.server.databases.map(({ name }) => name));
     const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
-    const family = { ...familyOf(base.url, defaultNamingForBase(base.name)), others: new Set(own.map(({ name }) => name)) };
-    const found = findEnvRefs(this.mainWorktreeRoot, family, await lookForEnvFiles(this.mainWorktreeRoot));
+    const family = {
+      ...familyOf(base.url, defaultNamingForBase(base.name)),
+      files: await lookForEnvFiles(this.mainWorktreeRoot),
+      others: new Set(own.map(({ name }) => name)),
+    };
+    const found = findEnvRefs(this.mainWorktreeRoot, family);
     const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
     const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
@@ -400,14 +404,13 @@ export class Setup {
         const { baseDbName } = context.naming;
         const { mainWorktreeRoot } = context;
         const old: OldLine[] = [];
-        for (const { database, path, usesBase } of (await loadTree(context)).worktrees) {
+        for (const { database, path, usesBase } of (await placeTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
           const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
           // A worktree that has not chosen was never written to: a line there is its user's.
           if (worksOn !== null) {
-            const files = await envFilesFor(context, path);
-            const family = await familyAt(context, worksOn, path, files);
-            if (isLeftover({ ...line, family, files, mainWorktreeRoot, root: path })) {
+            const family = await familyAt(context, worksOn, path);
+            if (isLeftover({ ...line, family, mainWorktreeRoot, root: path })) {
               old.push({ ...line, database: worksOn, path });
             }
           }

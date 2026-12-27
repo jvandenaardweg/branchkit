@@ -9,7 +9,7 @@ import { listWorktreesWithTokens } from "@branchkit/node/worktree-link";
 import { othersOf } from "../actions/env-files";
 import { type Backend, type ClientSocket, judge, listBackends, listClientSockets, type Verdict } from "../connections";
 import { type CliContext, type ConnectionTargets, connectionTargets, isLocalTargets } from "../context";
-import { otherBranchLines, type OtherSettings, otherSettings } from "../env-owner";
+import { otherBranchLines, otherSettings } from "../env-owner";
 import { isProjectDb } from "../env-refs";
 import { type Globals, type Io, print } from "../io";
 import { whileLoading } from "../output/loading";
@@ -81,29 +81,21 @@ export function runCheck(globals: Globals, io: Io, opts: { wait?: number } = {})
     const { mainWorktreeRoot, naming, worktreePath: worktree } = target;
     const expected = await decidedDb(target, io);
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
-    const listed = listWorktreesWithTokens(mainWorktreeRoot);
+    const listed = listWorktreesWithTokens(mainWorktreeRoot).then((worktrees) => worktrees.map(({ path }) => path));
     const look = async (): Promise<Verdict> => {
       const [connections, checkouts] = await Promise.all([lookAtConnections(target), listed]);
-      return judgeApps(
-        target,
-        expected,
-        checkouts.map(({ path }) => path),
-        connections
-      );
+      return judgeApps(target, expected, checkouts, connections);
     };
-    // What the env files say, for the next app that starts: an earlier one may have been told otherwise.
-    const readSettings = (): Promise<OtherSettings> => otherSettings(target, expected);
-    const [verdict, { here, settings }] = opts.wait
-      ? // They can be changed while this waits.
-        [
-          await whileLoading(
-            io,
-            `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
-            () => waitForApp(look, deadline)
-          ),
-          await readSettings(),
-        ]
-      : await Promise.all([look(), readSettings()]);
+    const looked = opts.wait
+      ? whileLoading(
+          io,
+          `waiting up to ${opts.wait}s for an app in ${escaped(worktree)} to connect — start it now, or open a page of it that reads the database`,
+          () => waitForApp(look, deadline)
+        )
+      : look();
+    // What the env files say, for the next app that starts: an earlier one may have been told otherwise. They can be changed during a wait.
+    const said = opts.wait ? looked.then(() => otherSettings(target, expected)) : otherSettings(target, expected);
+    const [verdict, { here, settings }] = await Promise.all([looked, said]);
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`branchkit check --wait 30\` waits for that`,
       ok: `${expected} is what this worktree really uses`,

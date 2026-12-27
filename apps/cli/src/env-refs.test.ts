@@ -8,13 +8,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   databaseOf,
-  type EnvFiles,
   envFor,
   envSpotProblem,
+  type Family,
   familyOf,
   findBeside,
   isIgnored,
   isLeftover,
+  type LookedAt,
   lookForEnvFiles,
   readEnvValue,
   redirected,
@@ -44,14 +45,18 @@ function checkout(files: Record<string, string>, ...tracked: string[]): string {
 }
 const read = (root: string, file: string): string => readFileSync(join(root, file), "utf8");
 const envFiles = async (root: string): Promise<string[] | undefined> => (await lookForEnvFiles(root)).get(root);
-/** What `fn` gives when it is told which env files the checkouts have. */
-const withFiles = async <T extends { mainWorktreeRoot: string }, R>(
+/** `opts` with the env files that both checkouts have now. */
+const looked = async <T extends { family: Family; mainWorktreeRoot: string }>(
   root: string,
-  opts: T,
-  fn: (opts: T & { files: EnvFiles }) => R
-): Promise<R> => fn({ ...opts, files: await lookForEnvFiles(root, opts.mainWorktreeRoot) });
-const redirectWith = (opts: Omit<Parameters<typeof redirectEnvFiles>[0], "files">) => withFiles(opts.worktreePath, opts, redirectEnvFiles);
-const envWith = (opts: Omit<Parameters<typeof envFor>[0], "files">) => withFiles(opts.worktreePath, opts, envFor);
+  opts: T
+): Promise<T & { family: LookedAt }> => ({
+  ...opts,
+  family: { ...opts.family, files: await lookForEnvFiles(root, opts.mainWorktreeRoot) },
+});
+type Unlooked<T> = Omit<T, "family"> & { family: Family };
+const redirectWith = async (opts: Unlooked<Parameters<typeof redirectEnvFiles>[0]>) =>
+  redirectEnvFiles(await looked(opts.worktreePath, opts));
+const envWith = async (opts: Unlooked<Parameters<typeof envFor>[0]>) => envFor(await looked(opts.worktreePath, opts));
 const redirect = (worktreePath: string, mainWorktreeRoot = worktreePath) =>
   redirectWith({ database: BRANCH, family, injection: ANY_FILE, mainWorktreeRoot, worktreePath });
 
@@ -160,7 +165,7 @@ it("finds a setting in the file of the setup, else in another one beside it", as
   const spot = { file: ".env.local", key: "URL" };
   const inFile = async (files: Record<string, string>): Promise<string | undefined> => {
     const root = checkout(files);
-    return findBeside(root, spot, family, await lookForEnvFiles(root), () => true)?.file;
+    return findBeside(root, spot, { ...family, files: await lookForEnvFiles(root) }, () => true)?.file;
   };
   const text = `URL=${BASE}\n`;
   expect(await inFile({ ".env": text, ".env.local": text })).toBe(".env.local");
@@ -541,7 +546,7 @@ describe("the line a switch of env file or variable leaves", () => {
   const otherFile = { file: ".env.development.local", key: "DATABASE_URL" };
   const otherKey = { file: ".env.local", key: "DB_URL" };
   const left = (root: string, to: typeof old, main = root, from = old): Promise<boolean> =>
-    withFiles(root, { family, from, mainWorktreeRoot: main, root, to }, isLeftover);
+    looked(root, { family, from, mainWorktreeRoot: main, root, to }).then(isLeftover);
 
   it("is left over after a switch of file, also while the primary checkout sets the variable", async () => {
     const main = checkout({ ".env": `DATABASE_URL=${BASE}\n` });

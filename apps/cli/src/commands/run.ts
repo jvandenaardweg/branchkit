@@ -6,11 +6,11 @@ import { realpathSync } from "node:fs";
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 
 import { chooseBase, createBranchDb } from "../actions/branch-db";
-import { envFilesFor, familyAt, strays } from "../actions/env-files";
+import { familyAt, strays } from "../actions/env-files";
 import { checkoutOf, runTag } from "../connections";
 import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
-import { type EnvFiles, envFor, type Family, familyOf, isLibpqTool, lookForEnvFiles } from "../env-refs";
+import { envFor, familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
@@ -21,18 +21,16 @@ async function branchEnv(
   target: EnvContext,
   dbName: string,
   io: Io,
-  known: { command?: string; family?: Family; files?: EnvFiles } = {}
+  known: { command?: string; family?: LookedAt } = {}
 ): Promise<Record<string, string>> {
   const { worktreePath } = target;
-  const files = known.files ?? (await envFilesFor(target, worktreePath));
   const cwd = process.cwd();
   const { env, kept, overridden } = envFor({
     command: known.command,
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
     database: dbName,
     environment: process.env,
-    family: known.family ?? (await familyAt(target, dbName, worktreePath, files)),
-    files,
+    family: known.family ?? (await familyAt(target, dbName)),
     key: target.settings.at(worktreePath).envKey.value,
     mainWorktreeRoot: target.mainWorktreeRoot,
     url: target.connectionStringForDb(dbName),
@@ -69,21 +67,19 @@ async function leftBehind(
   }
   const { baseDbName } = saved.naming;
   const files = await lookForEnvFiles(saved.worktreePath);
-  if (strays(saved.worktreePath, familyOf(saved.connectionStringForDb(baseDbName), saved.naming), files).length === 0) {
+  if (strays(saved.worktreePath, { ...familyOf(saved.connectionStringForDb(baseDbName), saved.naming), files }).length === 0) {
     return null;
   }
   // What starts Postgres has to start without it.
-  const family = await withContext(globals, progress(io), (context) => familyAt(context, undefined, saved.worktreePath, files)).catch(() =>
-    familyAt(saved, undefined, saved.worktreePath, files)
-  );
-  const left = strays(saved.worktreePath, family, files).at(0);
+  const family = await withContext(globals, progress(io), (context) => familyAt(context)).catch(() => familyAt(saved));
+  const left = strays(saved.worktreePath, family).at(0);
   if (left === undefined) {
     return null;
   }
   const leads = `leads to ${left.database}, not to ${baseDbName}`;
   return {
     base: baseDbName,
-    env: await branchEnv(saved, baseDbName, io, { command, family, files }),
+    env: await branchEnv(saved, baseDbName, io, { command, family }),
     warning:
       left.file === undefined
         ? `${left.key} in this shell ${leads}`
@@ -160,7 +156,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
     const { checkout, naming } = target;
     const { baseDbName } = naming;
     let dbName: string;
-    let files: EnvFiles | undefined;
+    let family: LookedAt | undefined;
     if (checkout.state === "undecided" && io.interactive && io.choose) {
       // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
       const answer = await io.choose<"base" | "later" | "own">(
@@ -187,13 +183,13 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       }
     } else {
       dbName = await decidedDb(target, io);
-      files = await envFilesFor(target, target.worktreePath);
-      const { here, onBase, settings } = await otherSettings(target, dbName, files);
+      family = await familyAt(target, dbName);
+      const { here, onBase, settings } = await otherSettings(target, dbName, family);
       for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
         io.err(escaped(`warning: ${line}. Apps started without \`branchkit run\` can use that one: ${pointBack(dbName, baseDbName)}`));
       }
     }
-    const own = await branchEnv(target, dbName, io, { command: command[0], files });
+    const own = await branchEnv(target, dbName, io, { command: command[0], family });
     const keys = databaseKeys(own);
     io.err(keys === "" ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys})`);
     return commandEnv(own, dbName, command[0]);

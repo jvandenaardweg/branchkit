@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ const name = (): Promise<string> =>
     ({ stdout }) => stdout.trim(),
     () => "failed"
   );
-const rename = (to: string): Promise<unknown> => execGit(["-C", repo, "config", "user.name", to]);
+const rename = (to: string): Promise<unknown> => execGit(["-C", repo, "config", "user.name", to], { changes: true });
 
 it("asks git again each time", async () => {
   await rename("a");
@@ -33,7 +34,8 @@ it("asks the same question once in what only reads, and again the next time that
   await rename("a");
   const names = askingGitOnce(async (to: string) => {
     const first = await name();
-    await rename(to);
+    // As another program does.
+    execFileSync("git", ["-C", repo, "config", "user.name", to]);
     return [first, await name()];
   });
   expect(await names("b")).toEqual(["a", "a"]);
@@ -41,16 +43,13 @@ it("asks the same question once in what only reads, and again the next time that
   expect(await name()).toBe("c");
 });
 
-it("asks again after a command with options of its own, which can have changed something", async () => {
+it("asks again after a command that changes something, also what was asked meanwhile", async () => {
   await rename("a");
   const names = askingGitOnce(async () => {
-    const first = await name();
-    await execGit(["-C", repo, "config", "user.name", "b"], { env: { ...process.env, LC_ALL: "C" } });
-    const second = await name();
-    await execGit(["-C", repo, "config", "user.name", "c"], { timeout: 10_000 });
-    return [first, second, await name()];
+    const [first] = await Promise.all([name(), rename("b")]);
+    return [first, await name()];
   });
-  expect(await names()).toEqual(["a", "b", "c"]);
+  expect((await names())[1]).toBe("b");
 });
 
 it("keeps a failure too", async () => {

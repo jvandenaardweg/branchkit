@@ -21,15 +21,16 @@ export const askingGitOnce =
   (...args) =>
     answers.run(new Map(), () => fn(...args));
 
-/** Run git with `args`, which name the folder, whatever repository the environment names. */
-export function execGit(args: string[], options: { env?: NodeJS.ProcessEnv; timeout?: number } = {}): Answer {
-  const { env, timeout } = options;
+/** Run git with `args`, which name the folder, whatever repository the environment names. Whatever does more than answer has to say so. */
+export async function execGit(args: string[], options?: { changes: true; env?: NodeJS.ProcessEnv; timeout?: number }): Answer {
+  const { env, timeout } = options ?? {};
   const run = (): Answer => execFileAsync(gitProgram(env), args, { env: gitEnv(env), timeout });
   const known = answers.getStore();
-  if (known === undefined || env !== undefined || timeout !== undefined) {
-    // With options of its own it can change something, as a write to the config does.
-    known?.clear();
+  if (known === undefined) {
     return run();
+  }
+  if (options?.changes) {
+    return run().finally(() => known.clear());
   }
   const question = args.join("\0");
   const answer = known.get(question) ?? run();
