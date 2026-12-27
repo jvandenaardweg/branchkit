@@ -1,6 +1,6 @@
 # Branchkit
 
-> Database branching for local Postgres. A command-line tool that gives any git worktree or branch its own copy of your dev database, data included.
+> Free, open source database branching for your local Postgres. A command-line tool that gives any git worktree or branch its own copy of your dev database, data included.
 
 Git worktrees keep files apart, but they share one local Postgres. When one branch or agent runs a migration, a seed or a reset, it happens to all of them. With Branchkit each worktree or branch can have its own database, cloned on the Postgres you already run.
 

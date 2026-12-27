@@ -63,9 +63,7 @@ function Hero() {
           <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
         </h1>
         <p className="lede">
-          <span>
-            A free, open source <span className="whole">command-line</span> tool for your local Postgres.
-          </span>{" "}
+          <span>Free, open source database branching for your local Postgres.</span>{" "}
           <span>Give every branch or git worktree its own copy, so a migration on one can’t break the others.</span>
         </p>
         <div className="duo">
