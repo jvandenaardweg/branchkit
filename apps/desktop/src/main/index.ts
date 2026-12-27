@@ -113,13 +113,13 @@ function createWindow(): BrowserWindow {
     // make its first IPC round-trip, then assert the app actually rendered and the
     // window.api bridge is present before exiting deterministically.
     if (process.env.BRANCHKIT_SMOKE === "1") {
-      setTimeout(async () => {
+      const report = async () => {
         try {
-          const report = await win.webContents.executeJavaScript(
+          const seen = await win.webContents.executeJavaScript(
             "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
           );
-          console.log("BRANCHKIT_SMOKE_REPORT", report);
-          const parsed = JSON.parse(report);
+          console.log("BRANCHKIT_SMOKE_REPORT", seen);
+          const parsed = JSON.parse(seen);
           console.log(parsed.rootChildren > 0 && parsed.hasApi ? "BRANCHKIT_SMOKE_OK" : "BRANCHKIT_SMOKE_FAIL");
           // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
           const majors = availablePgMajors();
@@ -133,7 +133,8 @@ function createWindow(): BrowserWindow {
         } finally {
           app.exit(0);
         }
-      }, 700);
+      };
+      setTimeout(() => void report(), 700);
     }
   });
 
@@ -151,7 +152,7 @@ function createWindow(): BrowserWindow {
     try {
       const { protocol } = new URL(url);
       if (protocol === "http:" || protocol === "https:") {
-        shell.openExternal(url);
+        void shell.openExternal(url);
       }
     } catch {
       // malformed URL — ignore
@@ -160,9 +161,9 @@ function createWindow(): BrowserWindow {
   });
 
   if (rendererDevUrl) {
-    win.loadURL(rendererDevUrl);
+    void win.loadURL(rendererDevUrl);
   } else {
-    win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
+    void win.loadFile(join(import.meta.dirname, "../renderer/index.html"));
   }
 
   return win;
@@ -217,7 +218,7 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     showMainWindow();
   });
 
-  app.whenReady().then(async () => {
+  void app.whenReady().then(async () => {
     // The app never uses browser permissions (camera, geolocation, notifications from
     // the renderer, …) — deny every request rather than inheriting Chromium defaults.
     session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));

@@ -26,7 +26,7 @@ interface ActionRunnerState {
   run: (request: ActionRequest) => Promise<ActionResult | null>;
 }
 
-export function useActionRunner(projectId: string | null, onComplete: () => void): ActionRunnerState {
+export function useActionRunner(projectId: string | null, onComplete: () => void | Promise<void>): ActionRunnerState {
   const [busyRequest, setBusyRequest] = useState<ActionRequest | null>(null);
   const [events, setEvents] = useState<ActivityEntry[]>([]);
   // Monotonic across runs; captured synchronously so batched updates can't reuse an id.
@@ -89,7 +89,7 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       } finally {
         cancelRef.current = null;
         setBusyRequest(null);
-        onComplete();
+        void onComplete();
       }
     },
     [busyRequest, projectId, onComplete, toast]

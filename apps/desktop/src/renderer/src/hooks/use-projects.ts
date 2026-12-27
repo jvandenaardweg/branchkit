@@ -32,7 +32,7 @@ export function useProjects(): ProjectsState {
   }, []);
 
   useEffect(() => {
-    reload();
+    void reload();
   }, [reload]);
 
   const add = useCallback(

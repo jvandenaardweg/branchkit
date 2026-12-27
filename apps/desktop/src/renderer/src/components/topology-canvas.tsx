@@ -318,7 +318,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     // Re-running the effect with an unchanged signature (e.g. StrictMode's second mount
     // invocation) is a no-op.
     if (previous !== null && previous !== signature) {
-      reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 280 });
+      void reactFlow.fitView({ padding: 0.2, maxZoom: 1, duration: 280 });
     }
   }, [nodes.length, reactFlow]);
 
@@ -337,7 +337,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
         return;
       }
       clearTimeout(timer);
-      timer = setTimeout(() => reactFlow.fitView({ padding: 0.2, maxZoom: 1 }), 120);
+      timer = setTimeout(() => void reactFlow.fitView({ padding: 0.2, maxZoom: 1 }), 120);
     });
     observer.observe(container);
     return () => {

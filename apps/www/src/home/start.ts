@@ -10,7 +10,7 @@ function startHeader({ signal }: Stage) {
   measure();
   const ready = setTimeout(() => bar.classList.add("ready"), 600);
   window.addEventListener("resize", measure, { signal });
-  document.fonts.ready.then(measure);
+  void document.fonts.ready.then(measure);
   const watcher = new IntersectionObserver(
     // The browser can tell more than one change at a time: the last one is how it is now.
     (entries) => bar.classList.toggle("at-top", entries[entries.length - 1].intersectionRatio >= 0.5),

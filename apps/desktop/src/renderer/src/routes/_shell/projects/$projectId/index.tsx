@@ -40,7 +40,7 @@ function ProjectScreen() {
   // launch, a tray switch bouncing back — are absorbed by main's guard.
   useEffect(() => {
     if (project) {
-      window.api.projects.setActive(project.id);
+      void window.api.projects.setActive(project.id);
     }
   }, [project]);
 
@@ -48,7 +48,7 @@ function ProjectScreen() {
   // searchForSelection resets the tab atomically when the selection changes worktree.
   const setSelectedId = useCallback(
     (id: SelectionId) => {
-      navigate({
+      void navigate({
         to: "/projects/$projectId",
         params: { projectId },
         replace: true,
@@ -59,7 +59,7 @@ function ProjectScreen() {
   );
   const setTab = useCallback(
     (next: DetailTab) => {
-      navigate({
+      void navigate({
         to: "/projects/$projectId",
         params: { projectId },
         replace: true,

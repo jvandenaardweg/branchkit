@@ -72,7 +72,7 @@ export interface CommandDeps {
 export async function readStream(stream: AsyncIterable<string | Buffer>): Promise<string> {
   let data = "";
   for await (const chunk of stream) {
-    data += chunk;
+    data += String(chunk);
   }
   return data;
 }
