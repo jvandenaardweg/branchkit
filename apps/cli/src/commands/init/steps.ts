@@ -42,9 +42,9 @@ async function switchBase(setup: Setup, screen: Screen, next: Base): Promise<boo
   return true;
 }
 
-/** Pick one of the databases that the project's packages name. False when the user backed out, undefined for another one. */
-async function pickFromPackages(setup: Setup, screen: Screen, candidates: ConnectionCandidate[]): Promise<boolean | undefined> {
-  const picked = await screen.choose<ConnectionCandidate | null | undefined>(
+/** Which of the databases that the project's packages name: undefined for another one, null when the user backed out. */
+const chooseFromPackages = (screen: Screen, candidates: ConnectionCandidate[]): Promise<ConnectionCandidate | null | undefined> =>
+  screen.choose<ConnectionCandidate | null | undefined>(
     "Which database do your branches start from?",
     ["The env files of this project name several."],
     [
@@ -56,20 +56,16 @@ async function pickFromPackages(setup: Setup, screen: Screen, candidates: Connec
       { label: "Another one", value: undefined },
     ]
   );
-  return picked
-    ? switchBase(setup, screen, await setup.check(picked.url, picked.source, picked.file))
-    : picked === null
-      ? false
-      : undefined;
-}
 
 /** Pick a database from the server in use (a local one when nothing was found), or type a URL. False when the user backed out. */
 async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
   const { base } = setup.draft;
   const inPackages = base === null ? setup.inPackages() : [];
-  const fromPackages = inPackages.length > 0 ? await pickFromPackages(setup, screen, inPackages) : undefined;
-  if (fromPackages !== undefined) {
-    return fromPackages;
+  if (inPackages.length > 0) {
+    const picked = await chooseFromPackages(screen, inPackages);
+    if (picked !== undefined) {
+      return picked !== null && switchBase(setup, screen, await setup.check(picked));
+    }
   }
   // A URL that can't connect is one to correct, not a reason to offer some other server.
   let found: FoundServer | null = base === null ? await findLocalServer() : base.server && { server: base.server, url: base.url };
@@ -94,9 +90,8 @@ async function pickBase(setup: Setup, screen: Screen): Promise<boolean> {
         return false;
       }
       if (picked !== undefined) {
-        const source = picked === base?.name && !typedServer ? base.source : "picked";
-        const file = source === "picked" ? undefined : base?.file;
-        if (await switchBase(setup, screen, await setup.check(connectionStringForDb(server.url, picked), source, file))) {
+        const from = picked === base?.name && !typedServer ? { file: base.file, source: base.source } : { source: "picked" as const };
+        if (await switchBase(setup, screen, await setup.check({ ...from, url: connectionStringForDb(server.url, picked) }))) {
           return true;
         }
         continue;
@@ -135,7 +130,7 @@ async function askBaseUrl(
     const probe = serverOnlyUrl(value);
     let listed: FoundServer;
     if (probe === null) {
-      const checked = await setup.check(value, "picked");
+      const checked = await setup.check({ source: "picked", url: value });
       if (checked.problem === null || checked.name !== "postgres" || checked.server === null) {
         base = checked;
         return checked.problem;
@@ -312,7 +307,7 @@ export async function confirmSummary(setup: Setup, terminal: Terminal, screen: S
       if (base === null) {
         await pickBase(setup, screen);
       } else if (base.problem !== null) {
-        setup.draft.base = await setup.check(base.url, base.source, base.file);
+        setup.draft.base = await setup.check(base);
       } else if (summary.envFileProblem === null) {
         // A base that --url switched to has not been through the change menu: say what it leaves, once.
         if (await switchBase(setup, screen, base)) {

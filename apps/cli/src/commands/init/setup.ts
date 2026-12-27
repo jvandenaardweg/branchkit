@@ -58,7 +58,7 @@ import {
 } from "../../settings";
 import type { InitOptions } from "./init";
 import { leftBehindText, type MovedLine, type Summary } from "./init-view";
-import { type Base, checkBase, findBase, type Server, serverLabel } from "./server";
+import { type Base, type BaseSource, checkBase, findBase, type Server, serverLabel } from "./server";
 
 /** The connection string carries a password, so a file git tracks is refused and one it would pick up is flagged. */
 export async function checkEnvFile(
@@ -209,7 +209,7 @@ export class Setup {
   async chooseRemote(allow: boolean): Promise<void> {
     this.allowRemoteChosen = allow;
     const { base } = this.draft;
-    this.draft.base = base && (await this.check(base.url, base.source, base.file));
+    this.draft.base = base && (await this.check(base));
   }
 
   /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
@@ -249,8 +249,8 @@ export class Setup {
     }
   }
 
-  check(url: string, source: Base["source"], file?: string): Promise<Base> {
-    return checkBase(url, source, this.allowsRemote(source), file);
+  check(base: BaseSource): Promise<Base> {
+    return checkBase(base, this.allowsRemote(base.source));
   }
 
   /** The databases that the project's packages name. With one it is found already, with more they are to choose from. */
@@ -264,7 +264,7 @@ export class Setup {
 
   /** The env file that a worktree gets when none is chosen. */
   envFileFound(): string {
-    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey).targetFile;
+    return detectEnvFile(this.worktreePath, this.mainWorktreeRoot, this.draft.envKey);
   }
 
   async envProblem(): Promise<string | null> {

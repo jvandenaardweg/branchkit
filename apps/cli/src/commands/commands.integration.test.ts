@@ -458,7 +458,7 @@ suite("the commands when something is off", () => {
       expect((await cli(["status", ...at])).err).toContain("no connection string found");
       const { err } = await ok(verb, "--url", uriFor("shop"), ...at);
       expect(err).toContain(
-        `note: saved the setup in ${saved}: no env file here has a DATABASE_URL, and without that the next command could not find shop`
+        `note: saved the setup in ${saved}: no DATABASE_URL in the env files here leads to it, and without that the next command could not find shop`
       );
       expect((await ok("status", ...at)).out).toContain(
         verb === "new" ? "own database: shop_dev_hotfix" : "uses the shared database: shop"

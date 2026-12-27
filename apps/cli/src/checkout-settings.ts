@@ -10,7 +10,7 @@ import { RefusalError } from "@branchkit/core/errors";
 import { askGit, findMainBranch } from "@branchkit/node/git";
 
 import type { RepoPlace } from "./context";
-import { detectEnvFile } from "./env-refs";
+import { detectEnvFile, isSafeFile } from "./env-refs";
 import {
   DEFAULT_ENV_KEY,
   type EnvSettings,
@@ -134,6 +134,13 @@ export async function loadSettings(
 ): Promise<CloneSettings> {
   const onMain = await readMainFile(place);
   const { mainWorktreeRoot, settingsFile } = place;
+  // `at` is called for every frame of the view, and git takes too long for that.
+  const safe = new Map<string, boolean>();
+  const isSafe = (root: string, file: string): boolean => {
+    const known = safe.get(root) ?? isSafeFile(root, file);
+    safe.set(root, known);
+    return known;
+  };
   return {
     at: (worktreePath) => {
       const here = resolve(saved, readProjectFile(worktreePath, settingsFile) ?? onMain);
@@ -142,7 +149,7 @@ export async function loadSettings(
         ? here
         : {
             ...here,
-            injection: injectionFor(detectEnvFile(worktreePath, mainWorktreeRoot, here.envKey.value).targetFile, here.envKey.value),
+            injection: injectionFor(detectEnvFile(worktreePath, mainWorktreeRoot, here.envKey.value, isSafe), here.envKey.value),
           };
     },
     main: resolve(saved, onMain),

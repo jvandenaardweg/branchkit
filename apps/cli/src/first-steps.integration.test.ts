@@ -126,6 +126,29 @@ suite("the first commands in a project", () => {
       expect(JSON.parse((await at(path, "config", "--json")).out)).toMatchObject({ envFile: { source: "detected", value: ".env" } });
     }, 60_000);
 
+    it("changes only the database in a .env that is there already", async () => {
+      const path = worktree();
+      const line = (db: string): string => `DATABASE_URL="${uriFor(db)}?application_name=app" # mine\nPORT=3001\n`;
+      write(join(path, ".env"), line("shop_development"));
+      expect(await made(path)).toBe(".env");
+      expect(read(path, ".env")).toBe(line(SALE));
+
+      // The same database from before the server got another port.
+      write(join(path, ".env"), `DATABASE_URL=postgres://localhost:1/${SALE}\n`);
+      expect(await made(path)).toBe(".env");
+      expect(read(path, ".env")).toBe(url(SALE));
+    }, 60_000);
+
+    it("leaves a .env that names another database, and overrides it", async () => {
+      const path = worktree();
+      write(join(path, ".env"), url("shop_test"));
+      for (let times = 0; times < 2; times++) {
+        expect(await made(path)).toBe(".env.local");
+        expect(read(path, ".env")).toBe(url("shop_test"));
+        expect(read(path, ".env.local")).toBe(url(SALE));
+      }
+    }, 60_000);
+
     it.each<[why: string, prepare: (path: string) => void]>([
       ["the project has one in .env.local too", () => write(join(repo, ".env.local"), url("shop_development"))],
       ["the worktree has it there already", (path) => write(join(path, ".env.local"), url("shop_development"))],
@@ -172,6 +195,17 @@ suite("the first commands in a project", () => {
       const { frames, saved } = await guided(key("return"), { worktree: repo }, { snapshot: false });
       expect(frames.join("")).toMatch(/Base database +shop_development .+from apps\/(?:api|web)\/\.env/);
       expect(saved).toBe(true);
+    }, 60_000);
+
+    it("remembers a --url that the packages say something else than", async () => {
+      await sql("CREATE DATABASE shop_jobs");
+      const path = worktree();
+      expect(await at(path, "use-base", "--url", uriFor("shop_typo"))).toMatchObject({ code: 1 });
+      expect(await at(path, "new", "--url", uriFor("shop_development"))).toMatchObject({ code: 0 });
+      // The package has the same one.
+      expect(existsSync(settingsFile)).toBe(false);
+      expect(await at(path, "new", "--url", uriFor("shop_jobs"))).toMatchObject({ code: 0 });
+      expect(JSON.parse(read(settingsFile))).toMatchObject({ url: uriFor("shop_jobs") });
     }, 60_000);
 
     it("asks which one when packages have different databases, and takes none by itself", async () => {

@@ -107,7 +107,7 @@ export function runNew(globals: Globals, io: Io, opts: { fresh?: boolean; from?:
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
     reportMade(target, made, io);
-    rememberUrl(target, globals);
+    await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));

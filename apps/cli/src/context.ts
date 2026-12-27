@@ -416,23 +416,35 @@ export async function pickConnection(candidates: ConnectionCandidate[], allowRem
   return (await leaksBranch(candidates, allowRemote)) ? candidates[1] : candidates.at(0);
 }
 
-/** The packages of the project name several databases, and nothing says which one is the base. */
-export const severalBasesError = (candidates: ConnectionCandidate[]): RefusalError =>
-  new RefusalError(
-    `this project has several databases: ${candidates.map(({ file, url }) => `${savedBaseName(url)} in ${file}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
-    { code: "NO_CONNECTION_STRING" }
-  );
+/** For when no base was found: refuse a project whose packages name several databases, with what they are. */
+export function refuseSeveralBases(mainWorktreeRoot: string, envKey: string): void {
+  const candidates = packageCandidates(mainWorktreeRoot, envKey);
+  if (candidates.length > 0) {
+    throw new RefusalError(
+      `this project has several databases: ${candidates.map(({ file, url }) => `${savedBaseName(url)} in ${file}`).join(", ")}. Choose the one that branches start from: \`branchkit init\` in a terminal lists them, \`branchkit init --url <url>\` takes one`,
+      { code: "NO_CONNECTION_STRING" }
+    );
+  }
+}
+
+/** The settings file as a person is shown it. */
+export const shownSettings = ({
+  inPrimary,
+  mainWorktreeRoot,
+  settingsFile,
+}: Pick<RepoPlace, "inPrimary" | "mainWorktreeRoot" | "settingsFile">): string =>
+  tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
 
 /** Where to change the connection string of `candidate`, for an error about it; null when it was given with the command. */
 function whereFrom(
   { file = "", source }: ConnectionCandidate,
-  { inPrimary, mainWorktreeRoot, settingsFile }: Pick<RepoPlace, "inPrimary" | "mainWorktreeRoot" | "settingsFile">
+  place: Pick<RepoPlace, "inPrimary" | "mainWorktreeRoot" | "settingsFile">
 ): string | null {
   const places: Record<ConnectionCandidate["source"], string | null> = {
-    dotenv: inPrimary ? file : tilde(join(mainWorktreeRoot, file), homedir()),
+    dotenv: place.inPrimary ? file : tilde(join(place.mainWorktreeRoot, file), homedir()),
     env: "$DATABASE_URL",
     flag: null,
-    saved: `the saved setup, ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}. \`branchkit init --url <url>\` changes it`,
+    saved: `the saved setup, ${shownSettings(place)}. \`branchkit init --url <url>\` changes it`,
   };
   return places[source] && `The connection string is from ${places[source]}`;
 }
@@ -513,14 +525,9 @@ export async function buildContext(
     onEvent({ data: `warning: ${warning}`, type: "log" });
   }
   const candidates = connectionCandidates(opts, mainWorktreeRoot, settings);
-  const pick = (): Promise<ConnectionCandidate | undefined> => pickConnection(candidates, Boolean(opts.allowRemote));
-  const candidate = await (candidates.length === 0 ? pick() : sayingFrom(whereFrom(candidates[0], place), ABOUT_THE_URL, pick));
-  if (!candidate) {
+  if (candidates.length === 0) {
     const { envKey } = main;
-    const inPackages = packageCandidates(mainWorktreeRoot, envKey.value);
-    if (inPackages.length > 0) {
-      throw severalBasesError(inPackages);
-    }
+    refuseSeveralBases(mainWorktreeRoot, envKey.value);
     const here = settings.at(worktreePath).envKey;
     const onlyHere =
       here.source === "project" && here.value !== envKey.value
@@ -531,6 +538,9 @@ export async function buildContext(
       { code: "NO_CONNECTION_STRING" }
     );
   }
+  const candidate = (await sayingFrom(whereFrom(candidates[0], place), ABOUT_THE_URL, () =>
+    pickConnection(candidates, Boolean(opts.allowRemote))
+  )) as ConnectionCandidate;
   const urlFrom = whereFrom(candidate, place);
   return sayingFrom(urlFrom, ABOUT_THE_URL, () => openContext(opts, place, settings, candidate, urlFrom, onEvent));
 }

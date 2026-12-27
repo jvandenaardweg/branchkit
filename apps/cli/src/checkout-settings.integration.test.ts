@@ -61,7 +61,7 @@ suite("a project with settings of its own", () => {
     const third = join(project.tmp, "third");
     git("worktree", "add", "-q", third);
     const { err } = await ok("use-base", "--worktree", third, "--url", uriFor("shop"), "--yes");
-    expect(err).toContain("no env file here has a POSTGRES_URL");
+    expect(err).toContain("no POSTGRES_URL in the env files here leads to it");
     expect(JSON.parse(read(saved()))).toMatchObject({ injection: { key: "DATABASE_URL" } });
   }, 60_000);
 

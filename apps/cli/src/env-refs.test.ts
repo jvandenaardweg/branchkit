@@ -401,6 +401,30 @@ describe("the variables for a command", () => {
     expect(env).toEqual({ DATABASE_URL: url, OTHER_URL: url });
   });
 
+  it("the primary checkout's files count for what the worktree's of that name leaves out", () => {
+    const main = checkout({
+      ".env": `DATABASE_URL=${BASE}\nDIRECT_URL=${BASE}\n`,
+      "apps/jobs/.env": `DATABASE_URL=postgres://localhost:5432/jobs\nSHOP_URL=${BASE}\n`,
+    });
+    // As `new` writes them: with only what leads to the project.
+    const root = checkout({ ".env": `DATABASE_URL=${url}\n`, "apps/jobs/.env": `SHOP_URL=${url}\n` });
+    const at = {
+      command: undefined,
+      database: BRANCH,
+      environment: {},
+      family,
+      key: "DATABASE_URL",
+      mainWorktreeRoot: main,
+      url,
+      worktreePath: root,
+    };
+    expect(envFor({ ...at, cwd: root }).env).toMatchObject({ DATABASE_URL: url, DIRECT_URL: url });
+    const inJobs = envFor({ ...at, cwd: join(root, "apps", "jobs") });
+    expect(inJobs.kept).toEqual({ file: "apps/jobs/.env", key: "DATABASE_URL" });
+    expect(inJobs.env).not.toHaveProperty("DATABASE_URL");
+    expect(inJobs.env).toHaveProperty("SHOP_URL", url);
+  });
+
   it("says which test database it overrides", () => {
     const root = checkout({ ".env.test": `DATABASE_URL=postgres://localhost:5432/shop_test\nDIRECT_URL=${BASE}\n` });
     expect(envIn(root).overridden).toEqual([{ file: ".env.test", key: "DATABASE_URL" }]);

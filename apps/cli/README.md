@@ -233,7 +233,8 @@ A new worktree has no env files, as git ignores those. `new` writes the URL to t
 3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
 4. A new `.env.local`.
 
-A worktree that has the variable in one of the files of 3 keeps it there. A package that has its settings in a `.env` in the
+A worktree that has the variable in one of the files of 3 keeps it there. When its own `.env` names
+another database, that line stays, and `.env.local` overrides it. A package that has its settings in a `.env` in the
 primary checkout gets them in a `.env` too, when git ignores it.
 
 An env file that Branchkit makes is readable for you only. One that is there keeps its permissions.

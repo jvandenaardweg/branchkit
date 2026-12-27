@@ -30,11 +30,11 @@ import {
   worktreeLinkAt,
 } from "@branchkit/node/worktree-link";
 
-import { type CliContext, mainBranch } from "../context";
+import { type CliContext, mainBranch, shownSettings } from "../context";
 import type { RedirectResult } from "../env-refs";
 import { hasHook } from "../git-hook";
 import { tilde } from "../output/text";
-import { DEFAULT_ENV_KEY, readSettings, shownSettingsPath, writeSettings } from "../settings";
+import { DEFAULT_ENV_KEY, readSettings, writeSettings } from "../settings";
 import { assertEnvWritable, familyAt, pointWorktreeAt, redirectWorktree } from "./env-files";
 
 /** Two lines: that this branch works on the base, then what to do instead. */
@@ -130,18 +130,19 @@ async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): P
 }
 
 /** Save the setup that this command works with, unless there is one already. `why`: what goes wrong without. */
-export function saveSetup(context: CliContext, why: string): void {
-  const { allowRemote, ctx, inPrimary, mainWorktreeRoot, naming, settingsFile } = context;
+export async function saveSetup(context: CliContext, why: string): Promise<void> {
+  const { allowRemote, ctx, naming, settingsFile } = context;
   if (readSettings(settingsFile) !== null) {
     return;
   }
+  // What is saved goes before the env files: a typo would stay when it is corrected there.
+  await assertBaseExists(ctx);
   writeSettings(settingsFile, {
     allowRemote: allowRemote || undefined,
     envKey: DEFAULT_ENV_KEY,
     url: context.connectionStringForDb(naming.baseDbName),
   });
-  const shown = tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir());
-  ctx.onEvent({ data: `note: saved the setup in ${shown}: ${why}`, type: "log" });
+  ctx.onEvent({ data: `note: saved the setup in ${shownSettings(context)}: ${why}`, type: "log" });
 }
 
 /**
@@ -162,12 +163,8 @@ async function claimBranch(context: CliContext): Promise<string> {
     );
   }
   assertEnvWritable(context, mainWorktreeRoot);
-  if (context.settings.saved === null) {
-    // A setup that is saved goes before the env files: one with a typo in it would stay when that is corrected there.
-    await assertBaseExists(ctx);
-  }
   // The env file that changes now can be the only one that names the base.
-  saveSetup(context, "the env file here goes with the branch from now on");
+  await saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
   await recordBranchDb(mainWorktreeRoot, branch, dbs, devDbNameForBranch(branch, naming));
   return branch;

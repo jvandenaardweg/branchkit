@@ -4,8 +4,9 @@
  */
 import { join } from "node:path";
 
-import { envFileProblem, injectConnection, writtenFile } from "@branchkit/core/env-injection";
+import { detectInjectionTarget, envFileProblem, injectConnection, writtenFile } from "@branchkit/core/env-injection";
 import { RefusalError } from "@branchkit/core/errors";
+import { dbNameFromConnectionString } from "@branchkit/core/worktree-naming";
 import { readDbMetas } from "@branchkit/core/worktree-ops";
 import { recordedBranchDbs } from "@branchkit/node/worktree-link";
 
@@ -23,8 +24,9 @@ import {
   readEnvValue,
   redirectEnvFiles,
   type RedirectResult,
+  spotDatabase,
 } from "../env-refs";
-import { type EnvSettings, SETTINGS_FILENAME } from "../settings";
+import { type EnvSettings, injectionFor, SETTINGS_FILENAME } from "../settings";
 
 /** How the checkout at `worktreePath` gets its connection string. */
 const injectionAt = ({ settings }: EnvContext, worktreePath: string): EnvSettings => settings.at(worktreePath).injection;
@@ -130,7 +132,21 @@ export async function pointWorktreeAt(
   }
   // Read before the URL is replaced: that can be all that tells a dropped branch database in `.env.test` from a test database.
   const family = await familyAt(context, dbName, worktreePath);
-  const { wroteFile } = await injectConnection(injectionAt(context, worktreePath), worktreePath, context.connectionStringForDb(dbName));
+  const { envFile, injection } = context.settings.at(worktreePath);
+  const spot = envSpot(worktreePath, injection);
+  const there = join(worktreePath, spot.file);
+  const own = envFile.value === null && spot.file === ".env" ? readEnvValue(there, spot.key) : null;
+  if (own !== null && spotDatabase(worktreePath, spot, family) !== null) {
+    // The user's own line, such as in a copy of the primary checkout's file: only the database in it changes.
+    return { envFile: there, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
+  }
+  // One for something else stays, and is overridden. Not this database on another server: that is from before the server moved.
+  const isTheirs = own !== null && dbNameFromConnectionString(own) !== dbName;
+  const { wroteFile } = await injectConnection(
+    isTheirs ? injectionFor(detectInjectionTarget(worktreePath).targetFile, spot.key) : injection,
+    worktreePath,
+    context.connectionStringForDb(dbName)
+  );
   return { envFile: wroteFile as string, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
 }
 
