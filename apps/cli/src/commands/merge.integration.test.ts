@@ -578,6 +578,32 @@ suite("merge when something is off", () => {
         expect(await product("shop")).toEqual({ name: "Big lamp", price: 50 });
       }, 90_000);
 
+      it("asks without what only a script needs, and says how to clean up once the base has everything", async () => {
+        const next = (name: string): string => `Done with this branch? \`branchkit rm${name}\` drops its database.`;
+        const again = async (price: number, argv: string[], at = project.repo): Promise<string> => {
+          await sql(own, `UPDATE products SET price = ${price}`);
+          const { code, err } = await merge(at, argv, true);
+          expect(code, err).toBe(0);
+          return err;
+        };
+        const first = await again(51, ["feature"]);
+        expect(first).toContain(next(" feature"));
+        expect(first).not.toMatch(/--plan|promote/);
+        expect(await again(52, [], project.feature)).toContain(next(""));
+
+        // Nothing was asked, as there is nothing to merge.
+        expect((await merge(project.repo, ["feature"], true)).err).not.toContain("Done with");
+        // Not when the branch still has something, when nobody was asked, or when `rm` would refuse.
+        await sql(own, "INSERT INTO item VALUES (77)");
+        expect(await again(53, ["feature", "--skip", "item"])).not.toContain("Done with");
+        expect((await merge(project.repo, ["feature", "--yes"])).err).not.toContain("Done with");
+        await sql(own, "INSERT INTO products VALUES (2, 'Desk', 5)");
+        await sql("shop", "INSERT INTO products VALUES (2, 'Chair', 7)");
+        expect(await again(54, ["feature", "--take", "base"])).not.toContain("Done with");
+        await ok("protect", "--worktree", project.feature);
+        expect(await again(55, ["feature", "--take", "branch"])).not.toContain("Done with");
+      }, 90_000);
+
       it("`sync --undo` takes a sync back, and `merge --undo` what was done last, which can be a sync", async () => {
         await ran(["sync"]);
         const synced = { from: "shop", into: own, undone: true };

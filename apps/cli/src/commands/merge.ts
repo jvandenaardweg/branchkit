@@ -5,7 +5,7 @@
  */
 import { listStartCopies } from "@branchkit/core/db-catalog";
 import { RefusalError } from "@branchkit/core/errors";
-import { assertNotProtectedDb, privateStart, readDbMetas, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
+import { assertNotProtectedDb, privateStart, readDbMeta, readDbMetas, withBranchLock, withStartCopies } from "@branchkit/core/worktree-ops";
 import type { Take } from "@branchkit/node/merge/classify";
 import { bringsUpMore, type MergePlan } from "@branchkit/node/merge/merge";
 import type { MergeSide } from "@branchkit/node/merge/state";
@@ -182,6 +182,16 @@ export async function runSync(globals: Globals, io: Io, name: string | undefined
   );
 }
 
+/** Whether a merge left nothing in the branch's database that is only there, and `rm` would drop that. */
+async function isAllOver({ ctx }: CliContext, { branchDb }: Place, result: MergeResult, skipped: string[]): Promise<boolean> {
+  const { conflicts, heldBack, merged, stayed, warnings } = result;
+  const lost = conflicts.filter(({ taken }) => taken === "base");
+  if (!merged || heldBack.length + lost.length + skipped.length + stayed.length + warnings.length > 0) {
+    return false;
+  }
+  return (await readDbMeta(ctx.connector, branchDb)).protectedAt === undefined;
+}
+
 /** Brings over what one side of `place` changed. */
 async function bring(globals: Globals, io: Io, context: CliContext, place: Place, choices: Choices, opts: MergeOptions): Promise<number> {
   const { skip: skipped = [], take: takes = [] } = opts;
@@ -242,14 +252,11 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
       await assertNotProtectedDb(context.ctx.connector, place.branchDb);
     }
     if (!isNothing(planned) && !globals.yes) {
-      for (const line of mergeLines(title, planned, from === "branch", io.color)) {
+      // Whoever answers says yes to what is above the question. A script gets the plan with the refusal.
+      for (const line of mergeLines(title, { ...planned, plan: null }, from === "branch", io.color)) {
         io.err(line);
       }
-      const simple =
-        from === "branch"
-          ? ` When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${into}.`
-          : "";
-      const prompt = `This writes these changes to ${into}. \`${sameBranch(`${verb} --undo`, place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.${simple}`;
+      const prompt = `This writes these changes to ${into}. \`${sameBranch(`${verb} --undo`, place)}\` takes them back.\n${from === "branch" ? "Merge" : "Sync"} is experimental.`;
       if (!(await confirmed(globals, io, prompt, `--yes --plan ${codeOf(plan)}`))) {
         return 0;
       }
@@ -277,6 +284,11 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
       );
     }
     show(isNothing(result) ? nothing(result) : `${done} ${fromDb} into ${into}${cameOver(result)}`, result);
+    // What an earlier merge brought to a base that was replaced since is in the branch only.
+    const asked = !globals.yes && !isNothing(planned);
+    if (asked && from === "branch" && !isLost && (await isAllOver(context, place, result, [...skip, ...settings.skip]))) {
+      io.err(`Done with this branch? \`${sameBranch("rm", place)}\` drops its database.`);
+    }
     return 0;
   });
 }
