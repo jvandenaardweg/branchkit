@@ -113,6 +113,8 @@ describe("statusLines", () => {
       "",
       "See what changed: branchkit diff",
     ]);
+    const base = lines({ ...own, state: "primary", uncheckedMigrations }).join("\n");
+    expect(base).toContain("Branchkit can check only one folder\n");
   });
 
   it("says which settings lead to the database of another branch, and what points them back", () => {

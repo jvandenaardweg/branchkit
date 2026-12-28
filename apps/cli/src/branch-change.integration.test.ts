@@ -550,18 +550,32 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const other = await cli(["merge", "feature/b", "--worktree", repo]);
       expect(other.err).toContain(`\`git switch main\` in ${repo}, and then \`branchkit merge feature/b\` there`);
 
-      // The base goes by the main branch too, whatever the folder has.
+      // Which migrations the base should have can only be told while the folder has those of the main branch.
       const base = async () =>
         ((await json("ls", "--worktree", repo)).databases as Array<{ migrations: object; role: string }>).find((db) => db.role === "base");
-      expect(await base()).toMatchObject({ migrations: { state: "in_sync" } });
+      expect(await base()).toMatchObject({ migrations: null });
       git(repo, "branch", "-f", "main", "feature/a");
-      expect(await base()).toMatchObject({ migrations: { pending: ["20260102000000_coupons"], state: "pending" } });
       expect((await cli(["status", "--worktree", repo])).out).toContain("same migrations");
       git(repo, "switch", "-q", "main");
+      expect(await base()).toMatchObject({ migrations: { pending: ["20260102000000_coupons"], state: "pending" } });
       expect((await cli(["status", "--worktree", repo])).out).toMatch(/Migrations.*1 pending/);
+      // A branch without a database of its own works on the base, but its files are no measure for it.
+      git(repo, "switch", "-q", "-c", "feature/shared", "main~1");
+      expect(await base()).toMatchObject({ migrations: null });
       git(repo, "switch", "-q", "feature/a");
       expect(await json("promote", "--yes", "--worktree", repo)).toMatchObject({ database: A_DB });
+      git(repo, "switch", "-q", "main");
       expect(await base()).toMatchObject({ migrations: { state: "in_sync" } });
+
+      // Another branch ran its migration on the base, and it was merged on origin since.
+      git(repo, "switch", "-q", "-c", "feature/ran");
+      migration("20260103000000_ran");
+      git(repo, "switch", "-q", "main");
+      await apply("shop_development", "20260103000000_ran");
+      expect(await base()).toMatchObject({ migrations: { ahead: ["20260103000000_ran"], aheadMergedUpstream: [], state: "ahead" } });
+      git(repo, "update-ref", "refs/remotes/origin/main", "feature/ran");
+      git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      expect((await cli(["status", "--worktree", repo])).out).toMatch(/Migrations.*1 merged upstream/);
     }, 90_000);
 
     it("a `new` that fails on one branch leaves the database of another one alone", async () => {

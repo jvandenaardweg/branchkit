@@ -66,7 +66,7 @@ export interface TreeDb {
   leftBehind?: string;
   /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
   snapshotDrift: SnapshotDrift | null;
-  /** Null when there is nothing to compare: no worktree, or no migration tool. The base is compared with the main branch. */
+  /** Null when there is nothing to compare: no worktree, or no migration tool. The base only has it while the primary checkout is on the main branch. */
   migrations: MigrationStatus | null;
   name: string;
   /** A branch database whose worktree or branch is gone for certain, as `prune` judges it. */
@@ -307,14 +307,27 @@ async function listedCheckout(worktreePath: string, catalog: CheckoutCatalog): P
   }
 }
 
-/** What the base lacks of the main branch's migrations, or has beyond them. What only origin has can't have been run here yet. */
+/**
+ * What the base lacks of the main branch's migrations, or has beyond them. Null while the primary checkout is on another branch:
+ * its files are not main's then, and Drizzle and Prisma 8 need those to tell which migration a database has run.
+ */
 async function assessBase(
-  { ctx, mainWorktreeRoot, naming }: CliContext,
-  { mainBranch: main, mainOnDisk = [] }: MigrationReference
-): Promise<MigrationAssessment> {
-  const onMain = main?.migrations ?? mainOnDisk;
+  context: CliContext,
+  { branch }: TreeDb,
+  { mainOnDisk = [], originMigrations }: MigrationReference
+): Promise<MigrationAssessment | null> {
+  if (branch === null || branch !== (await mainBranch(context))) {
+    return null;
+  }
+  const { ctx, mainWorktreeRoot, naming } = context;
   const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, naming.baseDbName, [mainWorktreeRoot]);
-  return assessMigrationStatus({ applied, mainOnDisk: onMain, worktreeOnDisk: onMain });
+  return assessMigrationStatus({
+    applied,
+    mainOnDisk,
+    // One that only origin has is for after a pull, unless a branch ran it here already.
+    originMigrations: originMigrations?.filter((name) => applied?.includes(name)),
+    worktreeOnDisk: mainOnDisk,
+  });
 }
 
 /** Fill in the migration state of each worktree database, judged exactly as a promote judges it, and of the base. */
@@ -334,10 +347,10 @@ export async function assessMigrations(context: CliContext, dbs: TreeDb[]): Prom
         return;
       }
       const assessment = await (db.role === "base"
-        ? assessBase(context, reference)
+        ? assessBase(context, db, reference)
         : readMigrationStatus(ctx, db.name, worktreeOf(db), reference));
       // Unreadable history: say nothing rather than guess.
-      if (assessment.state !== "unknown") {
+      if (assessment !== null && assessment.state !== "unknown") {
         db.migrations = { ...assessment, guarded: true };
       }
     })

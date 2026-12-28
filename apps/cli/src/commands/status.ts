@@ -31,7 +31,7 @@ export interface Status {
   /** The one this worktree uses; null while that is undecided. */
   database: string | null;
   from: string | null;
-  /** Of the database it uses. Null while that is undecided, or without a migration tool. */
+  /** Of the database it uses. Null while that is undecided, without a migration tool, and for the base while the primary checkout is not on the main branch. */
   migrations: MigrationStatus | null;
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
@@ -135,7 +135,9 @@ export function statusLines(
   const wrong = [...otherBranchLines(status.branch, status.settings, named), ...onBaseLines(onBase)].map((line) => `${line}${fix}`);
   const unchecked =
     status.uncheckedMigrations.length > 0
-      ? [`not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder, so promote refuses`]
+      ? [
+          `not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder${state === "own" ? ", so promote refuses" : ""}`,
+        ]
       : [];
   const alone =
     sharesIds && status.sharedIds === false
@@ -172,7 +174,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       orNull(readApps()),
       checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
-      own && checkout ? migrationFolders(context, worktreePath) : null,
+      judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
       judged && assessMigrations(context, [judged]),
     ]);
