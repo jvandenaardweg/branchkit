@@ -1,6 +1,6 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
 import { INSTALLS, SITE, WAYS_TO_INSTALL } from "../home/commands";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
 import type { Article } from "./articles";
 
 /** What the text of an article is made of, before React draws it. */
@@ -119,6 +119,10 @@ const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
 
 /** The address of the markdown of an article. */
 const addressOf = ({ slug }: Article) => SITE + markdownPath(articlePath(slug));
+const STORY = AUTHOR.story.join(`[${AUTHOR.company.name}](${AUTHOR.company.url})`);
+/** What the card of an article says. */
+const card = (article: Article) =>
+  [`## [${article.title}](${addressOf(article)})`, `${article.subject}, ${dayOf(article.published)}`, article.summary].join("\n\n");
 
 export function articleMarkdown(article: Article, text: typeof import("*.mdx")) {
   const { slug, title, description, published, updated } = article;
@@ -129,11 +133,11 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   return join([
     `# ${title}`,
     description,
-    `By [${AUTHOR.name}](${AUTHOR.url}), creator of Branchkit · Published on ${dayOf(published)}${changed}`,
+    `By [${AUTHOR.name}](${SITE}${markdownPath(AUTHOR_PATH)}), creator of Branchkit · Published on ${dayOf(published)}${changed}`,
     `From ${url}`,
     ...blocks(content, url),
     `## Written by ${AUTHOR.name}`,
-    AUTHOR.story.join(`[${AUTHOR.company.name}](${AUTHOR.company.url})`),
+    STORY,
     "## Read next",
     [
       ...nextAfter(article, ALL).map((other) => `- [${other.title}](${addressOf(other)}): ${other.summary}`),
@@ -142,13 +146,15 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   ]);
 }
 
-export const blogMarkdown = () =>
+export const blogMarkdown = () => join(["# Branchkit blog", BLOG.description, ...inOrder(ALL).map(card)]);
+
+export const authorMarkdown = () =>
   join([
-    "# Branchkit blog",
-    BLOG.description,
-    ...inOrder(ALL).map((article) =>
-      [`## [${article.title}](${addressOf(article)})`, `${article.subject}, ${dayOf(article.published)}`, article.summary].join("\n\n")
-    ),
+    `# ${AUTHOR.name}`,
+    `${AUTHOR.role} · [GitHub](${AUTHOR.url}) · [LinkedIn](${AUTHOR.linkedin})`,
+    `From ${SITE}${AUTHOR_PATH}`,
+    STORY,
+    ...ALL.map(card),
   ]);
 
 /** On the live site these are files, with their headers in public/_headers. */

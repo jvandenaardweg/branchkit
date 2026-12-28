@@ -12,7 +12,7 @@ import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
 import { ARTICLES, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
-import { ArticlePage, BlogPage } from "./page";
+import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -399,9 +399,9 @@ describe("the green squares", () => {
     return data.filter((value, i) => i % 4 === 3 && value > 0).length / (data.length / 4);
   };
   const canvases = () => $$(".a-card canvas") as HTMLCanvasElement[];
-  /** They are there, and none of them is behind a text or a button of the same place. */
-  async function expectClear(canvas: HTMLCanvasElement) {
-    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0.01);
+  /** At least this much of the canvas is green, and none of it is behind a text or a button of the same place. */
+  async function expectClear(canvas: HTMLCanvasElement, least = 0.01) {
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(least);
     const range = document.createRange();
     for (const part of $$(":is(h1, h2, h3, p, .btn)", canvas.parentElement as HTMLElement)) {
       range.selectNodeContents(part);
@@ -440,6 +440,36 @@ describe("the green squares", () => {
       await document.fonts.ready;
       await expectClear($(".a-head canvas") as HTMLCanvasElement);
     }
+  });
+
+  it.each([320, 390, 641, 820, 1280])("come off the photo of the author on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    await show(<AuthorPage />);
+    await document.fonts.ready;
+    const canvas = $(".about canvas") as HTMLCanvasElement;
+    await expectClear(canvas, 0.004);
+    // The photo is round, so there can be a square in a corner of the box around it.
+    const { x, y, width: size } = $(".about .author").getBoundingClientRect();
+    expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
+    // They are close to it and end before the edge of the screen. None is on the line below the strip.
+    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
+    const { right, top } = $(".person").getBoundingClientRect();
+    expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
+    expect(drawn(canvas, new DOMRect(0, top, right, 1))).toBe(0);
+  });
+
+  it("stay the same around the photo when the screen gets wider", async () => {
+    await motion("reduce");
+    const around = async (width: number) => {
+      await page.viewport(width, 800);
+      await show(null);
+      await show(<AuthorPage />);
+      const canvas = $(".about canvas") as HTMLCanvasElement;
+      await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+      return [...(canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, 600, 320).data].join("");
+    };
+    expect(await around(1440)).toBe(await around(1280));
   });
 
   it("are different for every article, and the same every time", async () => {
@@ -512,6 +542,15 @@ describe("below an article", () => {
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 ");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027");
+  });
+});
+
+describe("the page of the author", () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("lists all %i articles, newest first, without a gap in the last row", async (count) => {
+    await show(<AuthorPage articles={made(count)} />);
+    expect(titles()).toEqual(made(count).map(({ title }) => title));
+    const last = $$(".a-card").at(-1) as HTMLElement;
+    expect(Math.abs($(".grid").getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
   });
 });
 

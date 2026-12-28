@@ -25,6 +25,10 @@ export const AUTHOR = {
   name: "Jordy van den Aardweg",
   url: "https://github.com/jvandenaardweg",
   linkedin: "https://www.linkedin.com/in/jvandenaardweg/",
+  role: "Creator of Branchkit",
+  /** What search engines show about the page. */
+  description:
+    "Jordy van den Aardweg built Branchkit because AI agents shared one dev database, and one agent’s migration could break the others’ work.",
   job: "Founding engineer",
   company: { name: "Promptwatch", url: "https://promptwatch.com" },
   /** What comes before and after the name of the company, which is a link. */
@@ -33,6 +37,9 @@ export const AUTHOR = {
     ", where I’m the founding engineer, we run multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work. That’s why I built Branchkit. Since July 2026 it’s a project of its own, and I still use it at Promptwatch all the time.",
   ],
 };
+
+/** The page about the author. */
+export const AUTHOR_PATH = "/blog/author";
 
 /** What the overview says at the top. */
 export const BLOG = {
@@ -84,6 +91,10 @@ export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
     articles.filter((other) => other.slug !== slug),
     (other) => other.subject === subject
   ).slice(0, 3);
+
+/** When one of them was last published or changed. A page that lists all of them changed then too. */
+export const lastChange = (articles: Article[]) =>
+  articles.map(({ updated }) => updated).reduce((last, updated) => (Date.parse(updated) > Date.parse(last) ? updated : last));
 
 /** The day as it is written, so that no time zone turns it into the day before or after. */
 const format = (date: string, dateStyle: "long" | "medium") =>
