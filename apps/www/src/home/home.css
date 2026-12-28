@@ -51,7 +51,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (hover: hover) { .btn:hover { background: #fff; } .btn.line:hover { background: #1d1d1b; } }
 
 /* ---------- Top bar: top-bar.tsx has what it does ---------- */
-.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: 64px; padding: 0 var(--gutter); background: var(--ground); font-size: 16px; }
+/* The body stays clear of the notch of a phone on its side. The bar and its menus do reach the edges of the screen, and what is in them stays clear. */
+.top { --notch-l: env(safe-area-inset-left, 0px); --notch-r: env(safe-area-inset-right, 0px); --left: calc(var(--gutter) + var(--notch-l)); --right: calc(var(--gutter) + var(--notch-r)); }
+.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; height: 64px; margin: 0 calc(-1 * var(--notch-r)) 0 calc(-1 * var(--notch-l)); padding: 0 var(--right) 0 var(--left); background: var(--ground); font-size: 16px; }
 .top a { text-decoration: none; }
 /* Where the bar ends, once something is under it. On small screens the contents of an article begin right there, with the same line. */
 .top::before { content: ""; position: absolute; z-index: 1; inset: auto 0 -1px; border-top: 1px solid var(--line); opacity: 0; transition: opacity .2s; } .top:is([data-scrolled=true], [data-open])::before { opacity: 1; }
@@ -75,7 +77,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .toggle path { transform-origin: 12px 12px; transition: transform .22s cubic-bezier(.3, .7, .2, 1); }
 .toggle[aria-expanded=true] path:first-child { transform: translateY(3.5px) rotate(45deg); } .toggle[aria-expanded=true] path + path { transform: translateY(-3.5px) rotate(-45deg); }
 /* What is behind a word: cells between the lines of the page, over its whole width. */
-.drop { position: absolute; top: 100%; left: 0; right: 0; padding: 0 var(--gutter); border-bottom: 1px solid var(--edge); background: var(--ground); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .drop[hidden] { display: none; }
+.drop { position: absolute; top: 100%; left: 0; right: 0; padding: 0 var(--right) 0 var(--left); border-bottom: 1px solid var(--edge); background: var(--ground); box-shadow: 0 24px 40px rgb(0 0 0 / .5); } .drop[hidden] { display: none; }
 .drop > div { position: relative; display: grid; border: solid var(--line); border-width: 0 1px; }
 .drop > div::after { content: ""; position: absolute; inset: auto -6px -6px; height: 11px; pointer-events: none; background: var(--mark) 0 0 / 11px 11px no-repeat, var(--mark) 100% 0 / 11px 11px no-repeat; }
 .thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); } .quarters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ways-in { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
@@ -320,7 +322,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .hero:has(.said:not(.leaving)) .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
 .body:has(.said) { z-index: 4; }   /* over the footer, when the panel reaches it */
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; box-shadow: 0 6px 14px rgb(0 0 0 / .5), 0 36px 56px -6px rgb(0 0 0 / .85); text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
-.top .said { top: 76px; left: auto; right: var(--gutter); translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(520px, 100vw - 2 * var(--gutter)); }
+.top .said { top: 76px; left: auto; right: var(--right); translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(520px, 100vw - 2 * var(--gutter)); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 /* The line from the button takes 1.4 seconds: it draws the outline in green, and leaves the gray edge behind. The text follows when the outline is almost closed. */
 .trace { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; fill: none; stroke: var(--leaf); stroke-width: 1.5; stroke-dasharray: 1; }
@@ -369,7 +371,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .top:is([data-away=false], [data-open=all]) > .small { opacity: 0; visibility: hidden; }
   /* All menus in one, which fills the screen, with room for the line at the bottom of an iPhone. A word opens right there. With `absolute`,
      Safari on an iPhone keeps a dark strip behind its bar after the menu closes. `fixed` needs a bar without a transform or a filter. */
-  .top nav { position: fixed; inset: 64px 0 0; display: none; padding: 4px var(--gutter) calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); }
+  .top nav { position: fixed; inset: 64px 0 0; display: none; padding: 4px var(--right) calc(16px + env(safe-area-inset-bottom)) var(--left); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); }
   .top[data-open=all] nav { display: block; } html:has(.top[data-open=all]) { overflow: hidden; }
   .top nav ul { flex-direction: column; align-items: stretch; min-height: 100%; } .top li:not(.get) { border-bottom: 1px solid var(--line); }
   .top li:not(.get) > :is(a, button) { justify-content: space-between; width: 100%; min-height: 68px; padding: 0; font-size: 25px; letter-spacing: -.02em; color: var(--ink); } .top li:not(.get) > * > svg { width: 26px; height: 26px; margin: 0; color: var(--quiet); }
