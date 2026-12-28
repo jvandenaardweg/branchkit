@@ -11,7 +11,7 @@ import "../home/home.css";
 import { INSTALL, PROMPT } from "../home/commands";
 import { FromBlog } from "../home/from-blog";
 import { $, $$ } from "../home/stage";
-import { ARTICLES, type Article } from "./articles";
+import { ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
 import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
@@ -130,13 +130,10 @@ it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out .copy")).toEqual([]);
 });
 
-it.each([
-  ["prompt", PROMPT],
-  ["install", INSTALL],
-])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
-  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
-  await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
-  expect(counted).toEqual([`/c/${kind}-blog`]);
+it("copies the command with the big button, and counts it for the blog", async () => {
+  await userEvent.click($("[data-place=blog]"));
+  await expect.poll(() => navigator.clipboard.readText()).toBe(INSTALL);
+  expect(counted).toEqual(["/c/install-blog"]);
 });
 
 it("names the column of every cell in the table, for phones", () => {
@@ -328,7 +325,7 @@ describe("the contents of an article", () => {
     expect(isInView(links.at(-1) as HTMLElement)).toBe(true);
     // A tap next to the list closes it, and does nothing to what is behind it.
     const behind = document.elementFromPoint(20, innerHeight - 4);
-    expect(behind).toBe(bar);
+    expect(behind).toBe($(".with-side"));
     behind?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await expect.poll(() => list.hidden).toBe(true);
     // Next time it opens at the part the reader is in.
@@ -337,6 +334,34 @@ describe("the contents of an article", () => {
     await userEvent.click($(".where button"));
     expect(isInView(links.at(-2) as HTMLElement)).toBe(true);
     location.hash = "";
+  });
+
+  // Otherwise Safari on an iPhone stops showing the page behind its own bar, also after the list closes.
+  it("keep what sticks off the bottom of the screen", async () => {
+    await page.viewport(390, 700);
+    const [bar, list] = [$(".where"), $(".where .list")];
+    const position = () => getComputedStyle(bar).position;
+    // The bar itself, halfway over the bottom edge.
+    scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
+    expect(position()).toBe("relative");
+    scrollTo({ top: 0, behavior: "instant" });
+    // While the bar moves up, the list has only the room below it.
+    const seen: number[] = [];
+    const look = () => seen.push(list.getBoundingClientRect().bottom);
+    addEventListener("scroll", look);
+    await userEvent.click($(".where button"));
+    look();
+    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
+    removeEventListener("scroll", look);
+    expect(position()).toBe("sticky");
+    expect(Math.max(...seen)).toBeLessThan(innerHeight);
+    expect(list.clientHeight).toBeGreaterThan(400);
+    // The layer over the page does reach the bottom, and is not in the bar.
+    expect(getComputedStyle(bar, "::before").content).toBe("none");
+    expect(document.elementFromPoint(20, innerHeight - 4)).toBe($(".with-side"));
+    // A tablet that is turned has the contents next to the text, so there is no open list any more.
+    await page.viewport(1194, 834);
+    expect(getComputedStyle($(".with-side"), "::before").content).toBe("none");
   });
 
   it("close with Escape and with a tap on something else", async () => {
@@ -562,6 +587,12 @@ describe("below an article", () => {
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027");
   });
+});
+
+it("has the author's profiles at the end of an article, not at the top", async () => {
+  await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+  expect($$(".strip .by a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR_PATH]);
+  expect($$(".written-by .profiles a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR.url, AUTHOR.linkedin]);
 });
 
 describe("the page of the author", () => {

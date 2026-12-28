@@ -9,12 +9,8 @@
 /* The icons: lines, in the color of the text around them. */
 :is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- Top bar and footer ---------- */
-.blog .top .btn { margin-left: 6px; }
+/* ---------- Footer ---------- */
 .blog .foot { padding-inline: var(--in); }
-/* Unlike on the homepage, the button is there from the start. Next to it there is no room for GitHub, which is also in the footer. */
-@media (max-width: 600px) { .blog .top .btn { position: static; } } @media (min-width: 351px) and (max-width: 600px) { .blog .top .gh { display: none; } }
-@media (max-width: 380px) { .blog .top .btn { margin: 0; } }
 
 /* ---------- Opening ---------- */
 .a-head { padding: 56px var(--in) 48px; }
@@ -43,13 +39,14 @@
 .by { display: flex; align-items: center; gap: 14px; } .by .meta { text-wrap: balance; }
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
-.strip .name { display: flex; align-items: center; white-space: nowrap; } .strip .name b { font-size: 17px; } .strip .profiles { margin: -11px 0 -9px 6px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
+.strip .name { white-space: nowrap; } .strip .name b { font-size: 17px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
 .blog :is(.prose, .meta, .over, .tale) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
-@media (hover: hover) { .blog :is(.prose, .meta, .over, .tale) a:hover { text-decoration-color: currentColor; } }
+/* The name at the top of an article is calmer: its line only shows with a mouse on it. */
+.blog .strip .name a { text-decoration-color: transparent; }
+@media (hover: hover) { .blog :is(.prose, .meta, .over, .tale, .strip .name) a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
 .cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
-.still, .still * { animation: none !important; } .still { pointer-events: none; }
 
 /* ---------- Overview ---------- */
 .filter { margin-top: -1px; }
@@ -83,20 +80,23 @@
 .person .tale { padding-top: 98px; font-size: 21px; line-height: 1.6; letter-spacing: -.01em; text-wrap: pretty; }
 
 /* ---------- An article: the contents ---------- */
-.where { display: none; position: sticky; z-index: 12; top: 64px; margin-top: -1px; border: 1px solid var(--line); background: var(--ground); }
+/* Nothing in a sticky bar may reach the bottom of the screen: from then on, Safari on iOS 26 and 27 no longer shows the page behind its
+   own bar. So the bar only sticks (contents.tsx) from halfway up the screen, the list has no more height than there is room for, and the
+   layer over the page is not in the bar. */
+.where { display: none; position: relative; z-index: 12; margin-top: -1px; border: 1px solid var(--line); background: var(--ground); }
+.where.sticks { position: sticky; top: 64px; }
 .where button { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; height: 54px; padding: 0 calc(var(--in) - 6px) 0 var(--in); border: 0; background: none; font-size: 17px; text-align: left; }
 .where .now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where svg { flex: none; width: 24px; fill: none; stroke: var(--quiet); stroke-width: 1.5; } .where [aria-expanded=true] svg { rotate: 180deg; }
 /* It lies on the lower edge of the bar, and is full when the text ends. */
 .where button::after { content: ""; position: absolute; left: 0; bottom: -1px; width: calc(var(--read, 0) * 100%); height: 2px; background: var(--leaf); }
 /* As high as fits below the bar. A longer list ends halfway a row, so that you see there is more. The columns are inside what scrolls:
-   with a height of their own, the last parts would go into a column off the screen. */
-.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - 148px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
+   with a height of their own, the last parts would go into a column off the screen.
+   `--under` is where the bar ends on the screen (contents.tsx): while it still moves up, the list grows with the room below it. */
+.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - var(--under) - 28px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
 /* Not as a second `max-height` above: with `env()` in it, a browser without `round()` would end up without a limit. */
-@supports (max-height: round(down, 1px, 1px)) { .where .list { max-height: calc(round(down, 100dvh - 180px - env(safe-area-inset-bottom), 44px) + 32px); } }
+@supports (max-height: round(down, 1px, 1px)) { .where .list { max-height: calc(round(down, 100dvh - var(--under) - 60px - env(safe-area-inset-bottom), 44px) + 32px); } }
 .where ul { columns: 2; column-gap: 40px; }
-/* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
-.where:has([aria-expanded=true])::before { content: ""; position: absolute; top: 100%; left: 50%; width: 100vw; height: 100vh; translate: -50% 0; background: rgb(0 0 0 / .5); }
 .where li { break-inside: avoid; }
 .where a { display: flex; align-items: center; gap: 20px; min-height: 44px; padding: 0 20px; font-size: 17px; }
 .where a::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid var(--edge); border-radius: 50%; }
@@ -228,14 +228,16 @@
 @media (max-width: 1099px) {
   /* The bar with the contents is under the top bar. */
   html:has(.where) { scroll-padding-top: 172px; }
-  .where { display: block; } .blog .cell::after { z-index: 13; } .with-side { display: block; margin: 0; } .side { display: none; }
+  .where { display: block; } .blog .cell::after { z-index: 13; } .with-side { position: relative; display: block; margin: 0; } .side { display: none; }
+  /* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
+  .where:has([aria-expanded=true]) + .with-side::before { content: ""; position: absolute; z-index: 11; top: 0; bottom: -100vh; left: 50%; width: 100vw; translate: -50% 0; background: rgb(0 0 0 / .5); }
   .prose { margin-top: -1px; padding-inline: max(44px, 50% - 360px); } .prose > :is(*, p, ul, ol) { max-width: 720px; }
   .prose > .opening { max-width: 720px; margin-inline: 0; padding-inline: 44px; border-radius: 6px; }
   .with-cover .cover { padding-right: 16px; }
   .three .txt { padding-block: 22px; }
 }
 /* On a low screen the bars would take too much of it. */
-@media (max-width: 1099px) and (max-height: 480px) { html:has(.where) { scroll-padding-top: 112px; } .where { position: relative; top: 0; } .where::before { opacity: 0; } }
+@media (max-width: 1099px) and (max-height: 480px) { html:has(.where) { scroll-padding-top: 112px; } .where.sticks { position: relative; top: 0; } .with-side::before { opacity: 0; } }
 @media (max-width: 1099px) and (hover: none) { html:has(.where [aria-expanded=true]) { overflow: hidden; } }
 @media (max-width: 899px) {
   .with-cover { grid-template-columns: minmax(0, 1fr); }
@@ -277,7 +279,6 @@
 
 /* Too narrow for the date next to who wrote it, so it gets a line of its own. */
 @media (max-width: 479px) { .strip .whole { display: block; } .strip .meta i { display: none; } }
-@media (max-width: 379px) { .strip .name b { font-size: 15px; } .strip .profiles { margin-left: 2px; } .strip .profiles a { width: 30px; } }
 
 /* ---------- High contrast mode: what is picked gets an outline ---------- */
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }

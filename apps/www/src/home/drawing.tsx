@@ -16,20 +16,29 @@ const time = (at?: number, takes?: number) =>
 const lit = (at?: number) => at !== undefined && "lit";
 export const round = (value: number) => Math.round(value * 10) / 10;
 
-/** `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs. */
+/**
+ * `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs.
+ * A `still` never moves: it is finished and in color right away.
+ */
 export function Picture({
   size,
   className,
   first,
+  still,
   children,
 }: {
   size: [number, number];
   className?: string;
   first?: boolean;
+  still?: boolean;
   children: ReactNode;
 }) {
   return (
-    <svg className={names("pic", first && "in waits", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
+    <svg
+      className={names("pic", first && "in waits", still && "still in", className)}
+      viewBox={`0 0 ${size[0]} ${size[1]}`}
+      aria-hidden="true"
+    >
       {children}
     </svg>
   );
@@ -188,6 +197,7 @@ export const ICONS = {
   folder: "M3.500 18.500v-13h6l2 2.500h9v10.500z",
   link: "M10 14a5 5 0 0 0 7.100 0l3-3a5 5 0 0 0-7.100-7.100l-1.500 1.500M14 10a5 5 0 0 0-7.100 0l-3 3a5 5 0 0 0 7.100 7.100l1.500-1.500",
   lock: "M8 11V8a4 4 0 0 1 8 0v3M5.500 11h13v9h-13zM12 14.500v2",
+  next: "m9.500 6.500 5.500 5.500-5.500 5.500",
   prompt: "M5 7l5 5-5 5M13 17h6",
   spark:
     "M12 3.500c.8 5.300 3.200 7.700 8.500 8.500c-5.300 .8-7.700 3.200-8.500 8.500c-.8-5.300-3.200-7.700-8.500-8.500c5.300-.8 7.700-3.200 8.500-8.500z",

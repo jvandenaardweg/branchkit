@@ -11,6 +11,8 @@ import { assertSafeIdentifier, CHECKPOINT_DB_PREFIX } from "./worktree-naming";
 export interface DbMeta {
   /** Not in a comment from before it was written: ask {@link kindOf}. */
   kind?: DbKind;
+  /** On a worktree DB: what it is for, in the user's or an agent's words. */
+  about?: string;
   /**
    * On the snapshot: base's cumulative row-write counter (pg_stat_database
    * inserted + updated + deleted) read just before the snapshot was copied, so
@@ -105,6 +107,7 @@ const FIELDS = {
     "startPoint",
   ],
   branch: [
+    "about",
     "clonedAt",
     "clonedFrom",
     "lastPromotedAt",
@@ -167,10 +170,10 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
 }
 
 /**
- * Whether Branchkit recorded where the database comes from. A pin says nothing of that, nor does the kind beside it:
- * Branchkit up to 0.3.0 wrote both on a database that it did not make, when that was pinned.
+ * Whether Branchkit recorded where the database comes from. A pin or a description says nothing of that, nor does the kind
+ * beside it: Branchkit up to 0.3.0 wrote that on a database that it did not make, when that was pinned.
  */
-export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key) => key !== "kind" && key !== "protectedAt");
+export const hasRecord = (meta: DbMeta): boolean => Object.keys(meta).some((key) => !["about", "kind", "protectedAt"].includes(key));
 
 /** What a branch's database has when Branchkit made it: every version wrote one of these with the copy itself. */
 const ORIGIN = ["clonedAt", "clonedFrom", "restoredFrom", "start"] as const;

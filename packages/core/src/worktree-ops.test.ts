@@ -21,6 +21,7 @@ import {
   dropWorktreeDb,
   ensureShadowDb,
   ensureWorktreeDb,
+  forkWorktreeDb,
   linkWorktreeDb,
   noteLeftBehind,
   listManagedDbs,
@@ -35,6 +36,9 @@ import {
   refreshSnapshot,
   repairCollation,
   restoreBackupDb,
+  restoreCheckpoint,
+  saveCheckpoint,
+  setWorktreeDbAbout,
   setWorktreeDbProtected,
   sweepOrphanDbs,
   type WorktreeOpsContext,
@@ -692,6 +696,66 @@ describe("setWorktreeDbProtected", () => {
 
     await expect(setWorktreeDbProtected(pg, NAMING, "app_dev", true)).rejects.toThrow(/it is the base database/);
     await expect(setWorktreeDbProtected(pg, NAMING, "app_snap", true)).rejects.toThrow(/it is the snapshot database/);
+  });
+});
+
+describe("setWorktreeDbAbout", () => {
+  const DB = "app_dev_wt_x";
+  const provenance = { clonedAt: "2026-01-01T00:00:00.000Z", clonedFrom: "app_snap" };
+  const withDb = (meta: Record<string, string>): FakePg => {
+    const pg = new FakePg();
+    pg.dbs.add(DB);
+    pg.comments.set(DB, meta);
+    return pg;
+  };
+
+  it("records a description on one line beside what is there, replaces it, and takes it away", async () => {
+    const pg = withDb(provenance);
+
+    expect(await setWorktreeDbAbout(pg, NAMING, DB, "  Add a\n\u001B sale  ")).toBe("Add a sale");
+    expect(pg.comments.get(DB)).toEqual({ ...STAMP, ...provenance, about: "Add a sale" });
+    expect(await setWorktreeDbAbout(pg, NAMING, DB, "Tax")).toBe("Tax");
+    expect((await readDbMeta(pg, DB)).about).toBe("Tax");
+    expect(await setWorktreeDbAbout(pg, NAMING, DB, " ")).toBeNull();
+    expect(pg.comments.get(DB)).toEqual({ ...STAMP, ...provenance });
+  });
+
+  it("does not make a database of the user into one of Branchkit", async () => {
+    const pg = withDb({});
+
+    await setWorktreeDbAbout(pg, NAMING, DB, "Mine");
+    expect(await readDbMeta(pg, DB)).toEqual({ about: "Mine" });
+    await setWorktreeDbAbout(pg, NAMING, DB, "Still mine");
+    expect(await readDbMeta(pg, DB)).toEqual({ about: "Still mine" });
+  });
+
+  it("refuses what is no branch's, and a text that is too long", async () => {
+    const pg = withDb({ kind: "shadow", shadowOf: "app_dev_wt_y" });
+    const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
+    const backup = "shop_dev_bak_20260101000000";
+    pg.dbs.add(backup);
+
+    await expect(setWorktreeDbAbout(pg, NAMING, DB, "x")).rejects.toThrow("it is recorded as a shadow");
+    await expect(setWorktreeDbAbout(pg, naming, backup, "x")).rejects.toThrow("it is recorded as a backup");
+    await expect(setWorktreeDbAbout(pg, NAMING, "app_dev", "x")).rejects.toThrow(/it is the base database/);
+    await expect(setWorktreeDbAbout(pg, NAMING, DB, "x".repeat(201))).rejects.toThrow("can have 200 characters, and this one has 201");
+  });
+
+  it("stays through a reset and a restore, and is not copied to a fork", async () => {
+    const pg = withDb({ kind: "branch", ...provenance });
+    pg.dbs.add("app_dev");
+    pg.addSnapshot("app_snap");
+    const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+    await setWorktreeDbAbout(pg, NAMING, DB, "Add a sale");
+    const about = async (name = DB): Promise<string | undefined> => (await readDbMeta(pg, name)).about;
+
+    await createWorktreeDb(ctx, DB);
+    expect(await about()).toBe("Add a sale");
+    await saveCheckpoint(ctx, DB, "before");
+    await restoreCheckpoint(ctx, DB, "before");
+    expect(await about()).toBe("Add a sale");
+    await forkWorktreeDb(ctx, DB, "app_dev_wt_y");
+    expect(await about("app_dev_wt_y")).toBeUndefined();
   });
 });
 

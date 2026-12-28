@@ -16,6 +16,8 @@ function copyOld(text: string) {
   area.value = text;
   area.readOnly = true;
   area.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  // A menu closes when the focus goes somewhere else, and this one comes right back.
+  area.addEventListener("focusin", (event) => event.stopPropagation());
   document.body.append(area);
   area.select();
   let done = false;
@@ -92,7 +94,10 @@ function breakable(text: string) {
   return parts;
 }
 
-/** Copy buttons, and the panel that shows what was copied under the button that copied it. In an article the text is already there. */
+/** What the panel goes into. In an article and in the top bar's menu there is none: the text is already there. */
+const placeFor = (button: HTMLElement) => button.closest<HTMLElement>(".duo, .install, .row");
+
+/** Copy buttons, and the panel that shows what was copied under the button that copied it. */
 export function startCopy({ reduced, signal }: Stage) {
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
   let panel: HTMLElement | null = null;
@@ -130,13 +135,17 @@ export function startCopy({ reduced, signal }: Stage) {
   const copy = async (button: HTMLElement, host: HTMLElement | null) => {
     const kind = button.dataset.copy as CopyKind;
     const { text } = INSTALLS[kind];
+    const focused = button === document.activeElement;
     const ok = await copyText(text);
     if (signal.aborted) {
       return;
     }
     const [start, more, most] = ok ? COPIED[kind] : FAILED;
     say(`${start}${more}${most}.`);
-    button.focus({ preventScroll: true });
+    // Copying can take the focus away. Safari doesn't give it to a button on a click, and would show the outline for the keyboard here.
+    if (focused) {
+      button.focus({ preventScroll: true });
+    }
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
     clearTimeout(label.timer);
@@ -167,10 +176,8 @@ export function startCopy({ reduced, signal }: Stage) {
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
-    if (!host.matches(".top")) {
-      // Never opens out of sight.
-      said.scrollIntoView({ block: "nearest" });
-    }
+    // Never opens out of sight.
+    said.scrollIntoView({ block: "nearest" });
     if (!reduced) {
       trace(said, button);
     }
@@ -212,7 +219,7 @@ export function startCopy({ reduced, signal }: Stage) {
       const button = at.closest<HTMLElement>("[data-copy]");
       if (button) {
         count(button.dataset);
-        void copy(button, button.closest<HTMLElement>(".duo, .install, .row, .top"));
+        void copy(button, placeFor(button));
       }
     },
     { signal }

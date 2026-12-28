@@ -346,7 +346,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       const ls = async (): Promise<string> => (await cli(["ls", "--worktree", path])).out;
 
       expect(await ls()).toMatch(
-        /─ ● shop_dev_feature_a .* feature\/a · not checked out\n.*─ ● shop_dev_feature_b .* feature\/b · .*← here$/m
+        /─ ● shop_dev_feature_a .* feature\/a · no unmerged commits · not checked out\n.*─ ● shop_dev_feature_b .* feature\/b · .*← here$/m
       );
       removeWorktree(path);
       expect((await cli(["ls", "--worktree", repo])).out).toContain("the worktree of feature/a is gone");
@@ -409,7 +409,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       expect(await switchTo("main")).toContain("branchkit: main uses shop_development.");
       expect(envFile()).toBe(before);
       expect((await databaseOfRun()).err).toBe("");
-      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · not checked out");
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · no unmerged commits · not checked out");
       expect((await cli(["diff", "feature/a", "--worktree", repo])).out).toContain("feature/a compared with base");
 
       git(repo, "branch", "-m", "feature/a", "feature/login");
@@ -613,7 +613,7 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       removeWorktree(path);
 
       expect(await json("prune", "--yes", "--worktree", repo)).toMatchObject({ dropped: [], orphans: [] });
-      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · not checked out");
+      expect((await cli(["ls", "--worktree", repo])).out).toContain("feature/a · no unmerged commits · not checked out");
       git(repo, "switch", "-q", "feature/a");
       expect(await databaseOfRun()).toMatchObject({ database: A_DB });
     }, 60_000);

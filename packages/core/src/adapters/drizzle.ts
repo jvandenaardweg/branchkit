@@ -217,6 +217,7 @@ async function readApplied(connector: PgConnector, dbName: string): Promise<Appl
 
 export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
+  readonly randomNames = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
 

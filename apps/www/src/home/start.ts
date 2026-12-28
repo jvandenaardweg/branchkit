@@ -2,27 +2,6 @@ import { startCopy } from "./copy";
 import { $, $$, startAll } from "./stage";
 import type { Stage } from "./stage";
 
-/** The top bar offers the prompt once the hero's own buttons have scrolled away. */
-function startHeader({ signal }: Stage) {
-  const bar = $(".top");
-  const button = $(".btn", bar);
-  const measure = () => bar.style.setProperty("--away", button.offsetWidth ? `${button.offsetWidth + 8}px` : "0px");
-  measure();
-  const ready = setTimeout(() => bar.classList.add("ready"), 600);
-  window.addEventListener("resize", measure, { signal });
-  void document.fonts.ready.then(measure);
-  const watcher = new IntersectionObserver(
-    // The browser can tell more than one change at a time: the last one is how it is now.
-    (entries) => bar.classList.toggle("at-top", entries[entries.length - 1].intersectionRatio >= 0.5),
-    { rootMargin: "-64px 0px 0px", threshold: 0.5 }
-  );
-  watcher.observe($(".duo"));
-  signal.addEventListener("abort", () => {
-    clearTimeout(ready);
-    watcher.disconnect();
-  });
-}
-
 /** Something starts once a part of it is a little way up the screen, so nobody misses the start. */
 const IN_VIEW = { rootMargin: "-20% 0px -12%", threshold: 0.2 };
 const isInView = (entry: IntersectionObserverEntry) => entry.intersectionRatio >= IN_VIEW.threshold;
@@ -192,4 +171,4 @@ function startDemo({ reduced, signal }: Stage) {
   signal.addEventListener("abort", () => watcher.disconnect());
 }
 
-export const startHome = () => startAll({ pictures: startPictures, demo: startDemo, copy: startCopy, header: startHeader });
+export const startHome = () => startAll({ pictures: startPictures, demo: startDemo, copy: startCopy });

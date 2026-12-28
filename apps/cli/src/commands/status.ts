@@ -4,10 +4,12 @@
  */
 import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
+import { readBranchWork } from "@branchkit/node/branch-work";
 import { type CheckoutDb, readCheckout, refusalAt, usedDb } from "@branchkit/node/checkout";
 import { askingGitOnce } from "@branchkit/node/exec-git";
 import { isSharing } from "@branchkit/node/shared-counters";
 
+import type { About } from "../about";
 import type { Verdict } from "../connections";
 import { type CliContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, type OtherSetting, otherSettings } from "../env-owner";
@@ -16,11 +18,13 @@ import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
 import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
-import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
+import { assessBranches, checkpointsOf, nameBranches, placeTree, rowLabel } from "../project-tree";
 import { judgeApps, lookAtConnections } from "./check";
 import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
 
 export interface Status {
+  /** What its branch is about; null when nothing says so, and without a database of its own. */
+  about: About | null;
   /** What the apps of this worktree have open; null when that can't be seen, and without a worktree. */
   apps: Verdict | null;
   base: string;
@@ -118,6 +122,7 @@ export function statusLines(
   const label = migrations && migrationLabel(migrations);
   const facts: Array<[string, string | false | null]> = [
     ["Branch", status.worktree !== null && escaped(status.branch ?? "(detached)")],
+    ["About", status.about && escaped(status.about.text)],
     ["Checked out", status.worktree === null && "in no folder"],
     ["Copied from", source && `${source}${clonedAt === null ? "" : `, ${formatAge(clonedAt, now)}`}`],
     ["Migrations", label && paint(TONE_STYLE[label.tone], `${label.glyph} ${label.text}`)],
@@ -155,7 +160,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
   const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const connections = alone === null ? orNull(lookAtConnections(context)) : null;
-    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
+    const { branchWithoutDb, checkout: placed, databases, dbs, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
     const state = checkout?.state ?? "own";
@@ -163,19 +168,24 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
+    // With the one that it is a copy of, whose migrations it has too.
+    const known = own ? databases.filter((db) => db === own || (db.role === "branch" && db.name === own.from)) : [];
     const readApps = async (): Promise<Verdict | null> => {
       const seen = await connections;
       return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
     };
-    const [apps, { onBase, settings }, sharedIds, folders, refusal] = await Promise.all([
+    const [apps, { onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
       orNull(readApps()),
       checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
       own && checkout ? migrationFolders(context, worktreePath) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
-      own && assessBranches(context, [own]),
+      own ? readBranchWork(mainWorktreeRoot) : null,
+      assessBranches(context, known),
     ]);
+    nameBranches(context, known, { dbs, work });
     const status: Status = {
+      about: own?.about ?? null,
       apps,
       base: naming.baseDbName,
       branch,
