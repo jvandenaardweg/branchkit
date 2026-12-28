@@ -61,6 +61,9 @@ This writes these changes to shop_dev. `branchkit merge --undo` takes them back.
 … Continue? [y/N]
 ```
 
+After your yes, and when everything came over, it also gives you the command that drops the branch's
+database, for when you are done with it.
+
 With `--dry-run` it only shows this, and gives you a code for it:
 
 ```text

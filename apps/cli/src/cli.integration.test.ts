@@ -1781,8 +1781,9 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       const declined = await mergeText(main, false, ...settled);
       expect(declined).toMatchObject({ code: 0, out: "" });
       expect(declined.err).toContain(
-        `This writes these changes to ${BASE}. \`branchkit merge --undo prices\` takes them back.\nMerge is experimental. When only this branch has data to keep, \`branchkit promote\` on it is simpler: a copy of it replaces ${BASE}.`
+        `This writes these changes to ${BASE}. \`branchkit merge --undo prices\` takes them back.\nMerge is experimental.\naborted`
       );
+      expect(declined.err).not.toContain("--plan");
       expect(await items(BASE)).toBe(before);
 
       const { code, err, out } = await mergeText(main, true, ...settled);
