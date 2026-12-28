@@ -23,6 +23,7 @@ export interface Article {
 
 export const AUTHOR = {
   name: "Jordy van den Aardweg",
+  handle: "jvandenaardweg",
   url: "https://github.com/jvandenaardweg",
   linkedin: "https://www.linkedin.com/in/jvandenaardweg/",
   role: "Creator of Branchkit",
@@ -91,10 +92,6 @@ export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
     articles.filter((other) => other.slug !== slug),
     (other) => other.subject === subject
   ).slice(0, 3);
-
-/** When one of them was last published or changed. A page that lists all of them changed then too. */
-export const lastChange = (articles: Article[]) =>
-  articles.map(({ updated }) => updated).reduce((last, updated) => (Date.parse(updated) > Date.parse(last) ? updated : last));
 
 /** The day as it is written, so that no time zone turns it into the day before or after. */
 const format = (date: string, dateStyle: "long" | "medium") =>

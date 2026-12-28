@@ -340,7 +340,7 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
         <div className="cell view" />
         <div className="cell person">
           <div>
-            <img className="author" src={largePhoto} width={136} height={136} alt="" />
+            <img className="author" src={largePhoto} width={136} height={136} alt={AUTHOR.name} />
             <h1>{AUTHOR.name}</h1>
             <p>{AUTHOR.role}</p>
             <div className="links">

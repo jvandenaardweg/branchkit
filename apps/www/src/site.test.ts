@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ALL, ARTICLES, AUTHOR, BLOG, dayOf, lastChange } from "./blog/articles";
+import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
 import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -134,12 +134,19 @@ describe("a page", () => {
     const [page, path] = structured(html);
     expect(page).toMatchObject({
       "@type": "ProfilePage",
-      mainEntity: { "@type": "Person", ...author, description: "Creator of Branchkit" },
+      mainEntity: { "@type": "Person", ...author, alternateName: "jvandenaardweg", description: "Creator of Branchkit" },
+      hasPart: ALL.map(({ slug, title, published }) => ({
+        "@type": "BlogPosting",
+        headline: title,
+        url: `${SITE}/blog/${slug}`,
+        datePublished: published,
+        author: { "@id": author["@id"] },
+      })),
     });
     // Google wants the whole address of the photo that is on the page.
     const { image } = page.mainEntity as { image: string };
     expect(image).toMatch(/^https:\/\/branchkit\.dev\/.+\.jpg$/);
-    expect(html).toContain(`<img class="author" src="${image.slice(SITE.length)}"`);
+    expect(html).toContain(`<img class="author" src="${image.slice(SITE.length)}" width="136" height="136" alt="${author.name}"/>`);
     expect(path).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ item: `${SITE}/blog` }, { name: author.name }] });
     expect([...html.matchAll(/ a-card[^>]*href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(ALL.map(({ slug }) => slug));
   });
@@ -168,25 +175,17 @@ async function fileAt(path: string, type: string): Promise<string> {
   return answer.text();
 }
 
-it("has every page in the sitemap, and says when an article last changed, and with it the pages that list them all", async () => {
+it("has every page in the sitemap, and says when an article last changed and when the lists got their newest one", async () => {
   const found = [
     ...(await fileAt("/sitemap.xml", "application/xml")).matchAll(/<url><loc>(.*?)<\/loc>(?:<lastmod>(.*?)<\/lastmod>)?<\/url>/g),
   ];
+  const newest = ALL.map(({ published }) => published).toSorted((a, b) => Date.parse(b) - Date.parse(a))[0];
   expect(found.map(([, address, changed]) => [address, changed])).toEqual([
     [`${SITE}/`, undefined],
-    [`${SITE}/blog`, lastChange(ALL)],
-    [`${SITE}/blog/author`, lastChange(ALL)],
+    [`${SITE}/blog`, newest],
+    [`${SITE}/blog/author`, newest],
     ...ALL.map(({ slug, updated }) => [`${SITE}/blog/${slug}`, updated]),
   ]);
-});
-
-it("takes the last change of all articles, whatever their order and time zone", () => {
-  const changed = (updated: string) => ({ ...ARTICLES.worktrees, updated });
-  // The second is 04:30 in Amsterdam, so it is later than the third.
-  const all = ["2027-01-12T10:00:00+01:00", "2027-05-20T21:30:00-05:00", "2027-05-21T01:00:00+02:00"].map(changed);
-  expect(lastChange(all)).toBe("2027-05-20T21:30:00-05:00");
-  expect(lastChange([...all, changed("2027-05-21T09:00:00+02:00")])).toBe("2027-05-21T09:00:00+02:00");
-  expect(lastChange(all.slice(0, 1))).toBe("2027-01-12T10:00:00+01:00");
 });
 
 describe("a page under /blog in markdown", () => {

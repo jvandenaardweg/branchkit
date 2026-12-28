@@ -1,6 +1,6 @@
 import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
-import { articlePath, AUTHOR, AUTHOR_PATH, BLOG, markdownPath } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
 import photo from "./author-large.jpg";
 
@@ -49,7 +49,14 @@ export const authorHead = () =>
         "@type": "ProfilePage",
         url: `${SITE}${AUTHOR_PATH}`,
         isPartOf: WEBSITE,
-        mainEntity: { ...PERSON, description: AUTHOR.role, image: `${SITE}${photo}` },
+        mainEntity: { ...PERSON, alternateName: AUTHOR.handle, description: AUTHOR.role, image: `${SITE}${photo}` },
+        hasPart: ALL.map(({ slug, title, published }) => ({
+          "@type": "BlogPosting",
+          headline: title,
+          url: `${SITE}${articlePath(slug)}`,
+          datePublished: published,
+          author: { "@id": PERSON["@id"] },
+        })),
       },
       underBlog(AUTHOR.name),
     ],
