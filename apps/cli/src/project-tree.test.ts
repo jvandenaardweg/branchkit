@@ -68,12 +68,16 @@ describe("buildTree", () => {
     const worktrees = [worktree("main", "/home/me/s\u001B[2Jhop", true), worktree("a\u009B2Jb", "/home/me/w\u001B[2Jx")];
     const dbs = treeOf(input({ worktrees }));
     const shown = { ...options, project: "s\u001B[2Jhop" };
+    for (const row of dbs.filter(({ role }) => role === "worktree")) {
+      row.about = { number: null, source: "commit", text: "Add\u001B[2J a sale" };
+    }
     const view = tableView(dbs, { ...shown, columns: 200 });
     const odd = dbs.find((row) => row.role === "worktree") as ListedRow;
     const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
     const texts = [renderList(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
+    expect(texts[1]).toContain(String.raw`Add\x1b[2J a sale`);
+    expect([texts[0], texts[2]]).toEqual([0, 2].map(() => expect.stringContaining(String.raw`~/w\x1b[2Jx`)));
     for (const text of texts) {
-      expect(text).toContain(String.raw`~/w\x1b[2Jx`);
       expect(text).toContain(String.raw`a\x9b2Jb`);
       expect(text).not.toMatch(/[^\P{Cc}\n]/u);
     }
@@ -300,8 +304,8 @@ describe("worktrees without a database of their own", () => {
   it("say what they use in the view's status column", () => {
     const { rows } = tableView(tree(), { ...options, columns: 100 });
 
-    expect(rows.find((row) => row.db.branch === "fix/typo")?.text).toMatch(/├─ ○ fix\/typo +– +– +uses base +~\/shop-typo$/);
-    expect(rows.find((row) => row.db.branch === "spike/search")?.text).toMatch(/○ spike\/search +– +– +not chosen yet +~\/shop-spike$/);
+    expect(rows.find((row) => row.db.branch === "fix/typo")?.text).toMatch(/├─ ○ fix\/typo +– +– +uses base +–$/);
+    expect(rows.find((row) => row.db.branch === "spike/search")?.text).toMatch(/○ spike\/search +– +– +not chosen yet +–$/);
   });
 
   it("are listed with every other linked worktree, each with its database", () => {

@@ -188,10 +188,11 @@ export function buildProgram(io: Io): Command {
   program
     .command("new [branch]")
     .description("create a branch's database (if missing) and write its URL into the env file of its folder; git makes the branch itself")
+    .option("--about <text>", "what the branch is for, in quotes: `ls` shows it")
     .option("--from <branch>", "fork another branch's database instead of cloning the snapshot (briefly disconnects that one's clients)")
     .option("--fresh", "rebuild the snapshot from base in full first, instead of copying only what changed")
     .action(
-      run<[string | undefined, { fresh?: boolean; from?: string }]>(async (globals, branch, opts) =>
+      run<[string | undefined, { about?: string; fresh?: boolean; from?: string }]>(async (globals, branch, opts) =>
         (await import("./commands/new")).runNew(globals, io, branch, opts)
       )
     );
@@ -290,8 +291,18 @@ export function buildProgram(io: Io): Command {
   program
     .command("ls")
     .alias("tree")
-    .description("list every branch of this project and its database, under the one it came from, with its size and migration state")
-    .action(run(async (globals) => (await import("./commands/ls")).runLs(globals, io)));
+    .argument("[word...]", "only what has all of these words in its name, its description, its pull request, its migrations or its commits")
+    .description(
+      "list every branch of this project and its database, under the one it came from, with what it is about, its size and migration state"
+    )
+    .action(run<[string[]]>(async (globals, words) => (await import("./commands/ls")).runLs(globals, io, words)));
+
+  program
+    .command("describe")
+    .usage('[branch] "<text>"')
+    .argument("<words...>", "the branch, unless it is the one you are on, and then the text in quotes; an empty text takes it away")
+    .description("say what a branch's database is for: `ls` shows that in place of the title of its pull request or its first commit")
+    .action(run<[string[]]>(async (globals, words) => (await import("./commands/describe")).runDescribe(globals, io, words)));
 
   for (const [verb, description, undone] of [
     [

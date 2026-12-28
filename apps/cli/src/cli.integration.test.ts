@@ -519,6 +519,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("status: says which database this checkout uses, with its checkpoints", async () => {
     expect((await cli("status", "--worktree", feature)).json).toEqual({
+      about: null,
       apps: { clients: [], state: "none", wrong: [] },
       base: "e2e_app",
       branch: "feature",
@@ -700,8 +701,8 @@ suite("standalone CLI against a real Postgres", () => {
 
     const before = await cli("tree", "--worktree", a);
     expect(await uses("tree")).toEqual([
-      { branch: "spike-a", database: null, path: a, usesBase: false },
-      { branch: "spike-b", database: null, path: b, usesBase: false },
+      { about: null, branch: "spike-a", database: null, path: a, usesBase: false },
+      { about: null, branch: "spike-b", database: null, path: b, usesBase: false },
     ]);
     // `databases` stays databases only.
     expect((before.json.databases as Array<{ role: string }>).map((db) => db.role)).not.toContain("worktree");
@@ -723,8 +724,8 @@ suite("standalone CLI against a real Postgres", () => {
       expect(frames.at(-2)).toMatch(new RegExp(`❯ +[├└]─ ● ${ownDb} `));
       expect(frames.at(-2)).toMatch(/⌂ [├└]─ ○ spike-a +– +– +uses base/);
       expect(await uses("ls")).toEqual([
-        { branch: "spike-a", database: null, path: a, usesBase: true },
-        { branch: "spike-b", database: ownDb, path: b, usesBase: false },
+        { about: null, branch: "spike-a", database: null, path: a, usesBase: true },
+        { about: null, branch: "spike-b", database: ownDb, path: b, usesBase: false },
       ]);
       expect(readFileSync(join(b, ".env"), "utf8")).toContain(`DATABASE_URL=${uriFor(ownDb)}`);
     } finally {
@@ -2551,7 +2552,7 @@ warning: ${stayBehind}`,
   }, 60_000);
 
   it("has run every command that the README gives the JSON of", () => {
-    // These have a test file of their own.
-    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["prune", "update", "changelog"]);
+    // These have a test elsewhere.
+    expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["describe", "prune", "update", "changelog"]);
   });
 });

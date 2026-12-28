@@ -7,6 +7,7 @@ A command works on the branch you're on. To work on another one, name it, from a
 `branchkit status add-sale`. The [full reference](../apps/cli/README.md) has every command and option.
 
 - [See all your databases](#see-all-your-databases)
+- [Find a branch again](#find-a-branch-again)
 - [Check which database your app uses](#check-which-database-your-app-uses)
 - [Keep jobs from running twice](#keep-jobs-from-running-twice)
 - [Try something risky](#try-something-risky)
@@ -28,8 +29,8 @@ It lists every database under the one it was copied from:
 
 ```text
 ● shop_dev              7.8 MB  main · ~/code/shop
-├─ ● shop_dev_add_sale  7.8 MB  add-sale · ~/code/shop-add-sale  ✓ same migrations
-└─ ● shop_dev_fix_tax   7.8 MB  fix-tax · ~/code/shop-fix-tax    ▲ 1 not on main  ← here
+├─ ● shop_dev_add_sale  7.8 MB  add-sale · Add a sale price · ~/code/shop-add-sale        ✓ same migrations
+└─ ● shop_dev_fix_tax   7.8 MB  fix-tax · Fix the tax on discounts · ~/code/shop-fix-tax  ▲ 1 not on main  ← here
    └─ ◆ before_rename   7.8 MB  checkpoint · just now
 
 Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and merges
@@ -42,9 +43,32 @@ Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and 
   Here, `fix-tax` has one that isn't on main yet.
 
 In a terminal you can walk through the list with the arrow keys. Press `enter` to choose what to do
-with the selected database. With a long list, press `/` and type a few letters of the name.
+with the selected database. With a long list, press `/` and type a few letters of the name, or a word of what the branch is about.
 
 `branchkit status` tells you about one database: the one you're using now.
+
+## Find a branch again
+
+A branch that an agent made can have a name like `x7c2e91`, which says nothing after a week. So the list also says
+what each branch is about: the title of its pull request once that is merged, or else its newest migration or its first commit.
+
+To say it yourself, run this on the branch:
+
+```bash
+branchkit describe "Add a sale price"
+```
+
+For another branch, name it first: `branchkit describe add-sale "Add a sale price"`. The description stays with the database,
+also when the branch is gone.
+
+If you only remember a word of the work, look for it:
+
+```bash
+branchkit ls discounts
+```
+
+That looks through the names, the descriptions, the titles of merged pull requests, the migrations and every commit of each
+branch.
 
 ## Check which database your app uses
 

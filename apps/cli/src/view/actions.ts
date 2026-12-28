@@ -7,6 +7,7 @@ export type ActionId =
   | "backup"
   | "checkpoint"
   | "copy"
+  | "describe"
   | "diff"
   | "drop"
   | "env"
@@ -88,6 +89,7 @@ export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[]
         live && { about: `start again with a fresh copy of ${base}`, id: "reset", label: "reset" },
         live && { about: `put a copy of it in the place of ${base}`, id: "promote", label: "promote" },
         here && db.name !== scope.currentDb && { about: `a database for ${its}, copied from this one`, id: "fork", label: "new from this" },
+        { about: "say what it is for, to know it again", id: "describe", label: "describe" },
         copy,
         live && env,
         db.pinned
@@ -139,6 +141,7 @@ export function touchedBy(
     case "drop":
       return [db.name, ...checkpointsOf(dbs, db.name).map((other) => other.name)];
     case "checkpoint":
+    case "describe":
     case "pin":
       return [db.name];
     default:

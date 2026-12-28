@@ -232,6 +232,24 @@ export async function ownDb(target: Target, what: string): Promise<string> {
   );
 }
 
+/** The database of the branch `name` to `verb`, or without a name that of this checkout. A branch needs no folder for this. */
+export async function meantDb(target: Target, name: string | undefined, verb: string): Promise<string> {
+  if (name === undefined) {
+    return ownDb(target, verb);
+  }
+  if (await isBaseName(target, name)) {
+    throw new RefusalError(`${target.naming.baseDbName} is the base: you can only ${verb} the database of a branch`, {
+      code: "NOT_A_BRANCH_DATABASE",
+    });
+  }
+  const { branches, dbName, exists } = await findBranchDb(target.ctx, target.mainWorktreeRoot, name);
+  if (!exists) {
+    const others = branches.length > 0 ? `. Branches that have one: ${branches.join(", ")}` : "";
+    throw new RefusalError(`branch "${name}" has no database to ${verb}${others}`, { code: "NO_DATABASE" });
+  }
+  return dbName;
+}
+
 /** Says that the env files of a checkout lead to another branch's database, not to `expected`: a line for each such database. */
 export async function envWarnings(target: Target, expected: string): Promise<string[]> {
   const { here, settings } = await otherSettings(target, expected);
