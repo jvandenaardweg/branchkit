@@ -470,6 +470,23 @@ describe("the green squares", () => {
     }
   });
 
+  it("stay clear of the title on the homepage when the screen gets narrower", async () => {
+    await motion("reduce");
+    await page.viewport(1440, 800);
+    await show(null);
+    await show(<FromBlog />);
+    await document.fonts.ready;
+    const canvas = $(".from-blog canvas") as HTMLCanvasElement;
+    await expectClear(canvas);
+    const before = [canvas.toDataURL(), canvas.width];
+    await page.viewport(1200, 800);
+    await expect.poll(() => canvas.toDataURL()).not.toBe(before[0]);
+    // The canvas itself is as large as it was.
+    expect(canvas.width).toBe(before[1]);
+    // The screen can get there in more than one step.
+    await vi.waitFor(() => expectClear(canvas), { timeout: 4000 });
+  });
+
   it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
     await motion("reduce");
     await page.viewport(width, 800);
