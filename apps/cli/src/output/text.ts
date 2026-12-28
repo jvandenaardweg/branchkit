@@ -32,9 +32,6 @@ export function shorten(text: string, width: number): string {
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
-/** Cut at the end, for what is read from its start. */
-export const cutEnd = (text: string, width: number): string => (textWidth(text) <= width ? text : `${takeStart(text, width - 1)}…`);
-
 export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
 
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };
@@ -44,6 +41,10 @@ export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** The same for a message, which can have lines of its own. */
+/** What to say once a description was recorded, or taken away. */
+export const describedText = (dbName: string, description: string | null): string =>
+  description === null ? `${dbName} has no description any more` : `described ${dbName} as "${escaped(description)}"`;
+
 export const escapedLines = (text: string): string => text.split("\n").map(escaped).join("\n");
 
 /** `value` as a shell takes it. */

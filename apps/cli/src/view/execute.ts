@@ -23,7 +23,7 @@ import { pointWorktreeAt } from "../actions/env-files";
 import { promoteBranchDb, restoreBackup } from "../actions/promote";
 import type { CliContext } from "../context";
 import type { RedirectResult } from "../env-refs";
-import { escaped, tilde } from "../output/text";
+import { describedText, escaped, tilde } from "../output/text";
 import { isCheckpoint, type LoadedTree, rowLabel, type TreeDb, worktreeOf } from "../project-tree";
 import type { Terminal } from "../terminal";
 import type { ActionId } from "./actions";
@@ -108,7 +108,7 @@ export async function execute(
     case "backup":
       return `backed up to ${await backupBase(ctx)}`;
     case "describe":
-      return `described ${db.name} as "${escaped(String(await setWorktreeDbAbout(ctx.connector, context.naming, db.name, input)))}"`;
+      return describedText(db.name, await setWorktreeDbAbout(ctx.connector, context.naming, db.name, input));
     case "pin":
       await setWorktreeDbProtected(ctx.connector, context.naming, db.name, !db.pinned);
       return `${db.pinned ? "unprotected" : "protected"} ${db.name}`;

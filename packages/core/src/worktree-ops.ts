@@ -249,7 +249,7 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
 const MAX_ABOUT = 200;
 
 /** `text` as a description is kept: on one line. Undefined when nothing is left of it. */
-export function aboutText(text: string): string | undefined {
+export function cleanDescription(text: string): string | undefined {
   const line = text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
   if (line.length > MAX_ABOUT) {
     throw new RefusalError(`a description can have ${MAX_ABOUT} characters, and this one has ${line.length}`, { code: "USAGE" });
@@ -264,7 +264,7 @@ export async function setWorktreeDbAbout(
   dbName: string,
   text: string
 ): Promise<string | null> {
-  const about = aboutText(text);
+  const about = cleanDescription(text);
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(naming, dbName);
   const meta = await readDbMeta(connector, dbName);

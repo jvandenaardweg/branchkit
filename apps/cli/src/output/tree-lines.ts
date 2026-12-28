@@ -5,9 +5,10 @@ import { formatSize } from "@branchkit/core/format-size";
 import { migrationPillLabel, type MigrationPillLabel, type MigrationStatus, type StatusTone } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
+import { NO_WORK } from "../about";
 import { isListed, type ListedRow, rowLabel, type StartCopyRow, type TreeDb } from "../project-tree";
-import { cutEnd, escaped, formatAge, lock, plural, shorten, tilde } from "./text";
-import { type Paint, painter, textWidth } from "./text-width";
+import { escaped, formatAge, lock, plural, shorten, tilde } from "./text";
+import { cut, type Paint, painter, textWidth } from "./text-width";
 
 type Style = Parameters<Paint>[0];
 
@@ -46,7 +47,7 @@ export function glyph(db: TreeDb): { char: string; style: Style } {
 /** Fits in `width`: where there is no room for both, what a branch is about goes before the folder that it is in. */
 function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: number): string {
   const path = db.path && tilde(db.path, home);
-  const about = db.about?.text;
+  const about = db.about?.text ?? (db.idle && NO_WORK);
   const age = db.at === null ? null : formatAge(db.at, now);
   // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).
   const lost = db.from !== null && db.from !== db.parent && db.from !== naming.snapshotDbName;
@@ -64,7 +65,7 @@ function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: numb
   });
   const textWith = (folder: string | null): string => escaped(parts(folder)[db.role].filter(Boolean).join(" · "));
   const full = textWith(path);
-  return about === undefined ? shorten(full, width) : textWidth(full) <= width ? full : cutEnd(textWith(null), width);
+  return db.about === null ? shorten(full, width) : textWidth(full) <= width ? full : cut(textWith(null), width);
 }
 
 /** Core's label, in words that can't be about the rows, which `sync` brings over. */
@@ -172,7 +173,7 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
     ].join("  ");
   };
   const drawFound = (text: string): string =>
-    paint("dim", cutEnd(`  found in: ${escaped(text)}`, options.columns ?? Number.POSITIVE_INFINITY));
+    paint("dim", cut(`  found in: ${escaped(text)}`, options.columns ?? Number.POSITIVE_INFINITY));
   // They take space, so they are named, below the list they are no part of.
   const hidden = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
   const copies = hidden.length > 1 ? ` and ${plural(hidden.length - 1, "more copy", "more copies")}` : "";

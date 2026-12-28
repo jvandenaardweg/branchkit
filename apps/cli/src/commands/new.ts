@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
 import { messageOf, RefusalError } from "@branchkit/core/errors";
-import { aboutText, setWorktreeDbAbout } from "@branchkit/core/worktree-ops";
+import { cleanDescription, setWorktreeDbAbout } from "@branchkit/core/worktree-ops";
 import { findBranchDb } from "@branchkit/node/checkout";
 
 import { createBranchDb } from "../actions/branch-db";
@@ -114,7 +114,7 @@ export function runNew(
     }
     if (opts.about !== undefined) {
       // Before anything is made: it refuses a text that is too long.
-      aboutText(opts.about);
+      cleanDescription(opts.about);
     }
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });

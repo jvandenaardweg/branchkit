@@ -7,7 +7,7 @@ A command works on the branch you're on. To work on another one, name it, from a
 `branchkit status add-sale`. The [full reference](../apps/cli/README.md) has every command and option.
 
 - [See all your databases](#see-all-your-databases)
-- [Find a branch back](#find-a-branch-back)
+- [Find a branch again](#find-a-branch-again)
 - [Check which database your app uses](#check-which-database-your-app-uses)
 - [Keep jobs from running twice](#keep-jobs-from-running-twice)
 - [Try something risky](#try-something-risky)
@@ -47,7 +47,7 @@ with the selected database. With a long list, press `/` and type a few letters o
 
 `branchkit status` tells you about one database: the one you're using now.
 
-## Find a branch back
+## Find a branch again
 
 A branch that an agent made can have a name like `x7c2e91`, which says nothing after a week. So the list also says
 what each branch is about: the title of its pull request once that is merged, or else its newest migration or its first commit.

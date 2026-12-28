@@ -1,9 +1,10 @@
 import { formatSize } from "@branchkit/core/format-size";
 import { go as search } from "fuzzysort";
 
+import { NO_WORK } from "../about";
 import { type ListedRow, rowLabel, type TreeDb } from "../project-tree";
-import { clip, cutEnd, escaped, formatAge, lock } from "./text";
-import { painter, textWidth } from "./text-width";
+import { clip, escaped, formatAge, lock } from "./text";
+import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
 /** The interactive view's tree: fixed columns under a header row, what each is about last so it is the one cut short. */
@@ -20,8 +21,37 @@ const shortAge = (iso: string, now: number): string => formatAge(iso, now).repla
 
 /** What the ABOUT column says of a row, and whether that is about the work on it. */
 function aboutOf(db: ListedRow): { isWork: boolean; text: string } {
-  const other = db.role === "base" ? "your dev database" : db.idle ? "no unmerged commits" : "–";
+  const other = db.role === "base" ? "the base" : db.idle ? NO_WORK : "–";
   return { isWork: db.about !== null, text: db.about === null ? other : escaped(db.about.text) };
+}
+
+interface Cell {
+  about: { isWork: boolean; text: string };
+  age: string;
+  db: ListedRow;
+  lock: string;
+  name: string;
+  pill: ReturnType<typeof status>;
+  prefix: string;
+  size: string;
+  status: string;
+}
+
+/** The cells that a search shows, as `find` of {@link tableView} says. In this order the lines of the tree lead nowhere. */
+function matching(cells: Cell[], find: string, found: ReadonlyMap<string, string[]>, paint: ReturnType<typeof painter>): Cell[] {
+  // All that match, a weak match too.
+  const byName = search(find, cells, { key: "name", limit: 0, threshold: 0 }).map((result) => ({
+    ...result.obj,
+    name: result.highlight((letters) => paint(["cyan", "underline"], letters)).join(""),
+  }));
+  const named = new Set(byName.map(({ db }) => db));
+  const all = [...byName, ...cells.filter(({ db }) => found.has(db.name) && !named.has(db))];
+  return all
+    .toSorted((a, b) => Number(found.has(b.db.name)) - Number(found.has(a.db.name)))
+    .map((cell) => {
+      const [text] = found.get(cell.db.name) ?? [];
+      return { ...cell, prefix: "", ...(text !== undefined && { about: { isWork: true, text: escaped(text) } }) };
+    });
 }
 
 /**
@@ -30,7 +60,7 @@ function aboutOf(db: ListedRow): { isWork: boolean; text: string } {
  */
 export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number; find?: string }): TableView {
   const paint = painter(options.color);
-  const cells = treeLines(dbs).map(({ db, prefix }) => {
+  const cells = treeLines(dbs).map(({ db, prefix }): Cell => {
     const pill = status(db);
     return {
       about: aboutOf(db),
@@ -60,22 +90,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
     "dim",
     ["DATABASE".padEnd(nameWidth), "SIZE".padStart(sizeWidth), "AGE".padStart(ageWidth), "STATUS".padEnd(statusWidth), "ABOUT"].join("  ")
   );
-  // All that match, a weak match too. In this order the lines of the tree lead nowhere.
-  const byName = search(options.find ?? "", cells, { key: "name", limit: 0, threshold: 0 }).map((result) => ({
-    ...result.obj,
-    name: result.highlight((letters) => paint(["cyan", "underline"], letters)).join(""),
-    prefix: "",
-  }));
-  const { found = new Map<string, string[]>() } = options;
-  const named = new Set(byName.map(({ db }) => db.name));
-  const byText = cells.filter(({ db }) => found.has(db.name) && !named.has(db.name)).map((cell) => ({ ...cell, prefix: "" }));
-  const matches = [...byName.filter(({ db }) => found.has(db.name)), ...byText, ...byName.filter(({ db }) => !found.has(db.name))].map(
-    (cell) => {
-      const [text] = found.get(cell.db.name) ?? [];
-      return text === undefined ? cell : { ...cell, about: { isWork: true, text: escaped(text) } };
-    }
-  );
-  const shown = options.find ? matches : cells;
+  const shown = options.find ? matching(cells, options.find, options.found ?? new Map(), paint) : cells;
   const rows = shown.map((c) => {
     const { char, style } = glyph(c.db);
     // The end of a long name goes, never the lock.
@@ -83,7 +98,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
     const name = (textWidth(c.name) <= room ? c.name : `${clip(c.name, room - 1)}…`) + c.lock;
     const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
     const statusText = c.pill ? paint(c.pill.style, c.pill.text) : "";
-    const about = cutEnd(c.about.text, aboutWidth);
+    const about = cut(c.about.text, aboutWidth);
     return {
       db: c.db,
       text: [

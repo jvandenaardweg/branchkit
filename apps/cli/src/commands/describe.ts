@@ -6,7 +6,7 @@ import { setWorktreeDbAbout } from "@branchkit/core/worktree-ops";
 import { readLocalBranches } from "@branchkit/node/worktree-link";
 
 import { type Globals, type Io, print } from "../io";
-import { escaped, quoted } from "../output/text";
+import { describedText, quoted } from "../output/text";
 import { meantDb, withTarget } from "./target";
 
 /** `describe` — `words`: the text for the database of this checkout, or the name of a branch and then the text for that one's. */
@@ -24,11 +24,6 @@ export function runDescribe(globals: Globals, io: Io, words: string[]): Promise<
     }
     const database = await meantDb(target, name, "describe");
     const description = await setWorktreeDbAbout(target.ctx.connector, target.naming, database, text);
-    print(
-      globals,
-      io,
-      { database, description },
-      description === null ? `${database} has no description any more` : `described ${database} as "${escaped(description)}"`
-    );
+    print(globals, io, { database, description }, describedText(database, description));
   });
 }

@@ -101,7 +101,7 @@ describe("tableView", () => {
       dbs.map((db) => ({ ...db, idle: db.role === "branch" })),
       options
     ).rows.map((row) => row.text);
-    expect(base).toMatch(/ {2}your dev database$/);
+    expect(base).toMatch(/ {2}the base$/);
     expect(own).toMatch(/ {2}no unmerged commits$/);
   });
 
@@ -114,7 +114,7 @@ describe("tableView", () => {
       const rows = (find: string): string[] => tableView(dbs, { ...options, find, found }).rows.map((row) => row.text);
 
       expect(rows("tax")).toEqual([
-        expect.stringMatching(/^● shop_development .* your dev database$/),
+        expect.stringMatching(/^● shop_development .* the base$/),
         expect.stringMatching(/^○ shop_dev_feat_report_data .* Add\\x1b\[2J a tax report$/),
       ]);
       expect(rows("dev").map((row) => row.split(" ")[1])).toEqual(["shop_development", "shop_dev_feat_report_data", "shop_dev_me_5f6376"]);

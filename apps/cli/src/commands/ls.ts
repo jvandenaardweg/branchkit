@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { refusalAt } from "@branchkit/node/checkout";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
-import { foundIn, searchTexts, wordsOf } from "../about";
+import { findRows, searchTexts, wordsOf } from "../about";
 import { withContext } from "../context";
 import { type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
@@ -19,18 +19,12 @@ import { isListed, loadTree, worktreeRowName } from "../project-tree";
  */
 export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<void> {
   return withContext(globals, progress(io), async (context) => {
-    const { databases, project, server, startCopies, work, worktrees } = await loadTree(context);
+    const { databases, project, server, startCopies, works, worktrees } = await loadTree(context);
     const words = wordsOf(typed.join(" "));
-    const texts = words.length === 0 ? null : await searchTexts(context.mainWorktreeRoot, databases, work, context.naming);
     const found =
-      texts === null
+      words.length === 0
         ? undefined
-        : new Map(
-            databases.filter(isListed).flatMap((db) => {
-              const by = foundIn(db, texts.get(db.name) as string[], words);
-              return by === null ? [] : [[db.name, by] as const];
-            })
-          );
+        : findRows(databases.filter(isListed), await searchTexts(context.mainWorktreeRoot, databases, works), words);
     const human = renderList(databases, {
       color: io.color,
       columns: io.columns,

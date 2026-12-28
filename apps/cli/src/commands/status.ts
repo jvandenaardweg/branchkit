@@ -160,7 +160,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
   const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const connections = alone === null ? orNull(lookAtConnections(context)) : null;
-    const { branchWithoutDb, checkout: placed, databases, worktrees } = await placeTree(context);
+    const { branchWithoutDb, checkout: placed, databases, dbs, worktrees } = await placeTree(context);
     // Asked again when it can't be told: that says why.
     const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
     const state = checkout?.state ?? "own";
@@ -168,6 +168,8 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
+    // With the one that it is a copy of, whose migrations it has too.
+    const known = own ? databases.filter((db) => db === own || (db.role === "branch" && db.name === own.from)) : [];
     const readApps = async (): Promise<Verdict | null> => {
       const seen = await connections;
       return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
@@ -179,11 +181,9 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       own && checkout ? migrationFolders(context, worktreePath) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
       own ? readBranchWork(mainWorktreeRoot) : null,
-      own && assessBranches(context, [own]),
+      assessBranches(context, known),
     ]);
-    if (own) {
-      nameBranches(context, [own], work);
-    }
+    nameBranches(context, known, { dbs, work });
     const status: Status = {
       about: own?.about ?? null,
       apps,

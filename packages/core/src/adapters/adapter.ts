@@ -30,6 +30,8 @@ export interface MigrationAdapter {
    * `false` for {@link NoneAdapter}, which disables both.
    */
   readonly guardsPromote: boolean;
+  /** Whether the tool makes up the names of migrations: `0003_brave_hulk` says nothing of what it does. */
+  readonly randomNames?: boolean;
   /**
    * Migration names applied in `dbName`.
    *  - `string[]` (possibly empty) when the history table exists.

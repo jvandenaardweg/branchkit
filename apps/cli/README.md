@@ -61,7 +61,7 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `rm [branch]` | Drop this database and its checkpoints. | yes |
 | `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
-| `describe [branch] "<text>"` | Say what this branch, or the one you name, is for. `ls`, `status` and the interactive view show it. It is kept with the database, also through a `reset`, and replaces what was there. An empty text takes it away. | no |
+| `describe [branch] "<text>"` | Say what this branch, or the one you name, is for. `ls`, `status` and the interactive view show it. It is kept with the database, also through a `reset`, and replaces what was there. It can have 200 characters. An empty text takes it away. | no |
 | `ls` | Every branch and its database, under the one it was copied from, with [what it is about](#what-a-branch-is-about), its worktree, size and migration state. A worktree without a database of its own is a row too: `uses shop_dev` once it chose the base, `not chosen yet` until then. `tree` is the same command. | no |
 | `ls <word>…` | Only the branches that have all of these words in their name, their description or their work. | no |
 | `checkpoint ls` | List this database's checkpoints. | no |
@@ -509,9 +509,9 @@ shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  
 ● shop_dev                        412 MB  main · ~/code/shop
 ├─ ● shop_dev_add_sale            428 MB  add-sale · Add a sale price · ~/code/shop-add-sale  ✓ same migrations
 │  ├─ ◆ before_migration          428 MB  checkpoint · 14m ago
-│  └─ ● shop_dev_hotfix           428 MB  hotfix · ~/code/shop-hotfix                         ▲ 1 not on main  ← here
+│  └─ ● shop_dev_hotfix           428 MB  hotfix · add coupons · ~/code/shop-hotfix           ▲ 1 not on main  ← here
 ├─ ○ shop_dev_old_search          398 MB  old-search is gone · created 21d ago
-├─ ○ fix-tax                           -  uses shop_dev · ~/code/shop-fix-tax
+├─ ○ fix-tax                           -  uses shop_dev · no unmerged commits · ~/code/shop-fix-tax
 └─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
 
 Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges
@@ -530,8 +530,10 @@ these that there is:
 
 1. The description that you or your agent gave it, with `branchkit describe "<text>"` or `branchkit new --about "<text>"`.
 2. The title of the pull request it was merged with, also when the branch is deleted.
-3. Its newest migration that is not on the main branch. With Drizzle, which makes up the names of migrations, only when it has no commits.
-4. Its first commit that is not on the main branch.
+3. Its newest migration that is not on the main branch, and not of the branch that it is a fork of. With Drizzle, which makes up the names of migrations, only when it has no commits.
+4. Its first commit that is not on the main branch, nor on a branch that it was made from.
+
+In the lists, a branch without any of these says `no unmerged commits`.
 
 Branchkit reads the last three from the git history in your clone. It asks GitHub nothing and fetches nothing, so it knows a merge once
 you pulled it. It finds the title in the merge commit that GitHub or GitLab makes. After a squash or a rebase there is none,

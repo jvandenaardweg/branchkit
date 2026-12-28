@@ -247,17 +247,28 @@ suite("the commands when something is off", () => {
   }, 60_000);
 
   it("shows a title or commit with control characters as text, wherever it is", async () => {
-    const { feature, repo } = project;
+    const { commit, feature } = project;
     const odd = "Show\u001B[2J a price";
-    git("-C", feature, "commit", "-q", "--allow-empty", "-m", odd);
-    git("-C", feature, "commit", "-q", "--allow-empty", "-m", "Round\u001B]0;x\u0007 it");
+    commit(feature, odd);
+    commit(feature, "Round\u001B]0;x\u0007 it");
     for (const argv of [["ls"], ["status"], ["ls", "round"]]) {
       const { out } = await inFeature(argv);
       expect(out, argv.join(" ")).toContain(String.raw`Show\x1b[2J a price`);
       expect(out.includes("\u001B[2J") || out.includes("\u001B]"), argv.join(" ")).toBe(false);
     }
     expect((await inFeature(["ls", "round"])).out).toContain(String.raw`found in: Round\x1b]0;x\x07 it`);
-    git("-C", repo, "merge", "-q", "--no-ff", "feature", "-m", `Merge pull request #12 from shop/feature\n\n${odd}`);
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "merge",
+      "-q",
+      "--no-ff",
+      "feature",
+      "-m",
+      `Merge pull request #12 from shop/feature\n\n${odd}`
+    );
     expect((await inFeature(["status"])).out).toContain(String.raw`Show\x1b[2J a price`);
   }, 60_000);
 
@@ -272,9 +283,9 @@ suite("the commands when something is off", () => {
   }, 60_000);
 
   it("ls <word>: finds a branch by a commit that its row does not show", async () => {
-    const { feature, repo } = project;
+    const { commit, feature, repo } = project;
     for (const message of ["Show a price", "Round the tax"]) {
-      git("-C", feature, "commit", "-q", "--allow-empty", "-m", message);
+      commit(feature, message);
     }
     expect((await ok("ls", "round", "--worktree", repo)).out).toMatch(/feature · Show a price · .*\n {2}found in: Round the tax$/);
   }, 60_000);

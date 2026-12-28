@@ -4,7 +4,8 @@
  */
 import { basename } from "node:path";
 
-import { devDbNameForBranch, type NamingConfig } from "@branchkit/core/worktree-naming";
+import { type DbWithMeta, dbNameOfBranch } from "@branchkit/core/worktree-link";
+import type { NamingConfig } from "@branchkit/core/worktree-naming";
 import { type BranchWork, readMergedCommits } from "@branchkit/node/branch-work";
 
 import type { TreeDb } from "./project-tree";
@@ -19,65 +20,74 @@ export interface About {
   text: string;
 }
 
-/** The work on the branch of a row. One from before the branch was recorded is found by the name that the branch gives a database. */
-function workOf(db: TreeDb, work: RepoWork, byDbName: () => ReadonlyMap<string, string>): BranchWork | undefined {
-  const branch = db.branch ?? db.hadBranch ?? (db.role === "branch" ? byDbName().get(db.name) : undefined);
-  const found = branch === undefined ? undefined : work?.get(branch);
-  const { merged } = found ?? {};
-  // A database from after the merge is of a new branch, which has the name of the old one.
-  const isNew = merged && !merged.isSame && db.at !== null && Date.parse(db.at) > Date.parse(merged.at);
-  return found && isNew ? { ...found, merged: null } : found;
+/** What is said of a branch without work of its own. */
+export const NO_WORK = "no unmerged commits";
+
+/** What {@link nameRows} goes by, next to the rows. */
+interface Known {
+  /** Every database there is, with its record. */
+  dbs: readonly DbWithMeta[];
+  naming: NamingConfig;
+  /** Whether the migration tool makes up the names of migrations, so that these say less than a commit does. */
+  randomNames: boolean;
+  work: RepoWork;
 }
 
-/** The work of each row that is on a branch, or was. */
-export function worksOf(rows: TreeDb[], work: RepoWork, naming: NamingConfig): Map<TreeDb, BranchWork> {
-  let names: Map<string, string> | null = null;
-  const byDbName = (): Map<string, string> => {
-    names ??= new Map([...(work?.keys() ?? [])].map((branch) => [devDbNameForBranch(branch, naming), branch]));
-    return names;
-  };
+/** The work of each row that is on a branch, or was, by the name of the row. */
+function worksOf(rows: TreeDb[], { dbs, naming, work }: Known): Map<string, BranchWork> {
+  const branches = [...(work?.keys() ?? [])];
+  /** For a database from before its branch was recorded. */
+  const byName = (dbName: string): string | undefined => branches.find((branch) => dbNameOfBranch(branch, dbs, naming) === dbName);
   return new Map(
     rows
       .filter(({ role }) => role === "branch" || role === "worktree")
       .flatMap((db) => {
-        const found = workOf(db, work, byDbName);
-        return found === undefined ? [] : [[db, found] as const];
+        const found = work?.get(db.branch ?? db.hadBranch ?? byName(db.name) ?? "");
+        if (found === undefined) {
+          return [];
+        }
+        const { merged } = found;
+        // A branch can have the name of an old one: its database is from after the merge then, and a worktree without one is new.
+        const isNew = db.at === null ? db.role === "worktree" : merged !== null && Date.parse(db.at) > Date.parse(merged.at);
+        return [[db.name, merged?.isSame === false && isNew ? { ...found, merged: null } : found] as const];
       })
   );
 }
 
-/** `20261201093000_add_price_to_products` as words. */
-const migrationText = (name: string): string => name.replace(/^\d+[_-]+/, "").replaceAll(/[_-]+/g, " ");
+/** `20261201093000_add_price_to_products` as words. Prisma 8 has a time after the day: `20261201T0930_add_price`. */
+const migrationText = (name: string): string => name.replace(/^\d+(?:T\d+)?[_-]+/, "").replaceAll(/[_-]+/g, " ");
+
+/** What stands for a migration whose name isn't known: a hash of what is in it, or of what it leads to. */
+const isHash = (name: string): boolean => /^(?:sha256:)?[\da-f]{32,}$/i.test(name);
 
 /** A title without the tags that a team puts before it: `[WIP] Add a sale`. */
 const titleText = (title: string): string => title.replace(/^(?:\[[^\]]*\]\s*)+/, "") || title;
 
-/**
- * Say what each row of a branch is about that has no description. `randomNames`: the migration tool makes up the names of
- * migrations, so these say less than a commit does.
- */
-export function nameRows(rows: TreeDb[], work: RepoWork, naming: NamingConfig, randomNames: boolean): void {
-  const works = worksOf(rows, work, naming);
+/** Say what each row of a branch is about that has no description. Returns the work of each, by the name of the row. */
+export function nameRows(rows: TreeDb[], known: Known): Map<string, BranchWork> {
+  const { naming, randomNames } = known;
+  const works = worksOf(rows, known);
   for (const db of rows) {
-    const { commits, merged } = works.get(db) ?? { commits: [], merged: null };
-    const migration = db.migrations?.ahead.findLast((name) => !db.migrations?.aheadMergedUpstream.includes(name));
-    const byWork: About[] = [
-      ...(migration === undefined ? [] : [{ number: null, source: "migration" as const, text: migrationText(migration) }]),
-      ...(commits.length === 0 ? [] : [{ number: null, source: "commit" as const, text: commits[0] }]),
-    ];
-    db.about ??=
-      merged === null
-        ? ((randomNames ? byWork.at(-1) : byWork[0]) ?? null)
-        : { number: merged.number, source: "pull_request", text: titleText(merged.title) };
-    db.idle = db.about === null && works.has(db);
+    const { first, merged } = works.get(db.name) ?? { first: null, merged: null };
+    // A copy of another branch's database came with the migrations of that one, which can be gone or have no worktree.
+    const isFork = db.from !== null && db.from !== naming.snapshotDbName && db.from !== naming.baseDbName;
+    const source = isFork ? rows.find(({ name }) => name === db.from)?.migrations : undefined;
+    const notIts = new Set([...(db.migrations?.aheadMergedUpstream ?? []), ...(source?.ahead ?? [])]);
+    const migration = db.migrations?.ahead.findLast((name) => !(notIts.has(name) || isHash(name)));
+    const byMigration: About | null =
+      migration === undefined ? null : { number: null, source: "migration", text: migrationText(migration) };
+    const byCommit: About | null = first === null ? null : { number: null, source: "commit", text: first };
+    const byWork = randomNames || (isFork && !source) ? (byCommit ?? byMigration) : (byMigration ?? byCommit);
+    db.about ??= merged === null ? byWork : { number: merged.number, source: "pull_request", text: titleText(merged.title) };
+    db.idle = db.about === null && works.has(db.name);
   }
+  return works;
 }
 
-/** Everything that a search looks through, by the name of the row. */
-export async function searchTexts(repoDir: string, rows: TreeDb[], work: RepoWork, naming: NamingConfig): Promise<Map<string, string[]>> {
-  const works = worksOf(rows, work, naming);
+/** Everything that a search looks through, by the name of the row. `works`: what {@link nameRows} found. */
+export async function searchTexts(repoDir: string, rows: TreeDb[], works: ReadonlyMap<string, BranchWork>): Promise<Map<string, string[]>> {
   const textsOf = async (db: TreeDb): Promise<string[]> => {
-    const { commits, merged } = works.get(db) ?? { commits: [], merged: null };
+    const { commits, merged } = works.get(db.name) ?? { commits: [], merged: null };
     const came = merged === null ? [] : [merged.title, ...(await readMergedCommits(repoDir, merged))];
     return [...came, ...commits, ...(db.migrations?.ahead ?? []), ...(db.hadBranch === undefined ? [] : [db.hadBranch])];
   };
@@ -95,10 +105,26 @@ export const wordsOf = (typed: string): string[] =>
  * Whether each of `words` is somewhere in what there is on a row, `texts` included: null when one is not, else those of `texts`
  * that have a word which the row itself doesn't show.
  */
-export function foundIn(db: TreeDb, texts: string[], words: string[]): string[] | null {
+function foundIn(db: TreeDb, texts: string[], words: string[]): string[] | null {
   const has = (text: string, word: string): boolean => text.toLowerCase().includes(word);
-  const shown = [db.name, db.checkpoint ?? "", db.branch ?? "", db.path === null ? "" : basename(db.path), db.about?.text ?? ""];
+  // The name of a worktree's row has its whole path, which matches too much.
+  const shown = [
+    db.role === "worktree" ? "" : db.name,
+    db.checkpoint ?? "",
+    db.branch ?? "",
+    db.path === null ? "" : basename(db.path),
+    db.about?.text ?? "",
+  ];
   const hidden = words.filter((word) => !shown.some((text) => has(text, word)));
   const found = hidden.map((word) => texts.find((text) => has(text, word)));
   return found.includes(undefined) ? null : [...new Set(found as string[])];
 }
+
+/** The rows that have each of `words`, by their name, with the texts that say so. A row that `texts` lacks has only what it shows. */
+export const findRows = (rows: TreeDb[], texts: ReadonlyMap<string, string[]>, words: string[]): Map<string, string[]> =>
+  new Map(
+    rows.flatMap((db) => {
+      const found = foundIn(db, texts.get(db.name) ?? [], words);
+      return found === null ? [] : [[db.name, found] as const];
+    })
+  );

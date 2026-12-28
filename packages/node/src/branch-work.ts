@@ -21,8 +21,10 @@ export interface MergedRequest {
 
 /** What git knows of one branch. */
 export interface BranchWork {
-  /** The subjects of its commits that the main branch has not, the oldest first. Those that another branch has too only when it has no others. */
+  /** The subjects of its commits that the main branch has not, the oldest first. */
   commits: string[];
+  /** The first of `commits` that is its own: not of the branch that it was made on. When it has none, the first of them all. */
+  first: string | null;
   merged: MergedRequest | null;
 }
 
@@ -118,25 +120,25 @@ export async function readBranchWork(repoDir: string): Promise<Map<string, Branc
     const tips = new Map(refs.filter(([ref]) => !mainRefs.includes(ref)).map(([ref, sha]) => [ref.replace("refs/heads/", ""), sha]));
     const [open, merged] = await Promise.all([log(repoDir, ["H", "P", "s"], "--branches", "--not", ...mains), readMerged(repoDir, mains)]);
     const commits = new Map(open.map(([sha, parents, subject]) => [sha, { parents: parents.split(" "), subject }]));
-    const lines = linesOf(new Set(tips.values()), commits);
-    /** How many of the lines have a commit. */
-    const shared = new Map<string, number>();
-    for (const sha of [...lines.values()].flatMap((line) => line.commits)) {
-      shared.set(sha, (shared.get(sha) ?? 0) + 1);
-    }
+    const tipShas = new Set(tips.values());
+    const lines = linesOf(tipShas, commits);
     const workOf = (name: string): BranchWork => {
       const request = merged.get(name);
       const line = lines.get(tips.get(name) ?? "") ?? { commits: [], from: "" };
-      // A merge says nothing of the work.
-      const work = line.commits
-        .map((sha) => ({ ...(commits.get(sha) as { parents: string[]; subject: string }), isOwn: shared.get(sha) === 1 }))
-        .filter(({ parents }) => parents.length === 1);
-      const own = work.filter(({ isOwn }) => isOwn);
       const isSame = line.from === request?.tip;
-      const subjects = (own.length > 0 ? own : work).flatMap(({ subject }) => subject || []);
+      // A merge says nothing of the work.
+      const subjectsOf = (shas: string[]): string[] =>
+        shas
+          .map((sha) => commits.get(sha) as { parents: string[]; subject: string })
+          .filter(({ parents }) => parents.length === 1)
+          .flatMap(({ subject }) => subject || [])
+          .toReversed();
+      const all = subjectsOf(line.commits);
+      const below = line.commits.findIndex((sha, index) => index > 0 && tipShas.has(sha));
+      const own = below === -1 ? all : subjectsOf(line.commits.slice(0, below));
       // With commits that did not begin where it was merged, it is about something else now.
       const isOther = line.commits.length > 0 && !isSame;
-      return { commits: subjects.toReversed(), merged: request === undefined || isOther ? null : { ...request, isSame } };
+      return { commits: all, first: own[0] ?? all[0] ?? null, merged: request === undefined || isOther ? null : { ...request, isSame } };
     };
     // The main branch of a fork can be what was merged. Here that name is the main branch.
     merged.delete(main.name);

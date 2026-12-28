@@ -790,8 +790,8 @@ suite("the interactive view against a real Postgres", () => {
     }, 60_000);
 
     it("finds a branch by a commit, and shows that one", async () => {
-      execFileSync("git", ["-C", project.feature, "commit", "-q", "--allow-empty", "-m", "Show a price"]);
-      execFileSync("git", ["-C", project.feature, "commit", "-q", "--allow-empty", "-m", "Round the tax"]);
+      project.commit(project.feature, "Show a price");
+      project.commit(project.feature, "Round the tax");
       const { frames } = await view(project.feature, [{ sequence: "/" }, ...type("round"), ...key("return")]);
       expect(names(frames.at(-2))).toEqual(["❯shop_dev_feature"]);
       expect(plain(frames.at(-2))).toContain("Round the tax");
@@ -812,6 +812,8 @@ suite("the interactive view against a real Postgres", () => {
     const again = await view(project.feature, [at("shop_dev_feature"), pick("describe"), ...type("s"), ...key("return")]);
     expect((await project.editMeta("shop_dev_feature")).about).toBe("Add a sales");
     expect(again.last).toContain("About Add a sales");
+    const cleared = await view(project.feature, [at("shop_dev_feature"), pick("describe"), { ctrl: true, name: "u" }, ...key("return")]);
+    expect(cleared.last).toContain("shop_dev_feature has no description any more");
   }, 60_000);
 
   describe("the env file", () => {

@@ -9,7 +9,8 @@ import { type BranchWork, type MergedRequest, readBranchWork, readMergedCommits 
 import { clearGitCaches } from "./git";
 
 let repo: string;
-const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+const git = (...args: string[]): string =>
+  execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
 const commit = (message: string): string => {
   git("commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message);
   return git("rev-parse", "HEAD");
@@ -45,30 +46,41 @@ describe("readBranchWork", () => {
     git("branch", "empty", "main");
 
     const work = await read();
-    expect(work.get("add-sale")).toEqual({ commits: ["Add a sale price", "Show the sale price"], merged: null });
-    expect(work.get("empty")).toEqual({ commits: [], merged: null });
+    expect(work.get("add-sale")).toEqual({ commits: ["Add a sale price", "Show the sale price"], first: "Add a sale price", merged: null });
+    expect(work.get("empty")).toEqual({ commits: [], first: null, merged: null });
     expect(work.has("main")).toBe(false);
   });
 
-  it("leaves the commits of the branch below out, unless a branch has no others", async () => {
+  it("begins after the branch below, unless a branch has no work of its own", async () => {
     start("add-sale");
     commit("Add a sale price");
     start("fix-tax", "add-sale");
     commit("Fix the tax");
-
-    const work = await read();
-    expect(work.get("fix-tax")?.commits).toEqual(["Fix the tax"]);
-    expect(work.get("add-sale")?.commits).toEqual(["Add a sale price"]);
-  });
-
-  it("has those of the branch below too when its own are only merges", async () => {
-    start("add-sale");
-    commit("Add a sale price");
     git("switch", "-q", "main");
     commit("other work");
-    start("fix-tax", "add-sale");
+    start("new-cart", "add-sale");
     git("merge", "-q", "--no-ff", "main", "-m", "Merge main");
-    expect((await read()).get("fix-tax")?.commits).toEqual(["Add a sale price"]);
+
+    const work = await read();
+    expect(work.get("fix-tax")).toEqual({ commits: ["Add a sale price", "Fix the tax"], first: "Fix the tax", merged: null });
+    for (const branch of ["add-sale", "new-cart"]) {
+      expect(work.get(branch), branch).toEqual({ commits: ["Add a sale price"], first: "Add a sale price", merged: null });
+    }
+  });
+
+  it("keeps the commits of a branch that another one was made from, also when both go on", async () => {
+    start("add-sale");
+    commit("Add a sale price");
+    start("fix-tax", "add-sale");
+    commit("Fix the tax");
+    git("switch", "-q", "add-sale");
+    commit("Fix a typo");
+
+    expect((await read()).get("add-sale")).toEqual({
+      commits: ["Add a sale price", "Fix a typo"],
+      first: "Add a sale price",
+      merged: null,
+    });
   });
 
   it("has the title a branch was merged with, also when it is deleted, and what came with it", async () => {
@@ -78,10 +90,10 @@ describe("readBranchWork", () => {
     merge("feature/add-sale", "Add a sale price\n\nMore about it");
     const merged = { at: expect.any(String), number: "#12", parent: git("rev-parse", "main^1"), tip, title: "Add a sale price" };
 
-    expect((await read()).get("feature/add-sale")).toEqual({ commits: [], merged: { ...merged, isSame: true } });
+    expect((await read()).get("feature/add-sale")).toEqual({ commits: [], first: null, merged: { ...merged, isSame: true } });
     git("branch", "-q", "-d", "feature/add-sale");
     const gone = (await read()).get("feature/add-sale");
-    expect(gone).toEqual({ commits: [], merged: { ...merged, isSame: false } });
+    expect(gone).toEqual({ commits: [], first: null, merged: { ...merged, isSame: false } });
     expect(await readMergedCommits(repo, gone?.merged as MergedRequest)).toEqual(["First", "Second"]);
   });
 
@@ -102,7 +114,7 @@ describe("readBranchWork", () => {
 
     git("switch", "-q", "-C", "fix-tax", "main");
     commit("Something else");
-    expect((await read()).get("fix-tax")).toEqual({ commits: ["Something else"], merged: null });
+    expect((await read()).get("fix-tax")).toEqual({ commits: ["Something else"], first: "Something else", merged: null });
   });
 
   it("knows a merge request of GitLab, and no other merge", async () => {

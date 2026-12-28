@@ -3,7 +3,7 @@
  */
 import { formatSize } from "@branchkit/core/format-size";
 
-import type { About } from "../about";
+import { NO_WORK } from "../about";
 import type { EnvState } from "../env-state";
 import { escaped, formatAge, tilde } from "../output/text";
 import { migrationLabel } from "../output/tree-lines";
@@ -43,18 +43,18 @@ export function titleOf(db: ListedRow): string {
   return `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  🔒 protected" : ""}`;
 }
 
-/** Where what is said of a branch comes from, when nobody said it. */
-const SOURCE: Record<About["source"], string> = {
-  commit: "  (its first commit)",
-  description: "",
-  migration: "  (its newest migration)",
-  pull_request: "  (merged as ",
-};
-
+/** What a branch is about, and where that comes from when nobody said it. */
 function aboutText({ about, idle }: TreeDb): string | false | undefined {
-  return about === null
-    ? idle && "no unmerged commits, and no description"
-    : `${about.text}${SOURCE[about.source]}${about.number === null ? "" : `${about.number})`}`;
+  if (about === null) {
+    return idle && `${NO_WORK}, and no description`;
+  }
+  const source = {
+    commit: "  (its first commit)",
+    description: "",
+    migration: "  (its newest migration)",
+    pull_request: `  (merged as ${about.number})`,
+  }[about.source];
+  return `${about.text}${source}`;
 }
 
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */

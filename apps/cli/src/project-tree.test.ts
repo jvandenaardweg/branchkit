@@ -76,10 +76,8 @@ describe("buildTree", () => {
     const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
     const texts = [renderList(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
     expect(texts[1]).toContain(String.raw`Add\x1b[2J a sale`);
+    expect([texts[0], texts[2]]).toEqual([0, 2].map(() => expect.stringContaining(String.raw`~/w\x1b[2Jx`)));
     for (const text of texts) {
-      if (text !== texts[1]) {
-        expect(text).toContain(String.raw`~/w\x1b[2Jx`);
-      }
       expect(text).toContain(String.raw`a\x9b2Jb`);
       expect(text).not.toMatch(/[^\P{Cc}\n]/u);
     }
