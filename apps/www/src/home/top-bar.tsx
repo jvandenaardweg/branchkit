@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
-import { ALL, articlePath, shortDayOf } from "../blog/articles";
 import { REPO } from "./commands";
 import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
@@ -63,27 +62,6 @@ const Docs = () =>
   ));
 
 /**
- * The two newest articles and the way to all of them. A new article gets here by itself.
- * Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about.
- */
-const Blog = ({ path, open }: { path: string; open: boolean }) => (
-  <>
-    {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
-      <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
-        <small>
-          {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
-        </small>
-        <b>{title}</b>
-      </a>
-    ))}
-    <a href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
-      <b>All articles</b>
-      <small>Guides about git branches, migrations and coding agents.</small>
-    </a>
-  </>
-);
-
-/**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
  * top of the homepage are out of sight. Next to those, the button in the bar is quiet.
  */
@@ -112,7 +90,7 @@ const REST = { open: 120, close: 220 };
 interface Shown {
   /** The word whose menu is open. */
   name?: string;
-  /** On a phone: the whole menu is open, in which every word can open too. */
+  /** On a phone: the menu with all words is open, in which Product can open too. */
   all?: boolean;
   /** Somebody asked for it with a click or a key, so it doesn't close when the mouse leaves. */
   stays?: boolean;
@@ -121,8 +99,8 @@ interface Shown {
 }
 
 /**
- * The bar on top of every page. Product and the button to install open a menu. Docs and Blog are links, and only show their menu to a mouse that
- * rests on them, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
+ * The bar on top of every page. Product and the button to install open a menu. The other words are links. Docs has a menu too, only for a mouse
+ * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
  */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
@@ -154,17 +132,6 @@ export function TopBar({ path }: { path: string }) {
       }
     },
     onPointerLeave: () => clearTimeout(timer.current),
-  });
-  const link = (name: string) => ({
-    ...hover(name),
-    // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
-    "aria-expanded": isOpen(name) || undefined,
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === "ArrowDown" && !(open && all)) {
-        event.preventDefault();
-        show({ name, stays: true }, event.currentTarget);
-      }
-    },
   });
   const drop = (name: string, layout: string, children: ReactNode) => (
     <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
@@ -239,7 +206,18 @@ export function TopBar({ path }: { path: string }) {
           <ul>
             <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
             <li>
-              <External href={DOCS} {...link("Docs")}>
+              <External
+                href={DOCS}
+                {...hover("Docs")}
+                // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
+                aria-expanded={isOpen("Docs") || undefined}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" && !(open && all)) {
+                    event.preventDefault();
+                    show({ name: "Docs", stays: true }, event.currentTarget);
+                  }
+                }}
+              >
                 Docs
                 <More />
                 <Out />
@@ -247,12 +225,10 @@ export function TopBar({ path }: { path: string }) {
               {drop("Docs", "quarters", <Docs />)}
             </li>
             <li>
-              <a href="/blog" aria-current={path === "/blog" ? "page" : home ? undefined : "true"} {...link("Blog")}>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : home ? undefined : "true"}>
                 Blog
-                <More />
                 <Sign />
               </a>
-              {drop("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}
             </li>
             <li>
               <External href={REPO}>

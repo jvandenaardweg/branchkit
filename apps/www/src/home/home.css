@@ -67,7 +67,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .top li > :is(a, button) { border: 0; background: none; color: var(--quiet); transition: color .15s; } .top li > button { padding-right: 8px; }
 .top li > :is([aria-current], [aria-expanded=true]) { color: var(--ink); } @media (hover: hover) { .top li > :is(a, button):hover { color: var(--ink); } }
 .top :is(button[aria-controls^=menu-], .opens) svg { width: 20px; height: 20px; transition: rotate .2s; } .top [aria-controls^=menu-][aria-expanded=true] svg { rotate: 180deg; }
-/* Docs and Blog are links. Only where something can hover they have a menu too, and the chevron that says so. */
+/* Docs is a link. Only where something can hover it has a menu too, and the chevron that says so. */
 .opens { display: none; } .opens svg { display: block; }
 @media (hover: hover) and (min-width: 761px) { .opens { display: block; } .opens ~ .out { display: none; } .top li > a[aria-controls] { padding-right: 8px; } }
 .top :is(li, .get, .toggle) svg:not(.pic) { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -87,7 +87,6 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); } .quarters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ways-in { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .drop > div > * { padding: 24px 26px 26px; line-height: 1.45; } .drop > div > * + * { border-left: 1px solid var(--line); }
 .drop b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; } .drop small { display: block; margin-top: 4px; font-size: 15px; color: var(--quiet); text-wrap: pretty; }
-.drop small:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .drop a > svg:not(.pic) { width: 24px; height: 24px; margin-bottom: 12px; color: var(--quiet); }
 .sign { display: none; }
 .drop .pic { --text: 13px; width: calc(100% + 52px); height: 184px; margin: -24px -26px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }

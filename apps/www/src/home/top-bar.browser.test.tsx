@@ -8,10 +8,10 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "./home.css";
 
-import { ALL, ARTICLES, articlePath } from "../blog/articles";
+import { ARTICLES } from "../blog/articles";
 import { ArticlePage, BlogPage } from "../blog/page";
 import * as text from "../blog/postgres-database-per-git-worktree.mdx";
-import { INSTALL, PROMPT } from "./commands";
+import { INSTALL, PROMPT, REPO } from "./commands";
 import { HomePage } from "./page";
 import { DOCS } from "./parts";
 import { $, $$ } from "./stage";
@@ -30,23 +30,23 @@ const PHONE = { width: 390, height: 800 };
 
 const word = (name: string): HTMLElement => $(`.top [aria-controls=menu-${name}]`);
 const toggle = (): HTMLElement => $(".toggle");
-/** Opens the menu of any word. Docs and Blog are links, which open theirs for a mouse that hovers and with the arrow down. */
-async function openMenu(name: string): Promise<void> {
-  if (word(name).matches("a")) {
-    word(name).focus();
-    await userEvent.keyboard("{ArrowDown}");
-  } else {
-    await userEvent.click(word(name));
-  }
-}
-/** Where the links go, without going there. */
-function watchLinks(): string[] {
-  const went: string[] = [];
-  for (const link of $$(".top a") as HTMLAnchorElement[]) {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      went.push(`${link.getAttribute("href")} ${link.target}`.trim());
+/** The words that go to a page, and where they go: one of this site in the same tab, GitHub in a new one. */
+const LINKS = [
+  ["Docs", `${DOCS} _blank`],
+  ["Blog", "/blog"],
+  ["GitHub", `${REPO} _blank`],
+];
+const links = () => $$(".top li > a") as HTMLAnchorElement[];
+/** Clicks on every one of them, and gives where that goes without going there. */
+async function follow(before: () => Promise<void>): Promise<string[][]> {
+  const went: string[][] = [];
+  for (const link of links()) {
+    await before();
+    link.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    link.addEventListener("click", () => went.push([link.textContent, `${link.getAttribute("href")} ${link.target}`.trim()]), {
+      once: true,
     });
+    await userEvent.click(link);
   }
   return went;
 }
@@ -94,33 +94,53 @@ describe("a menu", () => {
   it("opens and closes with a click on its word, one at a time", async () => {
     await open(<HomePage />);
     expect(opened()).toEqual([]);
-    for (const name of ["Product", "Docs", "Blog", "Install"]) {
-      await openMenu(name);
+    for (const name of ["Product", "Install"]) {
+      await userEvent.click(word(name));
       expect(opened()).toEqual([name]);
     }
     await userEvent.click(word("Install"));
     expect(opened()).toEqual([]);
   });
 
-  it.each([
-    ["Docs", `${DOCS} _blank`],
-    ["Blog", "/blog"],
-  ])("is not what a click on %s opens: that goes to its page, also when the menu is there already", async (name, address) => {
+  it("isn’t what a click on a link opens: that goes to its page", async () => {
     await open(<HomePage />);
-    const went = watchLinks();
-    await userEvent.click(word(name));
-    // The mouse still rests on it, and that doesn't open the menu over the page that is loading.
-    await rest(300);
-    expect([went, opened()]).toEqual([[address], []]);
-    await userEvent.hover($(".lede"));
-    await userEvent.hover(word(name));
-    await expect.poll(opened).toEqual([name]);
-    await userEvent.click(word(name));
-    expect([went, opened()]).toEqual([[address, address], []]);
-    // A finger doesn't hover, so it only has the link.
-    word(name).dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
-    await rest(300);
+    expect(await follow(() => userEvent.hover($(".lede")))).toEqual(LINKS);
+    // The mouse still rests on the last one.
+    await rest(200);
     expect(opened()).toEqual([]);
+  });
+
+  it("is there for Docs too, but only for a mouse that rests on it and with the arrow down", async () => {
+    await open(<HomePage />);
+    const docs = word("Docs");
+    // A click before it opens and one after that both go to the page, and leave no menu over it.
+    for (const waits of [false, true]) {
+      await userEvent.hover($(".lede"));
+      if (waits) {
+        await userEvent.hover(docs);
+        await expect.poll(opened).toEqual(["Docs"]);
+      }
+      docs.addEventListener("click", (event) => event.preventDefault(), { once: true });
+      await userEvent.click(docs);
+      await rest(200);
+      expect(opened()).toEqual([]);
+    }
+    docs.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+    await rest(200);
+    expect(opened()).toEqual([]);
+    expect(docs.hasAttribute("aria-expanded")).toBe(false);
+    docs.focus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(opened()).toEqual([]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(opened()).toEqual(["Docs"]);
+    for (const link of $$("#menu-Docs a")) {
+      await userEvent.tab();
+      expect(document.activeElement).toBe(link);
+    }
+    await userEvent.keyboard("{Escape}");
+    expect(opened()).toEqual([]);
+    expect(document.activeElement).toBe(docs);
   });
 
   it("opens for a mouse that rests on its word, and closes when that leaves", async () => {
@@ -141,14 +161,13 @@ describe("a menu", () => {
   it("doesn't open for a mouse that only passes by", async () => {
     await open(<HomePage />);
     // Not with Playwright, which can take longer for this than a menu takes to open.
-    word("Docs").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    word("Docs").dispatchEvent(
-      new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse", relatedTarget: $(".top li:last-child a") })
-    );
+    const passBy = { bubbles: true, pointerType: "mouse" };
+    word("Product").dispatchEvent(new PointerEvent("pointerover", passBy));
+    word("Product").dispatchEvent(new PointerEvent("pointerout", { ...passBy, relatedTarget: links()[2] }));
     await rest(300);
     expect(opened()).toEqual([]);
     // Nor for a finger, which has its tap for that.
-    word("Docs").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+    word("Product").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
     $(".top").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "touch" }));
     await rest(300);
     expect(opened()).toEqual([]);
@@ -166,18 +185,16 @@ describe("a menu", () => {
 
   it("works with the keyboard: what is in it comes right after its word, and Escape goes back there", async () => {
     await open(<HomePage />);
-    word("Docs").focus();
-    await userEvent.keyboard("{ArrowUp}");
-    expect(opened()).toEqual([]);
-    await userEvent.keyboard("{ArrowDown}");
-    expect(opened()).toEqual(["Docs"]);
-    for (const link of $$("#menu-Docs a")) {
+    word("Product").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(opened()).toEqual(["Product"]);
+    for (const link of $$("#menu-Product a")) {
       await userEvent.tab();
       expect(document.activeElement).toBe(link);
     }
     await userEvent.keyboard("{Escape}");
     expect(opened()).toEqual([]);
-    expect(document.activeElement).toBe(word("Docs"));
+    expect(document.activeElement).toBe(word("Product"));
     // It closes by itself when the focus goes on to the page.
     word("Install").focus();
     await userEvent.keyboard("{Enter}");
@@ -193,8 +210,8 @@ describe("a menu", () => {
     await open(<HomePage />);
     const elsewhere = [() => userEvent.click($(".top"), { position: { x: 4, y: 4 } }), () => userEvent.click($(".lede"), { force: true })];
     for (const click of elsewhere) {
-      await userEvent.click(word("Product"));
-      expect(opened()).toEqual(["Product"]);
+      await userEvent.click(word("Install"));
+      expect(opened()).toEqual(["Install"]);
       await click();
       expect(opened()).toEqual([]);
     }
@@ -207,10 +224,10 @@ describe("a menu", () => {
   it("comes down once, and not again when the mouse goes on to the next word", async () => {
     await open(<HomePage />);
     const motion = (name: string) => $(`#menu-${name}`).getAnimations().length;
-    await openMenu("Docs");
-    expect(motion("Docs")).toBe(1);
-    await openMenu("Blog");
-    expect(motion("Blog")).toBe(0);
+    await userEvent.click(word("Install"));
+    expect(motion("Install")).toBe(1);
+    await userEvent.click(word("Product"));
+    expect(motion("Product")).toBe(0);
   });
 
   it("has pictures that don’t move, which are only there while it is open", async () => {
@@ -291,17 +308,9 @@ describe("the bar", () => {
     await open(<HomePage />);
     expect(here()).toEqual([]);
     await open(<BlogPage />);
-    expect(here()).toEqual(["/blog page", "/blog page"]);
+    expect(here()).toEqual(["/blog page"]);
     await open(<ArticlePage article={ARTICLES.worktrees} text={text} />);
-    expect(here()).toEqual(["/blog true", `${articlePath(ARTICLES.worktrees.slug)} page`]);
-  });
-
-  it("has the two newest articles, with a date only while the menu is open", async () => {
-    await open(<BlogPage articles={[]} />);
-    expect(hrefs("Blog")).toEqual([...ALL.slice(0, 2).map(({ slug }) => articlePath(slug)), "/blog"]);
-    expect($$("time")).toEqual([]);
-    await openMenu("Blog");
-    expect($$("#menu-Blog time").map(({ textContent }) => textContent)).toEqual(["27 Dec 2026", "26 Dec 2026"]);
+    expect(here()).toEqual(["/blog true"]);
   });
 
   it("has a quiet button next to the large ones of the homepage, and shows where it ends after a scroll", async () => {
@@ -343,9 +352,9 @@ describe("the bar", () => {
       if (width <= 760) {
         await userEvent.click(toggle());
       }
-      for (const name of ["Product", ...(width > 760 ? ["Docs", "Blog"] : []), "Install"]) {
-        await openMenu(name);
-        expect(opened()).toEqual([name]);
+      for (const name of ["Product", ...(width > 760 ? ["Docs"] : []), "Install"]) {
+        await (name === "Docs" ? userEvent.hover(word(name)) : userEvent.click(word(name)));
+        await expect.poll(opened).toEqual([name]);
         expect(overlaps()).toBe(0);
         expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
         for (const part of $$(`#menu-${name} > div > *`)) {
@@ -405,9 +414,10 @@ describe("on a phone", () => {
     await userEvent.click(word("Product"));
     expect(opened()).toEqual([]);
     // A mouse on a narrow window changes nothing by itself, and neither does the arrow down.
-    await userEvent.hover(word("Blog"));
+    await userEvent.hover(word("Docs"));
     await rest(300);
-    await openMenu("Blog");
+    word("Docs").focus();
+    await userEvent.keyboard("{ArrowDown}");
     expect([opened(), isOpen()]).toEqual([[], true]);
     // The next time everything is closed again.
     await userEvent.click(word("Product"));
@@ -416,45 +426,43 @@ describe("on a phone", () => {
     expect(opened()).toEqual([]);
   });
 
-  it.each([
-    ["Docs", `${DOCS} _blank`],
-    ["Blog", "/blog"],
-  ])("goes to the page of %s with one tap, and closes", async (name, address) => {
+  it("goes to the page of a word with one tap, and closes", async () => {
     await open(<HomePage />, PHONE);
-    const went = watchLinks();
-    await userEvent.click(toggle());
-    await userEvent.click(word(name));
-    expect([went, isOpen(), opened()]).toEqual([[address], false, []]);
+    const went = await follow(() => {
+      expect(isOpen()).toBe(false);
+      return userEvent.click(toggle());
+    });
+    expect([went, isOpen()]).toEqual([LINKS, false]);
   });
 
-  it("has one sign at the end of every line: a chevron for a menu or a page of this site, an arrow for another one", async () => {
+  it("has one sign at the end of every line: a chevron for a menu or a page of this site, an arrow for GitHub", async () => {
     /** What is drawn at the end of the lines that are in sight. */
     const signs = (query: string) =>
       $$(query).map((line) => {
         const [sign, ...others] = $$("svg", line).filter((icon) => icon.checkVisibility());
         expect(others).toEqual([]);
-        return {
-          drawing: $("path", sign).getAttribute("d"),
-          right: sign.getBoundingClientRect().right,
-          width: sign.getBoundingClientRect().width,
-        };
+        const { right, width } = sign.getBoundingClientRect();
+        return { drawing: $("path", sign).getAttribute("d"), place: `${right} ${width}` };
       });
     await open(<HomePage />, PHONE);
     await userEvent.click(toggle());
     await userEvent.click(word("Product"));
+    // The chevron of Product turns first.
+    await expect.poll(() => $("svg", word("Product")).getAnimations()).toEqual([]);
     const [product, docs, blog, github] = signs(".top li > :is(a, button)");
     const parts = signs("#menu-Product a");
     expect(docs.drawing).toBe(github.drawing);
     expect(new Set(parts.map(({ drawing }) => drawing))).toEqual(new Set([blog.drawing]));
-    expect(new Set([product, docs, blog].map(({ drawing }) => drawing)).size).toBe(3);
-    expect(new Set([product, docs, blog, github, ...parts].map(({ right, width }) => `${right} ${width}`))).toEqual(
-      new Set([`${PHONE.width - 16} 26`])
-    );
-    // On a large screen the ones with a menu have the same chevron, when something can hover.
+    expect(new Set([product, blog, docs].map(({ drawing }) => drawing)).size).toBe(3);
+    expect(new Set([product, blog, docs, github, ...parts].map(({ place }) => place))).toEqual(new Set([`${PHONE.width - 16} 26`]));
+    // On a large screen Docs has the chevron of a menu, when something can hover, and a mouse shows what is a link.
     await userEvent.click(toggle());
     await page.viewport(1280, 800);
-    const large = signs(".top li > :is(a, button)").map(({ drawing }) => drawing);
-    expect(large).toEqual([product.drawing, product.drawing, product.drawing, github.drawing]);
+    expect($$(".top .sign").filter((sign) => sign.checkVisibility())).toEqual([]);
+    const large = $$(".top li > :is(a, button):has(svg)").filter((line) => line !== links()[1]);
+    expect(
+      large.map((line) => $$("svg", line).filter((icon) => icon.checkVisibility())).map(([icon]) => $("path", icon).getAttribute("d"))
+    ).toEqual([product.drawing, product.drawing, github.drawing]);
   });
 
   it("leaves no dark layer over the page when the phone is turned", async () => {
