@@ -54,7 +54,7 @@ async function foldersIn(root: string): Promise<string[]> {
   return folders;
 }
 
-export interface MigrationFolders {
+interface MigrationFolders {
   checked: string;
   unchecked: string[];
 }

@@ -78,12 +78,14 @@ async function look({ lookAt }: Seen): Promise<void> {
   // More than a day ahead: the clock was put back.
   const isDue = lookAt <= now || lookAt > now + DAY_MS;
 
-  if (isDue && remember({ lookAt: now + HOUR_MS })) {
-    const release = await fetchLatest().catch(() => null);
+  if (!isDue || !remember({ lookAt: now + HOUR_MS })) {
+    return;
+  }
 
-    if (release) {
-      remember({ lookAt: now + DAY_MS, release });
-    }
+  const release = await fetchLatest().catch(() => null);
+
+  if (release) {
+    remember({ lookAt: now + DAY_MS, release });
   }
 }
 

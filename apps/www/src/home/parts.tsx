@@ -41,7 +41,7 @@ export function Logo() {
 }
 
 /** The install command. Inside its address, it only goes on at the next line after the last slash. */
-export function Command() {
+function Command() {
   const [program, flag, address, ...rest] = INSTALL.split(" ");
   const file = address.lastIndexOf("/") + 1;
 

@@ -47,7 +47,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /** Where releases are served; null for a build from source, which has nothing to update to. */
-export function releasesUrl(): string | null {
+function releasesUrl(): string | null {
   const url = process.env.BRANCHKIT_INSTALL_URL || (typeof __BRANCHKIT_RELEASES_URL__ === "string" ? __BRANCHKIT_RELEASES_URL__ : "");
 
   return /^https?:\/\//.test(url) ? url : null;

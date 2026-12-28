@@ -189,10 +189,12 @@ export function TopBar({ path }: { path: string }) {
         // The empty part of the bar closes it too. Not with the click: selecting text in a menu and letting go in the bar ends in one as well.
         onPointerDown={({ target, currentTarget }) => target === currentTarget && setOpen(false)}
         onClick={({ target }) => {
-          if ((target as Element).closest("a")) {
-            clearTimeout(timer.current);
-            setOpen(false);
+          if (!(target as Element).closest("a")) {
+            return;
           }
+
+          clearTimeout(timer.current);
+          setOpen(false);
         }}
         onPointerEnter={() => clearTimeout(timer.current)}
         onPointerLeave={({ pointerType }) => {
@@ -228,10 +230,12 @@ export function TopBar({ path }: { path: string }) {
                 // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
                 aria-expanded={isOpen("Docs") || undefined}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowDown" && !(open && all)) {
-                    event.preventDefault();
-                    show({ name: "Docs", stays: true }, event.currentTarget);
+                  if (event.key !== "ArrowDown" || (open && all)) {
+                    return;
                   }
+
+                  event.preventDefault();
+                  show({ name: "Docs", stays: true }, event.currentTarget);
                 }}
               >
                 Docs

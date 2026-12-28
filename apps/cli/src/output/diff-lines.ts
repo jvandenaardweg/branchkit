@@ -554,7 +554,13 @@ function schemaPairs(schema: TableSchemaDiff): Pair[] {
 }
 
 /** The one side of a table or a row that the other has not; both when both have it. */
-const sidesOf = (change: SchemaChange): Side[] => (change === "added" ? ["branch"] : change === "removed" ? ["base"] : ["base", "branch"]);
+function sidesOf(change: SchemaChange): Side[] {
+  if (change === "added") {
+    return ["branch"];
+  }
+
+  return change === "removed" ? ["base"] : ["base", "branch"];
+}
 
 /** What differs in the columns of a table; null when they are the same. */
 export const schemaBlock = ({ schema }: TableItem, color: boolean, columns: number): Block | null =>
@@ -656,8 +662,17 @@ export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean
 // ---------------------------------------------------------------------------
 
 /** A value as text: null for a column its side has not. */
-const valueText = (value: string | null | undefined): string | null =>
-  value === undefined ? null : value === null ? "null" : value === "" ? "''" : value;
+function valueText(value: string | null | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+
+  if (value === null) {
+    return "null";
+  }
+
+  return value === "" ? "''" : value;
+}
 
 /** What `of` has under `key` itself: a column can be called `constructor`, which every object answers to. */
 const valueIn = <T>(of: Record<string, T>, key: string): T | undefined => (Object.hasOwn(of, key) ? of[key] : undefined);
@@ -707,7 +722,13 @@ function valuePairs(name: string, base: string | null | undefined, branch: strin
 }
 
 /** Which side a row is only on; "changed" for one that both have. */
-const rowChange = ({ base, worktree }: RowDiff): RowDiffBucket => (base === null ? "added" : worktree === null ? "removed" : "changed");
+function rowChange({ base, worktree }: RowDiff): RowDiffBucket {
+  if (base === null) {
+    return "added";
+  }
+
+  return worktree === null ? "removed" : "changed";
+}
 
 /**
  * A row as each side has it: the values that differ, or all there are of a row only one side has. And what that leaves out.

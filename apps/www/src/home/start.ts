@@ -96,10 +96,12 @@ export function startPictures({ reduced, signal }: Stage) {
 
     answer = document.querySelector("#agents :checked");
 
-    if (answer === before && isTap()) {
-      replay(rowOf($("#agents .pic")));
-      agents?.classList.add("answered");
+    if (answer !== before || !isTap()) {
+      return;
     }
+
+    replay(rowOf($("#agents .pic")));
+    agents?.classList.add("answered");
   };
 
   for (const part of $$("#agents :is(legend, input)")) {
@@ -124,10 +126,12 @@ function startDemo({ reduced, signal }: Stage) {
 
   const watcher = new IntersectionObserver((entries) => {
     // Not only the first one: right after the page opened, the next one can come along with it.
-    if (entries.some(isInView)) {
-      demo.classList.add("in", "auto");
-      watcher.disconnect();
+    if (!entries.some(isInView)) {
+      return;
     }
+
+    demo.classList.add("in", "auto");
+    watcher.disconnect();
   }, IN_VIEW);
 
   const show = (picked: number) => {

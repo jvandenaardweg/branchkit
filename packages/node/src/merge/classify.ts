@@ -38,7 +38,7 @@ export type ConflictKind =
   | "still-used";
 
 /** The three versions of a value, as text. Null for a NULL, and for a version without the row. */
-export interface ConflictingValue {
+interface ConflictingValue {
   column: string;
   source: string | null;
   start: string | null;
@@ -354,7 +354,7 @@ export async function leaveOut(target: Client, { added, gone, merged, table }: C
 }
 
 /** What the source has in a row: hashes of its key and of its values. Without a key, how many there are is its value. */
-export interface OwnRow {
+interface OwnRow {
   /** What the table counts its rows by; null when it has nothing like that. */
   counted: string | null;
   id: string;

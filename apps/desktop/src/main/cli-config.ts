@@ -25,7 +25,6 @@ import { getConfigStore } from "./store";
 // The file-shape contract lives in @branchkit/node (the CLI reads it there); only the
 // electron-dependent writer lives here.
 export { CLI_PROJECTS_FILENAME };
-export type { CliProjectEntry, CliProjectsFile } from "@branchkit/node/cli-projects";
 
 /** Pure projection of project summaries to the CLI file shape (no secrets by construction). */
 export function buildCliProjectsFile(projects: ProjectSummary[]): CliProjectsFile {

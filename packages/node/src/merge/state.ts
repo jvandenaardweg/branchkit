@@ -55,7 +55,7 @@ export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.known_rows (what text, name text, id bigint, version bigint, PRIMARY KEY (what, name, id));`;
 
 /** Null: only comparing all rows tells what changed on that side. */
-export type Points = Record<MergeSide, Point | null>;
+type Points = Record<MergeSide, Point | null>;
 
 /** What the comments say. */
 export function pointsOf({ basePoint, branchPoint }: MergeStart): Points {
@@ -179,7 +179,7 @@ export async function noteLeftOut(client: Client, side: MergeSide, tables: strin
 }
 
 /** A column that a migration added since the branch began. */
-export interface AddedColumn {
+interface AddedColumn {
   /** Quoted, like `table`. */
   column: string;
   /** With `tableId`, what it is noted by: those stay the same when it or its table gets another name. */

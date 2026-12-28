@@ -10,9 +10,9 @@ import { migrationsOf } from "../output/tree-lines";
 import { baseOf, checkpointsOf, isListed, type ListedRow, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
-export const hasUrl = (db: TreeDb): boolean => db.role === "base" || db.role === "branch";
+const hasUrl = (db: TreeDb): boolean => db.role === "base" || db.role === "branch";
 
-export interface DetailInput {
+interface DetailInput {
   /** The env-file check for a row with a worktree and a database it works on; null otherwise. */
   env: EnvState | null;
   home: string;
@@ -30,16 +30,17 @@ export const DETAIL_HEIGHT = 1 + DETAIL_LABELS.length;
 /** What a field shows when the selected row has nothing for it. */
 export const NO_VALUE = "—";
 
+function roleText(db: ListedRow): string {
+  if (db.role === "worktree") {
+    return db.usesBase ? "worktree on the shared base" : "worktree without a database";
+  }
+
+  return db.orphan ? "orphan branch" : db.role;
+}
+
 /** What a row is about, over its details and over what can be done with it. */
 export function titleOf(db: ListedRow): string {
-  const role =
-    db.role === "worktree"
-      ? db.usesBase
-        ? "worktree on the shared base"
-        : "worktree without a database"
-      : db.orphan
-        ? "orphan branch"
-        : db.role;
+  const role = roleText(db);
 
   return `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  🔒 protected" : ""}`;
 }
@@ -58,6 +59,22 @@ function aboutText({ about, idle }: TreeDb): string | false | undefined {
   }[about.source];
 
   return `${about.text}${source}`;
+}
+
+function worktreeText(db: ListedRow, home: string): string | false | null | undefined {
+  if (db.orphan) {
+    return "none: its worktree is gone (orphan)";
+  }
+
+  if (db.doubt) {
+    return `none here: ${db.doubt.message}`;
+  }
+
+  if (db.path === null) {
+    return db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`;
+  }
+
+  return `${tilde(db.path, home)}${db.branch ? `  (${db.branch})` : ""}`;
 }
 
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
@@ -93,13 +110,7 @@ export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): A
     }[db.role],
     Size: db.role !== "worktree" && (db.sizeBytes === null ? "not found" : formatSize(db.sizeBytes)),
     URL: (db.usesBase || hasUrl(db)) && input.url,
-    Worktree: db.orphan
-      ? "none: its worktree is gone (orphan)"
-      : db.doubt
-        ? `none here: ${db.doubt.message}`
-        : db.path === null
-          ? db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`
-          : `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
+    Worktree: worktreeText(db, input.home),
   };
 
   return [{ label: "", value: titleOf(db) }, ...DETAIL_LABELS.map((label) => ({ label, value: escaped(fields[label] || NO_VALUE) }))];

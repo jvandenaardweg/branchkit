@@ -59,10 +59,11 @@ export async function listWorktreeRecords(repoDir: string): Promise<{ repo: stri
     const isMain = index === 0;
     const admin = isMain ? main : (admins.find((candidate) => candidate.path === path) ?? { branch: null, token: null });
     const there = isMain || (!prunable && existsSync(join(path, ".git")));
+    const missing = prunable ? "gone" : "absent";
 
     return {
       branch: branch ?? admin.branch,
-      folder: there ? "there" : prunable ? "gone" : "absent",
+      folder: there ? "there" : missing,
       isMain,
       path,
       token: admin.token,

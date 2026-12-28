@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import type { Computer } from "./computer";
 
-export interface OrmTool {
+interface OrmTool {
   /** Fails unless the database that DATABASE_URL leads to is exactly what the code says. */
   check(computer: Computer, path: string, prefix?: string): Promise<void>;
   /** What a new project has, by path. */

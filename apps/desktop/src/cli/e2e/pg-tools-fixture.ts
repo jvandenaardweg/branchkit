@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 
 import { availablePgMajorsAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 
-export interface PgTools {
+interface PgTools {
   rootDir: string;
   /** All tool majors present under rootDir, ascending. */
   majors: number[];

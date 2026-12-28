@@ -173,7 +173,7 @@ export async function resolveWorktreeLayout(
  * when it doesn't — the target can be a SUBDIRECTORY of a worktree, which the
  * root-only porcelain listing never matches.
  */
-export async function resolveBranch(deps: CommandDeps, layout: { records: WorktreeRecord[] }, worktree: string): Promise<string> {
+async function resolveBranch(deps: CommandDeps, layout: { records: WorktreeRecord[] }, worktree: string): Promise<string> {
   const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
 
   if (!record) {

@@ -128,10 +128,12 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
   };
 
   const stopTimer = (): void => {
-    if (timer !== null) {
-      clearInterval(timer);
-      timer = null;
+    if (timer === null) {
+      return;
     }
+
+    clearInterval(timer);
+    timer = null;
   };
 
   /** Print a full line without corrupting the active spinner line. */
@@ -223,10 +225,12 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
     finish(ok: boolean): void {
       stopTimer();
 
-      if (io.isTTY && active !== null) {
-        io.writeErr(`${CLEAR_LINE}${ok ? c.green("✓") : c.red("✗")} ${active}\n`);
-        active = null;
+      if (!io.isTTY || active === null) {
+        return;
       }
+
+      io.writeErr(`${CLEAR_LINE}${ok ? c.green("✓") : c.red("✗")} ${active}\n`);
+      active = null;
     },
     onEvent,
   };

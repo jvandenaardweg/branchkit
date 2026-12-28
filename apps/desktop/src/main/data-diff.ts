@@ -45,7 +45,7 @@ export interface DataDiffDeps {
   projectId: string;
 }
 
-export interface DataDiffRunOptions {
+interface DataDiffRunOptions {
   onProgress?: (progress: DataDiffProgress) => void;
   /** Drop the cached entry and recompute. */
   refresh?: boolean;
@@ -231,7 +231,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
 }
 
 /** One page of a cached data diff's row bucket for one table. */
-export interface DataDiffRowsRequest {
+interface DataDiffRowsRequest {
   bucket: RowDiffBucket;
   limit: number;
   offset: number;

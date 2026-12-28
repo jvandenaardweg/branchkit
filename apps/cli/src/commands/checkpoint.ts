@@ -64,12 +64,13 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
     const { dbName } = checkout;
     const checkpoints = dbName === null ? [] : await listCheckpoints(ctx.connector, naming, dbName);
 
-    const human =
-      checkpoints.length > 0
-        ? table([["NAME", "SAVED"], ...checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"])])
-        : checkout.state === "primary"
-          ? noCheckpoints(naming)
-          : `no checkpoints of ${dbName ?? "this worktree, which has no database of its own"}`;
+    const none =
+      checkout.state === "primary"
+        ? noCheckpoints(naming)
+        : `no checkpoints of ${dbName ?? "this worktree, which has no database of its own"}`;
+
+    const rows = checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"]);
+    const human = rows.length > 0 ? table([["NAME", "SAVED"], ...rows]) : none;
 
     // A name that a database of its own would get is not that of a database.
     const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;

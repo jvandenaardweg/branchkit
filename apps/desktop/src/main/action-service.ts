@@ -71,7 +71,7 @@ export interface ActionServicePorts {
   snapshotRuns: Pick<typeof snapshotRuns, "fail" | "start" | "succeed">;
 }
 
-export interface RunProjectActionArgs {
+interface RunProjectActionArgs {
   /**
    * Overrides the default per-kind completion notification (auto-provision runs
    * bring their own copy). Return null to stay silent for that outcome.

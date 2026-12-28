@@ -33,7 +33,7 @@ import { type CliContext, mainBranch } from "./context";
 import { escaped, tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
-export interface WorktreeUse {
+interface WorktreeUse {
   branch: string | null;
   /** Its own database; null when it has none. */
   database: string | null;

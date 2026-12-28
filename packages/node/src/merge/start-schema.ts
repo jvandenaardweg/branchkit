@@ -21,7 +21,7 @@ import { columnList, queryRows, sameKey, sameValue, withClients } from "./sessio
 import { CREATE_STATE_SQL, readAddedColumns, readOwnColumns, writePoints } from "./state";
 import { keepQuiet } from "./write";
 
-export interface StartMigrations {
+interface StartMigrations {
   adapter: MigrationAdapter;
   connectionString: string;
   connector: PgConnector;

@@ -1,10 +1,10 @@
 import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 
 /** Sentinel values for a DB's applied-migrations state in {@link FakePg}. */
-export type AppliedState = string[] | "missing" | "error";
+type AppliedState = string[] | "missing" | "error";
 
 /** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
-export type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
+type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
 
 /** Reverse of db-catalog's escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {

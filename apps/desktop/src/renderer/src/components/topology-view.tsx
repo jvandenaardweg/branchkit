@@ -196,10 +196,12 @@ export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () =
           )}
           onDoubleClick={() => setTopFraction(SPLIT_DEFAULT)}
           onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
+              return;
             }
+
+            event.preventDefault();
+            setTopFraction(topFraction + (event.key === "ArrowUp" ? -0.02 : 0.02));
           }}
           onPointerDown={(event) => {
             const topPane = splitRef.current?.firstElementChild;

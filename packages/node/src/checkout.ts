@@ -46,7 +46,7 @@ export const listBranchDbs = async (connector: PgConnector, naming: NamingConfig
   seenFromClone(await listWorktreeDbsWithMeta(connector, naming), repoDir);
 
 /** A project's branch databases, as one clone has to see them, and which of its worktrees has which. */
-export interface Holders<D extends DbWithMeta = DbWithMeta> extends CheckoutCatalog {
+interface Holders<D extends DbWithMeta = DbWithMeta> extends CheckoutCatalog {
   dbs: Array<D & SeenDb>;
   /** By database: the worktree that has it. A worktree without one of its own is not in here. */
   holders: Map<string, LinkedWorktreeInfo>;

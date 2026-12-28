@@ -68,22 +68,26 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
 
     handle.done.then(
       (result) => {
-        if (!cancelled) {
-          // null = the run was cancelled in main (an action invalidated it mid-compute).
-          if (result) {
-            setPayload(result);
-          } else {
-            setError("Comparison cancelled.");
-          }
-
-          setLoading(false);
+        if (cancelled) {
+          return;
         }
+
+        // null = the run was cancelled in main (an action invalidated it mid-compute).
+        if (result) {
+          setPayload(result);
+        } else {
+          setError("Comparison cancelled.");
+        }
+
+        setLoading(false);
       },
       (err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not compare data with base.");
-          setLoading(false);
+        if (cancelled) {
+          return;
         }
+
+        setError(err instanceof Error ? err.message : "Could not compare data with base.");
+        setLoading(false);
       }
     );
 

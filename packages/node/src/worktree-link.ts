@@ -69,7 +69,11 @@ async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
   ]);
 
   // The HEAD of a bare repository names a branch too, but none is checked out there.
-  const named = root === gitDir ? null : head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
+  if (root === gitDir) {
+    return { branch: null, commonDir, gitDir, root };
+  }
+
+  const named = head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
   const branch = named === null ? null : await storedBranch(worktreePath, named);
 
   return { branch, commonDir, gitDir, root };

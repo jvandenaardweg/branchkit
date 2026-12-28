@@ -63,12 +63,14 @@ function plural(n: number): string {
   return n === 1 ? "" : "s";
 }
 
-/** Tone for a single statement's severity: destructive→red, warn→amber, info→muted. */
+const SEVERITY_TONES: Record<SqlSeverity, StatusTone> = { destructive: "red", info: "muted", warn: "amber" };
+
+/** Tone for a single statement's severity. */
 export function severityTone(severity: SqlSeverity): StatusTone {
-  return severity === "destructive" ? "red" : severity === "warn" ? "amber" : "muted";
+  return SEVERITY_TONES[severity];
 }
 
-export interface DataDiffSummaryLine {
+interface DataDiffSummaryLine {
   text: string;
   /** Red when a promote loses data of the base, or may lose rows that were not counted. */
   tone: "green" | "amber" | "red";
@@ -109,7 +111,8 @@ export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
   // Rows are compared by the columns both have, so equal rows alone don't make the data identical.
   const same = columns.length > 0 ? "rows match in the columns both have" : "identical to base";
   const tables = differing === 0 ? same : `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
-  const tone = losses.length > 0 ? "red" : differing === 0 ? "green" : "amber";
+  const noLossTone = differing === 0 ? "green" : "amber";
+  const tone = losses.length > 0 ? "red" : noLossTone;
   // Whose values are newer is not known, and most often they are the branch's: counted, but no loss for sure.
   const overwritten = changed > 0 ? [`${changed.toLocaleString("en-US")} base row${plural(changed)} will be overwritten`] : [];
 
@@ -127,7 +130,7 @@ export function migrationSqlSummary(input: MigrationDiff | MigrationDiffCounts |
   summary: string;
   tone: StatusTone;
 } {
-  const counts = input === null ? null : "counts" in input ? input.counts : input;
+  const counts = input !== null && "counts" in input ? input.counts : input;
 
   if (!counts) {
     return { known: false, short: "changes unknown", summary: "schema changes unknown", tone: "muted" };
@@ -199,7 +202,7 @@ export function migrationSummaryLine(migrations: MigrationStatus): { text: strin
   return { text: parts.join(" · "), tone: blocked ? "red" : "amber" };
 }
 
-export interface SnapshotDriftStatus {
+interface SnapshotDriftStatus {
   inSync: boolean;
   known: boolean;
   short: string;

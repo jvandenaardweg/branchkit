@@ -14,7 +14,7 @@ import type { CliProjectEntry } from "./config";
 import type { CliContext } from "./context";
 import type { CliIo } from "./output";
 
-export type Call = [string, ...unknown[]];
+type Call = [string, ...unknown[]];
 
 export function entry(overrides: Partial<CliProjectEntry> = {}): CliProjectEntry {
   return {

@@ -27,7 +27,7 @@ export interface Counted {
 }
 
 /** A CHECK of a table: `sql` is about its columns without an alias. The column names are plain. */
-export interface CheckRule {
+interface CheckRule {
   columns: string[];
   name: string;
   sql: string;

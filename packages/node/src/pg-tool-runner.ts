@@ -235,11 +235,13 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         let settled = false;
 
         const settle = (fn: () => void) => {
-          if (!settled) {
-            settled = true;
-            signal?.removeEventListener("abort", onAbort);
-            fn();
+          if (settled) {
+            return;
           }
+
+          settled = true;
+          signal?.removeEventListener("abort", onAbort);
+          fn();
         };
 
         const fail = (error: Error) => settle(() => reject(error));
@@ -279,10 +281,12 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           bytes += chunk.length;
           const now = Date.now();
 
-          if (now - lastEmit >= progressIntervalMs) {
-            lastEmit = now;
-            onEvent({ type: "progress", step: "dump-restore", bytes, totalBytes, data: formatProgress(bytes, totalBytes) });
+          if (now - lastEmit < progressIntervalMs) {
+            return;
           }
+
+          lastEmit = now;
+          onEvent({ type: "progress", step: "dump-restore", bytes, totalBytes, data: formatProgress(bytes, totalBytes) });
         });
 
         dump.stdout.pipe(restore.stdin);

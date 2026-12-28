@@ -142,13 +142,24 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   // Checked up front: tools that can't serve this server would only fail at the end of a long copy.
   let toolsIssue: ToolsIssue | null = context.toolsIssue();
 
-  let prompt: Prompt | null = toolsIssue
-    ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
-    : opening === undefined
-      ? tree.branchWithoutDb === null && canProvisionHere(tree.databases, tree) && !tree.databases.some((db) => db.current && db.usesBase)
-        ? hint("This worktree has no database yet. Press enter to give it one, or enter on a branch to start from that one.")
-        : null
-      : { kind: "status", text: opening, tone: "ok" };
+  const firstPrompt = (): Prompt | null => {
+    if (toolsIssue) {
+      return { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" };
+    }
+
+    if (opening !== undefined) {
+      return { kind: "status", text: opening, tone: "ok" };
+    }
+
+    const needsDb =
+      tree.branchWithoutDb === null && canProvisionHere(tree.databases, tree) && !tree.databases.some((db) => db.current && db.usesBase);
+
+    return needsDb
+      ? hint("This worktree has no database yet. Press enter to give it one, or enter on a branch to start from that one.")
+      : null;
+  };
+
+  let prompt = firstPrompt();
 
   /** The selected row's actions, each locked while a running job holds a database it would touch. */
   const actionsAt = (db: ListedRow): Action[] =>
@@ -175,16 +186,19 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const own = loads;
     const loaded = await load();
 
-    if (own > landed) {
-      landed = own;
-      [ids, tree, primaryFile] = loaded;
+    if (own <= landed) {
+      return;
     }
+
+    landed = own;
+    [ids, tree, primaryFile] = loaded;
   };
 
   /** What the panel shows for `db`. */
   const detailsOf = (db: ListedRow, now: number): Frame["details"] => {
     // A worktree's row shows the base it shares, and nothing while it has not chosen.
-    const worksOn = db.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : db.name;
+    const shared = db.usesBase ? context.naming.baseDbName : null;
+    const worksOn = db.role === "worktree" ? shared : db.name;
     const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
     const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
 
@@ -696,9 +710,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       });
 
       const { view } = state;
-      const change = view === null ? (isCancel(key) ? null : {}) : diffKey(view, key);
+      const isLeaving = view === null && isCancel(key);
+      const change = view === null ? {} : diffKey(view, key);
 
-      if (isQuit(key) || state.message !== comparing || change === null) {
+      if (isQuit(key) || isLeaving || state.message !== comparing || change === null) {
         break;
       }
 

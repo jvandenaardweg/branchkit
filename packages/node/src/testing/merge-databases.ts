@@ -76,7 +76,7 @@ export const take =
     side;
 export const takeNothing: Take = () => null;
 
-export type MergeOptions = Partial<Pick<MergeRequest, "remembered" | "skip" | "start">> & {
+type MergeOptions = Partial<Pick<MergeRequest, "remembered" | "skip" | "start">> & {
   /** Whether it may do nothing else than what was shown: always, unless there is a `meanwhile`. */
   isExact?: boolean;
   /** Runs after the plan was shown. */

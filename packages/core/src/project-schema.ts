@@ -22,7 +22,7 @@ import { assertNamingSafe, dbNameFromConnectionString } from "./worktree-naming"
  * assertNamingSafe, so this schema delegates to it verbatim — attaching the thrown
  * message at the naming object root (the ProjectForm surfaces it near the naming card).
  */
-export const namingSchema = z
+const namingSchema = z
   .object({
     backupInfix: z.string(),
     baseDbName: z.string(),

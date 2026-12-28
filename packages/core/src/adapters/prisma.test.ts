@@ -185,7 +185,7 @@ describe("findPrismaMigrationsPath", () => {
       findPrismaMigrationsPath("/root", (path) => {
         const inside = entries.map(([entry, isDirectory]) => ({ isDirectory, name: entry }));
 
-        return path === "/root" ? [{ isDirectory: true, name }] : path === `/root/${name}` ? inside : [];
+        return { "/root": [{ isDirectory: true, name }], [`/root/${name}`]: inside }[path] ?? [];
       });
 
     const lock = "migration_lock.toml";

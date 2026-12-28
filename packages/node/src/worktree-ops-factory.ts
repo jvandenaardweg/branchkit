@@ -13,7 +13,7 @@ import { buildMigrationAdapter } from "./migration-factory";
 import { createDbLock, createPooledConnector, databaseSizeBytes, type DisposableConnector, serverMajorVersion } from "./pg-client";
 import { createPgToolRunnerAt, type NodePgToolRunner } from "./pg-tool-runner";
 
-export interface LazyToolRunnerOptions {
+interface LazyToolRunnerOptions {
   /** Root of the bundled pg tool bundles (electron-resolved in the app, PATH/env in the CLI). */
   pgRootDir: string;
   /** Abort signal forwarded to spawned pg_dump/pg_restore (the app's cancel path). */

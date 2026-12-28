@@ -67,11 +67,13 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       const announce = (result: ActionResult) => {
         const spec = notificationFor(request.kind, result.code === 0 ? 0 : 1);
 
-        if (spec) {
-          const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
-
-          toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
+        if (!spec) {
+          return;
         }
+
+        const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
+
+        toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
       };
 
       try {

@@ -51,7 +51,7 @@ export interface ProjectsPersistence {
 }
 
 /** Generates ids; injectable so tests are deterministic. */
-export type IdFactory = () => string;
+type IdFactory = () => string;
 
 function buildStored(input: ProjectInput, naming: NamingSettings, encryptedConnection: string | null, id: string): StoredProject {
   return {
