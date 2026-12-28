@@ -40,22 +40,28 @@ export function FlickeringGrid({
   // var() references resolve against :root first — a detached canvas has no CSS scope.
   const memoizedColor = useMemo(() => {
     const canvas = document.createElement("canvas");
+
     canvas.width = 1;
     canvas.height = 1;
     const ctx = canvas.getContext("2d");
+
     if (!ctx) {
       return "rgba(255, 0, 0,";
     }
+
     const varName = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+
     ctx.fillStyle = varName ? getComputedStyle(document.documentElement).getPropertyValue(varName).trim() : color;
     ctx.fillRect(0, 0, 1, 1);
     const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data];
+
     return `rgba(${r}, ${g}, ${b},`;
   }, [color]);
 
   const setupCanvas = useCallback(
     (canvas: HTMLCanvasElement, canvasWidth: number, canvasHeight: number) => {
       const dpr = window.devicePixelRatio || 1;
+
       canvas.width = canvasWidth * dpr;
       canvas.height = canvasHeight * dpr;
       canvas.style.width = `${canvasWidth}px`;
@@ -65,11 +71,13 @@ export function FlickeringGrid({
 
       const prev = gridRef.current;
       const squares = new Float32Array(cols * rows);
+
       for (let i = 0; i < cols; i++) {
         for (let j = 0; j < rows; j++) {
           squares[i * rows + j] = prev && i < prev.cols && j < prev.rows ? prev.squares[i * prev.rows + j] : Math.random() * maxOpacity;
         }
       }
+
       gridRef.current = { cols, rows, squares };
 
       return { cols, rows, squares, dpr };
@@ -91,10 +99,13 @@ export function FlickeringGrid({
   const drawGrid = useCallback(
     (ctx: CanvasRenderingContext2D, grid: { cols: number; rows: number; squares: Float32Array; dpr: number }) => {
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
       for (let i = 0; i < grid.cols; i++) {
         for (let j = 0; j < grid.rows; j++) {
           const opacity = grid.squares[i * grid.rows + j];
+
           ctx.fillStyle = `${memoizedColor}${opacity})`;
+
           ctx.fillRect(
             i * (squareSize + gridGap) * grid.dpr,
             j * (squareSize + gridGap) * grid.dpr,
@@ -111,9 +122,11 @@ export function FlickeringGrid({
     const canvas = canvasRef.current;
     const container = containerRef.current;
     const ctx = canvas?.getContext("2d");
+
     if (!(canvas && container && ctx)) {
       return;
     }
+
     const staticFrame = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let animationFrameId: number | null = null;
     let gridParams: ReturnType<typeof setupCanvas> | null = null;
@@ -121,8 +134,10 @@ export function FlickeringGrid({
     const updateCanvasSize = () => {
       const newWidth = width ?? container.clientWidth;
       const newHeight = height ?? container.clientHeight;
+
       setCanvasSize({ width: newWidth, height: newHeight });
       gridParams = setupCanvas(canvas, newWidth, newHeight);
+
       if (staticFrame) {
         drawGrid(ctx, gridParams);
       }
@@ -131,11 +146,14 @@ export function FlickeringGrid({
     updateCanvasSize();
 
     let lastTime = 0;
+
     const animate = (time: number) => {
       if (!(isInView && gridParams)) {
         return;
       }
+
       const deltaTime = (time - lastTime) / 1000;
+
       lastTime = time;
       updateSquares(gridParams.squares, deltaTime);
       drawGrid(ctx, gridParams);
@@ -143,13 +161,16 @@ export function FlickeringGrid({
     };
 
     const resizeObserver = new ResizeObserver(updateCanvasSize);
+
     resizeObserver.observe(container);
 
     // Reduced motion: keep the static frame (redrawn on resize), skip the flicker loop.
     let intersectionObserver: IntersectionObserver | null = null;
+
     if (!staticFrame) {
       intersectionObserver = new IntersectionObserver(([entry]) => setIsInView(entry.isIntersecting), { threshold: 0 });
       intersectionObserver.observe(canvas);
+
       if (isInView) {
         animationFrameId = requestAnimationFrame(animate);
       }
@@ -159,6 +180,7 @@ export function FlickeringGrid({
       if (animationFrameId !== null) {
         cancelAnimationFrame(animationFrameId);
       }
+
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
     };

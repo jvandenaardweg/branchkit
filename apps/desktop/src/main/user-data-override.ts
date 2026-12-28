@@ -9,6 +9,7 @@
 import { app } from "electron";
 
 const override = process.env.BRANCHKIT_USER_DATA;
+
 if (override) {
   app.setPath("userData", override);
   // sessionData defaults to userData but is resolved independently, so redirect

@@ -23,12 +23,15 @@ import { writeSettings } from "./settings";
 const refusal = (url: string, allowRemote = false): string | null => {
   try {
     assertBaseUrl(url, allowRemote);
+
     return null;
   } catch (error) {
     expect(error).toBeInstanceOf(RefusalError);
+
     return (error as Error).message;
   }
 };
+
 const REMOTE = /^the connection string points at a remote host/;
 const AMBIGUOUS = /^the connection string is ambiguous/;
 
@@ -40,8 +43,10 @@ describe("the base's connection string", () => {
     ["postgres://localhost/old\nDATABASE_URL=postgres://localhost/app\r", "postgres://localhost/app"],
   ])("is read from an env file as a loader reads it: %j", async (line, url) => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
     try {
       writeFileSync(join(dir, ".env"), `DATABASE_URL=${line}\n`);
+
       expect((await connectionCandidates({}, dir, savedSettingsOnly(null))).filter((candidate) => candidate.source === "dotenv")).toEqual([
         { file: ".env", source: "dotenv", url },
       ]);
@@ -54,9 +59,11 @@ describe("the base's connection string", () => {
     expect(() => assertBaseUrl("postgres://localhost/my-app", false)).toThrow(
       /^the database "my-app" can't be the base: .+ for example to my_app,/
     );
+
     for (const url of ["not a url", "mysql://localhost/app", "postgres://localhost", "postgres://localhost/"]) {
       expect(refusal(url)).toMatch(/^connection string must be a postgres:\/\/ URL that includes a database name/);
     }
+
     expect(assertBaseUrl("postgres://localhost/app?sslmode=disable", false)).toBe("app");
   });
 });
@@ -77,20 +84,24 @@ describe("isBranchNameOf", () => {
 describe("detectMigration", () => {
   const detectIn = async (...dirs: string[]) => {
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
     try {
       for (const dir of dirs) {
         mkdirSync(join(root, dir), { recursive: true });
       }
+
       return await detectMigration(root);
     } finally {
       rmSync(root, { recursive: true });
     }
   };
+
   const PRISMA_7 = "prisma/migrations/20260101000000_init";
   const PRISMA_8 = "migrations/app/20260102T0900_init";
 
   it("finds Drizzle by its journal, and nothing in a repo without either", async () => {
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
     try {
       mkdirSync(join(root, "db", "drizzle", "meta"), { recursive: true });
       expect(await detectMigration(root)).toEqual({ type: "none" });
@@ -103,6 +114,7 @@ describe("detectMigration", () => {
 
   it("goes by a journal that can't be read, which does not say that it is for another database", async () => {
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
     try {
       mkdirSync(join(root, "drizzle", "meta"), { recursive: true });
       symlinkSync("nowhere", join(root, "drizzle", "meta", "_journal.json"));
@@ -115,6 +127,7 @@ describe("detectMigration", () => {
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
+
     expect(await detectIn(PRISMA_7)).toEqual(prisma7);
     expect(await detectIn(PRISMA_8)).toEqual(prisma8);
     expect(await detectIn(PRISMA_7, PRISMA_8)).toEqual({ ...prisma8, prisma7MigrationsPath: "prisma/migrations" });
@@ -128,6 +141,7 @@ describe("the local-only guard", () => {
     vi.stubEnv("PGHOST", undefined);
     vi.stubEnv("PGPORT", undefined);
   });
+
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
@@ -155,6 +169,7 @@ describe("the local-only guard", () => {
     "suggests a command without the name %s, which a shell could run",
     (name) => {
       const message = refusal(`postgres://me:secret@db:5432/${encodeURIComponent(name)}`);
+
       expect(message).toContain("`branchkit init --url postgres://user:password@localhost:5432/database`");
       expect(message).not.toContain(name);
     }
@@ -162,6 +177,7 @@ describe("the local-only guard", () => {
 
   it("says what to do with the name of a container", () => {
     const message = refusal("postgres://me:secret@db:5432/app");
+
     expect(message).toMatch(/points at "db", which looks like the name of a container.+localhost:5432\/app`\. Pass --allow-remote when/);
     expect(message).not.toContain("secret");
     expect(refusal("postgres://db/app", true)).toBeNull();
@@ -196,10 +212,12 @@ describe("the local-only guard", () => {
 
   it("does not depend on the encryption settings, and has nothing to warn about", () => {
     const warn = vi.spyOn(process, "emitWarning").mockReturnValue();
+
     for (const params of ["sslmode=require", "sslmode=verify-ca", "sslmode=require&sslrootcert=/no/such/file"]) {
       expect(refusal(`postgres://localhost/app?${params}`)).toBeNull();
       expect(refusal(`postgres://localhost/app?${params}&host=db.example.com`)).toMatch(AMBIGUOUS);
     }
+
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -208,12 +226,16 @@ describe("the local-only guard", () => {
     // No such name can exist, so nothing is contacted.
     const url = "postgres://db.invalid/app";
     const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
     const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
       writeSettings(join(root, ".git", "branchkit.json"), { ...saved, envKey: "DATABASE_URL" });
       const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
+
       expect(error).toBeInstanceOf(Error);
+
       return REMOTE.test((error as Error).message);
     };
+
     try {
       execFileSync("git", ["init", "-q", root]);
       expect(await refused({ url })).toBe(true);

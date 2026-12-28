@@ -62,6 +62,7 @@ export function ConfirmDialog({
   typeToConfirm,
 }: ConfirmDialogProps) {
   const expected = typeToConfirm?.expected;
+
   const { watch, setValue, reset, trigger, formState } = useForm<{ confirmText: string }>({
     resolver: zodResolver(
       z.object({ confirmText: z.string() }).refine((values) => expected === undefined || values.confirmText === expected)
@@ -69,10 +70,12 @@ export function ConfirmDialog({
     defaultValues: { confirmText: "" },
     mode: "onChange",
   });
+
   // Reset the typed gate whenever the dialog opens or closes.
   useEffect(() => {
     reset({ confirmText: "" });
   }, [open, reset]);
+
   // Re-validate whenever `expected` changes. A resolver/prop change is NOT an RHF
   // validation trigger, so without this `formState.isValid` stays stale when the gate
   // turns on mid-dialog (e.g. the delete-project "also drop databases" checkbox flips

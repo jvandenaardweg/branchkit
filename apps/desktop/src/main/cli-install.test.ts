@@ -10,26 +10,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // node:fs so writeFileSync can be forced to throw for the install-error branches while
 // every other fs call delegates to the real implementation.
 const osState = vi.hoisted(() => ({ home: "/tmp/branchkit-home" }));
+
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
+
   return { ...actual, homedir: () => osState.home };
 });
 
 const fsState = vi.hoisted(() => ({ throwOnWrite: false, throwOnRemove: false, thrown: undefined as unknown }));
+
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
+
   return {
     ...actual,
     writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
       if (fsState.throwOnWrite) {
         throw fsState.thrown;
       }
+
       return actual.writeFileSync(...args);
     },
     rmSync: (...args: Parameters<typeof actual.rmSync>) => {
       if (fsState.throwOnRemove) {
         throw fsState.thrown;
       }
+
       return actual.rmSync(...args);
     },
   };
@@ -54,9 +60,12 @@ let appPath: string;
 /** Create the bundled CLI file under a fake app/resources tree; returns its absolute path. */
 function createDevBundle(root: string): string {
   const cliDir = join(root, "resources", "cli");
+
   mkdirSync(cliDir, { recursive: true });
   const bundle = join(cliDir, "branchkit.cjs");
+
   writeFileSync(bundle, "// bundled cli");
+
   return bundle;
 }
 
@@ -73,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
   (process as unknown as { resourcesPath: string }).resourcesPath = originalResourcesPath;
+
   if (originalPath === undefined) {
     delete process.env.PATH;
   } else {
@@ -83,6 +93,7 @@ afterEach(() => {
 describe("bundledCliPath", () => {
   it("returns the dev resources path when the bundle exists", () => {
     const bundle = createDevBundle(appPath);
+
     expect(bundledCliPath()).toBe(bundle);
   });
 
@@ -93,10 +104,13 @@ describe("bundledCliPath", () => {
   it("resolves under process.resourcesPath when packaged and present", () => {
     appMock.isPackaged = true;
     const resources = mkdtempSync(join(tmpdir(), "branchkit-res-"));
+
     (process as unknown as { resourcesPath: string }).resourcesPath = resources;
     const cliDir = join(resources, "cli");
+
     mkdirSync(cliDir, { recursive: true });
     const bundle = join(cliDir, "branchkit.cjs");
+
     writeFileSync(bundle, "// bundled cli");
 
     expect(bundledCliPath()).toBe(bundle);
@@ -115,6 +129,7 @@ describe("getCliInstallStatus", () => {
     process.env.PATH = "/usr/bin";
 
     const status = getCliInstallStatus();
+
     expect(status.state).toBe("not-installed");
     expect(status.installed).toBe(false);
     expect(status.target).toBe(shimTargetPath(osState.home));
@@ -124,11 +139,13 @@ describe("getCliInstallStatus", () => {
   it("reports installed and onPath when the baked shim matches the bundle", () => {
     const bundle = createDevBundle(appPath);
     const target = shimTargetPath(osState.home);
+
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, shimScript(bundle));
     process.env.PATH = `/usr/bin:${dirname(target)}`;
 
     const status = getCliInstallStatus();
+
     expect(status.state).toBe("installed");
     expect(status.installed).toBe(true);
     expect(status.onPath).toBe(true);
@@ -136,6 +153,7 @@ describe("getCliInstallStatus", () => {
 
   it("reports unavailable in a dev build without a bundle", () => {
     const status = getCliInstallStatus();
+
     expect(status.state).toBe("unavailable");
     expect(status.installed).toBe(false);
   });
@@ -150,6 +168,7 @@ describe("getCliInstallStatus", () => {
 describe("installCliShim", () => {
   it("errors when there is no CLI bundle to install", () => {
     const status = installCliShim();
+
     expect(status.error).toContain("No CLI bundle found");
     expect(status.state).toBe("unavailable");
     expect(status.installed).toBe(false);
@@ -159,11 +178,13 @@ describe("installCliShim", () => {
     const bundle = createDevBundle(appPath);
 
     const status = installCliShim();
+
     expect(status.error).toBeUndefined();
     expect(status.installed).toBe(true);
     expect(status.state).toBe("installed");
 
     const target = shimTargetPath(osState.home);
+
     expect(readFileSync(target, "utf8")).toBe(shimScript(bundle));
     expect(statSync(target).mode & 0o777).toBe(0o755);
   });
@@ -174,6 +195,7 @@ describe("installCliShim", () => {
     fsState.thrown = Object.assign(new Error("denied"), { code: "EACCES" });
 
     const status = installCliShim();
+
     expect(status.error).toContain("No permission to write");
     expect(status.error).toContain(shimTargetPath(osState.home));
     expect(status.installed).toBe(false);
@@ -193,6 +215,7 @@ describe("installCliShim", () => {
     fsState.thrown = Object.assign(new Error("disk gone"), { code: "ENOENT" });
 
     const status = installCliShim();
+
     expect(status.error).toContain("Could not write");
     expect(status.error).toContain("disk gone");
   });
@@ -211,6 +234,7 @@ describe("installCliShim", () => {
     fsState.thrown = "string failure";
 
     const status = installCliShim();
+
     expect(status.error).toContain("Could not write");
     expect(status.error).toContain("string failure");
   });
@@ -221,6 +245,7 @@ describe("installCliShim", () => {
     fsState.thrown = "";
 
     const status = installCliShim();
+
     expect(status.error).toContain("Could not write");
     expect(status.error?.endsWith(": ")).toBe(true);
   });
@@ -230,10 +255,12 @@ describe("uninstallCliShim", () => {
   it("removes our shim and reports not-installed", () => {
     const bundle = createDevBundle(appPath);
     const target = shimTargetPath(osState.home);
+
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, shimScript(bundle));
 
     const status = uninstallCliShim();
+
     expect(status.error).toBeUndefined();
     expect(status.installed).toBe(false);
     expect(status.state).toBe("not-installed");
@@ -244,6 +271,7 @@ describe("uninstallCliShim", () => {
     createDevBundle(appPath);
 
     const status = uninstallCliShim();
+
     expect(status.error).toBeUndefined();
     expect(status.state).toBe("not-installed");
   });
@@ -251,10 +279,12 @@ describe("uninstallCliShim", () => {
   it("leaves a foreign file in place and explains why", () => {
     createDevBundle(appPath);
     const target = shimTargetPath(osState.home);
+
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, "#!/bin/sh\necho not ours\n");
 
     const status = uninstallCliShim();
+
     expect(status.error).toContain("isn't a branchkit-desktop shim");
     expect(existsSync(target)).toBe(true);
   });
@@ -262,12 +292,14 @@ describe("uninstallCliShim", () => {
   it("surfaces a permission message on EACCES", () => {
     const bundle = createDevBundle(appPath);
     const target = shimTargetPath(osState.home);
+
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, shimScript(bundle));
     fsState.throwOnRemove = true;
     fsState.thrown = Object.assign(new Error("denied"), { code: "EACCES" });
 
     const status = uninstallCliShim();
+
     expect(status.error).toContain("No permission to remove");
     expect(status.error).toContain(target);
   });
@@ -275,12 +307,14 @@ describe("uninstallCliShim", () => {
   it("surfaces a generic failure for a coded non-permission error", () => {
     const bundle = createDevBundle(appPath);
     const target = shimTargetPath(osState.home);
+
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, shimScript(bundle));
     fsState.throwOnRemove = true;
     fsState.thrown = Object.assign(new Error("disk gone"), { code: "ENOENT" });
 
     const status = uninstallCliShim();
+
     expect(status.error).toContain("Could not remove");
     expect(status.error).toContain("disk gone");
   });

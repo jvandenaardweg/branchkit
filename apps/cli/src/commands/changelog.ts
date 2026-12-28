@@ -13,5 +13,6 @@ export function runChangelog(globals: Globals, io: Io, named: string | undefined
   const from = named ?? updatedFrom();
   const changes = from === null ? versions.slice(0, 1) : changesSince(versions, from);
   const text = changes.length === 0 ? `nothing changed since ${from}: this is branchkit ${VERSION}` : changeLines(changes).join("\n");
+
   print(globals, io, { from, to: VERSION, changes }, text);
 }

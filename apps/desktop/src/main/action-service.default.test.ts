@@ -27,11 +27,13 @@ const h = vi.hoisted(() => ({
 vi.mock("./actions", () => ({ runAction: h.runAction }));
 vi.mock("./applied-migrations-cache", () => ({ clearAppliedMigrationsCache: h.clearAppliedMigrationsCache }));
 vi.mock("./data-diff", () => ({ invalidateDataDiffCache: h.invalidateDataDiffCache }));
+
 vi.mock("@branchkit/node/git", () => ({
   getBranchForPath: h.getBranchForPath,
   getMainWorktreeRoot: h.getMainWorktreeRoot,
   listWorktrees: h.listWorktrees,
 }));
+
 vi.mock("@branchkit/node/pg-client", () => ({ connectionStringForDb: h.connectionStringForDb }));
 vi.mock("@branchkit/node/worktree-ops-factory", () => ({ createWorktreeOpsContext: h.createWorktreeOpsContext }));
 vi.mock("./notifications", () => ({ notificationFor: h.notificationFor, showNotification: h.showNotification }));
@@ -57,6 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.getConfigStoreGet.mockReturnValue(PROJECT);
   h.connectorEnd.mockResolvedValue(undefined);
+
   h.createWorktreeOpsContext.mockImplementation((opts: { onEvent: unknown; onSnapshotRebuildStart?: unknown }) => ({
     connector: {
       end: h.connectorEnd,
@@ -69,6 +72,7 @@ beforeEach(() => {
       onSnapshotRebuildStart: opts.onSnapshotRebuildStart,
     },
   }));
+
   h.connectionStringForDb.mockImplementation((cs: string, db: string) => `${cs}/${db}`);
   h.notificationFor.mockReturnValue(null);
   h.runAction.mockResolvedValue(undefined);
@@ -81,6 +85,7 @@ describe("default action-service instance", () => {
     h.getMainWorktreeRoot.mockResolvedValue("/repo");
     h.listWorktrees.mockResolvedValue([]);
     h.getBranchForPath.mockResolvedValue("main");
+
     h.runAction.mockImplementation(
       async (deps: {
         connectionStringForDb: (db: string) => string;
@@ -99,6 +104,7 @@ describe("default action-service instance", () => {
 
     expect(result).toEqual({ code: 0 });
     expect(h.getConfigStoreGet).toHaveBeenCalledWith("p1");
+
     expect(h.createWorktreeOpsContext).toHaveBeenCalledWith(
       expect.objectContaining({
         connectionString: BASE_CONN,
@@ -106,6 +112,7 @@ describe("default action-service instance", () => {
         tools: expect.objectContaining({ pgRootDir: "/pg/root" }),
       })
     );
+
     expect(h.getBranchForPath).toHaveBeenCalledWith("/repo/wt");
     expect(h.getMainWorktreeRoot).toHaveBeenCalledWith("/repo");
     expect(h.listWorktrees).toHaveBeenCalledWith("/repo");

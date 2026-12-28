@@ -52,6 +52,7 @@ export async function buildCliContext(
   const connectionString = resolveConnectionString(mainWorktreeRoot, urlFlag);
   const exportPath = cliProjectsPath();
   const exported = resolveProjectEntry(readCliProjects(exportPath), mainWorktreeRoot);
+
   if (exportPath !== null && !exported) {
     // The export exists but doesn't know this repo — probably never added in the
     // app, and silent divergence is the failure the export exists to prevent (a
@@ -62,7 +63,9 @@ export async function buildCliContext(
       `note: ${mainWorktreeRoot} is not in the app's exported settings (${exportPath}) — using defaults derived from the connection string\n`
     );
   }
+
   const entry = exported ?? (await fallbackEntry(mainWorktreeRoot, connectionString));
+
   // Maintenance-pooled: a cold ensure's ~9 postgres-DB micro-steps (existence
   // probes, pin reads, drop/clone/comment) reuse one connection instead of
   // paying a connect/auth cycle each. Worktree/base DBs still connect fresh per
@@ -76,6 +79,7 @@ export async function buildCliContext(
     pool: { allowExitOnIdle: true, idleTimeoutMillis: 10_000 },
     tools: { pgRootDir: pgRootDirForCli() },
   });
+
   return {
     connectionString,
     connectionStringForDb: (dbName) => connectionStringForDb(connectionString, dbName),

@@ -36,6 +36,7 @@ const across = (x1: number, y1: number, x2: number, y2: number) => `M${x1} ${y1}
 
 function Change({ size, right, y, old, to, ink }: { size: Size; right: number; y: number; old: string; to: string; ink: TextInk }) {
   const end = right - (to.length + 1.2) * size.letter;
+
   return (
     <>
       {old !== to && (
@@ -67,10 +68,12 @@ interface ListProps {
   code?: boolean;
   children?: ReactNode;
 }
+
 /** A table, a list or files: a box with a line of text for each. The first line says what it is. */
 function List({ size, x, y, width, title, rows, ink, at, code, children }: ListProps) {
   const [left, right] = [x + size.pad, x + width - size.pad];
   const outline = <rect className="tile" x={x} y={y} width={width} height={(rows.length + 1) * size.row} rx={8} />;
+
   return (
     <>
       {at === undefined ? (
@@ -88,13 +91,16 @@ function List({ size, x, y, width, title, rows, ink, at, code, children }: ListP
         if (!row) {
           return null;
         }
+
         const { name, value = "", ink: textInk, change } = row;
         const base = textAt(size, y, i + 1);
+
         const old = value && (
           <Label x={right} y={base} anchor="end" ink={textInk}>
             {value}
           </Label>
         );
+
         return (
           <g key={name}>
             {change && (
@@ -124,6 +130,7 @@ const PRODUCTS = (
     <tspan className="w">products</tspan> table
   </>
 );
+
 const HEAD: Row = { name: "name", value: "price" };
 const PENCIL: Row = { name: "Pencil", value: "3.00", ink: "w" };
 const NOTEBOOK: Row = { name: "Notebook", value: "15.00", ink: "w" };
@@ -131,6 +138,7 @@ const STAPLER: Row = { name: "Stapler", value: "8.00", ink: "w" };
 const TAPE: Row = { name: "Tape", value: "2.00", ink: "w" };
 /** What `fix-tax` does to the table, and `add-sale`. */
 const renamed = (at: number, ink: TextInk): Row[] => [{ ...HEAD, change: { to: "net_price", at, ink } }, NOTEBOOK, STAPLER];
+
 const onSale = (first: number, second: number): Row[] => [
   { ...NOTEBOOK, change: { to: "12.00", at: first, ink: "g" } },
   { ...STAPLER, change: { to: "6.00", at: second, ink: "g" } },
@@ -145,9 +153,11 @@ function SharedDatabase({ size }: { size: Size }) {
   const bottom = top + row * 3;
   const under = bottom + (wide ? 58 : 48);
   const [from, to] = [left + app / 2, right + app / 2];
+
   const asks = (x: number, name: string, ink: TextInk, rows: ListProps["rows"]) => (
     <List size={size} x={x} y={top} width={app} title={<tspan className={ink}>{name}</tspan>} rows={rows} ink={ink} code />
   );
+
   return (
     <>
       <Wire d={down(from, bottom, middle - 60, under)} ink="w" at={0.3} takes={0.5} />
@@ -176,14 +186,17 @@ const COPIES = [
   { name: "add-sale", rows: [HEAD, ...onSale(1.3, 1.5)] },
   { name: "fix-tax", rows: renamed(1.9, "g") },
 ];
+
 function OwnCopies({ size }: { size: Size }) {
   const height = size.row * 4;
   const table = { size, title: PRODUCTS, width: size.wide ? 262 : 218 };
   const { width } = table;
   const main = { ...table, ink: "w" as const, rows: [HEAD, NOTEBOOK, STAPLER] };
+
   if (size.wide) {
     const [top, under] = [34, 34 + height + 62];
     const middle = size.width / 2;
+
     return (
       <>
         <List {...main} x={middle - width / 2} y={top} />
@@ -193,6 +206,7 @@ function OwnCopies({ size }: { size: Size }) {
         {COPIES.map(({ name, rows }, i) => {
           const left = i ? middle + 36 : middle - 36 - width;
           const center = left + width / 2;
+
           return (
             <g key={name}>
               <Wire d={down(middle, top + height, center, under)} ink="g" at={0.3} takes={0.5} />
@@ -208,10 +222,12 @@ function OwnCopies({ size }: { size: Size }) {
       </>
     );
   }
+
   // Below each other on a phone, so that the old price fits too.
   const [x, line, first] = [48, 24, 32];
   const middle = first + height / 2;
   const label = { x: x + width + 11, anchor: "start", ink: "w" } as const;
+
   return (
     <>
       <List {...main} x={x} y={first} />
@@ -222,6 +238,7 @@ function OwnCopies({ size }: { size: Size }) {
         const top = first + (i + 1) * (height + 24);
         const to = top + height / 2;
         const wire = `M${x} ${middle}H${line + 10}Q${line} ${middle} ${line} ${middle + 10}V${to - 10}Q${line} ${to} ${line + 10} ${to}H${x}`;
+
         return (
           <g key={name}>
             <Wire d={wire} ink="g" at={0.3} takes={0.4 + i * 0.2} />
@@ -243,18 +260,21 @@ function ChangedRows({ size }: { size: Size }) {
   const [side, from, to] = size.wide ? [38, 262, 262] : [10, 134, 180];
   const [top, right] = [size.wide ? 36 : 32, size.width - side - to];
   const under = top + size.row * 5 + 25;
+
   const changed: Row[] = [
     { name: "Pencil", value: "3.00" },
     { name: "Notebook", value: "12.00", ink: "g" },
     { name: "Stapler", value: "6.00", ink: "g" },
     { name: "Tape", value: "2.00" },
   ];
+
   return (
     <>
       <List size={size} x={side} y={top} width={from} title={PRODUCTS} ink="g" rows={changed} />
       <List size={size} x={right} y={top} width={to} title={PRODUCTS} ink="w" rows={[PENCIL, ...onSale(0.9, 1.6), TAPE]} />
       {[2, 3].map((index) => {
         const [y, leaves] = [middleOf(size, top, index), index === 2 ? 0.4 : 1.1];
+
         return (
           <g key={index}>
             <Wire d={`M${side + from} ${y}H${right}`} ink="g" at={leaves} takes={0.5} />
@@ -282,11 +302,13 @@ function PrismaCompares({ size }: { size: Size }) {
   const table = wide ? { x: second + width + gap, y: top, width } : { x: first, y: top + row * 4 + 48, width: 2 * width + gap };
   const [last, lastTop] = [middleOf(size, top, 3), top + row * 3];
   const rows: ListProps["rows"] = [{ name: "…" }, { name: "0004_add_stock", ink: "w" }, undefined];
+
   const title = (name: string, what: string) => (
     <>
       <tspan className="w">{name}</tspan> {what}
     </>
   );
+
   return (
     <>
       <List size={size} x={first} y={top} width={width} title={title("add-sale", "files")} ink="w" rows={rows}>
@@ -334,6 +356,7 @@ const FIGURES = {
 /** In an article: `children` says what the drawing shows, for who can't see it too. */
 export function Figure({ of, title, children }: { of: keyof typeof FIGURES; title: string; children: ReactNode }) {
   const { Drawing, heights } = FIGURES[of];
+
   return (
     <figure className="fig">
       <div className="plate">

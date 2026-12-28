@@ -56,6 +56,7 @@ export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[]
   const its = scope.branchWithoutDb ?? "this worktree";
   const copy: Action = { about: "its connection string, to the clipboard", id: "copy", label: "copy url" };
   const env: Action = { about: "have the env file of its worktree lead to it", id: "env", label: "write env file" };
+
   switch (db.role) {
     case "base":
       return [
@@ -81,6 +82,7 @@ export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[]
     default: {
       // With a worktree or the primary checkout on it: what is done goes by the files there.
       const live = db.path !== null && !db.orphan;
+
       const actions: Array<Action | false> = [
         { about: `what it and ${base} have that the other has not`, id: "diff", label: "diff" },
         { about: `bring what changed in ${base} into it`, id: "sync", label: "sync" },
@@ -97,6 +99,7 @@ export function actionsFor(db: ListedRow, dbs: TreeDb[], scope: Scope): Action[]
           : { about: "keep it from being dropped or replaced", id: "pin", label: "protect" },
         { about: "drop it, with its checkpoints", id: "drop", label: "rm" },
       ];
+
       return actions.filter((action) => action !== false);
     }
   }
@@ -118,6 +121,7 @@ export function touchedBy(
   const here = scope.currentDb === null ? [] : [scope.currentDb];
   // While this worktree has no database it is a row of its own, which a clone into it takes away.
   const hereRow = dbs.filter((other) => other.role === "worktree" && other.current).map((other) => other.name);
+
   switch (action) {
     case "backup":
       return [naming.baseDbName];
@@ -156,12 +160,15 @@ export function confirmationFor(action: ActionId, db: TreeDb, dbs: TreeDb[], bas
       if (isCheckpoint(db)) {
         return `Drop checkpoint "${db.checkpoint}" of ${db.from}?`;
       }
+
       if (db.role === "backup") {
         return `Drop backup ${db.name}? Its data is lost.`;
       }
+
       const checkpoints = checkpointsOf(dbs, db.name).length;
       const also = checkpoints === 0 ? "" : ` and its ${checkpoints === 1 ? "checkpoint" : `${checkpoints} checkpoints`}`;
       const doubt = db.doubt ? ` It may still be in use: ${db.doubt.message}.` : "";
+
       return `Drop ${db.name}${also}?${doubt} Its data is lost.`;
     }
     case "reset":
@@ -182,6 +189,7 @@ export const hasPlan = (action: ActionId): action is Planned => ["merge", "promo
 /** The checkpoint name prompt's editable default: the local time, e.g. `2026-12-15-1618`. */
 export function defaultCheckpointName(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, "0");
+
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
 }
 

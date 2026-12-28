@@ -23,22 +23,27 @@ suite("a branch's database, when something changes meanwhile", () => {
   const project = useProject(major as number);
   const { dbNames, editMeta, git, ok, sql } = project;
   const items = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS count FROM item"))[0].count);
+
   /** The database that the checkout at `path` works on, for its commands and in its env files. */
   async function usedAt(path: string): Promise<unknown> {
     const { database, env } = JSON.parse((await ok("env", "--json", "--worktree", path)).out) as {
       database: string;
       env: Record<string, string>;
     };
+
     expect([env.DATABASE_URL, env.PGDATABASE]).toEqual([project.uriFor(database), database]);
+
     return database;
   }
 
   /** Work with the checkout at `path`, on a server that waits for `before` with each statement. */
   const inside = <T>(path: string, before: (text: string) => unknown, fn: (context: CliContext) => Promise<T>): Promise<T> =>
     withContext({ worktree: path }, silent, (context) => fn(interrupted(context, before)));
+
   /** Make the change, once, right before the first statement with `text` in it. */
   const at = (text: string, change: () => unknown): ((statement: string) => Promise<void>) => {
     let done = false;
+
     return async (statement) => {
       if (!done && statement.includes(text)) {
         done = true;
@@ -51,8 +56,10 @@ suite("a branch's database, when something changes meanwhile", () => {
   describe.each(["the primary checkout", "a worktree"])("a git switch in %s", (where) => {
     let path = "";
     const switchTo = (...args: string[]): string => git("-C", path, "switch", "-q", ...args);
+
     const create = (before: (statement: string) => unknown, opts: { from?: string; fresh?: boolean } = {}): Promise<unknown> =>
       inside(path, before, async (context) => createBranchDb(context, await settleCheckout(context.ctx, path), opts));
+
     beforeEach(async () => {
       path = where === "a worktree" ? project.feature : project.repo;
       switchTo("-c", "b");
@@ -63,11 +70,13 @@ suite("a branch's database, when something changes meanwhile", () => {
     it("before a reset gets to the clone: nothing is replaced, and both branches keep their own", async () => {
       await ok("new", "--worktree", path);
       await sql("shop_dev_a", "DELETE FROM item");
+
       const reset = inside(
         path,
         at("CREATE DATABASE", () => switchTo("b")),
         (context) => resetBranchDb(context, "shop_dev_a", path, { fresh: true })
       );
+
       await expect(reset).rejects.toThrow(/was switched from a to b meanwhile — nothing was cloned\. Switch back and run it again$/);
       expect(await items("shop_dev_a")).toBe(0);
       expect(await editMeta("shop_dev_b")).toMatchObject({ worktreeBranch: "b" });
@@ -97,6 +106,7 @@ suite("a branch's database, when something changes meanwhile", () => {
         ).rejects.toThrow(
           /was switched from a to b meanwhile — shop_dev_a is there, but no env file leads to it\. Switch back and run `branchkit new`$/
         );
+
         expect(JSON.parse((await ok("env", "--json", "--worktree", path)).out)).toMatchObject({ database: "shop_dev_b" });
         await sql("shop_dev_a", "INSERT INTO item VALUES (3)");
         switchTo("a");
@@ -109,16 +119,19 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   it("claims nothing for a branch that is no longer there when it looks which database that gets", async () => {
     const { repo } = project;
+
     git("switch", "-q", "-c", "b");
     await ok("new", "--worktree", repo);
     git("switch", "-q", "-c", "c");
     git("switch", "-q", "-c", "a");
+
     const create = (to: string): Promise<unknown> =>
       inside(
         repo,
         at("shobj_description", () => git("switch", "-q", to)),
         async (context) => createBranchDb(context, await settleCheckout(context.ctx, repo))
       );
+
     await expect(create("c")).rejects.toThrow(/where a works on the base database shop\nIt was switched to another branch meanwhile$/);
     git("switch", "-q", "a");
     await expect(create("b")).rejects.toThrow("was switched from a to b meanwhile — nothing was cloned");
@@ -130,10 +143,13 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   it("makes one without a record of its worktree where git's folder can't be written, as in a sandbox", async () => {
     const records = join(project.repo, ".git", "worktrees", "hotfix");
+
     chmodSync(records, 0o555);
+
     try {
       await ok("new", "--worktree", project.hotfix);
       const meta = await editMeta("shop_dev_hotfix");
+
       expect(meta).toMatchObject({ clonedFrom: "shop_snapshot" });
       expect(Object.keys(meta).filter((key) => key.startsWith("worktree"))).toEqual([]);
       expect(await usedAt(project.hotfix)).toBe("shop_dev_hotfix");
@@ -148,9 +164,11 @@ suite("a branch's database, when something changes meanwhile", () => {
         throw new Error("permission denied");
       }
     };
+
     const made = await inside(project.hotfix, refuse, async (context) =>
       createBranchDb(context, await settleCheckout(context.ctx, project.hotfix))
     );
+
     expect(made).toMatchObject({ database: "shop_dev_hotfix", existing: null, snapshot: null });
   }, 60_000);
 

@@ -15,6 +15,7 @@ it("names macOS by its own version, not by that of Darwin", () => {
   vi.mocked(readFileSync).mockReturnValue(
     "<dict>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n</dict>"
   );
+
   expect(systemName("Darwin", "25.1.0")).toBe(`macOS 26.1, ${process.arch}`);
 });
 
@@ -24,8 +25,10 @@ it("names Linux by the first two numbers of its kernel", () => {
 
 it.each(["-v", "--version"])("%s says the system on a terminal, and only the number elsewhere", async (flag) => {
   vi.mocked(readFileSync).mockReturnValue("<key>ProductVersion</key><string>26.1</string>");
+
   const printed = async (columns?: number): Promise<string[]> => {
     const out: string[] = [];
+
     const io = {
       color: false,
       columns,
@@ -33,9 +36,12 @@ it.each(["-v", "--version"])("%s says the system on a terminal, and only the num
       err: () => undefined,
       out: (line: string) => out.push(line),
     };
+
     expect(await runCli([flag], io)).toBe(0);
+
     return out;
   };
+
   expect(await printed(80)).toEqual([expect.stringMatching(/^dev \((macOS|Linux) \d+\.\d+, \w+\)$/)]);
   expect(await printed()).toEqual(["dev"]);
 });

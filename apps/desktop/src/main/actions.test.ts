@@ -27,25 +27,31 @@ type Call = [string, ...unknown[]];
 
 function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
   const calls: Call[] = [];
+
   const ops: WorktreeOps = {
     refreshSnapshot: () => {
       calls.push(["refresh"]);
+
       return Promise.resolve();
     },
     repairCollation: () => {
       calls.push(["repairCollation"]);
+
       return Promise.resolve();
     },
     backupBase: () => {
       calls.push(["backup"]);
+
       return Promise.resolve("app_dev_bak_20260101000000");
     },
     dropBackupDb: (_ctx, name) => {
       calls.push(["dropBackup", name]);
+
       return Promise.resolve();
     },
     restoreBackupDb: (_ctx, name, mainWorktreePath) => {
       calls.push(["restoreBackup", name, mainWorktreePath]);
+
       return Promise.resolve();
     },
     provisionWorktreeDb: async (_ctx, dbName, req) => {
@@ -53,33 +59,41 @@ function fakeOps(dbNames: string[] = []): { ops: WorktreeOps; calls: Call[] } {
       // Delegate to the real injector so the file-mode test still proves runAction
       // threads injection/worktreePath through the provision request.
       const outcome = await injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName));
+
       return { dbName, ...outcome };
     },
     dropWorktreeDb: (_ctx, dbName) => {
       calls.push(["drop", dbName]);
+
       return Promise.resolve();
     },
     listWorktreeDbs: () => {
       calls.push(["listWorktreeDbs"]);
+
       return Promise.resolve(dbNames);
     },
     listWorktreeDbsWithMeta: () => {
       calls.push(["listWorktreeDbs"]);
+
       return Promise.resolve(dbNames.map((name) => ({ meta: {}, name })));
     },
     promoteWorktreeDb: (_ctx, args) => {
       calls.push(["promote", args]);
+
       return Promise.resolve();
     },
     purgeProjectDbs: () => {
       calls.push(["purgeProject"]);
+
       return Promise.resolve(["app_snap"]);
     },
     sweepOrphanDbs: (_ctx, names) => {
       calls.push(["sweep", names]);
+
       return Promise.resolve({ dropped: names, skipped: [] });
     },
   };
+
   return { ops, calls };
 }
 
@@ -129,6 +143,7 @@ function adapterWithCommand(command: string): MigrationAdapter {
 
 function collect(): { onEvent: (e: WorktreeOpEvent) => void; events: WorktreeOpEvent[] } {
   const events: WorktreeOpEvent[] = [];
+
   return { onEvent: (e) => events.push(e), events };
 }
 
@@ -165,6 +180,7 @@ describe("runAction", () => {
   it("ensure requires a worktree path", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "ensure" }, onEvent, undefined, ops)).rejects.toThrow(/ensure requires a worktree/);
   });
 
@@ -175,6 +191,7 @@ describe("runAction", () => {
     const { onEvent } = collect();
 
     const listWorktrees = () => Promise.resolve([{ path: dir, branch: "feature/foo", isMain: false, head: "bbb" }]);
+
     await runAction(makeDeps({ injection, listWorktrees }), { kind: "create", worktreePath: dir }, onEvent, undefined, ops);
 
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
@@ -201,6 +218,7 @@ describe("runAction", () => {
   it("promote threads the resolved origin state into the guard", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     const deps = makeDeps({
       resolveOriginMigrations: () =>
         Promise.resolve({ defaultBranch: "origin/main", lastFetchedAt: 1_752_800_000_000, migrations: ["m1", "m2"] }),
@@ -223,6 +241,7 @@ describe("runAction", () => {
   it("promote requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "promote" }, onEvent, undefined, ops)).rejects.toThrow(/promote requires a worktree/);
     expect(calls).toEqual([]);
   });
@@ -242,6 +261,7 @@ describe("runAction", () => {
     async (kind) => {
       const { ops, calls } = fakeOps();
       const { onEvent } = collect();
+
       const run = (dbName: string): Promise<void> =>
         runAction(makeDeps(), { dbName, kind, worktreePath: "/repo/wt" }, onEvent, undefined, ops);
 
@@ -255,6 +275,7 @@ describe("runAction", () => {
   it("drop requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "drop" }, onEvent, undefined, ops)).rejects.toThrow(/drop requires a worktree/);
     expect(calls).toEqual([]);
   });
@@ -292,6 +313,7 @@ describe("runAction", () => {
   it("rejects dropBackup with a non-backup name", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "dropBackup", dbName: "app_dev_wt_x" }, onEvent, undefined, ops)).rejects.toThrow(
       /valid backup database name/
     );
@@ -340,15 +362,18 @@ describe("runAction", () => {
   it("rejects restoreBackup with a non-backup name", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "restoreBackup", dbName: "app_dev_wt_x" }, onEvent, undefined, ops)).rejects.toThrow(
       /valid backup database name/
     );
+
     expect(calls).toEqual([]);
   });
 
   it("refuses to create a db for a detached HEAD worktree", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
+
     await expect(
       runAction(
         makeDeps({ getBranchForPath: () => Promise.resolve(null) }),
@@ -372,11 +397,14 @@ describe("runAction", () => {
   it("dropOrphan has rows that are nowhere else kept, unless the user asked for it", async () => {
     const { ops } = fakeOps(["app_dev_wt_gone"]);
     const kept: unknown[] = [];
+
     ops.dropWorktreeDb = (_ctx, _dbName, opts) => Promise.resolve(kept.push(opts?.keepLeftBehind));
     const { onEvent } = collect();
+
     for (const unattended of [true, false]) {
       await runAction(makeDeps(), { dbName: "app_dev_wt_gone", kind: "dropOrphan", unattended }, onEvent, undefined, ops);
     }
+
     expect(kept).toEqual([true, false]);
   });
 
@@ -387,6 +415,7 @@ describe("runAction", () => {
     await expect(runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev" }, onEvent, undefined, ops)).rejects.toThrow(
       /worktree-clone database name/
     );
+
     expect(calls).toEqual([]);
   });
 
@@ -398,12 +427,14 @@ describe("runAction", () => {
     await expect(runAction(makeDeps(), { kind: "dropOrphan", dbName: "app_dev_wt_main" }, onEvent, undefined, ops)).rejects.toThrow(
       /a live worktree claims it/
     );
+
     expect(calls.some(([name]) => name === "drop")).toBe(false);
   });
 
   it("dropOrphan drops one that may still be in use only when that was accepted, and none when git can't say", async () => {
     const { ops, calls } = fakeOps(["app_dev_wt_theirs", "app_dev_wt_unknown"]);
     const { onEvent } = collect();
+
     const drop = (dbName: string, acceptDoubt?: boolean): Promise<void> =>
       runAction(makeDeps(), { acceptDoubt, dbName, kind: "dropOrphan" }, onEvent, undefined, ops);
 
@@ -422,6 +453,7 @@ describe("runAction", () => {
       "app_dev_wt_theirs",
       "app_dev_wt_unknown",
     ]);
+
     const { onEvent } = collect();
 
     await runAction(makeDeps(), { kind: "sweepOrphans" }, onEvent, undefined, ops);
@@ -463,9 +495,11 @@ describe("runAction", () => {
   it("migrateBase throws when no worktree is supplied", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(
       runAction(makeDeps({ ctx: { migrations: adapterWithCommand("true") } }), { kind: "migrateBase" }, onEvent, undefined, ops)
     ).rejects.toThrow(/migrateBase requires a worktree/);
+
     expect(calls).toEqual([]);
   });
 
@@ -475,9 +509,11 @@ describe("runAction", () => {
       const { ops, calls } = fakeOps();
       const { onEvent } = collect();
       const deps = makeDeps({ ctx: { migrations: adapterWithCommand("true") } });
+
       await expect(runAction(deps, { kind, worktreePath: "/etc" }, onEvent, undefined, ops)).rejects.toSatisfy(
         (e: unknown) => isRefusalError(e) && /not a worktree of this project/.test(String(e))
       );
+
       expect(calls).toEqual([]);
     }
   );
@@ -485,9 +521,11 @@ describe("runAction", () => {
   it("migrateBase throws when the adapter has no migrate command", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops)).rejects.toThrow(
       /no migration command configured/
     );
+
     expect(calls).toEqual([]);
   });
 
@@ -495,6 +533,7 @@ describe("runAction", () => {
     const { ops, calls } = fakeOps();
     const { onEvent, events } = collect();
     let rebuildStarted = false;
+
     const deps = makeDeps({
       ctx: {
         migrations: adapterWithCommand("true"),
@@ -519,6 +558,7 @@ describe("runAction", () => {
     await expect(runAction(deps, { kind: "migrateBase", worktreePath: process.cwd() }, onEvent, undefined, ops)).rejects.toThrow(
       /exited with code 1/
     );
+
     expect(calls).toEqual([]);
   });
 
@@ -526,9 +566,11 @@ describe("runAction", () => {
     const { ops, calls } = fakeOps();
     const { onEvent, events } = collect();
     let fetched = 0;
+
     const deps = makeDeps({
       fetchOrigin: () => {
         fetched += 1;
+
         return Promise.resolve({ refUpdates: ["abc123..def456  main       -> origin/main"] });
       },
     });
@@ -566,15 +608,18 @@ describe("runAction", () => {
   it("throws on an unknown action kind", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(
       runAction(makeDeps(), { kind: "bogus" } as unknown as Parameters<typeof runAction>[1], onEvent, undefined, ops)
     ).rejects.toThrow(/unknown action: bogus/);
+
     expect(calls).toEqual([]);
   });
 
   it("aborts before running when the signal is already aborted", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "refresh" }, onEvent, AbortSignal.abort(), ops)).rejects.toThrow(/cancelled/);
     expect(calls).toEqual([]);
   });

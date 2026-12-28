@@ -13,10 +13,12 @@ const TOOLS = "/Library/Developer/CommandLineTools";
 function mac({ gits, tools }: { gits: string[]; tools?: string }): void {
   vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
   vi.mocked(existsSync).mockImplementation((path) => gits.includes(String(path)));
+
   vi.mocked(readlinkSync).mockImplementation((path) => {
     if (tools === undefined || path !== "/var/db/xcode_select_link") {
       throw new Error("ENOENT");
     }
+
     return tools;
   });
 }
@@ -26,6 +28,7 @@ beforeEach(() => vi.restoreAllMocks());
 it("is the git that Apple's would start, of Xcode or of the Command Line Tools", () => {
   const gits = ["/usr/bin/git", `${XCODE}/usr/bin/git`, `${TOOLS}/usr/bin/git`];
   const env = { PATH: "/usr/local/bin:./node_modules/.bin::/usr/bin:/bin" };
+
   mac({ gits, tools: XCODE });
   expect(gitProgram(env)).toBe(`${XCODE}/usr/bin/git`);
   mac({ gits, tools: TOOLS });
@@ -41,6 +44,7 @@ it.each(["/opt/homebrew/bin", "/Users/me/my-git", "./node_modules/.bin"])("leave
 it("finds the tools again after they moved, also in a program that stays open", () => {
   const env = { PATH: "/usr/bin:/bin" };
   const moved = "/Applications/Xcode-27.app/Contents/Developer";
+
   mac({ gits: ["/usr/bin/git", `${XCODE}/usr/bin/git`], tools: XCODE });
   expect(gitProgram(env)).toBe(`${XCODE}/usr/bin/git`);
   // Moved, and `xcode-select` does not know it yet.
@@ -52,6 +56,7 @@ it("finds the tools again after they moved, also in a program that stays open", 
 
 it("leaves it to Apple's git when only that one knows which tools it takes", () => {
   const gits = ["/usr/bin/git", `${XCODE}/usr/bin/git`];
+
   mac({ gits });
   expect(gitProgram({ PATH: "/usr/bin" })).toBe("git");
   mac({ gits, tools: XCODE });

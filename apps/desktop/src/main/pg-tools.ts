@@ -11,6 +11,7 @@ import { app } from "electron";
 /** Root of the bundled pg tool bundles for the current platform+arch (packaged vs dev). */
 export function pgRootDir(): string {
   const rel = join("pg", pgPlatformArchDir());
+
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), "resources", rel);
 }
 

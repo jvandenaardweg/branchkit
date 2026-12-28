@@ -17,6 +17,7 @@ it("tells a refusal by its marker, so also one of another copy of this module", 
 
 it("keeps the cause of an error with a code", () => {
   const cause = new Error("below");
+
   expect(new CodedError("above", { cause, code: "COPY_FAILED" })).toMatchObject({ cause, code: "COPY_FAILED", message: "above" });
   expect(isRefusalError(new CodedError("above", { code: "COPY_FAILED" }))).toBe(false);
 });
@@ -45,6 +46,7 @@ describe("messageOf", () => {
 
   it("is what the errors say, each once, for one that stands for several and says nothing itself", () => {
     const [v6, v4] = ["connect EPERM ::1:5432", "connect EPERM 127.0.0.1:5432"].map((text) => new Error(text));
+
     expect(messageOf(several(v6, v4))).toBe("connect EPERM ::1:5432; connect EPERM 127.0.0.1:5432");
     expect(messageOf(several(v4, new Error(v4.message)))).toBe("connect EPERM 127.0.0.1:5432");
   });

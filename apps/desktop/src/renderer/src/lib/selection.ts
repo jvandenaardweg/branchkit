@@ -35,15 +35,19 @@ export function parseSelectionParam(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
+
   if (value === "base" || value === "snapshot" || value === "orphans") {
     return value;
   }
+
   if (value.startsWith("orphan:") && value.length > "orphan:".length) {
     return value;
   }
+
   if (value.startsWith("wt:") && value.length > "wt:".length) {
     return value;
   }
+
   return undefined;
 }
 
@@ -57,6 +61,7 @@ export function resolveTab(sel: SelectionId, tab: "data" | "schema" | undefined)
   if (!sel?.startsWith("wt:")) {
     return "overview";
   }
+
   return tab ?? "overview";
 }
 
@@ -68,6 +73,7 @@ export function searchForSelection(prev: ProjectSearch, next: SelectionId): Proj
   if (next === null) {
     return {};
   }
+
   return prev.sel === next ? { sel: next, tab: prev.tab } : { sel: next };
 }
 

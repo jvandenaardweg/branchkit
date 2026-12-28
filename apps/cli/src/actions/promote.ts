@@ -32,14 +32,19 @@ export interface PromotePlan {
 /** Refuses in a repo with several migration folders, or without the one it names: the guard goes by one, and would let through what is not merged in another. */
 async function assertAllChecked(context: CliContext, worktreePath: string): Promise<void> {
   const problem = migrationsProblem(context.migration, context.settings.main);
+
   if (problem !== null) {
     throw new RefusalError(`refusing to promote: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
+
   const folders = await migrationFolders(context, worktreePath);
+
   if (folders === null || folders.unchecked.length === 0) {
     return;
   }
+
   const { baseDbName } = context.naming;
+
   throw new RefusalError(
     [
       "refusing to promote: this repo has several migration folders, and Branchkit can check only one",
@@ -63,20 +68,27 @@ export async function planPromote(
   opts: { signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
   const { ctx, mainWorktreeRoot, naming } = context;
+
   await assertAllChecked(context, worktreePath);
   await assertPromoteSafe(ctx, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }));
   await assertBaseCanBeBackup(ctx, "promote");
   const notes: string[] = [];
+
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
   const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = messageOf(error);
+
     notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${escapedLines(why)}`);
+
     return null;
   });
+
   if (!ctx.migrations.guardsPromote) {
     notes.push("warning: no Prisma or Drizzle migrations found, so nothing checks that its schema fits the main checkout");
   }
+
   const question = `This REPLACES ${naming.baseDbName} with a copy of ${source} and disconnects its clients. ${naming.baseDbName} is backed up first.`;
+
   return { diff: compared?.diff ?? null, notes, question };
 }
 
@@ -90,12 +102,15 @@ async function finishing<T>(ctx: WorktreeOpsContext, what: string, fn: (ctx: Wor
       data: `note: finishing the ${what} first — press ctrl+c again to quit anyway, with the base and its snapshot out of step`,
       type: "log",
     });
+
   const onEvent: OnEvent = (event) => {
     if (event.type === "step:start" && event.step === "replace-base") {
       process.once("SIGINT", hold).once("SIGTERM", hold);
     }
+
     ctx.onEvent(event);
   };
+
   try {
     return await fn({ ...ctx, onEvent });
   } finally {
@@ -109,7 +124,9 @@ async function finishing<T>(ctx: WorktreeOpsContext, what: string, fn: (ctx: Wor
  */
 export async function promoteBranchDb(context: CliContext, source: string, worktreePath: string): Promise<string | null> {
   const { ctx, mainWorktreeRoot } = context;
+
   await assertStillOn(context, worktreePath, source);
+
   return finishing(ctx, "promote", async (held) =>
     promoteWorktreeDb(held, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }))
   );
@@ -124,22 +141,29 @@ export async function planPromoteUndo(context: CliContext): Promise<{ backup: st
   const { baseDbName } = naming;
   const { oldBase, promotedAt = "", promotedFrom, restoredAt = "", restoredFrom } = await readDbMeta(ctx.connector, baseDbName);
   const age = (at: string): string => formatAge(at, Date.now());
+
   if (promotedFrom === undefined) {
     const since = restoredFrom === undefined ? "" : `: ${restoredFrom} was put back ${age(restoredAt)}`;
+
     throw new RefusalError(`there is no promote to undo in ${baseDbName}${since}`, { code: "NOTHING_TO_UNDO" });
   }
+
   const promote = `the promote of ${promotedFrom}, ${age(promotedAt)}`;
+
   if (oldBase === undefined) {
     throw new RefusalError(
       `it is not on record what ${baseDbName} was before ${promote}: there was none, or an earlier Branchkit did it. In \`branchkit\` you can select a backup and put that back`,
       { code: "NOTHING_TO_UNDO" }
     );
   }
+
   if (!(await readDbMetas(ctx.connector, [oldBase])).has(oldBase)) {
     throw new RefusalError(`${oldBase}, which is ${baseDbName} from before ${promote}, is gone`, { code: "UNDO_LOST" });
   }
+
   await assertBaseCanBeBackup(ctx, "restore");
   const question = `This REPLACES ${baseDbName} with ${oldBase}, which it was before ${promote}, and disconnects its clients. ${baseDbName} as it is now is backed up first.`;
+
   return { backup: oldBase, question };
 }
 

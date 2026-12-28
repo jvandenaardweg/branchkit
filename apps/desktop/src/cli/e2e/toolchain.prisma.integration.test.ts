@@ -37,29 +37,36 @@ const CASES = [
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e toolchain.prisma] Docker present but pg tools unavailable — suite skipped");
 }
 
 suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   let server: E2eServer;
+
   beforeAll(async () => {
     server = await startServer(containerMajorFor(activeTools));
   }, 180_000);
+
   afterAll(async () => {
     await server?.stop();
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);
@@ -69,6 +76,7 @@ suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
     "$label: the adapter reads a real prisma-deploy ledger, and the CLI loop promotes a toolchain-migrated dev DB",
     async ({ deployArgs, fixture }) => {
       const { repo, runToolchain } = stageFixture(fixture, tmp);
+
       await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
 
       // The real toolchain writes _prisma_migrations into base.
@@ -77,15 +85,18 @@ suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
       // Conformance pin: the adapter names exactly the committed migrations, in order.
       const adapter: MigrationAdapter = new PrismaMigrationAdapter("prisma/migrations");
       const connector = createConnector(server.uriFor(BASE_DB));
+
       expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(EXPECTED);
       expect(await adapter.listOnDiskMigrations(repo.root)).toEqual(EXPECTED);
 
       // Full CLI loop over the toolchain-written ledger.
       const wt = repo.addWorktree("feat-a");
       const url = server.uriFor(BASE_DB);
+
       expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
 
       const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
+
       expect(status.guarded).toBe(true);
       expect(status.migrations.state).toBe("in_sync");
       expect(status.migrations.promotable).toBe(true);

@@ -42,6 +42,7 @@ export interface CliIo {
 
 export function defaultIo(): CliIo {
   const isTTY = Boolean(process.stderr.isTTY);
+
   return {
     colorEnabled: isTTY && !process.env.NO_COLOR,
     columns: () => process.stderr.columns,
@@ -60,12 +61,16 @@ export async function confirmDestructive(prompt: string, yes: boolean): Promise<
   if (yes) {
     return true;
   }
+
   if (!process.stdin.isTTY) {
     throw new RefusalError("refusing to proceed without confirmation in a non-interactive shell — pass --yes", { code: "NEEDS_YES" });
   }
+
   const rl = createInterface({ input: process.stdin, output: process.stderr });
+
   try {
     const answer = await rl.question(`${prompt} Continue? [y/N] `);
+
     return /^y(es)?$/i.test(answer.trim());
   } finally {
     rl.close();
@@ -101,19 +106,24 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
     if (active === null) {
       return;
     }
+
     // Clamp to the terminal width: a soft-wrapped line can't be cleared by
     // \r + erase-line, so every redraw would leave a stacked copy behind.
     // The label truncates first — progress is the live part worth keeping.
     const budget = (io.columns() ?? Number.POSITIVE_INFINITY) - 5; // "◆ " + " " + spinner + last cell
     let label = active;
     let prog = progress ? ` ${progress}` : "";
+
     if (label.length + prog.length > budget) {
       label = `${label.slice(0, Math.max(0, budget - prog.length - 1))}…`;
+
       if (label.length + prog.length > budget) {
         prog = ""; // pathologically narrow: the label ellipsis wins
       }
     }
+
     const spinner = c.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length]);
+
     io.writeErr(`${CLEAR_LINE}${c.cyan("◆")} ${label} ${spinner}${prog ? c.dim(prog) : ""}`);
   };
 
@@ -140,20 +150,25 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
         if (io.isTTY) {
           active = event.data;
           progress = null;
+
           if (timer === null) {
             timer = setInterval(() => {
               frame += 1;
               redraw();
             }, opts.spinnerIntervalMs ?? 120);
+
             // Never hold the process open for a spinner (interval cleared on finish anyway).
             timer.unref();
           }
+
           redraw();
         } else {
           io.writeErr(`==> ${event.data}\n`);
         }
+
         lastDecile = -1;
         unknownTotalTicks = 0;
+
         return;
       }
       case "step:done": {
@@ -162,32 +177,39 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
           active = null;
           progress = null;
         }
+
         return;
       }
       case "progress": {
         if (io.isTTY) {
           progress = event.data;
           redraw();
+
           return;
         }
+
         // Piped: decimate. With a total, one line per 10%; without, one line
         // every 30 events (~15s at the runner's default 500ms throttle).
         if (event.totalBytes) {
           const decile = Math.floor(((event.bytes ?? 0) / event.totalBytes) * 10);
+
           if (decile > lastDecile) {
             lastDecile = decile;
             io.writeErr(`${event.data}\n`);
           }
         } else {
           unknownTotalTicks += 1;
+
           if (unknownTotalTicks % 30 === 1) {
             io.writeErr(`${event.data}\n`);
           }
         }
+
         return;
       }
       case "error": {
         printLine(c.red(`error: ${event.data}`));
+
         return;
       }
       default: {
@@ -200,6 +222,7 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
   return {
     finish(ok: boolean): void {
       stopTimer();
+
       if (io.isTTY && active !== null) {
         io.writeErr(`${CLEAR_LINE}${ok ? c.green("✓") : c.red("✗")} ${active}\n`);
         active = null;

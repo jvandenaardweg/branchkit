@@ -32,20 +32,25 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
   const { stdin, stdout } = process;
   const queue: Key[] = [];
   const waiters: Array<(key: Key) => void> = [];
+
   const push = (key: Key): void => {
     const waiter = waiters.shift();
+
     if (waiter) {
       waiter(key);
     } else {
       queue.push(key);
     }
   };
+
   const onKeypress = (_: string | undefined, key: Key): void => push(key);
   const onResize = (): void => push({ name: "resize" });
+
   // A crash must not leave the shell in raw mode on the alternate screen.
   const restore = (): void => {
     stdout.write(inline ? "\u001B[?25h" : "\u001B[?25h\u001B[?1049l");
   };
+
   // Nor must a kill, which ends the process without its exit event. What else waits for the signal decides itself when
   // to end: a promote first finishes.
   const onKill = (signal: NodeJS.Signals): void => {
@@ -53,6 +58,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
       process.exit(128 + constants.signals[signal]);
     }
   };
+
   return {
     color: io.color,
     columns: () => stdout.columns || 80,
@@ -78,6 +84,7 @@ export function processTerminal(io: Io, { inline = false } = {}): Terminal {
     },
     readKey: () => {
       const key = queue.shift();
+
       return key ? Promise.resolve(key) : new Promise((resolve) => waiters.push(resolve));
     },
     rows: () => stdout.rows || 24,

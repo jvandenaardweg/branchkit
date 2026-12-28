@@ -11,11 +11,15 @@ export function runReset(globals: Globals, io: Io, name: string | undefined, opt
     // Without one there is nothing to replace, and creating it is `new`'s job: the user is asked first.
     const dbName = await ownDb(target, "reset");
     const ask = await askAbout(target, globals, io, [dbName]);
+
     await warnLeftBehind(target, io, dbName);
+
     if (!(await ask(`This REPLACES database "${dbName}" with a fresh clone — its current data is lost.`))) {
       return;
     }
+
     const result = await closingClients(target, dbName, io, () => resetBranchDb(target, dbName, target.worktreePath, opts));
+
     reportMade(target, result, io);
     print(globals, io, result, `${dbName} reset`);
   });

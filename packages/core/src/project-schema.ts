@@ -45,17 +45,21 @@ export const namingSchema = z
  */
 function connectionStringError(value: string): string | null {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return "connection string is not a valid postgres:// URL";
   }
+
   if (!url.protocol.startsWith("postgres")) {
     return "connection string must start with postgres://";
   }
+
   if (!dbNameFromConnectionString(value)) {
     return "connection string must include a database name — it is used as the base database";
   }
+
   return null;
 }
 
@@ -70,17 +74,21 @@ export const connectionStringSchema = z
     if (!value) {
       return;
     }
+
     const error = connectionStringError(value);
+
     if (error) {
       ctx.addIssue({ code: "custom", message: error });
     }
   });
 
 const prismaMigrateStrategySchema = z.enum(["migrate-deploy", "migrate-dev", "db-push"]);
+
 /** Prisma-specific migration execution strategy. */
 export type PrismaMigrateStrategy = z.infer<typeof prismaMigrateStrategySchema>;
 
 const drizzleMigrateStrategySchema = z.enum(["migrate", "push"]);
+
 /** Drizzle-specific migration execution strategy. */
 export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema>;
 
@@ -152,22 +160,30 @@ export const injectionSchema = z
       if (!injection.command?.trim()) {
         ctx.addIssue({ code: "custom", message: "command injection requires a command", path: ["command"] });
       }
+
       return;
     }
+
     if (injection.mode !== "file") {
       return;
     }
+
     if (!injection.key?.trim()) {
       ctx.addIssue({ code: "custom", message: "file injection requires a key", path: ["key"] });
+
       return;
     }
+
     // With auto-detect the targetFile is resolved per worktree at inject time, so
     // it may be absent here; only an explicit target must be a valid relative path.
     if (!injection.autoDetect && !injection.targetFile?.trim()) {
       ctx.addIssue({ code: "custom", message: "file injection requires a target file", path: ["targetFile"] });
+
       return;
     }
+
     const target = injection.targetFile?.trim();
+
     if (target && (isAbsolutePath(target) || target.split(/[/\\]/).includes(".."))) {
       ctx.addIssue({
         code: "custom",

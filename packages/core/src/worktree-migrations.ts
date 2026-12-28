@@ -44,6 +44,7 @@ export interface MainCheckoutDrift {
 export function mainCheckoutDrift(mainOnDisk: string[], originMigrations: string[]): MainCheckoutDrift {
   const mainSet = new Set(mainOnDisk);
   const originSet = new Set(originMigrations);
+
   return {
     localOnly: mainOnDisk.filter((name) => !originSet.has(name)),
     originOnly: originMigrations.filter((name) => !mainSet.has(name)),
@@ -55,6 +56,7 @@ export function basePendingMigrations(applied: string[] | null, defaultBranchOnD
   if (applied === null) {
     return [];
   }
+
   return missingFrom(applied, defaultBranchOnDisk);
 }
 
@@ -66,6 +68,7 @@ export function basePendingMigrations(applied: string[] | null, defaultBranchOnD
  */
 export function missingFrom(target: string[], expected: string[]): string[] {
   const targetSet = new Set(target);
+
   return expected.filter((name) => !targetSet.has(name));
 }
 
@@ -84,15 +87,19 @@ export function firstPromoteBlocker(
   if (assessment.ahead.length > 0) {
     return { migrations: assessment.ahead, reason: "ahead" };
   }
+
   if (assessment.behind.length > 0) {
     return { migrations: assessment.behind, reason: "behind" };
   }
+
   if (assessment.behindOrigin.length > 0) {
     return { migrations: assessment.behindOrigin, reason: "behind_origin" };
   }
+
   if (assessment.pending.length > 0) {
     return { migrations: assessment.pending, reason: "pending" };
   }
+
   return null;
 }
 
@@ -140,9 +147,11 @@ export function assessMigrationStatus({
   const ahead = applied.filter((name) => !mainSet.has(name));
   const aheadMergedUpstream = ahead.filter((name) => originSet.has(name));
   const behind = mainOnDisk.filter((name) => !appliedSet.has(name) && !worktreeOnDiskSet.has(name));
+
   const behindOrigin = (originMigrations ?? []).filter(
     (name) => !appliedSet.has(name) && !mainSet.has(name) && !worktreeOnDiskSet.has(name)
   );
+
   const pending = worktreeOnDisk.filter((name) => !appliedSet.has(name));
 
   const blocker = firstPromoteBlocker({ ahead, behind, behindOrigin, pending });
@@ -184,11 +193,13 @@ export async function readMigrationStatus(
   { mainBranch, mainOnDisk, mainWorktreePath, originMigrations }: MigrationReference
 ): Promise<MigrationAssessment> {
   const journalDirs = mainWorktreePath === null ? [worktreePath] : [worktreePath, mainWorktreePath];
+
   const [applied, main, worktreeOnDisk] = await Promise.all([
     database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs),
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
     migrations.listOnDiskMigrations(worktreePath),
   ]);
+
   return assessMigrationStatus({
     applied,
     mainOnDisk: main,

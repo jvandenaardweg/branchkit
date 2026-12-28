@@ -13,6 +13,7 @@ export function getConfigStore(): ConfigStore {
   if (!instance) {
     instance = createConfigStore();
   }
+
   return instance;
 }
 

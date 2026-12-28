@@ -20,6 +20,7 @@ const ProjectsContext = createContext<ProjectsContextValue | null>(null);
  */
 export function ProjectsProvider({ children }: { children: ReactNode }) {
   const value = useProjects();
+
   if (value.loading) {
     return (
       <div className="h-screen bg-background">
@@ -27,6 +28,7 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
+
   // A failed initial load has no list to render at all — show a retry card instead of
   // stranding the app. A failed RE-load keeps the (stale) list usable instead.
   if (value.error && value.projects.length === 0) {
@@ -42,20 +44,24 @@ export function ProjectsProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
+
   return <ProjectsContext.Provider value={value}>{children}</ProjectsContext.Provider>;
 }
 
 export function useProjectsContext(): ProjectsContextValue {
   const ctx = useContext(ProjectsContext);
+
   if (!ctx) {
     throw new Error("useProjectsContext must be used within a ProjectsProvider");
   }
+
   return ctx;
 }
 
 /** The project addressed by the URL's `$projectId`; undefined when it no longer exists. */
 export function useProjectFromParams(projectId: string): ProjectSummary | undefined {
   const { projects } = useProjectsContext();
+
   return projects.find((p) => p.id === projectId);
 }
 
@@ -68,6 +74,7 @@ export function useProjectFromParams(projectId: string): ProjectSummary | undefi
 export function useOpenProjectNavigation() {
   const navigate = useNavigate();
   const { reload } = useProjectsContext();
+
   return useCallback(
     async (projectId: string) => {
       await reload();

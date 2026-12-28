@@ -8,6 +8,7 @@ describe("notificationFor", () => {
       title: "Promote complete",
       body: "The worktree database is now the base. The previous base was saved as a backup (see the base node's Backups).",
     });
+
     expect(notificationFor("promote", 1)).toEqual({
       title: "Promote failed",
       body: "The base is as it was, or was replaced with the old one kept as a backup.",
@@ -19,6 +20,7 @@ describe("notificationFor", () => {
       title: "Restore complete",
       body: "The base and snapshot were restored from the backup.",
     });
+
     expect(notificationFor("restoreBackup", 1)).toEqual({
       title: "Restore failed",
       body: "The base is as it was, or was replaced with the old one kept as a backup.",
@@ -30,6 +32,7 @@ describe("notificationFor", () => {
       title: "Snapshot refreshed",
       body: "The snapshot now matches the base database.",
     });
+
     expect(notificationFor("refresh", 1)).toEqual({
       title: "Refresh failed",
       body: "The snapshot was not rebuilt and may be stale.",
@@ -41,6 +44,7 @@ describe("notificationFor", () => {
       title: "Backup ready",
       body: "A timestamped backup of the base database was created.",
     });
+
     expect(notificationFor("backup", 1)).toEqual({
       title: "Backup failed",
       body: "No backup was created.",
@@ -52,6 +56,7 @@ describe("notificationFor", () => {
       title: "Collation repaired",
       body: "The base database was reindexed and its collation version refreshed.",
     });
+
     expect(notificationFor("repairCollation", 1)).toEqual({
       title: "Collation repair failed",
       body: "The base database's collation version was not repaired.",
@@ -63,6 +68,7 @@ describe("notificationFor", () => {
       title: "Orphans swept",
       body: "Orphaned worktree databases were dropped.",
     });
+
     expect(notificationFor("sweepOrphans", 1)).toEqual({
       title: "Sweep failed",
       body: "The orphan sweep did not complete.",
@@ -74,6 +80,7 @@ describe("notificationFor", () => {
       title: "Migrations applied",
       body: "The base database was migrated and the snapshot refreshed.",
     });
+
     expect(notificationFor("migrateBase", 1)).toEqual({
       title: "Migration failed",
       body: "The base database migration did not complete.",
@@ -82,10 +89,12 @@ describe("notificationFor", () => {
 
   it("is silent on fast-succeeding actions but surfaces their failures", () => {
     expect(notificationFor("create", 0)).toBeNull();
+
     expect(notificationFor("create", 1)).toEqual({
       title: "create failed",
       body: "The create action did not complete.",
     });
+
     expect(notificationFor("drop", 1)).toEqual({
       title: "drop failed",
       body: "The drop action did not complete.",

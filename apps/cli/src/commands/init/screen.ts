@@ -31,6 +31,7 @@ export class Screen {
 
   draw(lines: string[]): void {
     const up = this.drawn > 1 ? `\u001B[${this.drawn - 1}A` : "";
+
     this.terminal.write(`\r${up}\u001B[J${lines.map((line) => clip(line, this.width - 1)).join("\r\n")}`);
     this.drawn = lines.length;
   }
@@ -43,15 +44,19 @@ export class Screen {
 
   async choose<T>(title: string, notes: string[], choices: Array<Choice<T>>, initial = 0): Promise<T | null> {
     let selected = Math.max(0, initial);
+
     for (;;) {
       this.draw(choiceLines(title, notes, choices, selected, this.color));
       const key = await this.terminal.readKey();
+
       if (isEnter(key)) {
         return choices[selected].value;
       }
+
       if (isCancel(key) || key.name === "q") {
         return null;
       }
+
       if (key.name === "up" || key.name === "k") {
         selected = Math.max(0, selected - 1);
       } else if (key.name === "down" || key.name === "j") {
@@ -66,16 +71,21 @@ export class Screen {
     const start = initial.replaceAll(/\p{Cc}/gu, "");
     let field: Field = { cursor: start.length, value: start };
     let problem: string | null = null;
+
     for (;;) {
       const { cursor, value } = field;
+
       this.draw(inputLines(title, value, problem, this.color, this.width, cursor));
       const key = await this.terminal.readKey();
+
       if (isCancel(key)) {
         return null;
       }
+
       if (isEnter(key)) {
         this.draw(inputLines(title, value, null, this.color, this.width, cursor).slice(0, 3));
         problem = value.trim() === "" ? "Type a value, or press Esc to go back." : await check(value.trim());
+
         if (problem === null) {
           return value.trim();
         }
@@ -90,10 +100,14 @@ export class Screen {
 export async function chooseInline<T>(io: Io, title: string, notes: string[], choices: Array<Choice<T>>, initial = 0): Promise<T | null> {
   const terminal = processTerminal(io, { inline: true });
   const screen = new Screen(terminal);
+
   terminal.enter();
+
   try {
     const picked = await screen.choose(title, notes, choices, initial);
+
     screen.keep();
+
     return picked;
   } finally {
     terminal.leave();
@@ -106,7 +120,9 @@ export async function withProgress(terminal: Terminal, title: string, work: (onE
   const screen = new Screen(terminal);
   const draw = (): void => screen.draw(busyLines([activity], Date.now()).map((line) => painter(terminal.color)("cyan", line)));
   const ticker = setInterval(draw, FRAME_MS);
+
   draw();
+
   try {
     await work((event) => {
       // One step, named by `title`: core's longer step label would push the progress off a narrow terminal.

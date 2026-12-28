@@ -45,6 +45,7 @@ export function Logo() {
 export function Command() {
   const [program, flag, address, ...rest] = INSTALL.split(" ");
   const file = address.lastIndexOf("/") + 1;
+
   return (
     <>
       <span className="program">{program}</span> <span className="stay flag">{flag}</span> {address.slice(0, file)}

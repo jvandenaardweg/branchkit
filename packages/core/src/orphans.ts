@@ -91,9 +91,11 @@ function unclaimed(
   { localBranches, naming }: Pick<OrphanInput, "localBranches" | "naming">
 ): Set<string> {
   const assigned = assignWorktreeDbs(worktrees, dbs, naming);
+
   // What a deleted branch left is no other branch's, also not of the one its worktree is on now, or of one that makes the same name.
   const isLeftOver = ({ branchDeleted, meta }: SeenDb): boolean =>
     branchDeleted && !worktrees.some(({ branch, token }) => branch === null && token !== null && token === meta.worktreeToken);
+
   const orphans = findOrphanDbNames(
     dbs.map((db) => db.name),
     worktrees.flatMap((worktree) => (worktree.branch === null ? [] : [worktree.branch])),
@@ -104,8 +106,10 @@ function unclaimed(
       metas: dbs.map((db) => [db.name, db.meta] as const),
     }
   );
+
   // Neither is one that another clone uses, whatever name a branch here makes.
   const others = dbs.filter((db) => db.usedElsewhere || isLeftOver(db)).map(({ name }) => name);
+
   return new Set([...orphans, ...others].filter((name) => !assigned.has(name)));
 }
 
@@ -126,14 +130,17 @@ export function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], namin
   if (db.meta.clonedFrom === naming.snapshotDbName) {
     return null;
   }
+
   for (const { meta, name } of dbs) {
     // A base was not cloned from anything; a snapshot names its base, also when that is gone.
     const base = meta.snapshotAt === undefined ? (meta.clonedFrom === undefined ? name : null) : (meta.clonedFrom ?? null);
     const prefix = base === null ? null : devPrefixOf(base);
+
     if (prefix !== null && prefix.length > naming.devDbPrefix.length && db.name.startsWith(prefix)) {
       return base;
     }
   }
+
   return null;
 }
 
@@ -142,12 +149,14 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
   const { connected, folders, naming, repo, worktrees } = input;
   // A shadow database goes with its parent.
   const dbs = input.dbs.filter((db) => db.meta.shadowOf === undefined);
+
   const unused = unclaimed(
     dbs,
     // Without a token the primary checkout works on the base, whatever its branch.
     worktrees.filter((worktree) => worktree.folder === "there" && !(worktree.isMain && worktree.token === null)),
     input
   );
+
   // Git still has a record of a worktree with this link, or on this branch.
   const holderOf = (db: SeenDb): WorktreeRecord | undefined =>
     worktrees.find(({ folder, token }) => token !== null && token === db.meta.worktreeToken && !(db.branchDeleted && folder === "there")) ??
@@ -156,41 +165,55 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
   const judge = (db: SeenDb): Omit<SkippedDb, "db"> | null => {
     const { protectedAt, worktreePath, worktreeRepo, worktreeToken } = db.meta;
     const project = otherProjectOf(db, dbs, naming);
+
     if (project !== null) {
       return { detail: project, reason: "project" };
     }
+
     if (worktreePath === undefined || worktreeToken === undefined) {
       return { detail: null, reason: "unlinked" };
     }
+
     if (worktreeRepo === undefined) {
       return { detail: null, reason: "older" };
     }
+
     if (worktreeRepo !== repo) {
       return { detail: worktreeRepo === SEVERAL_REPOS ? null : worktreePath, reason: "clone" };
     }
+
     const holder = holderOf(db);
+
     if (holder !== undefined) {
       return { detail: holder.path, reason: holder.isMain ? "primary" : holder.folder === "absent" ? "absent" : "unpruned" };
     }
+
     const folder = folders.get(db.name);
+
     if (folder !== undefined) {
       return { detail: worktreePath, reason: folder };
     }
+
     if (protectedAt !== undefined) {
       return { detail: null, reason: "pinned" };
     }
+
     if (connected.has(db.name)) {
       return { detail: null, reason: "in-use" };
     }
+
     const there = worktrees.find(({ token }) => token === worktreeToken);
+
     return there === undefined ? null : { detail: there.path, reason: "switched" };
   };
 
   const orphans: DbWithMeta[] = [];
   const skipped: SkippedDb[] = [];
+
   for (const db of dbs) {
     if (unused.has(db.name)) {
       const verdict = judge(db);
+
       if (verdict === null) {
         orphans.push(db);
       } else {
@@ -198,5 +221,6 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
       }
     }
   }
+
   return { orphans, skipped };
 }

@@ -8,11 +8,13 @@ import { copyText } from "../lib/copy-text";
  */
 export function useCopiedFlash(): { copied: boolean; copy: (text: string) => Promise<void> } {
   const [copied, setCopied] = useState(false);
+
   const copy = async (text: string) => {
     if (await copyText(text)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }
   };
+
   return { copied, copy };
 }

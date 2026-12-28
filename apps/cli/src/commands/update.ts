@@ -17,41 +17,57 @@ export async function runUpdate(globals: Globals, io: Io, { check }: { check?: b
   const release = await fetchLatest();
   const newest = `branchkit ${VERSION} is the newest version`;
   const becomesProgram = canBecomeProgram(release);
+
   if (!isNewer(release.version, VERSION) && (check || !becomesProgram)) {
     const notes = becomesProgram ? ["`branchkit update` replaces it with the program that needs no Node"] : [];
+
     print(globals, io, { from: VERSION, to: VERSION, updated: false, changes: [], notes }, [newest, ...notes].join("\n\n"));
+
     return;
   }
+
   const changes = changesIn(release);
+
   const show = (updated: boolean, title: string, notes: string[]): void => {
     const text = [title, changeLines(changes).join("\n"), notes.join("\n")].filter((part) => part !== "").join("\n\n");
+
     print(globals, io, { from: VERSION, to: release.version, updated, changes, notes }, text);
   };
+
   if (check) {
     show(false, painter(io.color)("green", `branchkit ${release.version} is available, this is ${VERSION}`), []);
+
     return;
   }
 
   // First: a yes to what can't be installed is worth nothing.
   assertManaged();
   const breaking = changes.flatMap((version) => version.breaking);
+
   if (breaking.length > 0 && !globals.yes) {
     const what = `branchkit ${release.version} has ${plural(breaking.length, "breaking change")}`;
+
     io.err([`${what}:`, ...breaking.map((item) => `- ${item}`)].join("\n"));
+
     const agreed = await confirmed(globals, io, `This replaces branchkit ${VERSION}.`).catch((error: unknown) => {
       if (!isRefusalError(error)) {
         throw error;
       }
+
       if (globals.json) {
         show(false, "", []);
       }
+
       throw new RefusalError(`${what}: show the user what changes, and pass --yes once they agree`, { code: "NEEDS_YES" });
     });
+
     if (!agreed) {
       return;
     }
   }
+
   const { notes, updated } = await whileLoading(io, `→ download branchkit ${release.version}`, () => installRelease(release));
   const done = becomesProgram ? `installed branchkit ${VERSION} again` : `updated branchkit ${VERSION} to ${release.version}`;
+
   show(updated, updated ? done : newest, notes);
 }

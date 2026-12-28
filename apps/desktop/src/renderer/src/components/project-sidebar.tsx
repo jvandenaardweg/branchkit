@@ -131,6 +131,7 @@ export function ProjectAvatar({ project, className }: { project: ProjectSummary;
   const { projects } = useProjectsContext();
   const tileClasses = useMemo(() => avatarTileClasses(projects), [projects]);
   const monogram = project.name.trim().charAt(0).toUpperCase() || "?";
+
   return (
     <div
       className={cn(

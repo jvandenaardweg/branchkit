@@ -8,6 +8,7 @@ export async function isRunning(pid: number): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync("ps", ["-o", "stat=", "-p", String(pid)]);
     const stat = stdout.trim();
+
     return stat !== "" && !stat.startsWith("Z");
   } catch {
     return false;

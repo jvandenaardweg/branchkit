@@ -48,11 +48,13 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       CREATE TABLE paged (id int PRIMARY KEY, v text);
       CREATE TABLE incl (id int, updated_at timestamptz, v text, PRIMARY KEY (id) INCLUDE (updated_at));
     `;
+
     const typesRows = `
       INSERT INTO types VALUES
         (1, '2026-01-02 03:04:05.678+02', 1234.5000, 0.1, '\\xdeadbeef', '{"a": [1, {"b": null}]}', ARRAY['x','y'], NULL),
         (2, NULL, -0.00042, 1e300, '', '[]', ARRAY[]::text[], 'set');
     `;
+
     for (const db of [BASE, WT]) {
       await run("postgres", `CREATE DATABASE "${db}"`);
       await run(db, schema);
@@ -97,9 +99,11 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
 
   function table(name: string) {
     const found = result.summary.tables.find((t) => t.ref.table === name);
+
     if (!found) {
       throw new Error(`table ${name} missing from summary`);
     }
+
     return found;
   }
 
@@ -151,6 +155,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       rowCount: { base: null, worktree: 2 },
       status: "new",
     });
+
     expect(table("audit_log")).toMatchObject({ rowCount: { base: 3, worktree: null }, status: "dropped" });
     // users removed (1) + audit_log dropped (3).
     expect(result.summary.totals.baseRowsLost).toBe(4);
@@ -158,17 +163,20 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
 
   it("lists the rows that differ, those of a table only one side has, and reads one", async () => {
     const list = (name: string) => listDifferingRows(connector, BASE, WT, table(name), { detail: result.detail, limit: 1 });
+
     expect(await list("users")).toContainEqual({ change: "changed", columns: ["name"], pk: { id: "2" } });
     expect(await list("avatars")).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
     expect(await list("composite")).toEqual([{ change: "changed", columns: ["v"], pk: { a: "1", b: "2" } }]);
 
     const read = (name: string, ...pk: string[]) => readRow(connector, BASE, WT, { schema: "public", table: name }, pk);
+
     // The key as Postgres writes it, and the column that only one side has.
     expect((await read("users", "02")).row).toEqual({
       base: { email: "b@x.com", name: "Bob" },
       pk: { id: "2" },
       worktree: { avatar_id: null, email: "b@x.com", name: "Robert" },
     });
+
     expect((await read("composite", "1", "2")).row?.pk).toEqual({ a: "1", b: "2" });
     expect(await read("users", "abc")).toEqual({ pkColumns: ["id"], row: null });
     expect(await read("nopk", "1")).toEqual({ pkColumns: [], row: null });
@@ -183,9 +191,11 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     "fetchRowDiffPage returns the actual old → new values, parameterized by PK",
     async () => {
       const detail = result.detail[tableKey({ schema: "public", table: "users" })];
+
       if (!detail) {
         throw new Error("users detail missing");
       }
+
       const changed = await fetchRowDiffPage(connector, BASE, WT, {
         bucket: "changed",
         newColumns: [...detail.newColumns.keys()],
@@ -194,9 +204,11 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
         ref: detail.ref,
         sharedColumns: detail.sharedColumns,
       });
+
       expect(changed.rows).toEqual([
         { base: { email: "b@x.com", name: "Bob" }, pk: { id: "2" }, worktree: { avatar_id: null, email: "b@x.com", name: "Robert" } },
       ]);
+
       const removed = await fetchRowDiffPage(connector, BASE, WT, {
         bucket: "removed",
         newColumns: [...detail.newColumns.keys()],
@@ -205,6 +217,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
         ref: detail.ref,
         sharedColumns: detail.sharedColumns,
       });
+
       expect(removed.rows).toEqual([{ base: { email: "c@x.com", name: "C" }, pk: { id: "3" }, worktree: null }]);
     },
     TIMEOUT
@@ -224,6 +237,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
            INSERT INTO visits VALUES (1, 1), (2, 2)`
         );
       }
+
       await run(
         WT,
         `CREATE TYPE "Order State" AS ENUM ('Not Paid', 'it''s paid');
@@ -236,13 +250,17 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
          ALTER TABLE derived ADD COLUMN double int GENERATED ALWAYS AS (id * 2) STORED;
          ALTER TABLE log ADD COLUMN level int DEFAULT 1`
       );
+
       const compare = async (name: string) => {
         const { detail, summary } = await computeDataDiff(connector, BASE, WT, { only: { schema: "public", table: name } });
         const [entry] = summary.tables;
         const rows = await listDifferingRows(connector, BASE, WT, entry, { detail, limit: 10 });
+
         return { counts: entry.counts, rows: rows.map(({ columns, pk }) => [pk.id, ...columns]), status: entry.status };
       };
+
       const same = { counts: null, rows: [], status: "identical" };
+
       expect(await compare("orders")).toEqual(same);
       expect(await compare("derived")).toEqual(same);
       expect(await compare("log")).toEqual(same);
@@ -259,6 +277,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
          UPDATE visits SET paid = true WHERE id = 2;
          UPDATE log SET level = 2 WHERE line = 'a'`
       );
+
       expect(await compare("orders")).toEqual({
         counts: { added: 0, changed: 5, removed: 0 },
         rows: [
@@ -270,6 +289,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
         ],
         status: "differs",
       });
+
       expect(await compare("visits")).toMatchObject({ counts: { added: 0, changed: 1, removed: 0 }, rows: [["2", "paid"]] });
       // Without a key it is only known that they differ.
       expect(await compare("log")).toEqual({ counts: null, rows: [], status: "differs" });
@@ -281,13 +301,16 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     "leaves no query behind in Postgres when its process is gone",
     async () => {
       const client = new Client({ application_name: "gone", connectionString: container.getConnectionUri() });
+
       client.on("error", () => undefined);
       await client.connect();
       await pinSession({ query: (text) => client.query(text) as unknown as Promise<{ rows: never[] }> });
       const minutes = "SELECT count(md5(a::text || b)) FROM generate_series(1, 100000) a, generate_series(1, 100000) b";
       const query = client.query(minutes).catch((error: Error) => error);
+
       const running = async (): Promise<number> =>
         (await run("postgres", "SELECT 1 FROM pg_stat_activity WHERE application_name = 'gone' AND state = 'active'")).length;
+
       await expect.poll(running).toBe(1);
 
       // What a process that is stopped does to its connection.

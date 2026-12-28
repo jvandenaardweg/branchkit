@@ -30,6 +30,7 @@ function StepLine({ label, state, tick }: { label: string; state: StepState; tic
   if (state === "pending") {
     return null;
   }
+
   // The leading glyph sits in a fixed-width slot: spinner and checkmark come from
   // different fallback fonts with different advance widths, so inline flow would
   // nudge the label when one replaces the other.
@@ -46,6 +47,7 @@ function StepLine({ label, state, tick }: { label: string; state: StepState; tic
 function TerminalLines({ cursorVisible, tick }: { cursorVisible: boolean; tick: number }) {
   const typed = COMMAND.slice(0, Math.max(0, Math.min(tick - TYPE_START, COMMAND.length)));
   const stepState = (start: number, end: number): StepState => (tick >= end ? "done" : tick >= start ? "active" : "pending");
+
   return (
     <div className="flex flex-col gap-1">
       <p className="text-foreground">
@@ -67,10 +69,12 @@ export function CliDemoTerminal() {
     if (!animate) {
       return;
     }
+
     // ~16 renders/sec — pause while the document is hidden (Chromium only
     // throttles background timers when the window is fully hidden, and even
     // then this animation has no audience).
     let id: ReturnType<typeof setInterval> | null = null;
+
     const sync = () => {
       if (document.hidden) {
         if (id !== null) {
@@ -81,10 +85,13 @@ export function CliDemoTerminal() {
         id ??= setInterval(() => setTick((t) => (t + 1) % LOOP_TICKS), TICK_MS);
       }
     };
+
     sync();
     document.addEventListener("visibilitychange", sync);
+
     return () => {
       document.removeEventListener("visibilitychange", sync);
+
       if (id !== null) {
         clearInterval(id);
       }

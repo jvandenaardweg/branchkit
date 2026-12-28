@@ -29,6 +29,7 @@ export function bringToolsOfProgram(): void {
 export function ended(child: ChildProcess): Promise<Ran> {
   return new Promise((done, fail) => {
     const text = { err: "", out: "" };
+
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
     child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
     child.on("error", fail);
@@ -41,10 +42,12 @@ export async function runProgram(program: string, argv: string[], io: Pick<Io, "
   // Or it could say that there is a newer Branchkit.
   const env = { BRANCHKIT_NO_UPDATE_CHECK: "1", ...process.env };
   const ran = await ended(spawn(program, argv, { cwd: process.cwd(), env, stdio: ["ignore", "pipe", "pipe"] }));
+
   for (const to of ["out", "err"] as const) {
     for (const line of ran[to].split("\n").slice(0, -1)) {
       io[to](line);
     }
   }
+
   return ran.code;
 }

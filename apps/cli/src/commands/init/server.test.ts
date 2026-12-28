@@ -5,6 +5,7 @@ import { baseChoices } from "./server";
 
 it("offers every database that can be a base: no copy, no backup of any of them, and not Postgres' own", () => {
   const db = (name: string, meta = {}) => ({ meta, name, sizeBytes: null });
+
   const databases = [
     db("crm"),
     db("postgres"),
@@ -12,6 +13,7 @@ it("offers every database that can be a base: no copy, no backup of any of them,
     db("shop_development_bak_20261223060457"),
     db("shop_dev_feature", { clonedFrom: "shop_snapshot", createdBy: "branchkit" }),
   ];
+
   expect(baseChoices(databases).map(({ name }) => name)).toEqual(["crm", "shop_development"]);
 });
 
@@ -19,6 +21,7 @@ it("does not offer a backup from when a long name was only cut, unless nothing e
   const db = (name: string) => ({ meta: {}, name, sizeBytes: null });
   const start = "a_very_long_product_name_for_the_acme_office"; // 44 characters
   const [base, backup] = [db(`${start}_billing`), db(`${start}_bak_20261223060457`)];
+
   expect(baseChoices([backup, base])).toEqual([base]);
   expect(baseChoices([backup])).toEqual([backup]);
 });

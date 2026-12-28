@@ -15,6 +15,7 @@ export function bundledCliPath(): string | null {
   const path = app.isPackaged
     ? join(process.resourcesPath, "cli", "branchkit.cjs")
     : join(app.getAppPath(), "resources", "cli", "branchkit.cjs");
+
   return existsSync(path) ? path : null;
 }
 
@@ -30,6 +31,7 @@ export function getCliInstallStatus(): CliInstallStatus {
   const target = shimTargetPath(homedir());
   const bundled = bundledCliPath();
   const state = describeInstallState({ bundledCliPath: bundled, shimContent: readShim(target) });
+
   return {
     state,
     installed: state === "installed",
@@ -40,16 +42,20 @@ export function getCliInstallStatus(): CliInstallStatus {
 
 export function installCliShim(): CliInstallStatus {
   const bundled = bundledCliPath();
+
   if (!bundled) {
     return { ...getCliInstallStatus(), error: "No CLI bundle found — this is a development build without `pnpm build:cli`." };
   }
+
   const target = shimTargetPath(homedir());
+
   try {
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, shimScript(bundled));
     chmodSync(target, 0o755);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+
     return {
       ...getCliInstallStatus(),
       error:
@@ -58,16 +64,19 @@ export function installCliShim(): CliInstallStatus {
           : `Could not write ${target}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+
   return getCliInstallStatus();
 }
 
 export function uninstallCliShim(): CliInstallStatus {
   const target = shimTargetPath(homedir());
   const content = readShim(target);
+
   // Nothing at the target — already uninstalled.
   if (content === null) {
     return getCliInstallStatus();
   }
+
   // Refuse to delete a file we didn't write (no baked bundle path). Install may
   // overwrite a foreign file, but uninstall must not silently remove one.
   if (parseShimCliPath(content) === null) {
@@ -76,10 +85,12 @@ export function uninstallCliShim(): CliInstallStatus {
       error: `Left ${target} in place — it isn't a branchkit-desktop shim. Remove it manually if you meant to.`,
     };
   }
+
   try {
     rmSync(target);
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+
     return {
       ...getCliInstallStatus(),
       error:
@@ -88,5 +99,6 @@ export function uninstallCliShim(): CliInstallStatus {
           : `Could not remove ${target}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+
   return getCliInstallStatus();
 }

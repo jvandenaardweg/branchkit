@@ -15,9 +15,11 @@ export function clipboardTools(platform: NodeJS.Platform, env: Record<string, st
   if (platform === "darwin") {
     return [{ args: [], command: "pbcopy" }];
   }
+
   if (platform === "win32") {
     return [{ args: [], command: "clip" }];
   }
+
   return [
     ...(env.WAYLAND_DISPLAY ? [{ args: [], command: "wl-copy" }] : []),
     ...(env.DISPLAY
@@ -32,6 +34,7 @@ export function clipboardTools(platform: NodeJS.Platform, env: Record<string, st
 function pipeTo(tool: Tool, text: string): Promise<boolean> {
   return new Promise((resolve) => {
     const child = spawn(tool.command, tool.args, { stdio: ["pipe", "ignore", "ignore"] });
+
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
     // A tool that ends before it has read everything. Without this the write error would end the CLI.
@@ -56,6 +59,8 @@ export async function copyToClipboard(
       return "tool";
     }
   }
+
   writeTerminal(osc52(text));
+
   return "terminal";
 }

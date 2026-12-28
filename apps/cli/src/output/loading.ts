@@ -12,6 +12,7 @@ export const FRAME_MS = 100;
 
 function formatElapsed(ms: number): string {
   const seconds = Math.floor(ms / 1000);
+
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }
 
@@ -19,6 +20,7 @@ function formatElapsed(ms: number): string {
 export function loadingLine(what: string, startedAt: number, now: number): string {
   const spinner = SPINNER[Math.floor(now / FRAME_MS) % SPINNER.length];
   const elapsed = formatElapsed(now - startedAt);
+
   return `${spinner} ${what === "" ? elapsed : `${what}  ·  ${elapsed}`}`;
 }
 
@@ -26,6 +28,7 @@ export function loadingLine(what: string, startedAt: number, now: number): strin
 export async function whileLoading<T>(io: Io, what: string, work: () => Promise<T>): Promise<T> {
   io.err(what);
   io.loading?.(() => "");
+
   try {
     return await work();
   } finally {
@@ -42,22 +45,27 @@ export function movingLine(
   show: NonNullable<Io["loading"]>;
 } {
   let ticker: ReturnType<typeof setInterval> | undefined;
+
   const print = (write: () => void): void => {
     if (ticker !== undefined) {
       terminal.write("\r\u001B[K");
     }
+
     write();
   };
+
   return {
     print,
     show(what) {
       print(() => clearInterval(ticker));
       const startedAt = Date.now();
+
       ticker =
         what === null
           ? undefined
           : setInterval(() => {
               const text = cut(loadingLine(what(), startedAt, Date.now()), terminal.columns - 1);
+
               terminal.write(`\r${painter(color)("cyan", text)}\u001B[K`);
             }, FRAME_MS);
     },

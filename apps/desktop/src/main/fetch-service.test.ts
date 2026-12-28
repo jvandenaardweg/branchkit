@@ -19,11 +19,14 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     refreshes: 0,
     nowMs: 1000,
   };
+
   let projects: ProjectSummary[] = [];
   let fetchImpl: (repoDir: string) => Promise<{ refUpdates: string[] }> = () => Promise.resolve({ refUpdates: [] });
+
   const ports: FetchServicePorts = {
     fetchOrigin: (repoDir) => {
       state.fetched.push(repoDir);
+
       return fetchImpl(repoDir);
     },
     hasOriginRemote: () => Promise.resolve(true),
@@ -35,12 +38,14 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     },
     schedule: (fn, ms) => {
       state.pending = { fn, ms };
+
       return () => {
         state.pending = null;
       };
     },
     ...overrides,
   };
+
   return {
     svc: createFetchService(ports),
     state,
@@ -56,6 +61,7 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     // Fire the scheduled timer callback, then let the async cycle settle.
     tick: async () => {
       const p = state.pending;
+
       state.pending = null;
       p?.fn();
       await flush();
@@ -66,12 +72,14 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
 describe("fetch-service", () => {
   it("fetches only opted-in projects on start and records a success attempt for each", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15), project("p2", 0), project("p3", 5)]);
 
     h.svc.start();
     await flush();
 
     expect(h.state.fetched).toEqual(["/repo-p1", "/repo-p3"]);
+
     expect(h.state.attempts).toEqual([
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p1" },
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p3" },
@@ -80,6 +88,7 @@ describe("fetch-service", () => {
 
   it("fetches each project at its own cadence, arming the timer for the earliest due", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 1), project("p2", 5)]);
 
     h.svc.start();
@@ -99,6 +108,7 @@ describe("fetch-service", () => {
 
   it("records a failure and continues with the remaining projects", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15), project("p2", 15)]);
     h.setFetch((repoDir) => (repoDir === "/repo-p1" ? Promise.reject(new Error("host unreachable")) : Promise.resolve({ refUpdates: [] })));
 
@@ -109,12 +119,14 @@ describe("fetch-service", () => {
       { attempt: { at: 1000, error: "host unreachable", ok: false }, projectId: "p1" },
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p2" },
     ]);
+
     // A failed cycle still re-arms — the loop must survive flaky remotes.
     expect(h.state.pending?.ms).toBe(15 * MINUTE_MS);
   });
 
   it("refreshes the topology once per cycle with attempts, and not at all without any", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15), project("p2", 15)]);
 
     h.svc.start();
@@ -131,6 +143,7 @@ describe("fetch-service", () => {
 
   it("skips projects without an origin remote, recording nothing", async () => {
     const h = makeService({ hasOriginRemote: (repoDir) => Promise.resolve(repoDir !== "/repo-p1") });
+
     h.setProjects([project("p1", 15), project("p2", 15)]);
 
     h.svc.start();
@@ -142,6 +155,7 @@ describe("fetch-service", () => {
 
   it("treats a hasOriginRemote failure as no-origin instead of crashing the cycle", async () => {
     const h = makeService({ hasOriginRemote: () => Promise.reject(new Error("not a repo")) });
+
     h.setProjects([project("p1", 15)]);
 
     h.svc.start();
@@ -154,8 +168,11 @@ describe("fetch-service", () => {
 
   it("coalesces runNow during a running cycle into one queued re-run", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15)]);
+
     let release: () => void = () => {};
+
     h.setFetch(
       () =>
         new Promise<{ refUpdates: string[] }>((r) => {
@@ -164,6 +181,7 @@ describe("fetch-service", () => {
     );
 
     const first = h.svc.runNow();
+
     await flush();
     void h.svc.runNow();
     void h.svc.runNow();
@@ -181,6 +199,7 @@ describe("fetch-service", () => {
 
   it("arms no timer while every project is off; a cadence change re-enters via runNow", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 0)]);
 
     h.svc.start();
@@ -197,6 +216,7 @@ describe("fetch-service", () => {
 
   it("a cadence change re-arms for the new interval without refetching an undue project", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 5)]);
     h.svc.start();
     await flush();
@@ -212,6 +232,7 @@ describe("fetch-service", () => {
 
   it("a manual Fetch now defers the next background fetch instead of doubling up", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15)]);
     h.svc.start();
     await flush();
@@ -229,6 +250,7 @@ describe("fetch-service", () => {
 
   it("stop cancels the pending timer; runNow does not re-arm while stopped", async () => {
     const h = makeService();
+
     h.setProjects([project("p1", 15)]);
 
     h.svc.start();
@@ -242,6 +264,7 @@ describe("fetch-service", () => {
 
   it("fetchOriginForProject records the attempt and rethrows failures (manual action path)", async () => {
     const h = makeService();
+
     await h.svc.fetchOriginForProject("p1", "/repo-p1");
     expect(h.state.attempts).toEqual([{ attempt: { at: 1000, error: null, ok: true }, projectId: "p1" }]);
 

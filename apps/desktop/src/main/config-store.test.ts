@@ -7,6 +7,7 @@ function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
   let data: StoredProject[] = [];
   let lastActiveProjectId: string | null = null;
   let refreshIntervalMs = 8000;
+
   return {
     get data() {
       return data;
@@ -34,8 +35,10 @@ const REVERSIBLE_SECRETS: SecretBox = {
 
 function idFactory(): () => string {
   let n = 0;
+
   return () => {
     n += 1;
+
     return `id-${n}`;
   };
 }
@@ -53,6 +56,7 @@ const INPUT: ProjectInput = {
 function makeStore(): { store: ConfigStore; persistence: ReturnType<typeof inMemoryStore> } {
   const persistence = inMemoryStore();
   const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+
   return { store, persistence };
 }
 
@@ -60,15 +64,19 @@ describe("ConfigStore", () => {
   it("reads persistence once across repeated list/get, and writes refresh the cache", () => {
     const persistence = inMemoryStore();
     let reads = 0;
+
     const counting: ProjectsPersistence = {
       ...persistence,
       read: () => {
         reads += 1;
+
         return persistence.read();
       },
     };
+
     const store = new ConfigStore(counting, REVERSIBLE_SECRETS, idFactory());
     const { id } = store.add(INPUT);
+
     store.list();
     store.list();
     store.get(id);
@@ -84,15 +92,19 @@ describe("ConfigStore", () => {
 
   it("memoizes secret decryption per ciphertext", () => {
     let decrypts = 0;
+
     const secrets: SecretBox = {
       ...REVERSIBLE_SECRETS,
       decrypt: (cipher) => {
         decrypts += 1;
+
         return REVERSIBLE_SECRETS.decrypt(cipher);
       },
     };
+
     const store = new ConfigStore(inMemoryStore(), secrets, idFactory());
     const { id } = store.add(INPUT);
+
     store.get(id);
     store.get(id);
     expect(decrypts).toBe(1);
@@ -102,6 +114,7 @@ describe("ConfigStore", () => {
   it("adds a project and never exposes the secret in the summary", () => {
     const { store } = makeStore();
     const summary = store.add(INPUT);
+
     expect(summary.id).toBe("id-1");
     expect(summary.hasConnection).toBe(true);
     expect(summary).not.toHaveProperty("baseConnectionString");
@@ -110,8 +123,10 @@ describe("ConfigStore", () => {
 
   it("persists the connection secret encrypted, not in plaintext", () => {
     const { store, persistence } = makeStore();
+
     store.add(INPUT);
     const raw = JSON.stringify(persistence.data);
+
     expect(raw).not.toContain("secretpw");
     expect(persistence.data[0].encryptedConnection).toMatch(/^enc:/);
   });
@@ -119,8 +134,10 @@ describe("ConfigStore", () => {
   it("keeps the existing secret when update omits the connection string", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
+
     store.update(id, { ...INPUT, name: "Renamed", baseConnectionString: "" });
     const config = store.get(id);
+
     expect(config?.name).toBe("Renamed");
     expect(config?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
   });
@@ -128,18 +145,21 @@ describe("ConfigStore", () => {
   it("re-encrypts when update supplies a new connection string", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
+
     store.update(id, { ...INPUT, baseConnectionString: "postgres://u:newpw@localhost:5432/app_dev" });
     expect(store.get(id)?.baseConnectionString).toContain("newpw");
   });
 
   it("rejects an unsafe database name in the naming config", () => {
     const { store } = makeStore();
+
     expect(() => store.add({ ...INPUT, naming: { ...INPUT.naming, snapshotDbName: "bad name; DROP" } })).toThrow(/only letters/);
   });
 
   it("derives the base DB name from the connection string, ignoring the form value", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, naming: { ...INPUT.naming, baseDbName: "typed_by_hand" } });
+
     expect(summary.naming.baseDbName).toBe("app_dev");
   });
 
@@ -147,6 +167,7 @@ describe("ConfigStore", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
     const summary = store.update(id, { ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432/other_db" });
+
     expect(summary.naming.baseDbName).toBe("other_db");
   });
 
@@ -154,24 +175,29 @@ describe("ConfigStore", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
     const summary = store.update(id, { ...INPUT, baseConnectionString: "", naming: { ...INPUT.naming, baseDbName: "tampered_name" } });
+
     expect(summary.naming.baseDbName).toBe("app_dev");
   });
 
   it("rejects a connection string without a database name", () => {
     const { store } = makeStore();
+
     expect(() => store.add({ ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432" })).toThrow(/database name/);
   });
 
   it("rejects a connection string whose database is not a safe identifier", () => {
     const { store } = makeStore();
+
     expect(() => store.add({ ...INPUT, baseConnectionString: "postgres://u:pw@localhost:5432/bad-name" })).toThrow(/only letters/);
   });
 
   it("rejects a file-injection target that is absolute or escapes the worktree", () => {
     const { store } = makeStore();
+
     expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(
       /relative path/
     );
+
     expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" } })).toThrow(
       /relative path/
     );
@@ -181,6 +207,7 @@ describe("ConfigStore", () => {
     // Older/in-memory persistence without the optional methods must not throw.
     const persistence: ProjectsPersistence = { read: () => [], write: () => {} };
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+
     expect(store.getLastActiveProjectId()).toBeNull();
     expect(() => store.setLastActiveProjectId("x")).not.toThrow();
   });
@@ -188,6 +215,7 @@ describe("ConfigStore", () => {
   it("defaults the refresh interval when persistence doesn't support it", () => {
     const persistence: ProjectsPersistence = { read: () => [], write: () => {} };
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+
     expect(store.getRefreshIntervalMs()).toBe(8000);
     expect(() => store.setRefreshIntervalMs(30_000)).not.toThrow();
   });
@@ -195,6 +223,7 @@ describe("ConfigStore", () => {
   it("round-trips provisioning settings", () => {
     const { store } = makeStore();
     const { id } = store.add(INPUT);
+
     expect(store.get(id)?.provisioning).toEqual({ autoDrop: true, autoEnsure: true, notifyOnSuccess: false, shadowDb: true });
     expect(store.list()[0].provisioning).toEqual({ autoDrop: true, autoEnsure: true, notifyOnSuccess: false, shadowDb: true });
   });
@@ -206,11 +235,13 @@ describe("ConfigStore", () => {
     // predates the app launch, so a FRESH store reads it from disk (the project
     // cache deliberately ignores external edits within a running session).
     const legacy = persistence.data;
+
     (legacy[0] as Partial<StoredProject>).provisioning = undefined;
     persistence.write(legacy);
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
 
     const expected = { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: false };
+
     expect(store.get(id)?.provisioning).toEqual(expected);
     expect(store.list()[0].provisioning).toEqual(expected);
   });
@@ -218,10 +249,12 @@ describe("ConfigStore", () => {
   it("round-trips autoFetchIntervalMinutes and defaults an absent input value to 0", () => {
     const { store } = makeStore();
     const on = store.add({ ...INPUT, autoFetchIntervalMinutes: 5 });
+
     expect(store.get(on.id)?.autoFetchIntervalMinutes).toBe(5);
     expect(store.list().find((p) => p.id === on.id)?.autoFetchIntervalMinutes).toBe(5);
 
     const off = store.add({ ...INPUT, name: "Other" });
+
     expect(store.get(off.id)?.autoFetchIntervalMinutes).toBe(0);
   });
 
@@ -230,6 +263,7 @@ describe("ConfigStore", () => {
     const { id } = seed.add({ ...INPUT, autoFetchIntervalMinutes: 15 });
     // Same legacy-entry simulation as the provisioning default test above.
     const legacy = persistence.data;
+
     (legacy[0] as Partial<StoredProject>).autoFetchIntervalMinutes = undefined;
     persistence.write(legacy);
     const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
@@ -241,18 +275,21 @@ describe("ConfigStore", () => {
   it("accepts a prisma project with no migrationsPath set", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, migration: { type: "prisma" } });
+
     expect(summary.migration).toEqual({ type: "prisma" });
   });
 
   it("accepts a valid relative file-injection target", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, injection: { mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" } });
+
     expect(summary.injection).toEqual({ mode: "file", targetFile: "config/.env.local", key: "DATABASE_URL" });
   });
 
   it("adds a project without a connection string (no secret, naming from input)", () => {
     const { store } = makeStore();
     const summary = store.add({ ...INPUT, baseConnectionString: "" });
+
     expect(summary.hasConnection).toBe(false);
     expect(summary.naming.baseDbName).toBe("app_dev");
     expect(store.get(summary.id)?.baseConnectionString).toBe("");
@@ -260,11 +297,13 @@ describe("ConfigStore", () => {
 
   it("returns null from get() for an unknown id", () => {
     const { store } = makeStore();
+
     expect(store.get("nope")).toBeNull();
   });
 
   it("throws when update targets an unknown id", () => {
     const { store } = makeStore();
+
     expect(() => store.update("nope", INPUT)).toThrow(/project not found: nope/);
   });
 });
@@ -273,6 +312,7 @@ describe("requireProject", () => {
   it("returns the project for a known id and throws for an unknown one", () => {
     const { store } = makeStore();
     const added = store.add(INPUT);
+
     expect(requireProject(store, added.id).id).toBe(added.id);
     expect(() => requireProject(store, "nope")).toThrow(/project not found: nope/);
   });

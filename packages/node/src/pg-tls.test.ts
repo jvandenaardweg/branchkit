@@ -17,15 +17,19 @@ describe("the encryption that a connection string asks for", () => {
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "branchkit-tls-"));
+
     for (const name of ["ca", "cert", "key"]) {
       writeFileSync(join(dir, name), name === "ca" ? CA : `the ${name}`);
     }
   });
+
   afterAll(() => rmSync(dir, { recursive: true }));
+
   beforeEach(() => {
     vi.stubEnv("PGSSLROOTCERT", undefined);
     vi.stubEnv("HOME", dir);
   });
+
   afterEach(() => vi.unstubAllEnvs());
 
   it.each([
@@ -57,11 +61,14 @@ describe("the encryption that a connection string asks for", () => {
 
   it("checks the CA of sslrootcert or $PGSSLROOTCERT, and the host only with verify-full", () => {
     const ca = join(dir, "ca");
+
     for (const mode of ["sslmode=require&", "sslmode=verify-ca&", ""]) {
       const options = tlsOptions(url(`${mode}sslrootcert=${ca}`));
+
       expect(options).toEqual({ ca: CA, checkServerIdentity: expect.any(Function) });
       expect(options && options.checkServerIdentity?.("another-host", {} as never)).toBeUndefined();
     }
+
     expect(tlsOptions(url(`sslmode=verify-full&sslrootcert=${ca}`))).toEqual({ ca: CA });
 
     vi.stubEnv("PGSSLROOTCERT", ca);
@@ -74,6 +81,7 @@ describe("the encryption that a connection string asks for", () => {
   it("checks the CA in the home folder when no other is named, as libpq does", () => {
     const home = join(dir, "home");
     const ca = join(home, ".postgresql", "root.crt");
+
     mkdirSync(join(home, ".postgresql"), { recursive: true });
     writeFileSync(ca, `${CA} at home`);
     vi.stubEnv("HOME", home);
@@ -84,6 +92,7 @@ describe("the encryption that a connection string asks for", () => {
     expect(tlsOptions(url("sslmode=no-verify"))).toEqual(unverified);
 
     writeFileSync(ca, "");
+
     expect(() => tlsOptions(url("sslmode=require"))).toThrow(
       new RefusalError(`${ca}, the sslrootcert to trust, has no certificate in it`, { code: "BAD_CONNECTION_STRING" })
     );
@@ -92,14 +101,18 @@ describe("the encryption that a connection string asks for", () => {
   it("does not trust the usual CAs without the host name", () => {
     for (const mode of ["require", "verify-ca"]) {
       const refused = `sslrootcert=system needs sslmode=verify-full, not ${mode}`;
+
       vi.stubEnv("PGSSLROOTCERT", undefined);
+
       expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(
         new RefusalError(refused, { code: "BAD_CONNECTION_STRING" })
       );
+
       expect(() => tlsEnv(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(new RefusalError(refused, { code: "BAD_CONNECTION_STRING" }));
       vi.stubEnv("PGSSLROOTCERT", "system");
       expect(() => tlsOptions(url(`sslmode=${mode}`))).toThrow(new RefusalError(refused, { code: "BAD_CONNECTION_STRING" }));
     }
+
     expect(tlsOptions(url("sslmode=verify-full"))).toEqual({});
     expect(tlsOptions(url("sslmode=disable"))).toBe(false);
     expect(tlsEnv(url("sslmode=disable"))).toEqual({ PGSSLMODE: "disable", PGSSLROOTCERT: "" });
@@ -107,21 +120,26 @@ describe("the encryption that a connection string asks for", () => {
 
   it("takes a client certificate with its key, and encrypts because of it", () => {
     const [cert, key] = [join(dir, "cert"), join(dir, "key")];
+
     expect(tlsOptions(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({ ...unverified, cert: "the cert", key: "the key" });
+
     expect(tlsEnv(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({
       PGSSLCERT: cert,
       PGSSLKEY: key,
       PGSSLMODE: "require",
       PGSSLROOTCERT: "",
     });
+
     // Prisma has its own use for `sslcert`, without a key.
     expect(tlsOptions(url(`sslmode=require&sslcert=${cert}`))).toEqual(unverified);
   });
 
   it.each(["require", "verify-ca", "verify-full"])("sslmode=%s refuses a CA file without a certificate", (mode) => {
     const file = join(dir, "no-ca");
+
     for (const text of ["", "\n", "the ca", "-----BEGIN PRIVATE KEY-----"]) {
       writeFileSync(file, text);
+
       expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=${file}`))).toThrow(
         new RefusalError(`${file}, the sslrootcert to trust, has no certificate in it`, { code: "BAD_CONNECTION_STRING" })
       );
@@ -135,9 +153,11 @@ describe("the encryption that a connection string asks for", () => {
         { code: "BAD_CONNECTION_STRING" }
       )
     );
+
     expect(() => tlsEnv(url("sslmode=verify-ca"))).toThrow(
       "sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file>"
     );
+
     expect(() => tlsOptions(url(`sslrootcert=${join(dir, "gone")}`))).toThrow(
       `can't read the sslrootcert of the connection string, ${join(dir, "gone")} (ENOENT)`
     );

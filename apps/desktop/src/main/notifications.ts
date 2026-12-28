@@ -26,10 +26,12 @@ function supported(): boolean {
   if (Notification.isSupported()) {
     return true;
   }
+
   if (!warnedUnsupported) {
     warnedUnsupported = true;
     console.warn("native notifications are not supported on this system — skipping them");
   }
+
   return false;
 }
 
@@ -38,6 +40,7 @@ export function showNotification(spec: NotificationSpec | null): void {
   if (!spec || !supported()) {
     return;
   }
+
   new Notification(spec).show();
 }
 
@@ -45,5 +48,6 @@ export function notifyDbDown(projectName: string): void {
   if (!supported()) {
     return;
   }
+
   new Notification({ title: "Postgres unreachable", body: `${projectName}: is the database running?` }).show();
 }

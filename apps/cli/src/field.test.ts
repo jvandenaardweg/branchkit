@@ -37,11 +37,13 @@ describe("a text field with wide characters", () => {
 
   it("never takes more than its room and always shows the cursor's character", () => {
     let cursor = 0;
+
     for (const cell of [...graphemes(value), " "]) {
       for (const room of [6, 10, 17, 80]) {
         expect(textWidth(fieldText(value, cursor, room, plain))).toBeLessThanOrEqual(room);
         expect(fieldText(value, cursor, room, marked)).toContain(`[${cell}]`);
       }
+
       cursor += cell.length;
     }
   });

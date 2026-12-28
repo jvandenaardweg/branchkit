@@ -18,9 +18,11 @@ export function SectionHeader({ actions, align = "start", className, description
       {description ? <p className="mt-1 text-muted-foreground text-sm">{description}</p> : null}
     </div>
   );
+
   if (!actions) {
     return <div className={className}>{block}</div>;
   }
+
   return (
     <div className={cn("flex items-start justify-between gap-4", className)}>
       {block}

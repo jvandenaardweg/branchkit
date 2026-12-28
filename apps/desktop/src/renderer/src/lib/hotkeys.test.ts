@@ -59,12 +59,15 @@ describe("hasOpenDialog", () => {
 
   it("queries for dialog and alertdialog roles", () => {
     let seen = "";
+
     hasOpenDialog({
       querySelector: (selectors: string) => {
         seen = selectors;
+
         return null;
       },
     });
+
     expect(seen).toContain('[role="dialog"]');
     expect(seen).toContain('[role="alertdialog"]');
   });

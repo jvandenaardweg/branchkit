@@ -36,6 +36,7 @@ export const highlight: RehypeShikiOptions = {
       // also break before its last part.
       span(node, _line, _column, _lineElement, { content }) {
         const [, start, end] = content.match(/^(.+:\/\/.+\/)(.+)$/) ?? [];
+
         if (start && end) {
           node.children = [text(start), { type: "element", tagName: "wbr", properties: {}, children: [] }, text(end)];
         } else if (!/\s/.test(content)) {

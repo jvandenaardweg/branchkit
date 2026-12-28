@@ -48,6 +48,7 @@ function run(cmd, args, opts = {}) {
 }
 
 let pgBinDir = null;
+
 function pgBin(name) {
   if (pgBinDir === null) {
     try {
@@ -55,12 +56,15 @@ function pgBin(name) {
       pgBinDir = "";
     } catch {
       const brew = "/opt/homebrew/opt/postgresql@18/bin";
+
       if (!existsSync(join(brew, "initdb"))) {
         throw new Error("initdb not found — install postgresql (brew install postgresql@18)");
       }
+
       pgBinDir = brew;
     }
   }
+
   return pgBinDir ? join(pgBinDir, name) : name;
 }
 
@@ -90,6 +94,7 @@ function git(dir, args, env = {}) {
 function commitAll(dir, message, { name, email, when }) {
   git(dir, ["add", "-A"]);
   const date = when.toISOString();
+
   git(dir, ["commit", "-q", "-m", message], {
     GIT_AUTHOR_NAME: name,
     GIT_AUTHOR_EMAIL: email,
@@ -103,6 +108,7 @@ function commitAll(dir, message, { name, email, when }) {
 function write(base, files) {
   for (const [rel, content] of Object.entries(files)) {
     const path = join(base, rel);
+
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
   }
@@ -129,6 +135,7 @@ const LEDGER_DDL = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
 
 function ledgerRow(migration) {
   const at = migration.at.toISOString();
+
   return `INSERT INTO "_prisma_migrations" (id, checksum, migration_name, started_at, finished_at, applied_steps_count)
 VALUES ('${randomUUID()}', '${sha256(migration.sql)}', '${migration.name}', '${at}', '${at}', 1);`;
 }
@@ -449,6 +456,7 @@ CREATE TABLE "bookings" (
 
 function scaffoldFiles(name, blurb, extraDeps = {}) {
   const deps = { "@prisma/client": "^6.8.0", ...extraDeps };
+
   return {
     "package.json": `${JSON.stringify(
       {
@@ -477,6 +485,7 @@ function initRepo(dir, author) {
 
 function addOrigin(name, dir) {
   const bare = join(ORIGINS, `${name}.git`);
+
   run("git", ["init", "-q", "--bare", "-b", "main", bare]);
   git(dir, ["remote", "add", "origin", bare]);
   git(dir, ["push", "-q", "--all", "origin"]);
@@ -511,11 +520,13 @@ function buildHero() {
 
   // --- repo + main history
   mkdirSync(HERO_DIR, { recursive: true });
+
   write(HERO_DIR, {
     ...scaffoldFiles(HERO, "Shared team inbox for support conversations.", { fastify: "^5.3.2" }),
     "prisma/schema.prisma": HERO_SCHEMA_PRISMA,
     "src/inbox.ts": `export interface Conversation {\n  id: number;\n  subject: string;\n  status: "open" | "resolved";\n}\n`,
   });
+
   initRepo(HERO_DIR, AUTHORS.maya);
   commitAll(HERO_DIR, "chore: scaffold service", { ...AUTHORS.maya, when: daysAgo(63) });
 
@@ -540,9 +551,11 @@ function buildHero() {
 
   // in_sync: current with main, carries the data-diff rows in its DB
   git(HERO_DIR, ["worktree", "add", "-q", "-b", "feature/message-threading", wt("message-threading"), "main"]);
+
   write(wt("message-threading"), {
     "src/threading.ts": `export function threadKey(parentId: number | null, id: number): string {\n  return parentId === null ? \`root:\${id}\` : \`reply:\${parentId}\`;\n}\n`,
   });
+
   commitAll(wt("message-threading"), "feat: thread replies under parent message", { ...AUTHORS.maya, when: minutesAgo(90) });
 
   // ahead: has its own migration, applied in its DB but not on main
@@ -561,12 +574,14 @@ function buildHero() {
 
   // --- databases: base (3 migrations + data) -> snapshot -> worktree clones -> late migration on base
   createDb(HERO_DB);
+
   psqlScript(
     HERO_DB,
     [LEDGER_DDL, m.init.sql, ledgerRow(m.init), m.tags.sql, ledgerRow(m.tags), m.attachments.sql, ledgerRow(m.attachments), HERO_SEED].join(
       "\n"
     )
   );
+
   createDb("helpdeck_snapshot", HERO_DB);
   comment("helpdeck_snapshot", { snapshotAt: daysAgo(5).toISOString() });
 
@@ -580,6 +595,7 @@ function buildHero() {
 
   // worktrees that are "rebased on main" also get the late migration applied
   const pinsApplied = [m.pins.sql, ledgerRow(m.pins)].join("\n");
+
   psqlScript("helpdeck_dev_feature_message_threading", [pinsApplied, HERO_DIFF].join("\n"));
   psqlScript("helpdeck_dev_fix_attachment_scanning", pinsApplied);
   psqlScript("helpdeck_dev_feature_read_receipts", [pinsApplied, m.receipts.sql, ledgerRow(m.receipts)].join("\n"));
@@ -596,6 +612,7 @@ function buildHero() {
     { when: hoursAgo(26), from: "helpdeck_dev_fix_smtp_retries" },
   ]) {
     const name = `${HERO_DB}_bak_${stamp(when)}`;
+
     createDb(name, "helpdeck_snapshot");
     comment(name, { clonedFrom: HERO_DB, clonedAt: when.toISOString(), promotedFrom: from });
   }
@@ -604,6 +621,7 @@ function buildHero() {
   createDb("helpdeck_dev_dark_mode_spike", "helpdeck_snapshot");
   comment("helpdeck_dev_dark_mode_spike", { clonedFrom: "helpdeck_snapshot", clonedAt: daysAgo(10).toISOString() });
   createDb("helpdeck_dev_billing_rework", "helpdeck_snapshot");
+
   comment("helpdeck_dev_billing_rework", {
     clonedFrom: "helpdeck_snapshot",
     clonedAt: daysAgo(8).toISOString(),
@@ -614,11 +632,14 @@ function buildHero() {
 function buildShell(shell) {
   const dir = join(DEMO_ROOT, shell.name);
   const m = migration(daysAgo(shell.ageDays), "init", shell.sql);
+
   mkdirSync(dir, { recursive: true });
+
   write(dir, {
     ...scaffoldFiles(shell.name, shell.blurb),
     "prisma/schema.prisma": `generator client {\n  provider = "prisma-client-js"\n}\n\ndatasource db {\n  provider = "postgresql"\n  url      = env("DATABASE_URL")\n}\n`,
   });
+
   initRepo(dir, shell.author);
   commitAll(dir, "chore: scaffold service", { ...shell.author, when: daysAgo(shell.ageDays + 1) });
   writeMigration(dir, m);
@@ -629,6 +650,7 @@ function buildShell(shell) {
   createDb(shell.db);
   psqlScript(shell.db, [LEDGER_DDL, m.sql, ledgerRow(m)].join("\n"));
   const snapshot = `${shell.db.replace(/_development$/, "")}_snapshot`;
+
   createDb(snapshot, shell.db);
   comment(snapshot, { snapshotAt: daysAgo(2).toISOString() });
 }
@@ -642,6 +664,7 @@ function pgCtl(args) {
 function pgReady() {
   try {
     run(pgBin("pg_isready"), ["-h", "localhost", "-p", PGPORT, "-q"]);
+
     return true;
   } catch {
     return false;
@@ -652,6 +675,7 @@ function startCluster() {
   if (pgReady()) {
     return;
   }
+
   pgCtl(["start", "-w"]);
 }
 
@@ -659,6 +683,7 @@ function initCluster() {
   if (pgReady()) {
     throw new Error(`something is already listening on port ${PGPORT} — stop it first`);
   }
+
   run(pgBin("initdb"), ["-D", PGDATA, "-U", PGUSER, "-A", "trust", "-E", "UTF8"], { stdio: ["pipe", "ignore", "inherit"] });
   startCluster();
 }
@@ -673,11 +698,13 @@ function stageOriginDrift() {
   git(TMP_CLONE, ["config", "user.name", AUTHORS.alba.name]);
   git(TMP_CLONE, ["config", "user.email", AUTHORS.alba.email]);
   git(TMP_CLONE, ["config", "commit.gpgsign", "false"]);
+
   const m = migration(
     hoursAgo(2),
     "add_billing_flags",
     `ALTER TABLE "conversations" ADD COLUMN "billing_flag" boolean NOT NULL DEFAULT false;\n`
   );
+
   writeMigration(TMP_CLONE, m);
   commitAll(TMP_CLONE, "feat: flag billing conversations", { ...AUTHORS.alba, when: m.at });
   git(TMP_CLONE, ["push", "-q", "origin", "main"]);
@@ -694,7 +721,9 @@ function unstageOriginDrift() {
 
 function stageSlugCollision() {
   const dir = join(DEMO_ROOT, `${HERO}-scanning-collision`);
+
   git(HERO_DIR, ["worktree", "add", "-q", "-b", "fix_attachment_scanning", dir, "main"]);
+
   console.log(
     `slug collision staged: fix_attachment_scanning and fix/attachment-scanning both map to helpdeck_dev_fix_attachment_scanning.`
   );
@@ -702,6 +731,7 @@ function stageSlugCollision() {
 
 function unstageSlugCollision() {
   const dir = join(DEMO_ROOT, `${HERO}-scanning-collision`);
+
   git(HERO_DIR, ["worktree", "remove", "--force", dir]);
   git(HERO_DIR, ["branch", "-q", "-D", "fix_attachment_scanning"]);
   console.log("slug collision cleared.");
@@ -713,9 +743,11 @@ function up() {
   if (existsSync(INFRA)) {
     throw new Error(`${INFRA} already exists — run \`node scripts/demo/demo-env.mjs nuke\` first`);
   }
+
   if (existsSync(DEMO_ROOT) && readdirSync(DEMO_ROOT).length > 0) {
     throw new Error(`${DEMO_ROOT} exists and is not empty — set BRANCHKIT_DEMO_ROOT to an unused directory`);
   }
+
   mkdirSync(ORIGINS, { recursive: true });
   mkdirSync(APP_DATA, { recursive: true });
 
@@ -725,6 +757,7 @@ function up() {
 
   console.log(`→ building hero project (${HERO}) with worktrees + staged situations`);
   buildHero();
+
   for (const shell of SHELLS) {
     console.log(`→ building shell project (${shell.name})`);
     buildShell(shell);
@@ -746,11 +779,13 @@ function nuke() {
   if (!existsSync(INFRA)) {
     throw new Error(`${INFRA} not found — nothing to remove`);
   }
+
   try {
     pgCtl(["stop", "-m", "fast"]);
   } catch {
     // already stopped
   }
+
   rmSync(DEMO_ROOT, { recursive: true, force: true });
   console.log(`removed ${DEMO_ROOT}`);
 }
@@ -763,6 +798,7 @@ function writeSeedFile() {
     ...SHELLS.map((shell) => ({ name: shell.title, repoDir: join(DEMO_ROOT, shell.name), connectionString: url(shell.db) })),
     { name: "Helpdeck", repoDir: HERO_DIR, connectionString: url(HERO_DB) },
   ];
+
   writeFileSync(SEED_FILE, `${JSON.stringify(entries, null, 2)}\n`);
 }
 
@@ -770,14 +806,19 @@ function app(fresh) {
   const bin = join(REPO_ROOT, "apps/desktop/node_modules/.bin/electron-vite");
   // "fresh" launches with an empty, unseeded state dir — for onboarding/wizard shots.
   const dataDir = fresh ? join(INFRA, "app-data-fresh") : APP_DATA;
+
   if (fresh) {
     rmSync(dataDir, { recursive: true, force: true });
   }
+
   mkdirSync(dataDir, { recursive: true });
+
   if (!fresh) {
     writeSeedFile();
   }
+
   startCluster();
+
   const child = spawn(bin, ["dev"], {
     cwd: join(REPO_ROOT, "apps/desktop"),
     env: {
@@ -788,6 +829,7 @@ function app(fresh) {
     },
     stdio: "inherit",
   });
+
   child.on("exit", (code) => process.exit(code ?? 0));
 }
 
@@ -796,11 +838,14 @@ function info() {
   console.log(`app data:   ${APP_DATA} (isolated via BRANCHKIT_USER_DATA)`);
   console.log(`cluster:    localhost:${PGPORT} (PGDATA ${PGDATA})`);
   console.log(`hero:       ${HERO_DIR} → ${url(HERO_DB)}`);
+
   for (const shell of SHELLS) {
     console.log(`shell:      ${join(DEMO_ROOT, shell.name)} → ${url(shell.db)}`);
   }
+
   if (pgReady()) {
     console.log("\ndatabases:");
+
     console.log(
       run(pgBin("psql"), [
         "-X",
@@ -833,6 +878,7 @@ const SITUATIONS = {
 
 function main() {
   const [command, arg] = process.argv.slice(2);
+
   switch (command) {
     case "up":
       return up();
@@ -846,19 +892,24 @@ function main() {
       if (arg === "start") {
         return startCluster();
       }
+
       if (arg === "stop") {
         return pgCtl(["stop", "-m", "fast"]);
       }
+
       if (arg === "status") {
         return console.log(pgReady() ? `running on :${PGPORT}` : "stopped");
       }
+
       throw new Error("usage: pg start|stop|status");
     case "stage":
     case "unstage": {
       const situation = SITUATIONS[arg];
+
       if (!situation) {
         throw new Error(`unknown situation "${arg}" — one of: ${Object.keys(SITUATIONS).join(", ")}`);
       }
+
       return situation[command]();
     }
     default:

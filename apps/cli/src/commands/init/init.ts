@@ -58,16 +58,22 @@ async function guidedInit(
   let moved: Moved | null;
   let agents: AgentSetup;
   let toolsReady: boolean;
+
   terminal.enter();
+
   try {
     const outcome = await confirmSummary(setup, terminal, screen, Boolean(opts.firstRun));
+
     if (outcome !== "saved") {
       screen.keep();
       io.err(setup.hasSaved ? "nothing changed" : "nothing saved — run `branchkit init` to set this repo up");
+
       return { agents: null, built: false, ignored: null, moved: null, outcome };
     }
+
     // The summary stays on screen with its answer, and where that went, in place of the question.
     const accepted = { ...(await setup.summary()), leave: "", savedIn: setup.shownPath() };
+
     setup.save();
     screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();
@@ -79,15 +85,19 @@ async function guidedInit(
   } finally {
     terminal.leave();
   }
+
   const built = toolsReady && opts.snapshot !== false && !setup.hasSnapshot();
+
   if (built) {
     await withProgress(terminal, "build the first snapshot", (onEvent) => setup.buildSnapshot(onEvent)).catch(snapshotFailed);
   }
+
   return { agents, built, ignored, moved, outcome: "saved" };
 }
 
 function snapshotFailed(error: unknown): never {
   const reason = messageOf(error);
+
   throw new CodedError(`the setup is saved, but building the first snapshot failed: ${reason} — \`branchkit new\` tries it again`, {
     cause: error,
     code: "SNAPSHOT_FAILED",
@@ -103,38 +113,50 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
   let left: string | null = null;
   let moved: Moved | null = null;
   const guided = Boolean(io.interactive && !globals.yes);
+
   if (guided) {
     const done = await guidedInit(setup, opts, io, injected ?? processTerminal(io, { inline: true }));
+
     if (done.outcome !== "saved") {
       return done.outcome;
     }
+
     ({ agents, built, ignored, moved } = done);
   } else {
     if (setup.draft.base === null) {
       await refuseSeveralBases(setup.mainWorktreeRoot, setup.draft.envKey);
+
       throw new RefusalError("no base database found — pass --url postgres://user:password@localhost:5432/database", {
         code: "NO_CONNECTION_STRING",
       });
     }
+
     if (setup.draft.base.problem !== null) {
       throw new RefusalError(setup.draft.base.problem, { code: setup.draft.base.code });
     }
+
     const envProblem = await setup.envProblem();
+
     if (envProblem !== null) {
       throw new RefusalError(envProblem, { code: "BAD_ENV_FILE" });
     }
+
     left = await setup.leftBy(setup.draft.base);
     setup.save();
     // Nobody to ask: the worktrees' files stay as they are, and this says so. A later run has no switch to offer the move for.
     const old = await setup.oldEnvLines();
+
     if (old.length > 0) {
       const { from, to } = movedText(old);
+
       io.err(
         `note: ${plural(old.length, "worktree")} still ${old.length === 1 ? "has its" : "have their"} database URL as ${from} — \`branchkit new\` there writes ${to}, and the old line is yours to remove`
       );
     }
+
     if (opts.snapshot !== false && !setup.hasSnapshot()) {
       const issue = setup.toolsIssue();
+
       if (issue) {
         io.err(`warning: no snapshot built — ${issue.message}`);
       } else {
@@ -143,6 +165,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
       }
     }
   }
+
   const result = {
     base: setup.baseName,
     envFile: setup.draft.envFile,
@@ -150,6 +173,7 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     file: setup.path,
     snapshotBuilt: built,
   };
+
   const lines = [
     // The guided setup has drawn where it was saved.
     ...(guided ? [] : [`Saved for this repo in ${setup.path}`]),
@@ -163,7 +187,9 @@ export async function runInit(globals: Globals, io: Io, opts: InitOptions = {}, 
     ...(moved && moved.kept > 0 ? [`${plural(moved.kept, "worktree")} kept the old line: the new one could not be written there`] : []),
     nextStep(await setup.newTarget()),
   ];
+
   io.out(globals.json ? JSON.stringify(result) : lines.join("\n"));
+
   return "saved";
 }
 
