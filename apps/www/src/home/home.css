@@ -367,8 +367,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 @media (max-width: 760px) {
   .brand { margin-right: auto; } .top .small { display: inline-flex; } .top .toggle { display: grid; }
   .top:is([data-away=false], [data-open=all]) > .small { opacity: 0; visibility: hidden; }
-  /* All menus in one, which fills the screen, with room for the line at the bottom of an iPhone. A word opens right there. */
-  .top nav { position: absolute; top: 100%; left: 0; right: 0; display: none; height: calc(100dvh - 64px); padding: 4px var(--gutter) calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); }
+  /* All menus in one, which fills the screen, with room for the line at the bottom of an iPhone. A word opens right there. With `absolute`,
+     Safari on an iPhone keeps a dark strip behind its bar after the menu closes. `fixed` needs a bar without a transform or a filter. */
+  .top nav { position: fixed; inset: 64px 0 0; display: none; padding: 4px var(--gutter) calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); }
   .top[data-open=all] nav { display: block; } html:has(.top[data-open=all]) { overflow: hidden; }
   .top nav ul { flex-direction: column; align-items: stretch; min-height: 100%; } .top li:not(.get) { border-bottom: 1px solid var(--line); }
   .top li:not(.get) > :is(a, button) { justify-content: space-between; width: 100%; min-height: 68px; padding: 0; font-size: 25px; letter-spacing: -.02em; color: var(--ink); } .top li:not(.get) > * > svg { width: 26px; height: 26px; margin: 0; color: var(--quiet); }
