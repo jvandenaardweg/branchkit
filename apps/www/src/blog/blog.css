@@ -86,7 +86,9 @@
 .where button::after { content: ""; position: absolute; left: 0; bottom: -1px; width: calc(var(--read, 0) * 100%); height: 2px; background: var(--leaf); }
 /* As high as fits below the bar. A longer list ends halfway a row, so that you see there is more. The columns are inside what scrolls:
    with a height of their own, the last parts would go into a column off the screen. */
-.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - 148px); max-height: calc(round(down, 100dvh - 180px, 44px) + 32px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
+.where .list { position: absolute; left: -1px; right: -1px; top: 100%; max-height: calc(100dvh - 148px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; padding: 10px 32px 18px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
+/* Not as a second `max-height` above: with `env()` in it, a browser without `round()` would end up without a limit. */
+@supports (max-height: round(down, 1px, 1px)) { .where .list { max-height: calc(round(down, 100dvh - 180px - env(safe-area-inset-bottom), 44px) + 32px); } }
 .where ul { columns: 2; column-gap: 40px; }
 /* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
 .where:has([aria-expanded=true])::before { content: ""; position: absolute; top: 100%; left: 50%; width: 100vw; height: 100vh; translate: -50% 0; background: rgb(0 0 0 / .5); }
