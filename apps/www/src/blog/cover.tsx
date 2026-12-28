@@ -8,7 +8,7 @@ const place: Place = (x, y) => [round(96 + x * 288), round(104 + y * 152)];
 /** The picture of an article, on its card and at the top of its page. It is a still: only the figures in the text move. */
 export function Cover({ scene }: { scene: Scene }) {
   return (
-    <Picture size={SIZE} className="cover still in">
+    <Picture size={SIZE} still className="cover">
       <rect className="q" x={14} y={14} width={SIZE[0] - 28} height={SIZE[1] - 28} rx={2} />
       <Lines scene={scene} place={place} />
       {scene.things.map(([icon, left, top, ink, number]) => {

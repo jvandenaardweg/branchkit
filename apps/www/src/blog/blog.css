@@ -9,12 +9,8 @@
 /* The icons: lines, in the color of the text around them. */
 :is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- Top bar and footer ---------- */
-.blog .top .btn { margin-left: 6px; }
+/* ---------- Footer ---------- */
 .blog .foot { padding-inline: var(--in); }
-/* Unlike on the homepage, the button is there from the start. Next to it there is no room for GitHub, which is also in the footer. */
-@media (max-width: 600px) { .blog .top .btn { position: static; } } @media (min-width: 351px) and (max-width: 600px) { .blog .top .gh { display: none; } }
-@media (max-width: 380px) { .blog .top .btn { margin: 0; } }
 
 /* ---------- Opening ---------- */
 .a-head { padding: 56px var(--in) 48px; }
@@ -51,7 +47,6 @@
 
 /* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
 .cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
-.still, .still * { animation: none !important; } .still { pointer-events: none; }
 
 /* ---------- Overview ---------- */
 .filter { margin-top: -1px; }
@@ -102,8 +97,6 @@
 /* Not as a second `max-height` above: with `env()` in it, a browser without `round()` would end up without a limit. */
 @supports (max-height: round(down, 1px, 1px)) { .where .list { max-height: calc(round(down, 100dvh - var(--under) - 60px - env(safe-area-inset-bottom), 44px) + 32px); } }
 .where ul { columns: 2; column-gap: 40px; }
-/* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
-.where:has([aria-expanded=true]) + .with-side::before { content: ""; position: absolute; z-index: 11; top: 0; bottom: -100vh; left: 50%; width: 100vw; translate: -50% 0; background: rgb(0 0 0 / .5); }
 .where li { break-inside: avoid; }
 .where a { display: flex; align-items: center; gap: 20px; min-height: 44px; padding: 0 20px; font-size: 17px; }
 .where a::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid var(--edge); border-radius: 50%; }
@@ -236,6 +229,8 @@
   /* The bar with the contents is under the top bar. */
   html:has(.where) { scroll-padding-top: 172px; }
   .where { display: block; } .blog .cell::after { z-index: 13; } .with-side { position: relative; display: block; margin: 0; } .side { display: none; }
+  /* An open list covers the rest of the page, which stays where it is until a tap on it closes the list. */
+  .where:has([aria-expanded=true]) + .with-side::before { content: ""; position: absolute; z-index: 11; top: 0; bottom: -100vh; left: 50%; width: 100vw; translate: -50% 0; background: rgb(0 0 0 / .5); }
   .prose { margin-top: -1px; padding-inline: max(44px, 50% - 360px); } .prose > :is(*, p, ul, ol) { max-width: 720px; }
   .prose > .opening { max-width: 720px; margin-inline: 0; padding-inline: 44px; border-radius: 6px; }
   .with-cover .cover { padding-right: 16px; }

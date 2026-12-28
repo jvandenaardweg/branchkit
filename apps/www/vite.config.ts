@@ -26,8 +26,9 @@ export default defineConfig({
         crawlLinks: true,
         // blog.html and not blog/index.html, so the address is /blog, without a slash at the end.
         autoSubfolderIndex: false,
-        // The first is a file in public/, linked in the footer. The second is only for the dev server.
-        filter: ({ path }) => path !== "/index.md" && path !== "/library",
+        // The first is a file in public/, linked in the footer. The second is only for the dev server. A link to a part of the
+        // homepage, such as /#start, is no page of its own.
+        filter: ({ path }) => path !== "/index.md" && path !== "/library" && !path.includes("#"),
       },
     }),
     react(),

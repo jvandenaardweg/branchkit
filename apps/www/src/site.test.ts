@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
-import { INSTALL, INSTALLS, PROMPT, SITE } from "./home/commands";
+import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
 import worker from "./worker";
 
 const start = vi.hoisted(() => ({ fetch: vi.fn<(request: Request) => Promise<Response>>() }));
@@ -65,6 +65,18 @@ describe("a page", () => {
     expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
     for (const { title } of newest) {
       expect(block).toContain(`<b>${title}</b>`);
+    }
+  });
+
+  it("has links in the top bar that work without a script", async () => {
+    for (const path of ["/", "/blog"]) {
+      const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
+      const found = [...links.matchAll(/href="(.*?)">(.*?)</g)].map(([, href, name]) => [name, href]);
+      expect(found).toEqual([
+        ["Docs", expect.stringContaining(REPO)],
+        ["Blog", "/blog"],
+        ["GitHub", REPO],
+      ]);
     }
   });
 

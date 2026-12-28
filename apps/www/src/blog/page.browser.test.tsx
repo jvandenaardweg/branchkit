@@ -129,13 +129,10 @@ it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out .copy")).toEqual([]);
 });
 
-it.each([
-  ["prompt", PROMPT],
-  ["install", INSTALL],
-])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
-  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
-  await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
-  expect(counted).toEqual([`/c/${kind}-blog`]);
+it("copies the command with the big button, and counts it for the blog", async () => {
+  await userEvent.click($("[data-place=blog]"));
+  await expect.poll(() => navigator.clipboard.readText()).toBe(INSTALL);
+  expect(counted).toEqual(["/c/install-blog"]);
 });
 
 it("names the column of every cell in the table, for phones", () => {
@@ -361,6 +358,9 @@ describe("the contents of an article", () => {
     // The layer over the page does reach the bottom, and is not in the bar.
     expect(getComputedStyle(bar, "::before").content).toBe("none");
     expect(document.elementFromPoint(20, innerHeight - 4)).toBe($(".with-side"));
+    // A tablet that is turned has the contents next to the text, so there is no open list any more.
+    await page.viewport(1194, 834);
+    expect(getComputedStyle($(".with-side"), "::before").content).toBe("none");
   });
 
   it("close with Escape and with a tap on something else", async () => {

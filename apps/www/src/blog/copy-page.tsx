@@ -2,11 +2,11 @@ import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { SITE } from "../home/commands";
+import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import type { ICONS } from "../home/drawing";
 import { articlePath, markdownPath } from "./articles";
 import type { Article } from "./articles";
-import { useDisclosure } from "./disclosure";
 import { articleMarkdown } from "./markdown";
 import { useCopy } from "./use-copy";
 

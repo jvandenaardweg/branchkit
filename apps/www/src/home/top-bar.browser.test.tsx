@@ -1,0 +1,432 @@
+/** The bar on top of every page in a real Chrome, used as a visitor does. */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page, userEvent } from "vitest/browser";
+
+// Before the pages, one of which brings blog.css: on the website that comes last too.
+import "../styles/app.css";
+import "./home.css";
+
+import { ALL, ARTICLES, articlePath } from "../blog/articles";
+import { ArticlePage, BlogPage } from "../blog/page";
+import * as text from "../blog/postgres-database-per-git-worktree.mdx";
+import { INSTALL, PROMPT } from "./commands";
+import { HomePage } from "./page";
+import { $, $$ } from "./stage";
+
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root;
+/** The addresses that were asked for to count a click. */
+let counted: string[];
+
+async function open(what: ReactNode, screen = { width: 1280, height: 800 }): Promise<void> {
+  await page.viewport(screen.width, screen.height);
+  await act(() => root.render(what));
+}
+const PHONE = { width: 390, height: 800 };
+
+const word = (name: string): HTMLElement => $(`.top [aria-controls=menu-${name}]`);
+const toggle = (): HTMLElement => $(".toggle");
+/** The words whose menu is open, which is also what the visitor sees. */
+const opened = (): string[] => {
+  const names = $$(".top li > button[aria-expanded=true]").map(({ textContent }) => textContent);
+  const seen = $$(".top li:not(.get) > .drop, .top .get > .drop").filter((menu) => menu.checkVisibility() && !menu.hidden);
+  expect(seen.map(({ id }) => id)).toEqual(names.map((name) => `menu-${name}`));
+  return names;
+};
+const isSeen = (query: string): boolean => $(query).checkVisibility({ visibilityProperty: true });
+const scrollDown = (): void => $("#agents").scrollIntoView({ behavior: "instant" });
+const rest = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+beforeEach(() => {
+  counted = [];
+  scrollTo({ top: 0, behavior: "instant" });
+  const real = window.fetch.bind(window);
+  vi.spyOn(window, "fetch").mockImplementation((address, options) => {
+    if (!String(address).startsWith("/c/")) {
+      return real(address, options);
+    }
+    counted.push(String(address));
+    return Promise.resolve(new Response());
+  });
+  const place = document.createElement("div");
+  document.body.append(place);
+  root = createRoot(place);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  // Not on the bar, where the next test would start with an open menu.
+  await userEvent.unhover(document.body);
+  await act(() => root.unmount());
+  document.body.replaceChildren();
+  document.documentElement.classList.remove("plays");
+  history.replaceState(null, "", location.pathname);
+  await page.viewport(1280, 800);
+});
+
+describe("a menu", () => {
+  it("opens and closes with a click on its word, one at a time", async () => {
+    await open(<HomePage />);
+    expect(opened()).toEqual([]);
+    for (const name of ["Product", "Docs", "Blog", "Install"]) {
+      await userEvent.click(word(name));
+      expect(opened()).toEqual([name]);
+    }
+    await userEvent.click(word("Install"));
+    expect(opened()).toEqual([]);
+  });
+
+  it("opens for a mouse that rests on its word, and closes when that leaves", async () => {
+    await open(<HomePage />);
+    await userEvent.hover(word("Product"));
+    expect(opened()).toEqual([]);
+    await expect.poll(opened).toEqual(["Product"]);
+    // On to the next word, and from there into its menu.
+    await userEvent.hover(word("Docs"));
+    await expect.poll(opened).toEqual(["Docs"]);
+    await userEvent.hover($("#menu-Docs a:last-child"));
+    await rest(400);
+    expect(opened()).toEqual(["Docs"]);
+    await userEvent.hover($(".install"));
+    await expect.poll(opened).toEqual([]);
+  });
+
+  it("doesn't open for a mouse that only passes by", async () => {
+    await open(<HomePage />);
+    await userEvent.hover(word("Docs"));
+    await userEvent.hover($(".top .out"));
+    await rest(300);
+    expect(opened()).toEqual([]);
+    // Nor for a finger, which has its tap for that.
+    word("Docs").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+    $(".top").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "touch" }));
+    await rest(300);
+    expect(opened()).toEqual([]);
+  });
+
+  it("stays when the mouse leaves after a click, also on a menu that was open already", async () => {
+    await open(<HomePage />);
+    await userEvent.hover(word("Install"));
+    await expect.poll(opened).toEqual(["Install"]);
+    await userEvent.click(word("Install"));
+    await userEvent.hover($("#h-close"));
+    await rest(400);
+    expect(opened()).toEqual(["Install"]);
+  });
+
+  it("works with the keyboard: what is in it comes right after its word, and Escape goes back there", async () => {
+    await open(<HomePage />);
+    word("Docs").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(opened()).toEqual(["Docs"]);
+    for (const link of $$("#menu-Docs a")) {
+      await userEvent.tab();
+      expect(document.activeElement).toBe(link);
+    }
+    await userEvent.keyboard("{Escape}");
+    expect(opened()).toEqual([]);
+    expect(document.activeElement).toBe(word("Docs"));
+    // It closes by itself when the focus goes on to the page.
+    word("Install").focus();
+    await userEvent.keyboard("{Enter}");
+    for (let i = 0; i < 3; i++) {
+      expect(opened()).toEqual(["Install"]);
+      await userEvent.tab();
+    }
+    expect(document.activeElement?.closest(".top")).toBeNull();
+    await expect.poll(opened).toEqual([]);
+  });
+
+  it("closes with a click on the page, on the empty part of the bar and on a link", async () => {
+    await open(<HomePage />);
+    const elsewhere = [() => userEvent.click($(".top"), { position: { x: 4, y: 4 } }), () => userEvent.click($(".lede"), { force: true })];
+    for (const click of elsewhere) {
+      await userEvent.click(word("Blog"));
+      expect(opened()).toEqual(["Blog"]);
+      await click();
+      expect(opened()).toEqual([]);
+    }
+    await userEvent.click(word("Product"));
+    await userEvent.click($("#menu-Product a:nth-child(2)"));
+    expect(opened()).toEqual([]);
+    await expect.poll(() => Math.round($("#agents").getBoundingClientRect().top), { timeout: 4000 }).toBe(112);
+  });
+
+  it("comes down once, and not again when the mouse goes on to the next word", async () => {
+    await open(<HomePage />);
+    const motion = (name: string) => $(`#menu-${name}`).getAnimations().length;
+    await userEvent.click(word("Docs"));
+    expect(motion("Docs")).toBe(1);
+    await userEvent.click(word("Blog"));
+    expect(motion("Blog")).toBe(0);
+  });
+
+  it("has pictures that don’t move, which are only there while it is open", async () => {
+    await open(<HomePage />);
+    const pictures = () => $$(".top .pic");
+    expect(pictures()).toEqual([]);
+    await userEvent.click(word("Product"));
+    expect(pictures()).toHaveLength(3);
+    for (const picture of pictures()) {
+      expect(picture.checkVisibility()).toBe(true);
+      expect(picture.getAnimations({ subtree: true }).filter((motion) => motion instanceof CSSAnimation)).toEqual([]);
+      expect(getComputedStyle($(".g", picture)).color).toBe("rgb(47, 191, 125)");
+    }
+    await userEvent.click(word("Product"));
+    expect(pictures()).toEqual([]);
+  });
+});
+
+describe("the menu to install", () => {
+  it.each([
+    ["prompt", PROMPT],
+    ["install", INSTALL],
+  ])("copies the %s, which is what it shows", async (kind, copied) => {
+    await open(<HomePage />);
+    await userEvent.click(word("Install"));
+    const button = $(`#menu-Install [data-copy=${kind}]`);
+    await userEvent.click(button);
+    await expect.poll(() => button.textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(copied);
+    expect($("code", button.parentElement as HTMLElement).textContent).toBe(copied);
+    expect(counted).toEqual([`/c/${kind}-header`]);
+    // The text is right there, so there is no panel that says it again.
+    expect($$(".said")).toEqual([]);
+    expect(opened()).toEqual(["Install"]);
+  });
+
+  it("stays open where the clipboard is blocked, and selects the text when nothing works", async () => {
+    await open(<BlogPage />);
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    await userEvent.click(word("Install"));
+    const button = $("#menu-Install [data-copy=install]");
+    await userEvent.click(button);
+    await expect.poll(() => button.textContent).toBe("Copied");
+    expect(opened()).toEqual(["Install"]);
+    expect(counted).toEqual(["/c/install-blog-header"]);
+    vi.spyOn(document, "execCommand").mockReturnValue(false);
+    await userEvent.click(button);
+    await expect.poll(() => button.textContent).toBe("Copy failed");
+    expect(String(getSelection())).toBe(INSTALL);
+    expect(opened()).toEqual(["Install"]);
+  });
+});
+
+describe("the bar", () => {
+  const hrefs = (name: string) => $$(`#menu-${name} a`).map((link) => link.getAttribute("href"));
+
+  it("goes to parts of the homepage that exist, from every page", async () => {
+    await open(<HomePage />);
+    const parts = hrefs("Product");
+    expect(parts).toHaveLength(3);
+    for (const part of parts) {
+      expect($(part as string).matches("section")).toBe(true);
+    }
+    await open(<BlogPage />);
+    expect(hrefs("Product")).toEqual(parts.map((part) => `/${part}`));
+    expect($(".brand").getAttribute("href")).toBe("/");
+  });
+
+  it("says which page this is", async () => {
+    const here = () => $$(".top [aria-current]").map((link) => link.getAttribute("href") ?? link.textContent);
+    await open(<HomePage />);
+    expect(here()).toEqual([]);
+    await open(<BlogPage />);
+    expect(here()).toEqual(["Blog", "/blog"]);
+    await open(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+    expect(here()).toEqual(["Blog", articlePath(ARTICLES.worktrees.slug)]);
+  });
+
+  it("has the two newest articles, with a date only while the menu is open", async () => {
+    await open(<BlogPage articles={[]} />);
+    expect(hrefs("Blog")).toEqual([...ALL.slice(0, 2).map(({ slug }) => articlePath(slug)), "/blog"]);
+    expect($$("time")).toEqual([]);
+    await userEvent.click(word("Blog"));
+    expect($$("#menu-Blog time").map(({ textContent }) => textContent)).toEqual(["27 Dec 2026", "26 Dec 2026"]);
+  });
+
+  it("has a quiet button next to the large ones of the homepage, and shows where it ends after a scroll", async () => {
+    await open(<HomePage />);
+    const look = () => [
+      getComputedStyle(word("Install")).backgroundColor !== "rgba(0, 0, 0, 0)",
+      getComputedStyle($(".top"), "::before").opacity === "1",
+    ];
+    await expect.poll(look).toEqual([false, false]);
+    scrollTo({ top: 40, behavior: "instant" });
+    await expect.poll(look).toEqual([false, true]);
+    scrollDown();
+    await expect.poll(look).toEqual([true, true]);
+    scrollTo({ top: 0, behavior: "instant" });
+    await expect.poll(look).toEqual([false, false]);
+    // On a low screen the large ones are further down.
+    await page.viewport(1280, 300);
+    await expect.poll(look).toEqual([true, false]);
+    await page.viewport(1280, 800);
+    await open(<BlogPage />);
+    await expect.poll(look).toEqual([true, false]);
+  });
+
+  it.each([1920, 1280, 1000, 999, 761, 760, 430, 360, 345, 344, 320, 280])(
+    "fits on a screen of %i px, with every menu open",
+    async (width) => {
+      await open(<BlogPage />, { width, height: 700 });
+      const overlaps = (): number => {
+        const parts = $$(".brand, .top > .btn, .toggle, .top li > :is(a, button)")
+          .filter((part) => part.checkVisibility({ visibilityProperty: true }))
+          .map((part) => part.getBoundingClientRect());
+        const [last] = parts.toSorted((a, b) => b.right - a.right);
+        expect(last.right).toBeLessThanOrEqual(innerWidth);
+        return parts.filter((a, i) =>
+          parts.some((b, j) => j > i && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)
+        ).length;
+      };
+      expect(overlaps()).toBe(0);
+      if (width <= 760) {
+        await userEvent.click(toggle());
+      }
+      for (const name of ["Product", "Docs", "Blog", ...(width > 760 ? ["Install"] : [])]) {
+        await userEvent.click(word(name));
+        expect(opened()).toEqual([name]);
+        expect(overlaps()).toBe(0);
+        expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
+        for (const part of $$(`#menu-${name} > div > *`)) {
+          expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth + 1);
+        }
+      }
+    }
+  );
+
+  it("keeps a menu that is higher than the screen in reach", async () => {
+    await open(<BlogPage />, { width: 852, height: 340 });
+    await userEvent.click(word("Install"));
+    const menu = $("#menu-Install");
+    expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight + 1);
+    expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
+  });
+});
+
+describe("on a phone", () => {
+  const isOpen = (): boolean => {
+    const shows = isSeen(".top nav");
+    expect(toggle().getAttribute("aria-expanded")).toBe(String(shows));
+    return shows;
+  };
+
+  it("has everything in one menu, which fills the screen and holds the page still", async () => {
+    await open(<HomePage />, PHONE);
+    scrollDown();
+    const place = scrollY;
+    expect(isOpen()).toBe(false);
+    // Not with Playwright, which scrolls the page itself before it clicks.
+    await act(() => toggle().click());
+    expect(isOpen()).toBe(true);
+    const { top, bottom, width } = $(".top nav").getBoundingClientRect();
+    expect([top, bottom, width]).toEqual([64, innerHeight, innerWidth]);
+    expect(getComputedStyle(document.documentElement).overflowY).toBe("hidden");
+    expect(scrollY).toBe(place);
+    expect(
+      $$(".top li > *")
+        .filter((part) => part.checkVisibility())
+        .map(({ textContent }) => textContent.slice(0, 7))
+    ).toEqual([
+      "Product",
+      "Docs",
+      "Blog",
+      "GitHub",
+      // Both ways to install, at the bottom.
+      "With yo",
+    ]);
+    expect($$("#menu-Install .btn").map((button) => button.checkVisibility())).toEqual([true, true]);
+    await userEvent.click(toggle());
+    expect(isOpen()).toBe(false);
+    expect(getComputedStyle(document.documentElement).overflowY).not.toBe("hidden");
+  });
+
+  it("opens one word at a time in there, without pictures", async () => {
+    await open(<HomePage />, PHONE);
+    await userEvent.click(toggle());
+    await userEvent.click(word("Product"));
+    expect(opened()).toEqual(["Product"]);
+    expect($$(".top .pic").filter((picture) => picture.checkVisibility())).toEqual([]);
+    await userEvent.click(word("Docs"));
+    expect(opened()).toEqual(["Docs"]);
+    await userEvent.click(word("Docs"));
+    expect(opened()).toEqual([]);
+    // A mouse on a narrow window changes nothing by itself.
+    await userEvent.hover(word("Blog"));
+    await userEvent.unhover(word("Blog"));
+    await rest(400);
+    expect([opened(), isOpen()]).toEqual([[], true]);
+    // The next time everything is closed again.
+    await userEvent.click(word("Blog"));
+    await userEvent.click(toggle());
+    await userEvent.click(toggle());
+    expect(opened()).toEqual([]);
+  });
+
+  it("leaves no dark layer over the page when the phone is turned", async () => {
+    await open(<HomePage />, PHONE);
+    const layer = () => getComputedStyle($(".top"), "::after").content;
+    await userEvent.click(toggle());
+    await page.viewport(PHONE.height, PHONE.width);
+    expect([opened(), layer()]).toEqual([[], "none"]);
+    await userEvent.click(word("Docs"));
+    expect(opened()).toEqual(["Docs"]);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(word("Docs"));
+    expect([opened(), layer()]).toEqual([["Docs"], '""']);
+    await page.viewport(PHONE.width, PHONE.height);
+    expect(layer()).toBe("none");
+  });
+
+  it("closes with Escape and with a link", async () => {
+    await open(<HomePage />, PHONE);
+    await userEvent.click(toggle());
+    await userEvent.click(word("Product"));
+    await userEvent.keyboard("{Escape}");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(toggle());
+    await userEvent.click(toggle());
+    await userEvent.click(word("Product"));
+    await userEvent.click($("#menu-Product a:nth-child(3)"));
+    expect(isOpen()).toBe(false);
+    await expect.poll(() => Math.round($("#keep").getBoundingClientRect().top), { timeout: 4000 }).toBe(112);
+  });
+
+  it("copies from the menu too, and shows there what was copied", async () => {
+    await open(<BlogPage />, PHONE);
+    await userEvent.click(toggle());
+    await userEvent.click($("#menu-Install [data-copy=install]"));
+    await expect.poll(() => $(".said-text").textContent).toBe(INSTALL);
+    expect(counted).toEqual(["/c/install-blog-header"]);
+    expect(isOpen()).toBe(true);
+    const { left, top } = $(".said").getBoundingClientRect();
+    expect($(".said").contains(document.elementFromPoint(left + 40, top + 70))).toBe(true);
+  });
+
+  it("has a copy button in the bar, except next to the large ones, in the menu and on the narrowest screens", async () => {
+    await open(<HomePage />, PHONE);
+    const button = () => isSeen(".top > .btn");
+    await expect.poll(button).toBe(false);
+    scrollDown();
+    await expect.poll(button).toBe(true);
+    await userEvent.click(toggle());
+    await expect.poll(button).toBe(false);
+    await userEvent.click(toggle());
+    await expect.poll(button).toBe(true);
+    await page.viewport(344, 700);
+    expect(button()).toBe(false);
+  });
+
+  it("moves nothing for who asked for less motion", async () => {
+    await cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await open(<HomePage />, PHONE);
+    await userEvent.click(toggle());
+    await userEvent.click(word("Docs"));
+    expect($(".top").getAnimations({ subtree: true })).toEqual([]);
+    await cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  });
+});
