@@ -9,6 +9,7 @@ import "../styles/app.css";
 import "../home/home.css";
 
 import { INSTALL, PROMPT } from "../home/commands";
+import { FromBlog } from "../home/from-blog";
 import { $, $$ } from "../home/stage";
 import { ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
@@ -449,6 +450,41 @@ describe("the green squares", () => {
         await expectClear(canvas);
       }
     }
+  });
+
+  it.each([320, 390, 700, 1000, 1280])("are never behind the text of a card on the homepage on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    const long = made(3).map((article, i) => ({ ...article, title: "A long title about databases ".repeat(i + 1) }));
+    for (const articles of [undefined, made(1), long]) {
+      await show(null);
+      await show(<FromBlog articles={articles} />);
+      await document.fonts.ready;
+      const cards = $$(".from-blog li a");
+      expect(cards.length).toBeGreaterThan(0);
+      for (const card of cards) {
+        // The subject with the date, and the title: what expectClear looks at.
+        expect($$(":is(p, h3)", card)).toHaveLength(2);
+        await expectClear($("canvas", card) as HTMLCanvasElement);
+      }
+    }
+  });
+
+  it("stay clear of the title on the homepage when the screen gets narrower", async () => {
+    await motion("reduce");
+    await page.viewport(1440, 800);
+    await show(null);
+    await show(<FromBlog />);
+    await document.fonts.ready;
+    const canvas = $(".from-blog canvas") as HTMLCanvasElement;
+    await expectClear(canvas);
+    const before = [canvas.toDataURL(), canvas.width];
+    await page.viewport(1200, 800);
+    await expect.poll(() => canvas.toDataURL()).not.toBe(before[0]);
+    // The canvas itself is as large as it was.
+    expect(canvas.width).toBe(before[1]);
+    // The screen can get there in more than one step.
+    await vi.waitFor(() => expectClear(canvas), { timeout: 4000 });
   });
 
   it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
