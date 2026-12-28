@@ -64,6 +64,7 @@ export async function keepOldRows(client: Client): Promise<void> {
 
   const catalog = await readCatalog(client);
   const varying = await readVarying(client, catalog);
+
   await client.query("BEGIN");
   // Not something for an event trigger of the project to see.
   await client.query("SET LOCAL session_replication_role = replica");
@@ -103,6 +104,7 @@ async function readOldRows(client: Client): Promise<Map<string, { columns: Map<s
 
   for (const { column, copy, kept, name, schema } of rows) {
     const table = qualified(schema, name);
+
     old.set(table, { columns: (old.get(table)?.columns ?? new Map<string, string>()).set(quoteIdent(column), kept), copy });
   }
 
@@ -196,6 +198,7 @@ function varyingValues(table: Table, varying: Map<string, Map<string, boolean>>)
 const AGE = "branchkit_age";
 /** Enough rows of a migration to tell which numbers it gave. */
 const ENOUGH = 100;
+
 /** Below this many rows, two people can have changed every one of them. */
 export const FEW_ROWS = 5;
 const [IN_BASE, IN_BRANCH] = ["pg_temp.in_base", "pg_temp.in_branch"];
@@ -257,6 +260,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   const sortOutNumbers = async (table: Table, counted: Counted, mine: Range[]): Promise<void> => {
     const { columns, compared, from, name } = table;
     const varies = varying.get(name) as Map<string, boolean>;
+
     await load(table, columns, mine.map((range) => isPast(counted, range)).join(" OR "));
     const hasNumber = `o.${counted.column} = t.${counted.column}`;
 
@@ -290,6 +294,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
 
       if (!((await linesUp(IN_BASE)) && (await linesUp(IN_BRANCH)))) {
         const isInBoth = [IN_BASE, IN_BRANCH].map((copy) => `EXISTS (SELECT FROM ${copy} o WHERE ${isSame})`).join(" AND ");
+
         await takeOut(table, `${isIn(counted, range)} AND NOT (${isInBoth})`);
       }
     }
@@ -407,6 +412,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
         // One by one: Postgres goes through the whole copy for every row when it is NOT (… OR …).
         const isGone = [IN_BASE, IN_BRANCH].map((copy) => `NOT ${hasRow(copy, "t", table)}`);
         const pointing = new Set(catalog.foreignKeys.flatMap(({ child, childColumns }) => (child === name ? childColumns : [])));
+
         madeUp.add(name);
         await takeOut(table, [isWritten, ...isGone].join(" AND "), isRandom ? [] : told.filter((column) => !pointing.has(column)));
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
@@ -436,6 +442,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
         const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
         // What pointed at nothing before the migrations is not theirs.
         const isLeft = `${isWritten} AND ${isSet} AND NOT EXISTS (SELECT FROM ${parent.from} p WHERE ${pointsAt("p", "t", foreignKey)})`;
+
         more = (await takeOut(child, isLeft)) || more;
       }
     }

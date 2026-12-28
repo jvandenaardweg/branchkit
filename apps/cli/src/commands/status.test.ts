@@ -104,6 +104,7 @@ describe("statusLines", () => {
   it("says of the base only what is wrong with its migrations", () => {
     const migrations = { ...(own.migrations as MigrationStatus), ahead: [], state: "in_sync" as const };
     const primary: Status = { ...own, checkpoints: [], clonedAt: null, database: "shop_development", from: null, state: "primary" };
+
     expect(lines({ ...own, migrations }).join("\n")).toContain("✓ same migrations");
     expect(lines({ ...primary, migrations }).join("\n")).not.toContain("Migrations");
 
@@ -123,6 +124,7 @@ describe("statusLines", () => {
     ]);
 
     const base = lines({ ...own, state: "primary", uncheckedMigrations }).join("\n");
+
     expect(base).toContain("Branchkit can check only one folder\n");
   });
 
@@ -150,6 +152,7 @@ describe("statusLines", () => {
 
     // One that leads to the base only counts when nothing overrides it.
     const onBase = [{ ...setting, branch: null, database: "shop_development" }];
+
     expect(lines({ ...own, settings: onBase })).toEqual(lines(own));
 
     expect(lines({ ...own, settings: onBase }, 1, false, onBase)).toContain(
@@ -161,6 +164,7 @@ describe("statusLines", () => {
     const setting = { branch: "b", database: "shop_dev_b", file: ".env.\u001B[2Ax", key: "DATABASE_URL" };
     const clients = [{ command: "no\u001B[2Ade", connections: 1, databases: [DB], pid: 1 }];
     const text = lines({ ...own, apps: { clients, state: "ok", wrong: [] }, branch: "a\u009B2A", settings: [setting] }).join("\n");
+
     expect(text).toContain(String.raw`DATABASE_URL in .env.\x1b[2Ax leads to`);
     expect(text).toContain(String.raw`✓ no\x1b[2Ade (pid 1) uses`);
     expect(text).toContain(String.raw`Branch       a\x9b2A`);
@@ -211,6 +215,7 @@ describe("statusLines", () => {
     const refusal = 'refusing to use "shop_dev_test": it is a\u001B[2A test';
     const shown = String.raw`refusing to use "shop_dev_test": it is a\x1b[2A test`;
     const base: Status = { ...none, branch: "test", database: "shop_development", state: "base" };
+
     expect(lines(base, 1, false, [], refusal).at(-1)).toBe(`This worktree can't get its own database: ${shown}`);
     expect(lines({ ...base, state: "primary" }, 1, true, [], refusal).at(-1)).toBe(`This branch can't get its own database: ${shown}`);
   });

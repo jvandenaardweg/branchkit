@@ -244,6 +244,7 @@ async function installProgram(
 
 async function installForNode(release: Release, staging: string): Promise<void> {
   const file = join(staging, "branchkit.cjs");
+
   writeFileSync(file, await downloadChecked(release, "branchkit.cjs", release.sha256), { mode: 0o755 });
   const problem = problemWith(file, release.version);
 
@@ -330,10 +331,12 @@ export async function installRelease(release: Release): Promise<{ notes: string[
   assertManaged();
   // Asked before the swap: afterwards the installed skill is an older version's either way.
   const refreshSkill = skillInstalled();
+
   removeLeftovers();
   const staging = mkdtempSync(installedFile("new-"));
   const clean = (): void => rmSync(staging, { force: true, recursive: true });
   const stop = (): never => process.exit(130);
+
   process.once("exit", clean).once("SIGINT", stop).once("SIGTERM", stop).once("SIGHUP", stop);
 
   const { notes, updated } = await replaceWith(release, staging).finally(() => {
@@ -344,6 +347,7 @@ export async function installRelease(release: Release): Promise<{ notes: string[
   if (updated && refreshSkill) {
     // The real file: the one for Node can be a link to the program by now.
     const { status } = start(realpathSync(managedFile()), "skill", "install");
+
     notes.push(status === 0 ? "updated the agent skill too" : "the agent skill could not be updated — run `branchkit skill install`");
   } else if (updated && existsSync(skillPath(homedir()))) {
     notes.push("the agent skill differs from the one Branchkit installed, so it was left alone — `branchkit skill install` replaces it");

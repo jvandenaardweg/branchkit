@@ -180,6 +180,7 @@ describe("runAction", () => {
   it("ensure requires a worktree path", async () => {
     const { ops } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "ensure" }, onEvent, undefined, ops)).rejects.toThrow(/ensure requires a worktree/);
   });
 
@@ -190,6 +191,7 @@ describe("runAction", () => {
     const { onEvent } = collect();
 
     const listWorktrees = () => Promise.resolve([{ path: dir, branch: "feature/foo", isMain: false, head: "bbb" }]);
+
     await runAction(makeDeps({ injection, listWorktrees }), { kind: "create", worktreePath: dir }, onEvent, undefined, ops);
 
     expect(await readFile(join(dir, ".env"), "utf8")).toContain("DATABASE_URL=postgres://u:p@localhost:5432/app_dev_wt_feature_foo");
@@ -239,6 +241,7 @@ describe("runAction", () => {
   it("promote requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "promote" }, onEvent, undefined, ops)).rejects.toThrow(/promote requires a worktree/);
     expect(calls).toEqual([]);
   });
@@ -272,6 +275,7 @@ describe("runAction", () => {
   it("drop requires a worktree path", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "drop" }, onEvent, undefined, ops)).rejects.toThrow(/drop requires a worktree/);
     expect(calls).toEqual([]);
   });
@@ -393,6 +397,7 @@ describe("runAction", () => {
   it("dropOrphan has rows that are nowhere else kept, unless the user asked for it", async () => {
     const { ops } = fakeOps(["app_dev_wt_gone"]);
     const kept: unknown[] = [];
+
     ops.dropWorktreeDb = (_ctx, _dbName, opts) => Promise.resolve(kept.push(opts?.keepLeftBehind));
     const { onEvent } = collect();
 
@@ -614,6 +619,7 @@ describe("runAction", () => {
   it("aborts before running when the signal is already aborted", async () => {
     const { ops, calls } = fakeOps();
     const { onEvent } = collect();
+
     await expect(runAction(makeDeps(), { kind: "refresh" }, onEvent, AbortSignal.abort(), ops)).rejects.toThrow(/cancelled/);
     expect(calls).toEqual([]);
   });

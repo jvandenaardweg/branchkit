@@ -190,6 +190,7 @@ describe("topology-service default instance", () => {
   it("getAndWatch() builds via the real ports, broadcasts to live windows, skips destroyed ones, and caches", async () => {
     const live = makeWin(false);
     const dead = makeWin(true);
+
     H.state.windows = [live, dead];
     H.state.snapshot = { kind: "refresh", runId: "r1", status: "rebuilding" };
     H.state.originFetch = { at: 42, error: null, ok: true };
@@ -224,6 +225,7 @@ describe("topology-service default instance", () => {
 
     // Second getAndWatch of the same id returns the warm cache without rebuilding.
     const again = await topo.getAndWatch("p1");
+
     expect(again.reachable).toBe(true);
     expect(H.buildTopology).toHaveBeenCalledTimes(1);
 
@@ -291,6 +293,7 @@ describe("topology-service default instance", () => {
 
     // refreshNow() polls immediately.
     const before = H.buildTopology.mock.calls.length;
+
     topo.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(H.buildTopology.mock.calls.length).toBe(before + 1);
@@ -322,6 +325,7 @@ describe("topology-service default instance", () => {
 
     topo.setActiveProject("e1"); // started → kicks a cycle; poll's build is now gated in-flight
     const ensured = topo.getAndWatch("e1"); // coalesces onto the same in-flight build
+
     topo.refreshNow(); // re-entrant while polling → queues an immediate follow-up poll
 
     H.state.gate = null;
@@ -350,6 +354,7 @@ describe("topology-service default instance", () => {
     });
 
     const pending = topo.getAndWatch("x1"); // repoints active to x1, build gated
+
     topo.setActiveProject("x2"); // switch back to x2 while the getAndWatch build is in-flight
     H.state.gate = null;
     release2();
@@ -382,6 +387,7 @@ describe("topology-service default instance", () => {
     // Suspend → the timer is cancelled and nothing builds across a long advance.
     topo.setSuspended(true);
     const atSuspend = H.buildTopology.mock.calls.length;
+
     await vi.advanceTimersByTimeAsync(60_000);
     expect(H.buildTopology.mock.calls.length).toBe(atSuspend);
     expect(vi.getTimerCount()).toBe(0);

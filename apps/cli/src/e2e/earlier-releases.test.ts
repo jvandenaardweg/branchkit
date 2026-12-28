@@ -52,6 +52,7 @@ async function fileOf({ sha256, version }: Release): Promise<string> {
 
   const url = `https://github.com/jvandenaardweg/branchkit/releases/download/v${version}/branchkit.cjs`;
   const download = `${file}.${process.pid}`;
+
   mkdirSync(dir, { recursive: true });
   // The Macs of GitHub can't always reach a server the first time.
   await promisify(execFile)("curl", ["-fsSL", "--connect-timeout", "20", "--retry", "5", "--retry-all-errors", "-o", download, url]);
@@ -91,6 +92,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       const isFirst = version === "0.1.1";
       const older = `exec ${quoted(process.execPath)} ${quoted(await fileOf(release))}`;
       const help = await ok(main, "branchkit --help");
+
       install(PROGRAM === null ? older : `PATH=${quoted(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);
       await ok(main, "branchkit init");
@@ -167,6 +169,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await sql(taxDb, "UPDATE product SET name = 'old lamp' WHERE id = 1");
       const promoted = await rows(taxDb);
       const { backup } = await json(tax, "promote --yes");
+
       expect(await rows(base)).toBe(promoted);
       expect(await json(login, "new")).toMatchObject({ database: `${base}_dev_add_login` });
       expect(await rows(`${base}_dev_add_login`)).toBe(promoted);

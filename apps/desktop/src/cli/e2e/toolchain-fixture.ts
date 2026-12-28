@@ -32,6 +32,7 @@ export interface ToolchainRepo {
 export function stageFixture(fixtureName: string, parent: string): ToolchainRepo {
   const src = join(fixturesRoot(), fixtureName);
   const dest = join(parent, fixtureName);
+
   cpSync(src, dest, { recursive: true, filter: (p) => !p.split(sep).includes("node_modules") });
   // Symlink the installed deps so the copy's toolchain bins + drivers resolve.
   symlinkSync(join(src, "node_modules"), join(dest, "node_modules"));

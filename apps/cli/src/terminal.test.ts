@@ -29,6 +29,7 @@ describe("the terminal of the view and of init", () => {
   ])("takes the keys, and with inline: $inline gives back the screen as it was", ({ enter, inline, leave }) => {
     const before = EVENTS.map((event) => process.listenerCount(event));
     const terminal = processTerminal(io, { inline });
+
     terminal.enter();
     expect([tty.written(), tty.isRaw()]).toEqual([enter, true]);
     terminal.write("shop");
@@ -41,9 +42,11 @@ describe("the terminal of the view and of init", () => {
 
   it("gives every key once and in order, to who waits for it or later; a new size is one too", async () => {
     const terminal = processTerminal(io);
+
     terminal.enter();
     const first = terminal.readKey();
     const second = terminal.readKey();
+
     tty.type("n");
     tty.type("\u001B[A\r\u0003?é");
     expect(names([await first, await second])).toEqual(["n", "up"]);
@@ -62,6 +65,7 @@ describe("the terminal of the view and of init", () => {
   it("falls back to 80 by 24 when the terminal doesn't say how big it is", () => {
     tty.resize(0, 0);
     const terminal = processTerminal(io);
+
     expect([terminal.color, terminal.columns(), terminal.rows()]).toEqual([true, 80, 24]);
   });
 
@@ -85,6 +89,7 @@ describe("the terminal of the view and of init", () => {
     });
 
     const terminal = processTerminal(io);
+
     terminal.enter();
 
     for (const listener of added(signal)) {
@@ -99,9 +104,11 @@ describe("the terminal of the view and of init", () => {
   it("leaves an interrupt to what has to finish first, and ends on the next one", () => {
     const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
     const terminal = processTerminal(io);
+
     terminal.enter();
     // As a promote does it while it replaces the base.
     const hold = vi.fn();
+
     process.once("SIGINT", hold);
 
     try {
@@ -116,6 +123,7 @@ describe("the terminal of the view and of init", () => {
 
   it("copies through the terminal where there is no other way", async () => {
     const restore = pretendPlatform("linux");
+
     vi.stubEnv("DISPLAY", undefined);
     vi.stubEnv("WAYLAND_DISPLAY", undefined);
 

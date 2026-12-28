@@ -70,6 +70,7 @@ async function brokenForeignKey(check: Check, foreignKey: ForeignKey): Promise<F
     const isRemoved = parentChange ? ` AND NOT EXISTS (SELECT FROM ${parentChange.gone} p WHERE ${pointing})` : "";
     const wasMissing = `EXISTS (SELECT FROM ${childChange.gone} g WHERE ${sameRow("g", "c", child)} AND ${same})${isRemoved}`;
     const isMissing = `(${isSet}) AND NOT ${endsUpWith(check, parent, "p", pointing)} AND NOT (${wasMissing})`;
+
     broken.push(await findBroken(target, childChange, childChange.added, "c", isMissing, { because, kind: "missing-parent" }));
   }
 
@@ -78,6 +79,7 @@ async function brokenForeignKey(check: Check, foreignKey: ForeignKey): Promise<F
     const stays = childChange && !written ? ` AND NOT ${hasRow(childChange.gone, "c", child)}` : "";
     const same = foreignKey.parentColumns.map((column, i) => `q.${column} ${foreignKey.parentEquals[i]} p.${column}`).join(" AND ");
     const isUsed = `EXISTS (SELECT FROM ${child.from} c WHERE ${pointing}${stays}) AND NOT ${endsUpWith(check, parent, "q", same)}`;
+
     broken.push(await findBroken(target, parentChange, parentChange.gone, "p", isUsed, { because, kind: "still-used" }));
   }
 
@@ -113,6 +115,7 @@ export async function brokenChecks(target: Client, changes: Iterable<Change>): P
   for (const change of changes) {
     for (const { columns, name, sql } of change.table.checks) {
       const because = { columns, rule: name, table: change.table.label };
+
       broken.push(await findBroken(target, change, change.added, "a", `(${sql}) IS FALSE`, { because, kind: "broken-check" }));
     }
   }
@@ -133,6 +136,7 @@ export async function duplicates(target: Client, changes: Iterable<Change>): Pro
         OR EXISTS (SELECT FROM ${added} o WHERE ${sameKey("o", "a", unique)} AND o.ctid <> a.ctid))`;
 
       const because = { columns: unique.map(({ name }) => plain(name)), table: table.label };
+
       broken.push(await findBroken(target, change, added, "a", isDuplicate, { because, kind: "duplicate" }));
     }
   }

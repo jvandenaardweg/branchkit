@@ -109,6 +109,7 @@ interface SourceView {
  */
 async function viewSource(source: Client, side: MergeSide, since: Point | null, own: Map<string, string[]>): Promise<SourceView> {
   const before = await readCatalog(source, own);
+
   await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const names = [...before.tables.values()].map(({ from }) => from);
 
@@ -369,6 +370,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
         const changes = new Map(loaded);
         let isWritten = false;
+
         await target.query("BEGIN");
 
         try {
@@ -384,6 +386,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
           await createOwnIds(target, await readIds(start, idsOf[into]));
           // Kept whatever happens next: the counters don't go back when this transaction is undone.
           const note = (ids: RowId[]): Promise<void> => noteReserving(start, idsOf[into], ids);
+
           await settleIds(start, idsOf[into], await reserveIds(target, changes, catalog.foreignKeys, sharedFrom, given, note));
           const { left, plan } = await work(changes, take);
           const seen = new Set(shown.conflicts.map(conflictKey));
@@ -410,6 +413,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
           await assertReferences({ catalog, changes, target });
           const mergedAt = new Date().toISOString();
+
           // Settling a conflict says what the next merges do, so that can be undone as well.
           await noteMerge(target, targetDb, mergedAt, plan.tables.length + plan.conflicts.length > 0 ? sourceDb : null);
 

@@ -70,12 +70,14 @@ describe("createConfigStore", () => {
 
     const persisted = mocks.stores[0].get("projects") as Array<{ encryptedConnection: string }>;
     const cipher = persisted[0].encryptedConnection;
+
     expect(cipher).not.toContain("secretpw");
     expect(cipher).toMatch(/^[A-Za-z0-9+/=]+$/);
     expect(Buffer.from(cipher, "base64").toString("utf8")).toBe("sealed:postgres://u:secretpw@localhost:5432/app_dev");
 
     // Reading the full config decrypts via safeStorage.decryptString(Buffer.from(base64)).
     const config = store.get(summary.id);
+
     expect(mocks.decryptString).toHaveBeenCalledTimes(1);
     expect(config?.baseConnectionString).toBe("postgres://u:secretpw@localhost:5432/app_dev");
   });
@@ -94,6 +96,7 @@ describe("createConfigStore", () => {
 
   it("round-trips lastActiveProjectId through the store (default null)", () => {
     const store = createConfigStore();
+
     expect(store.getLastActiveProjectId()).toBeNull();
 
     store.setLastActiveProjectId("proj-123");
@@ -106,6 +109,7 @@ describe("createConfigStore", () => {
 
   it("round-trips autoUpdateEnabled through the store (default true)", () => {
     const store = createConfigStore();
+
     expect(store.getAutoUpdateEnabled()).toBe(true);
 
     store.setAutoUpdateEnabled(false);
@@ -118,6 +122,7 @@ describe("createConfigStore", () => {
 
   it("round-trips refreshIntervalMs through the store (default 8000, invalid values normalized)", () => {
     const store = createConfigStore();
+
     expect(store.getRefreshIntervalMs()).toBe(8000);
 
     store.setRefreshIntervalMs(60_000);
@@ -131,6 +136,7 @@ describe("createConfigStore", () => {
   it("refuses to store a secret when safeStorage encryption is unavailable", () => {
     mocks.isEncryptionAvailable.mockReturnValue(false);
     const store = createConfigStore();
+
     expect(() => store.add(INPUT)).toThrow(/secure storage is unavailable/);
   });
 });

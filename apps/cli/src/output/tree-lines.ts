@@ -124,6 +124,7 @@ export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string 
 
     for (const [index, child] of children.entries()) {
       const last = index === children.length - 1;
+
       walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
     }
   };

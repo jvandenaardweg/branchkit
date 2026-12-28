@@ -19,6 +19,7 @@ const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C
 /** The database of a new worktree of `from`, as it is linked to it. */
 async function worktreeDb(from: string, branch: string): Promise<DbWithMeta> {
   const path = join(dir, branch);
+
   git(from, "worktree", "add", "-q", "-b", branch, path);
 
   return { meta: (await worktreeLinkAt(path, [], `shop_dev_${branch}`)) ?? {}, name: `shop_dev_${branch}` };
@@ -37,6 +38,7 @@ afterEach(() => {
 
 it("tells a database whose worktree is gone from another clone's, and leaves out the ones in use here", async () => {
   const clone = join(dir, "clone");
+
   git(dir, "clone", "-q", repo, clone);
 
   const [live, gone, pinned, theirs] = [
@@ -65,11 +67,13 @@ it("tells a database whose worktree is gone from another clone's, and leaves out
 it("keeps what the folder of a worktree says, though git has no record of it here any more", async () => {
   const moved = await worktreeDb(repo, "moved");
   const copy = join(dir, "copy");
+
   cpSync(repo, copy, { recursive: true });
   // `repair` says on stderr what it did.
   execFileSync("git", ["-C", copy, "worktree", "repair", join(dir, "moved")], { stdio: "ignore" });
   rmSync(join(repo, ".git", "worktrees", "moved"), { recursive: true });
   const [cut, reused, emptied] = [await worktreeDb(repo, "cut"), await worktreeDb(repo, "reused"), await worktreeDb(repo, "emptied")];
+
   rmSync(join(repo, ".git", "worktrees", "cut"), { recursive: true });
   git(repo, "worktree", "remove", join(dir, "reused"));
   git(repo, "worktree", "add", "-q", "-b", "other", join(dir, "reused"));
@@ -96,6 +100,7 @@ it("keeps what the folder of a worktree says, though git has no record of it her
 it("asks git nothing about the folder of another clone's database, nor of one that is in use here", async () => {
   const live = await worktreeDb(repo, "live");
   const foreign = await worktreeDb(repo, "foreign");
+
   rmSync(join(repo, ".git", "worktrees", "foreign"), { recursive: true });
   foreign.meta.worktreeRepo = SEVERAL_REPOS;
 
@@ -107,6 +112,7 @@ it("asks git nothing about the folder of another clone's database, nor of one th
 
 it("does not take one for left over that somebody has open", async () => {
   const gone = await worktreeDb(repo, "gone");
+
   git(repo, "worktree", "remove", join(dir, "gone"));
 
   expect(await judgeBranchDbs(repo, naming, [gone], new Set(["shop_dev_gone"]))).toMatchObject({

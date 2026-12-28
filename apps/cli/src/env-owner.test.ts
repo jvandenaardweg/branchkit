@@ -37,6 +37,7 @@ describe("what is said of settings that lead elsewhere", () => {
 
   it("one line for all that lead to the base, or none", () => {
     const toBase = setting({ database: "shop" });
+
     expect(onBaseLines([toBase])).toEqual(["DATABASE_URL in .env.local leads to the shared shop"]);
 
     expect(onBaseLines([toBase, { ...toBase, key: "DIRECT_URL" }])).toEqual([

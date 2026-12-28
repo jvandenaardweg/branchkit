@@ -80,6 +80,7 @@ export async function seedProjectsFromEnv(store: ConfigStore): Promise<void> {
     // or the app boot; ConfigStore.add applies the shared schema validation.
     try {
       const summary = store.add(await inputFor(entry));
+
       store.setLastActiveProjectId(summary.id);
       console.log(`seed-projects: added ${summary.name}`);
     } catch (error) {

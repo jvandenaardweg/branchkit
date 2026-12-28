@@ -70,6 +70,7 @@ beforeEach(async () => {
   });
 
   const place = document.createElement("div");
+
   document.body.append(place);
   root = createRoot(place);
   await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
@@ -87,6 +88,7 @@ afterEach(async () => {
 it("copies a block of commands as it is written, and says so for two seconds", async () => {
   const commands = block("git worktree add");
   const button = $(".copy", commands);
+
   await userEvent.click(button);
   await expect.poll(() => button.classList.contains("copied")).toBe(true);
   expect(await navigator.clipboard.readText()).toBe("git worktree add -b fix-tax ../shop-fix-tax\ncp .env ../shop-fix-tax/.env");
@@ -104,6 +106,7 @@ describe("the box to install Branchkit", () => {
     ["install", INSTALL, "Command copied, ready to run in your terminal."],
   ])("copies the %s, which is what it shows", async (kind, copied, said) => {
     const label = button(kind).textContent;
+
     await userEvent.click(button(kind));
     await expect.poll(() => button(kind).textContent).toBe("Copied");
     expect(await navigator.clipboard.readText()).toBe(copied);
@@ -127,6 +130,7 @@ describe("the box to install Branchkit", () => {
 it("selects the commands when copying does not work, and says so", async () => {
   blockCopying();
   const button = $(".copy", block("branchkit init"));
+
   await userEvent.click(button);
   await expect.poll(() => $("#live").textContent).toBe("Copying did not work. The text is selected, so you can copy it yourself.");
   expect(button.classList.contains("copied")).toBe(false);
@@ -154,6 +158,7 @@ it("names the column of every cell in the table, for phones", () => {
 
 it("keeps a name in the text on one line, and lets a command go on at the next word", () => {
   const code = (words: string): Element | undefined => $$(".prose p code, .prose li code").find(({ textContent }) => textContent === words);
+
   expect(code("add-sale")?.className).toBe("whole");
   expect(code("branchkit merge --undo")?.className).toBe("");
 });
@@ -161,6 +166,7 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
     const link = $("#merge .to-here");
+
     await expect.element(page.getByRole("link", { name: "Copy link to: Merge your code and your data" })).toBeInTheDocument();
     await userEvent.click(link);
     await expect.poll(() => link.classList.contains("copied")).toBe(true);
@@ -222,6 +228,7 @@ describe("the figures", () => {
 
     for (const figure of $$(".fig")) {
       const [phone, desktop] = $$(".pic", figure);
+
       expect(words(phone).length).toBeGreaterThan(5);
       expect(words(phone).toSorted()).toEqual(words(desktop).toSorted());
       // And in words, for who can't see it.
@@ -232,6 +239,7 @@ describe("the figures", () => {
   it.each([320, 390, 1280])("have all their text in the picture on a screen of %d pixels", async (width) => {
     await page.viewport(width, 800);
     const drawings = $$(".plate .pic").filter((drawing) => drawing.checkVisibility());
+
     expect(drawings).toHaveLength(3);
 
     for (const drawing of drawings) {
@@ -239,6 +247,7 @@ describe("the figures", () => {
 
       for (const line of $$("text", drawing)) {
         const { left, right } = line.getBoundingClientRect();
+
         expect(left).toBeGreaterThan(frame.left);
         expect(right).toBeLessThan(frame.right);
       }
@@ -257,6 +266,7 @@ describe("the figures", () => {
     expect(last.closest(".in")).toBeNull();
     const waiting = await colorOn("screen");
     const onPaper = await colorOn("print");
+
     await colorOn("");
     // The green of the stylesheet for paper, and not the gray of a figure that waits.
     expect(onPaper).toBe("rgb(0, 125, 72)");
@@ -295,6 +305,7 @@ describe("the contents of an article", () => {
 
   it("scroll smoothly only after a click, so that Safari can bring the reader back after a reload", () => {
     const html = document.documentElement;
+
     html.classList.remove("smooth");
     expect(getComputedStyle(html).scrollBehavior).toBe("auto");
     expect(history.scrollRestoration).toBe("auto");
@@ -311,6 +322,7 @@ describe("the contents of an article", () => {
   it("are a bar that says where the reader is on a phone", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");
+
     expect(button.textContent).toBe("In this article: In this article");
 
     for (const at of [1, 3, names.length - 1]) {
@@ -322,6 +334,7 @@ describe("the contents of an article", () => {
       expect(button.getAttribute("aria-expanded")).toBe("false");
       // The heading is right below the bar, not under it.
       const gap = $(`#${text.contents[at].id}`).getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+
       expect(gap).toBeGreaterThan(0);
     }
   });
@@ -348,6 +361,7 @@ describe("the contents of an article", () => {
     expect(isInView(links.at(-1) as HTMLElement)).toBe(true);
     // A tap next to the list closes it, and does nothing to what is behind it.
     const behind = document.elementFromPoint(20, innerHeight - 4);
+
     expect(behind).toBe($(".with-side"));
     behind?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await expect.poll(() => list.hidden).toBe(true);
@@ -364,6 +378,7 @@ describe("the contents of an article", () => {
     await page.viewport(390, 700);
     const [bar, list] = [$(".where"), $(".where .list")];
     const position = () => getComputedStyle(bar).position;
+
     // The bar itself, halfway over the bottom edge.
     scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
     expect(position()).toBe("relative");
@@ -371,6 +386,7 @@ describe("the contents of an article", () => {
     // While the bar moves up, the list has only the room below it.
     const seen: number[] = [];
     const look = () => seen.push(list.getBoundingClientRect().bottom);
+
     addEventListener("scroll", look);
     await userEvent.click($(".where button"));
     look();
@@ -391,6 +407,7 @@ describe("the contents of an article", () => {
     await page.viewport(390, 800);
     const button = $(".where button");
     const isOpen = () => button.getAttribute("aria-expanded") === "true";
+
     await userEvent.click(button);
     $$(".where a")[2].focus();
     await userEvent.keyboard("{Shift}");
@@ -416,6 +433,7 @@ describe("the picture of an article", () => {
   it("is on its card and at the top of its page", async () => {
     const [first, ...others] = made(2);
     const articles = [{ ...first, cover }, ...others];
+
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover .cover")).toHaveLength(1);
     expect($$(".with-cover canvas")).toHaveLength(0);
@@ -425,6 +443,7 @@ describe("the picture of an article", () => {
 
   it("leaves no empty place when there is none", async () => {
     const articles = made(2);
+
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover, .cover, .panel")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
@@ -495,6 +514,7 @@ describe("the green squares", () => {
       await show(<FromBlog articles={articles} />);
       await document.fonts.ready;
       const cards = $$(".from-blog li a");
+
       expect(cards.length).toBeGreaterThan(0);
 
       for (const card of cards) {
@@ -512,8 +532,10 @@ describe("the green squares", () => {
     await show(<FromBlog />);
     await document.fonts.ready;
     const canvas = $(".from-blog canvas") as HTMLCanvasElement;
+
     await expectClear(canvas);
     const before = [canvas.toDataURL(), canvas.width];
+
     await page.viewport(1200, 800);
     await expect.poll(() => canvas.toDataURL()).not.toBe(before[0]);
     // The canvas itself is as large as it was.
@@ -546,13 +568,16 @@ describe("the green squares", () => {
     await show(<AuthorPage />);
     await document.fonts.ready;
     const canvas = $(".about canvas") as HTMLCanvasElement;
+
     await expectClear(canvas, 0.004);
     // The photo is round, so there can be a square in a corner of the box around it.
     const { x, y, width: size } = $(".about .author").getBoundingClientRect();
+
     expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
     // They are close to it and end before the edge of the screen. None is on the line below the strip.
     expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
     const { right, top } = $(".person").getBoundingClientRect();
+
     expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
     expect(drawn(canvas, new DOMRect(0, top, right, 1))).toBe(0);
   });
@@ -565,6 +590,7 @@ describe("the green squares", () => {
       await show(null);
       await show(<AuthorPage />);
       const canvas = $(".about canvas") as HTMLCanvasElement;
+
       await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
 
       return [...(canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, 600, 320).data].join("");
@@ -584,6 +610,7 @@ describe("the green squares", () => {
     };
 
     const first = await pictures();
+
     expect(new Set(first).size).toBe(4);
     await show(null);
     expect(await pictures()).toEqual(first);
@@ -599,10 +626,13 @@ describe("the green squares", () => {
 
     await motion("reduce");
     const still = await open();
+
     await expect.poll(() => drawn(still)).toBeGreaterThan(0);
     const finished = drawn(still);
+
     await motion("no-preference");
     const canvas = await open();
+
     await expect.poll(() => canvas.width).toBe(still.width);
     expect(drawn(canvas)).toBe(0);
     canvas.scrollIntoView({ behavior: "instant" });
@@ -612,6 +642,7 @@ describe("the green squares", () => {
     // After about a second nothing moves any more, and it is the same picture as without motion.
     const isStill = async () => {
       const before = canvas.toDataURL();
+
       await new Promise((resolve) => setTimeout(resolve, 250));
 
       return canvas.toDataURL() === before;
@@ -636,6 +667,7 @@ describe("below an article", () => {
 
   it("are at most three others, first the ones about the same subject", async () => {
     const [article, ...others] = made(6);
+
     await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
     expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
     expect($$(".three .a-card")).toHaveLength(3);
@@ -647,6 +679,7 @@ describe("below an article", () => {
 
   it("says when the article was updated, only if that was on a later day", async () => {
     const published = "2027-01-12T00:30:00+01:00";
+
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-01-12T23:30:00+01:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 ");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
@@ -665,6 +698,7 @@ describe("the page of the author", () => {
     await show(<AuthorPage articles={made(count)} />);
     expect(titles()).toEqual(made(count).map(({ title }) => title));
     const last = $$(".a-card").at(-1) as HTMLElement;
+
     expect(Math.abs($(".grid").getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
   });
 });
@@ -675,6 +709,7 @@ describe("the overview", () => {
 
     for (const grid of $$(".grid")) {
       const last = $$(".a-card", grid).at(-1) as HTMLElement;
+
       expect(Math.abs(grid.getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
     }
   });
@@ -696,6 +731,7 @@ describe("the overview", () => {
   it("shows the articles about one subject", async () => {
     await show(<BlogPage articles={made(7)} />);
     const [all, branches, data, ...rest] = $$(".filter button");
+
     expect(rest).toEqual([]);
     expect($(".filter .sr").textContent).toBe("All 7 articles");
     await userEvent.click(data);

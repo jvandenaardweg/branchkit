@@ -65,6 +65,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-one-file-")));
     // Not /usr/bin, where a Linux has Node and pg_dump as well.
     const bin = join(tmp, "bin");
+
     mkdirSync(bin);
 
     for (const name of ["git", "sh"]) {
@@ -94,6 +95,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   it("copies the base with the pg_dump and pg_restore inside it", async () => {
     const feature = join(tmp, "feature");
+
     git("worktree", "add", "-q", "-b", "feature", feature);
     const made = branchkit(feature, "new", "--json");
 
@@ -101,18 +103,21 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     expect(JSON.parse(made.out)).toMatchObject({ created: true, database: "onefile_dev_feature" });
     expect(await sql("onefile_dev_feature", CONTENTS)).toEqual(await sql("onefile_development", CONTENTS));
     const [version] = readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools"));
+
     expect(readdirSync(join(env.HOME, ".cache", "branchkit", "own-tools", version)).toSorted()).toEqual(["pg_dump", "pg_restore"]);
     expect(JSON.parse(branchkit(feature, "config", "--json").out)).toMatchObject({ pgTools: { source: "own" } });
   }, 180_000);
 
   it("puts a branch's database in place of the base, after a backup", async () => {
     const feature = join(tmp, "feature");
+
     await sql("onefile_dev_feature", "INSERT INTO author (name) VALUES ('Only on the branch')");
     const promoted = branchkit(feature, "promote", "--yes", "--json");
 
     expect(promoted.code, promoted.err).toBe(0);
     expect(await sql("onefile_development", "SELECT 1 FROM author WHERE name = 'Only on the branch'")).toHaveLength(1);
     const { backup } = JSON.parse(promoted.out) as { backup: string };
+
     expect(await sql(backup, "SELECT count(*)::int AS count FROM author")).toEqual([{ count: 2 }]);
   }, 180_000);
 
@@ -127,10 +132,13 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   it("is found by the git hook, wherever it is", () => {
     git("switch", "-q", "-c", "side");
     const made = branchkit(repo, "new", "--json");
+
     expect(made.code, made.err).toBe(0);
     const envFile = (): string => readFileSync((JSON.parse(made.out) as { envFile: string }).envFile, "utf8");
+
     expect(envFile()).toContain("/onefile_dev_side");
     const hook = branchkit(repo, "hook", "install");
+
     expect(hook.code, hook.err).toBe(0);
 
     git("switch", "-q", "main");
@@ -157,6 +165,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     /** The exit code of a command that only has to connect. */
     const connects = (host: string, params: string): number | null => {
       const url = new URL(uriFor("onefile_development"));
+
       url.hostname = host;
 
       return branchkit(join(tmp, "feature"), "ls", "--url", `${url.toString()}?${params}`).code;
@@ -177,6 +186,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
     try {
       const feature = join(tmp, "feature");
+
       env.PGSSLMODE = "no-verify";
       // Its own connections are encrypted: this waits until the server has read the certificate.
       await expect.poll(() => branchkit(feature, "status", "--json").code, { timeout: 60_000 }).toBe(0);
@@ -191,10 +201,12 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
       // Its tools can't do that, so they stay packed. Whether a copy works then depends on the tools of this computer.
       const unpacked = join(env.HOME, ".cache", "branchkit", "own-tools");
+
       rmSync(unpacked, { recursive: true });
       expect(JSON.parse(branchkit(feature, "config", "--json").out)).toMatchObject({ pgTools: { source: "found" } });
       branchkit(feature, "promote", "--yes");
       const second = join(tmp, "second");
+
       await sql("postgres", "CREATE DATABASE onefile_second");
       execFileSync("git", ["init", "-q", second], { env });
       expect(branchkit(second, "init", "--yes", "--url", uriFor("onefile_second")).code).toBe(0);
@@ -213,6 +225,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   it("has the agent skill and the changelog in it, and says what it runs on", () => {
     expect(branchkit(tmp, "skill").out).toBe(readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8"));
     const { changes } = JSON.parse(branchkit(tmp, "changelog", "--json").out) as { changes: { version: string }[] };
+
     expect(changes[0]?.version).toBe(branchkit(tmp, "--version").out.trim());
     expect(branchkit(repo, "feedback", "slow").out).toMatch(/^- Bun \d+\.\d+\.\d+$/m);
   });
@@ -222,6 +235,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
     try {
       const own = join(dirname(releases.installed), "branchkit");
+
       copyFileSync(PROGRAM as string, own);
       releases.publish("99.0.0", "");
       releases.addProgram(programFile("99.0.0"), PROGRAM_SYSTEM as string);

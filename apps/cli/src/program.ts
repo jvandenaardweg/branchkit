@@ -305,6 +305,7 @@ export function buildProgram(io: Io): Command {
     .action(
       run<[string, string]>(async (globals, setting, value) => {
         const { changeOf, runConfig } = await import("./commands/config");
+
         await runConfig(globals, io, changeOf(setting, value));
       })
     );
@@ -443,6 +444,7 @@ export function buildProgram(io: Io): Command {
   const changeHook = (change: "installHook" | "removeHook") =>
     run(async (globals) => {
       const said = await (await import("./git-hook"))[change](folderOf(globals));
+
       print(globals, io, { message: said }, said);
     });
 
@@ -545,6 +547,7 @@ export function buildProgram(io: Io): Command {
 
         if (outcome !== "interrupted") {
           const { runInteractive } = await import("./view/view");
+
           await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
         }
       } else {
@@ -572,6 +575,7 @@ function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<v
   program.hook("preAction", async () => {
     const { startOfCommand } = await import("./update-notice");
     const [verb] = program.args;
+
     // `help` ends before there is an answer. Nothing about an update may change how the command itself ends, here and below.
     looking = startOfCommand({ interactive, quiet: verb === "help" || WITHOUT_NOTICE.has(verb) }).catch(() => undefined);
   });
@@ -654,6 +658,7 @@ export async function runCli(typed: string[], given: Io = defaultIo()): Promise<
     const { escapedLines } = await import("./output/text");
     const option = isRefusalError(error) && ["NO_DATABASE", "NOT_FOUND"].includes(codeOf(error)) ? meantOption(program) : null;
     const message = escapedLines([messageOf(error), ...(option === null ? [] : [option])].join("\n"));
+
     io.err(`error: ${message}`);
 
     return fail(message, codeOf(error), isRefusalError(error));

@@ -133,6 +133,7 @@ export function runNew(
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
     const description = opts.about === undefined ? null : await setWorktreeDbAbout(target.ctx.connector, naming, made.database, opts.about);
+
     reportMade(target, made, io);
     await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
@@ -155,6 +156,7 @@ export function runNew(
         ];
 
     const { dropped, leftOver } = await sweep(target, io);
+
     print(globals, io, { ...made, created: !existing, description, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
 
     if (needsHook) {

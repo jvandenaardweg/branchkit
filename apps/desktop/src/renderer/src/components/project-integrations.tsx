@@ -22,6 +22,7 @@ export function ProjectIntegrationsSection({ project }: { project: ProjectSummar
     `integrations:${project.id}`,
     async () => {
       const next = await window.api.integrations.status(project.id);
+
       setError(null);
 
       return next;

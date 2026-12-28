@@ -44,6 +44,7 @@ describe("progress", () => {
   it("shows a step, and under it for how long and how far it is", () => {
     const { io, screen } = terminal(40);
     const onEvent = progress(io);
+
     vi.advanceTimersByTime(60_000);
     onEvent({ data: "refresh shop_snapshot", step: "refresh", type: "step:start" });
     expect(screen()).toEqual(["→ refresh shop_snapshot", ""]);
@@ -103,6 +104,7 @@ describe("runCli", () => {
     const { io } = terminal();
     const loading = vi.fn();
     const argv = ["status", "--worktree", "/nowhere"];
+
     expect(await runCli([...argv, "--json"], { ...io, loading })).not.toBe(0);
     expect(loading).not.toHaveBeenCalled();
     // A failure takes the line away, if there is one.

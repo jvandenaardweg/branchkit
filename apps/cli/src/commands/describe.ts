@@ -27,6 +27,7 @@ export function runDescribe(globals: Globals, io: Io, words: string[]): Promise<
 
     const database = await meantDb(target, name, "describe");
     const description = await setWorktreeDbAbout(target.ctx.connector, target.naming, database, text);
+
     print(globals, io, { database, description }, describedText(database, description));
   });
 }

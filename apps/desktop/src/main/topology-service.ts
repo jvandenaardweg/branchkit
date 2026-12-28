@@ -135,6 +135,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   function applyGraph(projectId: string, projectName: string, graph: TopologyGraph): void {
     lastPollReachable = graph.reachable;
     const changed = !latest || latest.projectId !== projectId || !graphsEqual(latest.graph, graph);
+
     latest = { builtAt: Date.now(), graph, projectId };
     noteReachability(projectId, projectName, graph.reachable);
 

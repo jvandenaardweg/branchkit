@@ -11,6 +11,7 @@ import { known } from "./merge";
 import { assertCanMerge, cantMerge, keepQuiet, writeRows } from "./write";
 
 const suite = hasServer() ? describe : describe.skip;
+
 // Each case makes databases of its own.
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -22,6 +23,7 @@ suite("a merge of what is hard on a real Postgres", () => {
     vi.waitFor(
       async () => {
         const waits = `SELECT FROM pg_stat_activity WHERE datname = '${db.names[which]}' AND wait_event_type = 'Lock' AND query LIKE '${statement}%'`;
+
         expect(await admin(waits)).toHaveLength(1);
       },
       { interval: 50, timeout: 10_000 }
@@ -40,6 +42,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     for (let time = 0; time < 2; time++) {
       const { conflicts, stayed } = await db.merge("branch");
+
       expect(conflicts).toEqual([]);
 
       expect(stayed.map(({ key, reason, table }) => [table, key[0].slice(0, 36).length === 36 ? "a uuid" : key[0], reason])).toEqual([
@@ -76,6 +79,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       ALTER TABLE visits ADD FOREIGN KEY (customer_id) REFERENCES customers NOT VALID;`);
 
     const unchecked = (sql: string): string => `SET session_replication_role = replica; ${sql}`;
+
     await db.run("branch", unchecked("UPDATE visits SET note = 'x' WHERE id = 1; UPDATE visits SET customer_id = 78 WHERE id = 2"));
 
     expect(await db.merge("branch", { take: take("target") })).toMatchObject({
@@ -94,6 +98,7 @@ suite("a merge of what is hard on a real Postgres", () => {
     await db.run("branch", "UPDATE bookings SET hall = NULL, seat = NULL");
     await db.run("base", "UPDATE bookings SET seat = 2");
     const { conflicts, merged } = await db.merge("branch", { take: take("target") });
+
     expect({ kinds: conflicts.map(({ kind }) => kind), merged }).toEqual({ kinds: ["both-changed", "missing-parent"], merged: true });
     expect(await db.run("base", "SELECT hall, seat FROM bookings")).toEqual([{ hall: 1, seat: 2 }]);
   });
@@ -133,6 +138,7 @@ suite("a merge of what is hard on a real Postgres", () => {
     );
 
     const add = (who: string): string => `INSERT INTO logs (code) SELECT '${who}' || g FROM generate_series(1, 130000) g`;
+
     await db.run("branch", `UPDATE logs SET seen = true; ${add("branch")}`);
     expect((await db.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 130_000, table: "logs", updated: 30_000 }]);
     await db.run("base", add("base"));
@@ -142,6 +148,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
   it("names the first of a hundred thousand rows that an undo would lose", { timeout: 60_000 }, async () => {
     const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code text);");
+
     await db.run("branch", "INSERT INTO logs SELECT g, 'branch' FROM generate_series(1, 130000) g");
     await db.merge("branch");
     await db.run("base", "UPDATE logs SET code = 'later'");
@@ -155,6 +162,7 @@ suite("a merge of what is hard on a real Postgres", () => {
   // Far more time than it takes, unless each row is compared with all others: then it is a minute on Postgres 13.
   it("leaves a hundred thousand rows behind that can't come over next to others", { timeout: 30_000 }, async () => {
     const db = await shop("CREATE TABLE logs (id int PRIMARY KEY, code int UNIQUE);");
+
     await db.run("base", "INSERT INTO logs SELECT g, g FROM generate_series(1, 130000) g");
     await db.run("branch", "INSERT INTO logs SELECT 130000 + g, g FROM generate_series(1, 130000) g");
     expect((await db.plan("branch", { take: () => "target" })).stayed).toHaveLength(130_000);
@@ -162,6 +170,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
   it("brings a hundred thousand rows over after a merge that was killed when the counter had moved", { timeout: 60_000 }, async () => {
     const db = await shop("CREATE TABLE logs (id serial PRIMARY KEY, code text);");
+
     await db.run("branch", "INSERT INTO logs (code) SELECT 'branch' FROM generate_series(1, 130000)");
     expect(await killedAt(SETTLES, 2, () => db.merge("branch"))).toBe(true);
     expect(await db.plan("branch")).toMatchObject({ stayed: [], tables: [{ inserted: 130_000 }] });
@@ -209,6 +218,7 @@ suite("a merge of what is hard on a real Postgres", () => {
         CREATE TABLE events_1 PARTITION OF events FOR VALUES FROM (0) TO (10); CREATE TABLE marks (event_id int, at int);`;
 
       const db = await shop(`${schema} ALTER TABLE events_1 ADD FOREIGN KEY (customer_id) REFERENCES customers;`);
+
       await db.run("branch", "INSERT INTO events VALUES (1, 1, 10)");
       await db.run("base", "DELETE FROM customers WHERE id = 10");
 
@@ -219,6 +229,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       await expect(db.plan("base")).rejects.toThrow(says("customers"));
 
       const other = await shop(`${schema} ALTER TABLE marks ADD FOREIGN KEY (event_id, at) REFERENCES events_1;`);
+
       await other.run("branch", "INSERT INTO events VALUES (1, 1, 10); INSERT INTO marks VALUES (1, 1)");
       await expect(other.plan("branch", { skip: ["events"] })).rejects.toThrow(says("marks"));
     });
@@ -247,6 +258,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("stops when the tables change while somebody thinks about the plan", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const alter = "ALTER TABLE orders ADD COLUMN phone text; UPDATE orders SET phone = '06'";
 
@@ -257,6 +269,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       expect(await db.run("base", "SELECT total::int, phone FROM orders WHERE id = 1")).toEqual([{ phone: "06", total: 10 }]);
       await db.run("base", "ALTER TABLE orders DROP COLUMN phone");
       const refer = "ALTER TABLE products ADD COLUMN order_id int REFERENCES orders; ALTER TABLE products DROP COLUMN order_id";
+
       expect((await db.merge("branch", { meanwhile: () => db.run("base", refer) })).merged).toBe(true);
       await db.run("branch", "UPDATE orders SET total = 1 WHERE id = 1");
 
@@ -268,8 +281,10 @@ suite("a merge of what is hard on a real Postgres", () => {
     it("stops when a table is made while it looks at what is there", async () => {
       const db = await shop();
       const create = "CREATE TABLE extra (id int PRIMARY KEY)";
+
       await db.run("base", create);
       const app = await db.connect("branch");
+
       await app.query(`BEGIN; LOCK TABLE products IN ACCESS EXCLUSIVE MODE; ${create}`);
 
       const refused = expect(db.plan("branch")).rejects.toMatchObject({
@@ -292,6 +307,7 @@ suite("a merge of what is hard on a real Postgres", () => {
         const catalog = await readCatalog(target);
         const change = changeOf(findTable(catalog, "orders"), 0);
         const { added, gone, table } = change;
+
         await createRows(target, table, [gone, added]);
         await target.query(`ALTER TABLE ${gone} ADD COLUMN ${NUMBER} serial; ALTER TABLE ${added} ADD COLUMN ${NUMBER} serial`);
         const check = { catalog, changes: new Map([[table.name, change]]), target };
@@ -325,6 +341,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("passes on an error that it has no words for", async () => {
       const db = await shop();
+
       await db.run("start", "CREATE INDEX ON orders ((100 / (total - 5)))");
       await db.run("branch", "UPDATE orders SET total = 5 WHERE id = 1");
       await expect(db.merge("branch")).rejects.toThrow(/^division by zero$/);
@@ -340,6 +357,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("says so when it wrote the changes, but not what the next merge needs to know", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const other = await connect(server.url, "postgres");
 
@@ -383,6 +401,7 @@ suite("a merge of what is hard on a real Postgres", () => {
         INSERT INTO shirts (size, also, fit) VALUES ('small', '{big}', 'small');`);
 
       const rename = "ALTER TYPE size RENAME VALUE 'small' TO 's'";
+
       await db.run("branch", rename);
 
       await expect(db.plan("branch")).rejects.toMatchObject({
@@ -392,6 +411,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
       await db.run("base", rename);
       const why = "the tables changed since .* began, in a way that no migration tells";
+
       await expect(db.plan("branch")).rejects.toThrow(new RegExp(`${why}.*shirts.size .*; shirts.also .*; shirts.fit `));
       await db.run("start", rename);
       expect((await db.plan("branch")).tables).toEqual([]);
@@ -399,6 +419,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("does not match the rows of tables with another key, or undo a merge in tables that changed", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE products SET price = 0");
       await db.merge("branch");
       await db.run("base", "ALTER TABLE products ADD COLUMN stock int");
@@ -418,9 +439,11 @@ suite("a merge of what is hard on a real Postgres", () => {
     it("needs a superuser, or a role with a grant from one", async () => {
       const role = `merge_plain_${process.pid}`;
       const url = new URL(server.url);
+
       url.username = role;
       url.password = "plain";
       const db = await shop();
+
       await db.admin(`CREATE ROLE ${role} LOGIN CREATEDB PASSWORD 'plain'`);
       const [{ version }] = await db.admin("SELECT current_setting('server_version_num')::int AS version");
       const refusal = cantMerge(role, version as number);
@@ -440,6 +463,7 @@ suite("a merge of what is hard on a real Postgres", () => {
         own = await MergeDatabases.create(url.toString(), `plain_${process.pid}`, SHOP);
         const orders = "SELECT id, total::int FROM orders ORDER BY id";
         const before = await own.run("base", orders);
+
         await own.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM customers WHERE id = 10");
         await own.run("base", "INSERT INTO customers (email) VALUES ('base@x.dev')");
         expect(await own.merge("base")).toMatchObject({ merged: true, tables: [{ inserted: 1 }] });
@@ -465,6 +489,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("leaves a rule that only Postgres can check to Postgres, and says what broke it", async () => {
       const db = await shop("CREATE UNIQUE INDEX one_open ON orders (customer_id) WHERE status = 'open';");
+
       await db.run("branch", "UPDATE orders SET status = 'open' WHERE id = 1");
       await db.run("base", "UPDATE orders SET status = 'open' WHERE id = 11");
 
@@ -478,6 +503,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
       // For an exclusion constraint it says which rows, too.
       const rooms = await shop("CREATE TABLE stays (id int PRIMARY KEY, days int4range, EXCLUDE USING gist (days WITH &&));");
+
       await rooms.run("branch", "INSERT INTO stays VALUES (1, '[1,5)')");
       await rooms.run("base", "INSERT INTO stays VALUES (2, '[4,9)')");
 
@@ -488,6 +514,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       // Rules that only one of the two has: no migration says so.
       for (const computed of ["", "ALTER TABLE orders ADD open boolean GENERATED ALWAYS AS (status = 'open') STORED;"]) {
         const other = await shop(computed);
+
         await other.run("branch", "UPDATE orders SET status = NULL WHERE id = 2");
         await other.run("base", "ALTER TABLE orders ALTER status SET NOT NULL");
 
@@ -544,6 +571,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       }
 
       const db = await shop("CREATE TABLE visits (id serial PRIMARY KEY, customer_id int REFERENCES customers NOT ENFORCED);");
+
       await db.run("branch", "INSERT INTO visits (customer_id) VALUES (99)");
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], merged: true, tables: [{ inserted: 1, table: "visits" }] });
       // What it points at is followed as before: number 11 is another customer in base.
@@ -606,14 +634,17 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("warns that large objects are not merged", async () => {
       const db = await shop();
+
       await db.run("branch", "SELECT lo_create(0)");
       expect((await db.plan("branch")).warnings).toEqual([`${db.names.branch} has large objects. Those are not merged`]);
     });
 
     it("waits for a transaction that is writing to a table, for a while", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const app = await db.connect("base");
+
       await app.query("BEGIN; UPDATE orders SET total = 5 WHERE id = 2");
 
       await expect(db.merge("branch")).rejects.toMatchObject({
@@ -622,6 +653,7 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
 
       const merging = db.merge("branch");
+
       setTimeout(() => app.query("COMMIT"), 1200);
       expect((await merging).merged).toBe(true);
       await app.end();
@@ -629,9 +661,11 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("does not undo a merge when a migration adds a column while it waits, and keeps what is in that", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       await db.merge("branch");
       const app = await db.connect("base");
+
       await app.query("BEGIN; UPDATE orders SET status = 'kept' WHERE id = 2");
 
       const refused = expect(db.undo("base")).rejects.toMatchObject({
@@ -648,11 +682,14 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("changes nothing when the connection is lost while it writes", async () => {
       const db = await shop();
+
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; UPDATE products SET price = 0 WHERE name = 'P1'");
       const app = await db.connect("base");
+
       await app.query("BEGIN; UPDATE products SET price = 5 WHERE name = 'P2'");
       const merging = db.merge("branch");
       const outcome = expect(merging).rejects.toThrow(/terminating connection|Connection terminated/);
+
       await waiting(db, "base");
 
       await admin(
@@ -673,8 +710,10 @@ suite("a merge of what is hard on a real Postgres", () => {
 
       await db.run("branch", "INSERT INTO members (team_id) VALUES (1)");
       const app = await db.connect("base");
+
       await app.query("BEGIN");
       const merging = db.merge("branch", { meanwhile: () => app.query("DELETE FROM teams WHERE id = 1") });
+
       await waiting(db, "base");
       await app.query("COMMIT");
       expect(await merging).toMatchObject({ conflicts: [{ key: ["1"], kind: "missing-parent" }], merged: false });
@@ -699,6 +738,7 @@ suite("a merge of what is hard on a real Postgres", () => {
 
         await db.run("base", "UPDATE big SET x = x || 'y' WHERE id > 10000");
         const workers = `SELECT FROM pg_stat_activity WHERE backend_type = 'autovacuum worker' AND datname = '${db.names.base}' AND query LIKE '%public.big'`;
+
         await vi.waitFor(async () => expect(await admin(workers)).toHaveLength(1), { interval: 100, timeout: 40_000 });
         expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [{ table: "big", updated: 1 }] });
       } finally {
@@ -710,8 +750,10 @@ suite("a merge of what is hard on a real Postgres", () => {
     it("does not take a table that is being filled again for an empty one", async () => {
       const db = await shop();
       const app = await db.connect("branch");
+
       await app.query("BEGIN; TRUNCATE products; INSERT INTO products (name) VALUES ('Mug')");
       const planning = db.plan("branch");
+
       setTimeout(() => app.query("COMMIT"), 1200);
       expect((await planning).tables).toEqual([{ deleted: 5, inserted: 1, table: "products", updated: 0 }]);
       await app.end();
@@ -719,9 +761,11 @@ suite("a merge of what is hard on a real Postgres", () => {
 
     it("leaves a comment that somebody else put on the database alone, and can't undo then", async () => {
       const db = await shop();
+
       await db.admin(`COMMENT ON DATABASE ${db.names.base} IS 'The good one'`);
       await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
       const warning = `${db.names.base} has a comment of its own, which branchkit leaves alone, so this can't be undone`;
+
       expect(await db.merge("branch")).toMatchObject({ merged: true, warnings: [warning] });
 
       const [{ comment }] = await db.admin(
@@ -743,13 +787,16 @@ suite("a merge of what is hard on a real Postgres", () => {
 
   it("compares every row when it can't tell from when on they can differ", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1; DELETE FROM orders WHERE id = 2");
     await db.run("base", "UPDATE orders SET total = 0 WHERE id = 3");
     const updated = [{ deleted: 1, inserted: 0, table: "orders", updated: 1 }];
+
     expect((await db.plan("branch", { start: { dbName: db.names.start } })).tables).toEqual(updated);
     // Another server, and another database with base's name: a later transaction there says nothing here.
     const [{ xid }] = await db.run("base", "SELECT pg_current_xact_id()::text AS xid");
     const start = { basePoint: `1/1/${xid}/schema`, branchPoint: `1/${xid}`, dbName: db.names.start };
+
     expect((await db.merge("branch", { start })).tables).toEqual(updated);
     expect((await db.merge("base")).tables).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
   });

@@ -19,6 +19,7 @@ export class EvenShards extends BaseSequencer {
 
     for (const { file, weight } of weighed) {
       const [lightest] = parts.toSorted((a, b) => a.weight - b.weight);
+
       lightest.files.push(file);
       lightest.weight += weight;
     }

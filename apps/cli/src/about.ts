@@ -85,6 +85,7 @@ export function nameRows(rows: TreeDb[], known: Known): Map<string, BranchWork> 
 
     const byCommit: About | null = first === null ? null : { number: null, source: "commit", text: first };
     const byWork = randomNames || (isFork && !source) ? (byCommit ?? byMigration) : (byMigration ?? byCommit);
+
     db.about ??= merged === null ? byWork : { number: merged.number, source: "pull_request", text: titleText(merged.title) };
     db.idle = db.about === null && works.has(db.name);
   }

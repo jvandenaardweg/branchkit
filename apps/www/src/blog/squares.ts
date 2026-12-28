@@ -215,6 +215,7 @@ export function squaresAround({ pile, width, photo, line }: AroundPlace): Square
 export function paint(context: CanvasRenderingContext2D, squares: Square[], time: number) {
   for (const { x, y, size, color, alpha, at } of squares) {
     const now = size * smooth((time * 1.35 - at) / 0.35);
+
     context.globalAlpha = alpha;
     context.fillStyle = color;
     context.fillRect(x - now / 2, y - now / 2, now, now);

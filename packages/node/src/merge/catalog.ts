@@ -199,6 +199,7 @@ const group = <T extends { schema: string; tbl: string }>(rows: T[]): Map<string
 
   for (const row of rows) {
     const name = qualified(row.schema, row.tbl);
+
     groups.set(name, [...(groups.get(name) ?? []), row]);
   }
 

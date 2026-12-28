@@ -44,6 +44,7 @@ it("has no code that the CLI does not use", async () => {
   const files = outputFiles[0].text.split(/^\s*\/\/ (?=(?:apps|node_modules|packages)\/)/m);
   const own = files.filter((file) => /^(?:apps|packages)\//.test(file) && !file.startsWith("packages/core/src/errors.ts"));
   const unused = ERROR_CODES.filter((code) => !own.some((text) => text.includes(`"${code}"`)));
+
   // For the errors of others, which `codeOf` gives.
   expect(unused).toEqual(["FAILED", "POSTGRES_ERROR"]);
 });

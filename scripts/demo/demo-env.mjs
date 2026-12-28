@@ -108,6 +108,7 @@ function commitAll(dir, message, { name, email, when }) {
 function write(base, files) {
   for (const [rel, content] of Object.entries(files)) {
     const path = join(base, rel);
+
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
   }
@@ -484,6 +485,7 @@ function initRepo(dir, author) {
 
 function addOrigin(name, dir) {
   const bare = join(ORIGINS, `${name}.git`);
+
   run("git", ["init", "-q", "--bare", "-b", "main", bare]);
   git(dir, ["remote", "add", "origin", bare]);
   git(dir, ["push", "-q", "--all", "origin"]);
@@ -593,6 +595,7 @@ function buildHero() {
 
   // worktrees that are "rebased on main" also get the late migration applied
   const pinsApplied = [m.pins.sql, ledgerRow(m.pins)].join("\n");
+
   psqlScript("helpdeck_dev_feature_message_threading", [pinsApplied, HERO_DIFF].join("\n"));
   psqlScript("helpdeck_dev_fix_attachment_scanning", pinsApplied);
   psqlScript("helpdeck_dev_feature_read_receipts", [pinsApplied, m.receipts.sql, ledgerRow(m.receipts)].join("\n"));
@@ -609,6 +612,7 @@ function buildHero() {
     { when: hoursAgo(26), from: "helpdeck_dev_fix_smtp_retries" },
   ]) {
     const name = `${HERO_DB}_bak_${stamp(when)}`;
+
     createDb(name, "helpdeck_snapshot");
     comment(name, { clonedFrom: HERO_DB, clonedAt: when.toISOString(), promotedFrom: from });
   }
@@ -628,6 +632,7 @@ function buildHero() {
 function buildShell(shell) {
   const dir = join(DEMO_ROOT, shell.name);
   const m = migration(daysAgo(shell.ageDays), "init", shell.sql);
+
   mkdirSync(dir, { recursive: true });
 
   write(dir, {
@@ -645,6 +650,7 @@ function buildShell(shell) {
   createDb(shell.db);
   psqlScript(shell.db, [LEDGER_DDL, m.sql, ledgerRow(m)].join("\n"));
   const snapshot = `${shell.db.replace(/_development$/, "")}_snapshot`;
+
   createDb(snapshot, shell.db);
   comment(snapshot, { snapshotAt: daysAgo(2).toISOString() });
 }
@@ -715,6 +721,7 @@ function unstageOriginDrift() {
 
 function stageSlugCollision() {
   const dir = join(DEMO_ROOT, `${HERO}-scanning-collision`);
+
   git(HERO_DIR, ["worktree", "add", "-q", "-b", "fix_attachment_scanning", dir, "main"]);
 
   console.log(
@@ -724,6 +731,7 @@ function stageSlugCollision() {
 
 function unstageSlugCollision() {
   const dir = join(DEMO_ROOT, `${HERO}-scanning-collision`);
+
   git(HERO_DIR, ["worktree", "remove", "--force", dir]);
   git(HERO_DIR, ["branch", "-q", "-D", "fix_attachment_scanning"]);
   console.log("slug collision cleared.");

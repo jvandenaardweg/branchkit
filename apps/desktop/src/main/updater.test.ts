@@ -265,11 +265,13 @@ describe("initUpdater", () => {
 
     const early = vi.fn();
     const unsubscribe = onUpdaterStatus(early);
+
     autoUpdater.emit("checking-for-update");
     expect(early).toHaveBeenCalledWith({ state: "checking" });
 
     // The tray subscribes after startup checks may have run — it gets the last status replayed.
     const late = vi.fn();
+
     onUpdaterStatus(late);
     expect(late).toHaveBeenCalledWith({ state: "checking" });
 

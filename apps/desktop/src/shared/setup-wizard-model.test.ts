@@ -31,16 +31,19 @@ const CURSOR_OK = tool("cursor", "configured");
 describe("planWizardSteps", () => {
   it("fresh machine → project, cli, hooks, done", () => {
     const plan = planWizardSteps(status("not-installed", [CLAUDE_UNSET, CURSOR_UNSET]));
+
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
   it("everything configured → all steps still shown (cli confirms, hooks shows Configured + remove)", () => {
     const plan = planWizardSteps(status("installed", [CLAUDE_OK, CURSOR_OK]));
+
     expect(plan.steps).toEqual(["project", "cli", "hooks", "done"]);
   });
 
   it("orders detected tools first, stably", () => {
     const plan = planWizardSteps(status("installed", [tool("claude", "not-configured", false), tool("cursor", "not-configured", true)]));
+
     expect(plan.tools).toEqual(["cursor", "claude"]);
   });
 
@@ -52,6 +55,7 @@ describe("planWizardSteps", () => {
     expect(bothDetected.tools).toEqual(["claude", "cursor"]);
 
     const noneDetected = planWizardSteps(status("installed", [CLAUDE_UNSET, CURSOR_UNSET]));
+
     expect(noneDetected.tools).toEqual(["claude", "cursor"]);
   });
 });

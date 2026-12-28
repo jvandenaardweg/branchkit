@@ -213,12 +213,14 @@ describe("assertTrustedSender", () => {
 
   it("throws for a destroyed (null) sender frame", () => {
     const fn = handlers.get(IPC.projectsList);
+
     expect(() => fn?.({ senderFrame: null, sender: {} })).toThrow(/untrusted sender: <destroyed frame>/);
   });
 
   it("throws when the frame is not the top frame", () => {
     const fn = handlers.get(IPC.projectsList);
     const event = { senderFrame: { url: "app://renderer" }, sender: { mainFrame: { url: "other" } } };
+
     expect(() => fn?.(event)).toThrow(/untrusted sender/);
   });
 
@@ -226,6 +228,7 @@ describe("assertTrustedSender", () => {
     h.isAppRendererUrl.mockReturnValue(false);
     const fn = handlers.get(IPC.projectsList);
     const frame = { url: "https://evil.example" };
+
     expect(() => fn?.({ senderFrame: frame, sender: { mainFrame: frame } })).toThrow(/untrusted sender: https:\/\/evil.example/);
   });
 });
@@ -386,6 +389,7 @@ describe("migrationsDiff", () => {
     h.listWorktrees.mockResolvedValue([]);
     await expect(call(IPC.migrationsDiff, "p1", "/repo/wt")).resolves.toEqual({ classified: [] });
     const [ports, path] = h.worktreeMigrationDiff.mock.calls[0];
+
     expect(path).toBe("/repo/wt");
     expect(ports.naming).toBe(PROJECT.naming);
     // The port callbacks forward to the project's repoDir.
@@ -419,6 +423,7 @@ describe("actionRun / actionCancel", () => {
 
     const event = trustedEvent();
     const payload = { projectId: "p1", runId: "r1", request: { kind: "refresh" } };
+
     await expect(handlers.get(IPC.actionRun)?.(event, payload)).resolves.toEqual({ code: 0 });
     expect(event.sender.send).toHaveBeenCalledWith(IPC.actionEventChannel("r1"), { type: "stdout", data: "hi" });
   });
@@ -433,6 +438,7 @@ describe("actionRun / actionCancel", () => {
     const send = vi.fn();
     const frame = { url: "app://renderer" };
     const event = { senderFrame: frame, sender: { mainFrame: frame, isDestroyed: () => true, send } };
+
     await handlers.get(IPC.actionRun)?.(event, { projectId: "p1", runId: "r1", request: { kind: "refresh" } });
     expect(send).not.toHaveBeenCalled();
   });
@@ -701,6 +707,7 @@ describe("data diff channels", () => {
 
   it("skips progress sends once the sender is destroyed", async () => {
     const event = trustedEvent();
+
     event.sender.isDestroyed = () => true;
     const fn = handlers.get(IPC.dataDiff);
 
@@ -726,11 +733,13 @@ describe("data diff channels", () => {
 
   it("dataDiffCancel ignores unknown run ids", () => {
     const cancel = onHandlers().get(IPC.dataDiffCancel);
+
     expect(() => cancel?.(trustedEvent(), "unknown-run")).not.toThrow();
   });
 
   it("resolves null (not a rejection) when the run is cancelled", async () => {
     const done = call(IPC.dataDiff, { projectId: "p1", runId: "r11", worktreePath: "/repo/wt" });
+
     onHandlers().get(IPC.dataDiffCancel)?.(trustedEvent(), "r11");
     await expect(done).resolves.toBeNull();
   });

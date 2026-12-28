@@ -18,6 +18,7 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
   /** The names of the checkpoints that went with it; null when nobody agreed. */
   const drop = async (context: CliContext, dbName: string): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
     const ask = await askAbout(context, globals, io, [dbName]);
+
     await warnLeftBehind(context, io, dbName);
 
     return (await ask(`This DROPS database "${dbName}" and its checkpoints.`)) ? dropBranchDb(context, dbName) : null;
@@ -51,6 +52,7 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
 
     for (const line of goneLines(settings, dbName)) {
       const back = pointBack(naming.baseDbName, naming.baseDbName, target);
+
       io.err(escaped(`warning: ${line}. ${back}, \`${sameBranch("new", target)}\` makes a new copy`));
     }
 

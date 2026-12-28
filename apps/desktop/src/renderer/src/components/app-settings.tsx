@@ -134,6 +134,7 @@ function GeneralSection() {
     "login-item",
     async () => {
       const next = await window.api.loginItem.get();
+
       setError(null);
 
       return next;
@@ -249,10 +250,12 @@ function CliToolSection() {
   const run = async (action: "install" | "uninstall") => {
     // The verb depends on the pre-action state: "install" repairs an existing shim (Reinstall).
     const verb = action === "uninstall" ? "uninstalled" : status?.state === "installed" ? "reinstalled" : "installed";
+
     setPending(action);
 
     try {
       const next = await window.api.cli[action]();
+
       setStatus(next);
 
       // A returned `error` (e.g. no permission, foreign file) already renders inline; only the clean path toasts.

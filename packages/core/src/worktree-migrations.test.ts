@@ -209,11 +209,13 @@ describe("readMigrationStatus", () => {
     expect(await readMigrationStatus(ports, "db", "/wt", { mainWorktreePath: "/main" })).toMatchObject({ state: "in_sync" });
     expect(read.pop()).toEqual(["db", ["/wt", "/main"]]);
     const origin = { mainWorktreePath: "/main", originMigrations: ["m1", "m2", "m3"] };
+
     expect(await readMigrationStatus(ports, "db", "/wt", origin)).toMatchObject({ behindOrigin: ["m3"], state: "behind_origin" });
   });
 
   it("goes by the main branch instead of the main checkout's files, when that is given", async () => {
     const reference = { mainBranch: { migrations: ["m1"], name: "main" }, mainOnDisk: ["m1", "m2"], mainWorktreePath: "/main" };
+
     expect(await readMigrationStatus(ports, "db", "/wt", reference)).toMatchObject({ ahead: ["m2"], state: "ahead" });
     expect(await readMigrationStatus(ports, "db", "/wt", { ...reference, mainBranch: null })).toMatchObject({ state: "in_sync" });
   });

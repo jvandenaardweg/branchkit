@@ -79,6 +79,7 @@ export function tableItems({ data, schema }: Pick<BranchDiff, "data" | "schema">
 
   for (const entry of data.tables) {
     const key = tableKey(entry.ref);
+
     items.set(key, { ...items.get(key), data: entry, name: tableName(entry.ref), ref: entry.ref });
   }
 
@@ -304,6 +305,7 @@ function slicePieces(pieces: Piece[], from: number, end: number): Piece[] {
 
   return pieces.map(({ differs, text }) => {
     const at = next;
+
     next += text.length;
 
     return { differs, text: text.slice(Math.max(0, from - at), Math.max(0, end - at)) };
@@ -319,6 +321,7 @@ function broken(text: string, width: number): string[] {
     // Letters that join the next ones are one character, however many there are.
     const fits = takeStart(rest, width) || [...rest].slice(0, width / 2).join("");
     const line = rest[fits.length] === " " ? `${fits} ` : (/^.*[ ,]/.exec(fits)?.[0] ?? fits);
+
     lines.push(line);
     rest = rest.slice(line.length);
   }
@@ -352,6 +355,7 @@ function cell(
 
   const lines = broken(shown.map((piece) => piece.text).join(""), width).map((line) => {
     const first = at;
+
     at += line.length;
 
     return slicePieces(shown, first, at)
@@ -394,6 +398,7 @@ function pairsBlock(pairs: Pair[], sides: Side[], color: boolean, columns: numbe
       }
 
       const drawn = cell(value, { lead, paint, style: SIDES[side].style, width: widths[position] });
+
       isCut ||= drawn.isCut;
 
       return drawn.lines;

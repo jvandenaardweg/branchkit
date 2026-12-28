@@ -130,6 +130,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "dropWorktreeDb removes the clone and its shadow",
     async () => {
       const { ctx } = makeCtx();
+
       await refreshSnapshot(ctx);
       await ensureWorktreeDb(ctx, "itest_dev_drop");
       await ensureShadowDb(ctx, "itest_dev_drop");
@@ -145,9 +146,11 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "backupBase + restoreBackupDb round-trips base data",
     async () => {
       const { ctx } = makeCtx();
+
       await refreshSnapshot(ctx);
       await run("itest_base", "INSERT INTO widget VALUES (100)"); // base now has 4 rows
       const backup = await backupBase(ctx);
+
       expect(await widgetCount(backup)).toBe(4);
       await run("itest_base", "DELETE FROM widget"); // corrupt base
       await restoreBackupDb(ctx, backup, "/main");
@@ -161,6 +164,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "promoteWorktreeDb replaces base and snapshot with the source's data",
     async () => {
       const { ctx } = makeCtx();
+
       await refreshSnapshot(ctx);
       await createWorktreeDb(ctx, "itest_dev_promote");
       await run("itest_dev_promote", "INSERT INTO widget VALUES (7), (8)"); // source has 5 rows
@@ -180,9 +184,11 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "a promote leaves base in use until the swap, then makes the old base itself the backup",
     async () => {
       const { ctx } = makeCtx();
+
       await createWorktreeDb(ctx, "itest_dev_promote");
       const [before] = await run("postgres", "SELECT oid FROM pg_database WHERE datname = 'itest_base'");
       const app = new Client({ connectionString: uriFor("itest_base") });
+
       app.on("error", () => {}); // The swap disconnects it.
       await app.connect();
       let written: Promise<unknown> | undefined;
@@ -202,6 +208,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       await app.end().catch(() => {});
 
       const after = await run("postgres", "SELECT oid FROM pg_database WHERE datname = $1", [backup]);
+
       expect(after).toEqual([before]);
       expect(await widgetCount("itest_base")).toBe(3);
       expect(await widgetCount(backup as string)).toBe(4);
@@ -215,6 +222,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "a swap that fails at its last statement leaves base, its rows and its name as they were",
     async () => {
       const { ctx, events } = makeCtx();
+
       await createWorktreeDb(ctx, "itest_dev_promote");
       await run("itest_dev_promote", "INSERT INTO widget VALUES (7)");
 
@@ -242,6 +250,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "a promote refuses a base whose backup could not be restored, or that has a subscription",
     async () => {
       const { ctx } = makeCtx();
+
       await createWorktreeDb(ctx, "itest_dev_promote");
       const promote = () => promoteWorktreeDb(ctx, { mainWorktreePath: "/main", source: "itest_dev_promote", worktreePath: "/wt" });
 
@@ -276,6 +285,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     async (operation) => {
       const { ctx } = makeCtx();
       const branch = "itest_dev_pin_race";
+
       await createWorktreeDb(ctx, branch);
       await saveCheckpoint(ctx, branch, operation);
       await run(branch, "INSERT INTO widget VALUES (4)");
@@ -314,11 +324,13 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "listWorktreeDbs / listManagedDbs enumerate the namespace, and purge leaves base",
     async () => {
       const { ctx } = makeCtx();
+
       await refreshSnapshot(ctx);
       await ensureWorktreeDb(ctx, "itest_dev_a");
       await ensureWorktreeDb(ctx, "itest_dev_b");
       expect(await listWorktreeDbs(connector, NAMING)).toEqual(["itest_dev_a", "itest_dev_b"]);
       const managed = (await listManagedDbs(connector, NAMING)).map((m) => m.name);
+
       expect(managed).toEqual(expect.arrayContaining(["itest_snap", "itest_dev_a", "itest_dev_b"]));
       expect(managed).not.toContain("itest_base");
       await purgeProjectDbs(ctx);
@@ -335,11 +347,13 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       // Regression for the backupDbName length-cap fix: end-to-end proof that a long
       // base produces a <= 63-char backup that Postgres accepts and can be found again.
       const longBase = `itest_${"x".repeat(45)}`; // 51 chars, a valid identifier
+
       await run("postgres", `CREATE DATABASE "${longBase}"`);
       await run(longBase, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1);");
       const naming = defaultNamingForBase(longBase);
       const { ctx } = makeCtx(naming);
       const backup = await backupBase(ctx);
+
       expect(backup.length).toBeLessThanOrEqual(63);
       expect(await dbExists(backup)).toBe(true);
       expect(await widgetCount(backup)).toBe(1);
@@ -370,11 +384,13 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       await createWorktreeDb(ctx, "itest_dev_b");
       // Someone looking at the snapshot is disconnected, or it could be neither copied nor renamed.
       const looking = new Client({ connectionString: uriFor("itest_snap") });
+
       looking.on("error", () => {});
       await looking.connect();
       await refreshSnapshot(ctx);
 
       const copies = await listStartCopies(connector, NAMING);
+
       expect(copies.map(({ usedBy }) => usedBy)).toEqual(expect.arrayContaining([["itest_dev_a"], ["itest_dev_b"]]));
 
       const countFor = async (db: string): Promise<number> =>
@@ -394,12 +410,14 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
     "a branch is replaced once its copy is there: a checkpoint Postgres won't copy leaves it alone, and such a snapshot is made again",
     async () => {
       const { ctx } = makeCtx();
+
       await createWorktreeDb(ctx, "itest_dev_a");
       await saveCheckpoint(ctx, "itest_dev_a", "before");
       await run("itest_dev_a", "INSERT INTO widget VALUES (4)");
       // As after an update of the server's image. Postgres reads it when it copies.
       const outdated = (db: string) => run("postgres", "UPDATE pg_database SET datcollversion = '0.1' WHERE datname = $1", [db]);
       const app = new Client({ connectionString: uriFor("itest_dev_a") });
+
       app.on("error", () => {});
       await app.connect();
 
@@ -456,9 +474,11 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       "are the base's in a new branch, as they are now, and in a fork, a checkpoint and a backup",
       async () => {
         const { ctx, events } = makeCtx();
+
         await refreshSnapshot(ctx);
         await run("postgres", "ALTER DATABASE itest_base SET work_mem TO '8MB'");
         const base = await settingsOf("itest_base");
+
         expect(base).toHaveLength(6);
 
         await createWorktreeDb(ctx, "itest_dev_a");
@@ -473,6 +493,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
 
         await run("postgres", "ALTER DATABASE itest_dev_a RESET work_mem; ALTER DATABASE itest_dev_a SET app.own TO 'branch'");
         const branch = await settingsOf("itest_dev_a");
+
         await forkWorktreeDb(ctx, "itest_dev_a", "itest_dev_b");
         expect(await settingsOf("itest_dev_b")).toEqual(branch);
 
@@ -492,6 +513,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       "stay on the base when a branch is promoted, with the branch's own over them, and come back with a restore",
       async () => {
         const { ctx } = makeCtx();
+
         await refreshSnapshot(ctx);
         await createWorktreeDb(ctx, "itest_dev_a");
         const before = await settingsOf("itest_base");
@@ -520,6 +542,7 @@ suite("worktree-ops against a real Postgres (testcontainers)", () => {
       "that a role may not set are named in a warning, without their value, and the branch is made",
       async () => {
         const { ctx, events } = makeCtx();
+
         await run("postgres", "ALTER DATABASE itest_base OWNER TO itest_owner");
         await run("itest_base", "ALTER TABLE widget OWNER TO itest_owner");
 

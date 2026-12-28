@@ -17,6 +17,7 @@ function play(lines: Line[]) {
       now += i ? (line.wait ?? TIME.next) : 0;
       const start = now;
       const typing = line.type.length * TIME.letter;
+
       now += TIME.before + typing + TIME.after;
 
       return (

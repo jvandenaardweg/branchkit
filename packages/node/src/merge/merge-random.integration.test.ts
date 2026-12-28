@@ -131,12 +131,15 @@ suite.each([
     }
 
     const skip = random.chance(0.25) ? [random.pick(ORACLE_SCHEMA.tables), random.pick(ORACLE_SCHEMA.tables)].map(nameOf) : [];
+
     count("skipped", skip.length);
 
     const checkPoints = async (): Promise<void> => {
       const tables = ORACLE_SCHEMA.tables.map(({ name, schema = "public" }) => `"${schema}"."${name}"`);
+
       expect(await databases.lostChanges(clients, tables), label).toEqual([]);
       const { basePoint, branchPoint } = await databases.start();
+
       count("points", [basePoint, branchPoint].filter(Boolean).length);
     };
 
@@ -224,6 +227,7 @@ suite.each([
     let side: "source" | "target" | null = null;
     let wanted = await expected(null);
     const shown = await databases.plan(from, { skip });
+
     checkRows(shown, wanted);
     expect((await databases.plan(from, { skip })).digest, label).toBe(shown.digest);
     const ofData = wanted.conflicts.filter(isAboutData);
@@ -251,6 +255,7 @@ suite.each([
       // It dies before anything is written. The first COMMIT is that of the source, when it is read. The counters move between the two of the ids.
       const at = random.chance(0.5) ? COMMIT : /DELETE FROM branchkit_merge\.reserving/;
       const died = await killedAt(at, 1 + random.below(2), () => merge(side));
+
       expect(differences(states.target, await read(into)), label).toEqual([]);
 
       if (died) {
@@ -370,6 +375,7 @@ suite.each([
       progress.deleted = deletedAfter(ORACLE_SCHEMA, progress.deleted, now.start, done.start, from === "branch");
       // Of a table that was left alone, nothing is known now that was not before.
       const isSkipped = (row: string): boolean => skip.some((name) => row.startsWith(`${name} `));
+
       known[from] = new Map([...[...known[from]].filter(([row]) => isSkipped(row)), ...done.left]);
     };
 
@@ -380,6 +386,7 @@ suite.each([
     const now = { source: states.source, start: wanted.start, target: wanted.result };
     const after = await expected(null, now);
     const again = await databases.merge(from, { skip });
+
     checkRows(again, after);
     expect(conflictsOf(again), label).toEqual(after.conflicts);
 
@@ -482,6 +489,7 @@ suite.each([
   /** Whether a merge that writes something else, after a bit more work on one side, has another digest too. */
   async function compareDigests(seed: number, stats: Record<"other" | "same", number>): Promise<void> {
     const random = createRandom(seed);
+
     await databases.reset();
     const clients = { base: await databases.connect("base"), branch: await databases.connect("branch") };
 
@@ -505,10 +513,12 @@ suite.each([
       };
 
       const one = await mergeOnce();
+
       expect((await databases.plan(from, options)).digest, `seed ${seed}, again`).toBe(one.digest);
       await work(clients[random.pick<MergeSide>(["base", "branch"])], random, 1);
       const other = await mergeOnce();
       const isSame = one.digest === other.digest;
+
       stats[isSame ? "same" : "other"] += 1;
 
       if (isSame) {
@@ -548,6 +558,7 @@ suite.each([
    */
   async function undoAfterWork(seed: number, stats: Record<"refused" | "undone", number>): Promise<void> {
     const random = createRandom(seed);
+
     await databases.reset();
     const from = random.pick<MergeSide>(["base", "branch"]);
     const into = from === "branch" ? "base" : "branch";
@@ -566,6 +577,7 @@ suite.each([
       }
 
       const start = await read(clients.into);
+
       await work(clients.into, random, random.below(10));
       await work(clients.into, random, random.below(3), LOG_WORK);
       const target = await read(clients.into);
@@ -663,6 +675,7 @@ suite.each([
   async function undoOlder(branches: MergeDatabases[], seed: number, stats: Record<"refused" | "undone", number>): Promise<void> {
     const label = `seed ${seed}`;
     const random = createRandom(seed);
+
     await branches[0].reset();
     const base = await branches[0].connect("base");
 
@@ -677,15 +690,18 @@ suite.each([
 
       for (const [number, one] of branches.entries()) {
         const { branch, start } = clients[number];
+
         await work(branch, random, 1 + random.below(14));
         await work(branch, random, random.below(3), LOG_WORK);
         await work(base, random, random.below(4));
         const [before, began] = [await read(base), await read(start)];
+
         await one.merge("branch", { take: take(random.pick(["source", "target"])) });
         const [last] = await one.keptOfAll();
 
         if (last?.from === one.names.branch) {
           const brought = changedValues(began, await read(start));
+
           merges.push({ after: await read(base), before, brought, mergedAt: last.mergedAt, number, start: began });
         }
       }
@@ -696,6 +712,7 @@ suite.each([
 
       const listed = async (): Promise<string[]> => (await branches[0].keptOfAll()).map(({ mergedAt }) => mergedAt);
       const all = merges.map(({ mergedAt }) => mergedAt).toReversed();
+
       expect(await listed(), label).toEqual(all);
 
       const chosen = random.below(merges.length - 1);
@@ -770,6 +787,7 @@ suite.each([
   /** Migrations and people add rows to one table, with values so few that they are often alike. */
   async function mixRows(mixed: MergeDatabases, seed: number): Promise<void> {
     const random = createRandom(seed);
+
     await mixed.reset();
     const isEmpty = random.chance(0.3);
 
@@ -784,6 +802,7 @@ suite.each([
 
     const add = async (side: MergeSide, who: string, rows: string[]): Promise<void> => {
       const added = await mixed.run(side, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")} RETURNING id`);
+
       added.forEach(({ id }, i) => madeBy[side].set(id, `${who} ${i}`));
     };
 
@@ -796,6 +815,7 @@ suite.each([
           await add(side, `${side} ${i} of ${times}`, [values()]);
         } else {
           const change = random.pick(["UPDATE roles SET name = 'b'", `UPDATE roles SET created_at = '203${i}-01-01'`, "DELETE FROM roles"]);
+
           await mixed.run(side, `${change} WHERE id = ${id}`);
           changed[side].add(id);
         }
@@ -809,6 +829,7 @@ suite.each([
       const rows = Array.from({ length: 1 + random.below(3) }, values);
       // Some also write to a row that was there from the start, and leave what is in it alone.
       const touch = !isEmpty && random.chance(0.5) ? `UPDATE roles SET level = level WHERE id = ${1 + random.below(2)}` : "";
+
       migrations.set(name, `INSERT INTO roles (name, level) VALUES ${rows.join(", ")}; ${touch}`);
 
       for (const side of ["base", "branch"] as const) {
@@ -870,6 +891,7 @@ suite.each([
     expect(isNotAsked, `seed ${seed}`).toEqual([]);
     const after = await read("base");
     const isMixedUp = [...base].filter(([id, value]) => after.get(id) !== value && madeBy.base.get(id) !== madeBy.branch.get(id));
+
     expect(isMixedUp, `seed ${seed}`).toEqual([]);
     const behind = new Set(stayed.map(({ key }) => key[0]));
 

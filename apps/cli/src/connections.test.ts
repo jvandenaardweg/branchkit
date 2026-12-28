@@ -87,6 +87,7 @@ describe("judging a worktree's connections", () => {
 
     // Neither when it runs in this worktree, where somebody else has the base open.
     const here = { ...socket(99, WORKTREE, 2), command: application };
+
     expect(verdict([onBase], [here])).toEqual({ clients: [], state: "none", wrong: [] });
     expect(verdict([backend("shop", 90), { ...elsewhere, port: 91 }], [here]).state).toBe("none");
     // An app can have any other name.
@@ -108,6 +109,7 @@ describe("judging a worktree's connections", () => {
   it("that name fits in the 63 bytes Postgres keeps of it, and ends as the database does", () => {
     expect(runTag("shop_dev_feature")).toBe("branchkit:shop_dev_feature");
     const long = `shop_dev_${"a".repeat(40)}_${"b".repeat(13)}`;
+
     expect(runTag(long)).toBe(`branchkit:${long.slice(10)}`);
     expect(runTag(long)).toHaveLength(63);
   });
@@ -115,6 +117,7 @@ describe("judging a worktree's connections", () => {
   it("says nothing of the worktree while one of its processes can't be told", () => {
     const [told, hidden] = [socket(10), socket(12, WORKTREE, 2)];
     const backends = [backend("shop_dev_feature", 10), backend("shop", null)];
+
     expect(verdict(backends, [told, hidden]).state).toBe("unknown");
     expect(verdict(backends, [told]).state).toBe("ok");
   });
@@ -126,6 +129,7 @@ describe("judging a worktree's connections", () => {
   it("a worktree inside the primary checkout is its own checkout", () => {
     const main = tmpdir();
     const inner = join(main, ".claude", "worktrees", "a");
+
     expect(checkoutOf(join(inner, "src"), [main, inner])).toBe(inner);
     expect(checkoutOf("/elsewhere", [main, inner])).toBeNull();
   });
@@ -178,6 +182,7 @@ describe("parseProcNetTcp", () => {
 describe("listClientSockets", () => {
   it("sees a process whose name the kernel cuts inside a bracket, as Next.js 16's", async () => {
     const server = createServer().listen(0, "127.0.0.1");
+
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
 
@@ -228,10 +233,12 @@ describe("listClientSockets", () => {
       writeFileSync(join(dir, "connections"), `${connections}\n`);
       // 503 ended in the meantime: lsof leaves it out, and exits 1 for that.
       const lsof = `echo "$*" >> "${calls}"\ncase "$*" in *cwd*) printf 'p502\\nfcwd\\nn/code/shop\\n'; exit 1;; *) cat "${dir}/connections";; esac`;
+
       vi.stubEnv("PATH", `${programsIn(join(dir, "bin"), { lsof })}:/usr/bin:/bin`);
 
       const shop = { command: "node", cwd: "/code/shop", pid: 502 };
       const psql = { command: "psql", cwd: null, pid: 503, port: 53_045 };
+
       expect(await listClientSockets(5432, true)).toEqual([{ ...shop, port: 53_042 }, { ...shop, port: 53_043 }, psql]);
 
       expect(await listClientSockets(5432, false)).toEqual([
@@ -242,6 +249,7 @@ describe("listClientSockets", () => {
       ]);
 
       const [first, second] = readFileSync(calls, "utf8").split("\n");
+
       expect(first).toBe("-nP -w -b -iTCP:5432 -sTCP:ESTABLISHED -Fpcn");
       expect(second).toBe("-nP -w -a -p 502,503 -d cwd -Fpn");
 
@@ -276,6 +284,7 @@ describe("listClientSockets", () => {
 
       // No tcp6: a kernel without IPv6.
       const rows = [11, 12, 13, 14, 15, 16].map((inode) => row(`0100007F:CF${inode + 21}`, "0100007F:1538", "01", inode));
+
       file("net/tcp", table(...rows));
       file("502/comm", "next-server (v1\n");
       link("502/cwd", "/code/shop");

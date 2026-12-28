@@ -109,6 +109,7 @@ describe("worktreeMigrationDiff", () => {
     const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
     const getOriginMigrations = () => Promise.resolve({ mainBranch: { migrations: ["m1"], name: "main" }, migrations: null });
     const { migrations } = await worktreeMigrationDiff({ ...deps(adapter), getOriginMigrations }, "/repo/wt-feature");
+
     expect(migrations.map((m) => [m.migration, m.relation])).toEqual([["m2", "ahead"]]);
   });
 
@@ -119,6 +120,7 @@ describe("worktreeMigrationDiff", () => {
     ];
 
     const diff = await worktreeMigrationDiff(deps(new FakeAdapter({}, {}), worktrees), "/repo/wt-detached");
+
     expect(diff).toEqual({ counts: { destructive: 0, total: 0, warn: 0 }, migrations: [] });
   });
 
@@ -136,6 +138,7 @@ describe("worktreeMigrationDiff", () => {
     for (const connector of [serverWith({}), held]) {
       const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] });
       const diff = await worktreeMigrationDiff({ ...deps(adapter, worktrees), connector }, "/repo/wt-feature");
+
       expect(diff).toEqual({ counts: { destructive: 0, total: 0, warn: 0 }, migrations: [] });
       expect(adapter.journalDirsByDb).toEqual({});
     }
@@ -143,6 +146,7 @@ describe("worktreeMigrationDiff", () => {
 
   it("returns an empty diff with the none adapter (applied history unknown)", async () => {
     const diff = await worktreeMigrationDiff(deps(new NoneAdapter()), "/repo/wt-feature");
+
     expect(diff.migrations).toEqual([]);
   });
 
@@ -156,6 +160,7 @@ describe("worktreeMigrationDiff", () => {
     );
 
     const diff = await worktreeMigrationDiff(deps(adapter, worktrees), "/repo/wt-feature");
+
     // No main in the list → mainDir comes from getMainWorktreeRoot ("/repo"); main disk [m0,m1] vs applied [m1] → behind [m0].
     expect(diff.migrations.map((m) => [m.migration, m.relation])).toEqual([["m0", "behind"]]);
   });

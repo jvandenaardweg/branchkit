@@ -44,6 +44,7 @@ export const pointsAt = (parent: string, child: string, { childColumns, equals, 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
 export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {
   const { counted, key } = table;
+
   await target.query(`ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean DEFAULT false, ADD COLUMN ${WHY} text`);
   let isNew = key.length === 0 ? "true" : `NOT ${hasRow(before, "a", table)}`;
 
@@ -207,6 +208,7 @@ export async function reserveIds(
     const last = given(table.name, column);
     const shared = sharedFrom.get(`${table.name}.${column}`);
     const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), shared, table: table.name }));
+
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
@@ -280,6 +282,7 @@ export async function followCounters(
   for (const { table } of changes) {
     for (const counter of table.counters.filter(({ sequence }) => !numbering.has(sequence))) {
       const last = given(table.name, counter.column);
+
       await moveCounter(target, counter, last === null ? [] : [last]);
     }
   }
@@ -301,6 +304,7 @@ export async function leaveBehind(
 
   for (const change of [...changes.values(), ...skipped.values()]) {
     const { after, table } = change;
+
     await markTaken(target, change, changes, foreignKeys, sharedFrom);
 
     if (skipped.has(table.name)) {
@@ -399,6 +403,7 @@ export async function leaveBehind(
     for (const { key } of rows) {
       const id = JSON.stringify([table.name, key]);
       const known = held.get(id)?.columns ?? [];
+
       held.set(id, { columns: [...new Set([...known, ...writable.map(plain)])], key, table: table.label });
     }
   }

@@ -69,6 +69,7 @@ function commit(cwd: string, message: string, files: Record<string, string> = {}
 
 function makeRepo(name: string, branch = "main"): string {
   const path = join(dir, name);
+
   git(dir, "init", "-q", "-b", branch, path);
 
   return path;
@@ -77,6 +78,7 @@ function makeRepo(name: string, branch = "main"): string {
 /** How often git was asked for `subcommand` since the last time. */
 function timesAsked(subcommand: string): number {
   const times = asked.filter((args) => args.includes(subcommand)).length;
+
   asked.length = 0;
 
   return times;
@@ -199,8 +201,10 @@ describe("originRemoteUrl / githubOwner", () => {
 /** A clone of a repo whose default branch is `branch`. */
 function cloneOf(branch: string): { clone: string; origin: string } {
   const origin = makeRepo("origin", branch);
+
   commit(origin, "one");
   const clone = join(dir, "clone");
+
   git(dir, "clone", "-q", origin, clone);
 
   return { clone, origin };
@@ -209,6 +213,7 @@ function cloneOf(branch: string): { clone: string; origin: string } {
 describe("defaultBranchRef", () => {
   it("is what origin's HEAD was when it was cloned, remembered per path", async () => {
     const { clone } = cloneOf("release/next");
+
     expect(await defaultBranchRef(clone)).toBe("origin/release/next");
     expect(await defaultBranchRef(clone)).toBe("origin/release/next");
     expect(timesAsked("symbolic-ref")).toBe(1);
@@ -224,6 +229,7 @@ describe("defaultBranchRef", () => {
 describe("findMainBranch", () => {
   it("is origin's default branch, from here when it is there", async () => {
     const { clone } = cloneOf("trunk");
+
     git(clone, "switch", "-q", "-c", "main");
     expect(await findMainBranch(clone)).toEqual({ name: "trunk", ref: "refs/heads/trunk" });
     git(clone, "branch", "-q", "-D", "trunk");
@@ -232,6 +238,7 @@ describe("findMainBranch", () => {
 
   it("takes only the name of the remote off", async () => {
     const { clone } = cloneOf("x/origin/y");
+
     expect(await findMainBranch(clone)).toEqual({ name: "x/origin/y", ref: "refs/heads/x/origin/y" });
   });
 
@@ -252,9 +259,11 @@ describe("findMainBranch", () => {
 
   it("of a bare repository is its HEAD, since `git clone --bare` gives it no origin/HEAD, also when a tag has its name", async () => {
     const { origin } = cloneOf("develop");
+
     git(origin, "branch", "main");
     git(origin, "tag", "develop");
     const bare = join(dir, "bare.git");
+
     git(dir, "clone", "-q", "--bare", origin, bare);
     expect(await findMainBranch(bare)).toEqual({ name: "develop", ref: "refs/heads/develop" });
   });
@@ -281,6 +290,7 @@ describe("listTreeDirectories", () => {
 
   it("lists them again only when the branch has moved, and keeps no more than one answer", async () => {
     const first = commit(repo, "first", { [`${MIGRATIONS}/1/migration.sql`]: "" });
+
     expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
     expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual(["1"]);
     expect(timesAsked("ls-tree")).toBe(1);
@@ -293,6 +303,7 @@ describe("listTreeDirectories", () => {
 
   it("says so when git can't, and does not take that for an answer", async () => {
     const error = vi.spyOn(console, "error").mockReturnValue();
+
     expect(await listTreeDirectories(repo, "nope", MIGRATIONS)).toEqual([]);
     expect(error).toHaveBeenCalledExactlyOnceWith(`git ls-tree failed for nope:${MIGRATIONS}:`, expect.stringContaining("nope"));
 
@@ -301,6 +312,7 @@ describe("listTreeDirectories", () => {
     const tree = git(repo, "rev-parse", "HEAD^{tree}");
     const object = join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2));
     const content = readFileSync(object);
+
     rmSync(object, { force: true });
     expect(await listTreeDirectories(repo, "main", MIGRATIONS)).toEqual([]);
     expect(error).toHaveBeenCalledTimes(2);
@@ -322,6 +334,7 @@ describe("readTreeFile", () => {
 
   it("reads it again only when the branch has moved, also when it was not there", async () => {
     const error = vi.spyOn(console, "error").mockReturnValue();
+
     expect(await readTreeFile(repo, "main", JOURNAL)).toBeNull();
     expect(await readTreeFile(repo, "main", JOURNAL)).toBeNull();
     expect(timesAsked("show")).toBe(1);
@@ -337,6 +350,7 @@ describe("readTreeFile", () => {
 describe("the worktrees of a repository", () => {
   it("are the primary one first, then the linked ones, without those whose folder is gone", async () => {
     const [detached, feature, gone, goneToo] = ["wt detached", "wt-feature", "wt-gone", "wt-gone-too"].map((name) => join(dir, name));
+
     git(repo, "worktree", "add", "-q", "--detach", detached);
     git(repo, "worktree", "add", "-q", "-b", "feature/refs/heads/x", feature);
     git(repo, "worktree", "add", "-q", "-b", "feature/foo", gone);
@@ -377,6 +391,7 @@ describe("the worktrees of a repository", () => {
     git(repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo, "sub");
     expect(await getMainWorktreeRoot(join(repo, "sub"))).toBe(join(repo, "sub"));
     const bare = join(dir, "bare.git");
+
     git(dir, "clone", "-q", "--bare", repo, bare);
     expect(await getMainWorktreeRoot(bare)).toBe(bare);
   });
@@ -455,6 +470,7 @@ describe("getWorktreeGitInfo", () => {
     // Only its time differs: `git status` would store that it is the same.
     writeFileSync(join(repo, "file"), "1");
     const before = readFileSync(join(repo, ".git/index"));
+
     expect((await getWorktreeGitInfo(repo)).dirtyCount).toBe(0);
     expect(readFileSync(join(repo, ".git/index")).equals(before)).toBe(true);
     expect(asked).toContainEqual(["--no-optional-locks", "status", "--porcelain"]);
@@ -473,6 +489,7 @@ describe("getWorktreeGitInfo", () => {
     });
 
     const nothing = { ahead: null, behind: null, dirtyCount: 0, lastCommitAt: null, lastCommitSubject: null };
+
     expect(await getWorktreeGitInfo(makeRepo("new"))).toEqual(nothing);
     expect(await getWorktreeGitInfo(dir)).toEqual(nothing);
   });
@@ -481,6 +498,7 @@ describe("getWorktreeGitInfo", () => {
     stopClock();
     diverged("main");
     const first = await getWorktreeGitInfo(repo);
+
     expect([timesAsked("status"), first.ahead]).toEqual([1, 2]);
     commit(repo, "four");
     writeFileSync(join(repo, "new file"), "");
@@ -528,6 +546,7 @@ describe("getWorktreeGitInfo", () => {
 describe("gitCommonDir", () => {
   it("is the git dir that all worktrees share, or null outside a repository", async () => {
     const linked = join(dir, "wt");
+
     git(repo, "worktree", "add", "-q", linked);
     mkdirSync(join(repo, "sub"));
 
@@ -543,6 +562,7 @@ describe("gitCommonDir", () => {
 function fakeSsh(name: string, then = "exit 1"): { called: () => string } {
   const path = join(dir, name);
   const log = `${path}.log`;
+
   writeFileSync(path, `#!/bin/sh\necho "$0 $* prompt=$GIT_TERMINAL_PROMPT" > "${log}"\n${then}\n`);
   chmodSync(path, 0o755);
 
@@ -553,11 +573,13 @@ describe("fetchOrigin", () => {
   it("gets what is new in origin, from a linked worktree too, and says which refs moved", async () => {
     const { clone, origin } = cloneOf("main");
     const linked = join(dir, "wt");
+
     git(clone, "worktree", "add", "-q", linked);
     // A fresh clone never fetched, and that is remembered as well.
     expect(await lastFetchAt(linked)).toBeNull();
     expect(await getWorktreeGitInfo(linked, "origin/main")).toMatchObject({ behind: 0 });
     const head = commit(origin, "two");
+
     git(origin, "branch", "new");
 
     const { refUpdates } = await fetchOrigin(linked, { nonInteractive: true, timeoutMs: 30_000 });
@@ -576,6 +598,7 @@ describe("fetchOrigin", () => {
 
   it("forgets what the default branch was, which can be known only now", async () => {
     const { origin } = cloneOf("main");
+
     git(repo, "remote", "add", "origin", origin);
     expect(await defaultBranchRef(repo)).toBeNull();
     await fetchOrigin(repo);
@@ -602,10 +625,12 @@ describe("fetchOrigin", () => {
   it("is one fetch for everybody who asks meanwhile, and a new one after that", async () => {
     const { clone } = cloneOf("main");
     const first = fetchOrigin(clone);
+
     expect(fetchOrigin(clone)).toBe(first);
     await first;
     expect(timesAsked("fetch")).toBe(1);
     const failing = fetchOrigin(repo);
+
     await expect(failing).rejects.toThrow("git fetch origin failed");
     expect(fetchOrigin(repo)).not.toBe(failing);
     await expect(fetchOrigin(repo)).rejects.toThrow("git fetch origin failed");
@@ -636,6 +661,7 @@ describe("fetchOrigin", () => {
     vi.stubEnv("GIT_SSH", undefined);
     git(repo, "remote", "add", "origin", "ssh://host/app.git");
     const { called } = fakeSsh("own-ssh");
+
     git(repo, "config", "core.sshCommand", `${join(dir, "own-ssh")} -i key`);
     await expect(fetchOrigin(repo, { nonInteractive: true })).rejects.toThrow("Could not read from remote repository");
     expect(called()).toMatch(/own-ssh -i key /);
@@ -646,6 +672,7 @@ describe("fetchOrigin", () => {
 describe("buildFetchEnv", () => {
   it("adds BatchMode only when no ssh command is configured anywhere", () => {
     const quiet = { GIT_TERMINAL_PROMPT: "0", HOME: "/h" };
+
     expect(buildFetchEnv({ HOME: "/h" }, false)).toEqual({ ...quiet, GIT_SSH_COMMAND: "ssh -oBatchMode=yes" });
     expect(buildFetchEnv({ HOME: "/h" }, true)).toEqual(quiet);
     expect(buildFetchEnv({ GIT_SSH_COMMAND: "mine", HOME: "/h" }, false)).toEqual({ ...quiet, GIT_SSH_COMMAND: "mine" });
@@ -667,6 +694,7 @@ describe("lastFetchAt", () => {
   it("is remembered for thirty seconds, also that there was none", async () => {
     stopClock();
     const { clone } = cloneOf("main");
+
     expect(await lastFetchAt(clone)).toBeNull();
     git(clone, "fetch", "-q");
     pass(30 * SECOND - 1);
@@ -680,6 +708,7 @@ describe("lastFetchAt", () => {
   it("is the last one of all worktrees, which each have a FETCH_HEAD", async () => {
     const { clone } = cloneOf("main");
     const linked = join(dir, "wt");
+
     git(clone, "worktree", "add", "-q", linked);
     git(linked, "fetch", "-q");
     git(clone, "fetch", "-q");
@@ -701,6 +730,7 @@ describe("invalidateRepoStateCaches", () => {
   it("has git asked again for all that another git command can have changed, but not for the rest", async () => {
     const { clone } = cloneOf("main");
     const other = join(dir, "other");
+
     git(dir, "clone", "-q", clone, other);
 
     const read = async (path: string) => {

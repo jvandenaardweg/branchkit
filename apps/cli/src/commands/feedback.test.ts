@@ -89,6 +89,7 @@ describe("buildIssue", () => {
 
   it("says Bun in a one-file build, which runs on it and calls itself a Node too", () => {
     const own = Object.getOwnPropertyDescriptor(process, "versions") as PropertyDescriptor;
+
     Object.defineProperty(process, "versions", { ...own, value: { ...process.versions, bun: "1.3.0" } });
 
     try {
@@ -121,6 +122,7 @@ describe("buildIssue", () => {
     // Up to and with the longest that fits.
     const fits = (length: number): boolean => buildIssue(`a\n${"b".repeat(length)}`, 16).urlHasText;
     const longest = 7000 - encodeURIComponent(buildIssue("a\n", 16).url).length;
+
     expect([fits(longest), fits(longest + 1)]).toEqual([true, false]);
     expect(buildIssue("д".repeat(750), 16).urlHasText).toBe(false);
 
@@ -162,9 +164,11 @@ describe("runFeedback on a terminal", () => {
 
   it("asks for the text when none was given; an empty answer leaves it to GitHub", async () => {
     const typed = await feedback(undefined, { answer: " add a flag\nto new\n", tty: true, yes: true });
+
     expect(typed.open).toHaveBeenCalledExactlyOnceWith(buildIssue("add a flag\nto new", 16).url);
 
     const empty = await feedback(undefined, { answer: "", tty: true, yes: true });
+
     expect(params(empty.open.mock.calls[0][0])).toEqual({ body: expect.stringContaining("Write or paste your text here") });
   });
 
@@ -190,6 +194,7 @@ it("takes a paste of several lines as one text, none of which answers the next q
     const [open, out] = [vi.fn(async () => true), vi.fn()];
     const io = { ...defaultIo(), out };
     const done = runFeedback({ json: false, yes: false }, io, undefined, { open, postgres: async () => 16 });
+
     await vi.waitFor(() => expect(tty.written()).toContain("Your feedback (or press Enter to write it on GitHub): "));
     tty.type("diff is slow\ryes\ron big tables");
     await vi.waitFor(() => expect(tty.written()).toContain("Open it in your browser? [y/N] "));
@@ -254,11 +259,13 @@ describe("branchkit feedback", () => {
 
   it("leaves Postgres out in a project without a connection string", async () => {
     const repo = mkdtempSync(join(tmpdir(), "branchkit-feedback-"));
+
     vi.stubEnv("DATABASE_URL", "");
 
     try {
       execFileSync("git", ["init", "-q", repo]);
       const { code, err, out } = await cli("no server", "--json", "--worktree", repo);
+
       expect({ code, err }).toEqual({ code: 0, err: "" });
       expect(JSON.parse(out).body).toMatch(/^no server\n\n---\n- Branchkit dev\n- Node .+\n- .+$/);
     } finally {
@@ -305,6 +312,7 @@ describe("opening the browser", () => {
 
   it("waits three seconds at most for an opener that stays for as long as the browser", async () => {
     const from = performance.now();
+
     expect(await openBrowser("https://example.com", [process.execPath, "-e", "setTimeout(() => {}, 4500)", "--"])).toBe(true);
     expect(performance.now() - from).toBeLessThan(4000);
   });

@@ -268,6 +268,7 @@ const defaultService = createGitWatcherService({
   watch: (dir, onEvent, onError) => {
     // recursive: native on darwin/win32 and supported on linux since node 20 (Electron 43 ships node 24+).
     const watcher = fsWatch(dir, { recursive: true }, (_eventType, filename) => onEvent(typeof filename === "string" ? filename : null));
+
     watcher.on("error", onError);
 
     return { close: () => watcher.close() };

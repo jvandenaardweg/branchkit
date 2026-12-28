@@ -44,6 +44,7 @@ describe("copyToClipboard", () => {
     const written: string[] = [];
     // More than a pipe holds.
     const text = "x".repeat(1_000_000);
+
     expect(await copyToClipboard(text, (sequence) => written.push(sequence), "linux", { DISPLAY: ":0" })).toBe("terminal");
     expect(written).toEqual([osc52(text)]);
   });

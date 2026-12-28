@@ -10,6 +10,7 @@ const noImports = (files, ...patterns) => ({ files, rules: { "typescript/no-rest
 
 /** Statements that get a blank line on both sides: a block, such as an `if`, and what takes more than one line. */
 const SPACED = ["block-like", "multiline-const", "multiline-let", "multiline-expression"];
+const ONE_LINERS = ["singleline-const", "singleline-let"];
 
 export default defineConfig({
   options: { typeAware: true, reportUnusedDisableDirectives: "error" },
@@ -26,7 +27,8 @@ export default defineConfig({
     "stylistic/padding-line-between-statements": [
       "error",
       { blankLine: "always", prev: "*", next: ["return", "throw", ...SPACED] },
-      { blankLine: "always", prev: SPACED, next: "*" },
+      { blankLine: "always", prev: [...SPACED, "const", "let"], next: "*" },
+      { blankLine: "any", prev: ONE_LINERS, next: ONE_LINERS },
       { blankLine: "any", prev: ["case", "default"], next: "*" },
       { blankLine: "any", prev: "*", next: ["case", "default"] },
     ],

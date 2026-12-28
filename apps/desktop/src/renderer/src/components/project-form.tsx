@@ -89,6 +89,7 @@ const migrationFormValuesSchema = z
 
 /** {@link projectInputSchema} with its migration field replaced by the flat form shape above. */
 const projectFormSchema = projectInputSchema.extend({ migration: migrationFormValuesSchema });
+
 type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
 const INJECTION_OPTIONS: ReadonlyArray<{ label: string; value: InjectionMode }> = [
@@ -352,6 +353,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   );
 
   const commitRef = useRef(commit);
+
   commitRef.current = commit;
 
   const scheduleSave = useCallback(() => {

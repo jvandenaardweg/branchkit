@@ -63,6 +63,7 @@ const COMMANDS: Killed[] = [
     async before({ branchkit, rows, sql }, nth) {
       await branchkit("rm --yes");
       const [{ name }] = await sql("base", "SELECT current_database() || '_snapshot' AS name");
+
       await sql("base", `DROP DATABASE IF EXISTS "${String(name)}"`);
       await sql("base", change(nth));
       const { base } = await rows();
@@ -99,6 +100,7 @@ const COMMANDS: Killed[] = [
       }
 
       const saved = await rows();
+
       await sql("branch", change(nth));
 
       return saved;
@@ -132,6 +134,7 @@ const COMMANDS: Killed[] = [
       await sql("branch", change(nth));
       await sql("base", `UPDATE product SET name = 'chair ${nth}' WHERE id = 2`);
       const old = await rows();
+
       await branchkit("merge add-sale --yes", "main");
 
       return old;
@@ -161,6 +164,7 @@ async function killAt(command: ChildProcess, nth: number, door: Door): Promise<{
   };
 
   const ran = await ended(command);
+
   door.lets = () => true;
 
   return { at, ran };
@@ -190,6 +194,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
       const computer = computerIn(dir);
       const { git, json, ok, run, start } = computer;
       const products = await makeProducts(computer, server, main, base, door.url);
+
       git(main, "worktree", "add", "-q", "-b", "add-sale", worktree);
 
       const between: Between = {
@@ -211,14 +216,18 @@ describe.skipIf(major === null)("a command that is killed", () => {
         const after = await before(between, nth);
         const old = await between.rows();
         const { at, ran } = await killAt(start(folder, `exec branchkit ${line}`), nth, door);
+
         isKilled = at !== null;
         const when = `killed at ${JSON.stringify(at)}`;
+
         expect(ran.code, `${when}: ${ran.err}`).toBe(isKilled ? -1 : 0);
         const now = await between.rows();
+
         expect([old, after], when).toContainEqual(now);
 
         if (isKilled) {
           const again = await run(folder, `branchkit ${line}`);
+
           expect(again.code, `${when}: ${again.err}`).toBeOneOf(refusesTwice && isDeepStrictEqual(now, after) ? [0, 2] : [0]);
         }
 
@@ -231,6 +240,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
 
         const { databases, startCopies } = (await json(worktree, "tree")) as Record<string, { name: string }[]>;
         const listed = [...databases, ...startCopies].map(({ name }) => name);
+
         expect(all.toSorted(), when).toEqual(listed.toSorted());
       }
 

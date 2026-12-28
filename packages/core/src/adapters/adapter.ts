@@ -173,6 +173,7 @@ export async function findRepoDir(
 
   for (let depth = 0; level.length > 0 && depth <= maxDepth; depth++) {
     const dirs = level.slice(0, left);
+
     left -= dirs.length;
     level = [];
     // The folders of a level together: one by one, those of a large repo take several times as long.

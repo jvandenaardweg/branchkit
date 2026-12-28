@@ -76,6 +76,7 @@ export function useProject(major: number): Project {
       );
 
       const meta = { ...(JSON.parse(String(comment)) as Record<string, string>), ...fields };
+
       await project.sql("postgres", `COMMENT ON DATABASE "${name}" IS '${JSON.stringify(meta)}'`);
 
       return meta as Record<string, string>;
@@ -86,6 +87,7 @@ export function useProject(major: number): Project {
     hotfix: "",
     async ok(...argv) {
       const ran = await project.cli(argv);
+
       expect(ran.code, ran.err).toBe(0);
 
       return ran;
@@ -98,6 +100,7 @@ export function useProject(major: number): Project {
     const { git, sql } = project;
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-project-")));
     const [repo, feature, hotfix] = ["repo", "feature", "hotfix"].map((name) => join(tmp, name));
+
     Object.assign(project, { feature, hotfix, repo, tmp });
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     writeFileSync(join(repo, ".gitignore"), ".env*\n");

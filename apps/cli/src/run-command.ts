@@ -73,6 +73,7 @@ async function stopTree(root: number): Promise<void> {
   while (left.length > 0 && Date.now() < deadline) {
     await sleep(50);
     const alive = new Set((await processes()).map(({ pid }) => pid));
+
     left = left.filter((pid) => alive.has(pid));
   }
 
@@ -88,6 +89,7 @@ export function runCommand(command: string[], env: NodeJS.ProcessEnv, stop?: Abo
     // Any end still on the terminal means that: `run -- app </dev/null` gets the key press too.
     const onTerminal = process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY;
     const interrupt = onTerminal ? (): void => undefined : forward;
+
     process.on("SIGTERM", forward).on("SIGHUP", forward).on("SIGINT", interrupt);
     let stopped: Promise<void> | undefined;
 
@@ -172,6 +174,7 @@ export async function runInPrimary(
       const env = await envFor(identity);
       // The user can have chosen a database for the branch now, or have switched to another one.
       const { branch } = identity;
+
       identity = await readWorktreeIdentity(dir);
 
       if (identity.branch !== branch) {

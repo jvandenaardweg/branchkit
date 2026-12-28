@@ -220,6 +220,7 @@ async function chooseEnvFile(setup: Setup, screen: Screen): Promise<boolean> {
   );
 
   const file = picked === undefined ? await typeEnvFile(setup, screen) : picked;
+
   // Backed out: as it was. Nothing typed: find it in each worktree.
   setup.draft.envFile = file === null ? setup.draft.envFile : file || null;
 
@@ -235,6 +236,7 @@ const typeEnvFile = (setup: Setup, screen: Screen): Promise<string | null> =>
 
 async function chooseEnvKey(setup: Setup, screen: Screen): Promise<boolean> {
   const key = await screen.input("Variable name", setup.draft.envKey, (value) => injectionProblem(null, value));
+
   setup.draft.envKey = key ?? setup.draft.envKey;
 
   return key !== null;
@@ -340,6 +342,7 @@ async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
 
     // Changed: on to Done. Backed out: stay where they were.
     const changed = await steps[picked](setup, screen);
+
     setup.changed ||= changed;
     last = changed ? steps.length : picked;
   }
@@ -349,6 +352,7 @@ async function changeSomething(setup: Setup, screen: Screen): Promise<void> {
 export async function confirmSummary(setup: Setup, terminal: Terminal, screen: Screen, firstRun: boolean): Promise<InitOutcome> {
   for (;;) {
     const summary = { ...(await setup.summary()), leave: firstRun ? "skip" : "cancel" };
+
     screen.draw(summaryLines(summary, screen.color, screen.width));
     const key = await terminal.readKey();
 

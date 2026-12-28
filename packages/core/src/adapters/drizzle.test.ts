@@ -35,43 +35,52 @@ async function writeSql(dir: string, migrationsPath: string, tag: string, sql: s
 describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => {
   it("maps via created_at (the journal's `when`) even when the on-disk .sql was edited after apply", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1_719_400_000_000 }]);
     await writeSql(root, "drizzle", "0000_init", "CREATE TABLE a (id int);");
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
     // The hash on record was computed before the file was edited, so it no longer
     // matches the current on-disk content — created_at must still resolve it.
     fake.drizzleApplied.set("db", [{ created_at: "1719400000000", hash: sha256("CREATE TABLE a (id int); -- edited after apply") }]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
   });
 
   it("falls back to hash matching when a row's created_at isn't in any journal", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1_719_400_000_000 }]);
     await writeSql(root, "drizzle", "0000_init", "CREATE TABLE a (id int);");
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", [{ created_at: "999999999999", hash: sha256("CREATE TABLE a (id int);") }]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
   });
 
   it("returns the raw hash for a row matching neither created_at nor hash, and assessMigrationStatus treats it as ahead", async () => {
     const rawHash = sha256("unknown migration content");
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", [{ created_at: "1", hash: rawHash }]);
 
     const adapter = new DrizzleMigrationAdapter();
     const applied = await adapter.listAppliedMigrations(fake, "db", []);
+
     expect(applied).toEqual([rawHash]);
 
     const assessment = assessMigrationStatus({ applied, mainOnDisk: ["0000_init"], worktreeOnDisk: ["0000_init"] });
+
     expect(assessment.state).toBe("ahead");
     expect(assessment.promotable).toBe(false);
   });
@@ -79,14 +88,17 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
   it("prefers the earlier journalDir's tag when two dirs map the same created_at differently", async () => {
     const dirA = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const dirB = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(dirA, "drizzle", [{ idx: 0, tag: "0000_from_a", when: 1_719_400_000_000 }]);
     await writeJournal(dirB, "drizzle", [{ idx: 0, tag: "0000_from_b", when: 1_719_400_000_000 }]);
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", [{ created_at: "1719400000000", hash: "irrelevant" }]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [dirA, dirB])).toEqual(["0000_from_a"]);
   });
 
@@ -96,8 +108,10 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
 
   it("takes no notice of a checkout without a journal", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1 }]);
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", [{ created_at: "1", hash: "x" }]);
     expect(await new DrizzleMigrationAdapter().listAppliedMigrations(fake, "db", ["/no/such/worktree", root])).toEqual(["0000_init"]);
@@ -118,6 +132,7 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations applied-mapping", () => 
     }
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
 
     fake.drizzleApplied.set("db", [
@@ -152,6 +167,7 @@ describe("DrizzleMigrationAdapter.listPassedOver", () => {
     await writeSql(other, "db/drizzle", "0001_sale", "CREATE TABLE other_sale ();");
     await writeSql(other, "db/drizzle", "0001_tax", "CREATE TABLE tax ();");
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.dbs.add("empty");
 
@@ -187,6 +203,7 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
 
     const connector = fakeConnector(() => {
       const err = new Error("no table") as Error & { code: string };
+
       err.code = "42P01";
 
       return Promise.reject(err);
@@ -198,6 +215,7 @@ describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
   it("returns null (unknown) on any other error", async () => {
     const adapter = new DrizzleMigrationAdapter();
     const connector = fakeConnector(() => Promise.reject(new Error("connection refused")));
+
     expect(await adapter.listAppliedMigrations(connector, "db")).toBeNull();
   });
 });
@@ -206,6 +224,7 @@ describe("DrizzleMigrationAdapter.hasMigrationsSource", () => {
   it("is true only when the journal is present and parseable", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.hasMigrationsSource(root)).toBe(false);
     await writeJournal(root, "drizzle", []);
     expect(await adapter.hasMigrationsSource(root)).toBe(true);
@@ -222,20 +241,24 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     ]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_first", "0001_second"]);
   });
 
   it("returns [] for corrupt JSON", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
     await writeFile(join(root, "drizzle", "meta", "_journal.json"), "{not json");
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
   });
 
   it("reads what it can of a journal that somebody edited", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
 
     const read = async (journal: unknown): Promise<string[]> => {
@@ -251,6 +274,7 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
 
     const good = { idx: 0, tag: "0000_ok", when: 1 };
     const bad = [null, 7, "0001_x", {}, { ...good, tag: 1 }, { ...good, when: "1" }, { ...good, idx: "0" }, { tag: "0002_x" }];
+
     expect(await read({ entries: [...bad, good, ...bad] })).toEqual(["0000_ok"]);
   });
 
@@ -265,6 +289,7 @@ describe("DrizzleMigrationAdapter.listOnDiskMigrations", () => {
     ]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_ok"]);
   });
 });
@@ -281,9 +306,11 @@ describe("drizzle adapter module caches", () => {
 
   it("serves a cached journal parse when the file's stat is unchanged", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
     await utimes(journalPath(root), EPOCH, EPOCH);
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
 
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
@@ -293,9 +320,11 @@ describe("drizzle adapter module caches", () => {
 
   it("re-parses the journal when its mtime changes", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
     await utimes(journalPath(root), EPOCH, EPOCH);
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
 
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_bbb", when: 1 }]);
@@ -305,12 +334,15 @@ describe("drizzle adapter module caches", () => {
 
   it("listOnDiskMigrations and listAppliedMigrations share the journal cache", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
     await utimes(journalPath(root), EPOCH, EPOCH);
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", [{ created_at: "1", hash: "irrelevant" }]);
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_aaa"]);
 
     // listAppliedMigrations primed the cache for the same absolute journal path, so a
@@ -323,6 +355,7 @@ describe("drizzle adapter module caches", () => {
   it("re-parses the journal when only its size changes, and forgets it when it is gone", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
     await utimes(journalPath(root), EPOCH, EPOCH);
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_aaa"]);
@@ -336,6 +369,7 @@ describe("drizzle adapter module caches", () => {
   it("does not negative-cache a missing journal", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
 
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_aaa", when: 1 }]);
@@ -344,25 +378,32 @@ describe("drizzle adapter module caches", () => {
 
   it("returns [] when the journal path stats fine but can't be read as a file (a directory)", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await mkdir(journalPath(root), { recursive: true });
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
   });
 
   it("caches the fallback .sql hash and invalidates it when the file is rewritten", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 100 }]);
     const contentA = "CREATE TABLE a (id int);";
     const contentB = "CREATE TABLE b (id int);"; // same length as contentA
+
     await writeSql(root, "drizzle", "0000_init", contentA);
     const sqlPath = join(root, "drizzle", "0000_init.sql");
+
     await utimes(sqlPath, EPOCH, EPOCH);
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
     // created_at misses the journal, so every call takes the hash fallback.
     fake.drizzleApplied.set("db", [{ created_at: "999", hash: sha256(contentA) }]);
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual(["0000_init"]);
 
     // Same-stat rewrite: the cached hash of contentA still answers.
@@ -389,6 +430,7 @@ describe("drizzle adapter module caches", () => {
     await writeSql(root, "drizzle", "0001_present", "CREATE TABLE b (id int);");
 
     const fake = new FakePg();
+
     fake.dbs.add("db");
 
     fake.drizzleApplied.set("db", [
@@ -397,6 +439,7 @@ describe("drizzle adapter module caches", () => {
     ]);
 
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.listAppliedMigrations(fake, "db", [root])).toEqual([sha256("gone"), "0001_present"]);
   });
 });
@@ -404,20 +447,24 @@ describe("drizzle adapter module caches", () => {
 describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
   it("reads a <tag>.sql file's content", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeSql(root, "drizzle", "0000_init", 'CREATE TABLE "users" (id int);');
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.readMigrationSql(root, "0000_init")).toBe('CREATE TABLE "users" (id int);');
   });
 
   it("returns null for a missing .sql file", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     expect(await adapter.readMigrationSql(root, "0000_init")).toBeNull();
   });
 
   it("does not read a file that is there under a name that is no migration's", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
+
     await writeFile(join(root, "0000_secret.sql"), "secret");
 
     for (const name of ["notes", "x0000_init", "000_init"]) {
@@ -445,6 +492,7 @@ describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
 describe("detectDrizzleMigrations", () => {
   it("returns true when the __drizzle_migrations table exists (even empty)", async () => {
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", []);
     expect(await detectDrizzleMigrations(fake, "db")).toBe(true);
@@ -452,6 +500,7 @@ describe("detectDrizzleMigrations", () => {
 
   it("returns false when the table is missing (42P01)", async () => {
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", "missing");
     expect(await detectDrizzleMigrations(fake, "db")).toBe(false);
@@ -459,6 +508,7 @@ describe("detectDrizzleMigrations", () => {
 
   it("rethrows any other error", async () => {
     const fake = new FakePg();
+
     fake.dbs.add("db");
     fake.drizzleApplied.set("db", "error");
     await expect(detectDrizzleMigrations(fake, "db")).rejects.toThrow("connection lost");
@@ -468,12 +518,14 @@ describe("detectDrizzleMigrations", () => {
 describe("findDrizzleMigrationsPath", () => {
   it("finds a nested migrations dir by its meta/_journal.json", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await writeJournal(root, "packages/db/drizzle", []);
     expect(await findDrizzleMigrationsPath(root)).toBe("packages/db/drizzle");
   });
 
   it("does not match a meta dir without _journal.json", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await mkdir(join(root, "drizzle", "meta"), { recursive: true });
     expect(await findDrizzleMigrationsPath(root)).toBeNull();
   });
@@ -492,6 +544,7 @@ describe("findDrizzleMigrationsPath", () => {
 
     const [journal, sql] = ["_journal.json", "0000_init.sql"].map((name) => ({ isDirectory: false, name }));
     const meta = { isDirectory: true, name: "meta" };
+
     expect(await at([sql, meta], [sql, journal])).toBe("db");
     expect(await at([sql, { ...meta, isDirectory: false }], [journal])).toBeNull();
     expect(await at([{ ...meta, name: "other" }], [journal])).toBeNull();

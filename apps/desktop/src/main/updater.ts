@@ -95,6 +95,7 @@ function getUpdater(): Promise<AppUpdater> {
   if (!updaterPromise) {
     updaterPromise = import("electron-updater").then(({ default: electronUpdater }) => {
       const { autoUpdater } = electronUpdater;
+
       // autoDownload follows the user's setting (on by default). When on, an available
       // update is fetched silently; when off, "available" is surfaced and the user
       // triggers the download. Either way install is deferred to quit — never a surprise
@@ -177,10 +178,12 @@ export function initUpdater(): void {
 
   handle(IPC.updateSetAuto, async (_event, enabled: boolean): Promise<boolean> => {
     const next = Boolean(enabled);
+
     getConfigStore().setAutoUpdateEnabled(next);
 
     if (app.isPackaged) {
       const autoUpdater = await getUpdater();
+
       autoUpdater.autoDownload = next;
 
       // Turned on while an update is already known — start fetching it now. This is a user

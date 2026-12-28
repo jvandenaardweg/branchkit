@@ -68,6 +68,7 @@ export function LibraryPage() {
 
   useEffect(() => {
     const gone = new AbortController();
+
     startPictures({ reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: gone.signal });
 
     return () => gone.abort();

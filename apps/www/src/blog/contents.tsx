@@ -34,6 +34,7 @@ function useReader(parts: Part[]) {
       // For the bar on small screens, see blog.css: if it sticks, and where it ends. Never higher than when it is right below the menu.
       const bar = $(".where", box.current as HTMLDivElement);
       const { bottom } = bar.getBoundingClientRect();
+
       bar.classList.toggle("sticks", bottom < innerHeight / 2);
       bar.style.setProperty("--under", `${Math.max(120, bottom)}px`);
       setAt(shares.findLastIndex((share) => share > 0));
@@ -41,6 +42,7 @@ function useReader(parts: Part[]) {
 
     read();
     const controller = new AbortController();
+
     addEventListener("scroll", read, { passive: true, signal: controller.signal });
     addEventListener("resize", read, { signal: controller.signal });
 
@@ -73,6 +75,7 @@ function Bar({ parts, at }: NavProps) {
       scrollBy(0, box.current.getBoundingClientRect().top - $(".top").offsetHeight);
       // The part the reader is in is in the middle of a long list.
       const now = list.current.querySelector<HTMLElement>("[aria-current]");
+
       list.current.scrollTop = now ? now.offsetTop - (list.current.clientHeight - now.offsetHeight) / 2 : 0;
     }
   }, [open, box]);

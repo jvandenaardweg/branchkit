@@ -7,6 +7,7 @@ describe("activity", () => {
 
   it("puts the running step, the copy's progress bar and the elapsed time on its busy line", () => {
     const activity = startActivity("refresh from base: shop_snapshot", T0);
+
     applyEvent(activity, { data: "check base", step: "check", type: "step:start" });
     applyEvent(activity, { data: "check base", step: "check", type: "step:done" });
     applyEvent(activity, { data: "refresh shop_snapshot (pg_dump | pg_restore)", step: "refresh-snapshot", type: "step:start" });
@@ -43,6 +44,7 @@ describe("activity", () => {
 
   it("takes a warning and an error of the tools only from the start of a line", () => {
     const activity = startActivity("copy", T0);
+
     applyEvent(activity, { data: "TABLE note: warning: pg_dump: error: here", type: "log" });
     expect([activity.warning, activity.toolError]).toEqual([null, null]);
     expect(applyEvent(activity, { data: "note: skipped", type: "log" })).toBe(true);
@@ -53,6 +55,7 @@ describe("activity", () => {
 
   it("shows a copy of unknown size without a bar, and keeps warnings", () => {
     const activity = startActivity("back up: shop_development", T0);
+
     applyEvent(activity, { data: "back up", step: "backup-base", type: "step:start" });
     applyEvent(activity, { bytes: 10, data: "10 MB copied", totalBytes: null, type: "progress" });
     expect(applyEvent(activity, { data: "detail", type: "log" })).toBe(false);
@@ -71,6 +74,7 @@ describe("busyLines", () => {
   it("gives every parallel action its own line, oldest first", () => {
     const T0 = Date.parse("2026-12-15T12:00:00Z");
     const restore = startActivity("restore over base: shop_development_bak_1", T0);
+
     applyEvent(restore, { data: "back up shop_development", step: "backup", type: "step:start" });
     applyEvent(restore, { bytes: 1, data: "1 MB / ~4 MB (25%)", totalBytes: 4, type: "progress" });
 
@@ -84,6 +88,7 @@ describe("busyLines", () => {
 
   it("caps the lines, counting the rest on the last", () => {
     const jobs = Array.from({ length: 6 }, (_, index) => startActivity(`pin: db${index}`, 0));
+
     expect(busyLines(jobs.slice(0, 4), 1000)).toEqual([0, 1, 2, 3].map((index) => `⠋ pin: db${index}  ·  1s`));
 
     expect(busyLines(jobs, 1000)).toEqual(["⠋ pin: db0  ·  1s", "⠋ pin: db1  ·  1s", "⠋ pin: db2  ·  1s", "  (+3 more running)"]);
@@ -93,6 +98,7 @@ describe("busyLines", () => {
 describe("failureText", () => {
   it("adds the pg tool's own reason to an exit-code error", () => {
     const activity = startActivity("refresh from base: shop_snapshot", 0);
+
     applyEvent(activity, { data: "pg_restore: creating TABLE public.t", type: "log" });
     applyEvent(activity, { data: "pg_restore: error: unsupported version (1.16) in file header", type: "log" });
 

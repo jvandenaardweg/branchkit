@@ -49,14 +49,17 @@ describe("assertSyncable", () => {
   it("allows small changes, and copying a small database whole", () => {
     expect(() => assertSyncable([table({})], [table({})])).not.toThrow();
     const small = table({ key: [], size: 50_000_000 });
+
     expect(() => assertSyncable([small], [small])).not.toThrow();
   });
 
   it("refuses when copying the changes takes longer than copying everything", () => {
     const other = table({ name: "public.other" });
     const manyRows = table({ fresh: 400 });
+
     expect(() => assertSyncable([manyRows], [manyRows])).toThrow("more than a third of the data changed");
     const noKey = table({ key: [] });
+
     expect(() => assertSyncable([noKey, other], [noKey])).toThrow("more than a third of the data changed");
     expect(() => assertSyncable([noKey, other, other, other], [noKey])).not.toThrow();
   });

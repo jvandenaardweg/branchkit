@@ -29,6 +29,7 @@ function migrate(repo: string, name: string): void {
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "bk-origin-")));
   const origin = join(dir, "origin");
+
   main = join(dir, "main");
   execFileSync("git", ["init", "-q", "-b", "trunk", origin]);
   migrate(origin, "20260101000000_init");
@@ -68,6 +69,7 @@ describe("resolveOriginMigrations", () => {
 
   it("counts nothing as merged when the main branch is not known, or its migrations can't be read", async () => {
     const lonely = join(dir, "lonely");
+
     execFileSync("git", ["init", "-q", "-b", "feature", lonely]);
     migrate(lonely, "20260101000000_init");
     await recordBranchDb(lonely, "feature", [], "app_dev_feature");

@@ -76,6 +76,7 @@ suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
     "$label: the adapter reads a real prisma-deploy ledger, and the CLI loop promotes a toolchain-migrated dev DB",
     async ({ deployArgs, fixture }) => {
       const { repo, runToolchain } = stageFixture(fixture, tmp);
+
       await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
 
       // The real toolchain writes _prisma_migrations into base.
@@ -84,15 +85,18 @@ suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
       // Conformance pin: the adapter names exactly the committed migrations, in order.
       const adapter: MigrationAdapter = new PrismaMigrationAdapter("prisma/migrations");
       const connector = createConnector(server.uriFor(BASE_DB));
+
       expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(EXPECTED);
       expect(await adapter.listOnDiskMigrations(repo.root)).toEqual(EXPECTED);
 
       // Full CLI loop over the toolchain-written ledger.
       const wt = repo.addWorktree("feat-a");
       const url = server.uriFor(BASE_DB);
+
       expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
 
       const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
+
       expect(status.guarded).toBe(true);
       expect(status.migrations.state).toBe("in_sync");
       expect(status.migrations.promotable).toBe(true);

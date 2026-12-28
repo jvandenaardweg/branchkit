@@ -159,6 +159,7 @@ async function readSchema(client: SqlClient): Promise<SchemaShape> {
     }
 
     const table = tables.get(tableKey(ref)) ?? { columns: new Map<string, ColumnShape>(), constraints: [], indexes: [], ref };
+
     table.columns.set(row.name, { default: row.value, notNull: row.not_null, type: row.type });
     tables.set(tableKey(ref), table);
   }

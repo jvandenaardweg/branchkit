@@ -133,6 +133,7 @@ const copySettings = (ctx: WorktreeOpsContext, fromDb: string, toDb: string): Pr
 export async function step<T>(ctx: Pick<WorktreeOpsContext, "onEvent">, id: string, label: string, fn: () => Promise<T>): Promise<T> {
   ctx.onEvent({ type: "step:start", step: id, data: label });
   const result = await fn();
+
   ctx.onEvent({ type: "step:done", step: id, data: label });
 
   return result;
@@ -247,9 +248,11 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   const meta = await readDbMeta(connector, dbName);
   // What is recorded goes before the name. A backup from before kinds were written has nothing, or what base had.
   const kind = meta.kind ?? (isBackupDbName(dbName, naming) ? "backup" : (kindOf(meta) ?? "branch"));
+
   assertKind(dbName, { kind }, ["backup", ...BRANCH_KINDS]);
   // One that nothing says Branchkit made stays that: with a kind it would be taken for a branch's.
   const known = kind === "backup" || hasRecord(meta) ? kind : undefined;
+
   await setDbComment(connector, dbName, known, { ...meta, protectedAt: value ? nowIso() : undefined });
 }
 
@@ -275,9 +278,11 @@ export async function setWorktreeDbAbout(
   text: string
 ): Promise<string | null> {
   const about = cleanDescription(text);
+
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(naming, dbName);
   const meta = await readDbMeta(connector, dbName);
+
   // As for a pin: what is recorded goes before the name.
   assertKind(dbName, { kind: kindOf(meta) ?? (isBackupDbName(dbName, naming) ? "backup" : undefined) }, ["branch"]);
   // And a database that nothing says Branchkit made stays that.
@@ -317,6 +322,7 @@ function assertOwnSnapshot({ baseDbName, snapshotDbName }: NamingConfig, meta: D
 /** Refuse to drop or replace a database that is pinned, or that is not one of the `expected` kinds. Returns what is recorded on it. */
 async function assertExpendable(connector: PgConnector, dbName: string, expected: readonly DbKind[]): Promise<DbMeta> {
   const meta = await readDbMeta(connector, dbName);
+
   assertKind(dbName, meta, expected);
   assertNotPinned(dbName, meta);
 
@@ -364,6 +370,7 @@ async function createDatabaseLike(connector: PgConnector, sourceDb: string, dbNa
     };
 
     const given = Object.entries(options).flatMap(([name, value]) => (value ? [` ${name} ${quoteLiteral(value)}`] : []));
+
     await client.query(`CREATE DATABASE "${dbName}" TEMPLATE template0${given.join("")} ALLOW_CONNECTIONS false;`);
     // Until cloneViaDump is done: its functions belong to the role that restores them, and run with the rights of that one.
     await client.query(`REVOKE CONNECT, TEMPORARY ON DATABASE "${dbName}" FROM PUBLIC;`);
@@ -540,9 +547,11 @@ export async function assertBaseExists({ connector, naming }: Pick<WorktreeOpsCo
 /** {@link refreshSnapshot} for callers that hold the snapshot lock. `why` a full copy is needed, for its label. */
 async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
+
   await assertBaseExists(ctx);
   await assertSnapshotReplaceable(ctx);
   const staging = stagingTargets(ctx.naming);
+
   // As large as base, and listed nowhere: left behind by a promote or a reset that was cut short.
   await dropDatabase(ctx.connector, staging.base);
   // With a snapshotSync it can be a file copy too, which is only known halfway.
@@ -603,6 +612,7 @@ async function installSnapshot(ctx: WorktreeOpsContext, staging: string): Promis
   const { snapshotDbName } = ctx.naming;
   const replaced = await readDbMeta(ctx.connector, snapshotDbName);
   const kept = await startNameInUse(ctx, replaced);
+
   ctx.onSnapshotRebuildStart?.();
 
   if (kept !== null) {
@@ -617,6 +627,7 @@ async function installSnapshot(ctx: WorktreeOpsContext, staging: string): Promis
     ];
 
     const swap = () => swapIn(ctx, staging, snapshotDbName, [statements.join("\n")]);
+
     await swap().catch(retryWhenInUse(swap)).catch(retryWhenInUse(swap));
     log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
 
@@ -659,6 +670,7 @@ const collidesWithProject = (naming: NamingConfig, name: string): boolean =>
 /** The name of the starting copy `startId` of `base`, refused when it collides with the project's other names. */
 function startTarget(naming: NamingConfig, base: string, startId: string): string {
   const name = startDbName(base, startId);
+
   assertSafeIdentifier("starting copy", name);
 
   // As with a checkpoint: a name in a catalog pattern would be swept as a clone, or restored as a backup.
@@ -674,9 +686,11 @@ function startTarget(naming: NamingConfig, base: string, startId: string): strin
 /** Copy the snapshot, described by `meta`, to `kept` because its data is about to change, and give the snapshot the id `nextId`. */
 async function keepStart(ctx: WorktreeOpsContext, meta: DbMeta, kept: string, nextId: string): Promise<void> {
   const { snapshotDbName } = ctx.naming;
+
   await cloneViaTemplate(ctx, snapshotDbName, kept);
   // One string, so one transaction: from here on the old id names the copy only.
   const comments = [dbCommentSql(kept, "snapshot", meta), dbCommentSql(snapshotDbName, "snapshot", { ...meta, startId: nextId })];
+
   await ctx.connector.withClient("postgres", (client) => client.query(comments.join("\n")));
   log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
 }
@@ -766,6 +780,7 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
       ];
 
       const swap = () => swapIn(ctx, staging, name, [statements.join("\n")]);
+
       await swap().catch(retryWhenInUse(swap));
     });
 
@@ -1269,6 +1284,7 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
     });
 
   const kept = await (undone === undefined ? restore() : withBranchLock(ctx, undone, restore));
+
   await dropUnusedStarts(ctx);
 
   return kept;
@@ -1300,6 +1316,7 @@ async function takeBackStart(
         ((await findStart(ctx, name, meta)).meta.snapshotAt ?? "") >= promotedAt
       ) {
         const kind = name === promoted ? "branch" : "checkpoint";
+
         await setDbComment(ctx.connector, name, kind, { ...meta, lastPromotedAt: undefined, leftBehind, start, startPoint });
       }
     }
@@ -1330,6 +1347,7 @@ async function replaceBaseAndSnapshot(
 ): Promise<string | null> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   const next = stagingTargets(ctx.naming);
+
   await assertSnapshotReplaceable(ctx);
   await assertBaseCanBeBackup(ctx, opts.opLabel);
 
@@ -1366,6 +1384,7 @@ async function replaceBaseAndSnapshot(
 
     // Both move along with the database, and nothing writes to it before it is base.
     const syncPoint = await readSyncPoint(ctx, next.base);
+
     await stampSnapshot(ctx, next.snapshot, { baseWrites: await readDbWriteCount(ctx.connector, next.base), syncPoint });
 
     if (syncPoint !== undefined) {
@@ -1598,6 +1617,7 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   }
 
   const meta = await readDbMeta(ctx.connector, snapshotDbName);
+
   assertOwnSnapshot(ctx.naming, meta);
 
   if (!existing.has(baseDbName)) {
@@ -1699,6 +1719,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   // A re-clone (reset) replaces the database and its comment: keep its worktree link
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
   const newLink = link === undefined ? existingLink(meta) : recordedLink(meta, link);
+
   await syncSnapshotBeforeClone(ctx);
 
   const clone = () =>
@@ -1794,6 +1815,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   const meta = await readDbMeta(ctx.connector, dbName);
+
   assertKind(dbName, meta, BRANCH_KINDS);
 
   if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined && meta.leftOverSince === undefined) {
@@ -1801,6 +1823,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   }
 
   const { leftOverSince: _since, worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
+
   await setDbComment(ctx.connector, dbName, "branch", { ...rest, ...recordedLink(meta, link) });
 }
 
@@ -1872,6 +1895,7 @@ export async function dropWorktreeDb(
     }
 
     const exists = await databaseExists(ctx.connector, dbName);
+
     await dropDatabase(ctx.connector, dbName, opts.force);
 
     return exists;
@@ -1891,6 +1915,7 @@ export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Pro
   assertSafeIdentifier("database name", dbName);
   const made = await readDbMetas(ctx.connector, shadowDbNamesOf(dbName));
   const shadowName = [...made].find(([, meta]) => meta.shadowOf === dbName)?.[0] ?? shadowDbNameFor(dbName);
+
   assertNotReservedDb(ctx.naming, shadowName);
   const meta = made.get(shadowName);
 
@@ -1940,6 +1965,7 @@ export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: strin
   }
 
   const meta = await readDbMeta(ctx.connector, dbName);
+
   await setDbComment(ctx.connector, dbName, "branch", { ...meta, worktreeRemovedAt: nowIso() });
   log(ctx, `marked ${dbName}: worktree removed, database kept for sweeping`);
 }
@@ -2000,6 +2026,7 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
  */
 export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: PromoteRequest): Promise<string | null> {
   const { source } = request;
+
   assertNamingSafe(ctx.naming);
   assertSafeIdentifier("source database", source);
   const { baseDbName, snapshotDbName } = ctx.naming;
@@ -2058,6 +2085,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
   };
 
   const backup = await withBranchLock(ctx, source, () => withSnapshotLock(ctx, promote));
+
   await dropUnusedStarts(ctx);
 
   return backup;
@@ -2133,6 +2161,7 @@ function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: stri
   }
 
   const checkpointDb = checkpointDbName(dbName, slug);
+
   assertSafeIdentifier("checkpoint database", checkpointDb);
 
   // The checkpoint prefix must stay outside every catalog pattern, or the name would
@@ -2173,6 +2202,7 @@ export async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string
  */
 export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
   const target = checkpointTarget(ctx.naming, dbName, checkpoint);
+
   // Under both locks, so that the start they share can't change or go before the checkpoint refers to it.
   await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => saveCheckpointLocked(ctx, dbName, target)));
 
@@ -2228,6 +2258,7 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
   // Database comments are not copied by TEMPLATE: carry it over.
   const meta = await readDbMeta(ctx.connector, dbName);
+
   assertNotPinned(dbName, meta);
   const { mergedAt, mergedFrom, merges, start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
 
@@ -2247,6 +2278,7 @@ export async function dropCheckpoint(
   opts: { force?: boolean } = {}
 ): Promise<void> {
   const checkpointDb = await existingCheckpoint(ctx, dbName, checkpoint);
+
   await dropDatabase(ctx.connector, checkpointDb, opts.force);
   log(ctx, `dropped checkpoint ${checkpointDb}`);
   await dropUnusedStarts(ctx);

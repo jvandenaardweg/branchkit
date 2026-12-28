@@ -61,6 +61,7 @@ suite("Drizzle toolchain conformance (real drizzle-kit migrate)", () => {
 
   it("the adapter maps a real drizzle-kit ledger back to journal tags, and the CLI loop promotes a toolchain-migrated dev DB", async () => {
     const { repo, runToolchain } = stageFixture("drizzle-app", tmp);
+
     await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
 
     // The real toolchain writes drizzle.__drizzle_migrations into base.
@@ -69,15 +70,18 @@ suite("Drizzle toolchain conformance (real drizzle-kit migrate)", () => {
     // Conformance pin: hash/when rows resolve to the committed tags, in order.
     const adapter = new DrizzleMigrationAdapter("drizzle");
     const connector = createConnector(server.uriFor(BASE_DB));
+
     expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(EXPECTED);
     expect(await adapter.listOnDiskMigrations(repo.root)).toEqual(EXPECTED);
 
     // Full CLI loop over the toolchain-written ledger.
     const wt = repo.addWorktree("feat-a");
     const url = server.uriFor(BASE_DB);
+
     expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
 
     const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
+
     expect(status.guarded).toBe(true);
     expect(status.migrations.state).toBe("in_sync");
     expect(status.migrations.promotable).toBe(true);

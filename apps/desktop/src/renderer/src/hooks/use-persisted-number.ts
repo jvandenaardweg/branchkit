@@ -18,6 +18,7 @@ export function usePersistedNumber(
   const update = useCallback(
     (next: number) => {
       const clamped = Math.min(max, Math.max(min, next));
+
       setValue(clamped);
       localStorage.setItem(key, String(clamped));
     },

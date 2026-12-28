@@ -7,6 +7,7 @@ import { useShops } from "../testing/merge-shop";
 import { hasMerge, undoMerge } from "./undo";
 
 const suite = hasServer() ? describe : describe.skip;
+
 // Each case makes databases of its own.
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -52,9 +53,11 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("can still undo a merge after one that found nothing new", async () => {
     const db = await shop();
+
     await db.run("branch", "INSERT INTO orders (customer_id, total) VALUES (1, 500); UPDATE customers SET plan = 'pro' WHERE id = 1");
     await db.run("base", "INSERT INTO orders (customer_id, total) VALUES (2, 700)");
     const { stayed, tables } = await db.merge("branch");
+
     expect(stayed).toHaveLength(1);
     expect(await db.merge("branch")).toMatchObject({ merged: true, stayed, tables: [] });
     expect(await db.undo("base")).toEqual(tables);
@@ -62,9 +65,11 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("does not undo a merge once a later one noted that both changed the same", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 1");
     await db.merge("branch");
     const { mergedAt } = await db.meta("base");
+
     await Promise.all((["base", "branch"] as const).map((which) => db.run(which, "UPDATE orders SET total = 0 WHERE id = 1")));
     expect(await db.merge("branch")).toMatchObject({ merged: true, tables: [] });
     // Nothing was written to base, so that is still the last one into it.
@@ -77,6 +82,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("undoes a merge that only settled a conflict", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE customers SET name = 'Branch' WHERE id = 1; UPDATE orders SET status = 'paid' WHERE id = 1");
     expect((await db.merge("branch")).merged).toBe(true);
     await db.run("base", "UPDATE customers SET name = 'Base' WHERE id = 1");
@@ -96,8 +102,10 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("undoes a merge in every copy that has it, and forgets from when on the others that began with one can differ", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     const before = await db.start();
+
     await db.merge("branch");
     const { base, branch, start } = db.names;
     const mergedAt = String((await db.meta("base")).mergedAt);
@@ -116,6 +124,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
     const total = async (database: string): Promise<unknown> => {
       const client = await connect(server.url, database);
       const { rows } = await client.query("SELECT total::int FROM orders WHERE id = 1");
+
       await client.end();
 
       return rows;
@@ -143,6 +152,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
       expect([await total(base), await total(copy)]).toEqual([[{ total: 0 }], [{ total: 0 }]]);
 
       const undone = await undoMerge({ ...request, starts: [...others, { dbName: start, usedBy: [branch, checkpoint] }] });
+
       expect(undone).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
 
       for (const database of [base, start, copy]) {
@@ -238,6 +248,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("undoes a merge into the branch in the same way", async () => {
     const db = await shop();
+
     await db.run("base", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("base");
     await db.run("branch", "UPDATE orders SET status = 'paid' WHERE id = 1");
@@ -295,6 +306,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
     for (const [since, what, back] of steps) {
       await db.run("base", since);
       const before = await contents();
+
       await expect(db.undo("base"), what).rejects.toMatchObject(refusal(what));
       expect(await contents(), what).toEqual(before);
       await db.run("base", back);
@@ -308,6 +320,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
   it("does not undo a merge when a row that it wrote in a table without a key can be another one now", async () => {
     const db = await shop("CREATE TABLE lines (line text); INSERT INTO lines VALUES ('one'), ('two');");
     const lines = async (): Promise<unknown[]> => (await db.run("base", "SELECT line FROM lines ORDER BY line")).map(({ line }) => line);
+
     await db.run("branch", "UPDATE lines SET line = 'three' WHERE line = 'two'; INSERT INTO lines VALUES ('added')");
     await db.merge("branch");
 
@@ -394,10 +407,12 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("does not undo a merge when a table that it did not touch points at what would go", async () => {
     const db = await shop();
+
     await db.run("branch", "INSERT INTO customers (id, email) VALUES (70, 'new@x.dev')");
     await db.merge("branch");
     await db.run("base", "INSERT INTO orders (id, customer_id) VALUES (90, 70)");
     const refusal = "undoing the merge would break a rule of the tables, by what was written after it: ";
+
     await expect(db.undo("base")).rejects.toThrow(`${refusal}customers 70 (orders.customer_id points at it)`);
     expect(await db.run("base", "SELECT id FROM customers WHERE id = 70")).toEqual([{ id: 70 }]);
     await db.run("base", "DELETE FROM orders WHERE id = 90");
@@ -424,6 +439,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("changes nothing when something else goes wrong while it undoes a merge, and passes that on", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 1; UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
 
@@ -441,6 +457,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("names the first of many rows that an undo would lose", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE orders SET total = 0");
     await db.merge("branch");
     await db.run("base", "UPDATE orders SET total = 1");
@@ -453,12 +470,15 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
     const db = await shop();
     const other = await db.sibling();
     const { base, branch } = db.names;
+
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
     const [{ mergedAt }] = await db.kept();
+
     await other.run("branch", "UPDATE orders SET total = 0 WHERE id = 2; UPDATE orders SET status = 'paid' WHERE id = 1");
     await other.merge("branch");
     const last = await db.meta("base");
+
     expect(last.mergedFrom).toBe(other.names.branch);
 
     // Not the one of this branch, when it is the other one that is asked about.
@@ -518,6 +538,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
     await db.run("branch", "DELETE FROM orders WHERE id = 3");
     await db.merge("branch");
     const [{ mergedAt }] = await db.kept();
+
     await db.replaceBase();
     expect(await merges()).toEqual([]);
 
@@ -537,6 +558,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     await db.merge("branch");
     const { mergedAt, mergedFrom } = await db.meta("base");
+
     // This one finds nothing to write, so the one before it is still the last that did.
     await other.merge("branch");
     expect(await db.meta("base")).toMatchObject({ mergedAt, mergedFrom });
@@ -563,10 +585,12 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
   it("notes the last fifty merges into a database", async () => {
     const db = await shop();
     const times = Array.from({ length: 50 }, (_, day) => new Date(Date.UTC(2026, 0, day + 1)).toISOString());
+
     await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${JSON.stringify({ kind: "base", merges: times.join(" ") })}'`);
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
     const { mergedAt, merges } = await db.meta("base");
+
     expect(merges?.split(" ")).toEqual([...times.slice(1), mergedAt]);
     expect(await db.keptOfAll()).toHaveLength(1);
     await db.undo("base");
@@ -604,6 +628,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
       await other.run("branch", `${both}; UPDATE orders SET total = 61 WHERE id = 6`);
       await db.merge("branch");
       const first = await last(db);
+
       await other.merge("branch");
       const merged = await read();
 
@@ -626,10 +651,12 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
   it("lists no merge by a Branchkit that did not note yet where it came from, and still undoes it", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
     await db.merge("branch");
     await db.run("start", "UPDATE branchkit_undo.merge SET record = record - 'source' - 'database'");
     const { merges: _, ...noted } = await db.meta("base");
+
     await db.admin(`COMMENT ON DATABASE ${db.names.base} IS '${JSON.stringify(noted)}'`);
     expect(await db.kept()).toEqual([]);
     expect(await db.undo("base")).toEqual([{ deleted: 0, inserted: 0, table: "orders", updated: 1 }]);
@@ -666,10 +693,12 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     it("does not take the work of the branch away again without asking", async () => {
       const db = await replaced();
+
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
       await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 3; INSERT INTO products (name) VALUES ('New in base')");
       const before = await mine(db);
       const { conflicts, merged, warnings } = await db.merge("base");
+
       expect({ merged, warnings }).toEqual({ merged: false, warnings: [asked(db)] });
 
       expect(conflicts).toMatchObject([
@@ -706,6 +735,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     it("follows base when that is what one asks for", async () => {
       const db = await replaced();
+
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 2");
       expect(await db.merge("base", { take: take("source") })).toMatchObject({ merged: true });
 
@@ -719,6 +749,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     it("keeps asking after another merge into base, and after an undo", async () => {
       const db = await replaced();
+
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [{ updated: 1 }], warnings: [missing(db)] });
       expect((await db.plan("base")).conflicts).toHaveLength(3);
@@ -744,6 +775,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
       await db.replaceBase();
       await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 2; UPDATE products SET price = 99 WHERE name = 'P1'");
       const { conflicts, tables, warnings } = await db.plan("base");
+
       expect(conflicts).toMatchObject([{ key: ["1"], kind: "replaced-changed", table: "orders" }]);
       expect(tables.map(({ table, updated }) => `${table} ${updated}`)).toEqual(["customers 1", "products 1"]);
       expect(warnings).toEqual([asked(db)]);
@@ -752,6 +784,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     it("does not ask when base never got anything from the branch, or has it all", async () => {
       const db = await shop(LOG);
+
       await db.run("branch", "UPDATE customers SET plan = 'pro' WHERE id = 3");
       await db.replaceBase();
       await db.run("base", "UPDATE customers SET name = 'Renamed' WHERE id = 2; DELETE FROM orders WHERE id = 7");
@@ -788,6 +821,7 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
 
     it("does not know the number of a row that the new base never had", async () => {
       const db = await replaced();
+
       await db.merge("base", { take: take("target") });
       await db.run("base", "INSERT INTO customers (email, name) VALUES ('other@x.dev', 'Of base')");
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], stayed: [{ key: ["11"], table: "customers" }] });

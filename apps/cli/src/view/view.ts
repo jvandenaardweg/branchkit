@@ -208,6 +208,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     // A running action redraws on its own: the page stays up until a key closes it.
     if (page) {
       const lines = page().slice(0, terminal.rows());
+
       terminal.write(`\u001B[H${lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
 
       return;
@@ -235,6 +236,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const selected = named === -1 ? Math.max(0, Math.min(at.index, rows.length - 1)) : named;
     // None when nothing matches what is typed.
     const db: ListedRow | undefined = rows[selected];
+
     Object.assign(at, { index: selected, name: db?.name ?? null });
 
     const layout = layoutFrame(
@@ -378,6 +380,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const finish = async (): Promise<void> => {
       try {
         const done = await work(reportingTo(job.activity));
+
         await after();
         // Last, as it says that the next key can go ahead.
         report({ kind: "status", text: done, tone: "ok" });
@@ -385,6 +388,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         // The tools check refuses before anything is copied: say so with the fix, not the raw refusal.
         toolsIssue = context.toolsIssue();
         const refusedForTools = toolsIssue !== null && error instanceof Error && error.message === toolsIssue.message;
+
         // What failed halfway can have changed the databases, such as a backup that is there now.
         await reload().catch(() => undefined);
 
@@ -659,6 +663,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         }
       } else if (table?.data !== undefined && !view.rows.has(tableKey(table.ref))) {
         const listed = listDifferingRows(connector, base, database, table.data, { detail: view.detail, limit: DIFF_ROWS });
+
         view.rows.set(tableKey(table.ref), await listed.catch(failureText));
       }
 
@@ -683,6 +688,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         }
 
         const { lines, ...drawn } = diffPage(state.view, color, width, height, Date.now());
+
         // Where the page really is: a scroll past the end stops there.
         Object.assign(state.view, drawn);
 
@@ -736,6 +742,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       }
 
       const to = { down: at + 1, end: actions.length, home: 0, j: at + 1, k: at - 1, up: at - 1 }[key.name ?? ""] ?? at;
+
       ({ id } = actions[Math.max(0, Math.min(actions.length - 1, to))]);
     }
   };
@@ -813,6 +820,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     prompt = null;
     // Keys that are pressed meanwhile wait: it only asks git, which takes a moment.
     const texts = await searchTexts(context.mainWorktreeRoot, tree.databases, tree.works);
+
     find = { cursor: { ...cursor }, field: { cursor: 0, value: "" }, texts };
 
     for (;;) {
@@ -915,6 +923,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         move(rows.length - 1);
       } else if (isEnter(key)) {
         const [db, shown] = [rows[cursor.index], ids];
+
         prompt = null;
         const action = await choose(db);
 
@@ -951,6 +960,7 @@ export async function runInteractive(
 
     if (clones.length > 0) {
       const titles = clones.map((job) => job.activity.title).join(", ");
+
       onEvent = progress(io);
       await whileLoading(io, `finishing ${titles} (ctrl+c stops waiting)`, () => Promise.all(clones.map((job) => job.done)));
     }

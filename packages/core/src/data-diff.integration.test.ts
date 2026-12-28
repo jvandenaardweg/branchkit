@@ -163,6 +163,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
 
   it("lists the rows that differ, those of a table only one side has, and reads one", async () => {
     const list = (name: string) => listDifferingRows(connector, BASE, WT, table(name), { detail: result.detail, limit: 1 });
+
     expect(await list("users")).toContainEqual({ change: "changed", columns: ["name"], pk: { id: "2" } });
     expect(await list("avatars")).toEqual([{ change: "added", columns: [], pk: { id: "1" } }]);
     expect(await list("composite")).toEqual([{ change: "changed", columns: ["v"], pk: { a: "1", b: "2" } }]);
@@ -259,6 +260,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
       };
 
       const same = { counts: null, rows: [], status: "identical" };
+
       expect(await compare("orders")).toEqual(same);
       expect(await compare("derived")).toEqual(same);
       expect(await compare("log")).toEqual(same);
@@ -299,6 +301,7 @@ suite("data-diff against a real Postgres (testcontainers)", () => {
     "leaves no query behind in Postgres when its process is gone",
     async () => {
       const client = new Client({ application_name: "gone", connectionString: container.getConnectionUri() });
+
       client.on("error", () => undefined);
       await client.connect();
       await pinSession({ query: (text) => client.query(text) as unknown as Promise<{ rows: never[] }> });

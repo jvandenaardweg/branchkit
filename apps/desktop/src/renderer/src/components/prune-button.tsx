@@ -39,6 +39,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
 
     try {
       const pruned = await window.api.prune(projectId);
+
       toast({ title: pruned.length > 0 ? `Pruned ${pruned.length} stale worktree${plural(pruned.length)}` : "Nothing to prune" });
       onPruned();
       setOpen(false);

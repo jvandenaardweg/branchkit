@@ -46,9 +46,11 @@ function crc32(buf) {
 
 function chunk(type, data) {
   const len = Buffer.alloc(4);
+
   len.writeUInt32BE(data.length, 0);
   const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
   const crc = Buffer.alloc(4);
+
   crc.writeUInt32BE(crc32(body), 0);
 
   return Buffer.concat([len, body, crc]);
@@ -57,6 +59,7 @@ function chunk(type, data) {
 function pngRGBA(size, rgba) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = Buffer.alloc(13);
+
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8; // bit depth
@@ -144,6 +147,7 @@ function drawIcon(size, glyph, dot) {
       }
 
       const i = (y * size + x) * 4;
+
       buf[i] = r;
       buf[i + 1] = g;
       buf[i + 2] = b;
@@ -171,6 +175,7 @@ for (const theme of ["light", "dark"]) {
   for (const tone of ["green", "amber", "red", "muted"]) {
     const glyph = GLYPH[theme];
     const dot = DOT[tone];
+
     writeFileSync(join(outDir, `stack-${tone}-${theme}.png`), pngRGBA(16, drawIcon(16, glyph, dot)));
     writeFileSync(join(outDir, `stack-${tone}-${theme}@2x.png`), pngRGBA(32, drawIcon(32, glyph, dot)));
   }

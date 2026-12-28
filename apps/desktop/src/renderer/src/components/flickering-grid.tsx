@@ -40,6 +40,7 @@ export function FlickeringGrid({
   // var() references resolve against :root first — a detached canvas has no CSS scope.
   const memoizedColor = useMemo(() => {
     const canvas = document.createElement("canvas");
+
     canvas.width = 1;
     canvas.height = 1;
     const ctx = canvas.getContext("2d");
@@ -49,6 +50,7 @@ export function FlickeringGrid({
     }
 
     const varName = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+
     ctx.fillStyle = varName ? getComputedStyle(document.documentElement).getPropertyValue(varName).trim() : color;
     ctx.fillRect(0, 0, 1, 1);
     const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data];
@@ -59,6 +61,7 @@ export function FlickeringGrid({
   const setupCanvas = useCallback(
     (canvas: HTMLCanvasElement, canvasWidth: number, canvasHeight: number) => {
       const dpr = window.devicePixelRatio || 1;
+
       canvas.width = canvasWidth * dpr;
       canvas.height = canvasHeight * dpr;
       canvas.style.width = `${canvasWidth}px`;
@@ -100,6 +103,7 @@ export function FlickeringGrid({
       for (let i = 0; i < grid.cols; i++) {
         for (let j = 0; j < grid.rows; j++) {
           const opacity = grid.squares[i * grid.rows + j];
+
           ctx.fillStyle = `${memoizedColor}${opacity})`;
 
           ctx.fillRect(
@@ -130,6 +134,7 @@ export function FlickeringGrid({
     const updateCanvasSize = () => {
       const newWidth = width ?? container.clientWidth;
       const newHeight = height ?? container.clientHeight;
+
       setCanvasSize({ width: newWidth, height: newHeight });
       gridParams = setupCanvas(canvas, newWidth, newHeight);
 
@@ -148,6 +153,7 @@ export function FlickeringGrid({
       }
 
       const deltaTime = (time - lastTime) / 1000;
+
       lastTime = time;
       updateSquares(gridParams.squares, deltaTime);
       drawGrid(ctx, gridParams);
@@ -155,6 +161,7 @@ export function FlickeringGrid({
     };
 
     const resizeObserver = new ResizeObserver(updateCanvasSize);
+
     resizeObserver.observe(container);
 
     // Reduced motion: keep the static frame (redrawn on resize), skip the flicker loop.

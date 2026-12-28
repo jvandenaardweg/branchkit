@@ -29,6 +29,7 @@ const versionsOf = (json: string): string[] => (JSON.parse(json) as { changes: V
 describe("branchkit changelog", () => {
   it("shows this version, without a connection", async () => {
     const { code, out } = await cli("changelog");
+
     expect({ code, versions: out.match(/^\d+\.\d+\.\d+ .*/gm) }).toEqual({ code: 0, versions: [`${newest.version} (${newest.date})`] });
     expect(JSON.parse((await cli("changelog", "--json")).out)).toEqual({ from: null, to: "0.2.0", changes: [newest] });
     expect(releases.requests).toEqual([]);
@@ -41,6 +42,7 @@ describe("branchkit changelog", () => {
 
     for (const _time of ["first", "second"]) {
       const { out } = await cli("changelog", "--json");
+
       expect(JSON.parse(out)).toMatchObject({ from: "0.1.0", to: "0.2.0" });
       expect(versionsOf(out).slice(-2)).toEqual(["0.2.0", "0.1.1"]);
     }
@@ -58,6 +60,7 @@ describe("branchkit changelog", () => {
 
   it("shows every version after the one that is named", async () => {
     const { out } = await cli("changelog", "0.1.0", "--json");
+
     expect(JSON.parse(out)).toMatchObject({ from: "0.1.0", to: "0.2.0" });
     expect(versionsOf(out).slice(-2)).toEqual(["0.2.0", "0.1.1"]);
     // As a tag has it.

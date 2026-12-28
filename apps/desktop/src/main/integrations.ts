@@ -91,6 +91,7 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
   // Re-merge against the CURRENT file content — never trust a preview the
   // renderer held onto (TOCTOU: the file may have changed since).
   const after = mergeIntegration(tool, readIfExists(filePath));
+
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, after);
 

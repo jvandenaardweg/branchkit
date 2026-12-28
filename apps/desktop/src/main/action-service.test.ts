@@ -156,18 +156,22 @@ describe("runProjectAction", () => {
 
   it("wires the fetchOrigin dep to fetchOriginForProject with the project's id + repoDir", async () => {
     const { promise } = run({ request: { kind: "fetchOrigin" } });
+
     await promise;
 
     const deps = ports.runAction.mock.calls[0][0];
+
     await deps.fetchOrigin();
     expect(ports.fetchOriginForProject).toHaveBeenCalledWith(PROJECT.id, "/repo");
   });
 
   it("hands the factory's tools + adapter to runAction (no second assembly path)", async () => {
     const { promise } = run({ request: { kind: "create", worktreePath: "/repo/wt" } });
+
     await promise;
 
     const deps = ports.runAction.mock.calls[0][0];
+
     expect(deps.ctx.tools).toBe(opsCtx.tools);
     expect(deps.ctx.migrations).toBe(opsCtx.migrations);
     expect(ports.runAction).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.any(Function), expect.any(AbortSignal));
@@ -236,6 +240,7 @@ describe("runProjectAction", () => {
       );
 
       const { promise } = run({ runId: "run-cancel", request: { kind: "create", worktreePath: "/repo/wt" } });
+
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalled());
 
       expect(service.isBusy()).toBe(true);
@@ -259,6 +264,7 @@ describe("runProjectAction", () => {
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
 
       const first = run({ runId: "run-a", request: { kind: "refresh" } });
+
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalled());
 
       const second = run({ runId: "run-b", request: { kind: "promote", worktreePath: "/repo/wt" } });
@@ -283,11 +289,13 @@ describe("runProjectAction", () => {
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveFetch = res)));
 
       const fetch = run({ runId: "run-fetch", request: { kind: "fetchOrigin" } });
+
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalled());
       expect(service.isBusy()).toBe(false);
 
       // A DB action on the same project proceeds while the fetch is in flight…
       const refresh = run({ runId: "run-refresh", request: { kind: "refresh" } });
+
       await expect(refresh.promise).resolves.toEqual({ code: 0 });
 
       // …and a fetch proceeds while a DB action is in flight.
@@ -295,10 +303,12 @@ describe("runProjectAction", () => {
 
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveAction = res)));
       const backup = run({ runId: "run-backup", request: { kind: "backup" } });
+
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalledTimes(3));
       expect(service.isBusy()).toBe(true);
 
       const secondFetch = run({ runId: "run-fetch-2", request: { kind: "fetchOrigin" } });
+
       await expect(secondFetch.promise).resolves.toEqual({ code: 0 });
 
       resolveAction();
@@ -314,6 +324,7 @@ describe("runProjectAction", () => {
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
 
       const first = run({ projectId: "p1", runId: "run-a", request: { kind: "refresh" } });
+
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalled());
 
       const second = run({ projectId: "p2", runId: "run-b", request: { kind: "backup" } });

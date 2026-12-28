@@ -45,12 +45,14 @@ describe("snapshotDataFreshness", () => {
 describe("readSnapshotDataFreshness", () => {
   it("is null when there is no snapshot", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     expect(await readSnapshotDataFreshness(pg, NAMING)).toBeNull();
   });
 
   it("compares the snapshot's stamp with base's current counter", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("app_snap");
     pg.comments.set("app_snap", { baseWrites: "10", snapshotAt: AT });

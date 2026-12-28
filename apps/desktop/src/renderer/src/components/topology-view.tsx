@@ -136,6 +136,7 @@ export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () =
 
     const raw = (event.clientY - grabOffsetRef.current - rect.top) / rect.height;
     const fraction = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, raw));
+
     liveFractionRef.current = fraction;
 
     if (topPaneRef.current) {
@@ -202,6 +203,7 @@ export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () =
           }}
           onPointerDown={(event) => {
             const topPane = splitRef.current?.firstElementChild;
+
             grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
             liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
             event.currentTarget.setPointerCapture(event.pointerId);

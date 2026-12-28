@@ -30,6 +30,7 @@ const PROJECT: ProjectSummary = {
 describe("buildCliProjectsFile", () => {
   it("projects the CLI-relevant settings, keyed by repoDir", () => {
     const file = buildCliProjectsFile([PROJECT]);
+
     expect(file.version).toBe(1);
 
     expect(file.projects).toEqual([
@@ -45,6 +46,7 @@ describe("buildCliProjectsFile", () => {
 
   it("never includes ids, names, or anything connection-related", () => {
     const raw = JSON.stringify(buildCliProjectsFile([PROJECT]));
+
     expect(raw).not.toContain("p1");
     expect(raw).not.toContain('"name"');
     expect(raw.toLowerCase()).not.toContain("connection");
@@ -64,6 +66,7 @@ describe("syncCliProjectsFile", () => {
 
   it("writes the projected project list to <userData>/cli-projects.json", () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-cli-"));
+
     dirs.push(dir);
     state.userData = dir;
     state.projects = [PROJECT];
@@ -71,6 +74,7 @@ describe("syncCliProjectsFile", () => {
     syncCliProjectsFile();
 
     const written = JSON.parse(readFileSync(join(dir, CLI_PROJECTS_FILENAME), "utf8"));
+
     expect(written).toEqual(buildCliProjectsFile([PROJECT]));
   });
 

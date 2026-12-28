@@ -78,6 +78,7 @@ export async function lookForLeftOver(context: CliContext, names: string[]): Pro
   for (const { application, database } of backends) {
     const parent = parents.get(database);
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
+
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
 
@@ -241,6 +242,7 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
         swept.leftOver.push({ dropsAt: new Date(since + MS_KEPT).toISOString(), name });
       } else {
         const { dropped, failed } = await dropLeftOver(context, found, db);
+
         swept.dropped.push(...(dropped === null ? [] : [dropped]));
         swept.failed.push(...failed);
       }

@@ -103,8 +103,10 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
     const path = (await execGit(git)).stdout.trim();
     // A folder such as `[id]` is a pattern to git otherwise.
     const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
+
     mkdirSync(dirname(path), { recursive: true });
     const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
+
     appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
     excludes.push(path);
   }

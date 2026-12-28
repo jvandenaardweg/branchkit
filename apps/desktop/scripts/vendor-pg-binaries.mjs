@@ -111,6 +111,7 @@ function machoRelocate({ sources, binDir, libDir, bundledBases }) {
 
   for (const base of bundledBases) {
     const file = join(libDir, base);
+
     sh("install_name_tool", ["-id", `@loader_path/${base}`, file]);
     rewrite(file, "@loader_path/");
   }
@@ -206,6 +207,7 @@ function elfCollectDeps({ sources, binDir, libDir, bundledBases }) {
 
       bundledBases.add(soname);
       const dest = join(libDir, soname);
+
       copyFileSync(realpathSync(path), dest);
       chmodSync(dest, 0o755);
       queue.push(dest);
@@ -281,6 +283,7 @@ function main() {
   const LIB_DIR = join(OUT_ROOT, "lib");
 
   const fileInfo = sh("file", [sources[0].real]);
+
   console.log(`vendoring ${PLATFORM_DIR}/${major} from ${sources[0].real}`);
   console.log(`  ${fileInfo.trim()}`);
 
@@ -290,6 +293,7 @@ function main() {
 
   for (const { tool, real } of sources) {
     const dest = join(BIN_DIR, tool);
+
     copyFileSync(real, dest);
     chmodSync(dest, 0o755);
   }
@@ -331,6 +335,7 @@ function main() {
         searchDirs.add(dirname(real));
         bundledBases.add(base);
         const dest = join(LIB_DIR, base);
+
         copyFileSync(real, dest);
         chmodSync(dest, 0o644);
         queue.push({ file: dest, ownerDir: dirname(real) });

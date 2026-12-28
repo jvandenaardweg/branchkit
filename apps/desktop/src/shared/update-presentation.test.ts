@@ -55,6 +55,7 @@ describe("updatePresentation", () => {
 
   it("maps an error to a danger retry state", () => {
     const p = updatePresentation({ state: "error", message: "boom" });
+
     expect(p).toMatchObject({ visible: true, tone: "danger", headline: "Update failed", menuLabel: "Update failed", action: "retry" });
   });
 });

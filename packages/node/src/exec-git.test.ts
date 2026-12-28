@@ -38,6 +38,7 @@ it("asks the same question once in what only reads, and again the next time that
 
   const names = askingGitOnce(async (to: string) => {
     const first = await name();
+
     // As another program does.
     execFileSync("git", ["-C", repo, "config", "user.name", to]);
 

@@ -31,6 +31,7 @@ export class Screen {
 
   draw(lines: string[]): void {
     const up = this.drawn > 1 ? `\u001B[${this.drawn - 1}A` : "";
+
     this.terminal.write(`\r${up}\u001B[J${lines.map((line) => clip(line, this.width - 1)).join("\r\n")}`);
     this.drawn = lines.length;
   }
@@ -73,6 +74,7 @@ export class Screen {
 
     for (;;) {
       const { cursor, value } = field;
+
       this.draw(inputLines(title, value, problem, this.color, this.width, cursor));
       const key = await this.terminal.readKey();
 
@@ -98,10 +100,12 @@ export class Screen {
 export async function chooseInline<T>(io: Io, title: string, notes: string[], choices: Array<Choice<T>>, initial = 0): Promise<T | null> {
   const terminal = processTerminal(io, { inline: true });
   const screen = new Screen(terminal);
+
   terminal.enter();
 
   try {
     const picked = await screen.choose(title, notes, choices, initial);
+
     screen.keep();
 
     return picked;
@@ -116,6 +120,7 @@ export async function withProgress(terminal: Terminal, title: string, work: (onE
   const screen = new Screen(terminal);
   const draw = (): void => screen.draw(busyLines([activity], Date.now()).map((line) => painter(terminal.color)("cyan", line)));
   const ticker = setInterval(draw, FRAME_MS);
+
   draw();
 
   try {

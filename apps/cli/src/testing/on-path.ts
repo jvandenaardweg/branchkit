@@ -32,6 +32,7 @@ export function withoutInstalls(fs: typeof import("node:fs"), isHidden: () => bo
 /** Have `process.platform` say `platform` until what this returns is called. */
 export function pretendPlatform(platform: NodeJS.Platform): () => void {
   const own = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+
   Object.defineProperty(process, "platform", { ...own, value: platform });
 
   return () => Object.defineProperty(process, "platform", own);

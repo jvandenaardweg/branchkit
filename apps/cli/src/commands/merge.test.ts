@@ -26,6 +26,7 @@ describe("--take", () => {
   it("reads what it is told to give for a row, whatever is in its key", () => {
     for (const key of [["x,base,y"], ["a", "b,branch"], ["/about"], ["it's = 1,base"]]) {
       const name = takeName({ key, table: "prices" });
+
       expect(read(`base,${name}=branch,orders=base`)).toEqual({ all: "base", named: { [name]: "branch", orders: "base" } });
     }
 

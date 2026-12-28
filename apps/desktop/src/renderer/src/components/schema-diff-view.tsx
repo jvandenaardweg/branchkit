@@ -59,6 +59,7 @@ export function SchemaDiffView({ projectId, worktree }: { projectId: string; wor
 
   useEffect(() => {
     let cancelled = false;
+
     setLoading(true);
     setError(null);
 
@@ -366,6 +367,7 @@ function SqlBlock({ statements }: { statements: SqlStatement[] }) {
 
   const copy = async () => {
     const ok = await copyText(code);
+
     toast(ok ? { title: "SQL copied" } : { description: "Could not copy the SQL to the clipboard.", title: "Copy failed", type: "error" });
   };
 

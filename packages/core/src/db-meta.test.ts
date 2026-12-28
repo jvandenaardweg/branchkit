@@ -26,6 +26,7 @@ describe("the kind of a database", () => {
   it("is told by what an older comment has, which is read as it was", () => {
     for (const [kind, comment] of OLDER) {
       const meta = parseDbMeta(comment);
+
       expect([comment, kindOf(meta)]).toEqual([comment, kind]);
       expect(meta).toEqual(comment.startsWith("{") ? JSON.parse(comment) : {});
     }
@@ -33,6 +34,7 @@ describe("the kind of a database", () => {
 
   it("is what the comment says, and then only what one of that kind has is read", () => {
     const meta = parseDbMeta(`{"version":1,"kind":"checkpoint","checkpointOf":"shop_dev_x","promotedFrom":"shop_dev_y"}`);
+
     expect(meta).toEqual({ checkpointOf: "shop_dev_x", kind: "checkpoint" });
     expect(kindOf(meta)).toBe("checkpoint");
     // A kind this version does not know is no reason to read nothing.
@@ -43,6 +45,7 @@ describe("the kind of a database", () => {
 describe("parseDbMeta", () => {
   it("reads only the pin of a database that Branchkit linked or pinned without having made it", () => {
     const link = `"worktreeBranch":"test","worktreePath":"/code/test","worktreeToken":"wt_1"`;
+
     expect(parseDbMeta(`{"version":1,"kind":"branch","lastPromotedAt":"${at}",${link}}`)).toEqual({});
     expect(parseDbMeta(`{${link},"protectedAt":"${at}"}`)).toEqual({ protectedAt: at });
 
@@ -69,6 +72,7 @@ describe("parseDbMeta", () => {
 describe("dbCommentSql", () => {
   const written = async (kind: DbKind, meta: DbMeta): Promise<unknown> => {
     const pg = new FakePg();
+
     pg.dbs.add("shop_dev_x");
     await setDbComment(pg, "shop_dev_x", kind, meta);
 

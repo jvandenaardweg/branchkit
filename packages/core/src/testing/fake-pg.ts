@@ -297,8 +297,10 @@ export class FakePg implements PgConnector, PgToolRunner {
 
       this.dbs.add(db);
       const snapApplied = this.applied.get(snap);
+
       this.applied.set(db, Array.isArray(snapApplied) ? [...snapApplied] : []);
       const snapDrizzleApplied = this.drizzleApplied.get(snap);
+
       this.drizzleApplied.set(db, Array.isArray(snapDrizzleApplied) ? [...snapDrizzleApplied] : []);
 
       return { rows: [] };
@@ -389,6 +391,7 @@ export class FakePg implements PgConnector, PgToolRunner {
       }
 
       const [, from, to] = match;
+
       this.assertExists(from);
 
       if (from === database) {
@@ -444,6 +447,7 @@ export class FakePg implements PgConnector, PgToolRunner {
     if (text.startsWith("SELECT pg_drop_replication_slot")) {
       const name = String(values?.[0]);
       const dropped = this.slots.get(name) ?? [];
+
       this.slots.delete(name);
 
       return { rows: dropped.map(() => ({ pg_drop_replication_slot: "" })) };
@@ -519,8 +523,10 @@ export class FakePg implements PgConnector, PgToolRunner {
     this.assertExists(to);
     this.dumps.push({ from, to });
     const src = this.applied.get(from);
+
     this.applied.set(to, Array.isArray(src) ? [...src] : []);
     const drizzleSrc = this.drizzleApplied.get(from);
+
     this.drizzleApplied.set(to, Array.isArray(drizzleSrc) ? [...drizzleSrc] : []);
   }
 }

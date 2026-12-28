@@ -351,6 +351,7 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
     if (asked && from === "branch" && !isLost && (await isAllOver(context, place, result, [...skip, ...settings.skip]))) {
       // With the folder of the branch as `--worktree`, a bare `rm` would be about the folder this runs in.
       const named = place.named ?? (globals.worktree === undefined ? undefined : place.branchDb);
+
       io.err(`Done with this branch? \`${sameBranch("rm", { named })}\` drops its database.`);
     }
 
@@ -377,6 +378,7 @@ async function list(globals: Globals, io: Io, context: CliContext, name: string 
   }
 
   const merges = await findKept(context);
+
   print(globals, io, { merges }, keptLines(merges, context.naming.baseDbName, Date.now(), painter(io.color)).join("\n"));
 
   return 0;

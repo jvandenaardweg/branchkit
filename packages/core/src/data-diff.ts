@@ -448,6 +448,7 @@ async function listNewColumns(client: SqlClient, newByTable: Map<string, string[
     if (newByTable.get(key)?.includes(name)) {
       // As text: json has no equality, and char(n) is given with its padding.
       const test = `${valueText(name)} IS DISTINCT FROM ${given ?? "NULL"}`;
+
       listed.set(key, (listed.get(key) ?? new Map<string, string>()).set(name, test));
     }
   }
@@ -492,6 +493,7 @@ async function scanRowHashes(
 
     for (const row of rows) {
       const pk: string[] = pkColumns.map((_, i) => row[`k${i}`]);
+
       hashes.set(JSON.stringify(pk), row.h);
       cursor = pk;
     }
@@ -666,6 +668,7 @@ export async function computeDataDiff(
             ]);
 
             const buckets = bucketRowHashes(baseHashes, worktreeHashes);
+
             common.mode = "rows";
             common.counts = { added: buckets.added.length, changed: buckets.changed.length, removed: buckets.removed.length };
             common.truncated = buckets.added.length > pkListCap || buckets.changed.length > pkListCap || buckets.removed.length > pkListCap;
@@ -713,6 +716,7 @@ export async function rowsByKey(
 
   for (const row of rows) {
     const pk = pkColumns.map((_, i) => String(row[`k${i}`]));
+
     byPk.set(JSON.stringify(pk), Object.fromEntries(valueColumns.map((column, i) => [column, row[`v${i}`]])));
   }
 

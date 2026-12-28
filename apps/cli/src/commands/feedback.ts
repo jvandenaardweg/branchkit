@@ -99,6 +99,7 @@ async function askMessage(): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   // The first line answers the question. The rest of a paste comes after it, and would answer the next one.
   const rest: string[] = [];
+
   rl.on("line", (line) => rest.push(line));
 
   try {

@@ -14,6 +14,7 @@ export function useCopy(failed = "Copying did not work.") {
 
   const copy = async (text: string, done = "Copied") => {
     const ok = await copyText(text);
+
     setResult({ ok, done });
     say(ok ? `${done}.` : failed);
 

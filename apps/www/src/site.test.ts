@@ -11,12 +11,14 @@ import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
 import worker from "./worker";
 
 const start = vi.hoisted(() => ({ fetch: vi.fn<(request: Request) => Promise<Response>>() }));
+
 vi.mock("@tanstack/react-start/server-entry", () => ({ default: start }));
 
 async function render(path: string): Promise<string> {
   vi.resetModules();
   const { getRouter } = await import("./router");
   const router = getRouter();
+
   router.update({ history: createMemoryHistory({ initialEntries: [path] }) });
   await router.load();
 
@@ -48,6 +50,7 @@ afterEach(() => {
 describe("a page", () => {
   it("tells search engines and link previews what the homepage is", async () => {
     const html = await render("/");
+
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe("Branchkit: database branching for your local Postgres");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/"/>`);
     expect(html).toContain('<link rel="alternate" type="text/markdown" href="/index.md"/>');
@@ -62,10 +65,13 @@ describe("a page", () => {
   it("links to the newest articles from the homepage", async () => {
     const html = await render("/");
     const [, block] = html.match(/<section class="from-blog"(.*?)<\/section>/) ?? [];
+
     expect(block).toContain('href="/blog"');
     const days = ALL.map(({ published }) => published);
+
     expect(days).toEqual(days.toSorted().toReversed());
     const newest = ALL.slice(0, 3);
+
     expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
 
     for (const { title } of newest) {
@@ -88,6 +94,7 @@ describe("a page", () => {
 
   it("lists every article under /blog", async () => {
     const html = await render("/blog");
+
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog"/>`);
     expect(html).toContain(`<meta property="og:image" content="${SITE}/og/blog.png"/>`);
     expect(html).toContain(`<meta property="og:image:alt" content="Branchkit blog: ${BLOG.description}"/>`);
@@ -101,10 +108,12 @@ describe("a page", () => {
 
   it.each(ALL)("says what the article $slug is, who wrote it and when", async ({ slug, title, published, updated }) => {
     const html = await render(`/blog/${slug}`);
+
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog/${slug}"/>`);
     expect(html).toContain('<meta property="og:type" content="article"/>');
     const image = `${SITE}/og/${slug}.png`;
+
     expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
 
     for (const date of [published, updated]) {
@@ -129,9 +138,11 @@ describe("a page", () => {
     const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
+
     expect(headings).toEqual([...links, "h-close"]);
     // The two ways through the article are links to parts of it, and the part about Branchkit begins on green.
     const [, ways] = html.match(/<nav class="ways"(.*?)<\/nav>/) ?? [];
+
     expect(headings).toEqual(expect.arrayContaining([...ways.matchAll(/href="#(.*?)"/g)].map(([, id]) => id)));
     expect(html).toMatch(/<div class="opening own"><p class="name">.*?<\/p>\s*<h2 id="branchkit"/s);
     // Every article starts with its answer, as bullets.
@@ -145,12 +156,14 @@ describe("a page", () => {
 
     // Only another site opens in a new tab.
     const newTabs = [...text.matchAll(/<a [^>]*target="_blank"[^>]*>/g)].map(([link]) => link.match(/href="(.*?)"/)?.[1]);
+
     expect(newTabs.filter((href) => !href?.startsWith("https://"))).toEqual([]);
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
   });
 
   it("says who the author is, for people and for search engines, with every article", async () => {
     const html = await render("/blog/author");
+
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe("Jordy van den Aardweg, creator of Branchkit");
     expect(html).toContain(`<link rel="canonical" href="${author.url}"/>`);
     expect(html).toContain('<meta property="og:type" content="profile"/>');
@@ -172,6 +185,7 @@ describe("a page", () => {
 
     // Google wants the whole address of the photo that is on the page.
     const { image } = page.mainEntity as { image: string };
+
     expect(image).toMatch(/^https:\/\/branchkit\.dev\/.+\.jpg$/);
     expect(html).toContain(`<img class="author" src="${image.slice(SITE.length)}" width="136" height="136" alt="${author.name}"/>`);
     expect(path).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ item: `${SITE}/blog` }, { name: author.name }] });
@@ -180,6 +194,7 @@ describe("a page", () => {
 
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {
     const html = await render("/nowhere");
+
     expect(html).toContain("This page doesn’t exist.");
     expect(html).toContain("<title>Branchkit</title>");
     expect(html).not.toContain("canonical");
@@ -198,6 +213,7 @@ async function fileAt(path: string, type: string): Promise<string> {
   const route = getRouter().routesByPath[path as "/blog.md"];
   const { handlers } = route.options.server as unknown as { handlers: { GET: () => Response } };
   const answer = handlers.GET();
+
   expect(answer.headers.get("content-type")).toBe(type);
 
   return answer.text();
@@ -240,6 +256,7 @@ describe("a page under /blog in markdown", () => {
   it("is linked from the page and its head", async () => {
     for (const path of ["/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       const html = await render(path);
+
       expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
       expect(html).toContain(`<a href="${path}.md">Markdown</a>`);
     }
@@ -256,8 +273,10 @@ describe("a page under /blog in markdown", () => {
 
   it("says who the author is, and links to that from an article", async () => {
     const markdown = await markdownOf("/blog/author.md");
+
     expect(markdown).toMatch(/^# Jordy van den Aardweg\n\nCreator of Branchkit · \[GitHub\]\(.*?\) · \[LinkedIn\]\(.*?\)\n/);
     const [, story] = (await render("/blog/author")).match(/<p class="tale">(.*?)<\/p>/) ?? [];
+
     expect(story.length).toBeGreaterThan(100);
     expect(unmarked(markdown)).toContain(wordsOf(story));
     expect(await markdownOf(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
@@ -265,6 +284,7 @@ describe("a page under /blog in markdown", () => {
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
     const markdown = await markdownOf(`/blog/${slug}.md`);
+
     expect(markdown.split("\n").slice(0, 4)).toEqual([`# ${title}`, "", description, ""]);
     const html = await render(`/blog/${slug}`);
     const [, prose] = html.match(/<div class="cell prose">(.*)<section class="written-by"/s) ?? [];
@@ -301,10 +321,12 @@ describe("a page under /blog in markdown", () => {
     const html = await render(`/blog/${slug}`);
     const [, cards] = html.split("<h2>Read next</h2>");
     const next = [...cards.matchAll(/ a-card" href="\/blog\/([^"]+)"/g)].map(([, found]) => ALL.find((other) => other.slug === found));
+
     expect(next.length).toBeGreaterThan(0);
     const markdown = await markdownOf(`/blog/${slug}.md`);
     const [, end] = markdown.split("\n\n## Read next\n\n");
     const lines = end.trimEnd().split("\n");
+
     expect(lines.pop()).toBe(`- [All articles](${SITE}/blog.md)`);
     expect(lines).toEqual(next.map((other) => `- [${other?.title}](${SITE}/blog/${other?.slug}.md): ${other?.summary}`));
   });
@@ -322,8 +344,10 @@ describe("a page under /blog in markdown", () => {
     const { articleMarkdown } = await import("./blog/markdown");
     const changed = { ...ARTICLES.worktrees, published: "2027-01-12T00:30:00+01:00", updated: "2027-05-20T23:30:00-05:00" };
     const markdown = articleMarkdown(changed, text as unknown as typeof import("*.mdx"));
+
     expect(markdown).toContain("creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027\n");
     const same = articleMarkdown({ ...changed, updated: changed.published }, text as unknown as typeof import("*.mdx"));
+
     expect(same).toContain("creator of Branchkit · Published on 12 January 2027\n");
     expect(markdown).toContain(String.raw`3 \* 4 \* 5 is \[not\] a \_link\_`);
     expect(markdown).toContain("| a \\| b |\n| --- |\n| `x \\| y` |");
@@ -373,6 +397,7 @@ it("gives agents a prompt that has the install command in it", () => {
 
 it("has the install command and the prompt in commands.ts only, so they are the same everywhere", () => {
   const files = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf-8" }).filter((file) => /\.(?:tsx?|mdx)$/.test(file));
+
   expect(files).toContain("home/commands.ts");
 
   const typed = files.filter((file) =>

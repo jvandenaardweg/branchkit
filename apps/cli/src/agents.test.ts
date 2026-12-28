@@ -37,6 +37,7 @@ describe("agent setup", () => {
     allowCommands(dir);
 
     const settings = JSON.parse(read(".claude/settings.json"));
+
     expect(settings).toMatchObject({ model: "opus", permissions: { defaultMode: "plan" } });
     expect(settings.permissions.allow).toEqual(["Bash(ls)", ...ALLOWED_RULES]);
     expect(commandsAllowed(dir)).toBe(true);
@@ -120,6 +121,7 @@ describe("agent setup", () => {
     expect(read("AGENTS.md")).toBe(`# Rules\n\n${AGENT_NOTE}\n`);
 
     const outside = mkdtempSync(join(tmpdir(), "branchkit-outside-"));
+
     writeFileSync(join(outside, "AGENTS.md"), "elsewhere\n");
     rmSync(join(dir, "CLAUDE.md"));
     rmSync(join(dir, "AGENTS.md"));

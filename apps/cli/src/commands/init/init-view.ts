@@ -110,8 +110,10 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
   const { fromProject } = summary;
   const from = `from ${SETTINGS_FILENAME}`;
   const folder = [summary.migrations?.path ?? fromProject.migrations, fromProject.migrations && from].filter(Boolean).join(", ");
+
   rows.push(["Migrations", summary.migrations?.tool ?? "none found", folder]);
   const place = summary.envFileAuto ? "detected in each worktree" : fromProject.envFile ? from : "in each worktree";
+
   rows.push(["Env file", summary.envFile, [place, summary.envFileNote].filter(Boolean).join(", ")]);
 
   if (summary.envFileProblem !== null) {
@@ -122,6 +124,7 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
 
   if (summary.alsoRedirected) {
     const { files, keys } = summary.alsoRedirected;
+
     rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);
   }
 

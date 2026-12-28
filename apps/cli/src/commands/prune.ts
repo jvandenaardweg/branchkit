@@ -167,6 +167,7 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
 
     if (!(io.interactive || globals.yes || names.length > 0)) {
       const these = orphans.map(({ name }) => quoted(name)).join(" ");
+
       io.err(`note: \`branchkit prune ${these} --yes\` drops only these. Without names, \`--yes\` also drops what is left over by then`);
     }
 
@@ -179,12 +180,14 @@ export function runPrune(globals: Globals, io: Io, names: string[], opts: { dryR
     /** Left alone after the yes. */
     const late: Skipped[] = [];
     let current = "";
+
     io.err(`→ drop ${count(orphans)}`);
     io.loading?.(() => current);
 
     for (const [index, db] of found.orphans.entries()) {
       current = `${index + 1} of ${orphans.length}: ${escaped(db.name)}`;
       const done = await dropLeftOver(context, found, db, names);
+
       failed.push(...done.failed);
 
       if (done.dropped !== null) {

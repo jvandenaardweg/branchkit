@@ -73,6 +73,7 @@ export async function getProjectAvatar(repoDir: string): Promise<string | null> 
   }
 
   const result = (await readDiskCache(owner)) ?? (await fetchAndCache(owner));
+
   memoryCache.set(owner, result);
 
   return result;

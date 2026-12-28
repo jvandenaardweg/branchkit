@@ -99,11 +99,13 @@ export async function moveStart(
 
   const { database } = await queryRow<{ database: string }>(target, POINT_SQL);
   const record: MergeRecord = { ...merge, counts, database };
+
   await start.query(`CREATE TABLE ${U}.merge AS SELECT $1::jsonb AS record`, [JSON.stringify(record)]);
 
   for (const [number, change] of changes.entries()) {
     const { table } = change;
     const rows = kept(number);
+
     await createRows(start, table, Object.values(rows));
 
     for (const [version, copy] of Object.entries(rows)) {
@@ -406,6 +408,7 @@ async function assertOnlyHere(
 
         if (mine !== undefined) {
           const change = changeOf(mine.table, changes.size);
+
           await createRows(target, mine.table, [change.before, change.after]);
           await copyTable(start, kept(number).before, target, change.before, mine.table);
           await copyTable(start, kept(number).after, target, change.after, mine.table);
@@ -474,6 +477,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
       const table = catalog.tables.get(name) as Table; // The check above found it in both.
       const change = changeOf(table, number);
       const rows = kept(number);
+
       await createRows(target, table, [change.before, change.after]);
       await copyTable(start, rows.added, target, change.before, table);
       await copyTable(start, rows.gone, target, change.after, table);
@@ -507,6 +511,7 @@ export function undoMerge(request: UndoRequest): Promise<TablePlan[]> {
     // The starts first: should this stop before the target commits, undoing it again does the same to them once more.
     for (const [index, { dbName, usedBy: users }] of starts.entries()) {
       const client = clients[index];
+
       await client.query("BEGIN");
 
       for (const [{ table }, rows] of copies) {

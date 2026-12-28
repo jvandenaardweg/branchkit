@@ -60,9 +60,11 @@ suite("the commands of a checkout when something is off", () => {
       await sql("shop", "INSERT INTO item VALUES (3)");
       const both = "note: shop can have changed too since feature began, so not every difference is a change of feature";
       const { err, out } = await ok("diff", "--json", "--worktree", project.feature);
+
       expect(JSON.parse(out)).toMatchObject({ data: { totals: { removedRows: 1 } } });
       expect(err).toContain(`${both}. What feature changed itself: \`branchkit merge --dry-run\``);
       const inPrimary = await ok("diff", "feature", "item", "--worktree", project.repo);
+
       expect(inPrimary.err).toContain(`${both}. What feature changed itself: \`branchkit merge feature --dry-run\``);
       expect((await ok("diff", "item", "3", "--worktree", project.feature)).err).not.toContain("note:");
       // The row was added to the base, so the branch did not delete it.
@@ -70,6 +72,7 @@ suite("the commands of a checkout when something is off", () => {
 
       // Where a merge refuses it is no way to look at a branch: a database of an old Branchkit, whose start nothing recorded,
       const { start } = await editMeta(own);
+
       await editMeta(own, { start: undefined });
       expect((await ok("diff", "--worktree", project.feature)).err.split("\n").at(-1)).toBe(both);
       expect((await cli(["merge", "feature", "--dry-run", "--worktree", project.repo])).code).toBe(2);
@@ -100,6 +103,7 @@ suite("the commands of a checkout when something is off", () => {
       });
 
       const { code, out } = await inFeature(["diff", "item"]);
+
       expect({ code, out }).toEqual({ code: 0, out: expect.stringMatching(/^item .*\n\n.*(?:same|nothing|no )/i) });
     }, 60_000);
   });
@@ -136,6 +140,7 @@ suite("the commands of a checkout when something is off", () => {
       vi.stubEnv("PGAPPNAME", runTag(own));
       await app(project.feature, "shop");
       const { code, out } = await inFeature(["check"]);
+
       expect(code).toBe(1);
       expect(out).toContain(`✗ this worktree uses shop, not ${own} — run \`branchkit new\` and restart the app`);
       expect(out).toMatch(/\n {2}node.* \(pid \d+\) {2}1 connection {2}shop$/m);
@@ -158,6 +163,7 @@ suite("the commands of a checkout when something is off", () => {
       await app(project.feature, own);
       await app(project.tmp, "shop");
       const { code, out } = await inFeature(["check"]);
+
       expect(code).toBe(1);
       expect(out).toMatch(/✗ this worktree is connected, but the server hides which connection is whose/);
       // Without the databases, which are not known.
@@ -169,6 +175,7 @@ suite("the commands of a checkout when something is off", () => {
     await sql("postgres", 'CREATE DATABASE "shop_dev_test"');
     appendFileSync(join(project.feature, ".env"), `TEST_DATABASE_URL=${uriFor("shop_dev_test")}\n`);
     const { env } = JSON.parse((await inFeature(["env", "--json"])).out) as { env: Record<string, string> };
+
     expect(env.DATABASE_URL).toBe(uriFor(own));
     expect(env).not.toHaveProperty("TEST_DATABASE_URL");
 
@@ -177,6 +184,7 @@ suite("the commands of a checkout when something is off", () => {
     await app(project.feature, own);
     await app(project.feature, "shop_dev_test");
     const { code, out } = await inFeature(["check", "--json"]);
+
     expect(JSON.parse(out)).toMatchObject({ settings: [], state: "ok", wrong: [] });
     expect(code).toBe(0);
   }, 60_000);
@@ -185,19 +193,25 @@ suite("the commands of a checkout when something is off", () => {
     // Each of these moves the cursor up, over what was printed before.
     const path = join(project.tmp, "w\u001B[2Ax");
     const file = ".env.\u001B[2Ax";
+
     git("worktree", "add", "-q", "-b", "odd", path);
     const odd = (...argv: string[]): ReturnType<typeof cli> => cli(["--worktree", path, ...argv]);
     const lead = (db: string): void => writeFileSync(join(path, file), `DIRECT_URL=${uriFor(db)}\n`);
+
     lead(own);
     const refused = await odd("check");
     const made = await odd("new");
+
     lead(own);
     const [checked, ran, listed] = [await odd("check"), await odd("run", "--", "true"), await odd("ls")];
+
     lead("shop");
     const onBase = await odd("run", "--", "true");
     const json = await odd("check", "--json");
+
     git("-C", path, "add", "-f", file);
     const left = await odd("reset", "--yes");
+
     await odd("rm", "--yes");
     const without = await odd("ls");
 
@@ -229,6 +243,7 @@ suite("the commands of a checkout when something is off", () => {
 
       try {
         const { code, err } = await cli([...argv, "run", "--", process.execPath, "-e", print]);
+
         expect(code, err).toBe(0);
         const [DATABASE_URL, PGAPPNAME] = JSON.parse(readFileSync(out, "utf8")) as string[];
 
@@ -240,12 +255,14 @@ suite("the commands of a checkout when something is off", () => {
 
     it("leaves a package that has a database of its own to its own settings", async () => {
       const api = join(project.feature, "api");
+
       mkdirSync(api);
       rmSync(join(project.feature, ".env"));
       writeFileSync(join(api, ".env"), "DATABASE_URL=postgres://localhost:5432/analytics\n");
       vi.stubEnv("DATABASE_URL", undefined);
       vi.stubEnv("PGAPPNAME", "worker");
       const { env, err } = await envOf(api, "--worktree", project.feature);
+
       expect(env).toEqual({ DATABASE_URL: null, PGAPPNAME: "worker" });
       expect(err).toContain(`warning: DATABASE_URL is left as api/.env sets it: that names another database, not ${own}`);
       expect(err).toContain("runs with its own settings");
@@ -261,8 +278,10 @@ suite("the commands of a checkout when something is off", () => {
       appendFileSync(join(project.feature, ".env"), `DIRECT_URL=${uriFor(own)}\n`);
       // The other one leads to the project itself: that is no other database, and the command gets the branch's for it.
       const other = "DATABASE_URL=postgres://localhost:5432/shop_test";
+
       writeFileSync(join(project.feature, ".env.test"), `${other}\nDIRECT_URL=${uriFor("shop")}\n`);
       const { env, err } = await envOf(project.feature, "--worktree", project.feature);
+
       expect(env.DATABASE_URL).toBe(uriFor(own));
       expect(err).toContain(`warning: DATABASE_URL in .env.test names another database, but this command gets ${own}`);
       expect(err).not.toContain("DIRECT_URL in");
@@ -278,6 +297,7 @@ suite("the commands of a checkout when something is off", () => {
       const seen = join(project.tmp, "seen");
       const code = `require("node:fs").appendFileSync(${JSON.stringify(seen)}, process.env.DATABASE_URL + "\\n"); if (process.env.DATABASE_URL.endsWith("prices")) setInterval(() => {}, 1000);`;
       const running = cli(["run", "--worktree", project.repo, "--", process.execPath, "-e", code]);
+
       await vi.waitFor(() => expect(readFileSync(seen, "utf8")).toContain("prices"), { timeout: 10_000 });
       git("switch", "-q", "other");
       expect(await running).toMatchObject({ code: 0, err: expect.stringContaining("branchkit: other uses another database, so") });
@@ -287,6 +307,7 @@ suite("the commands of a checkout when something is off", () => {
     it("leads psql to the base in the primary checkout, as that reads no env file, unless the shell says where to", async () => {
       const seen = join(project.tmp, "seen");
       const bin = programsIn(join(project.tmp, "bin"), { psql: `echo "$PGDATABASE $PGPORT" > '${seen}'` });
+
       vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
       vi.stubEnv("DATABASE_URL", undefined);
       vi.stubEnv("PGPORT", undefined);
@@ -309,6 +330,7 @@ suite("the commands of a checkout when something is off", () => {
     it("leaves the primary checkout as it is while no setup is saved", async () => {
       vi.stubEnv("DATABASE_URL", "postgres://elsewhere/db");
       const { env } = await envOf(project.repo, "--worktree", project.repo);
+
       expect(env.DATABASE_URL).toBe("postgres://elsewhere/db");
     }, 60_000);
   });
@@ -324,6 +346,7 @@ suite("the commands of a checkout when something is off", () => {
 
       // At a terminal it is asked, off one the reader is an agent.
       const ask = ["check", "--worktree", project.hotfix];
+
       expect((await cli(ask, false, { interactive: true })).err).toContain("this worktree has no database of its own yet: `branchkit new`");
       expect((await cli(ask)).err).toContain("this worktree has no database of its own. Ask the user which one to use: `branchkit new`");
     }, 60_000);
@@ -342,11 +365,13 @@ suite("the commands of a checkout when something is off", () => {
 
     it("goes on with the base when its branch makes the name of another one's database, and touches nothing of that", async () => {
       const other = join(project.tmp, "other");
+
       git("worktree", "add", "-q", "-b", "Feature!", other);
       await ok("checkpoint", "save", "before", "--worktree", project.feature);
       const before = await dbNames();
       const inOther = (...argv: string[]): ReturnType<typeof cli> => cli(["--worktree", other, ...argv]);
       const refusal = `refusing to use "${own}"`;
+
       expect(await inOther("run", "--", "true")).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
 
       expect(await inOther("use-base")).toMatchObject({ code: 0, out: expect.stringContaining("this worktree uses the shared shop") });
@@ -366,6 +391,7 @@ suite("the commands of a checkout when something is off", () => {
 
     it("never takes a database that something else made, in a worktree or the primary checkout, and can work on the base", async () => {
       const [test, e2e] = ["test", "e2e"].map((name) => join(project.tmp, name));
+
       git("worktree", "add", "-q", "-b", "test", test);
       git("worktree", "add", "-q", "-b", "e2e", e2e);
       git("switch", "-q", "-c", "staging");
@@ -380,6 +406,7 @@ suite("the commands of a checkout when something is off", () => {
 
       for (const argv of [["status"], ["env"], ["run", "--", "true"], ["new"], ["reset", "--yes"], ["rm", "--yes"], ["check"]]) {
         const { code, err } = await cli(["--worktree", test, ...argv]);
+
         expect({ code, err }, argv.join(" ")).toEqual({ code: 2, err: expect.stringContaining(refusal) });
         expect(err, argv.join(" ")).toMatch(/rename or drop that database, or work on the base with `branchkit use-base`$/);
       }
@@ -392,6 +419,7 @@ suite("the commands of a checkout when something is off", () => {
       await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE true');
       await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS false');
       const unlisted = [await cli(["tree", "--worktree", test]), await cli(["status", "--worktree", project.repo])];
+
       await sql("postgres", 'ALTER DATABASE "shop_dev_staging" IS_TEMPLATE false');
       await sql("postgres", 'ALTER DATABASE "shop_dev_test" ALLOW_CONNECTIONS true');
 
@@ -402,9 +430,11 @@ suite("the commands of a checkout when something is off", () => {
 
       // The primary checkout works on the base already.
       const inPrimary = await cli(["new", "--worktree", project.repo]);
+
       expect(inPrimary).toMatchObject({ code: 2, err: expect.stringContaining(refusal) });
       expect(inPrimary.err).not.toContain("use-base");
       const named = await cli(["rm", "shop_dev_test", "--yes", "--worktree", project.hotfix]);
+
       expect(named).toMatchObject({ code: 2, err: expect.stringContaining(`refusing to drop shop_dev_test: ${refusal}`) });
 
       // Named, it is no branch's, but it is there.
@@ -414,21 +444,25 @@ suite("the commands of a checkout when something is off", () => {
         [["merge", "test", "--worktree", project.feature], "merge"],
       ] as const) {
         const { code, err } = await cli([...argv]);
+
         expect({ code, err }, what).toEqual({ code: 2, err: expect.stringContaining(`branch "test" has no database to ${what}\n`) });
       }
 
       expect(readFileSync(join(project.repo, ".env"), "utf8")).toBe(settings);
       // Nothing offers `new`, which refuses here.
       const primary = (await cli(["status", "--worktree", project.repo])).out;
+
       expect(primary).toContain("works on the base database: shop");
       expect(primary).toMatch(new RegExp(`This branch can't get its own database: .*"shop_dev_staging": ${refusal}`));
       const chose = (await ok("use-base", "--worktree", test)).out;
+
       expect(chose).toContain('this worktree uses the shared shop. It can\'t get its own: refusing to use "shop_dev_test"');
       expect((await ok("tree", "--worktree", test)).out).not.toContain("branchkit new");
       const outputs = [primary, chose, (await ok("status", "--worktree", test)).out];
 
       for (const argv of [["diff"], ["reset", "--yes"], ["promote", "--yes"], ["merge", "main"]]) {
         const { code, err } = await cli([...argv, "--worktree", test]);
+
         expect(code, argv[0]).toBe(2);
         outputs.push(err);
       }
@@ -468,12 +502,14 @@ suite("the commands of a checkout when something is off", () => {
     it("never uses, resets or drops the database that a worktree of another clone has, and lists it as that one's", async () => {
       const clone = join(project.tmp, "clone");
       const theirs = join(project.tmp, "theirs");
+
       git("clone", "-q", project.repo, clone);
       cpSync(join(project.repo, ".env"), join(clone, ".env"));
       git("-C", clone, "worktree", "add", "-q", "-b", "report", theirs);
       await ok("new", "--worktree", theirs);
       await sql("shop_dev_report", "CREATE TABLE precious (id int); INSERT INTO precious VALUES (1)");
       const ours = join(project.tmp, "ours");
+
       git("worktree", "add", "-q", "-b", "report", ours);
       const refusal = `refusing to use "shop_dev_report": it belongs to ${theirs} (report), in another clone or project — rename this branch`;
 
@@ -491,9 +527,11 @@ suite("the commands of a checkout when something is off", () => {
       }
 
       const listed = JSON.parse((await ok("ls", "--json", "--worktree", ours)).out);
+
       expect(listed.databases).toContainEqual(expect.objectContaining({ branch: null, current: false, name: "shop_dev_report" }));
       expect(listed.worktrees).toContainEqual(expect.objectContaining({ branch: "report", database: null }));
       const tree = (await ok("tree", "--worktree", ours)).out;
+
       expect(tree).toMatch(/shop_dev_report .*other clone/);
       expect(await sql("shop_dev_report", "SELECT id FROM precious")).toEqual([{ id: 1 }]);
       expect((await ok("status", "--worktree", theirs)).out).toContain("shop_dev_report");
@@ -521,6 +559,7 @@ suite("the commands of a checkout when something is off", () => {
       async () => {
         machine.hasTools = false;
         const old = { pg_dump: 'echo "pg_dump (PostgreSQL) 12.1"', pg_restore: "exit 1" };
+
         vi.stubEnv("PATH", `${programsIn(join(project.tmp, "old"), old)}:/usr/bin:/bin`);
         const { code, err } = await inFeature(["promote"], true);
 
@@ -548,6 +587,7 @@ suite("the commands of a checkout when something is off", () => {
       }
 
       const { code, err } = await inFeature(["promote", "--yes"], true);
+
       expect(code).toBe(2);
       expect(err).toContain("this repo has several migration folders, and Branchkit can check only one");
       expect(JSON.parse((await inFeature(["promote", "--yes", "--json"])).out)).toMatchObject({ code: "MIGRATIONS_UNCHECKED" });
@@ -563,6 +603,7 @@ suite("the commands of a checkout when something is off", () => {
       // The way that the refusal names.
       await sql(own, "INSERT INTO item VALUES (3)");
       const merged = await cli(["merge", "feature", "--worktree", project.repo], true);
+
       expect(merged.code, merged.err).toBe(0);
       expect(await items("shop")).toBe(3);
 
@@ -595,6 +636,7 @@ suite("the commands of a checkout when something is off", () => {
       );
 
       const backup = (await dbNames()).find((name) => name.includes("_bak_"));
+
       expect((await cli(["tree", "--worktree", project.repo])).out).toMatch(/^Not listed: shop_snapshot and 1 more copy \(/m);
 
       // A backup that was made since is not what the base was before the promote.
@@ -607,6 +649,7 @@ suite("the commands of a checkout when something is off", () => {
 
       expect(await items("shop")).toBe(4);
       const undone = await undo();
+
       expect(undone.code, undone.err).toBe(0);
       const [, newer] = (await dbNames()).filter((name) => name.includes("_bak_"));
 
@@ -623,6 +666,7 @@ suite("the commands of a checkout when something is off", () => {
 
       expect(await inFeature(["promote"], true)).toMatchObject({ code: 0 });
       const { oldBase, ...before } = JSON.parse(await comment()) as Record<string, string>;
+
       await sql("postgres", `COMMENT ON DATABASE shop IS '${JSON.stringify(before)}'`);
       expect(await undo("--json")).toMatchObject({ code: 2, out: expect.stringContaining('"NOTHING_TO_UNDO"') });
       expect((await undo()).err).toContain(`it is not on record what shop was before the promote of ${own}, just now: `);
@@ -639,6 +683,7 @@ suite("the commands of a checkout when something is off", () => {
       await sql(own, "INSERT INTO item VALUES (3)");
       await sql("postgres", 'DROP DATABASE "shop"');
       const { code, err, out } = await inFeature(["promote"], true);
+
       expect(code, err).toBe(0);
       expect(err).toContain(`warning: could not compare ${own} with shop, so what is lost is not known:`);
       expect(out).toBe(`promoted ${own} into shop`);

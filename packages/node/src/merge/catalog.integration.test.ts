@@ -7,6 +7,7 @@ import { connect, hasServer, startServer } from "../testing/merge-databases";
 import { type Catalog, catalogDifferences, findTable, readCatalog } from "./catalog";
 
 const suite = hasServer() ? describe : describe.skip;
+
 vi.setConfig({ testTimeout: 60_000 });
 
 suite("what the tables are like", () => {
@@ -29,6 +30,7 @@ suite("what the tables are like", () => {
   /** Of its only table. */
   const tableOf = async (schema: string): Promise<ReturnType<typeof findTable>> => {
     const { tables } = await catalogOf(schema);
+
     expect(tables.size).toBe(1);
 
     return [...tables.values()][0];
@@ -67,6 +69,7 @@ suite("what the tables are like", () => {
     ["nothing, when an index is about a part of the rows", "a int NOT NULL, b int, EXCLUDE USING btree (a WITH =)", [], []],
   ])("tells rows apart by %s", async (_title, columns, key, uniques) => {
     const table = await tableOf(`CREATE TABLE thing (${columns})`);
+
     expect(names(table.key)).toEqual(key);
     expect(table.uniques.map(names)).toEqual(uniques);
   });
@@ -123,6 +126,7 @@ suite("what the tables are like", () => {
     );
 
     const [thing, other] = [...tables.values()];
+
     expect(thing).toMatchObject({ columns: ['"id"', '"a"', '"b"'], compared: ['"id"', '"a"'], generated: ['"twice"'] });
     expect(other.compared).toEqual(['"b"']);
   });
@@ -133,6 +137,7 @@ suite("what the tables are like", () => {
     );
 
     const found = (typed: string): string => findTable(catalog, typed).name;
+
     expect(found("thing")).toBe('"public"."thing"');
     expect(found("public.thing")).toBe('"public"."thing"');
     expect(found("shop.thing")).toBe('"shop"."thing"');

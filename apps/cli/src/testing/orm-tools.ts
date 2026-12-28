@@ -179,12 +179,15 @@ export const customer = pgTable("customer", {
     const meta = join(path, "drizzle", "meta");
     const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
     const { entries: ours } = JSON.parse(computer.git(path, "show", "HEAD:drizzle/meta/_journal.json")) as Journal;
+
     computer.git(path, "checkout", "--theirs", "drizzle/meta");
     const theirs = read(join(meta, "_journal.json")) as Journal;
     const { id } = read(join(meta, "0001_snapshot.json")) as { id: string };
+
     await computer.ok(path, "npx drizzle-kit generate --dialect postgresql --schema src/db/schema.ts --out ../merged");
     const merged = read(join(path, "..", "merged", "meta", "0000_snapshot.json")) as object;
     const entries = [...theirs.entries, { ...ours[1], idx: 2 }];
+
     writeFileSync(join(meta, "_journal.json"), JSON.stringify({ ...theirs, entries }, null, 2));
     writeFileSync(join(meta, "0002_snapshot.json"), JSON.stringify({ ...merged, prevId: id }, null, 2));
   },
@@ -195,6 +198,7 @@ export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle];
 /** What `npm install` does in a checkout. */
 export function installIn(path: string, { fixture }: OrmTool): void {
   const root = join(import.meta.dirname, "..", "..", "..", "..");
+
   symlinkSync(join(root, "tests", "fixtures", fixture, "node_modules"), join(path, "node_modules"));
 }
 
@@ -204,5 +208,6 @@ export function addColumn(path: string, { schema }: OrmTool, table: "customer" |
   const text = readFileSync(file, "utf8");
   const [at, last] = table === "product" ? [0, /^( +)price\b.*$/m] : [text.search(/customer/i), /^( +)name\b.*$/m];
   const added = text.slice(at).replace(last, (line, indent: string) => `${line}\n${indent}${schema.column(name)}`);
+
   writeFileSync(file, text.slice(0, at) + added);
 }

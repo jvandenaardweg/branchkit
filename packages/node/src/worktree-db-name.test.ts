@@ -5,6 +5,7 @@ import { resolveWorktreeBranch } from "./worktree-db-name";
 describe("resolveWorktreeBranch", () => {
   it("returns the branch from the injected getter", async () => {
     const getBranch = vi.fn().mockResolvedValue("feature/x");
+
     await expect(resolveWorktreeBranch("/repo/wt", getBranch)).resolves.toBe("feature/x");
     expect(getBranch).toHaveBeenCalledWith("/repo/wt");
   });

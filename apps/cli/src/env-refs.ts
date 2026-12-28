@@ -141,6 +141,7 @@ function parseEntries(text: string): Entry[] {
       const quoted = rest.match(/^(["'`])(.*?)\1/);
       const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/s, "").trimEnd();
       const start = head[0].length + (quoted ? 1 : 0);
+
       entries.push({ end: start + value.length, key: head[1], line, start, value });
     }
   }
@@ -452,6 +453,7 @@ export function redirectEnvFiles(opts: {
 
       for (const ref of scanText(file, text, family).refs.filter((entry) => entry.database !== database)) {
         const line = lines[ref.line];
+
         lines[ref.line] = line.slice(0, ref.start) + redirected(ref.value, database) + line.slice(ref.end);
         note(file, ref.key);
       }

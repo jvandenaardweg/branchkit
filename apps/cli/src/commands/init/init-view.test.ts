@@ -57,6 +57,7 @@ describe("the summary", () => {
 
   it("does not offer to save what can't work", () => {
     const broken = { ...base, problem: "Could not connect" };
+
     expect(text({ base: broken })).toMatch(/✗ Could not connect[\s\S]*\[Enter\] try again/);
     expect(text({ base: null })).toMatch(/not found[\s\S]*Which database do branches start from\?/);
     expect(text({ envFileProblem: ".env is tracked by git" })).toMatch(/env file needs another choice/);
@@ -72,6 +73,7 @@ describe("the summary", () => {
 
   it("announces missing pg tools before the step that fixes them", () => {
     const toolsIssue = { found: "only 15 found", install: null, message: "", serverMajor: 16 };
+
     expect(text({ toolsIssue })).toContain("! needs pg_dump 16, fixed in the next step");
   });
 });
@@ -80,6 +82,7 @@ describe("drawing", () => {
   it("scrolls a long list around the selection", () => {
     const choices = Array.from({ length: 30 }, (_, i) => ({ label: `db${i}`, value: i }));
     const lines = choiceLines("Pick", [], choices, 20, false);
+
     expect(lines).toContain("❯ db20");
     expect(lines).toContain("  (21/30)");
     expect(lines.filter((line) => /db\d+$/.test(line))).toHaveLength(10);
@@ -87,6 +90,7 @@ describe("drawing", () => {
 
   it("keeps the end of a long value, where the cursor is, in view", () => {
     const line = inputLines("URL", `postgres://${"x".repeat(100)}/shop`, null, false, 40)[2];
+
     expect(line).toMatch(/^ {2}…x+\/shop $/);
     expect(line.length).toBeLessThanOrEqual(40);
   });
@@ -108,6 +112,7 @@ describe("drawing", () => {
 
   it("clips to the visible width without losing colour codes", () => {
     const clipped = clip("\u001B[31mhello world\u001B[39m", 5);
+
     expect(stripVTControlCharacters(clipped)).toBe("hello");
     expect(clipped.endsWith("\u001B[39m")).toBe(true);
   });
@@ -199,6 +204,7 @@ describe("leftBehindText", () => {
 describe("movedText", () => {
   it("names the file while the worktrees share it", () => {
     const line = (from: string): MovedLine => ({ from: { file: from, key: "DATABASE_URL" }, to: { file: ".env.mine", key: "DB_URL" } });
+
     expect(movedText([line(".env"), line(".env")])).toEqual({ from: "DATABASE_URL in .env", to: "DB_URL in .env.mine" });
     expect(movedText([line(".env"), line(".env.local")]).from).toBe("DATABASE_URL in their env file");
   });

@@ -38,6 +38,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
   async function connect(database: string, user?: string, password = "secret"): Promise<Client> {
     const at = new URL(url);
+
     at.pathname = `/${database}`;
 
     if (user) {
@@ -46,6 +47,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     }
 
     const client = new Client({ connectionString: at.toString() });
+
     client.on("error", () => {});
     await client.connect();
     open.push(client);
@@ -55,6 +57,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
   async function admin(sql: string): Promise<void> {
     const client = new Client({ connectionString: url });
+
     await client.connect();
 
     for (const statement of sql.split("; ")) {
@@ -68,6 +71,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
   async function setUp(schema: string, options = ""): Promise<{ a: Client; b: Client; base: Client }> {
     await admin(`CREATE DATABASE base ${options}`);
     const base = await connect("base");
+
     await base.query(schema);
     await base.end();
     await admin("CREATE DATABASE a TEMPLATE base; CREATE DATABASE b TEMPLATE base");
@@ -86,6 +90,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
   it("gives out each number once, whoever is first", async () => {
     const { a, b, base } = await setUp(USERS);
+
     expect(await ids(a)).toEqual([41]);
     expect(await ids(b, "INSERT INTO users (name) VALUES ('x'), ('y') RETURNING id")).toEqual([42, 43]);
     expect(await ids(base)).toEqual([44]);
@@ -101,8 +106,10 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
   it("leaves an id alone that the app chose, and moves the base past one that it asked for first", async () => {
     const { a, b } = await setUp(USERS);
+
     expect(await ids(a, "INSERT INTO users (id, name) VALUES (900, 'typed') RETURNING id")).toEqual([900]);
     const [asked] = await ids(a, "SELECT nextval('users_id_seq') AS id");
+
     expect(await ids(a, `INSERT INTO users (id, name) VALUES (${asked}, 'asked') RETURNING id`)).toEqual([41]);
     expect(await ids(b)).toEqual([42]);
   });
@@ -171,6 +178,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
       CREATE TABLE parts_a1 PARTITION OF parts_a FOR VALUES FROM (1) TO (2); CREATE TABLE parts_a2 PARTITION OF parts_a FOR VALUES FROM (2) TO (99)`);
 
     const add = "INSERT INTO parts (kind) VALUES ('a') RETURNING id";
+
     expect([...(await ids(a, add)), ...(await ids(b, add))]).toEqual([1, 1]);
     expect(await isSharing(url, "a")).toBeNull();
   });
@@ -183,6 +191,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         .rows;
 
     const before = await read();
+
     expect(before).toHaveLength(1);
     expect(await shareCounters(url, "base", "a")).toBeNull();
     expect(await read()).toEqual(before);
@@ -197,6 +206,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     );
 
     const add = async (client: Client): Promise<unknown> => (await client.query("INSERT INTO low DEFAULT VALUES RETURNING id")).rows[0].id;
+
     expect([await add(a), await add(b)]).toEqual(["-9223372036854775808", "-9223372036854775807"]);
   });
 
@@ -225,6 +235,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
       await base.query("SELECT setval('users_id_seq', 40)");
       await base.query("BEGIN; ALTER SEQUENCE users_id_seq OWNED BY NONE");
       const moves = [one.query(past, [1_000_000_000]), two.query(past, [200_000])];
+
       await vi.waitFor(async () => expect((await a.query(waiting)).rowCount).toBe(2), { interval: 5, timeout: 900 });
       await base.query("ROLLBACK");
       await Promise.all(moves);
@@ -240,6 +251,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     );
 
     const add = "INSERT INTO logs (note) VALUES ('x') RETURNING id";
+
     expect(await ids(a, add)).toEqual([1]);
     expect(await ids(await connect("b", "writer"), add)).toEqual([2]);
     expect(await ids(b, add)).toEqual([3]);
@@ -253,6 +265,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     /** The same migration in the branch and later in the base, with work in between that must not get in its way. */
     async function migrate(schema: string, run: (client: Client) => Promise<number[]>): Promise<void> {
       const { a, b, base } = await setUp(`${USERS} ${schema}`);
+
       expect(await run(a)).toEqual([41, 42]);
       // The base has yet to give out 41 and 42.
       expect(await ids(a)).toEqual([43]);
@@ -268,6 +281,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
       migrate("CREATE TABLE _prisma_migrations (id text, finished_at timestamptz, rolled_back_at timestamptz)", async (client) => {
         await client.query("INSERT INTO _prisma_migrations VALUES ('one')");
         const added = await ids(client, TWO);
+
         await client.query("UPDATE _prisma_migrations SET finished_at = now()");
 
         return added;
@@ -278,6 +292,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock(hashtext('prisma_8.contract.marker'))");
         const added = await ids(client, TWO);
+
         await client.query("COMMIT");
 
         return added;
@@ -298,6 +313,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         await client.query("CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text)");
         await client.query("BEGIN");
         const added = await ids(client, sql);
+
         await client.query("COMMIT");
 
         return added;
@@ -309,6 +325,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         await client.query("BEGIN");
         await client.query("ALTER TABLE users ADD COLUMN role text");
         const added = await ids(client, TWO);
+
         await client.query("COMMIT");
 
         return added;
@@ -329,6 +346,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
         await a.query("BEGIN");
         await a.query("SELECT 1");
         const { rows } = await a.query<{ id: number }>(`${sql} RETURNING id`, values);
+
         await a.query("COMMIT");
 
         return rows[0].id;
@@ -345,6 +363,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
     it("are not those of a transaction with a temporary table", async () => {
       const { a, b } = await setUp(USERS);
+
       await a.query("BEGIN; CREATE TEMP TABLE wanted (n int)");
       expect([...(await ids(a)), ...(await ids(b))]).toEqual([41, 42]);
       expect(await ids(a)).toEqual([43]);
@@ -354,6 +373,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
   it("goes on with the branch's own numbers when the base is gone, and never gives one twice after it is back", async () => {
     const { a, b, base } = await setUp(USERS);
+
     expect([...(await ids(a)), ...(await ids(b)), ...(await ids(a))]).toEqual([41, 42, 43]);
     await base.end();
     await admin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'base'; ALTER DATABASE base RENAME TO gone");
@@ -364,17 +384,21 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     await (await connect("base")).query("TRUNCATE users RESTART IDENTITY");
     // It was started again, and is moved past the numbers that this branch has.
     const later = await connect("a");
+
     expect(await ids(later)).toEqual([46]);
   });
 
   it("asks the new base when the old one is replaced during an insert", async () => {
     const { a, base } = await setUp(USERS);
+
     expect(await ids(a)).toEqual([41]);
     await base.end();
     await admin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'base'; CREATE DATABASE next TEMPLATE base");
     const server = await connect("postgres");
+
     await server.query("BEGIN; ALTER DATABASE base RENAME TO gone; ALTER DATABASE next RENAME TO base");
     const added = ids(a);
+
     await vi.waitFor(async () => expect((await server.query("SELECT FROM pg_locks WHERE NOT granted")).rowCount).toBe(1), { interval: 5 });
     await server.query("COMMIT");
     expect(await added).toEqual([42]);
@@ -391,18 +415,21 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     };
 
     const wanted = await dump("base");
+
     expect(wanted).toContain("CREATE TABLE public.users");
     expect(await dump("a")).toBe(wanted);
     expect(await ids(a)).toEqual([41]);
     await a.end();
     expect(await shareCounters(url, "base", "a")).toBeNull();
     const again = await connect("a");
+
     expect([...(await ids(again)), ...(await ids(base)), ...(await ids(again))]).toEqual([42, 43, 44]);
     expect(await readShared(again)).toEqual(new Map([['"public"."users"."id"', "41"]]));
   });
 
   it("has nothing to do without counted columns", async () => {
     const { a, base } = await setUp("CREATE TABLE notes (id uuid PRIMARY KEY DEFAULT gen_random_uuid())");
+
     expect(await readShared(a)).toEqual(new Map());
     expect(await isSharing(url, "a")).toBeNull();
     expect((await base.query("SELECT FROM pg_proc WHERE proname LIKE 'branchkit%'")).rowCount).toBe(0);
@@ -440,6 +467,7 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
     await admin("CREATE ROLE owner LOGIN CREATEDB PASSWORD 'secret'");
     const { a, base } = await setUp(USERS);
     const as = new URL(url);
+
     as.username = "owner";
     as.password = "secret";
     expect(await shareCounters(as.toString(), "base", "a")).toBe("only a superuser can set that up");
@@ -447,9 +475,11 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
     await admin("ALTER ROLE branchkit_counter NOLOGIN");
     const reason = await shareCounters(url, "base", "b");
+
     await admin("ALTER ROLE branchkit_counter LOGIN");
     expect(reason).toContain("not permitted to log in");
     const b = await connect("b");
+
     expect((await b.query("SELECT FROM pg_proc WHERE proname LIKE 'branchkit%'")).rowCount).toBe(0);
     expect(await isSharing(url, "b")).toBe(false);
     expect([...(await ids(a)), ...(await ids(b)), ...(await ids(base))]).toEqual([41, 41, 42]);

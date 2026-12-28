@@ -16,6 +16,7 @@ export async function runUseBase(globals: Globals, io: Io): Promise<void> {
     const { baseDbName } = naming;
     const refusal = "refusal" in checkout ? checkout.refusal : null;
     const redirect = await chooseBase(target, checkout);
+
     reportRedirect(redirect, baseDbName, io);
     await rememberUrl(target, globals);
 

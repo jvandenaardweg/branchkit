@@ -65,6 +65,7 @@ export function movingLine(
           ? undefined
           : setInterval(() => {
               const text = cut(loadingLine(what(), startedAt, Date.now()), terminal.columns - 1);
+
               terminal.write(`\r${painter(color)("cyan", text)}\u001B[K`);
             }, FRAME_MS);
     },

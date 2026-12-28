@@ -64,6 +64,7 @@ suite("merge when something is off", () => {
 
       const product = async (): Promise<unknown> => (await sql("shop", "SELECT name, price FROM products"))[0];
       const undo = ["--undo", "--yes"];
+
       await sql(own, "UPDATE products SET price = 50 WHERE id = 1");
       expect((await merge(project.repo, ["feature", "--yes"])).code).toBe(0);
       await sql("shop", "UPDATE products SET name = 'Lamp2' WHERE id = 1");
@@ -80,6 +81,7 @@ suite("merge when something is off", () => {
       await sql("shop", "UPDATE products SET price = 60 WHERE id = 1");
       const error = "what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)";
       const { code, out } = await merge(project.repo, [...undo, "--json"]);
+
       expect({ code, json: JSON.parse(out) }).toEqual({ code: 2, json: { code: "CHANGED_SINCE_MERGE", error, refused: true } });
       expect(await product()).toEqual({ name: "Lamp2", price: 60 });
 
@@ -108,6 +110,7 @@ suite("merge when something is off", () => {
       expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [] });
 
       const other = "shop_dev_hotfix";
+
       await ok("new", "--worktree", project.hotfix);
       await sql(own, "INSERT INTO item VALUES (3), (4); DELETE FROM item WHERE id = 1");
       await sql(other, "INSERT INTO item VALUES (5)");
@@ -139,14 +142,17 @@ suite("merge when something is off", () => {
 
       const taken = { into: "shop", undone: true };
       const tables = [{ deleted: 2, inserted: 1, table: "item", updated: 0 }];
+
       expect(await undo("feature")).toEqual({ code: 0, json: { ...taken, from: own, tables } });
       const ids = async (): Promise<unknown[]> => (await sql("shop", "SELECT id FROM item ORDER BY id")).map(({ id }) => id);
+
       expect(await ids()).toEqual([1, 2, 5]);
       expect(JSON.parse((await merge(project.repo, ["--list", "--json"])).out)).toEqual({ merges: [latest] });
 
       const code = "NOTHING_TO_UNDO";
       const already = `there is no merge of ${own} into shop that can be undone. Only the last merge of a branch can, where a sync of it counts too. A migration that changes the tables ends that, and so does a later merge into shop that can't be undone itself`;
       const others = "\n`branchkit merge --list` shows what can be undone, and how";
+
       expect(await undo("feature")).toEqual({ code: 2, json: { code, error: already + others, refused: true } });
       // By the name that the list has for it, which is the last one now.
       await ok("merge", "feature", "--yes", "--worktree", project.repo);
@@ -155,6 +161,7 @@ suite("merge when something is off", () => {
       // Without a name it is the last one, once.
       expect(await undo()).toEqual({ code: 0, json: { ...taken, from: own, tables } });
       const none = "there is no merge into shop to undo";
+
       expect(await undo()).toEqual({ code: 2, json: { code, error: none + others, refused: true } });
 
       // What it needs goes with the database of the branch.
@@ -234,6 +241,7 @@ suite("merge when something is off", () => {
         await onFeature("sync", "--yes");
         const start = async (): Promise<unknown> => (await project.editMeta(own)).start;
         const before = await start();
+
         await onFeature("promote", "--yes");
         expect([await listed(), await undo(undefined, project.feature)]).toEqual([[], "2 UNDO_LOST"]);
         await ok("promote", "--undo", "--yes", "--worktree", project.repo);
@@ -249,6 +257,7 @@ suite("merge when something is off", () => {
         await inBase("hotfix");
         await onFeature("new");
         const { promotedFrom, start } = await project.editMeta("shop");
+
         expect(await undo("hotfix")).toBe("0 undone");
         expect(await project.editMeta("shop")).toMatchObject({ kind: "base", promotedFrom, start });
         expect(await ok("status", "--worktree", project.hotfix)).toMatchObject({ code: 0 });
@@ -315,6 +324,7 @@ suite("merge when something is off", () => {
           await sql(own, "UPDATE products SET price = 11 WHERE id = 1");
           const dry = await ok("merge", "feature", "--dry-run", "--worktree", project.repo);
           const plan = await planOf();
+
           expect(plan).toMatch(/^[0-9a-f]{8}$/);
 
           expect(dry.out).toBe(
@@ -324,6 +334,7 @@ suite("merge when something is off", () => {
           await sql(own, "DELETE FROM items");
           const stopped = await withPlan(plan);
           const now = await planOf();
+
           expect(now).not.toBe(plan);
           expect(stopped).toMatchObject({ code: 2, out: "" });
           expect(stopped.err).toContain("  TABLE     ROWS\n  products  1 changed\n  items     5 deleted\n");
@@ -339,6 +350,7 @@ suite("merge when something is off", () => {
           await sql(own, "UPDATE products SET price = 12 WHERE id = 1");
           expect((await withPlan(now)).code).toBe(2);
           const { code, out } = await withPlan(await planOf(), "--json");
+
           expect({ code, json: JSON.parse(out) }).toMatchObject({ code: 0, json: { merged: true, plan: null } });
           expect(await count("items")).toBe(0);
           expect(await prices()).toEqual([12, 10, 10, 10, 10]);
@@ -357,11 +369,13 @@ suite("merge when something is off", () => {
         await begin(SHOP);
         await sql(own, "UPDATE products SET price = 11 WHERE id = 1; INSERT INTO items (name) VALUES ('new')");
         const plan = await planOf();
+
         await sql("shop", "UPDATE products SET name = 'Lamp' WHERE id = 1; UPDATE products SET price = 9 WHERE id = 2");
         expect(await planOf()).toBe(plan);
         // An app takes the number of the new row, which then stays behind.
         await sql("shop", "INSERT INTO items (name) VALUES ('of an app')");
         const stopped = await withPlan(plan);
+
         expect(stopped).toMatchObject({ code: 2, err: expect.stringContaining("items 6  its number is taken") });
         expect(await prices()).toEqual([10, 9, 10, 10, 10]);
       }, 60_000);
@@ -372,11 +386,14 @@ suite("merge when something is off", () => {
         await sql("shop", "UPDATE products SET price = 13 WHERE id = 1");
         const open = await merge(project.repo, ["feature", "--yes", "--json"]);
         const { conflicts, plan } = JSON.parse(open.out);
+
         expect({ code: open.code, conflicts }).toMatchObject({ code: 2, conflicts: [{ take: "products:1" }] });
         const take = ["--take", "products:1=branch"];
+
         expect(await planOf()).toBe(plan);
         // What a run with --take shows is settled, so that has a code of its own.
         const settled = await planOf(...take);
+
         expect(settled).not.toBe(plan);
         expect((await withPlan(settled)).err).toContain(`not plan ${settled} any more`);
         expect((await withPlan(settled, "--take", "products:1=base")).err).toContain(`not plan ${settled} any more`);
@@ -407,6 +424,7 @@ suite("merge when something is off", () => {
 
         it("stops when that came after the dry run with --take", async () => {
           const plan = await planOf(...take);
+
           await sql("shop", OTHER);
 
           expect(await withPlan(plan, ...take)).toMatchObject({
@@ -425,6 +443,7 @@ suite("merge when something is off", () => {
           const plan = await planOf();
           const stopped = await withPlan(plan, ...take);
           const now = await planOf(...take);
+
           expect(stopped).toMatchObject({ code: 2, out: "" });
           expect(stopped.err).toContain("products 1  its sku is taken");
 
@@ -442,6 +461,7 @@ suite("merge when something is off", () => {
           await sql("shop", OTHER.replace("'a'", "'b'"));
           const plan = await planOf();
           const stopped = await withPlan(plan, ...take);
+
           expect(stopped).toMatchObject({ code: 2, err: expect.stringContaining(`--take brings up what plan ${plan} did not show`) });
           expect(stopped.err).toMatch(/notes\.product_id/);
           expect((await withPlan(await planOf(...take), ...take)).code).toBe(0);
@@ -494,6 +514,7 @@ suite("merge when something is off", () => {
 
     it("says that a base that was replaced can lack what came over before, and how to bring it back", async () => {
       const { feature, hotfix, repo } = project;
+
       await ok("new", "--worktree", hotfix);
       await sql(own, "INSERT INTO item VALUES (100)");
       await sql("shop_dev_hotfix", "INSERT INTO item VALUES (200)");
@@ -510,6 +531,7 @@ suite("merge when something is off", () => {
       expect(lost.err).toContain("first run `branchkit sync feature`: it asks about each row");
       expect(lost.err).toContain("Then run `branchkit merge feature` again");
       const { code, out } = await merge(feature, ["shop"]);
+
       expect({ code, out }).toEqual({ code: 2, out: expect.stringContaining("--take item:100=branch") });
       await ok("merge", "shop", "--take", "item:100=branch", "--yes", "--worktree", feature);
       await ok("merge", own, "--yes", "--worktree", repo);
@@ -526,13 +548,16 @@ suite("merge when something is off", () => {
       const add = "INSERT INTO product (slug) VALUES ('mug') RETURNING id";
       const [[{ id }], [{ id: inBase }]] = [await sql(own, add), await sql("shop", add)];
       const intoBase = await merge(project.repo, ["feature", "--take", `product:${String(id)}=branch`, "--yes"]);
+
       expect(intoBase).toMatchObject({ code: 2, err: expect.stringContaining(`product:${String(id)} can't be taken from the branch`) });
       expect(intoBase.err).toContain(`--take product:${String(id)}=base leaves the row as it is there`);
       const intoBranch = await merge(project.feature, ["main", "--take", `product:${String(inBase)}=base`, "--yes"]);
+
       expect(intoBranch).toMatchObject({ code: 2, err: expect.stringContaining(`product:${String(inBase)} can't be taken from the base`) });
       expect(intoBranch.err).toContain(`--take product:${String(inBase)}=branch leaves the row as it is there`);
       // For the whole table it is no refusal: such a row goes the only way it can, and the merge says so.
       const all = await merge(project.repo, ["feature", "--take", "product=branch", "--yes"]);
+
       expect(all).toMatchObject({ code: 0, out: expect.stringContaining(`1 conflict settled:\n  product ${String(id)}  the base wins`) });
       expect(await sql("shop", "SELECT id FROM product")).toEqual([{ id: inBase }]);
     }, 60_000);
@@ -543,6 +568,7 @@ suite("merge when something is off", () => {
       await sql("shop", "INSERT INTO product VALUES (2, 'mug')");
       expect((await merge(project.repo, ["feature", "--take", "base", "--yes"])).code).toBe(0);
       const { out } = await merge(project.repo, ["feature", "--dry-run"]);
+
       expect(out.split("\n")[0]).toBe(`nothing to merge: shop has what changed in ${own}, except for what stays behind`);
 
       expect(await ok("rm", "--worktree", project.feature, "--yes")).toMatchObject({
@@ -568,6 +594,7 @@ suite("merge when something is off", () => {
       );
 
       const add = (name: string): string => `INSERT INTO person (name) VALUES ('${name}'); INSERT INTO team (name) VALUES ('${name}')`;
+
       await sql("shop", add("base"));
       await sql(own, `${add("branch")}; INSERT INTO post VALUES (gen_random_uuid(), 1)`);
 
@@ -575,8 +602,10 @@ suite("merge when something is off", () => {
         "warning: post.author_id seems to hold the id of a row of person or team that stays behind, in 1 row (1). In shop that is another row, or none. If it is one, leave the table out with --skip post, or give the column a foreign key";
 
       const { code, err, out } = await merge(project.repo, ["feature", "--yes"]);
+
       expect({ code, out }).toEqual({ code: 0, out: expect.stringContaining(warning) });
       const lines = err.split("\n");
+
       expect(lines).toContain(warning);
       expect(lines.indexOf(warning)).toBeLessThan(lines.indexOf("→ write to shop"));
     }, 60_000);
@@ -584,6 +613,7 @@ suite("merge when something is off", () => {
     it("takes another branch's changes through the base, and says how", async () => {
       await ok("new", "--worktree", project.hotfix);
       const { code, err } = await merge(project.hotfix, ["feature"]);
+
       expect(code).toBe(2);
 
       expect(err).toBe(
@@ -621,6 +651,7 @@ suite("merge when something is off", () => {
         expect((await ran(["sync", "feature", "--dry-run", "--json"], project.hotfix)).out).toBe(JSON.stringify(here[0]));
 
         const asked = await cli(["sync", "--worktree", project.feature], false);
+
         expect(asked).toMatchObject({ code: 0, out: "" });
         expect(asked.err).toContain(`shop into ${own}\n\n  TABLE     ROWS\n  products  1 changed\n`);
 
@@ -647,12 +678,14 @@ suite("merge when something is off", () => {
         const again = async (price: number, argv: string[], at = project.repo): Promise<string> => {
           await sql(own, `UPDATE products SET price = ${price}`);
           const { code, err } = await merge(at, argv, true);
+
           expect(code, err).toBe(0);
 
           return err;
         };
 
         const first = await again(51, ["feature"]);
+
         expect(first).toContain(next(" feature"));
         expect(first).not.toMatch(/--plan|promote/);
         expect(await again(52, [], project.feature)).toContain(next(` ${own}`));
@@ -742,6 +775,7 @@ suite("merge when something is off", () => {
 
     it("goes by the names of the databases where there is no branch to name", async () => {
       const detached = join(project.tmp, "detached");
+
       git("worktree", "add", "-q", "--detach", detached);
       await ok("new", "--worktree", detached);
       git("switch", "-q", "--detach");
@@ -770,6 +804,7 @@ suite("merge when something is off", () => {
       // As it says, in a shell that leads to another branch's database.
       const bin = join(project.tmp, "bin");
       const seen = join(project.tmp, "seen");
+
       mkdirSync(bin);
       writeFileSync(join(bin, "npx"), `#!/bin/sh\necho "$DATABASE_URL $*" > '${seen}'\n`, { mode: 0o755 });
       vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
@@ -789,6 +824,7 @@ suite("merge when something is off", () => {
       "can't undo a merge after %s, and says what it needs for that",
       async (_, steps) => {
         const why = `can't be undone any more: that needs what ${own} kept of it, which goes with its next merge or migration, with \`reset\`, \`rm\` or \`promote\`, and when a checkpoint of before the merge is restored`;
+
         await ok("checkpoint", "save", "before", "--worktree", project.feature);
         await sql(own, "INSERT INTO item VALUES (3)");
         await merge(project.repo, ["feature"], true);

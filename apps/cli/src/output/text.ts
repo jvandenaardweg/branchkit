@@ -103,6 +103,7 @@ export function clip(line: string, width: number): string {
       }
 
       const shown = takeStart(part, room);
+
       // Once something is cut, nothing after it may fill the column a wide character left free.
       room = shown === part ? room - textWidth(part) : 0;
 

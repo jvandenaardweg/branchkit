@@ -9,6 +9,7 @@ import { type DirEntry, findRepoDir, isMissingRelationError, memoizeListDirEntri
 describe("readDirEntries", () => {
   it("lists a real directory with isDirectory flags", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await mkdir(join(root, "sub"));
     await writeFile(join(root, "file.txt"), "");
 
@@ -30,6 +31,7 @@ describe("memoizeListDirEntries", () => {
 
     // Both calls start before either resolves — they must share one underlying read.
     const [a, b] = await Promise.all([memo("/repo"), memo("/repo")]);
+
     expect(a).toEqual(b);
     expect(await memo("/repo")).toEqual(a);
     expect(list).toHaveBeenCalledTimes(1);
@@ -40,6 +42,7 @@ describe("memoizeListDirEntries", () => {
 
   it("wraps a synchronous lister", async () => {
     const memo = memoizeListDirEntries(() => [{ isDirectory: false, name: "f" }]);
+
     expect(await memo("/repo")).toEqual([{ isDirectory: false, name: "f" }]);
   });
 });
@@ -66,17 +69,20 @@ describe("findRepoDir", () => {
     expect((await find(["a/b/target", "z/target"])).found).toBe("z/target");
     expect((await find(["a/b"])).found).toBeNull();
     const list = (path: string): DirEntry[] => (path === "/target" ? [] : []);
+
     expect(await findRepoDir("/target", list, () => true)).toBeNull();
   });
 
   it("does not look in node_modules, in hidden directories or in files", async () => {
     const { found, listed } = await find(["node_modules/target", ".git/target", "notes.txt"]);
+
     expect(found).toBeNull();
     expect(listed).toEqual(["/repo"]);
   });
 
   it("looks everywhere in folders that are known without a disk", async () => {
     const deep = "1/2/3/4/5/6/7/8/target";
+
     expect((await find([deep], true)).found).toBe(deep);
   });
 
@@ -84,9 +90,11 @@ describe("findRepoDir", () => {
     expect((await find(["1/2/3/4/5/target"])).found).toBe("1/2/3/4/5/target");
     expect((await find(["1/2/3/4/5/6/target"])).found).toBeNull();
     const many = (count: number) => [...Array.from({ length: count }, (_, i) => `d${String(i).padStart(4, "0")}`), "target"];
+
     // The repo itself is the first one.
     expect((await find(many(1998))).found).toBe("target");
     const { found, listed } = await find(many(1999));
+
     expect(found).toBeNull();
     expect(listed).toHaveLength(2000);
   });

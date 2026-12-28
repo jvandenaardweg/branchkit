@@ -143,6 +143,7 @@ function captureConnector(rows: Record<string, unknown>[] = [], serverVersionNum
 describe("listDatabases", () => {
   it("filters to the project namespace (base, snapshot, dev prefix, backup prefix) with escaped LIKE patterns", async () => {
     const { captured, connector } = captureConnector();
+
     await listDatabases(connector, NAMING);
     expect(captured.database).toBe("postgres");
     expect(captured.text).toContain("d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\'");
@@ -151,6 +152,7 @@ describe("listDatabases", () => {
 
   it("runs unfiltered when no naming config is given", async () => {
     const { captured, connector } = captureConnector();
+
     await listDatabases(connector);
     expect(captured.text).not.toContain("$1");
     expect(captured.values).toBeUndefined();
@@ -184,6 +186,7 @@ describe("listDatabases", () => {
 
   it("selects the collation version columns on PG 15+", async () => {
     const { captured, connector } = captureConnector([], "150000");
+
     await listDatabases(connector, NAMING);
     expect(captured.text).toContain("d.datcollversion");
     expect(captured.text).toContain("pg_database_collation_actual_version(d.oid)");
@@ -192,6 +195,7 @@ describe("listDatabases", () => {
   it("selects NULL collation versions on PG < 15 (columns/functions don't exist there)", async () => {
     const { captured, connector } = captureConnector([{ name: "app_dev", size_bytes: "1", comment: null, connections: "0" }], "140012");
     const dbs = await listDatabases(connector, NAMING);
+
     expect(captured.text).not.toContain("datcollversion");
     expect(captured.text).not.toContain("pg_database_collation_actual_version");
     expect(dbs[0]).toMatchObject({ actualCollversion: null, recordedCollversion: null });
@@ -199,6 +203,7 @@ describe("listDatabases", () => {
 
   it("probes the server version once per connector, not once per call", async () => {
     const { connector, versionProbes } = captureConnector();
+
     await listDatabases(connector, NAMING);
     await listDatabases(connector, NAMING);
     expect(versionProbes()).toBe(1);
@@ -262,12 +267,14 @@ describe("createConnector", () => {
 
   it("falls back to localhost:5432 and the user of this computer when the URL omits host, port, and user", async () => {
     const connector = createConnector("postgres:///app_dev");
+
     await connector.withClient("app_dev", async () => "ok");
     expect(pg.clientConfigs[0]).toMatchObject({ host: "localhost", port: 5432, user: process.env.PGUSER || userInfo().username });
   });
 
   it("passes the query timeout through to the client config", async () => {
     const connector = createConnector("postgres://u:p@localhost:5432/base", { queryTimeoutMs: 6000 });
+
     await connector.withClient("app_dev", async () => "ok");
     expect(pg.clientConfigs[0]).toMatchObject({ query_timeout: 6000, database: "app_dev" });
   });
@@ -344,6 +351,7 @@ describe("createConnector", () => {
   it("rethrows non-unreachable errors unchanged", async () => {
     pg.clientQuery.mockRejectedValue(new Error("relation does not exist"));
     const connector = createConnector("postgres://u:p@localhost:5432/base");
+
     await expect(connector.withClient("app_dev", (client) => client.query("SELECT 1"))).rejects.toThrow("relation does not exist");
   });
 });
@@ -351,6 +359,7 @@ describe("createConnector", () => {
 describe("createPooledConnector", () => {
   it("configures a max-1 idle pool on the postgres maintenance DB", () => {
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
+
     expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, database: "postgres", max: 1, idleTimeoutMillis: 30_000 });
     expect(pg.poolErrorHandlers).toHaveLength(1);
 
@@ -361,6 +370,7 @@ describe("createPooledConnector", () => {
     pg.clientQuery.mockResolvedValue({ rows: [{ v: 1 }] });
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     const result = await connector.withClient("app_dev", (client) => client.query("SELECT 1"));
+
     expect(result).toEqual({ rows: [{ v: 1 }] });
     expect(pg.clientConnect).toHaveBeenCalledTimes(1);
     expect(pg.poolConnect).not.toHaveBeenCalled();
@@ -406,6 +416,7 @@ describe("createPooledConnector", () => {
 
   it("swallows idle pool errors and ends the pool on dispose", async () => {
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
+
     expect(() => pg.poolErrorHandlers[0](new Error("idle disconnect"))).not.toThrow();
     await connector.end();
     expect(pg.poolEnd).toHaveBeenCalledTimes(1);
@@ -505,12 +516,14 @@ describe("testConnection", () => {
   it("treats a superuser as able to CREATE DATABASE and reports migration 'none' when the table is absent", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ rolcreatedb: false, rolsuper: true, prisma: "missing" }));
     const result = await testConnection(CONN);
+
     expect(result).toMatchObject({ ok: true, canCreateDatabase: true, isSuperuser: true, detectedMigration: "none" });
   });
 
   it("swallows migration-detection errors and leaves detectedMigration undefined", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "error" }));
     const result = await testConnection(CONN);
+
     expect(result.ok).toBe(true);
     expect(result.detectedMigration).toBeUndefined();
   });
@@ -518,12 +531,14 @@ describe("testConnection", () => {
   it("reports detected Drizzle migrations when only the drizzle table is present", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "missing", drizzle: "present" }));
     const result = await testConnection(CONN);
+
     expect(result).toMatchObject({ ok: true, detectedMigration: "drizzle" });
   });
 
   it("errors when the connection string has no database name", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({}));
     const result = await testConnection("postgres://u:p@localhost:5432/");
+
     expect(result).toMatchObject({ ok: false, error: "the connection string has no database name — it becomes the base database" });
     expect(result.detectedMigration).toBeUndefined();
   });
@@ -531,12 +546,14 @@ describe("testConnection", () => {
   it("errors when the base database does not exist", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ dbExists: false }));
     const result = await testConnection(CONN);
+
     expect(result).toMatchObject({ ok: false, error: 'database "app_dev" does not exist on this server' });
   });
 
   it("warns when the server is newer than the bundled tools", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ serverVersion: "16.2", serverVersionNum: "160002", prisma: "present" }));
     const result = await testConnection(CONN, [15]);
+
     expect(result.ok).toBe(true);
     expect(result.warning).toContain("newer than this app's bundled tools");
   });
@@ -563,6 +580,7 @@ describe("testConnection", () => {
     });
 
     const result = await testConnection(CONN, [15]);
+
     expect(result.ok).toBe(true);
     expect(result.serverVersion).toBeUndefined();
     expect(result.warning).toContain("Postgres  is newer than");
@@ -571,12 +589,14 @@ describe("testConnection", () => {
   it("returns the error message when the probe throws an Error", async () => {
     pg.clientConnect.mockRejectedValue(new Error("nope"));
     const result = await testConnection(CONN);
+
     expect(result).toEqual({ ok: false, error: "nope" });
   });
 
   it("falls back to 'connection failed' when the probe throws a non-Error", async () => {
     pg.clientConnect.mockRejectedValue("weird failure");
     const result = await testConnection(CONN);
+
     expect(result).toEqual({ ok: false, error: "connection failed" });
   });
 });

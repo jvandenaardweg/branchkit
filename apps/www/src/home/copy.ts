@@ -14,6 +14,7 @@ const FAILED = ["Copying failed", ", so copy this", " text yourself"];
 /** For places that block the clipboard API, such as a page inside a frame. */
 function copyOld(text: string) {
   const area = document.createElement("textarea");
+
   area.value = text;
   area.readOnly = true;
   area.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
@@ -47,6 +48,7 @@ export async function copyText(text: string) {
 /** For a screen reader, which only says what changes. */
 export function say(text: string) {
   const live = $("#live");
+
   live.textContent = "";
 
   setTimeout(() => {
@@ -79,6 +81,7 @@ function trace(panel: HTMLElement, button: HTMLElement) {
   );
 
   const svg = $(".trace", panel);
+
   svg.addEventListener("animationend", ({ animationName }) => animationName === "settle" && svg.remove());
 }
 
@@ -89,6 +92,7 @@ function breakable(text: string) {
   for (const word of text.split(/(\s+)/)) {
     if (word.startsWith("-")) {
       const flag = document.createElement("span");
+
       flag.style.whiteSpace = "nowrap";
       flag.textContent = word;
       parts.append(flag);
@@ -162,6 +166,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
 
     const [start, more, most] = ok ? COPIED[kind] : FAILED;
+
     say(`${start}${more}${most}.`);
 
     // Copying can take the focus away. Safari doesn't give it to a button on a click, and would show the outline for the keyboard here.
@@ -170,6 +175,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
+
     clearTimeout(label.timer);
     button.style.minWidth = `${button.offsetWidth}px`;
     button.textContent = ok ? "Copied" : "Copy failed";
@@ -194,6 +200,7 @@ export function startCopy({ reduced, signal }: Stage) {
     clearTimeout(leave);
     panel?.remove();
     const said = document.createElement("div");
+
     panel = said;
     opener = button;
     said.className = ok ? "said" : "said failed";
@@ -203,6 +210,7 @@ export function startCopy({ reduced, signal }: Stage) {
     }"/></svg><b>${start}<span class="more">${more}<span class="most">${most}</span></span>.</b></p><button class="said-x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><div class="said-body"><code class="said-text"></code></div>`;
 
     const code = $(".said-text", said);
+
     code.append(breakable(text));
     host.append(said);
     // Never opens out of sight.

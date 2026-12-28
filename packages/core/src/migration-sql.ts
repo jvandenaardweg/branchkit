@@ -239,6 +239,7 @@ function maskLiterals(sql: string): string {
 
   while (i < sql.length) {
     const end = quotedEnd(sql, i);
+
     out += end > i ? " ".repeat(end - i) : sql[i];
     i = Math.max(end, i + 1);
   }
@@ -331,6 +332,7 @@ function classifyStatement(sql: string): SqlStatement {
 
 function countStatements(statements: SqlStatement[]): MigrationDiffCounts {
   const counts = emptyCounts();
+
   counts.total = statements.length;
 
   for (const statement of statements) {

@@ -46,6 +46,7 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
 
   if (req.shadowDb) {
     const shadowName = await ensureShadowDb(ctx, dbName);
+
     shadowConnectionString = req.connectionStringForDb(shadowName);
   }
 
@@ -54,6 +55,7 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
   // wroteFile implies file mode with a key (injectConnection's own guard).
   if (outcome.wroteFile && req.injection.key) {
     const keys = [req.injection.key, ...(outcome.shadowConnectionString ? [shadowKeyFor(req.injection.key)] : [])].join(", ");
+
     ctx.onEvent({ type: "log", data: `wrote ${keys} to ${outcome.wroteFile}` });
   } else if (outcome.ranCommand) {
     // Command mode writes no file, so report the command instead (otherwise the

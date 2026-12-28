@@ -91,6 +91,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
     const wt = repo.addWorktree("feat-a");
     const devDb = devDbFor("feat-a");
     const url = server.uriFor(BASE_DB);
+
     expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
 
     return { repo, wt, devDb, url };
@@ -116,15 +117,18 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
   describe("create", () => {
     it("destructively re-clones from the snapshot (the opposite of ensure's idempotency) and re-injects the env", async () => {
       const { wt, devDb, url } = await ensureInSync();
+
       // Branch-local state create must destroy, and a deleted env it must re-write.
       await server.run(devDb, "INSERT INTO widget VALUES (999)");
       rmSync(join(wt, ".env.local"));
 
       const res = await cli(["create", "--yes", "--json", "--worktree", wt, "--url", url]);
+
       expect(res.code).toBe(0);
       expect(parseJsonLine<{ dbName: string }>(res.out).dbName).toBe(devDb);
 
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
+
       expect(Number(widgets[0].c)).toBe(3);
       expect(await fx.countApplied(server.run, devDb)).toBe(2);
       expect(readEnvLine(join(wt, ".env.local"), "DATABASE_URL")).toContain(devDb);
@@ -132,25 +136,31 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
     it("refuses without --yes off a TTY (exit 2) and leaves the dev DB untouched", async () => {
       const { wt, devDb, url } = await ensureInSync();
+
       await server.run(devDb, "INSERT INTO widget VALUES (999)");
 
       const res = await cli(["create", "--worktree", wt, "--url", url]);
+
       expect(res.code).toBe(2);
       expect(res.err.join("")).toContain("refusing to proceed without confirmation");
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
+
       expect(Number(widgets[0].c)).toBe(4);
     }, 120_000);
 
     it("refuses a pinned database (exit 2) even with --yes", async () => {
       const { wt, devDb, url } = await ensureInSync();
+
       await server.run(devDb, "INSERT INTO widget VALUES (999)");
       await pinDb(devDb);
 
       const res = await cli(["create", "--yes", "--worktree", wt, "--url", url]);
+
       expect(res.code).toBe(2);
       expect(res.err.join("")).toContain("it is protected");
       // The guard fired before the drop — the branch-local row survived.
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
+
       expect(Number(widgets[0].c)).toBe(4);
     }, 120_000);
   });
@@ -172,15 +182,18 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       };
 
       const configFile = join(tmp, "cli-projects.json");
+
       writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
       vi.stubEnv("BRANCHKIT_CONFIG", configFile);
     }
 
     it("default policy (autoDrop=false) keeps the DB, marks it removed, and prints nothing on stdout", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
+
       writeRepoEnv(repo, url);
 
       const res = await cli(["claude-remove"], stdinPayload({ worktree_path: wt }));
+
       expect(res.code).toBe(0);
       expect(res.out.filter((l) => l.trim().length > 0)).toEqual([]);
       expect(await server.dbExists(devDb)).toBe(true);
@@ -189,15 +202,18 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
     it("autoDrop keeps the DB of a branch that another worktree has checked out by now", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
+
       writeRepoEnv(repo, url);
       stubProjectConfig(repo, true);
       const recorded = await dbComment(devDb);
+
       expect(JSON.parse(recorded)).toMatchObject({ worktreeBranch: "feat-a", worktreeToken: expect.any(String) });
       // The worktree went on to a branch without a database; the other one has not claimed feat-a's yet.
       repo.git(["-C", wt, "switch", "-q", "-c", "other"]);
       repo.git(["worktree", "add", "-q", join(repo.parent, "feat-a-again"), "feat-a"]);
 
       const res = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wt }));
+
       expect(res.code).toBe(0);
       expect(await server.dbExists(devDb)).toBe(true);
       expect(res.notes).toContain("is checked out in");
@@ -206,6 +222,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
     it("autoDrop keeps the DB of a detached worktree while the primary checkout is on its branch, and drops it after that", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
+
       writeRepoEnv(repo, url);
       stubProjectConfig(repo, true);
       repo.git(["-C", wt, "switch", "-q", "--detach"]);
@@ -222,12 +239,14 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
     it("autoDrop guards: pinned and foreign DBs are kept and marked, with a stderr note", async () => {
       const { repo, wt, devDb, url } = await ensureInSync();
+
       writeRepoEnv(repo, url);
       stubProjectConfig(repo, true);
 
       // Pinned: the drop opt-in never overrides a pin.
       await pinDb(devDb);
       const pinned = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wt }));
+
       expect(pinned.code).toBe(0);
       expect(pinned.notes).toContain("is protected");
       expect(await server.dbExists(devDb)).toBe(true);
@@ -236,8 +255,10 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       // Foreign: a DB branchkit never cloned (no provenance comment) is kept.
       const wtB = repo.addWorktree("feat-b");
       const devDbB = devDbFor("feat-b");
+
       await server.run("postgres", `CREATE DATABASE "${devDbB}"`);
       const foreign = await cliCapturingNotes(["claude-remove"], stdinPayload({ worktree_path: wtB }));
+
       expect(foreign.code).toBe(0);
       expect(foreign.notes).toContain("was not cloned by branchkit");
       expect(await server.dbExists(devDbB)).toBe(true);
@@ -246,11 +267,13 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
     it("never fails the hook: malformed stdin and a missing worktree_path are notes, exit 0", async () => {
       const garbage = await cliCapturingNotes(["claude-remove"], stdinPayload("not json"));
+
       expect(garbage.code).toBe(0);
       expect(garbage.notes).toContain("warning:");
       expect(garbage.out.filter((l) => l.trim().length > 0)).toEqual([]);
 
       const empty = await cliCapturingNotes(["claude-remove"], stdinPayload({}));
+
       expect(empty.code).toBe(0);
       expect(empty.notes).toContain("nothing to do");
       expect(empty.out.filter((l) => l.trim().length > 0)).toEqual([]);
@@ -260,12 +283,15 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
   describe("codex-setup (SessionStart hook)", () => {
     it("provisions the worktree from a session cwd deep inside it, writing the env at the root, stdout empty", async () => {
       const repo = await setupBase(server, tmp, fx, [m1, m2]);
+
       writeFileSync(join(repo.root, ".env"), `DATABASE_URL=${server.uriFor(BASE_DB)}\n`);
       const wt = repo.addWorktree("feat-a");
       const devDb = devDbFor("feat-a");
+
       mkdirSync(join(wt, "src", "deep"), { recursive: true });
 
       const res = await cli(["codex-setup"], stdinPayload({ cwd: join(wt, "src", "deep") }));
+
       expect(res.code).toBe(0);
       // stdout becomes Codex model context — it must stay empty.
       expect(res.out.filter((l) => l.trim().length > 0)).toEqual([]);
@@ -279,30 +305,37 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       // Always pass an explicit cwd: an empty payload falls back to process.cwd(),
       // which under vitest is the branchkit checkout itself.
       const repo = createRepo(tmp);
+
       assertNotHostRepo(repo.root);
 
       // The primary checkout: its database is base, never a dev clone.
       const primary = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: repo.root }));
+
       expect(primary.code).toBe(0);
       expect(primary.notes).toContain("primary checkout");
       expect(await server.dbExists(devDbFor("main"))).toBe(false);
 
       // A detached-HEAD worktree: no branch to derive a database name from.
       const detached = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: repo.addDetachedWorktree("detached") }));
+
       expect(detached.code).toBe(0);
       expect(detached.notes).toContain("detached HEAD state");
 
       // Not a git worktree at all.
       const plainDir = join(tmp, "plain");
+
       mkdirSync(plainDir);
       const plain = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: plainDir }));
+
       expect(plain.code).toBe(0);
       expect(plain.notes).toContain("not inside a git worktree");
 
       // A repo with no resolvable connection (no .env, $DATABASE_URL stubbed empty).
       const other = createRepo(tmp, "other");
+
       assertNotHostRepo(other.root);
       const unmanaged = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: other.addWorktree("feat-x") }));
+
       expect(unmanaged.code).toBe(0);
       expect(unmanaged.notes).toContain("not a branchkit-managed project");
 
@@ -315,6 +348,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       // Context builds (markers + .env present) but the server is unreachable —
       // port 1 refuses instantly, so there is no timeout risk.
       const repo = createRepo(tmp);
+
       assertNotHostRepo(repo.root);
       await fx.writeMigrations(repo.root, [m1, m2]);
       repo.commitAll("feat: migrations");
@@ -322,6 +356,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       const wt = repo.addWorktree("feat-a");
 
       const res = await cliCapturingNotes(["codex-setup"], stdinPayload({ cwd: wt }));
+
       expect(res.code).toBe(0);
       expect(res.out.filter((l) => l.trim().length > 0)).toEqual([]);
       expect(res.notes).toContain("database provisioning failed");
@@ -337,9 +372,11 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
 
       expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
       const widgets = await server.run(devDb, "SELECT count(*)::int AS c FROM widget");
+
       expect(Number(widgets[0].c)).toBe(3);
 
       const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
+
       expect(status.guarded).toBe(false);
       expect(status.migrations.state).toBe("unknown");
       expect(status.migrations.promotable).toBe(false);
@@ -348,15 +385,18 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
       expect(status.migrations.pending).toEqual([]);
 
       const human = await cli(["status", "--worktree", wt, "--url", url]);
+
       expect(human.out.join("\n")).toContain("migrations: unverified (no migration adapter configured)");
 
       // The inverse of the guarded matrix: promote succeeds (exit 0) despite
       // promotable:false above — safety is unverifiable, not violated.
       await server.run(devDb, "INSERT INTO widget VALUES (777)");
       const promote = await cli(["promote", "--yes", "--worktree", wt, "--url", url]);
+
       expect(promote.code).toBe(0);
       expect(promote.err.join("")).toContain("promoting without a guard");
       const marker = await server.run(BASE_DB, "SELECT count(*)::int AS c FROM widget WHERE id = 777");
+
       expect(Number(marker[0].c)).toBe(1);
     }, 120_000);
   });

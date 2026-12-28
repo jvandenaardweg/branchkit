@@ -31,6 +31,7 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
   }
 
   const names = [...near].map((name) => (tables.get(name) as Table).from);
+
   await target.query(`SET LOCAL statement_timeout = ${LOCK_TRY_MS}`);
   await target.query("SAVEPOINT locks");
 

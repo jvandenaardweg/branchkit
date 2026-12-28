@@ -73,6 +73,7 @@ export function useShop(major: number): Shop {
     const { git, sql, uriFor } = shop;
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-shop-")));
     const repo = join(tmp, "repo");
+
     Object.assign(shop, { repo, tmp });
     vi.stubEnv("HOME", join(tmp, "home"));
     vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
@@ -86,6 +87,7 @@ export function useShop(major: number): Shop {
 
   afterEach(async () => {
     const { sql } = shop;
+
     rmSync(shop.tmp, { force: true, recursive: true });
 
     for (const { datname } of await sql("SELECT datname FROM pg_database WHERE datname LIKE 'shop%' OR datname LIKE 'ckpt%'")) {

@@ -127,6 +127,7 @@ describe("detectMigration", () => {
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;
+
     expect(await detectIn(PRISMA_7)).toEqual(prisma7);
     expect(await detectIn(PRISMA_8)).toEqual(prisma8);
     expect(await detectIn(PRISMA_7, PRISMA_8)).toEqual({ ...prisma8, prisma7MigrationsPath: "prisma/migrations" });
@@ -168,6 +169,7 @@ describe("the local-only guard", () => {
     "suggests a command without the name %s, which a shell could run",
     (name) => {
       const message = refusal(`postgres://me:secret@db:5432/${encodeURIComponent(name)}`);
+
       expect(message).toContain("`branchkit init --url postgres://user:password@localhost:5432/database`");
       expect(message).not.toContain(name);
     }
@@ -175,6 +177,7 @@ describe("the local-only guard", () => {
 
   it("says what to do with the name of a container", () => {
     const message = refusal("postgres://me:secret@db:5432/app");
+
     expect(message).toMatch(/points at "db", which looks like the name of a container.+localhost:5432\/app`\. Pass --allow-remote when/);
     expect(message).not.toContain("secret");
     expect(refusal("postgres://db/app", true)).toBeNull();
@@ -227,6 +230,7 @@ describe("the local-only guard", () => {
     const refused = async (saved: { allowRemote?: boolean; url: string }, asked?: string): Promise<boolean> => {
       writeSettings(join(root, ".git", "branchkit.json"), { ...saved, envKey: "DATABASE_URL" });
       const error = await buildContext({ url: asked, worktree: root }, () => undefined).catch((reason: Error) => reason);
+
       expect(error).toBeInstanceOf(Error);
 
       return REMOTE.test((error as Error).message);

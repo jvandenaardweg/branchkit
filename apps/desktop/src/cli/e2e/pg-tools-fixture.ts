@@ -67,6 +67,7 @@ export function resolvePgTools(): PgTools | null {
   // Synthesize the `<root>/<major>/bin/{pg_dump,pg_restore}` layout the runner expects.
   const rootDir = mkdtempSync(join(tmpdir(), "branchkit-e2e-tools-"));
   const binDir = join(rootDir, String(major), "bin");
+
   mkdirSync(binDir, { recursive: true });
   symlinkSync(pgDump, join(binDir, "pg_dump"));
   symlinkSync(pgRestore, join(binDir, "pg_restore"));

@@ -16,6 +16,7 @@ export async function doorTo(url: string): Promise<Door> {
 
   const server = createServer((client) => {
     const upstream = connect(Number(port), hostname);
+
     client.on("data", (chunk) => (door.lets(chunk.toString("latin1")) ? upstream.write(chunk) : client.destroy()));
     upstream.on("data", (chunk) => client.write(chunk));
     client.on("error", () => {}).on("close", () => upstream.destroy());

@@ -104,6 +104,7 @@ export function registerIpc(): void {
 
   handle(IPC.projectsAdd, (_event, input: ProjectInput) => {
     const summary = store.add(input);
+
     syncCliProjectsFile();
 
     return summary;
@@ -112,6 +113,7 @@ export function registerIpc(): void {
   handle(IPC.projectsUpdate, (_event, id: string, input: ProjectInput) => {
     const wasInterval = store.get(id)?.autoFetchIntervalMinutes ?? 0;
     const summary = store.update(id, input);
+
     syncCliProjectsFile();
 
     // A changed cadence applies promptly: enabling/shortening fetches or re-arms the
@@ -219,6 +221,7 @@ export function registerIpc(): void {
 
     const channel = IPC.dataDiffEventChannel(payload.runId);
     const controller = new AbortController();
+
     dataDiffControllers.set(payload.runId, controller);
 
     try {

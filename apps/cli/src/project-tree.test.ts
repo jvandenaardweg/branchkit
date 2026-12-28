@@ -77,6 +77,7 @@ describe("buildTree", () => {
     const odd = dbs.find((row) => row.role === "worktree") as ListedRow;
     const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
     const texts = [renderList(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
+
     expect(texts[1]).toContain(String.raw`Add\x1b[2J a sale`);
     expect([texts[0], texts[2]]).toEqual([0, 2].map(() => expect.stringContaining(String.raw`~/w\x1b[2Jx`)));
 
@@ -129,6 +130,7 @@ describe("buildTree", () => {
 
   it("only takes a directory from a row that has one", () => {
     const [base] = treeOf(input());
+
     expect(worktreeOf(base)).toBe("/home/me/shop");
     expect(() => worktreeOf({ ...base, path: null })).toThrow("no worktree uses shop_development");
   });
@@ -239,6 +241,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
 
   it("is not checked out while the checkout is on another one, and an orphan once it is deleted", () => {
     const text = renderList(tree("main", null), options);
+
     expect(lineOf(text, "shop_dev_search")).toMatch(/search · not checked out$/);
     expect(lineOf(text, "shop_development")).toContain("main · ~/shop");
 
@@ -397,6 +400,7 @@ describe("renderList", () => {
 
   it("says of the base only what is wrong with its migrations", () => {
     const base = (applied: string[]) => lineOf(renderList(full(applied), options), "shop_development ");
+
     expect(base(["1"])).toMatch(/~\/shop$/);
     expect(base([])).toMatch(/~\/shop +⚠ 1 pending$/);
     expect(base(["1", "2"])).toMatch(/~\/shop +▲ 1 not on main$/);
@@ -409,9 +413,11 @@ describe("renderList", () => {
     ];
 
     const lines = renderList(full(), { ...options, startCopies }).split("\n");
+
     expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
     expect(lines.at(-1)).toBe("Not listed: shop_snapshot and 2 more copies (512 MB), which Branchkit needs for new databases and merges");
     const one = renderList(full(), { ...options, startCopies: startCopies.slice(0, 1) });
+
     expect(one.split("\n").at(-1)).toContain("shop_snapshot and 1 more copy (512 MB)");
   });
 

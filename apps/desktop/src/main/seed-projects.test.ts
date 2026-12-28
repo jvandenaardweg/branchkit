@@ -47,6 +47,7 @@ describe("seedProjectsFromEnv", () => {
 
   const seedFile = (entries: unknown): string => {
     const path = join(tmp, "seed.json");
+
     writeFileSync(path, JSON.stringify(entries));
 
     return path;
@@ -54,6 +55,7 @@ describe("seedProjectsFromEnv", () => {
 
   it("is inert when BRANCHKIT_SEED_PROJECTS is unset", async () => {
     const { store, added } = fakeStore();
+
     await seedProjectsFromEnv(store);
     expect(added).toEqual([]);
   });
@@ -61,6 +63,7 @@ describe("seedProjectsFromEnv", () => {
   it("never touches a store that already holds projects", async () => {
     vi.stubEnv("BRANCHKIT_SEED_PROJECTS", seedFile([{ name: "x", repoDir: tmp, connectionString: "postgres://u@h/db" }]));
     const { store, added } = fakeStore(1);
+
     await seedProjectsFromEnv(store);
     expect(added).toEqual([]);
   });
@@ -68,6 +71,7 @@ describe("seedProjectsFromEnv", () => {
   it("logs and returns on an unreadable seed file", async () => {
     vi.stubEnv("BRANCHKIT_SEED_PROJECTS", join(tmp, "missing.json"));
     const { store, added } = fakeStore();
+
     await seedProjectsFromEnv(store);
     expect(added).toEqual([]);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("cannot read"), expect.anything());
@@ -76,6 +80,7 @@ describe("seedProjectsFromEnv", () => {
   it("logs and returns when the seed file is not a JSON array", async () => {
     vi.stubEnv("BRANCHKIT_SEED_PROJECTS", seedFile({ name: "not-an-array" }));
     const { store, added } = fakeStore();
+
     await seedProjectsFromEnv(store);
     expect(added).toEqual([]);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("must contain a JSON array"));
@@ -85,6 +90,7 @@ describe("seedProjectsFromEnv", () => {
     // A repo with a real Prisma migrations layout, so detection pre-selects prisma.
     const repo = join(tmp, "repo");
     const migrations = join(repo, "prisma", "migrations");
+
     mkdirSync(migrations, { recursive: true });
     writeFileSync(join(migrations, "migration_lock.toml"), 'provider = "postgresql"\n');
 
@@ -94,6 +100,7 @@ describe("seedProjectsFromEnv", () => {
     );
 
     const { store, added, activated } = fakeStore();
+
     await seedProjectsFromEnv(store);
 
     expect(added).toHaveLength(1);
@@ -114,9 +121,11 @@ describe("seedProjectsFromEnv", () => {
 
   it("skips bad entries without blocking the rest", async () => {
     const plainRepo = join(tmp, "plain");
+
     mkdirSync(plainRepo, { recursive: true });
     // A repo with a Drizzle journal, so detection pre-selects drizzle.
     const drizzleRepo = join(tmp, "drizzle-repo");
+
     mkdirSync(join(drizzleRepo, "drizzle", "meta"), { recursive: true });
     writeFileSync(join(drizzleRepo, "drizzle", "meta", "_journal.json"), '{"entries":[]}');
 
@@ -132,6 +141,7 @@ describe("seedProjectsFromEnv", () => {
     );
 
     const { store, added, activated } = fakeStore();
+
     await seedProjectsFromEnv(store);
 
     expect(added.map((p) => p.name)).toEqual(["ok", "drizzled"]);

@@ -181,6 +181,7 @@ describe("configLines", () => {
     expect(lines).toContain("! $DATABASE_URL names shop_test: ignored, the saved setup wins");
     // The source that wins is named as the table names it.
     const byFlag = configLines({ ...config, base: { source: "flag", value: "shop" }, ignoredEnv: "shop_test" }, false, "/Users/me");
+
     expect(byFlag).toContain("! $DATABASE_URL names shop_test: ignored, --url wins");
     expect(detected[0]).toBe("shop  no setup saved: this is what the commands detect");
     expect(detected).toContain("  Base database     not found     run `branchkit init`");
@@ -219,13 +220,16 @@ describe("config", () => {
 
   it("lists what is there without a connection string, and says how to give one", async () => {
     const bare = join(repo, "bare");
+
     execFileSync("git", ["init", "-q", "-b", "main", bare]);
     const migration = join(bare, "prisma", "migrations", "20260101000000_init");
+
     mkdirSync(migration, { recursive: true });
     writeFileSync(join(migration, "migration.sql"), "");
 
     try {
       const { code, out } = await run("config", "--worktree", bare);
+
       expect(code).toBe(0);
       expect(out).toMatch(/Base database +not found +run `branchkit init`/);
 
@@ -256,6 +260,7 @@ describe("config", () => {
 
   it("shows the same as `config show`, and says how to change something for what it does not know", async () => {
     const shown = await run("config", "show");
+
     expect(shown).toEqual(await run("config"));
     expect(shown.code).toBe(0);
 
@@ -291,6 +296,7 @@ describe("config", () => {
       writeSettings(file, { envKey: "DB_URL", url });
       expect((await run("config")).out).toMatch(/Ids of new rows +per database +default/);
       const { out } = await run("config", "set", "shared-ids", "on");
+
       expect(out).toContain("note: this is experimental, and for the branch databases that you make from now on.");
       expect(out).toMatch(/Ids of new rows +shared \(experimental\) +saved/);
       expect(readSettings(file)).toMatchObject({ envKey: "DB_URL", sharedIds: true, url });
@@ -304,6 +310,7 @@ describe("config", () => {
 
   it("keeps whether `new` drops what is left over, and needs a saved setup for that", async () => {
     const file = join(repo, ".git", "branchkit.json");
+
     expect((await run("config", "set", "auto-prune", "on")).code).toBe(2);
 
     try {
@@ -333,6 +340,7 @@ describe("config", () => {
     try {
       writeSettings(file, { allowRemote: true, envFile: ".env.mine", envKey: "DB_URL", pgBinDir: "/opt/tools", url });
       const asSaved = await json();
+
       expect(sources(asSaved)).toEqual(["saved", "saved", "saved", "saved", "env"]);
 
       expect(asSaved).toMatchObject({
@@ -346,8 +354,10 @@ describe("config", () => {
       expect(sources(await json("--allow-remote", "--url", url))).toEqual(["flag", "flag", "saved", "saved", "saved"]);
       // That the saved server may be on another machine says nothing of the one that is asked for now.
       const other = await json("--url", url);
+
       expect([other.allowRemote, other.refused]).toEqual([{ source: "default", value: false }, expect.stringContaining("remote host")]);
       const { out } = await run("config");
+
       expect(out).toMatch(/Remote hosts +allowed +saved/);
       expect(out).toMatch(/Env file +\.env\.mine +saved, in each worktree/);
     } finally {
@@ -362,6 +372,7 @@ describe("config", () => {
 
     vi.stubEnv("XDG_CACHE_HOME", join(repo, "cache"));
     const inside = fakeTools(join(repo, "inside"), 98);
+
     setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
 
     try {
@@ -381,6 +392,7 @@ describe("config", () => {
     ["postgres://%zz@localhost:1/shop", "write a % in its user, password or parameters as %25"],
   ])("shows the rest of the setup too when it can't use %s, and says why", async (url, why) => {
     const { code, out } = await run("config", "--json", "--url", url);
+
     expect(code).toBe(0);
 
     expect(JSON.parse(out)).toMatchObject({
@@ -410,10 +422,12 @@ describe("config", () => {
 
   it("says why a saved setup can't be read, and what is used without it", async () => {
     const file = join(repo, ".git", "branchkit.json");
+
     writeFileSync(file, "{");
 
     try {
       const { code, out } = await run("config");
+
       expect(code).toBe(0);
       expect(out).toContain("the setup can't be read");
       expect(out).toContain(`✗ the saved setup in ${file} is not valid (not JSON)`);
@@ -426,6 +440,7 @@ describe("config", () => {
   it("goes by the project's file, and shows the rest when that can't be read", async () => {
     const file = join(repo, "branchkit.json");
     const json = async (): Promise<Config> => JSON.parse((await run("config", "--json")).out) as Config;
+
     writeFileSync(join(repo, ".env.shared"), "POSTGRES_URL=postgres://me:s3cret@localhost:1/shared\n");
 
     try {
@@ -455,6 +470,7 @@ describe("config", () => {
 
       writeFileSync(file, "{");
       const { code, out } = await run("config");
+
       expect(code).toBe(0);
       expect(out).toContain("the setup can't be read");
       expect(out).toContain(`✗ ${file} is not valid JSON`);
@@ -506,6 +522,7 @@ describe("config", () => {
 
       const before = readFileSync(saved, "utf8");
       const first = await run("config", "share");
+
       expect(first.code).toBe(0);
 
       expect(first.out).toContain(
@@ -522,6 +539,7 @@ describe("config", () => {
       writeFileSync(file, JSON.stringify({ envKey: "TEAM_URL", later: 1, merge: { skip: ["sessions"] } }));
       writeFileSync(join(repo, ".gitignore"), ".env*\n");
       const second = await run("config", "share", "--json");
+
       expect(second.out).toContain("note: branchkit.json now has envFile, merge.");
       expect(second.out).not.toContain(".gitignore");
 
@@ -540,6 +558,7 @@ describe("config", () => {
 
   it("has nowhere to share it in a bare repository", async () => {
     const bare = join(repo, "bare.git");
+
     execFileSync("git", ["init", "-q", "--bare", bare]);
 
     try {

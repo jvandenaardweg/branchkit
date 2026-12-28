@@ -57,6 +57,7 @@ function parseForEdit(content: string | null, file: string): Json {
 }
 
 const CLAUDE_EVENTS = ["WorktreeCreate", "WorktreeRemove"] as const;
+
 type ClaudeEvent = (typeof CLAUDE_EVENTS)[number];
 
 // Claude Code and Codex share the same three-level hooks shape (event → matcher
@@ -158,6 +159,7 @@ function pruneOurCommands(config: Json, events: readonly string[]): void {
       }
 
       const remaining = entry.hooks.filter((item: HookItem) => !(typeof item?.command === "string" && isOurCommand(item.command)));
+
       entry.hooks = remaining;
 
       return remaining.length > 0;
@@ -230,6 +232,7 @@ export function mergeClaude(content: string | null): string {
  */
 export function removeClaude(content: string | null): string {
   const settings = parseForEdit(content, ".claude/settings.json");
+
   pruneOurCommands(settings, CLAUDE_EVENTS);
 
   return `${JSON.stringify(settings, null, 2)}\n`;
@@ -314,6 +317,7 @@ export function removeCursor(content: string | null): string {
     }
 
     const kept = value.filter((item) => !(typeof item === "string" && isOurCommand(item)));
+
     // undefined instead of delete (lint: no-dynamic-delete) — JSON.stringify omits it.
     config[key] = kept.length > 0 ? kept : undefined;
   }
@@ -367,6 +371,7 @@ export function mergeCodex(content: string | null): string {
  */
 export function removeCodex(content: string | null): string {
   const config = parseForEdit(content, ".codex/hooks.json");
+
   pruneOurCommands(config, [CODEX_EVENT]);
 
   return `${JSON.stringify(config, null, 2)}\n`;

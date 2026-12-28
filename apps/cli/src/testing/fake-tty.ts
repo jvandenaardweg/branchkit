@@ -5,6 +5,7 @@
 import { PassThrough, Writable } from "node:stream";
 
 const NAMES = ["stdin", "stdout", "stderr"] as const;
+
 type Name = (typeof NAMES)[number];
 
 export interface FakeTty {

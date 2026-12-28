@@ -111,6 +111,7 @@ const ON_A_BRANCH: [string, (ctx: WorktreeOpsContext, db: string) => Promise<unk
 describe.each(ON_A_BRANCH)("%s", (_name, run) => {
   it.each([NAMING.baseDbName, NAMING.snapshotDbName])("refuses %s and leaves everything as it is", async (reserved) => {
     const { changes, ctx, pg } = setup([NAMING.baseDbName, NAMING.snapshotDbName, DB]);
+
     await expect(run(ctx, reserved)).rejects.toSatisfy(isRefusalError);
     expect(changes()).toEqual([]);
     expect(pg.dumps).toEqual([]);
@@ -121,6 +122,7 @@ describe.each(ON_A_BRANCH)("%s", (_name, run) => {
 describe.each(ON_A_BRANCH.filter(([name]) => !name.startsWith("with")))("%s", (_name, run) => {
   it("refuses a name that is not only letters, digits and underscores", async () => {
     const { changes, ctx, pg } = setup([NAMING.baseDbName, NAMING.snapshotDbName, DB]);
+
     await expect(run(ctx, `${NAMING.devDbPrefix}y"; DROP DATABASE "app_dev`)).rejects.toSatisfy(isRefusalError);
     expect(changes()).toEqual([]);
     expect(pg.dumps).toEqual([]);
@@ -130,6 +132,7 @@ describe.each(ON_A_BRANCH.filter(([name]) => !name.startsWith("with")))("%s", (_
 describe("ensureShadowDb", () => {
   it("refuses a name that can't be one, and one whose shadow is the snapshot", async () => {
     const { changes, ctx } = setup([DB], { snapshotDbName: `${DB}_shadow` });
+
     await expect(ensureShadowDb(ctx, DB)).rejects.toThrow(/it is the snapshot database/);
 
     await expect(ensureShadowDb(ctx, 'x"y')).rejects.toMatchObject({
@@ -155,6 +158,7 @@ describe("a naming in which a branch could get the name of the base or the snaps
     ["forkWorktreeDb", (ctx) => forkWorktreeDb(ctx, DB, "app_dev_wt_fork")],
   ])("is refused by %s", async (_name, run) => {
     const { changes, ctx } = setup([NAMING.baseDbName, "app_dev_wt_snapshot", DB, BACKUP], { snapshotDbName: "app_dev_wt_snapshot" });
+
     await expect(run(ctx)).rejects.toThrow(/is a prefix of the base or snapshot database name/);
     expect(changes()).toEqual([]);
   });
@@ -164,6 +168,7 @@ describe("a database that is no branch of the project", () => {
   it("is not checkpointed, forked or swept", async () => {
     const { changes, ctx } = setup([NAMING.baseDbName, NAMING.snapshotDbName, "billing"]);
     const expected = '"billing": not a worktree clone (expected prefix "app_dev_wt_")';
+
     await expect(saveCheckpoint(ctx, "billing", "good")).rejects.toThrow(`refusing to checkpoint ${expected}`);
     await expect(forkWorktreeDb(ctx, "billing", DB)).rejects.toThrow(`refusing to fork from ${expected}`);
     await expect(sweepOrphanDbs(ctx, ["billing"])).rejects.toThrow(`refusing to sweep ${expected}`);
@@ -172,6 +177,7 @@ describe("a database that is no branch of the project", () => {
 
   it("is not pinned either when a comment from before kinds were written says what it is", async () => {
     const { changes, ctx, pg } = setup([DB]);
+
     pg.comments.set(DB, { clonedFrom: "app_dev_wt", snapshotAt: "2026-01-01T00:00:00.000Z" });
     await expect(setWorktreeDbProtected(pg, ctx.naming, DB, true)).rejects.toThrow(/it is recorded as a snapshot, of another project/);
     expect(changes()).toEqual([]);
@@ -179,6 +185,7 @@ describe("a database that is no branch of the project", () => {
 
   it("is only skipped by a sweep that finds it gone", async () => {
     const { ctx } = setup([DB]);
+
     expect(await sweepOrphanDbs(ctx, [DB, "app_dev_wt_gone"])).toEqual({ dropped: [DB, "app_dev_wt_gone"], skipped: [] });
   });
 });
@@ -186,6 +193,7 @@ describe("a database that is no branch of the project", () => {
 describe("a pinned database", () => {
   it("is refused to whoever asks before a destructive operation of their own", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
+
     pg.comments.set(DB, PINNED);
 
     await expect(assertNotProtectedDb(pg, DB)).rejects.toMatchObject({
@@ -200,6 +208,7 @@ describe("a pinned database", () => {
 describe("a pin", () => {
   it("does not make a database without a record one of a branch, and keeps what an older record has", async () => {
     const { pg } = setup([DB, "app_dev_wt_y"]);
+
     pg.comments.set("app_dev_wt_y", { shadowOf: DB });
 
     for (const name of [DB, "app_dev_wt_y"]) {
@@ -219,6 +228,7 @@ describe("a pin", () => {
 describe("a backup", () => {
   it("can be restored and dropped once it is no longer pinned", async () => {
     const { ctx, pg } = setup([NAMING.baseDbName, NAMING.snapshotDbName, BACKUP]);
+
     await setWorktreeDbProtected(pg, NAMING, BACKUP, true);
     await setWorktreeDbProtected(pg, NAMING, BACKUP, false);
     expect(await readDbMeta(pg, BACKUP)).toEqual({ kind: "backup" });
@@ -232,6 +242,7 @@ describe("a backup", () => {
     // It looks like a backup of a database with the name before that. Its own backups end in a hash of its whole name.
     const baseDbName = `${"b".repeat(44)}${NAMING.backupInfix}20260101000000`;
     const { changes, ctx } = setup([baseDbName], { baseDbName });
+
     await expect(dropBackupDb(ctx, baseDbName)).rejects.toThrow(`refusing to drop "${baseDbName}" — not a backup database`);
     await expect(restoreBackupDb(ctx, baseDbName, "/main")).rejects.toThrow(`refusing to restore "${baseDbName}" — not a backup database`);
     expect(changes()).toEqual([]);
@@ -247,6 +258,7 @@ describe("a staging database, which is dropped before every copy", () => {
     ["a checkpoint", { snapshotDbName: "ckpt_snap" }, "ckpt_snap_next"],
   ])("is refused the name of %s", async (_name, naming, staging) => {
     const { changes, ctx, pg } = setup([], naming);
+
     pg.dbs.add(ctx.naming.baseDbName);
     pg.addSnapshot(ctx.naming.snapshotDbName);
     await expect(refreshSnapshot(ctx)).rejects.toThrow(`the staging name "${staging}" collides with this project's database naming`);
@@ -267,6 +279,7 @@ describe("a database of the user's own with the name of the snapshot", () => {
     // Without a record, or with that of the base of another project.
     for (const record of [undefined, { promotedFrom: "app_snap_dev_x" }]) {
       const { changes, ctx, pg } = setup(["app_dev", "app_snap", DB, BACKUP]);
+
       pg.comments.delete("app_snap");
 
       if (record) {
@@ -274,6 +287,7 @@ describe("a database of the user's own with the name of the snapshot", () => {
       }
 
       const error = await run(ctx).catch((thrown: unknown) => thrown);
+
       expect(isRefusalError(error)).toBe(true);
       expect((error as Error).message).toMatch(/^refusing to use "app_snap": Branchkit did not make it.* Rename that database/);
       expect(changes()).toEqual([]);
@@ -298,6 +312,7 @@ describe("a copy that becomes a branch or a checkpoint", () => {
   /** A branch with a migration that the snapshot and its checkpoint don't have. */
   function branched() {
     const project = setup(["app_dev", "app_snap", DB, CKPT]);
+
     project.pg.applied.set("app_dev", ["one"]).set("app_snap", ["one"]).set(CKPT, ["one"]).set(DB, ["one", "mine"]);
     project.pg.comments.set(DB, RECORD).set(CKPT, { checkpointName: "good", checkpointOf: DB });
     const before = [...project.pg.dbs].sort();
@@ -307,6 +322,7 @@ describe("a copy that becomes a branch or a checkpoint", () => {
 
   it.each(COPIES)("leaves everything as it was when %s can't be made", async (_name, source, _target, run) => {
     const { before, ctx, pg } = branched();
+
     pg.failTemplateDbs.add(source);
     await expect(run(ctx)).rejects.toThrow("being accessed by other users");
     expect([...pg.dbs].sort()).toEqual(before);
@@ -356,6 +372,7 @@ describe("a copy that becomes a branch or a checkpoint", () => {
     const { ctx, pg } = branched();
     let refusals = 2;
     const during: boolean[] = [];
+
     pg.clients.add(DB);
 
     const connector = interceptQueries(pg, (query, text, values) => {
@@ -411,6 +428,7 @@ describe("a copy that becomes a branch or a checkpoint", () => {
 
   it("is refused in the place of a database with a subscription, which Postgres does not drop", async () => {
     const { changes, ctx, pg } = branched();
+
     pg.subscriptions.set(DB, ["orders"]);
 
     await expect(restoreCheckpoint(ctx, DB, "good")).rejects.toThrow(
@@ -472,6 +490,7 @@ describe("a checkpoint", () => {
     ["a backup", { backupInfix: "_app_", baseDbName: "ckpt" }],
   ])("is refused the name of %s", async (_name, naming) => {
     const { changes, ctx, pg } = setup([DB], naming);
+
     pg.dbs.add(ctx.naming.baseDbName).add(ctx.naming.snapshotDbName);
     await expect(saveCheckpoint(ctx, DB, "good")).rejects.toThrow(`"ckpt_${DB}_good" as a checkpoint: it collides`);
     expect(changes()).toEqual([]);
@@ -479,6 +498,7 @@ describe("a checkpoint", () => {
 
   it("has a name of 24 characters at most", async () => {
     const { ctx, pg } = setup([DB]);
+
     expect(await saveCheckpoint(ctx, DB, "x".repeat(24))).toBe(`ckpt_${DB}_${"x".repeat(24)}`);
     await expect(saveCheckpoint(ctx, DB, "x".repeat(25))).rejects.toThrow(/must contain 1-24 letters/);
     expect(pg.dbs.size).toBe(2);
@@ -492,6 +512,7 @@ describe("the kept copy of an old snapshot", () => {
   function started(naming: Partial<NamingConfig> = {}, snapshot: Record<string, string> = { clonedFrom: "app_dev" }) {
     const project = setup([], naming);
     const { baseDbName, snapshotDbName } = project.ctx.naming;
+
     project.pg.dbs.add(baseDbName).add(snapshotDbName).add(DB);
     project.pg.comments.set(snapshotDbName, { kind: "snapshot", ...snapshot, startId });
     project.pg.comments.set(DB, { clonedFrom: snapshotDbName, start: startId });
@@ -505,6 +526,7 @@ describe("the kept copy of an old snapshot", () => {
     ["a backup", { backupInfix: "_app_", baseDbName: "start" }],
   ])("is refused the name of %s", async (_name, naming) => {
     const { ctx, pg } = started(naming);
+
     await expect(refreshSnapshot(ctx)).rejects.toThrow(`the name "start_app_dev_${startId}" for a starting copy collides`);
     expect(pg.dbs).toContain(ctx.naming.baseDbName);
     expect(pg.dbs).toContain(ctx.naming.snapshotDbName);
@@ -512,16 +534,19 @@ describe("the kept copy of an old snapshot", () => {
 
   it("is named after the base it was taken of: this one, when it does not say", async () => {
     const other = started({}, { clonedFrom: "app" });
+
     await refreshSnapshot(other.ctx);
     expect(other.pg.dbs).toContain(`start_app_${startId}`);
 
     const unsaid = started({}, {});
+
     await refreshSnapshot(unsaid.ctx);
     expect(unsaid.pg.dbs).toContain(`start_app_dev_${startId}`);
   });
 
   it("is not made when no branch began with it", async () => {
     const { ctx, pg } = started();
+
     pg.dbs.delete(DB);
     await refreshSnapshot(ctx);
     expect([...pg.dbs].sort()).toEqual(["app_dev", "app_snap"]);
@@ -542,6 +567,7 @@ describe("the kept copy of an old snapshot", () => {
     await createWorktreeDb(ctx, "app_dev_wt_y");
 
     const { startId: next, ...known } = await readDbMeta(pg, "app_snap");
+
     expect(known).toEqual({ clonedFrom: "app_dev", kind: "snapshot", snapshotAt: "2026-01-01T00:00:00.000Z", syncPoint: "point-1" });
     expect(next).not.toBe(startId);
     expect(await readDbMeta(pg, `start_app_dev_${startId}`)).toMatchObject({ startId, syncPoint: "point-1" });
@@ -552,6 +578,7 @@ describe("the kept copy of an old snapshot", () => {
 describe("the swap at the end of a copy", () => {
   it("leaves the snapshot alone when the finished copy is gone", async () => {
     const { ctx, pg } = setup(["app_dev", "app_snap"]);
+
     pg.applied.set("app_snap", ["old"]);
 
     ctx.connector = interceptQueries(pg, (run, text, values) => {
@@ -569,6 +596,7 @@ describe("the swap at the end of a copy", () => {
 
   it("is done when it runs again because the connection was lost right after it", async () => {
     const { ctx, pg } = setup(["app_dev"]);
+
     pg.applied.set("app_dev", ["new"]);
     const { connector } = ctx;
 
@@ -580,6 +608,7 @@ describe("the swap at the end of a copy", () => {
           const result = await fn({
             query: async (text, values) => {
               const rows = await client.query(text, values);
+
               renamed ||= text.includes('RENAME TO "app_snap"');
 
               return rows as never;
@@ -597,6 +626,7 @@ describe("the swap at the end of a copy", () => {
 
   it("is done when base was not there and only the answer to its rename got lost", async () => {
     const { ctx, pg } = setup(["app_snap", BACKUP]);
+
     pg.applied.set(BACKUP, ["saved"]);
 
     ctx.connector = interceptQueries(pg, async (run, text, values) => {
@@ -660,8 +690,10 @@ describe("the old base, once it is a backup", () => {
 
   it("loses its replication slots, or says that it could not", async () => {
     const { ctx, messages, pg } = setup(["app_dev", "app_snap", DB]);
+
     pg.slots.set("app_dev", ["to_warehouse"]).set("other", ["theirs"]);
     const backup = await promoteWorktreeDb(ctx, request);
+
     expect(pg.dbs).toContain(backup);
     expect([...pg.slots]).toEqual([["other", ["theirs"]]]);
     expect(messages()).not.toContain("replication");
@@ -673,23 +705,27 @@ describe("the old base, once it is a backup", () => {
     );
 
     const kept = await promoteWorktreeDb(inUse.ctx, request);
+
     expect(inUse.messages()).toContain(`warning: could not drop the replication slots of "${kept}": slot is active`);
   });
 
   it("is made on Postgres 14 too, which records no collation version", async () => {
     const { ctx, pg } = setup(["app_dev", "app_snap", DB]);
+
     pg.serverVersionNum = 140_010;
     expect(pg.dbs).toContain(await promoteWorktreeDb(ctx, request));
   });
 
   it("is only talked about when there was one", async () => {
     const { ctx, messages } = setup([BACKUP]);
+
     await restoreBackupDb(ctx, BACKUP, "/main");
     expect(messages()).toContain(`replace app_dev with ${BACKUP} (rename)`);
     expect(messages()).not.toMatch(/previous base preserved|keep the old one/);
 
     const kept = setup(["app_dev", DB]);
     const backup = await promoteWorktreeDb(kept.ctx, request);
+
     expect(kept.messages()).toContain(`replace app_dev with ${DB}, keep the old one as ${backup} (rename)`);
     expect(kept.messages()).toContain(`previous base preserved as "${backup}"`);
   });
@@ -731,6 +767,7 @@ describe("our own connection to a finished copy", () => {
 describe("a clone", () => {
   it("does not wait for the lock when the database is there already", async () => {
     const { ctx } = setup(["app_dev", "app_snap", DB]);
+
     ctx.withLock = () => Promise.reject(new Error("held by another branchkit"));
     await ensureWorktreeDb(ctx, DB);
   });
@@ -738,6 +775,7 @@ describe("a clone", () => {
   it("has no half of a worktree link when it is made again", async () => {
     for (const half of [{ worktreePath: "/w/x" }, { worktreeToken: LINK.worktreeToken }] as Record<string, string>[]) {
       const { ctx, pg } = setup(["app_dev", "app_snap", DB]);
+
       pg.comments.set(DB, { clonedFrom: "app_snap", ...half });
       await createWorktreeDb(ctx, DB);
       expect(Object.keys(await readDbMeta(pg, DB)).sort()).toEqual(["clonedAt", "clonedFrom", "kind"]);
@@ -747,6 +785,7 @@ describe("a clone", () => {
   it("is taken from the snapshot as it is, without a word, when there is no base", async () => {
     const { ctx, messages, pg } = setup(["app_snap"]);
     const never = () => Promise.reject(new Error("not called"));
+
     ctx.snapshotSync = { check: never, readPoint: never, readStartPoint: () => Promise.resolve("server/1"), update: never };
     pg.comments.set("app_snap", { clonedFrom: "app_dev", kind: "snapshot", syncPoint: "point-1" });
     await createWorktreeDb(ctx, DB);
@@ -756,6 +795,7 @@ describe("a clone", () => {
 
   it("says that the age of the snapshot is unknown when it can't be updated", async () => {
     const { ctx, messages, pg } = setup(["app_dev", "app_snap"]);
+
     pg.comments.set("app_snap", { kind: "snapshot" });
     pg.clients.add("app_dev");
 
@@ -775,6 +815,7 @@ describe("a clone", () => {
 describe("a database that is not there", () => {
   it("is named in the refusal of a checkpoint and a fork, before Postgres is asked to copy it", async () => {
     const { changes, ctx } = setup([]);
+
     await expect(saveCheckpoint(ctx, DB, "good")).rejects.toThrow(`"${DB}" does not exist — nothing to checkpoint`);
     await expect(forkWorktreeDb(ctx, DB, "app_dev_wt_fork")).rejects.toThrow(`cannot fork from "${DB}": it does not exist`);
     expect(changes()).toEqual([]);
@@ -794,11 +835,13 @@ describe("promoteWorktreeDb", () => {
 
   it("says that nothing guards it only when nothing does, and where it looked for migrations", async () => {
     const without = setup(["app_dev", "app_snap", DB]);
+
     await promoteWorktreeDb(without.ctx, request);
     expect(without.messages()).toContain("no migration adapter — cannot verify schema safety");
     expect(without.messages()).toContain(`copy ${DB} (pg_dump | pg_restore)`);
 
     const guarded = setup(["app_dev", "app_snap", DB]);
+
     guarded.ctx.migrations = new PrismaMigrationAdapter("db/migrations");
 
     await expect(promoteWorktreeDb(guarded.ctx, request)).rejects.toThrow(
@@ -813,6 +856,7 @@ describe("a snapshot that is only known by its migrations", () => {
   /** A project with Prisma and no snapshotSync, like the app's. */
   function tracked(base: string[] | "error", snapshot: string[]) {
     const project = setup(["app_dev", "app_snap"]);
+
     project.ctx.migrations = new PrismaMigrationAdapter();
     project.pg.applied.set("app_dev", base).set("app_snap", snapshot);
 
@@ -825,6 +869,7 @@ describe("a snapshot that is only known by its migrations", () => {
       [["one"], ["one", "squashed"], "(0 behind, 1 ahead) — refreshing before clone:\nsquashed"],
     ] as const) {
       const { ctx, messages, pg } = tracked([...base], [...snapshot]);
+
       await createWorktreeDb(ctx, DB);
       expect(messages()).toContain(`snapshot drifted from base ${text}`);
       expect(pg.applied.get(DB)).toEqual(base);
@@ -833,10 +878,12 @@ describe("a snapshot that is only known by its migrations", () => {
 
   it("is used as it is when they are the same, and with a warning when they can't be read", async () => {
     const same = tracked(["one"], ["one"]);
+
     await createWorktreeDb(same.ctx, DB);
     expect(same.messages()).not.toMatch(/drifted|warning/);
 
     const unknown = tracked("error", ["one"]);
+
     await createWorktreeDb(unknown.ctx, DB);
     expect(unknown.messages()).toContain("warning: could not compare base/snapshot migrations — using snapshot as-is");
     expect(unknown.pg.applied.get(DB)).toEqual(["one"]);
@@ -844,6 +891,7 @@ describe("a snapshot that is only known by its migrations", () => {
 
   it("is used without a word in a project that has none", async () => {
     const { ctx, messages } = setup(["app_dev", "app_snap"]);
+
     await createWorktreeDb(ctx, DB);
     expect(messages()).not.toContain("warning");
   });
@@ -852,6 +900,7 @@ describe("a snapshot that is only known by its migrations", () => {
 describe("restoreBackupDb", () => {
   it("only says that the backup is behind when it is", async () => {
     const { ctx, messages, pg } = setup(["app_dev", BACKUP]);
+
     ctx.migrations = new PrismaMigrationAdapter();
     pg.applied.set(BACKUP, ["one"]);
     await restoreBackupDb(ctx, BACKUP, "/nowhere");
@@ -863,6 +912,7 @@ describe("restoreBackupDb", () => {
 describe("a copy on the oldest server that can choose how", () => {
   it("copies the files, which Postgres 15 no longer does by itself", async () => {
     const { ctx, pg } = setup(["app_dev", "app_snap"]);
+
     pg.serverVersionNum = 150_000;
     await createWorktreeDb(ctx, DB);
     expect(pg.sqlLog).toContain(`CREATE DATABASE "app_snap_next" TEMPLATE "app_snap" STRATEGY FILE_COPY;`);
@@ -886,10 +936,13 @@ describe("noteLeftOver", () => {
 
   it("keeps the rest of what the database says, and takes it back", async () => {
     const { ctx, pg } = setup([DB]);
+
     pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK });
     const seen = await readDbMeta(pg, DB);
+
     expect(await noteLeftOver(ctx, { meta: seen, name: DB }, SINCE)).toBe(true);
     const noted = await readDbMeta(pg, DB);
+
     expect(noted).toEqual({ ...seen, leftOverSince: SINCE });
     expect(await noteLeftOver(ctx, { meta: noted, name: DB }, null)).toBe(true);
     expect(await readDbMeta(pg, DB)).toEqual(seen);
@@ -897,6 +950,7 @@ describe("noteLeftOver", () => {
 
   it("changes nothing once a worktree has it", async () => {
     const { changes, ctx, pg } = setup([DB]);
+
     pg.comments.set(DB, { clonedFrom: "app_snap", kind: "branch", ...LINK });
     expect(await noteLeftOver(ctx, { meta: { clonedFrom: "app_snap", kind: "branch" }, name: DB }, SINCE)).toBe(false);
     expect(changes()).toEqual([]);

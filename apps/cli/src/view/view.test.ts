@@ -260,10 +260,12 @@ describe("layoutFrame", () => {
 
     // A short terminal keeps its rows and its panel title: the hint is the first to go.
     const tight = layoutFrame(two, 13).lines;
+
     expect(tight.join("\n")).not.toContain("No branch databases yet.");
     expect(tight).toHaveLength(roomy.length - 4 - (DETAIL_HEIGHT - 1));
     // Nor does it ever take a row's place.
     const full = layoutFrame({ ...two, rows: frame(0).rows }, 27).lines;
+
     expect(full.join("\n")).not.toContain("No branch databases yet.");
     expect(full).toContain("    row 9");
   });
@@ -300,8 +302,10 @@ describe("layoutFrame", () => {
   it("scrolls only as far as it takes to keep the selection in view", () => {
     // 4 tree rows fit above the panel.
     const height = 4 + 8 + DETAIL_HEIGHT;
+
     expect(layoutFrame(frame(2), height).top).toBe(0);
     const down = layoutFrame(frame(6), height);
+
     expect(down.top).toBe(3);
     expect(down.lines[0]).toBe("shop  (7/10)");
     expect(down.lines.slice(3, 7)).toEqual(["    row 3", "    row 4", "    row 5", "❯   row 6"]);
@@ -332,6 +336,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("never draws a line wider than the terminal, nor more lines than it has", () => {
     for (const width of [30, 40, 80, 96]) {
       const { lines } = layoutFrame({ ...frame, width }, 24);
+
       expect(lines.length).toBeLessThanOrEqual(24);
       // The last column stays free: a line-clearing code can wipe it.
       expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(width);
@@ -349,6 +354,7 @@ describe("layoutFrame on a narrow terminal", () => {
     ];
 
     const rule = "─".repeat(79);
+
     expect(layoutFrame(small, 9).lines).toEqual([header, "", "    DATABASE", row, rule, title, rule, keys, question]);
     expect(layoutFrame(small, 4).lines).toEqual([header, row, keys, question]);
     expect(layoutFrame(small, 2).lines).toEqual([row, question]);
@@ -427,6 +433,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("folds an error that is longer than a line, and not one that just fits", () => {
     const words = (length: number): string => "word ".repeat(length / 5).slice(0, -1);
     const tail = (text: string): string[] => layoutFrame({ ...frame, prompt: { kind: "status", text, tone: "error" } }, 30).lines.slice(-2);
+
     // One less than the terminal's 40, which the last column leaves free.
     expect(tail(words(40))).toEqual(["", words(40)]);
     expect(tail(words(45))).toEqual([words(40), "word"]);
@@ -437,12 +444,14 @@ describe("layoutFrame on a narrow terminal", () => {
       layoutFrame({ ...frame, prompt: { kind: "input", label: "Name", value }, width }, 30).lines.at(-1);
 
     const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
+
     expect(last("abc", all.length + 1)).toBe(all);
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
   });
 
   it("says what ends the typing where that is not saving", () => {
     const prompt = { help: "esc back", kind: "input" as const, label: "Find", value: "abc" };
+
     expect(layoutFrame({ ...frame, prompt }, 30).lines.at(-1)).toBe("Find: abc   esc back");
   });
 
@@ -451,6 +460,7 @@ describe("layoutFrame on a narrow terminal", () => {
 
     const first = (rows: number, height: number): string => {
       const { lines } = layoutFrame({ ...wide, rows: wide.rows.slice(0, rows) }, height);
+
       expect(lines).toHaveLength(height);
 
       return lines[0].replace(/^.*MB/, "");
@@ -563,6 +573,7 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
     expect(text(byName("ckpt_shop_dev_gone_x"))).toContain("Origin|saved from shop_dev_gone (dropped)");
     const unused: ListedRow = { ...byName("shop_dev_feature"), from: null, path: null, sizeBytes: null };
+
     expect(text(unused)).toEqual(expect.arrayContaining(["Worktree|none: feature is not checked out", "Origin|unknown", "Size|not found"]));
     expect(text({ ...unused, branch: null, path: "/code/detached" })).toContain("Worktree|~/detached");
     expect(text({ ...unused, branch: null })).toContain("Worktree|—");
@@ -601,6 +612,7 @@ describe("touchedBy", () => {
   it("holds this worktree's own row while a clone fills it, so it can't be put on the base meanwhile", () => {
     const here: TreeDb = { ...undecidedRow, current: true };
     const all = [...dbs, here];
+
     expect(touchedBy("fork", byName("shop_dev_feature"), all, fresh, naming)).toEqual(["shop_dev_feature", "shop_dev_new", here.name]);
     expect(touchedBy("new", byName("shop_dev_feature"), all, fresh, naming)).toEqual(["shop_dev_new", here.name, "shop_snapshot"]);
   });
@@ -636,6 +648,7 @@ describe("updateLines", () => {
 
   it("keeps the question on screen, whatever the length of the notes", () => {
     const lines = updateLines(release, "0.3.1", false, 80, 10);
+
     expect(lines).toHaveLength(10);
     expect(lines[0]).toBe(" Branchkit 0.4.0  (you have 0.3.1)");
     expect(lines.at(-3)).toBe(" …");
@@ -656,6 +669,7 @@ describe("planLines", () => {
 
   it("keeps what is lost and the question on screen, however many tables differ", () => {
     const lines = planLines(view, false, 100, 10);
+
     expect(lines).toHaveLength(10);
 
     expect(lines.slice(-4)).toEqual([
@@ -671,6 +685,7 @@ describe("planLines", () => {
 
     for (const height of [24, 10, 3, 1]) {
       const lines = planLines({ ...view, notes }, false, 80, height);
+
       expect(lines.length).toBeLessThanOrEqual(height);
       expect(lines.at(-1)).toContain("[y/N]");
     }
@@ -680,6 +695,7 @@ describe("planLines", () => {
 
   it("asks nothing while there is no question", () => {
     const prompt = { kind: "status" as const, text: "Press Esc to cancel.", tone: "info" as const };
+
     expect(planLines({ body: ["Comparing…"], notes: [], prompt }, false, 100, 10)).toEqual([" Comparing…", " ", " Press Esc to cancel."]);
   });
 });

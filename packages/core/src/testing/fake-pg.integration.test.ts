@@ -118,6 +118,7 @@ async function outcome(statements: Statement[], connect: Connect): Promise<unkno
       for (const statement of statements) {
         const { sql, values } = typeof statement === "string" ? { sql: statement, values: undefined } : statement;
         const { rows } = await query(sql, values);
+
         // The fake names a constant, and says nothing about the rows of several statements in one string.
         results.push(sql.includes("\n") ? "done" : rows.map((row) => Object.values(row)));
       }
@@ -134,8 +135,10 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
 
   const open = async (database: string): Promise<Client> => {
     const url = new URL(container.getConnectionUri());
+
     url.pathname = `/${database}`;
     const client = new Client({ connectionString: url.toString() });
+
     client.on("error", () => {});
     await client.connect();
 
@@ -163,6 +166,7 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
     async ({ inUse, index, statements }) => {
       const [a, b] = own([A, B], index);
       const fake = new FakePg();
+
       fake.serverVersionNum = major * 10_000;
       fake.dbs.add(a).add(b);
 
@@ -177,6 +181,7 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
       await connect("postgres", (query) => query(`CREATE DATABASE "${a}"`).then(() => query(`CREATE DATABASE "${b}"`)));
       const user = inUse ? await open(a) : null;
       const real = await outcome(statements, connect);
+
       await user?.end().catch(() => {});
 
       const { rows } = await connect("postgres", (query) =>

@@ -145,6 +145,7 @@ describe("computeSchemaDiff", () => {
     const constraint: FakeSchema["constraints"] = [["a", "PRIMARY KEY (id)", ["id"]]];
     const index: FakeSchema["indexes"] = [["a", "CREATE INDEX i", false]];
     const differs = async (branch: FakeSchema) => (await compare({ columns: plain }, branch)).diff.tables.length;
+
     expect(await differs({ columns: plain })).toBe(0);
     expect(await differs({ columns: { "a.id": "bigint = 1" } })).toBe(1);
     expect(await differs({ columns: plain, constraints: constraint })).toBe(1);
@@ -188,6 +189,7 @@ describe("computeSchemaDiff", () => {
 
   it("rejects unsafe database names before touching the server", async () => {
     const connector: PgConnector = { withClient: () => Promise.reject(new Error("touched")) };
+
     await expect(computeSchemaDiff(connector, 'shop"', "shop_dev_x")).rejects.toThrow(/baseDbName/);
     await expect(computeSchemaDiff(connector, "shop", "shop dev")).rejects.toThrow(/branchDbName/);
   });

@@ -47,6 +47,7 @@ export async function readState(client: Client, { tables }: OracleSchema): Promi
 
     for (const values of rows) {
       const key = keyOf(table, values);
+
       found.set(key, { count: (found.get(key)?.count ?? 0) + 1, values });
     }
 
@@ -132,6 +133,7 @@ export function mergeStates(
     const [before, after, there] = [start, source, target].map((state) => rowsOf(state, name));
     const rows: Rows = new Map(there);
     const written = new Set<string>();
+
     result.set(name, rows);
     touched.set(name, written);
 
@@ -255,6 +257,7 @@ export function mergeStates(
 
         if (isClash) {
           const isOlder = isSame(table, was.values, here.values);
+
           conflict(isOlder ? "replaced-changed" : "both-changed", key);
 
           if (isOlder) {
@@ -385,6 +388,7 @@ function brokenRules(schema: OracleSchema, result: State, target: State, touched
 
     for (const check of table.checks ?? []) {
       const wrong = [...rowsOf(result, name)].filter(([key, { values }]) => touched.get(name)?.has(key) && !check(values));
+
       broken.push(...wrong.map(([key]): [string, string, string] => ["broken-check", name, key]));
     }
 
@@ -460,6 +464,7 @@ export function keepBehind(
     const name = nameOf(table);
     const used = new Set(counted ? [...rowsOf(target, name).values()].map(({ values }) => values[counted.column]) : []);
     const added = [...rowsOf(source, name)].filter(([key]) => isNew.get(name)?.has(key));
+
     stays.set(name, new Set());
 
     for (const [key, { values }] of counted ? added : []) {
@@ -543,6 +548,7 @@ export function keepBehind(
       }
 
       const now = values(seen, child, key);
+
       rowsOf(seen, child).set(key, { count: 1, values: { ...now, ...Object.fromEntries(columns.map((column) => [column, old[column]])) } });
       held.add(`${child} ${key}`);
     }

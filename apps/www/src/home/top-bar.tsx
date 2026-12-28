@@ -97,11 +97,13 @@ function usePlace(home: boolean) {
       setScrolled(scrollY > 8);
       const large = document.querySelector(".hero .duo")?.getBoundingClientRect();
       const middle = large ? large.top + large.height / 2 : 0;
+
       setAway(middle < 64 || middle > innerHeight);
     };
 
     read();
     const controller = new AbortController();
+
     addEventListener("scroll", read, { passive: true, signal: controller.signal });
     addEventListener("resize", read, { signal: controller.signal });
 

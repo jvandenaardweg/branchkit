@@ -119,6 +119,7 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   it("claims nothing for a branch that is no longer there when it looks which database that gets", async () => {
     const { repo } = project;
+
     git("switch", "-q", "-c", "b");
     await ok("new", "--worktree", repo);
     git("switch", "-q", "-c", "c");
@@ -142,11 +143,13 @@ suite("a branch's database, when something changes meanwhile", () => {
 
   it("makes one without a record of its worktree where git's folder can't be written, as in a sandbox", async () => {
     const records = join(project.repo, ".git", "worktrees", "hotfix");
+
     chmodSync(records, 0o555);
 
     try {
       await ok("new", "--worktree", project.hotfix);
       const meta = await editMeta("shop_dev_hotfix");
+
       expect(meta).toMatchObject({ clonedFrom: "shop_snapshot" });
       expect(Object.keys(meta).filter((key) => key.startsWith("worktree"))).toEqual([]);
       expect(await usedAt(project.hotfix)).toBe("shop_dev_hotfix");

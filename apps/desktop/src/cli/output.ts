@@ -123,6 +123,7 @@ export function createEventRenderer(io: CliIo, opts: { spinnerIntervalMs?: numbe
     }
 
     const spinner = c.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length]);
+
     io.writeErr(`${CLEAR_LINE}${c.cyan("◆")} ${label} ${spinner}${prog ? c.dim(prog) : ""}`);
   };
 

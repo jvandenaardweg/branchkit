@@ -315,6 +315,7 @@ export async function planRows(target: Client, change: Change): Promise<void> {
   const { added, after, gone, merged, table } = change;
   const { columns, from, generated, key } = table;
   const all = columnList([...columns, ...generated], "t");
+
   await createRows(target, table, [added]);
   await target.query(`ALTER TABLE ${added} ADD COLUMN ${NUMBER} int`);
   const add = `INSERT INTO ${added} (${columnList([...columns, NUMBER])})`;
@@ -329,6 +330,7 @@ export async function planRows(target: Client, change: Change): Promise<void> {
   } else {
     // All rows with a content of which the number changes, and as many as there should be.
     const changes = `m.${WANTED} <> m.${THERE} AND m.${CONTENT} = ${rowText("t", table)}`;
+
     await target.query(`CREATE TEMP TABLE ${gone} AS SELECT ${all}, m.${NUMBER} FROM ${from} t JOIN ${merged} m ON ${changes}`);
 
     await target.query(`${add} SELECT ${columnList(columns, "t")}, t.${NUMBER} FROM (

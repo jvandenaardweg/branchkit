@@ -74,6 +74,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     "survives a forced drop of the database it is idle on: only the next query fails",
     async () => {
       const connector = createConnector(baseUri);
+
       await connector.withClient("postgres", (client) => client.query("CREATE DATABASE dropped_meanwhile;"));
 
       await expect(
@@ -131,6 +132,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
 
       try {
         const pid = await readPid();
+
         expect(await readPid()).toBe(pid);
         await createConnector(baseUri).withClient("postgres", (client) => client.query(`SELECT pg_terminate_backend(${pid})`));
         expect(await readPid()).not.toBe(pid);
@@ -145,6 +147,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     "testConnection reports a reachable, CREATE-DATABASE-capable base DB",
     async () => {
       const result = await testConnection(baseUri, [major]);
+
       expect(result).toMatchObject({ canCreateDatabase: true, ok: true });
       expect(result.serverVersion).toMatch(new RegExp(`^${major}\\.`));
     },
@@ -156,6 +159,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     async () => {
       await createConnector(baseUri).withClient("postgres", (client) => client.query("CREATE ROLE plain LOGIN PASSWORD 'plain'"));
       const url = new URL(baseUri);
+
       url.username = "plain";
       url.password = "plain";
 
@@ -173,8 +177,10 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     "testConnection fails cleanly when the base DB is missing",
     async () => {
       const url = new URL(baseUri);
+
       url.pathname = "/does_not_exist";
       const result = await testConnection(url.toString());
+
       expect(result.ok).toBe(false);
       expect(result.error).toContain("does not exist");
     },
@@ -199,6 +205,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     async () => {
       const connector = createConnector(baseUri);
       const names = (await listDatabases(connector)).map((d) => d.name);
+
       expect(names).toContain("unrelated");
       expect(names).toContain(NAMING.baseDbName);
       expect(names).not.toContain("template1");
@@ -218,10 +225,12 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
       });
 
       const snap = (await listDatabases(connector, NAMING)).find((d) => d.name === NAMING.snapshotDbName);
+
       expect(snap?.comment).toContain("snapshotAt");
       expect(snap?.sizeBytes).toBeGreaterThan(0);
       const { sizeBytes: _, connections: __, ...rest } = snap as CatalogDb;
       const unmeasured = (await listDatabases(connector, NAMING, { sizes: false })).find((d) => d.name === NAMING.snapshotDbName);
+
       expect(unmeasured).toMatchObject(rest);
       expect(unmeasured).not.toHaveProperty("sizeBytes");
     },
@@ -368,6 +377,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     "uses the functions of Postgres itself, also when the maintenance database has others with the same name",
     async () => {
       const url = new URL(baseUri);
+
       url.pathname = `/${NAMING.baseDbName}`;
       const connector = createConnector(url.toString());
       const pooled = createPooledConnector(url.toString());
@@ -426,6 +436,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
     async () => {
       const uri = baseUri.replace(/\/\w+$/, "/postgres");
       const run = (sql: string): Promise<unknown> => createConnector(uri).withClient("postgres", (client) => client.query(sql));
+
       await run("CREATE TABLE public._prisma_migrations (id int)");
 
       try {
@@ -444,6 +455,7 @@ suite.each([13, 19])("pg-client against a real Postgres %i (testcontainers)", (m
 
       const loses = createConnector(baseUri).withClient("postgres", (client) => {
         const query = client.query("SELECT 1");
+
         cut(client);
 
         return query;
@@ -507,6 +519,7 @@ describe.each(Object.entries(NO_POSTGRES))("a server that %s", (_what, answer) =
       ];
 
       const said = { code: "UNREACHABLE_SERVER", message: `Could not connect to Postgres at 127.0.0.1:${port} — is the database running?` };
+
       await Promise.all(attempts.map((attempt) => expect(attempt).rejects.toMatchObject(said)));
     } finally {
       await pooled.end();

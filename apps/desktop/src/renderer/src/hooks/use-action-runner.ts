@@ -69,12 +69,14 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
 
         if (spec) {
           const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
+
           toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
         }
       };
 
       try {
         const handle = window.api.runAction(projectId, request, append);
+
         cancelRef.current = handle.cancel;
         const result = await handle.done;
 
@@ -93,6 +95,7 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "action failed";
+
         append({ type: "error", data: message });
         announce({ code: 1, error: message });
 

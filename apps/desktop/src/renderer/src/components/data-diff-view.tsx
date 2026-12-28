@@ -52,6 +52,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
 
   useEffect(() => {
     let cancelled = false;
+
     setLoading(true);
     setError(null);
     setProgress(null);

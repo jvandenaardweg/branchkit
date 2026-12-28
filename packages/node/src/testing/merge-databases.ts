@@ -29,8 +29,10 @@ export async function startServer(major = Number(process.env.TEST_POSTGRES ?? 18
 
 export async function connect(url: string, database: string): Promise<Client> {
   const at = new URL(url);
+
   at.pathname = `/${database}`;
   const client = new Client({ connectionString: at.toString() });
+
   client.on("error", () => {});
   await client.connect();
 
@@ -105,6 +107,7 @@ export class MergeDatabases {
   /** Makes them the way `branchkit new` does. `isShared`: the branch takes its numbers from the base's counters. */
   static async create(url: string, name: string, schema: string, { isShared = false } = {}): Promise<MergeDatabases> {
     const databases = new MergeDatabases(url, name, isShared);
+
     await databases.drop();
     await databases.admin(`CREATE DATABASE ${databases.original}`);
     await databases.query(databases.original, schema);
@@ -116,6 +119,7 @@ export class MergeDatabases {
   /** Makes all three anew, as they were, and the other branches of base. */
   async reset(): Promise<void> {
     const { base } = this.names;
+
     await this.dropAll([base]);
     await this.admin(`CREATE DATABASE ${base} TEMPLATE ${this.original}`);
 
@@ -141,8 +145,10 @@ export class MergeDatabases {
 
   private async makeBranch(): Promise<void> {
     const { base, branch, start } = this.names;
+
     await this.dropAll([branch, start]);
     const [{ database, xid }] = await this.run("base", POINT_SQL);
+
     await this.admin(`CREATE DATABASE ${start} TEMPLATE ${this.original}`);
     await this.admin(`CREATE DATABASE ${branch} TEMPLATE ${this.original}`);
 
@@ -165,6 +171,7 @@ export class MergeDatabases {
   async replaceBase(): Promise<void> {
     const { base } = this.names;
     const next = `${base}_next`;
+
     await this.admin(`CREATE DATABASE ${next} TEMPLATE ${this.original}`);
     await keepCounters(this.url, base, next);
     await this.dropAll([base]);
@@ -201,6 +208,7 @@ export class MergeDatabases {
   async forgetPoints(): Promise<void> {
     await this.admin(`COMMENT ON DATABASE ${this.names.start} IS '{"startId": "s"}'`);
     const { startPoint: _, ...meta } = await this.meta("branch");
+
     await this.admin(`COMMENT ON DATABASE ${this.names.branch} IS '${JSON.stringify(meta)}'`);
   }
 
@@ -234,6 +242,7 @@ export class MergeDatabases {
 
         for (const { row } of old.rows) {
           const times = left.get(row) ?? 0;
+
           left.set(row, times - 1);
 
           if (times === 0) {
@@ -299,6 +308,7 @@ export class MergeDatabases {
 
     return withMerge(await this.request(from, options), async (merge) => {
       const [shown] = await merge.plan(side);
+
       await meanwhile?.();
 
       return merge.write(side, shown, isExact);

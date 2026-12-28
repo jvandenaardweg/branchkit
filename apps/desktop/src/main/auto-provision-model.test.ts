@@ -69,6 +69,7 @@ const NOW = 1_000_000_000;
 describe("planAutoProvision — ensures", () => {
   it("plans a DB-less worktree once and records the attempt", () => {
     const plan = planAutoProvision(graph({ worktrees: [worktree({})] }), SETTINGS, {}, NOW);
+
     expect(plan.ensures).toEqual(["/wt/foo"]);
     expect(plan.nextState["ensure:/wt/foo"]).toEqual({ attempts: 1, lastAt: NOW });
   });
@@ -87,6 +88,7 @@ describe("planAutoProvision — ensures", () => {
 
   it("plans nothing while unreachable, when the snapshot is missing, or when autoEnsure is off", () => {
     const wt = [worktree({})];
+
     expect(planAutoProvision(graph({ reachable: false, worktrees: wt }), SETTINGS, {}, NOW).ensures).toEqual([]);
     expect(planAutoProvision(graph({ snapshot: null, worktrees: wt }), SETTINGS, {}, NOW).ensures).toEqual([]);
     const snapshotGone = graph({ worktrees: wt });
@@ -104,14 +106,17 @@ describe("planAutoProvision — ensures", () => {
     // Within cooldown → skipped, record kept.
     const cooling: AttemptState = { "ensure:/wt/foo": { attempts: 1, lastAt: NOW - COOLDOWN_MS + 1 } };
     const skipped = planAutoProvision(g, SETTINGS, cooling, NOW);
+
     expect(skipped.ensures).toEqual([]);
     expect(skipped.nextState["ensure:/wt/foo"]).toEqual(cooling["ensure:/wt/foo"]);
     // Past cooldown → retried with an incremented count.
     const retried = planAutoProvision(g, SETTINGS, { "ensure:/wt/foo": { attempts: 1, lastAt: NOW - COOLDOWN_MS } }, NOW);
+
     expect(retried.ensures).toEqual(["/wt/foo"]);
     expect(retried.nextState["ensure:/wt/foo"].attempts).toBe(2);
     // At the cap → parked forever (even past cooldown).
     const parked = planAutoProvision(g, SETTINGS, { "ensure:/wt/foo": { attempts: MAX_ATTEMPTS, lastAt: 0 } }, NOW);
+
     expect(parked.ensures).toEqual([]);
     expect(parked.nextState["ensure:/wt/foo"].attempts).toBe(MAX_ATTEMPTS);
   });
@@ -123,6 +128,7 @@ describe("planAutoProvision — ensures", () => {
     };
 
     const plan = planAutoProvision(graph({ worktrees: [worktree({ dbExists: true })] }), SETTINGS, state, NOW);
+
     expect(plan.nextState).toEqual({});
   });
 });
@@ -131,9 +137,11 @@ describe("planAutoProvision — drops", () => {
   it("drops unpinned orphans with clone provenance, one-shot", () => {
     const g = graph({ orphans: [orphan("app_dev_gone")] });
     const first = planAutoProvision(g, SETTINGS, {}, NOW);
+
     expect(first.drops).toEqual(["app_dev_gone"]);
     // Still orphaned on the next push (drop failed) → parked, not retried.
     const second = planAutoProvision(g, SETTINGS, first.nextState, NOW + COOLDOWN_MS * 2);
+
     expect(second.drops).toEqual([]);
   });
 
@@ -152,6 +160,7 @@ describe("planAutoProvision — drops", () => {
 
   it("keeps a database with rows that a merge left only there", () => {
     const g = graph({ orphans: [orphan("app_dev_merged", { clonedAt: "x", leftBehind: "2" }), orphan("app_dev_ours")] });
+
     expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_ours"]);
   });
 
@@ -165,6 +174,7 @@ describe("planAutoProvision — drops", () => {
 
   it("still drops an orphaned shadow whose parent is not droppable", () => {
     const g = graph({ orphans: [orphan("app_dev_gone_shadow", { shadowOf: "app_dev_gone", clonedAt: "x" })] });
+
     expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_gone_shadow"]);
   });
 });
@@ -174,6 +184,7 @@ describe("notification copy", () => {
 
   it("ensure success is outcome-neutral, respects notifyOnSuccess, and names the env target", () => {
     const notify = ensureNotification(SETTINGS, FILE_INJECTION, "feature/foo");
+
     expect(notify({ code: 0 })).toEqual({ title: "Database ready", body: "feature/foo — .env.local updated." });
     expect(notify({ code: 0 })?.body).not.toContain("cloned");
     expect(ensureNotification({ ...SETTINGS, notifyOnSuccess: false }, FILE_INJECTION, "x")({ code: 0 })).toBeNull();
@@ -182,11 +193,13 @@ describe("notification copy", () => {
 
   it("ensure failures always notify with the error", () => {
     const spec = ensureNotification({ ...SETTINGS, notifyOnSuccess: false }, FILE_INJECTION, "feature/foo")({ code: 1, error: "boom" });
+
     expect(spec).toEqual({ title: "Auto-provision failed", body: "feature/foo: boom" });
   });
 
   it("drop notifies on both outcomes", () => {
     const notify = dropNotification("app_dev_gone");
+
     expect(notify({ code: 0 })?.title).toBe("Database dropped");
     expect(notify({ code: 1, error: "nope" })).toEqual({ title: "Auto-drop failed", body: "app_dev_gone: nope" });
   });

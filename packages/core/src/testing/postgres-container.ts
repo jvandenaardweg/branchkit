@@ -54,6 +54,7 @@ export function serverIn(
 
   const uriFor = (db: string): string => {
     const url = new URL(container.getConnectionUri());
+
     url.pathname = `/${db}`;
     url.username = user;
     url.password = pass;
@@ -65,6 +66,7 @@ export function serverIn(
     connector: {
       async withClient(database, fn) {
         const client = new Client({ connectionString: uriFor(database) });
+
         await client.connect();
 
         try {

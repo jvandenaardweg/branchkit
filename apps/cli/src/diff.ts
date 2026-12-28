@@ -85,6 +85,7 @@ export async function compareData(
   const { connector, onEvent } = context.ctx;
   const { baseDbName } = context.naming;
   const step = `compare ${options.only ? tableName(options.only) : name} with ${baseDbName}`;
+
   onEvent({ data: step, type: "step:start" });
 
   const { detail, summary } = await computeDataDiff(connector, baseDbName, name, {

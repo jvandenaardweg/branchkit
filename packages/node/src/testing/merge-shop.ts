@@ -54,6 +54,7 @@ export function useShops(): Shops {
     server,
     async shop(schema = "") {
       const databases = await MergeDatabases.create(server.url, `merge_${process.pid}_${made.length}`, SHOP + schema);
+
       made.push(databases);
 
       return databases;

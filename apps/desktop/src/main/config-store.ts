@@ -162,8 +162,10 @@ export class ConfigStore {
 
   add(input: ProjectInput): ProjectSummary {
     const naming = this.resolveNaming(input);
+
     validate({ ...input, naming });
     const stored = buildStored(input, naming, input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null, this.makeId());
+
     this.writeAll([...this.readAll(), stored]);
 
     return toSummary(stored);
@@ -179,10 +181,12 @@ export class ConfigStore {
 
     const existing = projects[index];
     const naming = this.resolveNaming(input, existing);
+
     validate({ ...input, naming });
     // A blank/absent connection string on update keeps the stored secret.
     const encryptedConnection = input.baseConnectionString ? this.encrypt(input.baseConnectionString) : existing.encryptedConnection;
     const updated = buildStored(input, naming, encryptedConnection, id);
+
     projects[index] = updated;
     this.writeAll(projects);
 

@@ -101,6 +101,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
     if (!project) {
       const error = `project not found: ${projectId}`;
+
       emitFailure(onEvent, error);
 
       return { code: 1, error };
@@ -119,8 +120,10 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
+
       emitFailure(onEvent, error);
       const result: ActionResult = { code: 1, error };
+
       ports.showNotification(notifier(result));
 
       return result;
@@ -128,6 +131,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
     const connectionString = project.baseConnectionString;
     const controller = new AbortController();
+
     runControllers.set(runId, { controller, kind: request.kind, projectId });
 
     // Pre-abort any running data-diff compute: a promote/drop terminates its
@@ -202,6 +206,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       }
 
       const result: ActionResult = { code: 0 };
+
       ports.showNotification(notifier(result));
 
       return result;
@@ -220,6 +225,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
 
       emitFailure(onEvent, message);
       const result: ActionResult = { code: 1, error: message };
+
       ports.showNotification(notifier(result));
 
       return result;

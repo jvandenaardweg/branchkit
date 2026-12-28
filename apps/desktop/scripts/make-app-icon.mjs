@@ -52,9 +52,11 @@ function crc32(buf) {
 
 function chunk(type, data) {
   const len = Buffer.alloc(4);
+
   len.writeUInt32BE(data.length, 0);
   const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
   const crc = Buffer.alloc(4);
+
   crc.writeUInt32BE(crc32(body), 0);
 
   return Buffer.concat([len, body, crc]);
@@ -63,6 +65,7 @@ function chunk(type, data) {
 function pngRGBA(size, rgba) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = Buffer.alloc(13);
+
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8; // bit depth
@@ -163,6 +166,7 @@ function drawIcon(size) {
       const glyphAlpha = clamp01(strokeHalf - minDist + 0.5);
 
       const i = (y * size + x) * 4;
+
       buf[i] = Math.round(BG[0] + (GLYPH[0] - BG[0]) * glyphAlpha);
       buf[i + 1] = Math.round(BG[1] + (GLYPH[1] - BG[1]) * glyphAlpha);
       buf[i + 2] = Math.round(BG[2] + (GLYPH[2] - BG[2]) * glyphAlpha);
@@ -222,6 +226,7 @@ const pngFor = (size) => {
 };
 
 const iconsetDir = join(outDir, "icon.iconset");
+
 mkdirSync(iconsetDir, { recursive: true });
 
 for (const [name, size] of ICONSET_FILES) {

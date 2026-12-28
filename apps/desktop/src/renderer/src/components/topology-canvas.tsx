@@ -79,6 +79,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onChange = () => setReducedMotion(mq.matches);
+
     mq.addEventListener("change", onChange);
 
     return () => mq.removeEventListener("change", onChange);
@@ -321,6 +322,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     const signature = `${nodes.length}`;
     const previous = lastFitSignature.current;
+
     lastFitSignature.current = signature;
 
     // The first framing with nodes present is left to the instant `fitView` prop, so

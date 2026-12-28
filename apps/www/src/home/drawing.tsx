@@ -16,6 +16,7 @@ const time = (at?: number, takes?: number) =>
   at === undefined ? undefined : ({ "--t": `${at}s`, "--l": takes && `${takes}s` } as CSSProperties);
 
 const lit = (at?: number) => at !== undefined && "lit";
+
 export const round = (value: number) => Math.round(value * 10) / 10;
 
 /**

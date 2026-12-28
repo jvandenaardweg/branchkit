@@ -79,6 +79,7 @@ async function readMerged(repoDir: string, mains: string[]): Promise<Map<string,
 
     if (request !== null && title !== "" && !merged.has(request.branch)) {
       const [parent, tip] = parents.split(" ");
+
       merged.set(request.branch, { at, number: request.number, parent, tip, title: title.trim() });
     }
   }

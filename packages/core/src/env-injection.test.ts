@@ -21,6 +21,7 @@ describe("setEnvKey", () => {
   it("creates the file with the assignment when it does not exist", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
   });
@@ -29,6 +30,7 @@ describe("setEnvKey", () => {
     const dir = await tmp();
     const file = join(dir, ".env");
     const mode = async (): Promise<number> => (await stat(file)).mode & 0o777;
+
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await mode()).toBe(0o600);
     await chmod(file, 0o644);
@@ -39,6 +41,7 @@ describe("setEnvKey", () => {
   it("replaces the key in place, preserving other lines", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     await writeFile(file, "FOO=1\nDATABASE_URL=old\nBAR=2\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/new");
     expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/new\nBAR=2\n");
@@ -47,6 +50,7 @@ describe("setEnvKey", () => {
   it("appends the key when the file exists but lacks it", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     await writeFile(file, "FOO=1\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/db\n");
@@ -55,6 +59,7 @@ describe("setEnvKey", () => {
   it("preserves a CRLF ending on a non-final target line", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     await writeFile(file, "DATABASE_URL=old\r\nBAR=2\r\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/new");
     expect(await readFile(file, "utf8")).toBe("DATABASE_URL=postgres://x/new\r\nBAR=2\r\n");
@@ -63,6 +68,7 @@ describe("setEnvKey", () => {
   it("preserves a CRLF ending when the target key is the final line", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     // Regression: the trailing \r\n was stripped before the split, so the last
     // line's CRLF was silently converted to a bare LF.
     await writeFile(file, "FOO=1\r\nDATABASE_URL=old\r\n");
@@ -73,6 +79,7 @@ describe("setEnvKey", () => {
   it("writes an export line in shell format", async () => {
     const dir = await tmp();
     const file = join(dir, ".envrc");
+
     setEnvKey(file, "DATABASE_URL", "postgres://x/db", "shell");
     expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
   });
@@ -88,6 +95,7 @@ describe("setEnvKey", () => {
 
   it("updates the last of several lines that set the key: the one loaders use", async () => {
     const file = join(await tmp(), ".env");
+
     await writeFile(file, "DATABASE_URL=a\nFOO=1\nDATABASE_URL=b\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/new");
     expect(await readFile(file, "utf8")).toBe("DATABASE_URL=a\nFOO=1\nDATABASE_URL=postgres://x/new\n");
@@ -96,6 +104,7 @@ describe("setEnvKey", () => {
   it("shell format updates an existing export line in place", async () => {
     const dir = await tmp();
     const file = join(dir, ".envrc");
+
     await writeFile(file, "export DATABASE_URL=old\nexport OTHER=1\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/new", "shell");
     expect(await readFile(file, "utf8")).toBe("export DATABASE_URL=postgres://x/new\nexport OTHER=1\n");
@@ -104,6 +113,7 @@ describe("setEnvKey", () => {
   it("rewrites a plain KEY= line in place when switching to shell format", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     await writeFile(file, "DATABASE_URL=old\n");
     setEnvKey(file, "DATABASE_URL", "postgres://x/new", "shell");
     // No stale duplicate — the existing line is matched regardless of format.
@@ -113,13 +123,16 @@ describe("setEnvKey", () => {
   it("skips the write when the file already holds the exact value", async () => {
     const dir = await tmp();
     const file = join(dir, ".env");
+
     await writeFile(file, "FOO=1\nDATABASE_URL=postgres://x/db\n");
     const before = await stat(file);
+
     // A rewrite would bump mtime and trip env-file watchers; a byte-identical
     // result must not touch the file at all.
     await new Promise((resolveSleep) => setTimeout(resolveSleep, 10));
     setEnvKey(file, "DATABASE_URL", "postgres://x/db");
     const after = await stat(file);
+
     expect(after.mtimeMs).toBe(before.mtimeMs);
     expect(await readFile(file, "utf8")).toBe("FOO=1\nDATABASE_URL=postgres://x/db\n");
   });
@@ -128,17 +141,20 @@ describe("setEnvKey", () => {
 describe("detectInjectionTarget", () => {
   it("falls back to .env.local (dotenv) in an empty worktree", async () => {
     const dir = await tmp();
+
     expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.local", format: "dotenv" });
   });
 
   it("picks .envrc as shell when only it exists", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".envrc"), "");
     expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".envrc", format: "shell" });
   });
 
   it("skips a committed .env, falling back to the gitignored .env.local", async () => {
     const dir = await tmp();
+
     // Plain .env is commonly git-tracked, so it is deliberately NOT a detection
     // target — we must not write the password-bearing URL into a committed file.
     await writeFile(join(dir, ".env"), "");
@@ -147,6 +163,7 @@ describe("detectInjectionTarget", () => {
 
   it("prefers .env.local over .envrc and .env by precedence", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".env"), "");
     await writeFile(join(dir, ".envrc"), "");
     await writeFile(join(dir, ".env.local"), "");
@@ -155,6 +172,7 @@ describe("detectInjectionTarget", () => {
 
   it("prefers .env.development.local at the top of the order", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".env.local"), "");
     await writeFile(join(dir, ".env.development.local"), "");
     expect(detectInjectionTarget(dir)).toEqual({ targetFile: ".env.development.local", format: "dotenv" });
@@ -165,6 +183,7 @@ describe("injectConnection", () => {
   it("does only what its mode says, whatever else is filled in", async () => {
     const dir = await tmp();
     const all = { command: "touch ran", key: "DATABASE_URL", targetFile: ".env.local" };
+
     expect(await injectConnection({ ...all, mode: "display" }, dir, "postgres://x/db")).toEqual({ connectionString: "postgres://x/db" });
     expect(await readdir(dir)).toEqual([]);
 
@@ -185,12 +204,14 @@ describe("injectConnection", () => {
 
   it("file mode writes export lines when it is told to", async () => {
     const dir = await tmp();
+
     await injectConnection({ format: "shell", key: "DATABASE_URL", mode: "file", targetFile: "env.sh" }, dir, "postgres://x/db");
     expect(await readFile(join(dir, "env.sh"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
   });
 
   it("overwrites an existing value rather than skipping (repair path)", async () => {
     const dir = await tmp();
+
     // e.g. a copy-files convention propagated the root .env.local pointing at base
     await writeFile(join(dir, ".env.local"), "DATABASE_URL=postgres://x/base\n");
     await injectConnection({ mode: "file", targetFile: ".env.local", key: "DATABASE_URL" }, dir, "postgres://x/branch");
@@ -209,6 +230,7 @@ describe("injectConnection", () => {
 
     expect(outcome.shadowConnectionString).toBe("postgres://x/db_shadow");
     const content = await readFile(join(dir, ".env.local"), "utf8");
+
     expect(content).toContain("DATABASE_URL=postgres://x/db");
     expect(content).toContain("SHADOW_DATABASE_URL=postgres://x/db_shadow");
   });
@@ -231,8 +253,10 @@ describe("injectConnection", () => {
 
   it("auto-detect writes the detected .envrc with export format", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".envrc"), "");
     const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", autoDetect: true }, dir, "postgres://x/db");
+
     expect(outcome.wroteFile).toBe(join(dir, ".envrc"));
     expect(await readFile(join(dir, ".envrc"), "utf8")).toBe("export DATABASE_URL=postgres://x/db\n");
   });
@@ -240,12 +264,14 @@ describe("injectConnection", () => {
   it("auto-detect creates .env.local (dotenv) when no env file exists", async () => {
     const dir = await tmp();
     const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", autoDetect: true }, dir, "postgres://x/db");
+
     expect(outcome.wroteFile).toBe(join(dir, ".env.local"));
     expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://x/db\n");
   });
 
   it("explicit settings bypass detection even when other env files exist", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".envrc"), "");
 
     const outcome = await injectConnection(
@@ -279,6 +305,7 @@ describe("injectConnection", () => {
   it("command mode names the variable it was set up with, else DATABASE_URL, and gives the command no input to wait for", async () => {
     const dir = await tmp();
     const command = 'cat > in.txt; printf "%s" "$BRANCHKIT_ENV_KEY" > out.txt';
+
     await injectConnection({ command, key: "PG_URL", mode: "command" }, dir, "postgres://x/db");
     expect(await readFile(join(dir, "out.txt"), "utf8")).toBe("PG_URL");
     expect(await readFile(join(dir, "in.txt"), "utf8")).toBe("");
@@ -315,6 +342,7 @@ describe("injectConnection", () => {
     // The grandchild writes its pid to a file (the command's stdout goes to our stderr).
     const dir = await tmp();
     const pidFile = join(dir, "pid.txt");
+
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let promise: Promise<unknown>;
 
@@ -332,6 +360,7 @@ describe("injectConnection", () => {
     }
 
     const pid = Number((await readFile(pidFile, "utf8")).trim());
+
     await expect(promise).rejects.toThrow(/timed out/);
     await expect.poll(() => isRunning(pid)).toBe(false);
   });
@@ -339,6 +368,7 @@ describe("injectConnection", () => {
   it("file mode with an empty target file writes nothing", async () => {
     const dir = await tmp();
     const outcome = await injectConnection({ mode: "file", key: "DATABASE_URL", targetFile: "" }, dir, "postgres://x/db");
+
     expect(outcome).toEqual({ connectionString: "postgres://x/db" });
     expect(await readdir(dir)).toEqual([]);
   });
@@ -347,6 +377,7 @@ describe("injectConnection", () => {
 describe("files a connection string must not be written to", () => {
   async function repo(): Promise<string> {
     const dir = await tmp();
+
     await execFileAsync("git", ["init", "-q", dir]);
 
     return dir;
@@ -357,6 +388,7 @@ describe("files a connection string must not be written to", () => {
 
   it("passes over a tracked .envrc and writes .env.local instead", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".envrc"), "layout node\n");
     await execFileAsync("git", ["-C", dir, "add", ".envrc"]);
 
@@ -368,18 +400,21 @@ describe("files a connection string must not be written to", () => {
 
   it("passes over a named pipe, which would never end", async () => {
     const dir = await repo();
+
     await execFileAsync("mkfifo", [join(dir, ".env.development.local")]);
     expect((await injectConnection(auto, dir, "postgres://x/db")).wroteFile).toBe(join(dir, ".env.local"));
   });
 
   it("still writes an untracked .envrc", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".envrc"), "layout node\n");
     expect(detectInjectionTarget(dir)).toEqual({ format: "shell", targetFile: ".envrc" });
   });
 
   it("refuses when the fallback itself is tracked", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".env.local"), "A=1\n");
     await execFileAsync("git", ["-C", dir, "add", ".env.local"]);
 
@@ -389,6 +424,7 @@ describe("files a connection string must not be written to", () => {
 
   it("writes a tracked file that was chosen explicitly, and one that is not in a repository", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".env"), "A=1\n");
     await execFileAsync("git", ["-C", dir, "add", ".env"]);
 
@@ -401,6 +437,7 @@ describe("files a connection string must not be written to", () => {
 
   it("never writes through a link to another checkout's file, existing or not", async () => {
     const [main, dir] = [await repo(), await repo()];
+
     await writeFile(join(main, ".env"), "DATABASE_URL=base\n");
     await symlink(join(main, ".env"), join(dir, ".env"));
     await symlink(join(main, "missing"), join(dir, ".env.local"));
@@ -412,6 +449,7 @@ describe("files a connection string must not be written to", () => {
 
   it("sees that git tracks a file with a name that is a pattern to git", async () => {
     const dir = await repo();
+
     await mkdir(join(dir, ":"));
     await writeFile(join(dir, ":", "t.env"), "A=1\n");
     await execFileAsync("git", ["-C", dir, "add", "-A"]);
@@ -420,6 +458,7 @@ describe("files a connection string must not be written to", () => {
 
   it("sees that a submodule tracks or ignores a file, and that git tracks one whose folder is gone", async () => {
     const [dir, api] = [await repo(), await repo()];
+
     await writeFile(join(api, ".env"), "A=1\n");
     await writeFile(join(api, ".gitignore"), ".env.local\n");
     await execFileAsync("git", ["-C", api, "add", ".env", ".gitignore"]);
@@ -440,6 +479,7 @@ describe("files a connection string must not be written to", () => {
 
   it("still asks the repo around a nested one, and runs nothing that a folder with a git config names", async () => {
     const dir = await repo();
+
     await mkdir(join(dir, "api"));
     await writeFile(join(dir, "api", ".env"), "A=1\n");
     await execFileAsync("git", ["-C", dir, "add", "api/.env"]);
@@ -447,10 +487,12 @@ describe("files a connection string must not be written to", () => {
     expect(envFileProblem(dir, "api/.env")).toContain("tracked by git");
 
     const planted = join(dir, "planted");
+
     await execFileAsync("git", ["init", "-q", "--bare", planted]);
     await execFileAsync("git", ["-C", planted, "config", "core.bare", "false"]);
     await execFileAsync("git", ["-C", planted, "config", "core.worktree", planted]);
     const hook = join(dir, "hook.sh");
+
     await writeFile(hook, `#!/bin/sh\ntouch "${join(dir, "ran")}"\n`);
     await chmod(hook, 0o755);
 
@@ -476,6 +518,7 @@ describe("files a connection string must not be written to", () => {
 
   it("sees that git ignores the file that a link leads to, also a link to its folder", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".gitignore"), "/.env.local\n/conf\n/real/.env\n");
     await mkdir(join(dir, "real"));
     await writeFile(join(dir, "real", ".env"), "");
@@ -489,6 +532,7 @@ describe("files a connection string must not be written to", () => {
 
   it("goes by the file that a link leads to: git tracks that one, or only the link", async () => {
     const dir = await repo();
+
     await writeFile(join(dir, ".env.development"), "A=1\n");
     await symlink(".env.development", join(dir, ".env.local"));
     await execFileAsync("git", ["-C", dir, "add", ".env.development"]);
@@ -509,14 +553,17 @@ describe("files a connection string must not be written to", () => {
 
   it("never writes into git's own files, however they are reached", async () => {
     const dir = await tmp();
+
     execFileSync("git", ["init", "-q", dir]);
     const config = await readFile(join(dir, ".git", "config"), "utf8");
+
     await symlink(".git/config", join(dir, ".env.local"));
     await symlink(".git/hooks", join(dir, "conf"));
 
     for (const targetFile of [".git/config", ".GIT/new", ".env.local", "conf/post-merge", "packages/shop/.git"]) {
       expect(envFileProblem(dir, targetFile)).toBe(`${targetFile} is a file of git itself, which would break the repository`);
       const injection = { format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile } as const;
+
       await expect(injectConnection(injection, dir, "postgres://x/db")).rejects.toSatisfy(isRefusalError);
     }
 
@@ -532,11 +579,13 @@ describe("files a connection string must not be written to", () => {
 
   it("refuses a file in a linked directory, and allows one in a directory of its own", async () => {
     const [main, dir] = [await repo(), await repo()];
+
     await symlink(main, join(dir, "shared"));
     await mkdir(join(dir, "app"));
 
     await expect(injectConnection({ ...fixed, targetFile: "shared/.env" }, dir, "postgres://x/db")).rejects.toThrow("outside");
     const outcome = await injectConnection({ ...fixed, targetFile: "app/.env" }, dir, "postgres://x/db");
+
     expect(outcome.wroteFile).toBe(join(dir, "app", ".env"));
   });
 });

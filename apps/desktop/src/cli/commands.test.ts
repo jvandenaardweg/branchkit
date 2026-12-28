@@ -23,6 +23,7 @@ async function tmpWorktree(): Promise<string> {
 describe("runEnsure", () => {
   it("clones from the snapshot and writes the env file into the worktree", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
@@ -51,6 +52,7 @@ describe("runEnsure", () => {
 
   it("emits a single JSON object with --json", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
@@ -63,6 +65,7 @@ describe("runEnsure", () => {
 
   it("--fresh refreshes the snapshot from base before cloning", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const wt = await tmpWorktree();
 
@@ -74,6 +77,7 @@ describe("runEnsure", () => {
 
   it("--fresh leaves the snapshot alone when the database already exists (nothing is cloned)", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
@@ -87,6 +91,7 @@ describe("runEnsure", () => {
   it("provisions the database linked to the worktree after its branch was renamed, and records the link", async () => {
     const token = "wt_aaaaaaaaaaaa";
     const { deps, pg } = fakeDeps({ branch: "feature/renamed", link: { liveTokens: [token], token } });
+
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap", worktreeBranch: "feature/foo", worktreeToken: token });
@@ -105,6 +110,7 @@ describe("runEnsure", () => {
 
   it("refuses a detached HEAD worktree", async () => {
     const { deps } = fakeDeps({ branch: null });
+
     await expect(runEnsure({ worktree: "/wt", json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
 
@@ -139,6 +145,7 @@ describe("runEnsure", () => {
 
   it("prints only the database name when injection is display-only (no env file written)", async () => {
     const { deps, pg } = fakeDeps({ entry: entry({ injection: { mode: "display" } }) });
+
     seedServer(pg);
     const wt = await tmpWorktree();
     const { print, lines } = collectPrint();
@@ -152,6 +159,7 @@ describe("runEnsure", () => {
 describe("runRemoved", () => {
   it("goes by the token, not a recorded path, while the worktree directory exists", async () => {
     const { deps, pg } = fakeDeps({ branch: "feature/foo", link: { liveTokens: ["wt_bbbbbbbbbbbb"], token: null }, paths: ["/wt"] });
+
     seedWorktreeDb(pg);
     pg.dbs.add("app_wt_other");
     pg.comments.set("app_wt_other", { worktreePath: "/wt", worktreeToken: "wt_bbbbbbbbbbbb" });
@@ -179,6 +187,7 @@ describe("runRemoved", () => {
 
   it("marks (default policy) and keeps the database", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+
     seedWorktreeDb(pg);
 
     await runRemoved({ worktree: "/wt" }, deps);
@@ -190,12 +199,15 @@ describe("runRemoved", () => {
 
   it("--json reports what it did on stdout, and prints nothing without it", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+
     seedWorktreeDb(pg);
     const json = collectPrint();
+
     await runRemoved({ json: true, worktree: "/wt" }, deps, json.print);
     expect(json.lines.map((l) => JSON.parse(l))).toEqual([{ action: "marked", dbName: "app_wt_feature_foo" }]);
 
     const plain = collectPrint();
+
     await runRemoved({ worktree: "/wt" }, deps, plain.print);
     expect(plain.lines).toEqual([]);
   });
@@ -265,6 +277,7 @@ describe("runRemoved", () => {
 
   it("leaves the database of another worktree alone, also when that one is on another branch by now", async () => {
     const { deps, pg } = fakeDeps({ entry: AUTO_DROP, link: { liveTokens: [MINE, THEIRS], token: MINE }, paths: ["/wt"] });
+
     seedWorktreeDb(pg);
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreePath: "/other", worktreeToken: THEIRS });
     const { lines, print } = collectPrint();
@@ -315,13 +328,16 @@ describe("runRemoved", () => {
     git("init", "-q", "-b", "main");
     git("commit", "-q", "--allow-empty", "-m", "one");
     const wt = join(root, "wt");
+
     git("worktree", "add", "-q", "-b", "feature/foo", wt);
     const adminDir = join(root, ".git", "worktrees", "wt");
+
     git("-C", wt, "checkout", "-q", "--detach");
     expect(await DEFAULT_DEPS.getRebasingBranch(wt)).toBeNull();
     await mkdir(join(adminDir, "rebase-merge"));
     await writeFile(join(adminDir, "rebase-merge", "head-name"), "refs/heads/feature/foo\n");
     const before = await readdir(adminDir);
+
     expect(await DEFAULT_DEPS.getRebasingBranch(wt)).toBe("feature/foo");
     expect(await readdir(adminDir)).toEqual(before);
     expect(await DEFAULT_DEPS.getRebasingBranch(join(root, "gone"))).toBeNull();
@@ -448,6 +464,7 @@ describe("runRemoved", () => {
 
       pg.dbs.add("app_wt_foo");
       const meta = { clonedAt: "x", worktreeBranch: "foo", worktreeBranchId: id, worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" };
+
       pg.comments.set("app_wt_foo", meta);
       const { lines, print } = collectPrint();
 
@@ -496,6 +513,7 @@ describe("runRemoved", () => {
     });
 
     const { linkState } = deps;
+
     // git gives the root of the worktree.
     deps.linkState = () => linkState("/wt");
     pg.dbs.add("app_wt_feature_foo");
@@ -519,6 +537,7 @@ describe("runRemoved", () => {
       // By its name, and by its link.
       for (const worktreeToken of [undefined, "wt_aaaaaaaaaaaa"]) {
         const link: Record<string, string> = worktreeToken === undefined ? {} : { worktreeToken };
+
         pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreeRepo, ...link });
 
         await runRemoved({ worktree: "/wt" }, deps);
@@ -532,9 +551,11 @@ describe("runRemoved", () => {
   it("does not drop the database of another branch when the repo was moved after a rename", async () => {
     const dir = await realpath(await tmpWorktree());
     const git = (repo: string, ...args: string[]): string => execFileSync("git", ["-C", join(dir, repo), ...args], { encoding: "utf8" });
+
     execFileSync("git", ["init", "-q", "-b", "main", join(dir, "repo")]);
     git("repo", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
     const wt = join(dir, "wt");
+
     git("repo", "worktree", "add", "-q", "-b", "one", wt);
 
     const { deps, pg } = fakeDeps({
@@ -569,6 +590,7 @@ describe("runRemoved", () => {
     // git lists the canonical path; the hook hands us a symlink to the same directory.
     const real = await realpath(await tmpWorktree());
     const link = join(await tmpWorktree(), "link");
+
     await symlink(real, link);
 
     const { deps, pg } = fakeDeps({
@@ -603,6 +625,7 @@ describe("runRemoved", () => {
 
   it("is a graceful no-op when the directory is gone and no repo was given", async () => {
     const { deps, calls } = fakeDeps({ paths: [] });
+
     await runRemoved({ worktree: "/wt" }, deps);
     expect(calls).toEqual([]);
   });
@@ -626,6 +649,7 @@ describe("runRemoved", () => {
 describe("runList", () => {
   it("lists this project's databases with provenance tags", async () => {
     const { deps, pg } = fakeDeps();
+
     seedWorktreeDb(pg, "app_wt_feature_foo");
     pg.dbs.add("app_wt_feature_foo_shadow");
     pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
@@ -639,6 +663,7 @@ describe("runList", () => {
 
   it("emits a single JSON array of name+meta rows with --json", async () => {
     const { deps, pg } = fakeDeps();
+
     seedWorktreeDb(pg, "app_wt_feature_foo");
     const { print, lines } = collectPrint();
 
@@ -646,12 +671,14 @@ describe("runList", () => {
 
     expect(lines).toHaveLength(1);
     const rows = JSON.parse(lines[0]) as Array<{ meta: { clonedFrom?: string }; name: string }>;
+
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: "app_wt_feature_foo", meta: { clonedFrom: "app_snap" } });
   });
 
   it("resolves the start dir from --worktree and tags protected / worktree-removed databases", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     pg.dbs.add("app_wt_pinned");
     pg.comments.set("app_wt_pinned", { clonedFrom: "app_snap", clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
     pg.dbs.add("app_wt_gone");
@@ -667,6 +694,7 @@ describe("runList", () => {
 
   it("falls back to the current working directory when neither repo nor worktree is given", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedWorktreeDb(pg, "app_wt_feature_foo");
 
     await runList({ json: false }, deps, () => {});
@@ -763,9 +791,11 @@ describe("status --data / promote data line", () => {
 
   async function dataDeps(options: Parameters<typeof fakeDeps>[0] = {}) {
     const { deps, pg, calls } = fakeDeps(options);
+
     seedServer(pg);
     seedWorktreeDb(pg);
     const context = withDataDiffTables(await deps.buildCliContext("/seed"));
+
     deps.buildCliContext = () => Promise.resolve(context);
 
     return { calls, deps, pg };
@@ -797,6 +827,7 @@ describe("status --data / promote data line", () => {
     await runStatus({ worktree: "/wt", json: false, data: true }, deps, print);
 
     const text = lines.join("\n");
+
     expect(text).toContain("events: new table, 1 row");
     expect(text).toContain("audit.audit_log: new table, 2 rows");
     expect(text).toContain("legacy: only in base, 3 rows (lost on promote)");
@@ -809,6 +840,7 @@ describe("status --data / promote data line", () => {
   it("status --data degrades to an error note when the comparison fails", async () => {
     // Plain FakePg: the engine's first session GUC is unhandled SQL and throws.
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
@@ -817,6 +849,7 @@ describe("status --data / promote data line", () => {
     expect(lines.join("\n")).toContain("data:      comparison failed — fake: unhandled SQL");
 
     const { print: printJson, lines: jsonLines } = collectPrint();
+
     await runStatus({ worktree: "/wt", json: true, data: true }, deps, printJson);
     expect(JSON.parse(jsonLines[0]).dataDiffError).toContain("unhandled SQL");
   });
@@ -831,12 +864,14 @@ describe("status --data / promote data line", () => {
 
   it("omits the data line when the diff fails — it never gates a promote", async () => {
     const { deps, pg, calls } = fakeDeps({ confirmAnswer: false, interactive: true });
+
     seedServer(pg);
     seedWorktreeDb(pg);
 
     await runPromote({ worktree: "/wt", json: false, yes: false }, deps, () => {});
 
     const [, prompt] = calls.find(([name]) => name === "confirm") ?? [];
+
     expect(prompt).toContain("This OVERWRITES");
     expect(prompt).not.toContain("Data:");
   });
@@ -845,6 +880,7 @@ describe("status --data / promote data line", () => {
 describe("runCreate", () => {
   it("confirms, then drops and re-clones from the snapshot (destroying branch-local data)", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
@@ -862,6 +898,7 @@ describe("runCreate", () => {
 
   it("aborts without touching the database when the confirmation is declined", async () => {
     const { deps, pg } = fakeDeps({ confirmAnswer: false });
+
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedFrom: "app_snap" });
@@ -876,6 +913,7 @@ describe("runCreate", () => {
 
   it("uses the branch positional override instead of the checked-out branch", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const wt = await tmpWorktree();
 
@@ -886,6 +924,7 @@ describe("runCreate", () => {
 
   it("refuses a pinned database (core guard) even with --yes", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
@@ -898,6 +937,7 @@ describe("runCreate", () => {
 describe("runDrop", () => {
   it("confirms, drops the database and its provenance-confirmed shadow", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedWorktreeDb(pg);
     pg.dbs.add("app_wt_feature_foo_shadow");
     pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
@@ -913,15 +953,19 @@ describe("runDrop", () => {
 
   it("aborts on decline and emits JSON with --json", async () => {
     const declined = fakeDeps({ confirmAnswer: false });
+
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
+
     await runDrop({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
     expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dbs.has("app_wt_feature_foo")).toBe(true);
 
     const accepted = fakeDeps();
+
     seedWorktreeDb(accepted.pg);
     const json = collectPrint();
+
     await runDrop({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
     expect(JSON.parse(json.lines[0])).toEqual({ dropped: "app_wt_feature_foo" });
   });
@@ -930,12 +974,14 @@ describe("runDrop", () => {
 describe("runPromote", () => {
   it("refuses up front (exit-2 refusal) when the bundled pg tools are absent", async () => {
     const { deps, calls } = fakeDeps({ pgTools: false });
+
     await expect(runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(/bundled Postgres tools/);
     expect(calls).toEqual([]); // fails before any context/confirm work
   });
 
   it("confirms, then promotes via dump/restore with base preserved as a backup", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedServer(pg);
     seedWorktreeDb(pg);
     pg.applied.set("app_dev", []);
@@ -994,6 +1040,7 @@ describe("runPromote", () => {
 
   it("refuses a [branch] override no worktree has checked out", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
 
     await expect(runPromote({ branch: "nowhere", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(
@@ -1003,12 +1050,14 @@ describe("runPromote", () => {
 
   it("--fetch fetches the primary checkout before the confirm prompt and the origin guard", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedServer(pg);
     seedWorktreeDb(pg);
 
     await runPromote({ fetch: true, json: false, worktree: "/wt", yes: true }, deps, () => {});
 
     const index = (name: string) => calls.findIndex(([call]) => call === name);
+
     expect(calls[index("fetchOrigin")]).toEqual(["fetchOrigin", "/repo"]);
     expect(index("fetchOrigin")).toBeLessThan(index("confirm"));
     expect(index("fetchOrigin")).toBeLessThan(index("resolveOriginMigrations"));
@@ -1016,6 +1065,7 @@ describe("runPromote", () => {
 
   it("--fetch failure aborts the promote before the prompt or any database work", async () => {
     const { deps, pg, calls } = fakeDeps({ fetchError: new Error("git fetch origin failed: auth") });
+
     seedServer(pg);
     seedWorktreeDb(pg);
 
@@ -1031,10 +1081,12 @@ describe("runPromote", () => {
     // Everything local agrees, but origin (as fetched) carries m3 nobody pulled yet.
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+
     seedServer(pg);
     seedWorktreeDb(pg);
 
     const run = runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {});
+
     await expect(run).rejects.toThrow(/behind origin\/main.*Pull main first/s);
     await expect(runPromote({ json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(isRefusalError);
     expect(pg.dumps).toEqual([]);
@@ -1042,17 +1094,21 @@ describe("runPromote", () => {
 
   it("aborts on decline; emits JSON on success with --json", async () => {
     const declined = fakeDeps({ confirmAnswer: false });
+
     seedServer(declined.pg);
     seedWorktreeDb(declined.pg);
     const aborted = collectPrint();
+
     await runPromote({ json: false, worktree: "/wt", yes: false }, declined.deps, aborted.print);
     expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.dumps).toEqual([]);
 
     const accepted = fakeDeps();
+
     seedServer(accepted.pg);
     seedWorktreeDb(accepted.pg);
     const json = collectPrint();
+
     await runPromote({ json: true, worktree: "/wt", yes: true }, accepted.deps, json.print);
     expect(JSON.parse(json.lines[0])).toEqual({ promoted: "app_wt_feature_foo" });
   });
@@ -1084,12 +1140,14 @@ describe("runStatus", () => {
   it("reports the same behind/promotable verdict the app derives, with the offending migrations listed", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1", "m2"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter });
+
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
 
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
+
     expect(text).toContain("branch:    feature/foo");
     expect(text).toContain("database:  app_wt_feature_foo");
     expect(text).toContain("cloned:    2026-01-01T00:00:00.000Z (from app_snap)");
@@ -1102,17 +1160,20 @@ describe("runStatus", () => {
 
   it("--fetch runs git fetch against the primary checkout before resolving origin state", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedWorktreeDb(pg);
 
     await runStatus({ fetch: true, json: true, worktree: "/wt" }, deps, () => {});
 
     const fetchIndex = calls.findIndex(([call]) => call === "fetchOrigin");
+
     expect(calls[fetchIndex]).toEqual(["fetchOrigin", "/repo"]);
     expect(calls.findIndex(([call]) => call === "resolveOriginMigrations")).toBeGreaterThan(fetchIndex);
   });
 
   it("never fetches without --fetch", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedWorktreeDb(pg);
 
     await runStatus({ json: true, worktree: "/wt" }, deps, () => {});
@@ -1122,6 +1183,7 @@ describe("runStatus", () => {
 
   it("--fetch failure is a hard failure, not a stale-but-green status", async () => {
     const { deps, pg } = fakeDeps({ fetchError: new Error("git fetch origin failed: host unreachable") });
+
     seedWorktreeDb(pg);
 
     await expect(runStatus({ fetch: true, json: true, worktree: "/wt" }, deps, () => {})).rejects.toThrow(/host unreachable/);
@@ -1130,6 +1192,7 @@ describe("runStatus", () => {
   it("emits the full assessment as JSON with --json", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter });
+
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
 
@@ -1150,6 +1213,7 @@ describe("runStatus", () => {
     // Origin (as fetched) has m3; neither the main checkout nor the worktree has it.
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
 
@@ -1164,12 +1228,14 @@ describe("runStatus", () => {
   it("prints the pull-main advice for behind-origin in human output", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m3"] });
+
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
 
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
+
     expect(text).toContain("behind origin (on origin, not pulled to main):");
     expect(text).toContain("    m3");
     expect(text).toContain("main checkout: 1 migration(s) behind origin/main — pull main");
@@ -1178,6 +1244,7 @@ describe("runStatus", () => {
   it("labels a fully-merged-upstream ahead set with the pull advice", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1", "m2"] }, { app_wt_feature_foo: ["m1", "m2"] });
     const { deps, pg } = fakeDeps({ adapter, originMigrations: ["m1", "m2"] });
+
     seedWorktreeDb(pg);
     const { print, lines } = collectPrint();
 
@@ -1189,6 +1256,7 @@ describe("runStatus", () => {
   it("marks a safe-to-promote worktree and surfaces pin + promote provenance", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter });
+
     seedWorktreeDb(pg);
 
     pg.comments.set("app_wt_feature_foo", {
@@ -1202,6 +1270,7 @@ describe("runStatus", () => {
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
+
     expect(text).toContain("migrations: in_sync — safe to promote");
     expect(text).toContain("protected: yes");
     expect(text).toContain("promoted:  2026-02-01T00:00:00.000Z");
@@ -1214,6 +1283,7 @@ describe("runStatus", () => {
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
 
     const text = lines.join("\n");
+
     expect(text).toContain("does not exist — run `branchkit-desktop ensure`");
     expect(text).toContain("migrations: unverified (no migration adapter configured)");
   });
@@ -1224,6 +1294,7 @@ describe("worktree default resolution", () => {
     const worktree = await tmpWorktree();
     const nested = join(worktree, "nested");
     const folder = join(nested, "packages", "db");
+
     await mkdir(folder, { recursive: true });
     const record = (path: string, branch: string): string => `worktree ${path}\nHEAD a\nbranch refs/heads/${branch}\n`;
 
@@ -1241,6 +1312,7 @@ describe("worktree default resolution", () => {
 
   it("defaults the target worktree to the current directory", async () => {
     const { deps, calls } = fakeDeps();
+
     await runStatus({ json: true }, deps, () => {});
     expect(calls).toContainEqual(["context", resolve(process.cwd()), undefined]);
   });

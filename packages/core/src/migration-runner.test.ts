@@ -45,6 +45,7 @@ describe("runMigrateCommand", () => {
 
   it("streams stderr lines to the event log", async () => {
     const { events, onEvent } = recorder();
+
     await runMigrateCommand({ command: "echo oops 1>&2", connectionString: CONN, cwd: process.cwd(), onEvent });
     expect(events).toContainEqual({ type: "log", data: "oops" });
   });
@@ -64,6 +65,7 @@ describe("runMigrateCommand", () => {
 
   it("exposes the connection string as DATABASE_URL to the command", async () => {
     const { events, onEvent } = recorder();
+
     await runMigrateCommand({ command: 'printf "%s" "$DATABASE_URL"', connectionString: CONN, cwd: process.cwd(), onEvent });
     expect(events).toContainEqual({ type: "log", data: CONN });
   });
@@ -84,12 +86,14 @@ describe("runMigrateCommand", () => {
     const { events, onEvent } = recorder();
     const controller = new AbortController();
     const timers = vi.spyOn(globalThis, "clearTimeout");
+
     await runMigrateCommand({ command: "cat; echo read", connectionString: CONN, cwd: process.cwd(), onEvent, signal: controller.signal });
     expect(events).toEqual([{ type: "log", data: "read" }]);
     // A timer that is left would keep the process alive for five minutes, and a listener would kill whatever got its pid.
     expect(timers).toHaveBeenCalled();
     timers.mockRestore();
     const kill = vi.spyOn(process, "kill");
+
     controller.abort();
     expect(kill).not.toHaveBeenCalled();
     kill.mockRestore();
@@ -124,6 +128,7 @@ describe("runMigrateCommand", () => {
     });
 
     const pid = await grandchildPid;
+
     expect(await isRunning(pid)).toBe(true);
     controller.abort();
 

@@ -183,10 +183,12 @@ describe("a newer version", () => {
 
   it("is told to an agent as a fact, and leaves the JSON alone", async () => {
     const { code, err, out } = await agent("a", "ls", "--worktree", "/nowhere", "--json");
+
     expect({ code, err: err.includes("available") }).toEqual({ code: 2, err: false });
     expect(JSON.parse(out)).toMatchObject({ refused: true });
 
     const skill = (await invoke(["skill"])).out;
+
     expect(await agent("a", "skill", "--json")).toEqual({ code: 0, err: FOR_AN_AGENT, out: skill });
     expect((await agent("b", "skill")).err).toBe("");
     // The person hears it too.
@@ -232,6 +234,7 @@ describe("a newer version", () => {
 
   it("starts green on a terminal, and has no colour in a file or for an agent", async () => {
     const terminal = { color: true, interactive: true, loading: () => undefined };
+
     expect((await invoke(["skill"], terminal)).err).toBe(FOR_A_PERSON.replace(/^\n(.*)/, "\n\u001B[32m$1\u001B[39m"));
     vi.stubEnv("CLAUDECODE", "1");
     expect((await invoke(["skill"], terminal)).err).toBe(FOR_AN_AGENT);
@@ -250,6 +253,7 @@ describe("a newer version", () => {
     await person("skill");
     later(25);
     const { code, err } = await person("ls", "--worktree", "/nowhere");
+
     expect({ code, told: err.includes("available") }).toEqual({ code: 2, told: false });
   });
 
@@ -278,6 +282,7 @@ describe("a newer version", () => {
       "Branchkit 0.4.0 is also a program that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
 
     const terminal = { color: true, interactive: true, loading: () => undefined };
+
     expect((await invoke(["skill"], terminal)).err).toBe(`\n\u001B[32m${text}\u001B[39m`);
     expect((await person("skill")).err).toBe("");
     expect((await agent("a", "skill")).err).toBe(`\n${text}`);
@@ -299,8 +304,10 @@ describe("when the look goes wrong", () => {
   it("holds a command up for a second at most, and looks again an hour later", async () => {
     releases.hang(true);
     const start = performance.now();
+
     expect(await person("skill")).toMatchObject({ code: 0, err: "" });
     const first = performance.now() - start;
+
     expect(first).toBeGreaterThan(900);
     expect(first).toBeLessThan(3000);
 
@@ -316,6 +323,7 @@ describe("when the look goes wrong", () => {
   it("looks again an hour after a command that failed before the answer was there", async () => {
     releases.hang(true);
     const start = performance.now();
+
     expect((await person("ls", "--worktree", "/nowhere")).code).toBe(2);
     expect(performance.now() - start).toBeLessThan(900);
 
@@ -348,6 +356,7 @@ describe("when the look goes wrong", () => {
     const before = readFileSync(cache(), "utf8");
     // What another command has open while this one writes.
     const reader = openSync(cache(), "r");
+
     await agent("a", "skill");
     expect(readFileSync(reader, "utf8")).toBe(before);
     closeSync(reader);
@@ -394,6 +403,7 @@ describe("when the look goes wrong", () => {
 
   it("looks again after 0.2.0, which kept no changelog", async () => {
     const release = { notes: "### Features\n\n* one", sha256: "a".repeat(64), version: "0.4.0" };
+
     writeCache(JSON.stringify({ checkedAt: Date.now(), release }));
     expect((await person("skill")).err).toBe(FOR_A_PERSON);
   });
@@ -432,6 +442,7 @@ describe("after an update that breaks something", () => {
     later(2);
     running.version = "0.5.0";
     const both = AFTER_AN_UPDATE.replace("0.4.0, with 1 breaking change.", "0.5.0, with 2 breaking changes.");
+
     expect((await agent("a", "skill")).err).toBe(both);
   });
 
@@ -447,6 +458,7 @@ describe("after an update that breaks something", () => {
     ["option", "unknown option '--gone'", ["diff", "--gone"]],
   ])("tells it when the %s that worked before is gone", async (_what, error, argv) => {
     const { code, err } = await agent("a", ...argv);
+
     expect(code).toBe(2);
     expect(err).toContain(`error: ${error}`);
     expect(err.endsWith(AFTER_AN_UPDATE)).toBe(true);

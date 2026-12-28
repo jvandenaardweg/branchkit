@@ -70,6 +70,7 @@ export function allowCommands(home: string = homedir()): string {
   const settings = readSettings(path);
   const allow = allowList(settings);
   const permissions = typeof settings.permissions === "object" && settings.permissions !== null ? settings.permissions : {};
+
   settings.permissions = { ...permissions, allow: [...allow, ...ALLOWED_RULES.filter((rule) => !allow.includes(rule))] };
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
@@ -159,6 +160,7 @@ export function writeNote(root: string): string[] {
       writeFileSync(path, file === "CLAUDE.md" ? "@AGENTS.md\n" : `${AGENT_NOTE}\n`, { flag: "wx" });
     } else {
       const text = readFileSync(path, "utf8");
+
       writeFileSync(path, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${AGENT_NOTE}\n`);
     }
   }

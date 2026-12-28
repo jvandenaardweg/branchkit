@@ -8,11 +8,13 @@ describe("avatarTileClasses", () => {
   it("keeps colors unique while the palette has free slots", () => {
     // Ten same-name projects force maximal hash collisions; probing must still spread them.
     const map = avatarTileClasses(projects(...Array.from({ length: 10 }, () => "clone")));
+
     expect(new Set(map.values()).size).toBe(10);
   });
 
   it("wraps to reuse instead of probing forever once the palette is exhausted", () => {
     const map = avatarTileClasses(projects(...Array.from({ length: 14 }, (_, i) => `p${i}`)));
+
     expect(map.size).toBe(14);
 
     for (const classes of map.values()) {

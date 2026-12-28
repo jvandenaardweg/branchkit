@@ -68,6 +68,7 @@ export async function planPromote(
   opts: { signal?: AbortSignal } = {}
 ): Promise<PromotePlan> {
   const { ctx, mainWorktreeRoot, naming } = context;
+
   await assertAllChecked(context, worktreePath);
   await assertPromoteSafe(ctx, await promoteRequest(ctx.migrations, mainWorktreeRoot, { source, worktreePath }));
   await assertBaseCanBeBackup(ctx, "promote");
@@ -76,6 +77,7 @@ export async function planPromote(
   // Advisory: the backup keeps every row, so a comparison that fails is no reason not to go on.
   const compared = await compareWithBase(context, source, worktreePath, { signal: opts.signal }).catch((error: unknown) => {
     const why = messageOf(error);
+
     notes.push(`warning: could not compare ${source} with ${naming.baseDbName}, so what is lost is not known: ${escapedLines(why)}`);
 
     return null;
@@ -122,6 +124,7 @@ async function finishing<T>(ctx: WorktreeOpsContext, what: string, fn: (ctx: Wor
  */
 export async function promoteBranchDb(context: CliContext, source: string, worktreePath: string): Promise<string | null> {
   const { ctx, mainWorktreeRoot } = context;
+
   await assertStillOn(context, worktreePath, source);
 
   return finishing(ctx, "promote", async (held) =>

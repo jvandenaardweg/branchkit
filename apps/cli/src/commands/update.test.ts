@@ -82,6 +82,7 @@ Bug Fixes:
     process.argv[1] = "/usr/local/bin/branchkit";
 
     const human = await cli(["update", "--check"]);
+
     expect(human).toMatchObject({ asked: [], code: 0, err: "" });
 
     expect(human.out).toMatch(
@@ -123,10 +124,12 @@ Bug Fixes:
     releases.addProgram(programFile("0.2.0"));
 
     const hint = "`branchkit update` replaces it with the program that needs no Node";
+
     expect((await cli(["update", "--check"])).out).toBe(`branchkit 0.2.0 is the newest version\n\n${hint}`);
     expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({ notes: [hint], updated: false });
     expect(installed()).toBe(cliFile("0.2.0"));
     const { code, out } = await cli(["update"]);
+
     expect({ code, title: out.split("\n")[0] }).toEqual({ code: 0, title: "installed branchkit 0.2.0 again" });
     expect(out).toContain("needs no Node any more");
     expect(installed()).toBe(programFile("0.2.0"));
@@ -167,6 +170,7 @@ describe("branchkit update to a version that breaks something", () => {
 
   it("says what breaks, and installs it on a yes", async () => {
     const { asked, code, err } = await cli(["update"], true);
+
     expect({ asked, code }).toEqual({ asked: ["This replaces branchkit 0.2.0."], code: 0 });
     expect(err).toBe("branchkit 0.4.0 has 1 breaking change:\n- `ls` is now `list`\n→ download branchkit 0.4.0");
     expect(installed()).toBe(cliFile("0.4.0"));
@@ -174,6 +178,7 @@ describe("branchkit update to a version that breaks something", () => {
 
   it("leaves everything as it is on a no", async () => {
     const { code, err, out } = await cli(["update"], false);
+
     expect({ code, out }).toEqual({ code: 0, out: "" });
     expect(err).toMatch(/- `ls` is now `list`\naborted$/);
     expect(installed()).toBe(cliFile("0.2.0"));
@@ -181,6 +186,7 @@ describe("branchkit update to a version that breaks something", () => {
 
   it("refuses when there is nobody to ask, and says what breaks", async () => {
     const human = await cli(["update"]);
+
     expect({ code: human.code, out: human.out }).toEqual({ code: 2, out: "" });
 
     expect(human.err).toBe(`branchkit 0.4.0 has 1 breaking change:
@@ -207,6 +213,7 @@ error: branchkit 0.4.0 has 1 breaking change: show the user what changes, and pa
   it("asks nothing about a version that it can't install", async () => {
     process.argv[1] = import.meta.filename;
     const { asked, code, err } = await cli(["update"], true);
+
     expect({ asked, code }).toEqual({ asked: [], code: 2 });
     expect(err).toContain("was not installed by install.sh");
     expect(JSON.parse((await cli(["update", "--json"])).out)).toMatchObject({ code: "CANT_UPDATE" });
@@ -214,6 +221,7 @@ error: branchkit 0.4.0 has 1 breaking change: show the user what changes, and pa
 
   it("passes on what goes wrong with the question itself", async () => {
     const { code, err } = await invoke(["update"], { confirm: () => Promise.reject(new Error("the terminal is gone")) });
+
     expect({ code, last: err.split("\n").at(-1) }).toEqual({ code: 1, last: "error: the terminal is gone" });
   });
 });

@@ -28,6 +28,7 @@ const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=s
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
   const errors = [];
+
   page.on("pageerror", (error) => errors.push(error.message));
 
   // Serve the build under the site's own address. Nothing comes from the network.

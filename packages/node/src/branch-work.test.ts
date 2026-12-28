@@ -54,6 +54,7 @@ describe("readBranchWork", () => {
     git("branch", "empty", "main");
 
     const work = await read();
+
     expect(work.get("add-sale")).toEqual({ commits: ["Add a sale price", "Show the sale price"], first: "Add a sale price", merged: null });
     expect(work.get("empty")).toEqual({ commits: [], first: null, merged: null });
     expect(work.has("main")).toBe(false);
@@ -70,6 +71,7 @@ describe("readBranchWork", () => {
     git("merge", "-q", "--no-ff", "main", "-m", "Merge main");
 
     const work = await read();
+
     expect(work.get("fix-tax")).toEqual({ commits: ["Add a sale price", "Fix the tax"], first: "Fix the tax", merged: null });
 
     for (const branch of ["add-sale", "new-cart"]) {
@@ -96,12 +98,14 @@ describe("readBranchWork", () => {
     start("feature/add-sale");
     commit("First");
     const tip = commit("Second");
+
     merge("feature/add-sale", "Add a sale price\n\nMore about it");
     const merged = { at: expect.any(String), number: "#12", parent: git("rev-parse", "main^1"), tip, title: "Add a sale price" };
 
     expect((await read()).get("feature/add-sale")).toEqual({ commits: [], first: null, merged: { ...merged, isSame: true } });
     git("branch", "-q", "-d", "feature/add-sale");
     const gone = (await read()).get("feature/add-sale");
+
     expect(gone).toEqual({ commits: [], first: null, merged: { ...merged, isSame: false } });
     expect(await readMergedCommits(repo, gone?.merged as MergedRequest)).toEqual(["First", "Second"]);
   });
@@ -141,6 +145,7 @@ describe("readBranchWork", () => {
     }
 
     const work = await read();
+
     expect(work.get("add-sale")?.merged).toMatchObject({ number: "!7", title: "Add a sale price" });
     expect([work.get("fix-tax"), work.get("new-cart")].map((found) => found?.merged)).toEqual([null, null]);
     expect(work.has("main")).toBe(false);
@@ -149,6 +154,7 @@ describe("readBranchWork", () => {
   it("goes by origin's main branch as well: the local one can be behind", async () => {
     const old = git("rev-parse", "main");
     const ahead = commit("work of others");
+
     git("update-ref", "refs/remotes/origin/main", ahead);
     start("add-sale");
     commit("Add a sale price");
@@ -160,6 +166,7 @@ describe("readBranchWork", () => {
   it("takes nothing in a message for a commit of its own", async () => {
     start("add-sale");
     const fake = `Odd\u001E--output=x\u001F--output=y\u001FFake`;
+
     commit(fake);
     expect((await read()).get("add-sale")?.commits).toEqual([fake]);
     merge("add-sale", fake);
@@ -184,6 +191,7 @@ it("says nothing when git fails", async () => {
 describe("readMergedCommits", () => {
   it("asks git only for hashes, and has none for a commit that is gone", async () => {
     const head = git("rev-parse", "HEAD");
+
     expect(await readMergedCommits(repo, { parent: "--output=x", tip: head })).toEqual([]);
     expect(await readMergedCommits(repo, { parent: head, tip: "HEAD" })).toEqual([]);
     expect(await readMergedCommits(repo, { parent: head, tip: "a".repeat(40) })).toEqual([]);

@@ -301,6 +301,7 @@ export async function lastFetchAt(repoDir: string): Promise<number | null> {
 
     for (const gitDir of [commonDir, ...names.map((name) => join(linked, name))]) {
       const fetched = await stat(join(gitDir, "FETCH_HEAD")).catch(() => null);
+
       value = fetched === null ? value : Math.max(value ?? 0, Math.floor(fetched.mtimeMs));
     }
   }
@@ -319,6 +320,7 @@ export async function originRemoteUrl(repoDir: string): Promise<string | null> {
   }
 
   const value = await askGit(repoDir, "remote", "get-url", "origin");
+
   originRemoteUrlCache.set(repoDir, { at: Date.now(), value });
 
   return value;
@@ -436,6 +438,7 @@ export async function readPorcelainWorktrees(repoDir: string): Promise<Porcelain
   const records = parsePorcelainWorktrees(stdout);
   // There is always a primary one: outside a repository git fails.
   const [primary] = records;
+
   primary.path = await primaryFolder(primary.path);
 
   return records;
@@ -462,6 +465,7 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   try {
     const { stdout } = await execGit(["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
     const [timestamp, subject] = stdout.trim().split("\0");
+
     value = { lastCommitAt: Number(timestamp), lastCommitSubject: subject || null };
   } catch {
     value = { lastCommitAt: null, lastCommitSubject: null };
@@ -486,6 +490,7 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 
   const ref = await askGit(worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD");
   const value = ref && ref.replace("refs/remotes/", "");
+
   defaultBranchRefCache.set(worktreePath, { at: Date.now(), value });
 
   return value;
@@ -592,6 +597,7 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
 
   try {
     const { stdout } = await execGit([...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
+
     value = stdout;
   } catch {
     value = null;
@@ -622,6 +628,7 @@ async function aheadBehind(worktreePath: string, baseRef: string | null): Promis
   }
 
   const counts = await computeAheadBehind(worktreePath, baseRef, cacheKey);
+
   aheadBehindCache.set(cacheKey, { at: Date.now(), value: counts });
 
   return counts;
@@ -652,6 +659,7 @@ async function computeAheadBehind(
   for (const base of candidates) {
     try {
       const counts = await revListCounts(worktreePath, base);
+
       aheadBehindWinnerCache.set(cacheKey, { at: Date.now(), value: base });
 
       return counts;
@@ -676,6 +684,7 @@ async function dirtyCount(worktreePath: string): Promise<number> {
     // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
     // the user's own git commands). Git-level flag, so it must precede the subcommand.
     const { stdout } = await execGit(["-C", worktreePath, "--no-optional-locks", "status", "--porcelain"]);
+
     value = stdout.split("\n").filter((line) => line.trim()).length;
   } catch {
     value = 0;

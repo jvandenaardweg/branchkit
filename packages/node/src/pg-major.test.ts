@@ -20,6 +20,7 @@ describe("toolsCompatibilityWarning", () => {
 
   it("warns when the server is newer than every bundled major", () => {
     const warning = toolsCompatibilityWarning("19.0", 19, [16, 18]);
+
     expect(warning).toContain("Postgres 19.0 is newer");
     expect(warning).toContain("v18");
   });

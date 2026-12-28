@@ -201,6 +201,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
 
         for (const [question, answer] of Object.entries(may)) {
           const [role, what] = [question.slice(0, question.indexOf(" ")), question.slice(question.indexOf(" ") + 1)];
+
           expect(await allowed(role, what), question).toBe(answer);
         }
 
@@ -221,6 +222,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
       async () => {
         const warnings: string[] = [];
         const ctx = makeCtx(undefined, ({ data }) => warnings.push(...(data.includes("could not keep") ? [data] : [])));
+
         await run("postgres", "CREATE DATABASE itest_base");
 
         // An index runs its function as the owner of the table, which needs the grant on the schema.
@@ -274,6 +276,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
         };
 
         const ctx = makeCtx({ ...server, tools: { dumpRestore } });
+
         await server.connector.withClient("postgres", (client) => client.query("CREATE DATABASE itest_base"));
         await run("itest_base", "CREATE TABLE theirs (id int); ALTER TABLE theirs OWNER TO writer; GRANT SELECT ON theirs TO dev");
 
@@ -293,6 +296,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
       "makes no copy without the %s of a function that runs with the rights of its owner",
       async (what, tag) => {
         const ctx = makeCtx();
+
         await run("postgres", "CREATE DATABASE itest_base");
 
         await run(
@@ -326,6 +330,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
         const server = serverIn(container, { name: "dev", password: "dev" });
         const ctx = makeCtx(server, ({ data }) => warnings.push(...(data.startsWith("warning:") ? [data] : [])));
         const asDev = (db: string, sql: string) => server.connector.withClient(db, (client) => client.query(sql));
+
         await asDev("postgres", "CREATE DATABASE itest_base");
         await asDev("postgres", "REVOKE CONNECT ON DATABASE itest_base FROM PUBLIC");
         await run("itest_base", "GRANT ALL ON SCHEMA public TO dev, team");
@@ -383,6 +388,7 @@ suite.each([13, 19])("a copy on Postgres %i", (major) => {
         const warnings: string[] = [];
         const server = serverIn(container, { name: "dev", password: "dev" });
         const ctx = makeCtx(server, ({ data }) => warnings.push(...(data.includes("could not keep") ? [data] : [])));
+
         await run("postgres", "CREATE ROLE owners; GRANT owners TO dev WITH INHERIT TRUE, SET FALSE");
         await run("postgres", "CREATE DATABASE itest_base OWNER owners");
         await createWorktreeDb(ctx, "itest_dev_a");

@@ -49,6 +49,7 @@ describe("mergeLines", () => {
     expect(says({ kind: "changed-deleted" })).toBe("the branch changed it, the base deleted it");
     expect(says({ kind: "deleted-changed" }, false)).toBe("the base deleted it, the branch changed it");
     const because = { columns: ["email", "team"], table: "users" };
+
     expect(says({ because, kind: "duplicate" })).toBe("the base has another row with the same email, team");
 
     expect(says({ because: { ...because, rule: "low_first" }, kind: "broken-check" })).toBe(
@@ -156,6 +157,7 @@ describe("mergeLines", () => {
 
     expect(shown).toContain("1 row in shop still points where it did: the new row stays behind\n  refunds 7  order_id");
     const held = [7, 8].map((id) => ({ columns: ["order_id"], key: [String(id)], table: "refunds" }));
+
     expect(text({ heldBack: held })).toContain("2 rows in shop still point where they did");
     expect(shown.split("\n").at(-1)).toBe("warning: shop has large objects. Those are not merged");
   });
@@ -200,9 +202,11 @@ describe("rows that stay behind", () => {
       aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [{ ...row, reason }] }, sharesIds);
 
     const only = "what stays behind is only in shop_dev_a, and goes when that is dropped or reset";
+
     expect(aboutStayed({ from: "shop_dev_a", into: "shop", stayed: [] }, false)).toBeNull();
     expect(about("its email is taken", false)).toBe(only);
     const taken = `${only}. To have a new row in shop too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that shop did not give out yet`;
+
     expect(about("its number is taken")).toBe(taken);
 
     expect(about("its number is taken", false)).toBe(

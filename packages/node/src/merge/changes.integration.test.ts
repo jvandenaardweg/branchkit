@@ -10,6 +10,7 @@ import { withClients } from "./session";
 import { replaceRows } from "./write";
 
 const suite = hasServer() ? describe : describe.skip;
+
 vi.setConfig({ testTimeout: 60_000 });
 
 const ROWS = 10_000;
@@ -58,6 +59,7 @@ suite("loading what changed", () => {
     return withClients(server.url, [db.names.start, db.names.branch, db.names.base], async (start, source, target) => {
       const catalog = await readCatalog(target);
       const change = changeOf(findTable(catalog, name), 0);
+
       await start.query("BEGIN");
       await target.query("BEGIN");
       const found = await loadChange({ source, start, target }, change, isFresh);
@@ -109,6 +111,7 @@ suite("loading what changed", () => {
   ])("reads all rows once %s or more", async (_title, written, read) => {
     await db.run("branch", `UPDATE thing SET name = 'other' WHERE id <= ${written}`);
     const { after, before, ...rest } = await load("thing", FRESH + since);
+
     expect(rest).toEqual({ found: true, read });
     expect([after.length, before.length]).toEqual([written, written]);
   });
@@ -120,6 +123,7 @@ suite("loading what changed", () => {
     await db.run("start", inStart);
     await db.run("branch", `UPDATE thing SET name = 'other' WHERE id = 7; ${inBranch}`);
     const { after, before, found } = await load("thing", FRESH + since);
+
     expect(found).toBe(true);
     expect(after).toEqual(["other", "thing 5"]);
     expect(before).toEqual([...(inBranch ? ["thing 10000"] : []), "thing 7", ...(inBranch ? ["thing 9999"] : [])]);
@@ -130,6 +134,7 @@ suite("loading what changed", () => {
       const change = changeOf(findTable(await readCatalog(client), "thing"), 0);
       const { added, after, before, gone, merged, table } = change;
       const half = ROWS / 2;
+
       await createRows(client, table, [before, after]);
 
       // It changed the first half, and took as many rows out.
@@ -166,6 +171,7 @@ suite("loading what changed", () => {
   it("reads only the groups of rows that differ when it can't tell when they were written", async () => {
     await db.run("branch", "DELETE FROM thing WHERE id = 5; UPDATE thing SET name = 'other' WHERE id = 9000");
     const { read, ...rest } = await load("thing", null);
+
     expect(rest).toEqual({ after: ["other"], before: ["thing 5", "thing 9000"], found: true });
     expect(Math.max(...read)).toBeLessThan(ROWS / 10);
     expect(Math.min(...read)).toBeGreaterThan(0);

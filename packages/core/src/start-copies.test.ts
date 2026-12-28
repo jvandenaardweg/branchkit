@@ -40,6 +40,7 @@ const promoteRequest = (source: string) => ({ mainWorktreePath: "/main", source,
  */
 function project() {
   const pg = new FakePg();
+
   pg.dbs.add("app_dev");
   pg.applied.set("app_dev", ["v1"]);
   const events: WorktreeOpEvent[] = [];
@@ -79,6 +80,7 @@ function project() {
     /** The data `db` began with, as its start has it now. */
     startData: (db: string): unknown => {
       const starts = startsOf(db);
+
       expect(new Set(starts.map(data)).size, `${db} has one start: ${starts}`).toBe(1);
 
       return pg.applied.get(starts[0]);
@@ -90,6 +92,7 @@ function project() {
 describe("the start of a branch", () => {
   it("is the snapshot, shared by the branches cloned from the same data", async () => {
     const { copies, ctx, pg, startsOf } = project();
+
     await createWorktreeDb(ctx, A);
     await ensureWorktreeDb(ctx, B);
 
@@ -104,11 +107,13 @@ describe("the start of a branch", () => {
 
   it("is copied before the snapshot gets base's new data", async () => {
     const { changeBase, copies, ctx, events, pg, startData, startsOf } = project();
+
     await createWorktreeDb(ctx, A);
     changeBase("v2");
     await createWorktreeDb(ctx, B);
 
     const kept = startDbName("app_dev", pg.comments.get(A)?.start as string);
+
     expect(startsOf(A)).toEqual([kept]);
     expect(startData(A)).toEqual(["v1"]);
     expect(startsOf(B)).toEqual(["app_snap"]);
@@ -125,8 +130,10 @@ describe("the start of a branch", () => {
 
   it("is not kept when no branch refers to it, and the snapshot's id changes with its data", async () => {
     const { changeBase, copies, ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
     const before = pg.comments.get("app_snap")?.startId;
+
     await dropWorktreeDb(ctx, A);
     changeBase("v2");
     await createWorktreeDb(ctx, A);
@@ -142,6 +149,7 @@ describe("the start of a branch", () => {
     ["a restore", async (ctx: WorktreeOpsContext) => restoreBackupDb(ctx, await backupBase(ctx), "/main")],
   ])("is renamed, not dropped, when the snapshot is replaced by %s", async (_name, replace) => {
     const { changeBase, copies, ctx, pg, startData } = project();
+
     await createWorktreeDb(ctx, A);
     await createWorktreeDb(ctx, B);
     changeBase("v2");
@@ -154,6 +162,7 @@ describe("the start of a branch", () => {
 
   it("is kept by a full copy when the sync refuses, or when it can't be copied", async () => {
     const refused = project();
+
     await createWorktreeDb(refused.ctx, A);
     refused.changeBase("v2");
     (refused.ctx.snapshotSync as SnapshotSync).check = () => Promise.reject(new Error("base's schema changed"));
@@ -161,6 +170,7 @@ describe("the start of a branch", () => {
     expect([refused.startData(A), refused.startData(B)]).toEqual([["v1"], ["v2"]]);
 
     const inUse = project();
+
     await createWorktreeDb(inUse.ctx, A);
     inUse.changeBase("v2");
     inUse.pg.failTemplateDbs.add("app_snap");
@@ -170,6 +180,7 @@ describe("the start of a branch", () => {
 
   it("is a new one after a reset, and the old one goes with its last user", async () => {
     const { changeBase, copies, ctx, startData, startsOf } = project();
+
     await createWorktreeDb(ctx, A);
     await createWorktreeDb(ctx, B);
     changeBase("v2");
@@ -208,6 +219,7 @@ describe("the start of a branch", () => {
 
     await createWorktreeDb(ctx, A);
     const backup = await promoteWorktreeDb({ ...ctx, keepCounters }, promoteRequest(A));
+
     await restoreBackupDb({ ...ctx, keepCounters }, String(backup), "/main");
 
     // The old one gives out numbers until the swap. After it, nothing that goes wrong undoes the rest.
@@ -221,6 +233,7 @@ describe("the start of a branch", () => {
 
   it("is the new snapshot for the branch that was promoted, as of before it was dumped", async () => {
     const { changeBase, copies, ctx, pg, startData, startsOf } = project();
+
     await createWorktreeDb(ctx, A);
     changeBase("v2");
     pg.applied.set(A, ["a's work"]);
@@ -239,6 +252,7 @@ describe("the start of a branch", () => {
     async function promoted() {
       const made = project();
       const { changeBase, ctx, pg } = made;
+
       await createWorktreeDb(ctx, A);
       setDbCommentOf(pg, A, { leftBehind: "2" });
       await saveCheckpoint(ctx, A, "before");
@@ -255,6 +269,7 @@ describe("the start of a branch", () => {
 
     it("is what it was before that, for the branch and its checkpoints", async () => {
       const { backup, copies, ctx, pg, startData, startsOf } = await promoted();
+
       await saveCheckpoint(ctx, A, "after");
       expect(startData("ckpt_app_dev_wt_a_after")).toEqual(["a's work"]);
 
@@ -296,11 +311,13 @@ describe("the start of a branch", () => {
       // Nothing says when that data was taken, so it can be of a later reset.
       const undated = await promoted();
       const { snapshotAt: _, ...rest } = undated.pg.comments.get("app_snap") ?? {};
+
       undated.pg.comments.set("app_snap", rest);
       await restoreBackupDb(undated.ctx, undated.backup, "/main");
       expect(undated.startData(A)).toEqual(["a's work"]);
 
       const other = await promoted();
+
       await dropWorktreeDb(other.ctx, A);
       await restoreBackupDb(other.ctx, other.backup, "/main");
       expect(other.pg.dbs.has(A)).toBe(false);
@@ -309,8 +326,10 @@ describe("the start of a branch", () => {
 
     it("is kept for that, though no database began with it", async () => {
       const { copies, ctx, pg } = await promoted();
+
       await dropCheckpoint(ctx, A, "before");
       const start = pg.comments.get("app_dev")?.start as string;
+
       expect(await listStartCopies(pg, NAMING)).toEqual([{ dbName: copies()[0], isForUndo: true, startId: start, usedBy: [] }]);
       // Another branch that began with it gets one of its own to write to.
       setDbCommentOf(pg, B, { start });
@@ -320,6 +339,7 @@ describe("the start of a branch", () => {
 
     it("says so when it can't be put back", async () => {
       const { backup, ctx, events, pg, startData } = await promoted();
+
       pg.failCommentDbs.add(A);
       await restoreBackupDb(ctx, backup, "/main");
       expect(startData(A)).toEqual(["a's work"]);
@@ -328,9 +348,11 @@ describe("the start of a branch", () => {
 
     it("is not kept for that once the backup is dropped", async () => {
       const { backup, copies, ctx } = await promoted();
+
       await dropCheckpoint(ctx, A, "before");
       expect(copies()).toHaveLength(1);
       const other = await backupBase(ctx);
+
       await dropBackupDb(ctx, other);
       expect(copies()).toHaveLength(1);
       await dropBackupDb(ctx, backup);
@@ -340,6 +362,7 @@ describe("the start of a branch", () => {
 
   it("stays what it was when the app promotes the branch: it records no starts", async () => {
     const { ctx, startData } = project();
+
     await createWorktreeDb(ctx, A);
     await promoteWorktreeDb({ ...ctx, snapshotSync: undefined }, promoteRequest(A));
     expect(startData(A)).toEqual(["v1"]);
@@ -348,6 +371,7 @@ describe("the start of a branch", () => {
   it("is not recorded by the app, nor for a branch cloned from a snapshot the app made", async () => {
     const { ctx, pg } = project();
     const app = { ...ctx, snapshotSync: undefined };
+
     await createWorktreeDb(app, A);
     expect(pg.comments.get("app_snap")).not.toHaveProperty("startId");
     expect(pg.comments.get(A)).not.toHaveProperty("start");
@@ -355,6 +379,7 @@ describe("the start of a branch", () => {
 
   it("is still recorded when the server can't say where it stands", async () => {
     const { ctx, pg, startsOf } = project();
+
     (ctx.snapshotSync as SnapshotSync).readStartPoint = () => Promise.reject(new Error("permission denied"));
     await createWorktreeDb(ctx, A);
     expect(startsOf(A)).toEqual(["app_snap"]);
@@ -363,6 +388,7 @@ describe("the start of a branch", () => {
 
   it("is refused a name that would be listed as a branch", async () => {
     const { ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
     ctx.naming = { ...NAMING, devDbPrefix: "start_app_" };
     await expect(refreshSnapshot(ctx)).rejects.toThrow(/collides with this project's database naming/);
@@ -373,10 +399,12 @@ describe("the start of a branch", () => {
 describe("forks and checkpoints", () => {
   it("share the start of the branch they copy, and keep it as long as they exist", async () => {
     const { changeBase, copies, ctx, pg, startData } = project();
+
     await createWorktreeDb(ctx, A);
     await forkWorktreeDb(ctx, A, B);
     const checkpoint = await saveCheckpoint(ctx, A, "one");
     const { start, startPoint } = pg.comments.get(A) as Record<string, string>;
+
     expect(pg.comments.get(B)).toMatchObject({ start, startPoint });
     expect(pg.comments.get(checkpoint)).toMatchObject({ start, startPoint });
 
@@ -392,8 +420,10 @@ describe("forks and checkpoints", () => {
 
   it("come back with a restore", async () => {
     const { changeBase, copies, ctx, pg, startData } = project();
+
     await createWorktreeDb(ctx, A);
     const { start, startPoint } = pg.comments.get(A) as Record<string, string>;
+
     await saveCheckpoint(ctx, A, "one");
     changeBase("v2");
     await createWorktreeDb(ctx, A);
@@ -409,9 +439,11 @@ describe("forks and checkpoints", () => {
 
   it("have no start when they come from a version that kept none", async () => {
     const { ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
     const checkpoint = await saveCheckpoint(ctx, A, "one");
     const { start: _start, startPoint: _point, ...old } = pg.comments.get(checkpoint) as Record<string, string>;
+
     pg.comments.set(checkpoint, old);
     await restoreCheckpoint(ctx, A, "one");
     expect(pg.comments.get(A)).not.toHaveProperty("start");
@@ -421,10 +453,12 @@ describe("forks and checkpoints", () => {
 describe("starting copies", () => {
   it("are managed databases, and go with a purge", async () => {
     const { changeBase, copies, ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
     changeBase("v2");
     await createWorktreeDb(ctx, B);
     const [kept] = copies();
+
     expect(await listManagedDbs(pg, NAMING)).toContainEqual({ name: kept, pinned: false });
     expect(await purgeProjectDbs(ctx)).toContain(kept);
     expect([...pg.dbs]).toEqual(["app_dev"]);
@@ -452,6 +486,7 @@ describe("starting copies", () => {
 
   it("that can't be dropped are only a warning: the branch is gone", async () => {
     const { changeBase, copies, ctx, events } = project();
+
     await createWorktreeDb(ctx, A);
     changeBase("v2");
     await createWorktreeDb(ctx, B);
@@ -476,6 +511,7 @@ describe("starting copies", () => {
 describe("the start a merge writes to", () => {
   it("is the branch's own, also with the starts of others there", async () => {
     const { changeBase, ctx, pg, startData } = project();
+
     await createWorktreeDb(ctx, A);
     changeBase("v2");
     await createWorktreeDb(ctx, B);
@@ -487,6 +523,7 @@ describe("the start a merge writes to", () => {
       [B, "v2"],
     ]) {
       const { dbName } = await privateStart(ctx, branch);
+
       expect(pg.applied.get(dbName)).toEqual([version]);
       expect(startData(branch)).toEqual([version]);
     }
@@ -494,11 +531,13 @@ describe("the start a merge writes to", () => {
 
   it("is a copy of the branch's own while anything else began with the same data", async () => {
     const { changeBase, copies, ctx, pg, startData, startsOf } = project();
+
     await createWorktreeDb(ctx, A);
     await createWorktreeDb(ctx, B);
 
     // The snapshot is never written to, whether another branch uses it or not.
     const first = await privateStart(ctx, A);
+
     expect(first).toEqual({ basePoint: "checked", branchPoint: "server/1", dbName: copies()[0] });
     expect([startsOf(A), startsOf(B)]).toEqual([[first.dbName], ["app_snap"]]);
 
@@ -510,6 +549,7 @@ describe("the start a merge writes to", () => {
     expect(await privateStart(ctx, A)).toEqual(first);
     await saveCheckpoint(ctx, A, "one");
     const second = await privateStart(ctx, A);
+
     expect(second).toEqual({ ...first, dbName: expect.not.stringMatching(first.dbName) });
     expect(copies()).toEqual([first.dbName, second.dbName]);
 
@@ -522,6 +562,7 @@ describe("the start a merge writes to", () => {
 
   it("keeps what was noted on the branch while it was copied", async () => {
     const { ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
 
     const connector = interceptQueries(pg, async (run, text, values) => {
@@ -533,19 +574,23 @@ describe("the start a merge writes to", () => {
     });
 
     const { dbName } = await privateStart({ ...ctx, connector }, A);
+
     expect(dbName).toBe(startDbName("app_dev", String(pg.comments.get(A)?.start)));
     expect(pg.comments.get(A)?.protectedAt).toBeDefined();
   });
 
   it("can be written to together with the copies that others have, while none of those is used", async () => {
     const { ctx, pg } = project();
+
     await createWorktreeDb(ctx, A);
     const shared = await privateStart(ctx, A);
+
     await saveCheckpoint(ctx, A, "one");
     await forkWorktreeDb(ctx, A, B);
     const checkpoint = [...pg.dbs].find((name) => pg.comments.get(name)?.checkpointOf === A);
     // Both get a copy of their own, and the checkpoint keeps the first one.
     const [ofA, ofB] = [await privateStart(ctx, A), await privateStart(ctx, B)];
+
     await createWorktreeDb(ctx, OTHER);
     const other = await privateStart(ctx, OTHER);
 
@@ -564,6 +609,7 @@ describe("the start a merge writes to", () => {
       withStartCopies(locking, dbName, (copy) => Promise.resolve(copy !== other.dbName), fn);
 
     const copies = await run(A, (found) => Promise.resolve(found.map(({ dbName, usedBy }) => ({ dbName, usedBy }))));
+
     expect(copies).toHaveLength(3);
 
     expect(copies).toEqual(
@@ -581,6 +627,7 @@ describe("the start a merge writes to", () => {
 
   it("is refused when there is none, saying what does work", async () => {
     const { copies, ctx, pg } = project();
+
     await createWorktreeDb({ ...ctx, snapshotSync: undefined }, A);
 
     await expect(privateStart(ctx, A)).rejects.toMatchObject({
@@ -590,6 +637,7 @@ describe("the start a merge writes to", () => {
 
     await createWorktreeDb(ctx, B);
     const { dbName } = await privateStart(ctx, B);
+
     pg.dbs.delete(dbName);
 
     await expect(privateStart(ctx, B)).rejects.toMatchObject({
@@ -625,6 +673,7 @@ describe("the locks", () => {
   it("are taken in one order, the branch's before the snapshot's", async () => {
     const { changeBase, ctx } = project();
     const taken: string[] = [];
+
     ctx.withLock = lock(taken);
 
     const during = async (fn: () => Promise<unknown>): Promise<string[]> => {
@@ -641,6 +690,7 @@ describe("the locks", () => {
     expect(await during(() => promoteWorktreeDb(ctx, promoteRequest(A)))).toEqual([branch, snapshot]);
     // A merge holds the branch's for all of it, and needs the snapshot's only to make a copy.
     const merge = () => withBranchLock(ctx, A, () => privateStart(ctx, A));
+
     expect(await during(merge)).toEqual([branch, snapshot]);
     expect(await during(merge)).toEqual([branch]);
     changeBase("v2");
@@ -653,6 +703,7 @@ describe("the locks", () => {
 
   it("refuse the snapshot as a branch, which would wait for itself", async () => {
     const { ctx } = project();
+
     ctx.withLock = lock([]);
     await expect(withBranchLock(ctx, "app_snap", () => Promise.resolve())).rejects.toThrow(/it is the snapshot database/);
     await expect(createWorktreeDb(ctx, "app_snap")).rejects.toThrow(/it is the snapshot database/);
@@ -702,8 +753,10 @@ describe("a start is never lost, wherever branchkit is killed", () => {
 
     while (!finished) {
       const { changeBase, copies, ctx, pg, startData } = project();
+
       await createWorktreeDb(ctx, B);
       const checkpoint = await saveCheckpoint(ctx, B, "one");
+
       changeBase("v2");
       await createWorktreeDb(ctx, A);
       changeBase("v3");

@@ -160,6 +160,7 @@ export function pgToolsRoot(tools: ToolsFor, env: Record<string, string | undefi
 
     for (const [major, dir] of byMajor) {
       const binDir = join(root, String(major), "bin");
+
       mkdirSync(binDir, { recursive: true });
 
       for (const name of ["pg_dump", "pg_restore"]) {

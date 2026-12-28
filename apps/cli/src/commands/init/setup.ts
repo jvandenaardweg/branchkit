@@ -203,6 +203,7 @@ export class Setup {
     });
 
     const candidates = await connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
+
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
 
     return setup;
@@ -216,6 +217,7 @@ export class Setup {
   async chooseRemote(allow: boolean): Promise<void> {
     this.allowRemoteChosen = allow;
     const { base } = this.draft;
+
     this.draft.base = base && (await this.check(base));
   }
 

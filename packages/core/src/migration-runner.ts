@@ -33,6 +33,7 @@ export function runMigrateCommand(opts: {
     const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 
     const onAbort = () => killProcessGroup(child);
+
     signal?.addEventListener("abort", onAbort, { once: true });
 
     let timedOut = false;
@@ -48,6 +49,7 @@ export function runMigrateCommand(opts: {
     for (const stream of [child.stdout, child.stderr]) {
       stream.on("error", () => {});
       const rl = createInterface({ input: stream });
+
       rl.on("line", (line) => onEvent({ type: "log", data: line }));
       rl.on("error", () => {});
     }

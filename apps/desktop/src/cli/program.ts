@@ -225,6 +225,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   ).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await commands();
+
       await cmds.runList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree }, d, print);
     })()
   );
@@ -234,6 +235,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runRefresh({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
@@ -243,6 +245,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   serverArgs(backup, false).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await serverCommands();
+
       await cmds.runBackup({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
     })()
   );
@@ -252,6 +255,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
@@ -291,6 +295,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runOrphans({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
@@ -300,6 +305,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runSweep({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes }, d, print);
       })()
     );
@@ -310,6 +316,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .argument("<tool>", HOOK_TOOLS_LABEL)
     .action(async (tool) => {
       const { cmds } = await hookCommands();
+
       print(cmds.hookSnippet(tool));
     });
 
@@ -318,6 +325,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .description("Claude Code WorktreeCreate hook body (JSON on stdin; echoes the new worktree path)")
     .action(async () => {
       const { cmds, deps: d } = await hookCommands();
+
       await cmds.runClaudeCreate(await d.readStdin(), d, print);
     });
 
@@ -326,6 +334,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .description("Claude Code WorktreeRemove hook body (JSON on stdin; never fails)")
     .action(async () => {
       const { cmds, deps: d } = await hookCommands();
+
       await cmds.runClaudeRemove(await d.readStdin(), d);
     });
 
@@ -334,6 +343,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .description("Codex SessionStart hook body (JSON on stdin; provisions this worktree's database, never blocks a session)")
     .action(async () => {
       const { cmds, deps: d } = await hookCommands();
+
       await cmds.runCodexSetup(await d.readStdin(), d);
     });
 

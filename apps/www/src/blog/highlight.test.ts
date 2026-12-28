@@ -23,6 +23,7 @@ async function pieces(lang: string, code: string): Promise<string[]> {
 
   const tree: Piece = { type: "root", children: [{ type: "element", tagName: "pre", properties: {}, children: [text as Piece] }] };
   const color = rehypeShiki.call({} as never, highlight) as unknown as (tree: Piece) => Promise<void>;
+
   await color(tree);
   const found: string[] = [];
 

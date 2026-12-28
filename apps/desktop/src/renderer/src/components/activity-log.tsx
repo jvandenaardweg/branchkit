@@ -165,6 +165,7 @@ export function ActivityLog({
           onScroll={(event) => {
             const el = event.currentTarget;
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+
             stickToEndRef.current = nearBottom;
             setAtBottom(nearBottom);
           }}

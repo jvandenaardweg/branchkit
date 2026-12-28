@@ -62,6 +62,7 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
 
   if (index >= 0) {
     const hasCarriageReturn = lines[index].endsWith("\r");
+
     lines[index] = assignment + (hasCarriageReturn ? "\r" : "");
   } else {
     lines.push(assignment);

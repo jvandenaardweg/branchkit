@@ -77,19 +77,23 @@ export async function startReleases(version: string): Promise<Releases> {
   vi.stubEnv("BRANCHKIT_INSTALL_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   vi.stubEnv("HOME", home);
   const installed = managedFile();
+
   mkdirSync(dirname(installed), { recursive: true });
   writeFileSync(installed, cliFile(version));
   const [, running] = process.argv;
+
   process.argv[1] = installed;
 
   return {
     addProgram(script, system = systemName()) {
       const dir = mkdtempSync(join(home, "program-"));
+
       writeFileSync(join(dir, "branchkit"), script, { mode: 0o755 });
       writeFileSync(join(dir, "LICENSES.txt"), "of what is in it");
       execFileSync("tar", ["-czf", join(dir, "archive"), "-C", dir, "branchkit", "LICENSES.txt"]);
       const archive = readFileSync(join(dir, "archive"));
       const latest = JSON.parse(String(files.get(LATEST))) as { version: string };
+
       files.set(LATEST, JSON.stringify({ ...latest, programs: { [system]: sumOf(archive) } }));
       files.set(`/download/v${latest.version}/branchkit-${system}.tar.gz`, archive);
     },

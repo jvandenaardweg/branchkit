@@ -93,6 +93,7 @@ export function startPictures({ reduced, signal }: Stage) {
   const sameAgain = () => {
     // Another answer is for the listener above, which hears of it after this one.
     const before = answer;
+
     answer = document.querySelector("#agents :checked");
 
     if (answer === before && isTap()) {

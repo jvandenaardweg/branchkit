@@ -24,6 +24,7 @@ vi.mock("@branchkit/core/worktree-ops", async (original) => {
     ...ops,
     dropWorktreeDb: async (...args: Parameters<typeof ops.dropWorktreeDb>) => {
       const { run } = meanwhile;
+
       meanwhile.run = null;
       await run?.();
 
@@ -54,6 +55,7 @@ suite("left-over databases, on every `new`", () => {
 
   async function ok(...argv: string[]): Promise<string> {
     const { code, err } = await cli(argv);
+
     expect(code, err).toBe(0);
 
     return err;
@@ -62,6 +64,7 @@ suite("left-over databases, on every `new`", () => {
   /** A worktree on a new branch, with a database. */
   async function worktree(branch: string): Promise<string> {
     const path = join(tmp, branch);
+
     git(repo, "worktree", "add", "-q", "-b", branch, path);
     await ok("new", "--worktree", path);
 
@@ -71,6 +74,7 @@ suite("left-over databases, on every `new`", () => {
   /** `new` where the database is already there: what it did meanwhile, and what it said of that. */
   async function again(at = here): Promise<Pick<Swept, "dropped" | "leftOver"> & { notes: string[] }> {
     const { code, err, out } = await cli(["new", "--json", "--worktree", at]);
+
     expect(code, err).toBe(0);
     const { dropped, leftOver } = JSON.parse(out) as Swept;
 
@@ -139,6 +143,7 @@ suite("left-over databases, on every `new`", () => {
   it("drops one with its checkpoints 7 days after it first saw it, and says when it will", async () => {
     await autoPrune("on");
     const old = await worktree("old");
+
     await ok("checkpoint", "save", "before", "--worktree", old);
     // One made in the primary checkout goes once its branch is deleted.
     git(repo, "switch", "-q", "-c", "plain");
@@ -150,6 +155,7 @@ suite("left-over databases, on every `new`", () => {
 
     const before = Date.now();
     const first = await again();
+
     expect(first.dropped).toEqual([]);
     expect(first.leftOver.map(({ name }) => name).sort()).toEqual(["shop_dev_old", "shop_dev_plain"]);
 
@@ -186,6 +192,7 @@ suite("left-over databases, on every `new`", () => {
 
     await age("shop_dev_plain", 8);
     const text = await cli(["new", "--worktree", here]);
+
     expect(text.err).toBe("note: dropped shop_dev_plain: its worktree or branch has been gone for 7 days");
     expect(text.out).toMatch(/^shop_dev_here is already there/);
     expect(await branchDbs()).toEqual(["shop_dev_here"]);
@@ -205,6 +212,7 @@ suite("left-over databases, on every `new`", () => {
     // Its own `new` gives the same database, also when that would be dropped by now.
     git(repo, "worktree", "add", "-q", join(tmp, "back"), "back");
     const client = new Client({ connectionString: uriFor("shop_dev_busy") });
+
     await client.connect();
     await ok("protect", "shop_dev_pinned", "--worktree", repo);
 
@@ -216,6 +224,7 @@ suite("left-over databases, on every `new`", () => {
 
     await client.end();
     const { dropped, leftOver } = await again();
+
     expect({ dropped, names: leftOver.map(({ name }) => name) }).toEqual({ dropped: [], names: ["shop_dev_busy"] });
     expect(await branchDbs()).toEqual(["shop_dev_back", "shop_dev_busy", "shop_dev_here", "shop_dev_pinned"]);
   }, 120_000);
@@ -224,6 +233,7 @@ suite("left-over databases, on every `new`", () => {
     await autoPrune("on");
     const byHand = await worktree("byhand");
     const theirs = await worktree("theirs");
+
     removeWorktree(await worktree("rows"));
     rmSync(byHand, { recursive: true });
     await age("shop_dev_byhand", 8);
@@ -262,9 +272,11 @@ suite("left-over databases, on every `new`", () => {
     await sql('ALTER DATABASE "shop_dev_template" OWNER TO dev');
     await sql('ALTER DATABASE "shop_dev_here" OWNER TO dev');
     const url = new URL(uriFor("shop_development"));
+
     url.username = "dev";
     url.password = "dev";
     const asDev = await cli(["new", "--worktree", here, "--url", url.toString()]);
+
     expect(asDev.code, asDev.err).toBe(0);
 
     expect(asDev.err.split("\n").filter((line) => line.startsWith("note:"))).toEqual([
@@ -274,11 +286,13 @@ suite("left-over databases, on every `new`", () => {
 
     const records = join(repo, ".git", "worktrees");
     const later = join(tmp, "later");
+
     git(repo, "worktree", "add", "-q", "-b", "later", later);
     chmodSync(join(records, "here"), 0o000);
 
     try {
       const { dropped, leftOver, notes } = await again(later);
+
       expect({ dropped, leftOver }).toEqual({ dropped: [], leftOver: [] });
       expect(notes).toEqual([expect.stringMatching(/^note: could not look for left-over databases: /)]);
     } finally {

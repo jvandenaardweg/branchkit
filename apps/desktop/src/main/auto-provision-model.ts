@@ -83,6 +83,7 @@ export function planAutoProvision(
       }
 
       const key = ensureKey(wt.path);
+
       stillPending.add(key);
 
       if (eligible(state, key, MAX_ATTEMPTS, nowMs)) {
@@ -110,6 +111,7 @@ export function planAutoProvision(
       }
 
       const key = dropKey(orphan.name);
+
       stillPending.add(key);
 
       if (eligible(state, key, MAX_DROP_ATTEMPTS, nowMs)) {

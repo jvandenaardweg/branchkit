@@ -274,6 +274,7 @@ export function diffPage(
     ...(titles === undefined ? [] : [{ entry: -1, text: titles, titles }]),
     ...own.flatMap(({ lines }) => {
       const entry = next;
+
       next += 1;
 
       return lines.map((text) => ({ entry, text, titles: titles ?? "" }));

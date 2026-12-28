@@ -106,6 +106,7 @@ describe("nameRows", () => {
 
   it("does not take a hash for the name of a migration, nor the time in one for a word", () => {
     const hashes = ["a".repeat(64), `sha256:${"b".repeat(64)}`];
+
     expect(sale(null, { meta: recorded, migrations: ["20261201T0930_add_price", ...hashes] })?.text).toBe("add price");
     expect(sale(work("add-sale", ["First"]), { meta: recorded, migrations: hashes })?.text).toBe("First");
   });
@@ -126,6 +127,7 @@ describe("nameRows", () => {
 
   it("leaves the tags before a title out, unless there is nothing else", () => {
     const title = (text: string): string | undefined => sale(work("add-sale", [], merged({ title: text })), { meta: recorded })?.text;
+
     expect(title("[WIP] [db] Add a [big] sale")).toBe("Add a [big] sale");
     expect(title("[WIP]")).toBe("[WIP]");
   });
@@ -137,15 +139,18 @@ describe("nameRows", () => {
 
   it("does not take a new branch for an old one with its name", () => {
     const old = merged({ at: "2026-11-01T12:00:00Z", isSame: false });
+
     expect(sale(work("add-sale", [], old), { meta: recorded })).toBeNull();
     expect(sale(work("add-sale", [], { ...old, isSame: true }), { meta: recorded })?.source).toBe("pull_request");
     const tax = (request: MergedRequest): About | null => rowIn(named(work("fix-tax", [], request)), TAX).about;
+
     expect(tax(merged({ isSame: false }))).toBeNull();
     expect(tax(merged())?.source).toBe("pull_request");
   });
 
   it("tells a branch without work of its own from one that git says nothing of", () => {
     const idle = (known: Map<string, BranchWork> | null): boolean | undefined => rowIn(named(known), TAX).idle;
+
     expect(idle(work("fix-tax", []))).toBe(true);
     expect(idle(work("fix-tax", ["Fix the tax"]))).toBe(false);
     expect(idle(null)).toBe(false);

@@ -36,6 +36,7 @@ async function projectContext(args: ServerCommandArgs, deps: CommandDeps): Promi
 export async function runRefresh(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   assertPgToolsAvailable(deps, "refresh");
   const { cli } = await projectContext(args, deps);
+
   await refreshSnapshot(cli.ctx);
   print(args.json ? JSON.stringify({ snapshot: cli.entry.naming.snapshotDbName }) : `snapshot ready: ${cli.entry.naming.snapshotDbName}`);
 }
@@ -45,6 +46,7 @@ export async function runBackup(args: ServerCommandArgs, deps: CommandDeps = DEF
   assertPgToolsAvailable(deps, "backup");
   const { cli } = await projectContext(args, deps);
   const name = await backupBase(cli.ctx);
+
   print(args.json ? JSON.stringify({ backup: name }) : name);
 }
 

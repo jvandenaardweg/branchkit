@@ -49,6 +49,7 @@ describe("projectInputSchema", () => {
 
     it("allows an absent connection", () => {
       const { baseConnectionString: _baseConnectionString, ...withoutConnection } = VALID;
+
       expect(projectInputSchema.safeParse(withoutConnection).success).toBe(true);
     });
 
@@ -140,6 +141,7 @@ describe("projectInputSchema", () => {
 
     it("strips stray legacy keys from a none migration", () => {
       const result = projectInputSchema.safeParse({ ...VALID, migration: { type: "none", migrateStrategy: "migrate-deploy" } });
+
       expect(result.success).toBe(true);
 
       if (result.success) {
@@ -234,6 +236,7 @@ describe("standalone schemas", () => {
   it("migrationSchema reports a blank migrationsPath at the migrationsPath path, for prisma and drizzle alike", () => {
     const prismaResult = migrationSchema.safeParse({ type: "prisma", migrationsPath: "  " });
     const drizzleResult = migrationSchema.safeParse({ type: "drizzle", migrationsPath: "  " });
+
     expect(prismaResult.success).toBe(false);
     expect(drizzleResult.success).toBe(false);
 

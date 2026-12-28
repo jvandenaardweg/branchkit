@@ -83,10 +83,12 @@ export const connectionStringSchema = z
   });
 
 const prismaMigrateStrategySchema = z.enum(["migrate-deploy", "migrate-dev", "db-push"]);
+
 /** Prisma-specific migration execution strategy. */
 export type PrismaMigrateStrategy = z.infer<typeof prismaMigrateStrategySchema>;
 
 const drizzleMigrateStrategySchema = z.enum(["migrate", "push"]);
+
 /** Drizzle-specific migration execution strategy. */
 export type DrizzleMigrateStrategy = z.infer<typeof drizzleMigrateStrategySchema>;
 

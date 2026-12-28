@@ -245,6 +245,7 @@ describe("buildTopology", () => {
     expect(graph.worktrees).toHaveLength(1);
 
     const node = graph.worktrees[0];
+
     expect(node.branch).toBe("feature");
     expect(node.dbName).toBe("app_dev_wt_feature");
     expect(node.dbExists).toBe(true);
@@ -269,6 +270,7 @@ describe("buildTopology", () => {
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrations.state).toBe("ahead");
     expect(graph.worktrees[0].migrations.promotable).toBe(false);
   });
@@ -613,18 +615,21 @@ describe("buildTopology migrationDiffCounts", () => {
     });
 
     const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrations.state).toBe("pending");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
   });
 
   it("is null with the none adapter (no SQL to inspect)", async () => {
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases: DBS, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrationDiffCounts).toBeNull();
   });
 
   it("reports zero counts and reads nothing for an in-sync worktree", async () => {
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] });
     const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrations.state).toBe("in_sync");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 0, total: 0, warn: 0 });
     expect(adapter.readCount).toBe(0);
@@ -656,6 +661,7 @@ describe("buildTopology migrationDiffCounts", () => {
     };
 
     const graph = await buildTopology(deps({ adapter: nullDirAdapter, databases: DBS, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrations.state).toBe("in_sync");
     expect(graph.worktrees[0].migrationDiffCounts).toBeNull();
   });
@@ -668,6 +674,7 @@ describe("buildTopology migrationDiffCounts", () => {
     });
 
     const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
+
     expect(graph.worktrees[0].migrations.state).toBe("behind");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
   });
@@ -762,6 +769,7 @@ describe("buildTopology edge branches", () => {
     });
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees }));
+
     expect(graph.worktrees[0].migrations.state).toBe("ahead");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
   });
@@ -780,6 +788,7 @@ describe("buildTopology edge branches", () => {
 
     const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
     const byBranch = new Map(graph.worktrees.map((w) => [w.branch, w.slugCollisionBranches]));
+
     expect(byBranch.get("feature/foo")).toEqual(["feature-foo"]);
     expect(byBranch.get("feature-foo")).toEqual(["feature/foo"]);
   });
@@ -867,6 +876,7 @@ describe("while the primary checkout is on a branch with a database of its own",
 
   it("goes by the checkout's files otherwise, without asking git", async () => {
     const asked: string[] = [];
+
     expect(await statesOf(null, asked)).toEqual(["in_sync"]);
     expect(asked).toEqual([]);
   });

@@ -146,13 +146,16 @@ describe("tableView", () => {
 
     it("finds all of them, however many there are", () => {
       const many = Array.from({ length: 30 }, (_, index) => ({ ...dbs[0], name: `shop_dev_${index}` }));
+
       expect(tableView(many, { ...options, find: "sd" }).rows).toHaveLength(30);
     });
 
     it("marks the letters it was found by, and keeps the columns where they were", () => {
       const mark = (letters: string): string => painter(true)(["cyan", "underline"], letters);
+
       expect(found("me5", true)[0]).toContain(`shop_dev_${mark("me")}_${mark("5")}f6376`);
       const { columns } = tableView(dbs, options);
+
       expect(found("me5")[0].indexOf("▲")).toBe(columns.indexOf("STATUS"));
     });
   });

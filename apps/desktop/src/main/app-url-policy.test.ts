@@ -62,6 +62,7 @@ describe("isAppRendererUrl (hostile input)", () => {
 describe("appUrlPolicy", () => {
   it("resolves this bundle's packaged renderer entry and carries the module's dev URL", () => {
     const policy = appUrlPolicy();
+
     expect(policy.packagedIndexPath).toMatch(/renderer[/\\]index\.html$/);
     expect(policy.rendererDevUrl).toBe(rendererDevUrl);
   });

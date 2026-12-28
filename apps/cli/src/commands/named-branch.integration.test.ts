@@ -28,13 +28,16 @@ suite("a branch that is given by name", () => {
     for (const argv of [["status"], ["check"], ["diff"], ["diff", "--table", "item"], ["new"], ["protect"], ["reset"], ["unprotect"]]) {
       const byName = await here(...argv, "feature", "--json", "--yes");
       const there = await cli([...argv, "--json", "--yes", "--worktree", project.feature]);
+
       expect(result(byName), argv.join(" ")).toEqual(result(there));
       // From another worktree too, and by the name of the database.
       const elsewhere = await cli([...argv, own, "--json", "--yes", "--worktree", project.hotfix]);
+
       expect(result(elsewhere), argv.join(" ")).toEqual(result(there));
     }
 
     const { code, out } = await here("reset", "feature", "--json", "--yes");
+
     expect({ code, out: JSON.parse(out) }).toMatchObject({ code: 0, out: { database: own } });
     expect(await sql(own, "SELECT * FROM item WHERE id = 7")).toEqual([]);
   }, 120_000);
@@ -72,6 +75,7 @@ suite("a branch that is given by name", () => {
     expect((await here("reset", "hotfix")).err).toContain("`branchkit new hotfix` would change that choice");
 
     const made = await here("new", "hotfix");
+
     expect(made).toMatchObject({ code: 0, out: expect.stringContaining("created shop_dev_hotfix") });
     expect(readFileSync(join(project.hotfix, ".env"), "utf8")).toContain("shop_dev_hotfix");
   }, 120_000);
@@ -102,6 +106,7 @@ suite("a branch that is given by name", () => {
   it("has a database without a folder once its worktree is gone, and only what needs a folder refuses that", async () => {
     git("worktree", "remove", "--force", project.feature);
     const { out } = await here("status", "feature");
+
     expect(out).toMatch(/^feature has its own database: shop_dev_feature\n\n {2}Checked out +in no folder\n {2}Copied from +shop, /);
     expect(out).not.toMatch(/App|Branch /);
 
@@ -174,6 +179,7 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
     const refuses = async (name: string, why: string): Promise<void> => {
       for (const verb of ["status", "reset", "rm"]) {
         const { code, err } = await here(verb, name, "--yes");
+
         expect({ code, err }, `${verb} ${name}`).toEqual({ code: 2, err: `error: there is no branch "${name}"${why}` });
       }
     };
@@ -211,6 +217,7 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
     await sql("shop_dev_hotfix", "INSERT INTO item VALUES (8); CREATE TABLE feature (id int PRIMARY KEY)");
     await sql(own, "INSERT INTO item VALUES (7)");
     const inHotfix = (...argv: string[]): Promise<Ran> => cli([...argv, "--worktree", project.hotfix]);
+
     expect(JSON.parse((await inHotfix("diff", own, "item", "--json")).out)).toMatchObject({ database: own, rows: [{ pk: { id: "7" } }] });
     expect(JSON.parse((await inHotfix("diff", "hotfix", "--table", "item", "8", "--json")).out)).toMatchObject({ row: { base: null } });
     // Here `feature` is a table.

@@ -58,6 +58,7 @@ async function guidedInit(
   let moved: Moved | null;
   let agents: AgentSetup;
   let toolsReady: boolean;
+
   terminal.enter();
 
   try {
@@ -72,6 +73,7 @@ async function guidedInit(
 
     // The summary stays on screen with its answer, and where that went, in place of the question.
     const accepted = { ...(await setup.summary()), leave: "", savedIn: setup.shownPath() };
+
     setup.save();
     screen.draw(summaryLines(accepted, screen.color, screen.width));
     screen.keep();

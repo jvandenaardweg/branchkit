@@ -130,6 +130,7 @@ async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command
     return await withContext(globals, progress(io), async (context) => {
       const { baseDbName } = context.naming;
       const env = await branchEnv(context, baseDbName, io, { command });
+
       io.err(`${command} runs on ${baseDbName} (${databaseKeys(env)})`);
 
       return commandEnv(env, baseDbName, command);
@@ -200,6 +201,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
 
       if (answer === "own") {
         const made = await createBranchDb(target, checkout);
+
         reportMade(target, made, io);
         dbName = made.database;
       } else if (answer === "base") {
@@ -218,6 +220,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
 
     const own = await branchEnv(target, dbName, io, { command: command[0], family });
     const keys = databaseKeys(own);
+
     io.err(keys === "" ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys})`);
 
     return commandEnv(own, dbName, command[0]);
@@ -230,6 +233,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   const show = (database: string | null, env: Record<string, string>): void => {
     const settable = Object.entries(env).filter(([key]) => !key.includes("."));
     const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
+
     print(globals, io, { database, env }, lines.join("\n"));
   };
 
@@ -243,6 +247,7 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
 
   await withTarget({ ...globals, place }, io, async (target) => {
     const dbName = await decidedDb(target, io);
+
     show(dbName, await branchEnv(target, dbName, io));
   });
 }

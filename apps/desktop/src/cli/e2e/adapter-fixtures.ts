@@ -57,11 +57,13 @@ export const prismaFixture: AdapterFixture = {
 
   async writeMigrations(dir, names) {
     const migrationsDir = join(dir, "prisma", "migrations");
+
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), 'provider = "postgresql"\n');
 
     for (const name of names) {
       const dirForName = join(migrationsDir, name);
+
       await mkdir(dirForName, { recursive: true });
       await writeFile(join(dirForName, "migration.sql"), `-- ${name}\nCREATE TABLE IF NOT EXISTS "${name}_marker" (id integer);\n`);
     }
@@ -133,6 +135,7 @@ export const drizzleFixture: AdapterFixture = {
   async writeMigrations(dir, names) {
     const drizzleDir = join(dir, "drizzle");
     const metaDir = join(drizzleDir, "meta");
+
     await mkdir(metaDir, { recursive: true });
 
     for (const tag of names) {

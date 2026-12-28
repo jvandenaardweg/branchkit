@@ -110,6 +110,7 @@ export function SetupProjectStep({
     }
 
     const seq = ++testSeq.current;
+
     setCheckingConnection(true);
     const result = await window.api.projects.testConnection(connection);
 
@@ -243,6 +244,7 @@ export function SetupProjectStep({
         projectId = existingProjectId;
       } else {
         const project = await window.api.projects.add(input);
+
         projectId = project.id;
         // Point the tray + topology poll at the new project (add only; on update it's already active).
         await window.api.projects.setActive(projectId).catch(() => {});

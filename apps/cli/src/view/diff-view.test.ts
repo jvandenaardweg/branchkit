@@ -78,6 +78,7 @@ const openView = (fields: Partial<DiffView> = {}): DiffView => ({
 /** The page as the loop in ./view draws it: where it then is counts for the next key. */
 const draw = (view: DiffView, { height, width } = SIZE): string[] => {
   const { lines, ...drawn } = diffPage(view, false, width, height, NOW);
+
   Object.assign(view, drawn);
 
   return lines;
@@ -140,6 +141,7 @@ describe("the steps", () => {
 
   it("end at one row, which scrolls", () => {
     const view = openView();
+
     press(view, "down down enter enter");
     expect(view.row).toBe(orders[0]);
     expect(draw(view)).toContain("  ⠋ read the row  ·  5s");
@@ -161,6 +163,7 @@ describe("the steps", () => {
 
   it("go back to where they were, and out from the first", () => {
     const view = openView();
+
     expect(cursor(press(view, "down down enter down down down enter escape"))).toMatch(/^❯ 4 /);
     expect(cursor(press(view, "escape"))).toMatch(/^❯ orders/);
     expect(diffKey(view, { name: "escape" })).toBeNull();
@@ -168,10 +171,12 @@ describe("the steps", () => {
 
   it("move a page less one line at a time, and a line where only one fits", () => {
     const view = openView();
+
     expect(cursor(press(view, "down down enter space"))).toMatch(/^❯ 9 /);
     expect(cursor(press(view, "pagedown"))).toMatch(/^❯ 17 /);
     expect(cursor(press(view, "pageup"))).toMatch(/^❯ 9 /);
     const small = openView();
+
     press(small, "space", { height: 6, width: 70 });
     expect(small.drawn.selected).toBe(1);
     press(small, "pageup", { height: 6, width: 70 });
@@ -185,12 +190,14 @@ describe("the steps", () => {
     ];
 
     const keys = (width: number): string | undefined => draw(openView(), { height: 14, width }).at(-1);
+
     expect([keys(long.length + 1), keys(long.length - 1)]).toEqual([long, short]);
   });
 
   it("open nothing from a line that has nothing behind it", () => {
     const view = openView();
     const lines = press(view, "j j j j j enter");
+
     expect(cursor(lines)).toMatch(/^❯ Migration/);
     expect(lines.at(-1)).toBe(" [↑↓] select   [esc] back to the databases");
     expect(cursor(press(view, "k k k up up"))).toMatch(/^❯ customers/);
@@ -208,6 +215,7 @@ describe("diffPage", () => {
       [20, 7],
     ]) {
       const view = openView();
+
       press(view, "down down enter", { height, width });
 
       for (const [keys, selected] of [
@@ -215,6 +223,7 @@ describe("diffPage", () => {
         ["pageup", /^❯ (\d|note)/],
       ] as const) {
         const lines = press(view, keys, { height, width });
+
         expect(lines).toHaveLength(height);
         expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(width);
         expect(lines[2]).toMatch(/^ {2}(ROW|COLUMN) /);
@@ -235,8 +244,10 @@ describe("diffPage", () => {
 
   it("lays a step out once, however often it is drawn", () => {
     const view = openView();
+
     press(view, "down down enter");
     const { sections } = view.drawn;
+
     press(view, "down down");
     expect(view.drawn.sections).toBe(sections);
     press(view, "down", { height: 14, width: 60 });
@@ -256,6 +267,7 @@ describe("diffPage", () => {
 
     expect(lines.slice(32, 35)).toEqual(["  30   changed  status, total", "", ""]);
     const some = draw(openView({ rows: new Map([[tableKey(ref("orders")), orders.slice(0, 29)]]), table }), { height: 60, width: 70 });
+
     expect(some.slice(31, 35)).toEqual(["  29   changed  status, total", "", "  … 1 more, not listed here", ""]);
   });
 
@@ -265,26 +277,32 @@ describe("diffPage", () => {
 
   it("says when rows are being read, why they could not be, and why there are none", () => {
     const customers = tableKey(ref("customers"));
+
     expect(press(openView(), "enter")).toContain("  ⠋ read the rows  ·  5s");
     expect(press(openView({ rows: new Map([[customers, "error: gone"]]) }), "enter")).toContain("  error: gone");
     expect(press(openView(), "down enter").join("\n")).toContain("  Rows: 6 instead of 5. They can't be listed without a primary key");
     const [table] = tables;
     const failed = openView({ row: orders[0], table: { data: table, name: "orders", ref: table.ref }, values: "error: gone" });
+
     expect(draw(failed)).toContain("  error: gone");
     const bare = openView({ row: orders[0], table: failed.table, values: { base: null, pk: { id: "1" }, worktree: {} } });
+
     expect(draw(bare)).toContain("  It has no other columns.");
   });
 
   it("names the branch in the command it gives, as that need not be the one of this checkout", () => {
     const table = { data: entry("events", { mode: "too-large" }), name: "events", ref: ref("events") };
+
     expect(draw(openView({ table })).join(" ").replaceAll(/\s+/g, " ")).toContain("For one of them: branchkit diff coupons events <id>");
     const detached = { ...openView({ table }), diff: { ...diff, branch: null } };
+
     expect(draw(detached).join(" ").replaceAll(/\s+/g, " ")).toContain("branchkit diff shop_dev_coupons events <id>");
   });
 
   it("has nothing to read for a table of which only the columns differ, and shows no rows of one", () => {
     const onlyColumns = { ...diff, branch: null, data: { ...diff.data, tables: [] } };
     const lines = press({ ...openView(), ...openDiff({ detail: {}, diff: onlyColumns }, "shop") }, "enter", { height: 20, width: 90 });
+
     expect(lines[0]).toBe("shop  ›  shop_dev_coupons  ›  orders");
     expect(lines.join("\n")).toContain("note");
     expect(lines.join("\n")).not.toContain("read the rows");
@@ -292,6 +310,7 @@ describe("diffPage", () => {
 
   it("still says how much there is where only the titles fit", () => {
     const lines = press(openView(), "", { height: 6, width: 70 });
+
     expect(lines).toHaveLength(6);
     expect(lines.at(-3)).toMatch(/↓ \d+ more/);
   });

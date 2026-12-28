@@ -13,6 +13,7 @@ export function systemName(kernel = type(), kernelVersion = release()): string {
   if (kernel === "Darwin") {
     // Node only knows the version of Darwin. This is the file that `sw_vers` reads, without starting a program for it.
     const file = readFileSync("/System/Library/CoreServices/SystemVersion.plist", "utf8");
+
     system = `macOS ${/<key>ProductVersion<\/key>\s*<string>([^<]*)/.exec(file)?.[1]}`;
   }
 

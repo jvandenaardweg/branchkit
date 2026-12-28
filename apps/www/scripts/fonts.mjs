@@ -43,6 +43,7 @@ if (process.argv.includes("--check")) {
 } else {
   for (const { name, source, variationAxes } of FONTS) {
     const font = await subsetFont(readFileSync(source), CHARACTERS, { targetFormat: "woff2", variationAxes });
+
     writeFileSync(join(import.meta.dirname, `../src/assets/fonts/${name}.woff2`), font);
     console.log(`Made ${name}.woff2, ${(font.length / 1000).toFixed(1)} KB`);
   }

@@ -392,6 +392,7 @@ describe("worktreeVerdict", () => {
 
   it("row 7 — slug collision is amber, names the branches, still allows promote", () => {
     const verdict = worktreeVerdict(input({ slugCollisionBranches: ["feat/a", "feat/b"] }));
+
     expect(verdict).toMatchObject({ headline: "Slug collision", tone: "amber", promoteAllowed: true });
     expect(verdict.explanation).toContain('"feat/a", "feat/b"');
   });

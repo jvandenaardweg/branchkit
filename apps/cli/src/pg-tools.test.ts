@@ -37,6 +37,7 @@ vi.mock("node:fs", async (original) => {
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
+
   mkdirSync(dir, { recursive: true });
 
   for (const tool of tools) {
@@ -111,8 +112,10 @@ describe("the tools on PATH", () => {
   it("passes over Debian's pg_wrapper, whose version is not that of the tools it runs", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
     const real = tools(root, 3);
+
     writeFileSync(join(root, "pg_wrapper"), '#!/bin/sh\necho "pg_dump (PostgreSQL) 4.1"\n', { mode: 0o755 });
     const wrapped = join(root, "wrapped");
+
     mkdirSync(wrapped);
 
     for (const name of ["pg_dump", "pg_restore"]) {
@@ -133,6 +136,7 @@ describe("the tools on PATH", () => {
     const other = tools(join(root, "new"), 3);
 
     const before = pgToolsRoot(using(old), env);
+
     expect(linked(other)).toBe(realpathSync(join(other, "pg_dump")));
     // A Branchkit that still runs with the first set keeps it.
     expect(pgToolsRoot(using(old), env)).toBe(before);
@@ -158,6 +162,7 @@ describe("the tools on PATH", () => {
       rmSync(join(bin, "pg_dump"));
       chmodSync(bin, 0o500);
       const elsewhere = pgToolsRoot(using(made), env);
+
       expect(elsewhere).not.toContain(root);
       expect(realpathSync(join(elsewhere, "3", "bin", "pg_dump"))).toBe(realpathSync(join(made, "pg_dump")));
     } finally {
@@ -169,6 +174,7 @@ describe("the tools on PATH", () => {
   it.skipIf(process.getuid?.() === 0)("links them in a temporary directory when the cache can't be written, as in a sandbox", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
     const cache = join(root, "cache");
+
     mkdirSync(cache, { mode: 0o500 });
     const made = tools(join(root, "installed"), 3);
     const linked = pgToolsRoot(using(made), { XDG_CACHE_HOME: cache });
@@ -188,6 +194,7 @@ describe("the tools on PATH", () => {
   it.skipIf(process.getuid?.() === 0)("finds the tools without writing anything", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
     const cache = join(root, "cache");
+
     mkdirSync(cache, { mode: 0o500 });
     vi.stubEnv("XDG_CACHE_HOME", cache);
     vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
@@ -197,9 +204,11 @@ describe("the tools on PATH", () => {
 
   it("takes the folder in $BRANCHKIT_PG_DIR as it is, before any other", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+
     toolDir(root, "9/bin");
     toolDir(root, "10/bin");
     const env = { BRANCHKIT_PG_DIR: root };
+
     expect(pgToolsRoot(using(tools(join(root, "other"), 3)), env)).toBe(root);
     expect(installedToolMajors(using(), env)).toEqual([9, 10]);
     // Whoever set it chose: no advice about what is in it.
@@ -211,16 +220,19 @@ describe("the tools on PATH", () => {
     /** Nothing is found outside `root`, whatever this machine has. */
     const only = async (root: string): Promise<void> => {
       const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
+
       vi.mocked(existsSync).mockImplementation((path) => String(path).startsWith(root) && fs.existsSync(path));
     };
 
     it("refuses, and says how to get them, for the server's version", async () => {
       const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
+
       await only(root);
       vi.stubEnv("PATH", programsIn(join(root, "bin"), {}));
       vi.stubEnv("BRANCHKIT_PG_DIR", undefined);
       vi.stubEnv("XDG_CACHE_HOME", join(root, "cache"));
       const issue = (serverMajor: number | null, dir?: string) => localToolsIssue({ dir, serverMajor, url: null });
+
       expect(() => pgToolsRoot(using(), {})).toThrow("pg_dump/pg_restore not found — install the Postgres client tools");
       expect(installedToolMajors(using(), {})).toEqual([]);
       expect(issue(null)).toBeNull();
@@ -266,6 +278,7 @@ describe("the tools on PATH", () => {
     const root = mkdtempSync(join(tmpdir(), "bk-pgtools-"));
     const broken = programsIn(join(root, "broken"), { pg_dump: "exit 1", pg_restore: "" });
     const silent = programsIn(join(root, "silent"), { pg_dump: "", pg_restore: "" });
+
     expect([broken, silent, join(root, "nope")].map((dir) => majorOfTool(join(dir, "pg_dump")))).toEqual([null, null, null]);
     expect(toolDirsByMajor([broken, silent], majorOfTool)).toEqual(new Map());
   });

@@ -21,6 +21,7 @@ function parseShape(text: string): Shape {
 
   const read = (): Shape => {
     const shape: Shape = {};
+
     at += 1;
 
     while (text[at] !== "}") {
@@ -44,6 +45,7 @@ function parseShape(text: string): Shape {
 }
 
 const readme = readFileSync(join(import.meta.dirname, "..", "..", "README.md"), "utf8").replaceAll(/\n +/g, " ");
+
 /** By command, with its arguments: `diff <table>`. One can have several names: `checkpoint save` and `checkpoint rm`. */
 export const documented = new Map(
   [...readme.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>

@@ -17,6 +17,7 @@ const SHOP = `
   INSERT INTO lines VALUES ('one'), ('two'), ('two');`;
 
 const suite = hasServer() ? describe : describe.skip;
+
 vi.setConfig({ testTimeout: 60_000 });
 
 suite("rows that a merge left out or took away", () => {
@@ -25,6 +26,7 @@ suite("rows that a merge left out or took away", () => {
 
   async function shop(): Promise<MergeDatabases> {
     const databases = await MergeDatabases.create(server.url, `left_${process.pid}_${made.length}`, SHOP);
+
     made.push(databases);
 
     return databases;
@@ -54,6 +56,7 @@ suite("rows that a merge left out or took away", () => {
   /** Both added a user with the same email, and the branch a post of it. */
   async function sameEmail(): Promise<MergeDatabases> {
     const db = await shop();
+
     await db.run("base", "INSERT INTO users (id, email, name) VALUES (100, 'same@x.dev', 'Of base')");
 
     await db.run(
@@ -89,8 +92,10 @@ suite("rows that a merge left out or took away", () => {
 
   it("asks once about a row that can't come over, until it changes, and brings it when it can", async () => {
     const db = await sameEmail();
+
     await db.merge("branch", { take: take("target") });
     const again = await db.merge("branch");
+
     expect(again).toMatchObject({ conflicts: [], merged: true, stayed: [{ key: ["6"] }, { table: "posts" }], tables: [] });
     await db.run("branch", "UPDATE users SET name = 'Another name' WHERE id = 6; INSERT INTO tags VALUES ('extra', 'green')");
     expect(await db.merge("branch")).toMatchObject({ conflicts: [{ key: ["6"], kind: "duplicate" }], merged: false });
@@ -156,6 +161,7 @@ suite("rows that a merge left out or took away", () => {
 
   it("gives the branch back what it deleted, when base still needs that", async () => {
     const db = await shop();
+
     await db.run("branch", "DELETE FROM users WHERE id = 4");
     await db.run("base", "INSERT INTO posts (user_id, title) VALUES (4, 'Later')");
 
@@ -170,6 +176,7 @@ suite("rows that a merge left out or took away", () => {
 
   it("asks again after an undo, and knows again what it knew before", async () => {
     const db = await sameEmail();
+
     await db.run("branch", "UPDATE tags SET color = 'black'");
     await db.merge("branch", { take: take("target") });
     await db.undo("base");
@@ -184,9 +191,11 @@ suite("rows that a merge left out or took away", () => {
 
   it("merges with what an earlier Branchkit kept, and undoes its last merge", async () => {
     const db = await shop();
+
     await db.run("branch", "UPDATE tags SET color = 'black'");
     await db.merge("branch");
     const start = await connect(server.url, db.names.start);
+
     await start.query("DROP TABLE branchkit_merge.known_rows, branchkit_undo.known_rows");
     await start.end();
     expect(await db.undo("base")).toMatchObject([{ table: "tags", updated: 2 }]);
@@ -227,6 +236,7 @@ suite("rows that a merge left out or took away", () => {
 
     it("leaves it deleted, and deletes it in the new base at the next merge", async () => {
       const db = await replaced();
+
       expect(await db.merge("base", { take: take("target") })).toMatchObject({ merged: true, stayed: [] });
 
       expect([await tags(db, "branch"), await lines(db, "branch")]).toEqual([
@@ -246,6 +256,7 @@ suite("rows that a merge left out or took away", () => {
 
     it("brings it back when that is what one asks for, and does not ask again", async () => {
       const db = await replaced();
+
       expect(await db.merge("base", { take: take("source") })).toMatchObject({ merged: true });
       expect(await tags(db, "branch")).toEqual(["new", "newer", "old"]);
       expect(await posts(db, "branch")).toEqual(await posts(db, "base"));

@@ -46,6 +46,7 @@ suite("prune against a real Postgres", () => {
 
   async function prune(...flags: string[]): Promise<Result & { code: number }> {
     const { code, err, out } = await cli(["prune", "--json", "--worktree", repo, ...flags]);
+
     expect(out, err).not.toBe("");
 
     return { code, ...(JSON.parse(out) as Result) };
@@ -55,12 +56,14 @@ suite("prune against a real Postgres", () => {
 
   async function ok(...argv: string[]): Promise<void> {
     const result = await cli(argv);
+
     expect(result.code, result.err).toBe(0);
   }
 
   /** A worktree of `from` on a new branch, with a database. */
   async function worktree(branch: string, opts: { forkOf?: string; from?: string } = {}): Promise<string> {
     const path = join(tmp, branch);
+
     git(opts.from ?? repo, "worktree", "add", "-q", "-b", branch, path);
     await ok("new", "--worktree", path, ...(opts.forkOf === undefined ? [] : ["--from", opts.forkOf]));
 
@@ -71,20 +74,24 @@ suite("prune against a real Postgres", () => {
   async function editMeta(name: string, fields: Record<string, string | undefined>): Promise<void> {
     const [{ comment }] = await sql(`SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`);
     const meta = JSON.stringify({ ...(JSON.parse(String(comment)) as object), ...fields });
+
     await sql(`COMMENT ON DATABASE "${name}" IS '${meta}'`);
   }
 
   it("lists what is left over, and drops that and its checkpoints only on a yes", async () => {
     const old = await worktree("old");
+
     await ok("checkpoint", "save", "before", "--worktree", old);
     await worktree("fork", { forkOf: "old" });
     removeWorktree(old);
     await ok("checkpoint", "save", "mine", "--worktree", join(tmp, "fork"));
     const before = await branchDbs();
+
     expect(before).toEqual(["ckpt_shop_dev_fork_mine", "ckpt_shop_dev_old_before", "shop_dev_fork", "shop_dev_old"]);
 
     await editMeta("shop_dev_old", { leftBehind: "80" });
     const listed = await prune("--dry-run");
+
     expect(listed).toMatchObject({ code: 0, dropped: [], failed: [], skipped: [] });
 
     expect(listed.orphans).toEqual([
@@ -102,6 +109,7 @@ suite("prune against a real Postgres", () => {
     ]);
 
     const refused = await cli(["prune", "--worktree", repo]);
+
     expect(refused).toMatchObject({ code: 2, out: "" });
 
     expect(refused.err).toMatch(
@@ -116,6 +124,7 @@ suite("prune against a real Postgres", () => {
     }
 
     const asJson = await cli(["prune", "--json", "--worktree", repo], { confirm: () => Promise.resolve(true) });
+
     expect(asJson.code).toBe(2);
 
     expect(JSON.parse(asJson.out)).toEqual({
@@ -128,6 +137,7 @@ suite("prune against a real Postgres", () => {
     expect(await branchDbs()).toEqual(before);
 
     const done = await cli(["prune", "--worktree", repo], { confirm: () => Promise.resolve(true) });
+
     expect(done).toMatchObject({ code: 0, out: "dropped 1 database and 1 checkpoint\n  shop_dev_old with checkpoints: before" });
     expect(done.err).toMatch(/\n→ drop 1 database and 1 checkpoint$/);
     expect(await branchDbs()).toEqual(["ckpt_shop_dev_fork_mine", "shop_dev_fork"]);
@@ -149,6 +159,7 @@ suite("prune against a real Postgres", () => {
     await ok("new", "--worktree", join(tmp, "switched"));
     // Another clone of the repo on the same base, with a worktree that was renamed and moved since.
     const clone = join(tmp, "clone");
+
     execFileSync("git", ["clone", "-q", repo, clone]);
     writeFileSync(join(clone, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
     await worktree("theirs", { from: clone });
@@ -164,6 +175,7 @@ suite("prune against a real Postgres", () => {
     removeWorktree(join(tmp, "busy"));
     rmSync(join(tmp, "deleted"), { recursive: true });
     const client = new Client({ application_name: "my app", connectionString: uriFor("shop_dev_busy") });
+
     await client.connect();
     const before = await branchDbs();
 
@@ -207,9 +219,11 @@ suite("prune against a real Postgres", () => {
     // Two clones on one base, each with a worktree on the same branch. The second gets the database once the first one's is gone.
     const ours = await worktree("shared");
     const clone = join(tmp, "clone");
+
     execFileSync("git", ["clone", "-q", repo, clone]);
     writeFileSync(join(clone, ".env"), `DATABASE_URL=${uriFor("shop_development")}\n`);
     const theirs = join(tmp, "theirs");
+
     git(clone, "worktree", "add", "-q", "-b", "shared", theirs);
     expect(await cli(["env", "--worktree", theirs])).toMatchObject({ code: 2, err: expect.stringContaining(`it belongs to ${ours}`) });
     removeWorktree(ours);
@@ -226,6 +240,7 @@ suite("prune against a real Postgres", () => {
     // A new worktree goes on with what a removed one left, and then leaves the branch.
     removeWorktree(await worktree("reused"));
     const next = join(tmp, "next");
+
     git(repo, "worktree", "add", "-q", next, "reused");
     await ok("env", "--worktree", next);
     git(next, "switch", "-q", "--detach");
@@ -235,6 +250,7 @@ suite("prune against a real Postgres", () => {
 
   it("shows what it does know of a database that does not say everything", async () => {
     const path = await worktree("bare");
+
     git(repo, "switch", "-q", "-c", "here");
     await ok("new", "--worktree", repo);
     git(repo, "switch", "-q", "main");
@@ -245,6 +261,7 @@ suite("prune against a real Postgres", () => {
     await sql('REVOKE CONNECT ON DATABASE "shop_dev_bare" FROM PUBLIC');
     await sql("CREATE ROLE looker LOGIN PASSWORD 'looker'");
     const url = new URL(uriFor("shop_development"));
+
     url.username = "looker";
     url.password = "looker";
 
@@ -269,6 +286,7 @@ suite("prune against a real Postgres", () => {
     }
 
     const client = new Client({ connectionString: uriFor("shop_dev_busy") });
+
     await client.connect();
     const shown = new Set<string>();
     let line: (() => string) | null = null as (() => string) | null;
@@ -289,6 +307,7 @@ suite("prune against a real Postgres", () => {
 
     clearGitCaches();
     const code = await runCli(["prune", "shop_dev_one", "shop_dev_two", "shop_dev_busy", "--worktree", repo], io);
+
     clearInterval(timer);
     expect(code, err.join("\n")).toBe(0);
     expect([...shown]).toEqual(["1 of 2: shop_dev_one", "2 of 2: shop_dev_two"]);
@@ -316,6 +335,7 @@ suite("prune against a real Postgres", () => {
   it("drops nothing in a repo that is not the databases' own, while their worktrees are there", async () => {
     await worktree("feature");
     const unrelated = join(tmp, "unrelated");
+
     execFileSync("git", ["init", "-q", "-b", "main", unrelated]);
 
     const { code, out } = await cli(["prune", "--yes", "--json", "--worktree", unrelated, "--url", uriFor("shop_development")]);
@@ -328,6 +348,7 @@ suite("prune against a real Postgres", () => {
   it("stops when git's records can't be read, instead of taking every database for an orphan", async () => {
     await worktree("feature");
     const records = join(repo, ".git", "worktrees");
+
     chmodSync(records, 0o000);
 
     try {
@@ -375,6 +396,7 @@ suite("prune against a real Postgres", () => {
   it("counts a client of a checkpoint or of the shadow database as one of the database", async () => {
     for (const branch of ["saved", "shadowed"]) {
       const path = await worktree(branch);
+
       await ok("checkpoint", "save", "one", "--worktree", path);
       removeWorktree(path);
     }
@@ -410,14 +432,17 @@ suite("prune against a real Postgres", () => {
     await sql("CREATE ROLE dev LOGIN CREATEDB PASSWORD 'dev'");
     await sql('ALTER DATABASE "shop_dev_busy" OWNER TO dev');
     const client = new Client({ connectionString: uriFor("shop_dev_busy") });
+
     await client.connect();
     const url = new URL(uriFor("shop_development"));
+
     url.username = "dev";
     url.password = "dev";
 
     const { code, out } = await cli(["prune", "--yes", "--json", "--worktree", repo, "--url", url.toString()]);
 
     const result = JSON.parse(out) as Result;
+
     expect([code, result.orphans.length, result.dropped, reasons(result.skipped)]).toEqual([0, 1, [], { shop_dev_busy: "in-use" }]);
     expect((await client.query("SELECT 1")).rows).toHaveLength(1);
     await client.end();
@@ -438,6 +463,7 @@ suite("prune against a real Postgres", () => {
   it("goes on after a drop that fails, names it, and exits 1", async () => {
     for (const branch of ["a", "b", "c"]) {
       const path = await worktree(branch);
+
       await ok("checkpoint", "save", "one", "--worktree", path);
       removeWorktree(path);
     }

@@ -106,6 +106,7 @@ export function clientConfigFor(connectionString: string, database: string, quer
 /** Full postgres URL for a given database, derived from the base connection string. */
 export function connectionStringForDb(connectionString: string, database: string): string {
   const url = new URL(connectionString);
+
   url.pathname = `/${database}`;
 
   return url.toString();
@@ -191,6 +192,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
   return {
     async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       const client = new Client(clientConfigFor(connectionString, database, options.queryTimeoutMs));
+
       // A forced drop of this database can end the connection between two queries: the next query
       // then fails, but without a listener the event itself would end the process.
       client.on("error", () => {});
@@ -220,6 +222,7 @@ export function createConnector(connectionString: string, options: ConnectorOpti
 export function createDbLock(connectionString: string): DbLock {
   return async (key, fn, onWait) => {
     const client = new Client({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
+
     // Losing this idle connection must not crash the process; `fn` then finishes unlocked.
     client.on("error", () => {});
 

@@ -10,11 +10,13 @@ import { buildMigrationAdapter } from "./migration-factory";
 describe("buildMigrationAdapter", () => {
   it("builds a PrismaMigrationAdapter for a prisma project", () => {
     const adapter = buildMigrationAdapter({ type: "prisma", migrationsPath: "prisma/migrations" });
+
     expect(adapter).toBeInstanceOf(PrismaMigrationAdapter);
   });
 
   it("builds a Prisma8MigrationAdapter for a Prisma 8 project", () => {
     const adapter = buildMigrationAdapter({ type: "prisma", version: 8 });
+
     expect(adapter).toBeInstanceOf(Prisma8MigrationAdapter);
     expect(adapter.migrationsRelativePath).toBe("migrations/app");
   });
@@ -35,6 +37,7 @@ describe("buildMigrationAdapter", () => {
       };
 
       const settings = { migrationsPath: "a", type: "prisma" as const, ...(version && { prisma7MigrationsPath: "b", version }) };
+
       await buildMigrationAdapter(settings, `postgres://me@localhost/shop${params}`).listAppliedMigrations(connector, "shop", []);
 
       return asked;
@@ -51,6 +54,7 @@ describe("buildMigrationAdapter", () => {
 
   it("builds a DrizzleMigrationAdapter with the drizzle defaults for a drizzle project", () => {
     const adapter = buildMigrationAdapter({ type: "drizzle" }) as DrizzleMigrationAdapter;
+
     expect(adapter).toBeInstanceOf(DrizzleMigrationAdapter);
     expect(adapter.migrateCommand).toBe("npx drizzle-kit migrate");
     expect(adapter.migrationsRelativePath).toBe("drizzle");
@@ -69,6 +73,7 @@ describe("buildMigrationAdapter", () => {
 
   it("builds a NoneAdapter for a no-migration project", () => {
     const adapter = buildMigrationAdapter({ type: "none" });
+
     expect(adapter).toBeInstanceOf(NoneAdapter);
   });
 

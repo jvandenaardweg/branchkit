@@ -115,10 +115,12 @@ describe("listWorktreeDbs", () => {
 describe("createWorktreeDb", () => {
   it("refuses the bare dev prefix an empty branch slug derives, before any clone", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     const bare = devDbNameForBranch("ñ/é", NAMING);
+
     expect(bare).toBe("app_dev_wt_");
 
     await expect(createWorktreeDb(ctx, bare)).rejects.toSatisfy(isRefusalError);
@@ -130,11 +132,14 @@ describe("createWorktreeDb", () => {
     // Base ending in `_dev` puts `<base>_bak_` inside the dev prefix `<stem>_dev_`.
     const naming = defaultNamingForBase("myapp_dev");
     const pg = new FakePg();
+
     pg.dbs.add("myapp_dev");
     pg.dbs.add(naming.snapshotDbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     ctx.naming = naming;
     const dbName = devDbNameForBranch("bak/20260101000000", naming);
+
     expect(dbName).toBe("myapp_dev_bak_20260101000000");
 
     await expect(ensureWorktreeDb(ctx, dbName)).rejects.toThrow(/reserved for promote backups/);
@@ -143,6 +148,7 @@ describe("createWorktreeDb", () => {
 
   it("clones from snapshot via TEMPLATE and stamps provenance", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1"]);
@@ -161,6 +167,7 @@ describe("createWorktreeDb", () => {
 
   it("builds the snapshot when it is missing", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.applied.set("app_dev", ["m1"]);
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -174,6 +181,7 @@ describe("createWorktreeDb", () => {
 
   it("refuses to clone over the base or snapshot database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -194,6 +202,7 @@ describe("createWorktreeDb", () => {
 describe("ensureWorktreeDb", () => {
   it("skips cloning when the database already exists", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -208,6 +217,7 @@ describe("ensureWorktreeDb", () => {
 
   it("clones when the database is missing", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1"]);
@@ -221,6 +231,7 @@ describe("ensureWorktreeDb", () => {
 
   it("records the worktree link on a fresh clone", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -232,6 +243,7 @@ describe("ensureWorktreeDb", () => {
 
   it("links an existing database without touching its data", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", worktreeRemovedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -246,6 +258,7 @@ describe("ensureWorktreeDb", () => {
 describe("the snapshot lock", () => {
   it("keeps the database another process created while this one waited, and says that it waited", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
     const keys: string[] = [];
@@ -269,6 +282,7 @@ describe("the snapshot lock", () => {
 
   it("is taken once by an operation that also rebuilds the snapshot", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
     const held = new Set<string>();
@@ -277,6 +291,7 @@ describe("the snapshot lock", () => {
       expect(held).not.toContain(key);
       held.add(key);
       const result = await fn();
+
       held.delete(key);
 
       return result;
@@ -296,6 +311,7 @@ const LINK = { worktreeBranch: "feat", worktreePath: "/w/feat", worktreeRepo: "r
 describe("a database for a dump", () => {
   it("lets nobody connect before it is closed to all but its owner, and opens when the dump is in", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new NoneAdapter());
     const statements = () => pg.sqlLog.filter((sql) => /^(CREATE|ALTER|REVOKE|GRANT) .*(CONNECT|PUBLIC)/.test(sql));
@@ -325,6 +341,7 @@ describe("ensureWorktreeDb link", () => {
       { by: LINK, isRefused: false },
     ]) {
       const pg = new FakePg();
+
       pg.dbs.add("app_dev");
       pg.addSnapshot("app_snap");
       const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -354,6 +371,7 @@ describe("ensureWorktreeDb link", () => {
 describe("createWorktreeDb link", () => {
   it("keeps the worktree link across a re-clone", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -367,6 +385,7 @@ describe("createWorktreeDb link", () => {
 
   it("keeps a detached worktree's link (no branch)", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -383,6 +402,7 @@ describe("createWorktreeDb link", () => {
 describe("linkWorktreeDb", () => {
   it("skips the write when the link is current", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -394,6 +414,7 @@ describe("linkWorktreeDb", () => {
 
   it("drops a stale branch when re-linked detached", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK, protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -412,6 +433,7 @@ describe("linkWorktreeDb", () => {
 
   it("remembers that a worktree of another clone had the database, also when it is replaced", async () => {
     const pg = new FakePg();
+
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
@@ -428,6 +450,7 @@ describe("linkWorktreeDb", () => {
 describe("dropWorktreeDb", () => {
   it("drops with FORCE, unless it must not disconnect anybody", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -450,6 +473,7 @@ describe("dropWorktreeDb", () => {
 
   it("keeps rows that a merge left only there, also when it notes them just before the drop", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", leftBehind: "2" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -462,6 +486,7 @@ describe("dropWorktreeDb", () => {
 
   it("refuses to drop the base or snapshot database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -475,6 +500,7 @@ describe("dropWorktreeDb", () => {
 
   it("drops the shadow database along with its parent (provenance-matched)", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.dbs.add("app_dev_wt_x_shadow");
     pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x" });
@@ -488,6 +514,7 @@ describe("dropWorktreeDb", () => {
 
   it("never drops a same-named database that is NOT this parent's shadow (branch named x_shadow)", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     // A real worktree DB for a branch literally named "x_shadow" — clonedFrom, no shadowOf.
     pg.dbs.add("app_dev_wt_x_shadow");
@@ -502,6 +529,7 @@ describe("dropWorktreeDb", () => {
 
   it("keeps a pinned shadow when its parent is dropped", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.dbs.add("app_dev_wt_x_shadow");
     pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x", protectedAt: "2026-01-01T00:00:00.000Z" });
@@ -519,8 +547,10 @@ describe("dropWorktreeDb", () => {
     // (truncation lands exactly back on the same string) — dropWorktreeDb must not treat itself
     // as its own shadow.
     const dbName = `${"a".repeat(56)}_shadow`;
+
     expect(dbName).toHaveLength(63);
     const pg = new FakePg();
+
     pg.dbs.add(dbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -534,6 +564,7 @@ describe("dropWorktreeDb", () => {
 describe("ensureShadowDb", () => {
   it("creates an empty shadow with provenance pointing at its parent", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -549,6 +580,7 @@ describe("ensureShadowDb", () => {
 
   it("is idempotent — an existing shadow is left untouched", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x_shadow");
     pg.comments.set("app_dev_wt_x_shadow", { shadowOf: "app_dev_wt_x", clonedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -563,9 +595,11 @@ describe("ensureShadowDb", () => {
 describe("ensureShadowDb with a branch that has the name of the shadow", () => {
   it("refuses that branch's database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x_shadow");
     pg.comments.set("app_dev_wt_x_shadow", { clonedFrom: "app_snap", worktreeBranch: "x-shadow" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(ensureShadowDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is not one, and Prisma would empty it/);
   });
 
@@ -573,11 +607,14 @@ describe("ensureShadowDb with a branch that has the name of the shadow", () => {
     const pg = new FakePg();
     const long = `app_dev_wt_${"x".repeat(45)}`;
     const old = `${long}_shadow`;
+
     pg.dbs.add(`${long}_csv`).add(old);
     pg.comments.set(old, { shadowOf: `${long}_csv` });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     expect(await ensureShadowDb(ctx, `${long}_csv`)).toBe(old);
     const pdf = await ensureShadowDb(ctx, `${long}_pdf`);
+
     expect(pdf).toMatch(/_[0-9a-f]{8}_shadow$/);
 
     await dropWorktreeDb(ctx, `${long}_pdf`);
@@ -590,6 +627,7 @@ describe("ensureShadowDb with a branch that has the name of the shadow", () => {
 describe("noteLeftBehind", () => {
   it("remembers how many rows a merge left behind, until one leaves none, and keeps the rest", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", ...LINK });
     const { ctx } = makeCtx(pg, new NoneAdapter());
@@ -609,6 +647,7 @@ describe("noteLeftBehind", () => {
 describe("markWorktreeRemoved", () => {
   it("merges worktreeRemovedAt into existing provenance", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -631,8 +670,10 @@ describe("markWorktreeRemoved", () => {
 
   it("refuses the base and snapshot databases", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(markWorktreeRemoved(ctx, "app_dev")).rejects.toThrow(/it is the base database/);
   });
 });
@@ -640,13 +681,16 @@ describe("markWorktreeRemoved", () => {
 describe("setWorktreeDbProtected", () => {
   it("writes provenance as an E'' literal so quotes and backslashes round-trip", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     const tricky = String.raw`it's a \path\ "quoted"`;
+
     pg.comments.set("app_dev_wt_x", { clonedFrom: tricky });
 
     await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
 
     const sql = pg.sqlLog.find((s) => s.startsWith("COMMENT ON DATABASE"));
+
     expect(sql).toContain(" IS E'");
     expect(sql).toContain("it''s");
     expect((await readDbMeta(pg, "app_dev_wt_x")).clonedFrom).toBe(tricky);
@@ -654,6 +698,7 @@ describe("setWorktreeDbProtected", () => {
 
   it("merges the pin into existing provenance and unpin removes only the pin", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { clonedFrom: "app_snap", clonedAt: "2026-01-01T00:00:00.000Z" });
 
@@ -669,8 +714,10 @@ describe("setWorktreeDbProtected", () => {
     const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
     const pg = new FakePg();
     const [branch, backup] = ["shop_dev_bak_foo", "shop_dev_bak_20260101000000"];
+
     pg.dbs.add(branch).add(backup);
     const provenance = { clonedFrom: "shop_snapshot", worktreePath: "/code/x", worktreeToken: "wt_1" };
+
     pg.comments.set(branch, provenance);
 
     await setWorktreeDbProtected(pg, naming, branch, true);
@@ -686,8 +733,10 @@ describe("setWorktreeDbProtected", () => {
     const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_dev_snapshot" };
     const pg = new FakePg();
     const [branch, base] = ["shop_dev_bak_20260101000000", "shop_dev_tools"];
+
     pg.dbs.add(branch).add(base);
     const provenance = { clonedFrom: "shop_snapshot", kind: "branch", worktreePath: "/code/x", worktreeToken: "wt_1" };
+
     pg.comments.set(branch, provenance);
     pg.comments.set(base, { kind: "base", promotedFrom: "shop_dev_tools_dev_x" });
 
@@ -699,16 +748,19 @@ describe("setWorktreeDbProtected", () => {
 
   it("keeps the pin of a branch that was made again from a checkpoint, of which an older comment says no more", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { restoredAt: "2026-01-01T00:00:00.000Z", restoredFrom: "ckpt_app_dev_wt_x_a" });
 
     await setWorktreeDbProtected(pg, NAMING, "app_dev_wt_x", true);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(dropWorktreeDb(ctx, "app_dev_wt_x")).rejects.toThrow(/it is protected/);
   });
 
   it("refuses to pin the base or snapshot database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
 
@@ -723,6 +775,7 @@ describe("setWorktreeDbAbout", () => {
 
   const withDb = (meta: Record<string, string>): FakePg => {
     const pg = new FakePg();
+
     pg.dbs.add(DB);
     pg.comments.set(DB, meta);
 
@@ -753,6 +806,7 @@ describe("setWorktreeDbAbout", () => {
     const pg = withDb({ kind: "shadow", shadowOf: "app_dev_wt_y" });
     const naming = { ...NAMING, baseDbName: "shop_dev", devDbPrefix: "shop_dev_", snapshotDbName: "shop_snapshot" };
     const backup = "shop_dev_bak_20260101000000";
+
     pg.dbs.add(backup);
 
     await expect(setWorktreeDbAbout(pg, NAMING, DB, "x")).rejects.toThrow("it is recorded as a shadow");
@@ -763,9 +817,11 @@ describe("setWorktreeDbAbout", () => {
 
   it("stays through a reset and a restore, and is not copied to a fork", async () => {
     const pg = withDb({ kind: "branch", ...provenance });
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await setWorktreeDbAbout(pg, NAMING, DB, "Add a sale");
     const about = async (name = DB): Promise<string | undefined> => (await readDbMeta(pg, name)).about;
 
@@ -782,6 +838,7 @@ describe("setWorktreeDbAbout", () => {
 describe("protected pin guards", () => {
   it("dropWorktreeDb refuses a pinned database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_x");
     pg.comments.set("app_dev_wt_x", { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -794,6 +851,7 @@ describe("protected pin guards", () => {
 
   it("createWorktreeDb refuses to re-clone over a pinned database", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -845,6 +903,7 @@ describe("a database whose name says something else than its record", () => {
 describe("sweepOrphanDbs", () => {
   it("drops unpinned orphans, skips pinned ones, and reports both", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_dead");
     pg.dbs.add("app_dev_wt_pinned");
     pg.comments.set("app_dev_wt_pinned", { protectedAt: "2026-01-01T00:00:00.000Z" });
@@ -861,6 +920,7 @@ describe("sweepOrphanDbs", () => {
 
   it("refuses reserved and non-dev-prefixed names", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("unrelated");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -875,6 +935,7 @@ describe("sweepOrphanDbs", () => {
 describe("readDbMetas", () => {
   it("reads a batch of comments in one query, omitting absent databases", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_wt_a");
     pg.dbs.add("app_dev_wt_b");
     pg.comments.set("app_dev_wt_a", { protectedAt: "2026-01-01T00:00:00.000Z" });
@@ -889,6 +950,7 @@ describe("readDbMetas", () => {
 
   it("issues no query for an empty batch", async () => {
     const pg = new FakePg();
+
     expect(await readDbMetas(pg, [])).toEqual(new Map());
     expect(pg.sqlLog).toEqual([]);
   });
@@ -1110,6 +1172,7 @@ describe("refreshSnapshot", () => {
 
   it("fires onSnapshotRebuildStart once the rebuild actually begins", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     let started = false;
@@ -1124,6 +1187,7 @@ describe("refreshSnapshot", () => {
 
   it("rebuilds the snapshot from base and stamps snapshotAt", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.applied.set("app_dev", ["m1"]);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1137,6 +1201,7 @@ describe("refreshSnapshot", () => {
 
   it("is rebuilt before a clone when it was taken of another base that derives the same name", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.comments.set("app_snap", { clonedFrom: "app", kind: "snapshot" });
@@ -1152,6 +1217,7 @@ describe("refreshSnapshot", () => {
 
   it("is kept when it does not say which base it was taken of, as one made before that was recorded", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
@@ -1163,6 +1229,7 @@ describe("refreshSnapshot", () => {
 
   it("builds into a staging database and swaps it in, leaving no staging database behind", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.applied.set("app_dev", ["m1", "m2"]);
@@ -1175,12 +1242,14 @@ describe("refreshSnapshot", () => {
     expect(pg.applied.get("app_snap")).toEqual(["m1", "m2"]);
     const drop = pg.sqlLog.findIndex((s) => s.startsWith('DROP DATABASE IF EXISTS "app_snap" '));
     const rename = pg.sqlLog.indexOf('ALTER DATABASE "app_snap_next" RENAME TO "app_snap";');
+
     expect(drop).toBeGreaterThan(-1);
     expect(rename).toBeGreaterThan(drop);
   });
 
   it("keeps the current snapshot when the copy fails", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.comments.set("app_snap", { snapshotAt: "2026-01-01T00:00:00.000Z" });
@@ -1201,6 +1270,7 @@ describe("refreshSnapshot", () => {
 
   it("stamps base's row-write counter, read before the copy", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.writes.set("app_dev", 1234n);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1214,6 +1284,7 @@ describe("refreshSnapshot", () => {
 describe("backupBase", () => {
   it("creates a timestamped backup copy of base", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.applied.set("app_dev", ["m1"]);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1227,6 +1298,7 @@ describe("backupBase", () => {
 
   it("leaves nothing that looks like a backup when the copy fails, or while it is made", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     let during: string[] = [];
@@ -1244,6 +1316,7 @@ describe("backupBase", () => {
 
   it("says why the copy failed, also when what there was of it can't be dropped", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -1259,6 +1332,7 @@ describe("backupBase", () => {
 
   it("makes one backup of a base at a time, and lets the snapshot be used meanwhile", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     const locks: string[] = [];
@@ -1276,6 +1350,7 @@ describe("backupBase", () => {
   it("throws when base does not exist", async () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(backupBase(ctx)).rejects.toThrow(/nothing to back up/);
   });
 });
@@ -1283,6 +1358,7 @@ describe("backupBase", () => {
 describe("repairCollation", () => {
   it("reindexes connected to base and refreshes the collation version from the maintenance DB", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -1298,6 +1374,7 @@ describe("repairCollation", () => {
   it("throws when base does not exist", async () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(repairCollation(ctx)).rejects.toThrow(/nothing to repair/);
     expect(pg.reindexed).toEqual([]);
   });
@@ -1307,12 +1384,14 @@ describe("dropBackupDb", () => {
   it("refuses a name that is not a backup", async () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(dropBackupDb(ctx, "app_dev_wt_x")).rejects.toThrow(/not a backup database/);
   });
 
   it("refuses a pinned backup and leaves it in place", async () => {
     const pg = new FakePg();
     const name = "app_dev_bak_20260101000000";
+
     pg.dbs.add(name);
     pg.comments.set(name, { protectedAt: "2026-01-01T00:00:00.000Z" });
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1324,6 +1403,7 @@ describe("dropBackupDb", () => {
   it("drops a valid backup database", async () => {
     const pg = new FakePg();
     const name = "app_dev_bak_20260101000000";
+
     pg.dbs.add(name);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -1343,8 +1423,10 @@ describe("dropBackupDb", () => {
     };
 
     const pg = new FakePg();
+
     pg.addSnapshot(overlapNaming.snapshotDbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     ctx.naming = overlapNaming;
 
     await expect(dropBackupDb(ctx, overlapNaming.snapshotDbName)).rejects.toThrow(/refusing to drop protected database/);
@@ -1357,6 +1439,7 @@ describe("restoreBackupDb", () => {
 
   it("restores base + snapshot from the backup via TEMPLATE clones only, preserving the current base", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add(BACKUP);
@@ -1371,6 +1454,7 @@ describe("restoreBackupDb", () => {
     expect(pg.dumps).toEqual([]);
     // The current base was preserved as a NEW timestamped backup carrying its old history…
     const preserved = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n) && n !== BACKUP);
+
     expect(preserved).toBeDefined();
     expect(pg.applied.get(preserved as string)).toEqual(["m1", "m2"]);
     // …while base and snapshot now carry the backup's history.
@@ -1386,6 +1470,7 @@ describe("restoreBackupDb", () => {
   it("refuses a name that is not a backup", async () => {
     const pg = new FakePg();
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(restoreBackupDb(ctx, "app_dev_wt_x", "/main")).rejects.toThrow(/not a backup database/);
     await expect(restoreBackupDb(ctx, "app_dev", "/main")).rejects.toThrow(/not a backup database/);
   });
@@ -1399,8 +1484,10 @@ describe("restoreBackupDb", () => {
     };
 
     const pg = new FakePg();
+
     pg.addSnapshot(overlapNaming.snapshotDbName);
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     ctx.naming = overlapNaming;
 
     await expect(restoreBackupDb(ctx, overlapNaming.snapshotDbName, "/main")).rejects.toThrow(/refusing to restore protected database/);
@@ -1412,11 +1499,13 @@ describe("restoreBackupDb", () => {
     try {
       vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
       const pg = new FakePg();
+
       pg.dbs.add("app_dev");
       pg.dbs.add(BACKUP); // BACKUP === "app_dev_bak_20260101000000", matching the frozen timestamp
       const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
 
       const restored = restoreBackupDb(ctx, BACKUP, "/main");
+
       await vi.advanceTimersByTimeAsync(1000);
       await restored;
 
@@ -1429,14 +1518,17 @@ describe("restoreBackupDb", () => {
 
   it("throws when the backup does not exist", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await expect(restoreBackupDb(ctx, BACKUP, "/main")).rejects.toThrow(/nothing to restore/);
     expect(pg.dbs.has("app_dev")).toBe(true);
   });
 
   it("skips the preservation backup when base does not exist and still refreshes the snapshot", async () => {
     const pg = new FakePg();
+
     pg.dbs.add(BACKUP);
     pg.applied.set(BACKUP, ["m1"]);
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
@@ -1452,6 +1544,7 @@ describe("restoreBackupDb", () => {
 
   it("fires onSnapshotRebuildStart only once the snapshot is actually mutated", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new PrismaMigrationAdapter());
     let started = false;
@@ -1470,6 +1563,7 @@ describe("restoreBackupDb", () => {
 
   it("warns — without blocking — when the backup is behind the main checkout", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add(BACKUP);
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { [BACKUP]: ["m1"] });
@@ -1483,6 +1577,7 @@ describe("restoreBackupDb", () => {
 
   it("stays silent when behind-main is unknown (none adapter)", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add(BACKUP);
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
@@ -1498,15 +1593,19 @@ describe("backupBehindMain", () => {
 
   it("lists the main-checkout migrations missing from the backup", async () => {
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { [BACKUP]: ["m1"] });
+
     expect(await backupBehindMain(adapter, new FakePg(), BACKUP, "/main")).toEqual(["m2"]);
   });
 
   it("knows the names of Drizzle's migrations, which are only in the main checkout", async () => {
     const main = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     await mkdir(join(main, "drizzle/meta"), { recursive: true });
     const entries = ["0000_init", "0001_more"].map((tag, idx) => ({ idx, tag, when: idx }));
+
     await writeFile(join(main, "drizzle/meta/_journal.json"), JSON.stringify({ entries }));
     const pg = new FakePg();
+
     pg.dbs.add(BACKUP);
     pg.drizzleApplied.set(BACKUP, [{ created_at: "0", hash: "h" }]);
     expect(await backupBehindMain(new DrizzleMigrationAdapter(), pg, BACKUP, main)).toEqual(["0001_more"]);
@@ -1515,6 +1614,7 @@ describe("backupBehindMain", () => {
   it("returns null when the adapter does not guard or the history is unknown", async () => {
     expect(await backupBehindMain(new NoneAdapter(), new FakePg(), BACKUP, "/main")).toBeNull();
     const unknownHistory = new FakeAdapter({ "/main": ["m1"] }, { [BACKUP]: null });
+
     expect(await backupBehindMain(unknownHistory, new FakePg(), BACKUP, "/main")).toBeNull();
   });
 
@@ -1547,6 +1647,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("blocks when the source is ahead of main", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1561,6 +1662,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("does NOT fire onSnapshotRebuildStart on a safety refusal (snapshot untouched)", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1576,6 +1678,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("blocks when the source is behind main", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1588,6 +1691,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("blocks when the worktree has pending migrations", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1600,6 +1704,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("goes by the main branch instead of the main checkout's files, when those are of the branch itself", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1616,6 +1721,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("advises a pull instead of a merge when every ahead migration is already on origin", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2"] }, { app_dev_wt_x: ["m1", "m2"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1624,12 +1730,14 @@ describe("promoteWorktreeDb — guard", () => {
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toThrow(/already on origin\/main.*Pull main first/s);
     // Not knowing which branch the main checkout is on, it is the checkout that has to pull.
     const pulled = { ...opts, mainBranch: { migrations: ["m1"], name: "trunk" } };
+
     await expect(promoteWorktreeDb(ctx, pulled)).rejects.toThrow(/already on origin\/main/);
     await expect(promoteWorktreeDb(ctx, opts)).rejects.toSatisfy(isRefusalError);
   });
 
   it("keeps the merge advice when only some ahead migrations are on origin", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1", "m2", "m3"] }, { app_dev_wt_x: ["m1", "m2", "m3"] });
     const { ctx } = makeCtx(pg, adapter);
@@ -1642,6 +1750,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("blocks when the main checkout is behind origin, before any mutation", async () => {
     const pg = new FakePg();
+
     seed(pg);
     // Worktree and main agree, but origin (as fetched) has m3 nobody has locally.
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"] });
@@ -1660,22 +1769,28 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("refuses to promote onto base or snapshot itself", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const { ctx } = makeCtx(pg, new FakeAdapter({}, {}));
+
     await expect(promoteWorktreeDb(ctx, { ...paths, source: "app_dev" })).rejects.toThrow(/onto itself/);
   });
 
   it("throws when the source does not exist", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx } = makeCtx(pg, new FakeAdapter({}, {}));
+
     await expect(promoteWorktreeDb(ctx, paths)).rejects.toThrow(/nothing to promote/);
   });
 
   it("refuses when the main checkout's migrations source is missing, instead of assessing [] as in sync", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const adapter = new FakeAdapter({}, { app_dev_wt_x: [] });
+
     adapter.hasMigrationsSource = () => Promise.resolve(false);
     const { ctx } = makeCtx(pg, adapter);
 
@@ -1686,6 +1801,7 @@ describe("promoteWorktreeDb — guard", () => {
 
   it("throws when the source's applied migrations cannot be read", async () => {
     const pg = new FakePg();
+
     seed(pg);
     // No entry for app_dev_wt_x in appliedByDb -> listAppliedMigrations resolves null.
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, {});
@@ -1701,6 +1817,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("judges the copy it installs, not the source that got a migration meanwhile", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1729,6 +1846,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("keeps the new base when the connection is lost right after the rename and the swap runs again", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1771,11 +1889,13 @@ describe("promoteWorktreeDb — success", () => {
     expect(lose).toBe(false);
     expect(pg.applied.get("app_dev")).toEqual(["m1"]);
     const backups = [...pg.dbs].filter((name) => name.includes("_bak_"));
+
     expect(backups.map((name) => pg.applied.get(name))).toEqual([["m0"]]);
   });
 
   it("copies the source once and that copy once more, then renames base to the backup and the copies into place", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1810,6 +1930,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("gives the new snapshot the sync point of the copy that becomes base", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev").add("app_dev_wt_x");
     pg.addSnapshot("app_snap");
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
@@ -1831,6 +1952,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("stamps lastPromotedAt on the source, preserving its existing provenance", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1856,6 +1978,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("stamps snapshot provenance and the backup carries base's pre-promote history", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1873,6 +1996,7 @@ describe("promoteWorktreeDb — success", () => {
     await promoteWorktreeDb(ctx, paths);
 
     const backup = [...pg.dbs].find((n) => /^app_dev_bak_\d{14}$/.test(n));
+
     expect(backup).toBeDefined();
     // The backup is the old base itself, without what it said about where base came from…
     expect(pg.applied.get(backup as string)).toEqual(["m1"]);
@@ -1884,6 +2008,7 @@ describe("promoteWorktreeDb — success", () => {
 
   it("allows promote with the none adapter and warns that safety is unverified", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_x");
@@ -1901,6 +2026,7 @@ describe("a clone with a snapshotSync", () => {
   /** A project whose snapshot was taken at `point-1`, and a sync that moves it to `point-2`. */
   function setup(update: SnapshotSync["update"] = () => Promise.resolve("point-2")) {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev").add("app_snap");
     pg.writes.set("app_dev", 7n);
     pg.comments.set("app_snap", { clonedFrom: "app_dev", snapshotAt: "2026-01-01T00:00:00.000Z", syncPoint: "point-1" });
@@ -1922,6 +2048,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("copies only the changed rows into the snapshot first, and remembers where base stood", async () => {
     const { ctx, events, pg, sync } = setup();
+
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(sync.update).toHaveBeenCalledWith("app_dev", "app_snap", "point-1");
@@ -1934,6 +2061,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("makes a full copy when the sync refuses, naming the reason: of base's files while nobody uses it", async () => {
     const { ctx, events, pg } = setup(refuse);
+
     await createWorktreeDb(ctx, "app_dev_wt_x");
 
     expect(pg.sqlLog).toContain('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev" STRATEGY FILE_COPY;');
@@ -1947,12 +2075,14 @@ describe("a clone with a snapshotSync", () => {
 
   it("dumps base while someone uses it, or when its files can't be copied", async () => {
     const inUse = setup(refuse);
+
     inUse.pg.clients.add("app_dev");
     await createWorktreeDb(inUse.ctx, "app_dev_wt_x");
     expect(inUse.pg.sqlLog.some((s) => s.includes('TEMPLATE "app_dev"'))).toBe(false);
     expect(inUse.pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
 
     const justConnected = setup(refuse);
+
     justConnected.pg.failTemplateDbs.add("app_dev");
     await createWorktreeDb(justConnected.ctx, "app_dev_wt_x");
     expect(justConnected.pg.dumps).toEqual([{ from: "app_dev", to: "app_snap_next" }]);
@@ -1961,6 +2091,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("makes one full copy of a snapshot from a version without sync points", async () => {
     const { ctx, pg, sync } = setup();
+
     pg.comments.set("app_snap", { clonedFrom: "app_dev", snapshotAt: "2026-01-01T00:00:00.000Z" });
     await createWorktreeDb(ctx, "app_dev_wt_x");
     expect(sync.update).not.toHaveBeenCalled();
@@ -1972,6 +2103,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("clones the snapshot as it is, with a warning, when it can't be updated at all", async () => {
     const { ctx, events, pg } = setup(refuse);
+
     pg.clients.add("app_dev");
     ctx.tools = { dumpRestore: () => Promise.reject(new Error("pg_dump not found")) };
     await createWorktreeDb(ctx, "app_dev_wt_x");
@@ -1983,6 +2115,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("takes a snapshot without a sync point when base's can't be read", async () => {
     const { ctx, pg, sync } = setup(refuse);
+
     sync.readPoint.mockRejectedValue(new Error("pg_dump not found"));
     await refreshSnapshot(ctx);
     expect(pg.comments.get("app_snap")).not.toHaveProperty("syncPoint");
@@ -1990,6 +2123,7 @@ describe("a clone with a snapshotSync", () => {
 
   it("copies files on Postgres 14 without the option it doesn't know", async () => {
     const { ctx, pg } = setup(refuse);
+
     pg.serverVersionNum = 140_000;
     await createWorktreeDb(ctx, "app_dev_wt_x");
     expect(pg.sqlLog).toContain('CREATE DATABASE "app_snap_next" TEMPLATE "app_dev";');
@@ -2003,11 +2137,13 @@ describe("a clone with a snapshotSync", () => {
       pg.sqlLog.slice(pg.sqlLog.indexOf("SET file_copy_method = 'clone';"), pg.sqlLog.lastIndexOf(copy) + 1);
 
     const shared = setup();
+
     shared.pg.serverVersionNum = 180_000;
     await createWorktreeDb(shared.ctx, "app_dev_wt_x");
     expect(last(shared.pg)).toEqual(["SET file_copy_method = 'clone';", disconnect, copy]);
 
     const copied = setup();
+
     copied.pg.serverVersionNum = 180_000;
     copied.pg.failClone = true;
     await createWorktreeDb(copied.ctx, "app_dev_wt_x");
@@ -2023,6 +2159,7 @@ describe("a clone with a snapshotSync", () => {
 
     // Trying the other way would only wait for the client once more.
     const inUse = setup();
+
     inUse.pg.serverVersionNum = 180_000;
     inUse.pg.failTemplateDbs.add("app_snap");
     await expect(createWorktreeDb(inUse.ctx, "app_dev_wt_x")).rejects.toThrow(/being accessed/);
@@ -2033,6 +2170,7 @@ describe("a clone with a snapshotSync", () => {
 describe("syncSnapshotBeforeClone edge cases", () => {
   it("clones with a warning when comparing migrations throws", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
 
@@ -2049,6 +2187,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
     };
 
     const { ctx, events } = makeCtx(pg, throwing);
+
     await createWorktreeDb(ctx, "app_dev_wt_t");
     expect(logText(events)).toMatch(/could not compare base\/snapshot migrations/);
     expect(pg.dbs.has("app_dev_wt_t")).toBe(true);
@@ -2058,6 +2197,7 @@ describe("syncSnapshotBeforeClone edge cases", () => {
 describe("promoteWorktreeDb best-effort stamp", () => {
   it("warns but still succeeds when stamping lastPromotedAt on the source fails", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("app_dev_wt_src");
     pg.applied.set("app_dev", ["m1"]);
@@ -2065,6 +2205,7 @@ describe("promoteWorktreeDb best-effort stamp", () => {
     pg.failCommentDbs.add("app_dev_wt_src"); // only the source's stamp comment fails
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"], app_snap_next: ["m1"] });
     const { ctx, events } = makeCtx(pg, adapter);
+
     await promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" });
     expect(logText(events)).toMatch(/could not stamp lastPromotedAt/);
     expect(pg.comments.get("app_dev")).toMatchObject({ promotedFrom: "app_dev_wt_src" });
@@ -2074,6 +2215,7 @@ describe("promoteWorktreeDb best-effort stamp", () => {
 describe("refreshSnapshot after a promote that was cut short", () => {
   it("drops the copy it left behind", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("app_snap_next_base");
     await refreshSnapshot(makeCtx(pg, new NoneAdapter()).ctx);
@@ -2086,6 +2228,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
 
   function setup() {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_src");
@@ -2101,6 +2244,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
 
   it("undoes the first rename when a later statement of the swap fails, and says that base is as it was", async () => {
     const { ctx, events, pg } = setup();
+
     pg.failCommentDbs.add("app_dev"); // The last statement: both renames have run by then.
 
     await expect(promoteWorktreeDb(ctx, request)).rejects.toThrow(/COMMENT rejected/);
@@ -2176,6 +2320,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
 
   it("refuses a base that would make a bad backup before it copies anything", async () => {
     const { ctx, pg } = setup();
+
     pg.subscriptions.set("app_dev", ["from_staging"]);
 
     await expect(promoteWorktreeDb(ctx, request)).rejects.toMatchObject({
@@ -2186,6 +2331,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
     pg.subscriptions.clear();
     pg.collations.set("app_dev", { actual: "2.41", recorded: "2.36" });
     const refused = promoteWorktreeDb(ctx, request);
+
     await expect(refused).rejects.toThrow(/REINDEX DATABASE "app_dev";/);
     await expect(refused).rejects.toSatisfy(isRefusalError);
     expect(pg.dumps).toEqual([]);
@@ -2203,6 +2349,7 @@ describe("replaceBaseAndSnapshot failure path", () => {
 
     expect(pg.applied.get("app_dev")).toEqual(["m1"]);
     const [backup] = backupsOf(pg);
+
     expect(pg.applied.get(backup)).toEqual(["m0"]);
 
     expect(errorsOf(events)).toEqual([
@@ -2214,11 +2361,13 @@ describe("replaceBaseAndSnapshot failure path", () => {
 describe("promoteWorktreeDb when the copy fails", () => {
   it("leaves base and snapshot as they were, with no backup made and nobody disconnected", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     pg.dbs.add("app_dev_wt_src");
     const adapter = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_src: ["m1"] });
     const { ctx, events } = makeCtx(pg, adapter);
+
     pg.dumpRestore = () => Promise.reject(new Error("pg_restore exited with code 1"));
 
     await expect(promoteWorktreeDb(ctx, { source: "app_dev_wt_src", worktreePath: "/wt", mainWorktreePath: "/main" })).rejects.toThrow(
@@ -2239,6 +2388,7 @@ describe("step events", () => {
 
   it("promote emits copy-source, copy-base, replace-base, refresh-snapshot as bracketed steps in order", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("app_dev_wt_src");
     pg.applied.set("app_dev", ["m1"]);
@@ -2260,11 +2410,13 @@ describe("step events", () => {
     ]);
 
     const start = events.find((e) => e.type === "step:start" && e.step === "replace-base");
+
     expect(start?.data).toContain("replace app_dev with app_dev_wt_src");
   });
 
   it("restore emits the same steps, also when there is no base to keep", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev_bak_20260101000000");
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
 
@@ -2284,8 +2436,10 @@ describe("step events", () => {
 
   it("refreshSnapshot and backupBase emit their single step; a failing phase emits no step:done", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     const { ctx, events } = makeCtx(pg, new PrismaMigrationAdapter());
+
     await refreshSnapshot(ctx);
     await backupBase(ctx);
 
@@ -2297,8 +2451,10 @@ describe("step events", () => {
     ]);
 
     const failing = new FakePg();
+
     failing.dbs.add("app_dev");
     const { ctx: failCtx, events: failEvents } = makeCtx(failing, new PrismaMigrationAdapter());
+
     failing.dumpRestore = () => Promise.reject(new Error("pg_dump exited with code 1"));
     await expect(refreshSnapshot(failCtx)).rejects.toThrow(/pg_dump/);
     expect(steps(failEvents)).toEqual([["step:start", "refresh-snapshot"]]);
@@ -2306,6 +2462,7 @@ describe("step events", () => {
 
   it("ensure/create emit a clone-db step when cloning from the snapshot", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.addSnapshot("app_snap");
     const { ctx, events } = makeCtx(pg, new NoneAdapter());
@@ -2319,6 +2476,7 @@ describe("step events", () => {
 
     // Already-exists path clones nothing and therefore emits no steps.
     const { ctx: againCtx, events: againEvents } = makeCtx(pg, new NoneAdapter());
+
     await ensureWorktreeDb(againCtx, "app_dev_wt_feature");
     expect(steps(againEvents)).toEqual([]);
   });

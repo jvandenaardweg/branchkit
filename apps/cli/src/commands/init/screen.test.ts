@@ -32,6 +32,7 @@ describe("the setup's screen", () => {
   it("draws each frame over the last one, and below it once that is kept", () => {
     const { terminal, written } = fakeTerminal([], 8);
     const screen = new Screen(terminal);
+
     screen.draw(["one", "two", "three is too wide"]);
     screen.draw(["four"]);
     screen.draw(["five", "six"]);
@@ -50,6 +51,7 @@ describe("the setup's screen", () => {
 
   it("begins with a text without what moves the cursor", async () => {
     const { terminal } = fakeTerminal(named("return"));
+
     expect(await new Screen(terminal).input("URL", "postgres://a\u001B[2K\r/b", () => null)).toBe("postgres://a[2K/b");
   });
 
@@ -106,6 +108,7 @@ describe("withProgress", () => {
 
       expect(frames.at(-1)).toBe("");
       const drawn = frames.length;
+
       await vi.advanceTimersByTimeAsync(2000);
       expect(frames).toHaveLength(drawn);
     } finally {

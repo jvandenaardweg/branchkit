@@ -26,10 +26,12 @@ let root: string;
  */
 function bundleMajor(major: number, { dump = "echo data", restore = "cat > $0.in", lib = false } = {}): void {
   const bin = join(root, String(major), "bin");
+
   mkdirSync(bin, { recursive: true });
 
   for (const [tool, script] of [["pg_dump", dump] as const, ["pg_restore", restore] as const]) {
     const keep = 'for arg; do echo "$arg"; done > $0.args; echo "$PGPASSWORD" > $0.password';
+
     writeFileSync(join(bin, tool), `#!/bin/sh\n${keep}\n${script}\n`, { mode: 0o755 });
   }
 
@@ -181,6 +183,7 @@ describe("createPgToolRunnerAt", () => {
     bundleMajor(16);
     bundleMajor(17);
     const events: WorktreeOpEvent[] = [];
+
     await createPgToolRunnerAt(root, "postgresql:///db").dumpRestore("a", "b", (event) => events.push(event));
 
     expect(written("pg_dump.args", 17).trim().split("\n")).toEqual([
@@ -203,6 +206,7 @@ describe("createPgToolRunnerAt", () => {
     vi.stubEnv("PGPASSWORD", "from the shell");
     bundleMajor(16);
     const runner = createPgToolRunnerAt(root, "postgresql://myuser@myhost/db");
+
     await runner.dumpRestore("a", "b", () => undefined);
     expect([written("pg_dump.password"), written("pg_restore.password")]).toEqual(["from the shell\n", "from the shell\n"]);
     await copy();
@@ -212,6 +216,7 @@ describe("createPgToolRunnerAt", () => {
   it("lets the tools give their connections their own name, not the one that an app was given", async () => {
     vi.stubEnv("PGAPPNAME", "branchkit:shop_dev_feature");
     const keep = 'echo "name: $PGAPPNAME" > $0.name';
+
     bundleMajor(16, { dump: `${keep}; echo data`, restore: `${keep}; cat > /dev/null` });
     await copy();
     expect([written("pg_dump.name"), written("pg_restore.name")]).toEqual(["name: \n", "name: \n"]);
@@ -222,6 +227,7 @@ describe("createPgToolRunnerAt", () => {
     bundleMajor(16, { dump: 'echo "$LD_LIBRARY_PATH" > $0.lib; echo data', lib: true });
     await withPlatform("linux", () => createPgToolRunnerAt(root, URL)).dumpRestore("a", "b", () => undefined);
     const own = process.env.LD_LIBRARY_PATH;
+
     expect(written("pg_dump.lib").trim()).toBe([join(root, "16", "lib"), own].filter(Boolean).join(":"));
   });
 
@@ -297,10 +303,12 @@ describe("createPgToolRunnerAt", () => {
   it("stops the one that still runs when the other fails", async () => {
     // Not before the other one can be told to stop.
     const failing = 'until [ -e "$(dirname "$0")/pg_dump.started" ]; do sleep 0.01; done; exit 2';
+
     bundleMajor(16, { dump: `trap 'touch $0.stopped; exit 1' TERM; touch $0.started; exec >&-; ${IDLE}`, restore: failing });
     await expect(copy()).rejects.toThrow("pg_restore exited with code 2");
     await expect.poll(() => existsSync(join(root, "16/bin/pg_dump.stopped")), { timeout: 10_000 }).toBe(true);
     const dump = 'until [ -e "$(dirname "$0")/pg_restore.started" ]; do sleep 0.01; done; exit 3';
+
     bundleMajor(16, { dump, restore: `trap 'touch $0.stopped; exit 0' TERM; touch $0.started; ${IDLE}` });
     await expect(copy()).rejects.toThrow("pg_dump exited with code 3");
     await expect.poll(() => existsSync(join(root, "16/bin/pg_restore.stopped")), { timeout: 10_000 }).toBe(true);
@@ -324,10 +332,12 @@ describe("createPgToolRunnerAt", () => {
 
   it("stops both when it is cancelled", async () => {
     const wait = `trap 'touch $0.stopped; exit 0' TERM; touch $0.started; ${IDLE}`;
+
     bundleMajor(16, { dump: wait, restore: wait });
     const there = (what: string) => ["pg_dump", "pg_restore"].every((tool) => existsSync(join(root, "16/bin", `${tool}.${what}`)));
     const controller = new AbortController();
     const running = copy({ signal: controller.signal });
+
     await expect.poll(() => there("started"), { timeout: 10_000 }).toBe(true);
     controller.abort();
     await expect(running).rejects.toThrow("action cancelled");

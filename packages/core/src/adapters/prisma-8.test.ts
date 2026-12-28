@@ -23,6 +23,7 @@ async function repo(edges: Edge[], prisma7: string[] = []): Promise<string> {
 
   for (const [name, from, to] of edges) {
     const dir = join(root, "migrations/app", name);
+
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "migration.json"), JSON.stringify({ createdAt: name, from, to }));
   }
@@ -79,12 +80,14 @@ describe("findPrisma8MigrationsPath", () => {
   it("finds the application's migrations, also in a monorepo", async () => {
     expect(await findPrisma8MigrationsPath(await repo([[INIT, null, "h1"]]))).toBe("migrations/app");
     const root = await mkdtemp(join(tmpdir(), "branchkit-p8-"));
+
     await mkdir(join(root, "packages/db/migrations/app", INIT), { recursive: true });
     expect(await findPrisma8MigrationsPath(root)).toBe("packages/db/migrations/app");
   });
 
   it("ignores Prisma 7, other `app` directories, and an upgrade that has no Prisma 8 migration yet", async () => {
     const root = await repo([], [OLD]);
+
     await mkdir(join(root, "src/app/page"), { recursive: true });
     await mkdir(join(root, "migrations/app/refs"), { recursive: true });
     expect(await findPrisma8MigrationsPath(root)).toBeNull();
@@ -104,6 +107,7 @@ describe("findPrisma8MigrationsPath", () => {
 
     const [app, init] = ["app", INIT].map((name) => ({ isDirectory: true, name }));
     const readme = { isDirectory: false, name: "README.md" };
+
     expect(await at([readme, app], [readme, init])).toBe("migrations/app");
     expect(await at([{ ...app, isDirectory: false }], [init])).toBeNull();
     expect(await at([{ ...app, name: "other" }], [init])).toBeNull();
@@ -155,11 +159,13 @@ describe("listOnDiskMigrations", () => {
 
     // Named by hand: it is the oldest one, although its name says that it is the newest.
     const renamed = "20270101T0900_invoice";
+
     await rename(join(root, "migrations/app", INVOICE), join(root, "migrations/app", renamed));
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON, INVOICE_AGAIN]);
 
     // One without a date goes before the others.
     const dir = join(root, "migrations/app", renamed, "migration.json");
+
     await writeFile(dir, JSON.stringify({ createdAt: 20_270_101, from: "h1", to: "invoice" }));
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON, INVOICE_AGAIN]);
   });
@@ -197,20 +203,24 @@ describe("listAppliedMigrations", () => {
 
   it("returns nothing for a database Prisma 8 has not signed, and null when it can't be read", async () => {
     const root = await repo([[INIT, null, "h1"]]);
+
     expect(await adapter.listAppliedMigrations(connect({}), "db", [root])).toEqual([]);
     const broken: PgConnector = { withClient: () => Promise.reject(new Error("connection refused")) };
+
     expect(await adapter.listAppliedMigrations(broken, "db", [root])).toBeNull();
   });
 
   it("takes a database without a row in its signatures for one that is not signed", async () => {
     const root = await repo([[INIT, null, "h1"]]);
     const client = { query: async () => ({ rows: [] }) } as unknown as SqlClient;
+
     expect(await adapter.listAppliedMigrations({ withClient: (_db, fn) => fn(client) }, "db", [root])).toEqual([]);
   });
 
   it("knows a contract that a migration starts from, though none on disk leads to it", async () => {
     // Its baseline was squashed away.
     const root = await repo([[COUPON, "h1", "h2"]]);
+
     expect(await adapter.listAppliedMigrations(connect({ ledger: [[INIT, null, "h1"]], signature: "h1" }), "db", [root])).toEqual([]);
   });
 
@@ -228,6 +238,7 @@ describe("listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(migrated, "db", [root])).toEqual([INIT, "elsewhere"]);
     // Adopted with `db sign`, so the ledger's first row starts at a contract it never recorded reaching.
     const adopted = connect({ ledger: [["", "h1", "elsewhere"]], signature: "elsewhere" });
+
     expect(await adapter.listAppliedMigrations(adopted, "db", [root])).toEqual([INIT, "elsewhere"]);
   });
 
@@ -248,6 +259,7 @@ describe("listAppliedMigrations", () => {
     expect(await adapter.listAppliedMigrations(connect({ signature: "h9" }), "db", [root])).toEqual(["h9"]);
     // An adopted one starts its ledger at a contract that is nowhere.
     const adopted = connect({ ledger: [[COUPON, null, "h2"]], signature: "h2" });
+
     expect(await adapter.listAppliedMigrations(adopted, "db", [root])).toEqual([COUPON, "h2"]);
   });
 
@@ -289,27 +301,33 @@ describe("a project upgraded from Prisma 7", () => {
     const main = await repo(edges, [OLD]);
     const applied = await upgraded.listAppliedMigrations(connect({ prisma7: [OLD, "20250202000000_mine"], signature: "h2" }), "db", [main]);
     const mainOnDisk = await upgraded.listOnDiskMigrations(main);
+
     expect(mainOnDisk).toEqual([OLD, INIT, COUPON]);
     expect(assessMigrationStatus({ applied, mainOnDisk, worktreeOnDisk: mainOnDisk }).ahead).toEqual(["20250202000000_mine"]);
   });
 
   it("tells the two apart in one directory, also a Prisma 7 baseline", async () => {
     const root = await repo(edges);
+
     await mkdir(join(root, "migrations/0_init"));
     const both = new Prisma8MigrationAdapter("migrations/app", "migrations");
     const onDisk = await both.listOnDiskMigrations(root);
+
     expect(onDisk).toEqual(["0_init", INIT, COUPON]);
     const applied = await both.listAppliedMigrations(connect({ prisma7: ["0_init"], signature: "h2" }), "db", [root]);
+
     expect(assessMigrationStatus({ applied, mainOnDisk: onDisk, worktreeOnDisk: onDisk }).state).toBe("in_sync");
   });
 
   it("counts the Prisma 7 migrations as applied in a database Prisma 8 built", async () => {
     const main = await repo(edges, [OLD]);
+
     expect(await upgraded.listAppliedMigrations(connect({ signature: "h2" }), "db", [main])).toEqual([OLD, INIT, COUPON]);
   });
 
   it("counts Prisma 8's as not applied in a database that was not signed yet", async () => {
     const main = await repo(edges, [OLD]);
+
     expect(await upgraded.listAppliedMigrations(connect({ prisma7: [OLD] }), "db", [main])).toEqual([OLD]);
     // Neither of them ever ran.
     expect(await upgraded.listAppliedMigrations(connect({}), "db", [main])).toEqual([]);
@@ -324,6 +342,7 @@ describe("a project upgraded from Prisma 7", () => {
       );
 
     const isPrisma7 = (sql: string) => sql.includes("_prisma_migrations");
+
     expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD], signature: "h2" }), "db", [main])).toBeNull();
     expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD] }), "db", [main])).toBeNull();
   });

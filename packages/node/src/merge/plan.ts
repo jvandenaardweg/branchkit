@@ -160,6 +160,7 @@ export async function planChanges(
 
   function takeSide(one: Found, row: LeftOut | undefined): void {
     const { change, conflict, number } = one;
+
     conflict.taken = isKnown(row) ? "target" : sideOf(take, one);
 
     if (!isKnown(row)) {
@@ -175,6 +176,7 @@ export async function planChanges(
 
   for (const change of changes.values()) {
     const deleted = replaced.get(change.table.name);
+
     await compareVersions(target, change, deleted !== undefined);
 
     if (deleted !== undefined && deleted.length > 0) {
@@ -236,6 +238,7 @@ export async function planChanges(
         open.add(ruleKey(one));
       } else {
         const numbers = settled.get(one.change) ?? [];
+
         numbers.push(one.number);
         settled.set(one.change, numbers);
         more = true;

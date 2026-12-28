@@ -50,6 +50,7 @@ function bunFor(system) {
     const name = `bun-${system.replace("arm64", "aarch64")}`;
     const url = `https://registry.npmjs.org/@oven/${name}/-/${name}-${BUN}.tgz`;
     const archive = join(dir, "bun.tgz");
+
     mkdirSync(dir, { recursive: true });
     // The Macs of GitHub can't always reach npm the first time. To a file, as curl starts that again when it broke off halfway.
     run("curl", ["-fsSL", "--connect-timeout", "20", "--retry", "5", "--retry-all-errors", "-o", archive, url]);
@@ -69,6 +70,7 @@ const out = join(root, "out", target);
 const program = join(out, "branchkit");
 const entry = join(out, "entry.ts");
 const metafile = join(out, "meta.json");
+
 rmSync(out, { force: true, recursive: true });
 mkdirSync(out, { recursive: true });
 

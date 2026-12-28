@@ -95,6 +95,7 @@ async function findRoute(client: Client, base: string): Promise<string> {
 
   for (const host of hosts) {
     const target = `host=${quoted(host)} port=${port} dbname=${quoted(base)} user=${ROLE} application_name=${APPLICATION_NAME} connect_timeout=2`;
+
     await client.query("SAVEPOINT route");
 
     try {
@@ -147,6 +148,7 @@ export async function shareCounters(connectionString: string, base: string, bran
       await client.query([QUIET_SQL, ...LINK_SQL].join(";\n"));
       const target = await findRoute(client, base);
       const ledgers = await queryRow<Ledgers>(client, LEDGERS_SQL);
+
       await client.query(branchSql(target, ledgers, counters).join(";\n"));
       await client.query("COMMIT");
 

@@ -107,10 +107,12 @@ describe("the settings of a checkout", () => {
     };
 
     const [old, renames] = ["old", "renames"].map(worktree);
+
     project({ envKey: "OTHER_URL", migrations: "elsewhere" }, renames);
 
     const settings = await load();
     const values = [old, renames, repo].map((path) => settings.at(path).envKey.value);
+
     expect(values).toEqual(["POSTGRES_URL", "OTHER_URL", "POSTGRES_URL"]);
     expect(settings.main).toMatchObject({ envKey: { value: "POSTGRES_URL" }, migrations: "db/migrations" });
 
@@ -118,6 +120,7 @@ describe("the settings of a checkout", () => {
     git("switch", "-q", "-c", "theirs");
     project({ envKey: "THEIR_URL" });
     const switched = await load();
+
     expect([switched.main.envKey.value, switched.at(repo).envKey.value]).toEqual(["POSTGRES_URL", "THEIR_URL"]);
   });
 
@@ -137,6 +140,7 @@ describe("the settings of a checkout", () => {
   it("are those of origin while the main branch here is behind, or not there", async () => {
     commit({ envKey: "POSTGRES_URL" });
     const clone = join(tmp, "clone");
+
     git("clone", "-q", repo, clone);
     repo = clone;
     git("reset", "-q", "--hard", "HEAD~");
@@ -161,9 +165,11 @@ describe("the settings of a checkout", () => {
   it("in a bare repository, never take the saved setup for the project's file", async () => {
     commit({ envKey: "POSTGRES_URL" });
     const bare = join(tmp, "bare.git");
+
     git("clone", "-q", "--bare", repo, bare);
     clearGitCaches();
     const settingsFile = join(bare, "branchkit.json");
+
     writeSettings(settingsFile, { envKey: "MY_URL", url });
     const settings = await loadSettings({ mainWorktreeRoot: bare, settingsFile });
 
@@ -179,6 +185,7 @@ describe("the settings of a checkout", () => {
     git("worktree", "add", "-q", join(tmp, "feature"), "feature");
     writeFileSync(join(tmp, "feature", "branchkit.json"), "{");
     const settings = await load();
+
     expect(settings.main.envKey.value).toBe("DATABASE_URL");
     expect(() => settings.at(join(tmp, "feature"))).toThrow(`${join(tmp, "feature", "branchkit.json")} is not valid JSON`);
     commit({ envKey: "NOT OK" });

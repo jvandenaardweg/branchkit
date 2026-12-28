@@ -25,6 +25,7 @@ async function open({ reduced = false } = {}): Promise<void> {
   });
 
   const place = document.createElement("div");
+
   document.body.append(place);
   root = createRoot(place);
   await act(() => root.render(<HomePage />));
@@ -115,6 +116,7 @@ describe("the copy buttons", () => {
     await open();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const width = button("hero").offsetWidth;
+
     await copy();
     vi.advanceTimersByTime(1500);
     button("hero").click();
@@ -164,6 +166,7 @@ describe("the copy buttons", () => {
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
     vi.spyOn(document, "execCommand").mockImplementation(way);
     const said = await copy();
+
     expect(said.classList).toContain("failed");
     expect(button("hero").textContent).toBe("Copy failed");
     expect(getSelection()?.toString()).toBe(PROMPT);
@@ -178,12 +181,14 @@ describe("the copy buttons", () => {
     const { x } = stub.getPointAtLength(0);
     const { left, width, height } = said.getBoundingClientRect();
     const from = button(place).getBoundingClientRect();
+
     expect(left + x).toBeCloseTo(from.left + from.width / 2, 0);
     // Both sides start there, and meet again at the bottom.
     expect(sides).toHaveLength(2);
 
     for (const side of sides) {
       const [start, end] = [side.getPointAtLength(0), side.getPointAtLength(side.getTotalLength())];
+
       expect([start.x, start.y, end.x, end.y].map(Math.round)).toEqual([x, 0.5, x, height - 0.5].map(Math.round));
       expect(side.getBBox().width).toBeLessThan(width);
     }
@@ -195,6 +200,7 @@ describe("the copy buttons", () => {
   it("shows the panel at once to who asked for less motion", async () => {
     await open({ reduced: true });
     const said = await copy();
+
     expect(said.querySelector(".trace")).toBeNull();
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => said.isConnected).toBe(false);
@@ -211,6 +217,7 @@ describe("the copy buttons", () => {
     );
 
     const one = button("hero");
+
     await userEvent.click(one);
     await act(() => root.unmount());
     write();
@@ -220,6 +227,7 @@ describe("the copy buttons", () => {
     await open();
     vi.restoreAllMocks();
     const said = await copy();
+
     await act(() => root.unmount());
     expect(said.isConnected).toBe(false);
   });
@@ -236,6 +244,7 @@ describe("the panel with what was copied", () => {
       // Whatever is left out there, screen readers get the whole sentence.
       await expect.poll(() => $("#live").textContent).toMatch(/^(Prompt|Command) copied, ready to .* your .*\.$/);
       const sentence = $(".said-head b");
+
       expect(sentence.offsetHeight).toBeLessThan(30);
       expect(sentence.getBoundingClientRect().right).toBeLessThan($(".said-x svg").getBoundingClientRect().left);
     }
@@ -246,6 +255,7 @@ describe("the panel with what was copied", () => {
   it("closes with escape, and gives the focus back to its button when that was in it", async () => {
     await open();
     const said = await copy();
+
     // Past the other button of the pair.
     await userEvent.tab();
     await userEvent.tab();
@@ -262,6 +272,7 @@ describe("the panel with what was copied", () => {
   it("closes with its own button", async () => {
     await open();
     const said = await copy();
+
     await userEvent.click($(".said-x", said));
     await expect.poll(panel).toBeNull();
     expect(document.activeElement).toBe(button("hero"));
@@ -291,6 +302,7 @@ describe("the panel with what was copied", () => {
     await open();
     await copy();
     const at = { bubbles: true, clientX: 5, clientY: 5 };
+
     $(".hero").dispatchEvent(new PointerEvent("pointerdown", at));
     document.dispatchEvent(new PointerEvent("pointerup", at));
     expect(panel()).toBeNull();
@@ -299,6 +311,7 @@ describe("the panel with what was copied", () => {
   it("makes place for the one of another button", async () => {
     await open();
     const said = await copy();
+
     await userEvent.click($("[data-place=hero][data-copy=install]"));
     await expect.poll(() => $(".said-text").textContent).toBe(INSTALL);
     expect(said.isConnected).toBe(false);
@@ -343,12 +356,14 @@ describe("the pictures", () => {
       const paths = [...picture.querySelectorAll<SVGPathElement>("path")];
       const databases = paths.filter((path) => path.getAttribute("d")?.includes("A21 "));
       const lines = paths.filter((path) => path.matches(".d"));
+
       expect(databases.length).toBeGreaterThan(0);
       expect(lines.length).toBeGreaterThan(2);
 
       for (const line of lines) {
         const ends = [line.getPointAtLength(0), line.getPointAtLength(line.getTotalLength())];
         const { x, y } = ends[0].y > ends[1].y ? ends[0] : ends[1];
+
         expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y - 0.5)))).toBe(false);
         expect(databases.some((database) => database.isPointInFill(new DOMPoint(x, y + 0.5)))).toBe(true);
       }
@@ -363,6 +378,7 @@ describe("the pictures", () => {
       const picture = $$(".panel .pic").find((one) => one.getClientRects().length > 0) as HTMLElement;
       const edge = $(".panel").getBoundingClientRect();
       const [seen, lines] = [picture, $(":scope > .dash", picture)].map((one) => one.getBoundingClientRect());
+
       // The panel has a border of one pixel. What is outside of the picture doesn't show.
       expect(Math.max(seen.left, lines.left) - edge.left).toBeLessThan(2);
       expect(edge.right - Math.min(seen.right, lines.right)).toBeLessThan(2);
@@ -376,6 +392,7 @@ describe("the pictures", () => {
     await open();
     expect(document.documentElement.classList).toContain("plays");
     const picture = $("#problem .pic");
+
     expect(picture.classList).not.toContain("in");
     scrollTo("#problem .pic");
     await expect.poll(() => picture.classList.contains("in")).toBe(true);
@@ -390,11 +407,13 @@ describe("the pictures", () => {
     scrollTo("#agents .pic");
     await expect.poll(() => $$("#agents .pic.in").length).toBe(3);
     const others = playing() - 3;
+
     await userEvent.click($("#agents [value=shared]"));
     expect($("#agents").classList).toContain("answered");
     await expect.poll(() => $$("#agents .pic.in").length).toBe(3);
     expect(playing() - 3).toBe(others);
     const shown = (query: string): string[] => $$(query).map((el) => getComputedStyle(el).visibility);
+
     expect(new Set(shown("#agents .either .if-shared"))).toEqual(new Set(["visible"]));
     expect(new Set(shown("#agents .either .if-own"))).toEqual(new Set(["hidden"]));
   });
@@ -419,6 +438,7 @@ describe("the pictures", () => {
     await open();
     scrollTo("#agents .pic");
     const played = (): number => $$("#agents .pic.in").length;
+
     await expect.poll(played).toBe(3);
 
     for (const part of ["[value=own]", "legend"]) {
@@ -445,9 +465,11 @@ describe("the pictures", () => {
     scrollTo("#keep .pic");
     await expect.poll(isIn).toEqual([true, true, true]);
     const others = playing() - 3;
+
     finish();
     const line = $("#keep .pic .g");
     const { color } = getComputedStyle(line);
+
     row[1].dispatchEvent(new MouseEvent("click"));
     expect(isIn()).toEqual([false, false, false]);
     // It fades from the color it had.
@@ -474,11 +496,13 @@ describe("the pictures", () => {
     };
 
     const light = getComputedStyle($(".dot", picture)).fill;
+
     expect(inside()).toBe(light);
     scrollTo("#start .pic");
     await expect.poll(() => picture.classList.contains("in")).toBe(true);
     finish();
     const dark = inside();
+
     expect(dark).not.toBe(light);
     picture.dispatchEvent(new MouseEvent("click"));
     // It fades from the color it had.
@@ -509,6 +533,7 @@ describe("the pictures", () => {
     await open();
     scrollTo(".term");
     const term = $(".term");
+
     await expect.poll(() => term.classList.contains("in")).toBe(true);
     getSelection()?.selectAllChildren($("p", term));
     term.dispatchEvent(new MouseEvent("click"));
@@ -521,6 +546,7 @@ describe("the pictures", () => {
   it("are finished at once for who asked for less motion", async () => {
     await open({ reduced: true });
     const before = playing();
+
     scrollTo("#agents .pic");
     await new Promise((done) => setTimeout(done, 100));
     expect(playing()).toBe(before);
@@ -605,6 +631,7 @@ describe("the terminal", () => {
     await open();
     await starts();
     const hold = $("#demo .hold");
+
     await userEvent.click(hold);
     expect([clock()?.playState, hold.ariaLabel]).toEqual(["paused", "Play"]);
     await userEvent.click(hold);
@@ -649,6 +676,7 @@ describe("the terminal", () => {
 
     vi.spyOn(window, "IntersectionObserver").mockImplementation(function observe(tell, options) {
       const observer = new Real(() => undefined, options);
+
       vi.spyOn(observer, "observe").mockImplementation((what) => told.set(what, (entries) => tell(entries, observer)));
 
       return observer;
@@ -656,6 +684,7 @@ describe("the terminal", () => {
 
     await open();
     const [away, inView] = [0, 1].map((intersectionRatio) => ({ intersectionRatio }) as IntersectionObserverEntry);
+
     told.get($("#demo"))?.([away, inView]);
     expect($("#demo").classList).toContain("auto");
   });
@@ -683,6 +712,7 @@ describe("the articles above the footer", () => {
   /** How many there are next to each other, and what the link to the blog says. */
   async function show(count: number): Promise<[inFirstRow: number, link: string]> {
     const articles = Array.from({ length: count }, (_, i) => ({ ...ARTICLES.worktrees, slug: `article-${i}` }));
+
     await act(() => root.render(<FromBlog articles={articles} />));
     const tops = $$(".from-blog li").map((card) => card.getBoundingClientRect().top);
 
@@ -697,6 +727,7 @@ describe("the articles above the footer", () => {
     expect(await show(4)).toEqual([3, "See all 4 articles"]);
     expect($$(".from-blog li")).toHaveLength(3);
     const [last, frame] = [$(".from-blog li:last-child"), $(".from-blog")].map((box) => box.getBoundingClientRect().right);
+
     expect(last).toBeCloseTo(frame, 0);
   });
 

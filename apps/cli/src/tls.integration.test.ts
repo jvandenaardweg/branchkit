@@ -84,12 +84,14 @@ suite("sslmode, against real servers", () => {
     ]) {
       openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", `/CN=${subject}`, "-keyout", `${name}.key`, "-out", `${name}.csr`);
       const signed = ["-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-extfile", "names"];
+
       openssl("x509", "-req", "-in", `${name}.csr`, ...signed, "-out", `${name}.crt`);
     }
   }
 
   async function requireTls(server: StartedPostgreSqlContainer): Promise<void> {
     const client = new Client({ connectionString: urlOf(server, "") });
+
     await client.connect();
     const put = (name: string, text: string) => putOnServer((sql) => client.query(sql), name, text);
 
@@ -149,6 +151,7 @@ suite("sslmode, against real servers", () => {
 
   it.each(["verify-ca", "verify-full"])("sslmode=%s takes only the certificate of a server it can trust", async (mode) => {
     const trusting = (ca: string): string => `sslmode=${mode}&sslrootcert=${file(ca)}`;
+
     expect(await getsIn(urlOf(strict, trusting("ca.crt")))).toEqual(both);
     expect(await getsIn(urlOf(strict, trusting("other-ca.crt")))).toEqual(none);
     expect(await getsIn(urlOf(plain, trusting("ca.crt")))).toEqual(none);
@@ -170,6 +173,7 @@ suite("sslmode, against real servers", () => {
 
   it("sslcert and sslkey show the server who this is", async () => {
     const own = `sslcert=${file("client.crt")}&sslkey=${file("client.key")}`;
+
     expect(await getsIn(urlOf(strict, `sslmode=require&${own}`, { user: "cert_user" }))).toEqual(both);
     expect(await getsIn(urlOf(strict, "sslmode=require", { user: "cert_user" }))).toEqual(none);
   });
@@ -237,6 +241,7 @@ suite("sslmode, against real servers", () => {
 
       const works = async (...argv: string[]) => {
         const { code, err, out } = await cli(...argv, "--url", url);
+
         expect(code, `${argv.join(" ")}: ${err}`).toBe(0);
 
         return out;
@@ -259,30 +264,38 @@ suite("sslmode, against real servers", () => {
 
     it("run: psql encrypts as the connection string says, whatever the shell has", async () => {
       const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("ca.crt")}`, { db: "shop_development" });
+
       expect((await cli("new", "--url", url)).code).toBe(0);
 
       const query = "SELECT current_database(), ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()";
       const psql = ["psql", "-XAtq", "-o", file("seen"), "-c", query];
+
       vi.stubEnv("PGSSLMODE", "disable");
       const { code, err } = await cli("run", "--worktree", file("feature"), "--url", url, "--", ...psql);
+
       vi.stubEnv("PGSSLMODE", undefined);
       expect(code, err).toBe(0);
       expect(readFileSync(file("seen"), "utf8").trim()).toBe("shop_dev_feature|t");
 
       const { env } = JSON.parse((await cli("env", "--json", "--url", url)).out) as { env: Record<string, string> };
+
       expect(env).toMatchObject({ PGDATABASE: "shop_dev_feature", PGSSLMODE: "verify-full", PGSSLROOTCERT: file("ca.crt") });
     }, 60_000);
 
     it("run: a driver without settings still connects to a server that can't encrypt, where that is fine", async () => {
       const worktree = file("fine");
+
       execFileSync("git", ["-C", file("repo"), "worktree", "add", "-q", "-b", "fine", worktree], { stdio: "pipe" });
       const url = urlOf(plain, "sslmode=prefer", { db: "test" });
+
       expect((await cli("new", "--worktree", worktree, "--url", url)).code).toBe(0);
 
       const app = `const c = new (require("pg").Client)(); c.connect().then(() => c.query("SELECT current_database() AS db")).then(({ rows }) => { require("fs").writeFileSync(process.env.SEEN, rows[0].db); return c.end(); });`;
+
       vi.stubEnv("NODE_PATH", join(import.meta.dirname, "..", "node_modules"));
       vi.stubEnv("SEEN", file("seen"));
       const { code, err } = await cli("run", "--worktree", worktree, "--url", url, "--", process.execPath, "-e", app);
+
       vi.stubEnv("NODE_PATH", undefined);
       vi.stubEnv("SEEN", undefined);
       expect(code, err).toBe(0);
@@ -291,6 +304,7 @@ suite("sslmode, against real servers", () => {
 
     it("says that it does not trust the server", async () => {
       const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("other-ca.crt")}`, { db: "shop_development" });
+
       expect(await cli("ls", "--url", url)).toMatchObject({ code: 1, err: expect.stringContaining("certificate") });
     });
 

@@ -139,6 +139,7 @@ async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: str
   }
 
   const value = parse(text);
+
   cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
 
   return value;

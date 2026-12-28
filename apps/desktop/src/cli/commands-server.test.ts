@@ -9,6 +9,7 @@ const LEFT_OVER = { app_wt_gone: null, app_wt_pinned: null, app_wt_theirs: THEIR
 describe("runRefresh", () => {
   it("rebuilds the snapshot from base via dump/restore and stamps snapshotAt", async () => {
     const { deps, pg } = fakeDeps();
+
     pg.dbs.add("app_dev");
     const { print, lines } = collectPrint();
 
@@ -21,14 +22,17 @@ describe("runRefresh", () => {
 
   it("refuses without the bundled pg tools, before any context work", async () => {
     const { deps, calls } = fakeDeps({ pgTools: false });
+
     await expect(runRefresh({ json: false }, deps, () => {})).rejects.toThrow(/bundled Postgres tools/);
     expect(calls).toEqual([]);
   });
 
   it("emits JSON with --json", async () => {
     const { deps, pg } = fakeDeps();
+
     pg.dbs.add("app_dev");
     const { print, lines } = collectPrint();
+
     await runRefresh({ json: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual({ snapshot: "app_snap" });
   });
@@ -37,6 +41,7 @@ describe("runRefresh", () => {
 describe("runBackup", () => {
   it("copies base to a timestamped backup and prints ONLY the name on stdout", async () => {
     const { deps, pg } = fakeDeps();
+
     pg.dbs.add("app_dev");
     const { print, lines } = collectPrint();
 
@@ -51,11 +56,14 @@ describe("runBackup", () => {
 
   it("refuses without the bundled pg tools and emits JSON with --json", async () => {
     const gated = fakeDeps({ pgTools: false });
+
     await expect(runBackup({ json: false }, gated.deps, () => {})).rejects.toThrow(/bundled Postgres tools/);
 
     const { deps, pg } = fakeDeps();
+
     pg.dbs.add("app_dev");
     const { print, lines } = collectPrint();
+
     await runBackup({ json: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual({ backup: expect.stringMatching(/^app_dev_bak_\d{14}$/) });
   });
@@ -64,6 +72,7 @@ describe("runBackup", () => {
 describe("runBackupList", () => {
   it("lists only backup databases, newest first, with parsed timestamps", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     seedWorktreeDb(pg); // a clone — must not appear
     pg.dbs.add("app_dev_bak_20260101000000");
@@ -80,15 +89,19 @@ describe("runBackupList", () => {
 
   it("prints an empty message, and emits JSON rows with --json", async () => {
     const empty = fakeDeps();
+
     seedServer(empty.pg);
     const emptyOut = collectPrint();
+
     await runBackupList({ json: false }, empty.deps, emptyOut.print);
     expect(emptyOut.lines).toEqual(["no backup databases found."]);
 
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     const { print, lines } = collectPrint();
+
     await runBackupList({ json: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual([{ createdAt: "2026-01-01T00:00:00.000Z", name: "app_dev_bak_20260101000000" }]);
   });
@@ -97,6 +110,7 @@ describe("runBackupList", () => {
 describe("runBackupDrop", () => {
   it("drops a backup and refuses non-backup names (core guard)", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     const { print, lines } = collectPrint();
@@ -114,6 +128,7 @@ describe("runBackupDrop", () => {
 
   it("confirms before dropping and leaves the backup on decline", async () => {
     const { deps, pg, calls } = fakeDeps({ confirmAnswer: false });
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     const { print, lines } = collectPrint();
@@ -129,6 +144,7 @@ describe("runBackupDrop", () => {
 describe("runBackupRestore", () => {
   it("confirms, restores over base + snapshot via TEMPLATE only, and preserves the old base", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     pg.applied.set("app_dev", ["m1", "m2"]);
@@ -145,17 +161,21 @@ describe("runBackupRestore", () => {
 
   it("aborts on decline, and emits JSON with --json", async () => {
     const declined = fakeDeps({ confirmAnswer: false });
+
     seedServer(declined.pg);
     declined.pg.dbs.add("app_dev_bak_20260101000000");
     const aborted = collectPrint();
+
     await runBackupRestore({ json: false, name: "app_dev_bak_20260101000000", yes: false }, declined.deps, aborted.print);
     expect(aborted.lines).toEqual([]); // "aborted." goes to stderr, never stdout
     expect(declined.pg.applied.get("app_dev")).toBeUndefined(); // untouched
 
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     const { print, lines } = collectPrint();
+
     await runBackupRestore({ json: true, name: "app_dev_bak_20260101000000", yes: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual({ restored: "app_dev_bak_20260101000000" });
   });
@@ -164,6 +184,7 @@ describe("runBackupRestore", () => {
 describe("runOrphans", () => {
   it("lists only unclaimed worktree databases, tagging protected ones", async () => {
     const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_feature_foo"); // claimed by live /wt
     seedWorktreeDb(pg, "app_wt_gone");
@@ -179,15 +200,19 @@ describe("runOrphans", () => {
 
   it("prints an empty message, and emits JSON rows with --json", async () => {
     const none = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(none.pg);
     const emptyOut = collectPrint();
+
     await runOrphans({ json: false }, none.deps, emptyOut.print);
     expect(emptyOut.lines).toEqual(["no orphaned databases found."]);
 
     const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     const { print, lines } = collectPrint();
+
     await runOrphans({ json: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual([{ name: "app_wt_gone", protected: false }]);
   });
@@ -196,6 +221,7 @@ describe("runOrphans", () => {
 describe("runSweep", () => {
   it("lists the orphans, confirms, drops unprotected ones, and skips pinned ones", async () => {
     const { deps, pg, calls } = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_feature_foo"); // claimed — untouched
     seedWorktreeDb(pg, "app_wt_gone");
@@ -218,6 +244,7 @@ describe("runSweep", () => {
   it("keeps a database that was taken into use while the question was open", async () => {
     const leftOver: Record<string, null> = { app_wt_gone: null, app_wt_old: null };
     const { deps, pg } = fakeDeps({ leftOver });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     seedWorktreeDb(pg, "app_wt_old");
@@ -236,23 +263,29 @@ describe("runSweep", () => {
 
   it("no-ops cleanly with no orphans, aborts on decline, and emits JSON with --json", async () => {
     const none = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(none.pg);
     const emptyOut = collectPrint();
+
     await runSweep({ json: false, yes: false }, none.deps, emptyOut.print);
     expect(emptyOut.lines).toEqual(["no orphaned databases found."]);
 
     const declined = fakeDeps({ confirmAnswer: false, leftOver: LEFT_OVER });
+
     seedServer(declined.pg);
     seedWorktreeDb(declined.pg, "app_wt_gone");
     const aborted = collectPrint();
+
     await runSweep({ json: false, yes: false }, declined.deps, aborted.print);
     expect(aborted.lines).not.toContain("aborted.");
     expect(declined.pg.dbs.has("app_wt_gone")).toBe(true);
 
     const { deps, pg } = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     const { print, lines } = collectPrint();
+
     await runSweep({ json: true, yes: true }, deps, print);
     expect(JSON.parse(lines[0])).toEqual({ dropped: ["app_wt_gone"], skipped: [] });
   });
@@ -261,15 +294,19 @@ describe("runSweep", () => {
 describe("json edge paths", () => {
   it("backup drop emits JSON and sweep emits empty JSON when nothing is orphaned", async () => {
     const dropCase = fakeDeps();
+
     seedServer(dropCase.pg);
     dropCase.pg.dbs.add("app_dev_bak_20260101000000");
     const dropOut = collectPrint();
+
     await runBackupDrop({ json: true, name: "app_dev_bak_20260101000000", yes: true }, dropCase.deps, dropOut.print);
     expect(JSON.parse(dropOut.lines[0])).toEqual({ dropped: "app_dev_bak_20260101000000" });
 
     const sweepCase = fakeDeps({ leftOver: LEFT_OVER });
+
     seedServer(sweepCase.pg);
     const sweepOut = collectPrint();
+
     await runSweep({ json: true, yes: true }, sweepCase.deps, sweepOut.print);
     expect(JSON.parse(sweepOut.lines[0])).toEqual({ dropped: [], skipped: [] });
   });

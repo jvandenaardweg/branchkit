@@ -95,6 +95,7 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
   // toasts within the content area (right of the sidebar) instead of the whole window.
   useEffect(() => {
     const root = document.documentElement;
+
     root.style.setProperty("--branchkit-sidebar-width", `${sidebarWidth}px`);
 
     return () => {
@@ -119,6 +120,7 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
     }
 
     const width = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, event.clientX - grabOffsetRef.current - rect.left));
+
     liveSidebarWidthRef.current = width;
     const sidebar = shellRef.current?.firstElementChild as HTMLElement | null;
 
@@ -171,6 +173,7 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
         }}
         onPointerDown={(event) => {
           const sidebar = shellRef.current?.firstElementChild;
+
           grabOffsetRef.current = sidebar ? event.clientX - sidebar.getBoundingClientRect().right : 0;
           liveSidebarWidthRef.current = sidebarWidth; // seed so a zero-move drag commits the current value
           event.currentTarget.setPointerCapture(event.pointerId);

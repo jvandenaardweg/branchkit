@@ -62,6 +62,7 @@ describe("parseRelease", () => {
   ])("leaves no control character in the changelog: %s", (_case, change) => {
     const release = parseRelease(JSON.stringify({ version: "1.2.3", sha256: "a".repeat(64), changelog: `## 1.2.3\n* ${change}` }));
     const [version, , item] = changeLines(parseChangelog(release.changelog));
+
     expect(version).toBe("1.2.3");
     expect(item).toMatch(/hi$/);
     expect(item).not.toMatch(/\p{Cc}/u);
@@ -69,6 +70,7 @@ describe("parseRelease", () => {
 
   it("takes a release without a changelog", () => {
     const [sha256, version] = ["a".repeat(64), "1.2.3"];
+
     expect(parseRelease(JSON.stringify({ sha256, version }))).toEqual({ changelog: "", programs: {}, sha256, version });
   });
 
@@ -84,6 +86,7 @@ describe("parseRelease", () => {
   it("knows the programs that have a checksum, and that older releases have none", () => {
     const [version, sha256] = ["1.0.0", "a".repeat(64)];
     const programs = { "darwin-arm64": "b".repeat(64), "linux-arm64": "../b", "linux-x64": 1 };
+
     expect(parseRelease(JSON.stringify({ version, sha256, programs })).programs).toEqual({ "darwin-arm64": "b".repeat(64) });
   });
 });
@@ -107,6 +110,7 @@ it("looks for no release by itself without an address, in CI and when asked not 
     ["BRANCHKIT_INSTALL_URL", undefined],
   ] as const) {
     const before = process.env[name];
+
     vi.stubEnv(name, value);
     expect(mayCheck()).toBe(false);
     vi.stubEnv(name, before);
@@ -129,6 +133,7 @@ describe("installRelease", () => {
 
   it("changes nothing when the checksum differs or the new version does not start", async () => {
     const release = await fetchLatest();
+
     await expect(installRelease({ ...release, sha256: "0".repeat(64) })).rejects.toThrow("did not match its checksum");
     await expect(installRelease({ ...release, version: "0.5.0" })).rejects.toThrow("answered 404");
 
@@ -147,6 +152,7 @@ describe("installRelease", () => {
 
     releases.publish("0.4.0", "");
     const [good, node] = [await fetchLatest(), process.execPath];
+
     process.execPath = join(releases.home, "gone");
     await expect(installRelease(good)).rejects.toThrow("does not start with Node");
     process.execPath = node;
@@ -156,6 +162,7 @@ describe("installRelease", () => {
 
   it("says that the connection was lost during a download, and changes nothing", async () => {
     const release = await fetchLatest();
+
     releases.cutOff();
     await expect(installRelease(release)).rejects.toThrow(/^lost the connection to 127\.0\.0\.1:\d+ — nothing was changed$/);
     expect(files()).toEqual(["branchkit.cjs"]);
@@ -179,6 +186,7 @@ describe("installRelease", () => {
       }
 
       const then = new Date(Date.now() - age);
+
       utimesSync(join(folder, name), then, then);
     };
 
@@ -206,8 +214,10 @@ describe("installRelease", () => {
 
   it("updates the agent skill along, unless it was changed or never installed", async () => {
     const mark = join(releases.home, "mark");
+
     vi.stubEnv("MARK", mark);
     const body = `if (process.argv[2] === "skill") require("node:fs").writeFileSync(process.env.MARK, "installed by 0.4.0"); else console.log("0.4.0");`;
+
     releases.publish("0.4.0", "", body);
     installSkill(releases.home, {});
     expect(skillInstalled()).toBe(true);
@@ -250,6 +260,7 @@ describe("installRelease, with a program for this system", () => {
 
   it("puts the program in the place of the file for Node, and leads there from what led to that file", async () => {
     const release = await fetchLatest();
+
     // Of a newer version there is more to say than that.
     expect(canBecomeProgram(release)).toBe(false);
     expect(await installRelease(release)).toEqual({ notes: [expect.stringContaining("needs no Node any more")], updated: true });
@@ -277,6 +288,7 @@ describe("installRelease, with a program for this system", () => {
     releases.publish("0.3.1", "");
     releases.addProgram("#!/bin/sh\nexit 1\n");
     const release = await fetchLatest();
+
     expect(canBecomeProgram(release)).toBe(true);
     expect(await installRelease(release)).toEqual({ notes: [expect.stringContaining("does not start here")], updated: false });
 
@@ -290,6 +302,7 @@ describe("installRelease, with a program for this system", () => {
 
   it("keeps the old file when two updates run at the same time", async () => {
     const release = await fetchLatest();
+
     await Promise.all([installRelease(release), installRelease(release)]);
 
     expect(readFileSync(inFolder("branchkit.previous.cjs"), "utf8")).toBe(cliFile("0.3.1"));
@@ -299,6 +312,7 @@ describe("installRelease, with a program for this system", () => {
   it("keeps the old program when two updates run at the same time", async () => {
     becomeProgram();
     const release = await fetchLatest();
+
     await Promise.all([installRelease(release), installRelease(release)]);
 
     expect(files()).toEqual(["LICENSES.txt", "branchkit", "branchkit.previous"]);
@@ -316,11 +330,13 @@ describe("installRelease, with a program for this system", () => {
     });
 
     const before = process.listeners("SIGINT");
+
     releases.hang(true);
     void installRelease(release).catch(() => {});
     await vi.waitFor(() => expect(files()).toContainEqual(expect.stringMatching(/^new-/)));
 
     const stop = process.listeners("SIGINT").find((listener) => !before.includes(listener));
+
     expect(() => stop?.("SIGINT")).toThrow("exit 130");
     expect(files()).toEqual(["branchkit.cjs"]);
     exit.mockRestore();
@@ -370,6 +386,7 @@ describe("installRelease, with a program for this system", () => {
   it("replaces a program by a newer one, and keeps the old one", async () => {
     becomeProgram();
     const release = await fetchLatest();
+
     expect(canBecomeProgram(release)).toBe(false);
     expect(await installRelease(release)).toEqual({ notes: [], updated: true });
 
@@ -382,6 +399,7 @@ describe("installRelease, with a program for this system", () => {
     becomeProgram();
     const release = await fetchLatest();
     const damaged = Object.fromEntries(Object.keys(release.programs).map((system) => [system, "0".repeat(64)]));
+
     await expect(installRelease({ ...release, programs: damaged })).rejects.toThrow("did not match its checksum");
     await expect(installRelease({ ...release, programs: {} })).rejects.toThrow("no program for this system");
     releases.addProgram("#!/bin/sh\nexit 1\n");

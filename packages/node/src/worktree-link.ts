@@ -358,6 +358,7 @@ async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): P
 
     if (variable === BRANCH_DB_KEY) {
       const [dbName = null, recordedAs = null] = value.split(" ");
+
       records.set(branch, { ...record, dbName, recordedAs });
     } else if (isBranchId(value)) {
       records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });

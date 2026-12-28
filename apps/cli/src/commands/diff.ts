@@ -125,6 +125,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
       const diff = { ...comparison, data };
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];
+
       show({ ...diff, notCompared: NOT_COMPARED }, [...overviewLines(diff, io.color, io.columns), ...more]);
       await noteSides(io, context, branchArg, comparison, data);
 
@@ -161,6 +162,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
       }
 
       const { worktree, ...found } = row;
+
       show({ base, branch, database, row: { ...found, branch: worktree }, table: ref }, rowLines(name, row, io.color, columns, branchArg));
 
       return;
@@ -172,6 +174,7 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
     const rows = entry === undefined ? [] : await listDifferingRows(ctx.connector, naming.baseDbName, dbName, entry, { detail, limit });
     const schema = { enums: [], tables: comparison.schema.tables.filter((other) => tableKey(other.ref) === tableKey(ref)) };
     const [item = { name, ref }] = tableItems({ data, schema });
+
     show({ ...comparison, data, rows, schema }, tableLines(item, rows, io.color, columns, branchArg));
     await noteSides(io, context, branchArg, comparison, data);
   });

@@ -162,6 +162,7 @@ describe("overviewLines", () => {
     // Red is for data that is lost.
     expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");
     const loses = diffOf([entry("orders", { counts: { added: 0, changed: 0, removed: 1 } })]);
+
     expect(lostDataLine(loses, true)).toBe(`\u001B[31m${lostDataLine(loses, false)}\u001B[39m`);
   });
 });
@@ -367,6 +368,7 @@ describe("tableLines", () => {
 
     expect(lines[3]).toBe("  4f1c7a52-0000-4000-8000-000000000001 it's  changed  first_name and 2 more");
     const names = (...columns: string[]): string => tableLines(item("orders", { data }), [{ ...row, columns }], false, 80)[3];
+
     expect(names("id", "city", "a_name_that_is_too_long_for_it")).toContain("  id, city and 1 more");
     expect(names("id", "a", "b", "c", "a_name_that_is_too_long_for_it")).toContain("  id, a, b, c and 1 more");
     expect(names("id", "a_name_that_is_too_long_for_it", "b", "c")).toMatch(/ {2}id and 3 more$/);
@@ -515,8 +517,10 @@ describe("rowLines", () => {
   it("shows the start of a long value that differs there, and the end of one that differs at the end", () => {
     const same = "word ".repeat(200);
     const [first] = lines({ v: `x${same}` }, { v: `y${same}` }, 60).slice(3);
+
     expect(first).toMatch(/^ {2}v {7}xword word.* yword word/);
     const last = lines({ v: `${same}x` }, { v: `${same}y` }, 60).slice(3);
+
     expect(last[0]).toMatch(/^ {2}v {7}…word.* …word/);
     expect(last.join("\n")).toMatch(/x +word word.*y$|x {2,}.*y$/m);
     expect(last.at(-1)).toBe("  Long values are cut. In full: branchkit diff --json orders 7");
@@ -528,6 +532,7 @@ describe("rowLines", () => {
 
   it("breaks one that is wider than its column: old Korean, where every letter joins the next", () => {
     const drawn = lines({ v: "\u110F".repeat(40) }, { v: "\u110F".repeat(41) }, 60);
+
     expect(drawn.join("").match(/\u110F/g)).toHaveLength(81);
     expect(Math.max(...drawn.map((line) => textWidth(line)))).toBeLessThanOrEqual(60);
   });

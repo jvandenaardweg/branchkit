@@ -440,6 +440,7 @@ function useDataDiff(active: boolean, projectId: string, worktreePath: string, r
     }
 
     let cancelled = false;
+
     setFetch((prior) => ({ payload: prior.payload, state: "loading" }));
     const handle = window.api.dataDiff(projectId, worktreePath, { refresh: refreshKey > 0 });
 

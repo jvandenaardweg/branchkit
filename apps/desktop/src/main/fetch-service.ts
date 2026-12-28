@@ -67,6 +67,7 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
 
     try {
       const result = await ports.fetchOrigin(repoDir);
+
       ports.recordAttempt(projectId, { at: ports.now(), error: null, ok: true });
 
       return result;

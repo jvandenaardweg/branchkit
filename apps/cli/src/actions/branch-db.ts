@@ -105,6 +105,7 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
 async function claimDb(context: CliContext, dbName: string, place: Place): Promise<{ isPrimary: boolean; link?: WorktreeLink }> {
   const dbs = await listBranchDbs(context.ctx.connector, context.naming, place.path);
   const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
+
   await readCheckout(context.ctx, place.path);
 
   return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
@@ -193,6 +194,7 @@ async function claimBranch(context: CliContext): Promise<string> {
   // The env file that changes now can be the only one that names the base.
   await saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
+
   await recordBranchDb(mainWorktreeRoot, branch, dbs, dbNameOfBranch(branch, dbs, naming));
 
   return branch;
@@ -251,6 +253,7 @@ async function makeDb(
   { fresh = false, from }: { fresh?: boolean; from?: string }
 ): Promise<Omit<Created, "needsHook">> {
   const { ctx } = context;
+
   assertEnvWritable(context, place.path);
   const existing = from === undefined ? (await readDbMetas(ctx.connector, [dbName])).get(dbName) : undefined;
 
@@ -285,6 +288,7 @@ export async function resetBranchDb(
   { fresh = false }: { fresh?: boolean } = {}
 ): Promise<Provisioned & { snapshot: SnapshotDataFreshness | null }> {
   const place = await assertStillOn(context, path, dbName);
+
   assertEnvWritable(context, path);
 
   if (fresh) {
@@ -300,10 +304,12 @@ export async function resetBranchDb(
 /** Drop a branch database and its checkpoints, whose names it returns. When the primary checkout uses it, that works on the base again. */
 export async function dropBranchDb(context: CliContext, dbName: string): ReturnType<typeof dropCheckpointsOf> {
   const { ctx, mainWorktreeRoot, naming } = context;
+
   // The database first: its pin guard must refuse before any checkpoint is lost.
   await dropWorktreeDb(ctx, dbName);
   const checkpoints = await dropCheckpointsOf(ctx, dbName);
   const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
+
   await releaseBranchDb(mainWorktreeRoot, dbName);
 
   if (branchDb === dbName) {

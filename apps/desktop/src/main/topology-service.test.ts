@@ -83,6 +83,7 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
     // Fire the scheduled timer callback, then let the async cycle settle.
     tick: async () => {
       const p = state.pending;
+
       state.pending = null;
       p?.fn();
       await flush();
@@ -94,6 +95,7 @@ describe("topology-service", () => {
   it("polls, broadcasts, and schedules the 8s cadence when reachable; backs off to 30s when unreachable", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
     const seq = [graph(true), graph(false)];
+
     h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
 
     h.svc.start();
@@ -109,6 +111,7 @@ describe("topology-service", () => {
   it("fires the down-notification only on a reachable→unreachable edge, not repeatedly", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
     const seq = [graph(true), graph(false), graph(false), graph(true)];
+
     h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
 
     h.svc.start();
@@ -127,6 +130,7 @@ describe("topology-service", () => {
 
   it("skips the broadcast when a rebuilt graph is unchanged, but keeps polling", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal object every build
 
     h.svc.start();
@@ -147,6 +151,7 @@ describe("topology-service", () => {
     });
 
     const seq = [graph(true), changed];
+
     h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
 
     h.svc.start();
@@ -158,6 +163,7 @@ describe("topology-service", () => {
 
   it("does not arm an idle timer when there is no active project", async () => {
     const h = makeService({ getInitialActiveProjectId: () => null });
+
     h.svc.start();
     await flush();
     expect(h.state.pending).toBeNull();
@@ -180,6 +186,7 @@ describe("topology-service", () => {
     h.svc.start();
     await flush(); // poll's build is now in flight
     const ensured = h.svc.getAndWatch("p1"); // e.g. the renderer's topology:get on mount/switch
+
     await flush();
     expect(builds).toBe(1);
 
@@ -239,6 +246,7 @@ describe("topology-service", () => {
   it("re-emits when only the origin-fetch attempt changed between identical builds (age flip reaches the UI)", async () => {
     let attempt: OriginFetchAttempt | null = null;
     const h = makeService({ getInitialActiveProjectId: () => "p1", getFetchAttempt: () => attempt });
+
     h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal graph every build
 
     h.svc.start();
@@ -363,6 +371,7 @@ describe("topology-service", () => {
     let intervalMs = 5000;
     const h = makeService({ getInitialActiveProjectId: () => "p1", getPollIntervalMs: () => intervalMs });
     const seq = [graph(true), graph(true), graph(true), graph(false)];
+
     h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
 
     h.svc.start();
@@ -431,6 +440,7 @@ describe("topology-service", () => {
   it("logs the raw thrown value when a poll fails with something other than an Error", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     h.setBuild(() => Promise.reject("boom-string"));
 
@@ -446,6 +456,7 @@ describe("subscribeActiveProject", () => {
   it("fires with the initial id on start()", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
     const seen: Array<string | null> = [];
+
     h.svc.subscribeActiveProject((id) => seen.push(id));
 
     h.svc.start();
@@ -456,9 +467,11 @@ describe("subscribeActiveProject", () => {
 
   it("fires on setActiveProject but not on a same-id echo", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     h.svc.start();
     await flush();
     const seen: Array<string | null> = [];
+
     h.svc.subscribeActiveProject((id) => seen.push(id));
 
     h.svc.setActiveProject("p2");
@@ -469,9 +482,11 @@ describe("subscribeActiveProject", () => {
 
   it("fires when getAndWatch() repoints internally, but not for the already-active project", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     h.svc.start();
     await flush();
     const seen: Array<string | null> = [];
+
     h.svc.subscribeActiveProject((id) => seen.push(id));
 
     await h.svc.getAndWatch("p3");
@@ -482,6 +497,7 @@ describe("subscribeActiveProject", () => {
 
   it("unsubscribing stops delivery", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     h.svc.start();
     await flush();
     const seen: Array<string | null> = [];
@@ -539,6 +555,7 @@ describe("withCachedApplied", () => {
   it("keys on connection string, database, and journal dirs", async () => {
     const { adapter, calls } = countingAdapter([]);
     const cached = withCachedApplied(adapter, "postgres://u@h/base");
+
     await cached.listAppliedMigrations(connector, "db_a");
     await cached.listAppliedMigrations(connector, "db_b");
     await cached.listAppliedMigrations(connector, "db_a", ["/wt"]);
@@ -551,6 +568,7 @@ describe("withCachedApplied", () => {
   it("delegates every other adapter member unchanged", async () => {
     const { adapter } = countingAdapter(null);
     const cached = withCachedApplied(adapter, "postgres://u@h/base");
+
     expect(cached.guardsPromote).toBe(true);
     expect(cached.migrateCommand).toBe("npx prisma migrate deploy");
     expect(cached.migrationsRelativePath).toBe("prisma/migrations");

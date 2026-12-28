@@ -21,6 +21,7 @@ it("does not offer a backup from when a long name was only cut, unless nothing e
   const db = (name: string) => ({ meta: {}, name, sizeBytes: null });
   const start = "a_very_long_product_name_for_the_acme_office"; // 44 characters
   const [base, backup] = [db(`${start}_billing`), db(`${start}_bak_20261223060457`)];
+
   expect(baseChoices([backup, base])).toEqual([base]);
   expect(baseChoices([backup])).toEqual([backup]);
 });

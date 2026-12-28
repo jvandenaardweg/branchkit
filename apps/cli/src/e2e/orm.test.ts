@@ -92,6 +92,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await ok(sale, "cp ../shop/.env .env");
       const saleDb = String((await json(sale, "new")).database);
       const taxDb = String((await json(tax, "new")).database);
+
       await ok(sale, "branchkit checkpoint save begin");
       addColumn(sale, tool, "product", "sale");
       await tool.migrate(computer, sale, "add_sale");
@@ -123,6 +124,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       expect(await run(sale, "branchkit promote --yes")).toMatchObject({ code: 2 });
       commit(sale, "add sale");
       const early = await run(shop, "branchkit merge add-sale --yes");
+
       expect(early.code).toBe(2);
       expect(await rows(base, "product")).toBe(before);
       git(shop, "merge", "-q", "add-sale");
@@ -130,6 +132,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await tool.check(computer, shop);
 
       const merged = "1 lamp 10 8, 2 chair 25 null, 4 desk 40 null";
+
       await ok(shop, "branchkit merge add-sale --yes");
       expect(await rows(base, "product")).toBe(merged);
       await ok(shop, "branchkit merge --undo --yes");
@@ -140,6 +143,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       // The second branch takes in what the first one brought: its code, its migration and its data.
       commit(tax, "fix tax");
       const pulled = await run(tax, "git -c user.name=t -c user.email=t@example.com merge -q -m main main");
+
       expect(pulled.code === 0, pulled.out).toBe(tool.settle === undefined);
 
       if (tool.settle) {
@@ -148,6 +152,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       }
 
       const behind = await run(tax, "branchkit merge main --yes");
+
       expect(behind.code).toBe(2);
       await ok(tax, adviceFor(behind.err, taxDb));
       await tool.check(computer, tax, "branchkit run -- ");
@@ -161,6 +166,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       // Now it has all there is, so it can take the place of the base.
       await sql(base, "INSERT INTO product (name, price) VALUES ('bed', 50)");
       const { backup } = await json(tax, "promote --yes");
+
       expect(await rows(base, "product")).toBe(merged);
       expect(await rows(base, "customer")).toBe("1 Ada 21, 2 Grace 21");
       expect(await rows(String(backup), "product")).toBe(`${merged}, 5 bed 50 null`);
@@ -172,6 +178,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await ok(shop, "branchkit config set shared-ids on");
       git(shop, "switch", "-q", "-c", "new-cart");
       const cartDb = String((await json(shop, "new")).database);
+
       addColumn(shop, tool, "customer", "cart");
       await tool.migrate(computer, shop, "new_cart");
       await tool.check(computer, shop);
@@ -179,6 +186,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       expect(git(shop, "show", "HEAD")).not.toMatch(/branchkit|dblink|trigger/i);
       const [cartId] = await sql(cartDb, "INSERT INTO product (name, price) VALUES ('sofa', 60) RETURNING id");
       const [baseId] = await sql(base, "INSERT INTO product (name, price) VALUES ('shelf', 70) RETURNING id");
+
       expect(cartId).not.toEqual(baseId);
       git(shop, "switch", "-q", "main");
       git(shop, "merge", "-q", "new-cart");
@@ -186,6 +194,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await tool.check(computer, shop);
       await ok(shop, "branchkit merge new-cart --yes");
       const added = [`${String(cartId.id)} sofa 60 null`, `${String(baseId.id)} shelf 70 null`].toSorted();
+
       expect(await rows(base, "product")).toBe(`${merged}, ${added.join(", ")}`);
 
       // Once the branches are gone, only the base is left, with what it was before the promote and what copies start from.
@@ -198,6 +207,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const names = (await sql("postgres", "SELECT datname FROM pg_database")).map(({ datname }) => String(datname));
       const { databases } = await json(shop, "tree");
       const listed = (databases as { name: string }[]).map(({ name }) => name).toSorted();
+
       expect(names.filter((name) => name.includes(slug)).toSorted()).toEqual(listed);
       expect(listed).toEqual([base, backup, expect.stringMatching(/_snapshot$/)]);
     },

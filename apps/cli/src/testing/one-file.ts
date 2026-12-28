@@ -29,6 +29,7 @@ export function bringToolsOfProgram(): void {
 export function ended(child: ChildProcess): Promise<Ran> {
   return new Promise((done, fail) => {
     const text = { err: "", out: "" };
+
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (text.out += chunk));
     child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (text.err += chunk));
     child.on("error", fail);

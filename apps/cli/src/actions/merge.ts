@@ -191,6 +191,7 @@ export async function openMerge<Takes extends Take[], T>(
   const base = naming.baseDbName;
   const connectionString = context.connectionStringForDb(base);
   const dirs = branchPath === null ? [mainWorktreeRoot] : [branchPath, mainWorktreeRoot];
+
   await assertSameMigrations(context, place, dirs);
   await assertCanMerge(connectionString, base);
 
@@ -198,15 +199,18 @@ export async function openMerge<Takes extends Take[], T>(
     signal?.throwIfAborted();
     const { connector, migrations: adapter, onEvent } = ctx;
     const own = await privateStart(ctx, branch);
+
     signal?.throwIfAborted();
     const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, own, { base, branch });
     // Not those of where the command runs: the same merge does the same from every folder.
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);
     const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
+
     ctx.onEvent({ ...finding, type: "step:start" });
 
     return withMerge({ base, branch, connectionString, from, remembered: settings.skip, signal, skip, start }, async (merge) => {
       const plans = await merge.plan(...takes);
+
       ctx.onEvent({ ...finding, type: "step:done" });
 
       return fn({ merge, notes, plans, settings });

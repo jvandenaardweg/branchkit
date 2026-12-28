@@ -235,6 +235,7 @@ export async function runAction(
     case "drop": {
       const worktreePath = await requireProjectWorktree(deps, request, "drop requires a worktree");
       const { dbName } = await resolveActionDb(deps, worktreePath, request.dbName);
+
       await ops.dropWorktreeDb(ctx, dbName);
       break;
     }
@@ -277,6 +278,7 @@ export async function runAction(
       const { dbName } = await resolveActionDb(deps, worktreePath, request.dbName);
       const mainWorktreePath = await deps.getMainWorktreeRoot();
       const what = { source: dbName, worktreePath };
+
       await ops.promoteWorktreeDb(ctx, await promoteRequest(ctx.migrations, mainWorktreePath, what, deps.resolveOriginMigrations));
       break;
     }
@@ -307,6 +309,7 @@ export async function runAction(
       }
 
       const connectionString = deps.connectionStringForDb(ctx.naming.baseDbName);
+
       await runMigrateCommand({ command, connectionString, cwd: worktreePath, onEvent, signal });
       onEvent({ type: "log", data: "migrations applied — refreshing snapshot…" });
       ctx.onSnapshotRebuildStart?.();

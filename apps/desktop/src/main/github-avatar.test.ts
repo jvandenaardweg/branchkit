@@ -8,10 +8,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // both are stubbed so each tier of the resolution order (memory → disk → network)
 // can be driven from the test.
 const state = vi.hoisted(() => ({ userData: "", owner: null as string | null }));
+
 vi.mock("electron", () => ({ app: { getPath: () => state.userData } }));
 vi.mock("@branchkit/node/git", () => ({ githubOwner: async () => state.owner }));
 
 const fetchMock = vi.fn();
+
 vi.stubGlobal("fetch", fetchMock);
 
 const PNG = Buffer.from("png-bytes");
@@ -34,6 +36,7 @@ describe("getProjectAvatar", () => {
   it("returns null without fetching when the repo has no GitHub remote", async () => {
     state.owner = null;
     const getProjectAvatar = await loadGetProjectAvatar();
+
     await expect(getProjectAvatar("/repo")).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -46,6 +49,7 @@ describe("getProjectAvatar", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("https://github.com/octocat.png?size=64");
     const onDisk = await readFile(join(state.userData, "avatars", "octocat.png"));
+
     expect(onDisk.equals(PNG)).toBe(true);
   });
 
@@ -79,6 +83,7 @@ describe("getProjectAvatar", () => {
   it("returns null on a non-ok response", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
     const getProjectAvatar = await loadGetProjectAvatar();
+
     await expect(getProjectAvatar("/repo")).resolves.toBeNull();
   });
 

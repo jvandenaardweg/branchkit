@@ -52,6 +52,7 @@ describe("cliProjectsPath", () => {
   // resolves under the stubbed HOME too.
   async function fakeHome(platform: "darwin" | "linux"): Promise<{ exportPath: string }> {
     const home = await tmp();
+
     vi.stubEnv("HOME", home);
     vi.stubEnv("XDG_CONFIG_HOME", "");
     const appData = platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config");
@@ -62,6 +63,7 @@ describe("cliProjectsPath", () => {
   it("honors an existing BRANCHKIT_CONFIG and yields null when the override is missing", async () => {
     const dir = await tmp();
     const override = join(dir, "cli-projects.json");
+
     vi.stubEnv("BRANCHKIT_CONFIG", override);
     expect(cliProjectsPath()).toBeNull(); // set but absent: no export anywhere
     await writeFile(override, "{}");
@@ -71,6 +73,7 @@ describe("cliProjectsPath", () => {
   // Platform-pinned (not host-derived) so both appData shapes stay asserted on any host.
   it.each(["darwin", "linux"] as const)("finds the app's export under userData on %s, and yields null when absent", async (platform) => {
     const { exportPath } = await fakeHome(platform);
+
     withPlatform(platform, () => expect(cliProjectsPath()).toBeNull());
 
     await mkdir(join(exportPath, ".."), { recursive: true });
@@ -82,12 +85,14 @@ describe("cliProjectsPath", () => {
 describe("readEnvLine", () => {
   it("reads plain and quoted values, first match wins", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".env"), '# comment\nDATABASE_URL="postgres://u@h/db"\nDATABASE_URL=second\n');
     expect(readEnvLine(join(dir, ".env"), "DATABASE_URL")).toBe("postgres://u@h/db");
   });
 
   it("returns null for a missing file or key", async () => {
     const dir = await tmp();
+
     expect(readEnvLine(join(dir, "nope.env"), "DATABASE_URL")).toBeNull();
     await writeFile(join(dir, ".env"), "OTHER=1\n");
     expect(readEnvLine(join(dir, ".env"), "DATABASE_URL")).toBeNull();
@@ -97,6 +102,7 @@ describe("readEnvLine", () => {
 describe("resolveConnectionString", () => {
   it("prefers the flag, then the env var, then the repo .env", async () => {
     const dir = await tmp();
+
     await writeFile(join(dir, ".env"), "DATABASE_URL=postgres://u@h/from_file\n");
     vi.stubEnv("DATABASE_URL", "postgres://u@h/from_env");
 
@@ -108,6 +114,7 @@ describe("resolveConnectionString", () => {
 
   it("throws an actionable error when nothing resolves or the URL has no db name", async () => {
     const dir = await tmp();
+
     vi.stubEnv("DATABASE_URL", "");
     expect(() => resolveConnectionString(dir)).toThrow(/pass --url, set DATABASE_URL/);
     expect(() => resolveConnectionString(dir, "postgres://u@h/")).toThrow(/includes a database name/);
@@ -118,6 +125,7 @@ describe("readCliProjects", () => {
   it("reads the app export and tolerates a missing or garbage file", async () => {
     const dir = await tmp();
     const path = join(dir, "cli-projects.json");
+
     await writeFile(path, JSON.stringify({ version: 1, projects: [entry("/repo")] }));
     expect(readCliProjects(path)).toHaveLength(1);
     expect(readCliProjects(join(dir, "missing.json"))).toEqual([]);
@@ -132,6 +140,7 @@ describe("readCliProjects", () => {
   it("returns [] when the parsed file has no projects array", async () => {
     const dir = await tmp();
     const path = join(dir, "cli-projects.json");
+
     await writeFile(path, JSON.stringify({ version: 1 }));
     expect(readCliProjects(path)).toEqual([]);
   });
@@ -141,8 +150,10 @@ describe("resolveProjectEntry", () => {
   it("matches by canonicalized path (symlinks resolve to the same repo)", async () => {
     const dir = await tmp();
     const repo = join(dir, "repo");
+
     await mkdir(repo);
     const link = join(dir, "repo-link");
+
     await symlink(repo, link);
     expect(resolveProjectEntry([entry(repo)], link)?.repoDir).toBe(repo);
     expect(resolveProjectEntry([entry(repo)], join(dir, "other"))).toBeNull();
@@ -153,9 +164,11 @@ describe("fallbackEntry", () => {
   it("derives naming from the URL and finds the prisma migrations path", async () => {
     const dir = await tmp();
     const migrationsDir = join(dir, "packages", "db", "prisma", "migrations");
+
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), "provider = postgres");
     const fallback = await fallbackEntry(dir, "postgres://u@h/myapp_development");
+
     expect(fallback.naming.baseDbName).toBe("myapp_development");
     expect(fallback.naming.snapshotDbName).toBe("myapp_snapshot");
     expect(fallback.migration).toEqual({ type: "prisma", migrationsPath: "packages/db/prisma/migrations" });
@@ -165,12 +178,14 @@ describe("fallbackEntry", () => {
 
   it("uses the none adapter when no prisma/migrations dir exists", async () => {
     const dir = await tmp();
+
     expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({ type: "none" });
   });
 
   it("uses the drizzle adapter when no prisma dir exists but a drizzle one does", async () => {
     const dir = await tmp();
     const migrationsDir = join(dir, "drizzle");
+
     await mkdir(join(migrationsDir, "meta"), { recursive: true });
     await writeFile(join(migrationsDir, "meta", "_journal.json"), "{}");
     expect((await fallbackEntry(dir, "postgres://u@h/myapp_dev")).migration).toEqual({ type: "drizzle", migrationsPath: "drizzle" });
@@ -178,6 +193,7 @@ describe("fallbackEntry", () => {
 
   it("prefers prisma over drizzle when both migrations dirs exist", async () => {
     const dir = await tmp();
+
     await mkdir(join(dir, "prisma", "migrations"), { recursive: true });
     await writeFile(join(dir, "prisma", "migrations", "migration_lock.toml"), "provider = postgres");
     await mkdir(join(dir, "drizzle", "meta"), { recursive: true });

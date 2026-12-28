@@ -97,6 +97,7 @@ describe("createEventRenderer (TTY)", () => {
     renderer.finish(true);
 
     const text = err.join("");
+
     expect(text).toContain("◆ create db from snap");
     expect(text).toContain("using bundled pg tools v16");
     expect(text).toContain("5 B / ~10 B (50%)");
@@ -111,11 +112,13 @@ describe("createEventRenderer (TTY)", () => {
 
     renderer.onEvent({ type: "step:start", step: "s", data: "working" });
     const before = err.length;
+
     vi.advanceTimersByTime(350);
     expect(err.length).toBeGreaterThan(before); // timer-driven redraws
 
     renderer.finish(true);
     const after = err.length;
+
     vi.advanceTimersByTime(1000);
     expect(err.length).toBe(after); // no redraws after finish
   });
@@ -123,11 +126,13 @@ describe("createEventRenderer (TTY)", () => {
   it("settles a dangling active step as ✗ when the run failed", () => {
     const { io, err } = fakeIo({ isTTY: true });
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "replace base" });
     renderer.onEvent({ type: "error", data: "pg_restore exited with code 1" });
     renderer.finish(false);
 
     const text = err.join("");
+
     expect(text).toContain("error: pg_restore exited with code 1");
     expect(text).toContain("✗ replace base");
   });
@@ -135,12 +140,14 @@ describe("createEventRenderer (TTY)", () => {
   it("emits ANSI colors only when enabled", () => {
     const colored = fakeIo({ colorEnabled: true, isTTY: true });
     const renderer = createEventRenderer(colored.io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "x" });
     renderer.finish(true);
     expect(colored.err.join("")).toContain("[");
 
     const plain = fakeIo({ colorEnabled: false, isTTY: true });
     const plainRenderer = createEventRenderer(plain.io);
+
     plainRenderer.onEvent({ type: "step:start", step: "s", data: "x" });
     plainRenderer.finish(true);
     expect(plain.err.join("")).not.toContain("[38");
@@ -158,6 +165,7 @@ describe("createEventRenderer (TTY)", () => {
     renderer.finish(true);
 
     const redraws = err.filter((chunk) => chunk.startsWith(CLEAR) && !chunk.endsWith("\n"));
+
     expect(redraws.length).toBeGreaterThan(0);
 
     for (const chunk of redraws) {
@@ -166,6 +174,7 @@ describe("createEventRenderer (TTY)", () => {
 
     // Progress (the live part) survives; the label gives way with an ellipsis.
     const last = redraws[redraws.length - 1];
+
     expect(last).toContain("12.3 MB / ~99.9 MB (12%)");
     expect(last).toContain("…");
   });
@@ -173,6 +182,7 @@ describe("createEventRenderer (TTY)", () => {
   it("leaves the line untouched when the width is unknown or sufficient", () => {
     const { io, err } = fakeIo({ isTTY: true }); // columns: undefined
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "a".repeat(200) });
     renderer.finish(true);
     expect(err.join("")).toContain("a".repeat(200));
@@ -182,6 +192,7 @@ describe("createEventRenderer (TTY)", () => {
   it("drops progress on a pathologically narrow terminal rather than wrapping", () => {
     const { io, err } = fakeIo({ columns: 20, isTTY: true });
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "a".repeat(30) });
     renderer.onEvent({ type: "progress", step: "s", bytes: 1, totalBytes: 9, data: "123.4 MB / ~999.9 MB (12%)" });
     renderer.finish(true);
@@ -213,6 +224,7 @@ describe("createEventRenderer (piped)", () => {
   it("decimates progress to one line per decile when the total is known", () => {
     const { io, err } = fakeIo({ isTTY: false });
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "copy" });
 
     for (let bytes = 10; bytes <= 1000; bytes += 10) {
@@ -220,6 +232,7 @@ describe("createEventRenderer (piped)", () => {
     }
 
     const progressLines = err.filter((line) => line.includes("/1000"));
+
     // First event prints immediately (feedback that the copy started), then one per decile.
     expect(progressLines).toHaveLength(11);
     expect(progressLines[0]).toBe("10/1000\n");
@@ -229,6 +242,7 @@ describe("createEventRenderer (piped)", () => {
   it("prints every 30th progress event when the total is unknown", () => {
     const { io, err } = fakeIo({ isTTY: false });
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "step:start", step: "s", data: "copy" });
 
     for (let i = 0; i < 90; i++) {
@@ -241,6 +255,7 @@ describe("createEventRenderer (piped)", () => {
   it("progress with no active step on a TTY still updates safely", () => {
     const { io, err } = fakeIo({ isTTY: true });
     const renderer = createEventRenderer(io);
+
     renderer.onEvent({ type: "progress", bytes: 1, totalBytes: null, data: "1 B copied" });
     renderer.finish(true);
     expect(err.join("")).not.toContain("◆"); // no phantom step line
@@ -254,6 +269,7 @@ describe("defaultIo", () => {
 
     try {
       const io = defaultIo();
+
       io.writeOut("hello");
       io.writeErr("raw");
       expect(outSpy).toHaveBeenCalledWith("hello\n");
@@ -271,6 +287,7 @@ describe("color + spinner edge paths", () => {
   it("defaultIo disables color when NO_COLOR is set even on a TTY", () => {
     const originalIsTTY = process.stderr.isTTY;
     const originalNoColor = process.env.NO_COLOR;
+
     Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
     process.env.NO_COLOR = "1";
 

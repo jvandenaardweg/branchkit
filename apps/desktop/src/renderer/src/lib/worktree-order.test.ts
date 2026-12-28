@@ -79,6 +79,7 @@ describe("orderWorktreesByRecency", () => {
 
   it("does not mutate the input", () => {
     const input = [wt({ branch: "b", lastCommitAt: 1, path: "/w/b" }), wt({ branch: "a", lastCommitAt: 2, path: "/w/a" })];
+
     orderWorktreesByRecency(input);
     expect(input.map((row) => row.branch)).toEqual(["b", "a"]);
   });

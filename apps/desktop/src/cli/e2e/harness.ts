@@ -59,6 +59,7 @@ export async function startServer(imageMajor: number): Promise<E2eServer> {
 
   const uriFor = (db: string): string => {
     const url = new URL(baseUri);
+
     url.pathname = `/${db}`;
 
     return url.toString();
@@ -66,6 +67,7 @@ export async function startServer(imageMajor: number): Promise<E2eServer> {
 
   const run: RunSql = async (db, sql, values) => {
     const client = new Client({ connectionString: uriFor(db) });
+
     await client.connect();
 
     try {

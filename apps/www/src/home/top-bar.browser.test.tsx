@@ -37,6 +37,7 @@ const layer = (): boolean => Boolean(document.querySelector(".shade")?.checkVisi
 const opened = (): string[] => {
   const names = $$(".top [aria-controls^=menu-][aria-expanded=true]").map(({ textContent }) => textContent);
   const seen = $$(".top .drop").filter((menu) => menu.checkVisibility() && !menu.hidden);
+
   expect(seen.map(({ id }) => id)).toEqual(names.map((name) => `menu-${name}`));
 
   return names;
@@ -62,6 +63,7 @@ beforeEach(() => {
   });
 
   const place = document.createElement("div");
+
   document.body.append(place);
   root = createRoot(place);
 });
@@ -176,6 +178,7 @@ describe("a menu", () => {
   it("comes down once, and not again when the mouse goes on to the next word", async () => {
     await open(<HomePage />);
     const motion = (name: string) => $(`#menu-${name}`).getAnimations().length;
+
     await userEvent.click(word("Docs"));
     expect(motion("Docs")).toBe(1);
     await userEvent.click(word("Blog"));
@@ -185,6 +188,7 @@ describe("a menu", () => {
   it("has pictures that don’t move, which are only there while it is open", async () => {
     await open(<HomePage />);
     const pictures = () => $$(".top .pic");
+
     expect(pictures()).toEqual([]);
     await userEvent.click(word("Product"));
     expect(pictures()).toHaveLength(3);
@@ -208,6 +212,7 @@ describe("the menu to install", () => {
     await open(<HomePage />);
     await userEvent.click(word("Install"));
     const button = $(`#menu-Install [data-copy=${kind}]`);
+
     await userEvent.click(button);
     await expect.poll(() => button.textContent).toBe("Copied");
     expect(await navigator.clipboard.readText()).toBe(copied);
@@ -223,6 +228,7 @@ describe("the menu to install", () => {
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
     await userEvent.click(word("Install"));
     const button = $("#menu-Install [data-copy=install]");
+
     await userEvent.click(button);
     await expect.poll(() => button.textContent).toBe("Copied");
     expect(opened()).toEqual(["Install"]);
@@ -248,6 +254,7 @@ describe("the bar", () => {
   it("goes to parts of the homepage that exist, from every page", async () => {
     await open(<HomePage />);
     const parts = hrefs("Product");
+
     expect(parts).toHaveLength(3);
 
     for (const part of parts) {
@@ -261,6 +268,7 @@ describe("the bar", () => {
 
   it("says which page this is", async () => {
     const here = () => $$(".top [aria-current]").map((link) => link.getAttribute("href") ?? link.textContent);
+
     await open(<HomePage />);
     expect(here()).toEqual([]);
     await open(<BlogPage />);
@@ -311,6 +319,7 @@ describe("the bar", () => {
           .map((part) => part.getBoundingClientRect());
 
         const [last] = parts.toSorted((a, b) => b.right - a.right);
+
         expect(last.right).toBeLessThanOrEqual(innerWidth);
 
         return parts.filter((a, i) =>
@@ -344,6 +353,7 @@ describe("the bar", () => {
     await open(<BlogPage />, { width, height });
     await userEvent.click(word("Install"));
     const menu = $("#menu-Install");
+
     expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight + 1);
     expect(menu.scrollHeight).toBeGreaterThan(menu.clientHeight);
   });
@@ -352,6 +362,7 @@ describe("the bar", () => {
 describe("on a phone", () => {
   const isOpen = (): boolean => {
     const shows = isSeen(".top nav");
+
     expect(toggle().getAttribute("aria-expanded")).toBe(String(shows));
 
     return shows;
@@ -361,11 +372,13 @@ describe("on a phone", () => {
     await open(<HomePage />, PHONE);
     scrollDown();
     const place = scrollY;
+
     expect(isOpen()).toBe(false);
     // Not with Playwright, which scrolls the page itself before it clicks.
     await act(() => toggle().click());
     expect(isOpen()).toBe(true);
     const { top, bottom, width } = $(".top nav").getBoundingClientRect();
+
     expect([top, bottom, width]).toEqual([64, innerHeight, innerWidth]);
     expect(getComputedStyle(document.documentElement).overflowY).toBe("hidden");
     expect(scrollY).toBe(place);
@@ -406,6 +419,7 @@ describe("on a phone", () => {
   it("has the way to all articles first, and a sign on every link", async () => {
     const links = (name: string) => $$(`#menu-${name} a`);
     const signs = (name: string) => links(name).map((link) => $(".sign", link).checkVisibility());
+
     await open(<ArticlePage article={ALL[0]} text={text} />, PHONE);
     await userEvent.click(toggle());
     await userEvent.click(word("Blog"));
@@ -462,6 +476,7 @@ describe("on a phone", () => {
     await userEvent.click(word("Install"));
     expect([opened(), isOpen(), layer()]).toEqual([["Install"], false, true]);
     const button = $("#menu-Install [data-copy=install]");
+
     await userEvent.click(button);
     await expect.poll(() => button.textContent).toBe("Copied");
     expect(await navigator.clipboard.readText()).toBe(INSTALL);
@@ -494,6 +509,7 @@ describe("on a phone", () => {
     await open(<BlogPage />, { width, height });
     await userEvent.click(word("Install"));
     const { top, bottom, width: wide } = $(".shade").getBoundingClientRect();
+
     // The layer goes on below the screen with the page.
     expect([top, wide]).toEqual([0, innerWidth]);
     expect(bottom).toBeGreaterThan(innerHeight);

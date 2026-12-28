@@ -37,6 +37,7 @@ export async function cachedListApplied(key: string, fetch: () => Promise<string
   }
 
   const value = await fetch();
+
   // Delete-then-set keeps insertion order = recency, so the FIFO evicts the stalest key.
   cache.delete(key);
   cache.set(key, { at: Date.now(), value });

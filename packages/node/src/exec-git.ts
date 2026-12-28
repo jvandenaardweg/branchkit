@@ -40,6 +40,7 @@ export async function execGit(args: string[], options?: { changes: true; env?: N
 
   const question = args.join("\0");
   const answer = known.get(question) ?? run();
+
   known.set(question, answer);
 
   return answer;

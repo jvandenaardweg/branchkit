@@ -373,6 +373,7 @@ export function findSlugCollisions(branches: string[], nameOf: (branch: string) 
   for (const branch of branches) {
     const dbName = nameOf(branch);
     const group = byDb.get(dbName) ?? [];
+
     group.push(branch);
     byDb.set(dbName, group);
   }

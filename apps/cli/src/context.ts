@@ -324,6 +324,7 @@ export async function packageCandidates(mainWorktreeRoot: string, envKey: string
     // One with another variable in it can't be read here.
     if (url !== null && !url.includes("${") && serverAddress(url) !== null && dbNameFromConnectionString(url) !== null) {
       const key = familyKey(url);
+
       found.set(key, found.get(key) ?? { file, source: "dotenv", url });
     }
   }
@@ -593,6 +594,7 @@ export async function buildContext(
 
   if (candidates.length === 0) {
     const { envKey } = main;
+
     await refuseSeveralBases(mainWorktreeRoot, envKey.value);
     const here = settings.at(worktreePath).envKey;
 

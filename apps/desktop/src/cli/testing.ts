@@ -85,6 +85,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     getBranchForPath: () => Promise.resolve(options.branch === undefined ? "feature/foo" : options.branch),
     git: (args) => {
       const key = args.join(" ");
+
       calls.push(["git", key]);
       const result = Object.entries(options.gitResults ?? {}).find(([prefix]) => key.includes(prefix))?.[1];
 

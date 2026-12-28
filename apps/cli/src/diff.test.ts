@@ -37,14 +37,17 @@ describe("a comparison that fails", () => {
 
   it("does not start on the rows after the schemas", async () => {
     const { context, onEvent } = contextOf({ listAppliedMigrations: failing });
+
     await expect(compareWithBase(context, "shop_dev_coupons", null)).rejects.toThrow("permission denied");
     expect(onEvent).not.toHaveBeenCalled();
   });
 
   it("ends its step", async () => {
     const { context, onEvent } = contextOf({ query: failing });
+
     await expect(compareData(context, "shop_dev_coupons")).rejects.toThrow("permission denied");
     const data = "compare shop_dev_coupons with shop_development";
+
     expect(onEvent.mock.calls).toEqual([[{ data, type: "step:start" }], [{ data, type: "step:done" }]]);
   });
 });

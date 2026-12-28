@@ -89,6 +89,7 @@ afterEach(() => {
 describe("stderrEvents", () => {
   it("prefixes non-log events with [type] and writes bare data for log events", () => {
     const onEvent = stderrEvents();
+
     onEvent({ type: "error", data: "boom" });
     onEvent({ type: "start", data: "cloning" });
     onEvent({ type: "log", data: "plain line" });
@@ -144,6 +145,7 @@ describe("buildCliContext", () => {
 
     expect(stderrSpy).toHaveBeenCalledTimes(1);
     const note = stderrSpy.mock.calls[0][0] as string;
+
     expect(note).toContain("/repo is not in the app's exported settings");
     expect(note).toContain("/cfg/cli-projects.json");
   });
@@ -161,6 +163,7 @@ describe("buildCliContext", () => {
 
   it("defaults onEvent to stderrEvents, so ops progress lands on stderr", async () => {
     const result = await buildCliContext("/repo/wt");
+
     result.ctx.onEvent({ type: "log", data: "progress" });
     expect(stderrSpy).toHaveBeenCalledWith("progress\n");
   });

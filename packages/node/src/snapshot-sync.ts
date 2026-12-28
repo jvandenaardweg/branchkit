@@ -162,6 +162,7 @@ export async function copyRows(source: Client, select: string, target: Client, t
 /** Empties a table of the snapshot and copies all of base's rows into it. */
 async function copyTable(base: Client, snapshot: Client, { columns, name, referenced }: Table): Promise<void> {
   const list = columns.join(", ");
+
   await snapshot.query(referenced ? `DELETE FROM ONLY ${name}` : `TRUNCATE ONLY ${name}`);
   await copyRows(base, `SELECT ${list} FROM ONLY ${name}`, snapshot, `${name} (${list})`);
 }
@@ -183,6 +184,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
     await copyRows(base, `SELECT ${columns} FROM ONLY ${name} t WHERE ${isFresh}`, snapshot, `pg_temp.branchkit_rows (${columns})`);
     await snapshot.query("ANALYZE pg_temp.branchkit_rows");
     const deleted = await snapshot.query(`DELETE FROM ONLY ${name} t USING pg_temp.branchkit_rows r WHERE ${sameKey("t", "r")}`);
+
     left -= Number(deleted.rowCount);
   }
 
@@ -199,6 +201,7 @@ async function copyFreshRows(base: Client, snapshot: Client, table: Changed, isF
     const differing = here.rows.filter((row) => expected.get(row.bucket) !== row.rows).map((row) => row.bucket);
     const inDiffering = inGroups(bucket, differing);
     const keys = key.join(", ");
+
     await snapshot.query(`CREATE TEMP TABLE branchkit_keys ON COMMIT DROP AS SELECT ${keys} FROM ONLY ${name} LIMIT 0`);
 
     await copyRows(
@@ -328,6 +331,7 @@ interface View {
  */
 async function viewBase(base: Client, since: Point, readSchema: () => Promise<string>): Promise<View> {
   const { rows: before } = await base.query<Table>(tablesSql(() => "false"));
+
   await base.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const lockable = before.filter((table) => table.kind === "table").map((table) => `ONLY ${table.name}`);
 
@@ -367,6 +371,7 @@ async function updateOnce(base: Client, snapshot: Client, since: Point, readSche
 
   const { isFresh, now, tables } = await viewBase(base, since, readSchema);
   const changed = await changedTables(base, snapshot, tables, isFresh);
+
   assertSyncable(tables, changed);
 
   for (const table of changed.filter(({ kind }) => kind === "table")) {
@@ -410,6 +415,7 @@ const isBusy = (error: unknown): boolean => /due to (lock|statement) timeout/.te
 export function createSnapshotSync(connectionString: string, dumpSchema: (db: string) => Promise<string>): SnapshotSync {
   async function withDatabase<T>(db: string, fn: (client: Client) => Promise<T>): Promise<T> {
     const client = new Client(clientConfigFor(connectionString, db));
+
     // The query that runs into a lost connection reports it; an idle one must not crash the process.
     client.on("error", () => {});
 

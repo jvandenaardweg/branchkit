@@ -144,6 +144,7 @@ function noteVersion(): Seen {
   }
 
   const ran = [...seen.ran.slice(-9), { since: Date.now(), version: VERSION }];
+
   remember({ ran });
 
   return { ...seen, ran };

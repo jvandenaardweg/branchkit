@@ -78,9 +78,11 @@ describe("sidebarWorktreeItems", () => {
     });
 
     const mac = sidebarWorktreeItems(g, { isMac: true });
+
     expect(mac.map((item) => item.title)).toEqual(["new", "old"]);
     expect(mac.map((item) => item.shortcutHint)).toEqual(["⌘1", "⌘2"]);
     const other = sidebarWorktreeItems(g, { isMac: false });
+
     expect(other.map((item) => item.shortcutHint)).toEqual(["Ctrl+1", "Ctrl+2"]);
   });
 
@@ -90,6 +92,7 @@ describe("sidebarWorktreeItems", () => {
     });
 
     const items = sidebarWorktreeItems(g, { isMac: true });
+
     expect(items[8]?.shortcutHint).toBe("⌘9");
     expect(items[9]?.shortcutHint).toBeNull();
     expect(items[10]?.shortcutHint).toBeNull();
@@ -119,6 +122,7 @@ describe("sidebarWorktreeItems", () => {
     });
 
     const tones = sidebarWorktreeItems(g, { isMac: true }).map((item) => item.dot.tone);
+
     expect(tones).toEqual(["green", "red", "muted"]);
   });
 
@@ -129,6 +133,7 @@ describe("sidebarWorktreeItems", () => {
     });
 
     const [item] = sidebarWorktreeItems(g, { isMac: true });
+
     expect(item?.dot.tone).toBe("muted");
     expect(item?.dot.title).toBe("Postgres unreachable");
     expect(item?.title).toBe("(detached)");

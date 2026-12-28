@@ -28,12 +28,14 @@ afterEach(() => {
 function gitThatIs(version: string): void {
   const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   const script = `case "$*" in *" version") echo "git version ${version}";; *) exec "${real}" "$@";; esac`;
+
   vi.stubEnv("PATH", `${programsIn(join(repo, "older"), { git: script })}:${process.env.PATH}`);
 }
 
 describe("the git hook", () => {
   it("knows which git has hooks in its config", () => {
     const versions = ["1.60.0", "2.43.0", "2.53.9", "2.54.0 (Apple Git-161)", "3.0.1"].map((version) => `git version ${version}`);
+
     expect([...versions, "", null].map(hasConfigHooks)).toEqual([false, false, false, true, true, false, false]);
   });
 
@@ -60,10 +62,12 @@ describe("the git hook", () => {
 
     // A `branchkit` that only says how it was called.
     const bin = join(repo, "bin");
+
     mkdirSync(bin);
     writeFileSync(join(bin, "branchkit"), '#!/bin/sh\necho "$@" >> "$OUT"\nexit 3\n', { mode: 0o755 });
     const out = join(repo, "out");
     const env = { ...process.env, OUT: out, PATH: `${bin}:${process.env.PATH}` };
+
     writeFileSync(join(repo, "tracked"), "");
     git("add", "tracked");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
@@ -82,13 +86,16 @@ describe("the git hook", () => {
   it("finds the Node that it was installed with from a git app, whose PATH is short", async () => {
     await installHook(repo);
     const home = join(repo, "home");
+
     mkdirSync(join(home, ".local", "bin"), { recursive: true });
     const script = '#!/usr/bin/env node\nrequire("node:fs").writeFileSync(process.env.OUT, process.execPath);\n';
+
     writeFileSync(join(home, ".local", "bin", "branchkit"), script, { mode: 0o755 });
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init");
     const out = join(repo, "out");
     // Only what git itself needs.
     const path = [dirname(execFileSync("which", ["git"], { encoding: "utf8" }).trim()), "/usr/bin", "/bin"].join(":");
+
     execFileSync("git", ["-C", repo, "switch", "-q", "-c", "feature"], { env: { HOME: home, OUT: out, PATH: path } });
     expect(existsSync(out)).toBe(true);
   });
@@ -113,6 +120,7 @@ describe("the git hook", () => {
     gitThatIs("2.54.0");
     await installHook(repo);
     const command = git("config", "hook.branchkit.command");
+
     expect(command).toContain(dirname(process.execPath));
     git("config", "hook.branchkit.command", command.replace(dirname(process.execPath), "/gone"));
     expect(await installHook(repo)).toBe("renewed the git hook");

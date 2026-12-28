@@ -29,6 +29,7 @@ async function cli(...argv: string[]): Promise<{ code: number; err: string; out:
 
 it("shows control characters in an error as text, so that they can't steer the terminal", async () => {
   const { code, err } = await cli("new", "--worktree", "/nowhere\u001B[2J");
+
   expect(code).not.toBe(0);
   expect(err).toContain("/nowhere\\x1b[2J");
 });
@@ -36,6 +37,7 @@ it("shows control characters in an error as text, so that they can't steer the t
 describe("--json", () => {
   const failure = async (...argv: string[]): Promise<{ code: number; result: unknown }> => {
     const { code, err, out } = await cli(...argv);
+
     // For who reads along, as without it.
     expect(err).not.toBe("");
 
@@ -62,6 +64,7 @@ describe("--json", () => {
     });
 
     const { result } = await failure("env", "add-sale", "--json");
+
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
   });
@@ -80,9 +83,11 @@ describe("help", () => {
     expect(help).toEqual({ code: 0, err: "", out: HELP });
     expect((await cli("--help")).out).toBe(HELP);
     const lines = HELP.split("\n");
+
     expect(lines.length).toBeLessThanOrEqual(30);
     expect(lines.filter((line) => line.length > 80)).toEqual([]);
     const words = new Set(HELP.split(/[^a-z-]+/));
+
     expect(verbs().filter((verb) => !words.has(verb))).toEqual([]);
   });
 
@@ -169,6 +174,7 @@ describe("help", () => {
   ])("names a verb that exists instead of %s", async (words, instead) => {
     for (const word of words.split(" ")) {
       const [, advice] = (await cli(word)).err.split("\n");
+
       expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
 
@@ -254,6 +260,7 @@ describe("on the terminal that it is started from", () => {
   ])("takes only a yes for a yes: %j", async (typed, agreed) => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
+
     await vi.waitFor(() => expect(tty.written()).toContain("This DROPS it. Continue? [y/N] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
@@ -262,6 +269,7 @@ describe("on the terminal that it is started from", () => {
   it.each(["\u0003", "\u0004"])("ends the command without a word when the question is left with %j", async (typed) => {
     tty = fakeTty();
     const answer = defaultIo().confirm("This DROPS it.");
+
     await vi.waitFor(() => expect(tty.written()).toContain("[y/N] "));
     tty.type(typed);
     await expect(answer).rejects.toThrow("exited with code 130");
@@ -276,6 +284,7 @@ describe("on the terminal that it is started from", () => {
   ])("takes Enter for a yes where that is easy to take back: %j", async (typed, agreed) => {
     tty = fakeTty();
     const answer = defaultIo().confirm("It stays.", "Add it?", undefined, true);
+
     await vi.waitFor(() => expect(tty.written()).toContain("It stays. Add it? [Y/n] "));
     tty.type(typed);
     expect(await answer).toBe(agreed);
@@ -294,6 +303,7 @@ describe("on the terminal that it is started from", () => {
   it("asks another question when it is given one, and nothing at all where nobody can answer", async () => {
     tty = fakeTty();
     const answer = defaultIo().confirm("Public.", "Open it?");
+
     await vi.waitFor(() => expect(tty.written()).toContain("Public. Open it? [y/N] "));
     tty.type("y\r");
     expect(await answer).toBe(true);
@@ -316,12 +326,14 @@ describe("on the terminal that it is started from", () => {
     const seen = (terminals?: Array<"stderr" | "stdin" | "stdout">): object => {
       tty = fakeTty({ columns: 120, terminals });
       const { color, columns, interactive, loading } = defaultIo();
+
       tty.restore();
 
       return { color: Boolean(color), columns, interactive, moves: loading !== undefined };
     };
 
     const plain = { color: false, columns: undefined, interactive: false, moves: false };
+
     vi.stubEnv("NO_COLOR", undefined);
     expect(seen()).toEqual({ color: true, columns: 120, interactive: true, moves: true });
     expect(seen(["stdin", "stderr"])).toEqual(plain); // branchkit tree | less
@@ -340,6 +352,7 @@ describe("on the terminal that it is started from", () => {
     ];
 
     const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
+
     await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
     tty.type("\u001B[B\r");
     expect(await picked).toBe(2);
@@ -347,6 +360,7 @@ describe("on the terminal that it is started from", () => {
     expect(tty.written()).not.toContain("\u001B[?1049h");
 
     const backedOut = defaultIo().choose?.("Which one?", [], choices, 1);
+
     tty.type("\u001B");
     expect(await backedOut).toBeNull();
     expect(tty.isRaw()).toBe(false);
@@ -355,6 +369,7 @@ describe("on the terminal that it is started from", () => {
   it("puts what it prints on the right stream, one line each", async () => {
     tty = fakeTty({ terminals: [] });
     const [out, err] = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write")];
+
     expect(await runCli(["tre"])).toBe(2);
     expect(await runCli(["--version"])).toBe(0);
     expect(out.mock.calls).toEqual([["dev\n"]]);
@@ -435,6 +450,7 @@ describe("outside a git repository", () => {
     try {
       for (const argv of [["ls"], ["tree"], ["diff"], ["new"], ["env"], ["init"], ["checkpoint", "ls"], ["run", "--", "true"]]) {
         const result = await cli("--worktree", dir, ...argv);
+
         expect({ argv, code: result.code }).toEqual({ argv, code: 2 });
 
         expect(result.err).toBe(
@@ -457,12 +473,14 @@ describe("buildProgram", () => {
 
     try {
       const script = join(dir, "argv.cjs");
+
       writeFileSync(script, "process.stdout.write(JSON.stringify(process.argv.slice(2)))");
       const flags = longFlags(buildProgram(io));
 
       for (const flag of flags) {
         const args = [flag, join(dir, "no-such-file")];
         const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+
         expect({ flag, status: result.status, stdout: result.stdout }).toEqual({ flag, status: 0, stdout: JSON.stringify(args) });
       }
     } finally {

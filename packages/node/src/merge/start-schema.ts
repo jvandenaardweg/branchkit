@@ -232,6 +232,7 @@ export async function migrateStart(
         }
 
         const before = await readBefore(client);
+
         await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
 
         await runMigrateCommand({
@@ -295,6 +296,7 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
     }
 
     const own = table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
+
     await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, tableId, number]);
   }
 
@@ -303,6 +305,7 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
     const isSampled = inGroups(groupSql(keyColumns(table), rows), SAMPLE);
     const read = { ...table, columns: [...keyColumns(table), column], generated: [] };
     const copies = ["pg_temp.in_base", "pg_temp.in_branch"];
+
     await createRows(inStart, read, copies);
 
     for (const [copy, database] of [

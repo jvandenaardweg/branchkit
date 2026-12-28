@@ -32,6 +32,7 @@ async function handleUpdate(update: TopologyUpdate): Promise<void> {
   }
 
   const plan = planAutoProvision(update.graph, project.provisioning, attemptState, Date.now());
+
   attemptState = plan.nextState;
 
   if (plan.ensures.length === 0 && plan.drops.length === 0) {
@@ -43,6 +44,7 @@ async function handleUpdate(update: TopologyUpdate): Promise<void> {
   try {
     for (const worktreePath of plan.ensures) {
       const branchLabel = update.graph.worktrees.find((wt) => wt.path === worktreePath)?.branch ?? worktreePath;
+
       runCounter += 1;
 
       await actionService.runProjectAction({

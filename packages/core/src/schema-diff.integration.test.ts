@@ -78,6 +78,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
 
   it("reads columns with their type, default and nullability, in table order", () => {
     const orders = table("orders");
+
     expect(orders?.change).toBe("changed");
 
     expect(orders?.columns).toEqual([

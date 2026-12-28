@@ -85,6 +85,7 @@ function drawPixels() {
     for (const column of columns) {
       if (random() < 0.1 + column.density * row.density * 0.5) {
         const right = clamp((column.x - 420) / 500);
+
         square(column.x, row.y, 4.5, "#8b8a82", (0.25 + random() * 0.75) * 0.3 * (0.35 + 0.65 * right * right * (3 - 2 * right)));
       }
     }
@@ -103,6 +104,7 @@ function drawPixels() {
       if (below >= -150 && random() < (below < 0 ? Math.exp(below / 45) * 0.55 : 0.55 + depth * 0.45)) {
         const size = 3 + clamp(depth * 1.1 + random() * 0.25) * 8.5;
         const color = random() < 0.07 ? "#7ff0bb" : greens[Math.floor(random() * greens.length)];
+
         square(x, y, size, color, 0.35 + 0.55 * clamp(depth + 0.2));
       }
     }
@@ -114,6 +116,7 @@ async function setText({ look = "article", title, description = "" }) {
   document.body.className = look;
   document.querySelector("p").textContent = description;
   const heading = document.querySelector("h1");
+
   // A line doesn't end on a small word.
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
@@ -134,6 +137,7 @@ function textChunk({ title, description }) {
   const text = description ? `${title}\n${description}` : title;
   const body = Buffer.from(`iTXtTitle\0\0\0\0\0${text}`);
   const chunk = Buffer.alloc(body.length + 8);
+
   chunk.writeUInt32BE(body.length - 4);
   body.copy(chunk, 4);
   chunk.writeUInt32BE(crc32(body), body.length + 4);
@@ -171,6 +175,7 @@ if (process.argv.includes("--check")) {
 
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+
     await page.setContent(PAGE);
     await page.evaluate(drawPixels);
     mkdirSync(FOLDER, { recursive: true });
@@ -181,6 +186,7 @@ if (process.argv.includes("--check")) {
       }
 
       const image = await page.screenshot();
+
       writeFileSync(pathOf(name), Buffer.concat([image.subarray(0, -12), textChunk(text), image.subarray(-12)]));
       console.log(`Made public/og/${name}.png`);
     }

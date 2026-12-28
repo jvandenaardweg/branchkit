@@ -251,6 +251,7 @@ export function judge(opts: {
   for (const socket of mine) {
     const client = clients.get(socket.pid) ?? { command: socket.command, connections: 0, databases: [], pid: socket.pid };
     const database = byPort.get(socket.port);
+
     client.connections++;
 
     if (database === undefined) {

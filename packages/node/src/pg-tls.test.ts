@@ -64,6 +64,7 @@ describe("the encryption that a connection string asks for", () => {
 
     for (const mode of ["sslmode=require&", "sslmode=verify-ca&", ""]) {
       const options = tlsOptions(url(`${mode}sslrootcert=${ca}`));
+
       expect(options).toEqual({ ca: CA, checkServerIdentity: expect.any(Function) });
       expect(options && options.checkServerIdentity?.("another-host", {} as never)).toBeUndefined();
     }
@@ -80,6 +81,7 @@ describe("the encryption that a connection string asks for", () => {
   it("checks the CA in the home folder when no other is named, as libpq does", () => {
     const home = join(dir, "home");
     const ca = join(home, ".postgresql", "root.crt");
+
     mkdirSync(join(home, ".postgresql"), { recursive: true });
     writeFileSync(ca, `${CA} at home`);
     vi.stubEnv("HOME", home);
@@ -99,6 +101,7 @@ describe("the encryption that a connection string asks for", () => {
   it("does not trust the usual CAs without the host name", () => {
     for (const mode of ["require", "verify-ca"]) {
       const refused = `sslrootcert=system needs sslmode=verify-full, not ${mode}`;
+
       vi.stubEnv("PGSSLROOTCERT", undefined);
 
       expect(() => tlsOptions(url(`sslmode=${mode}&sslrootcert=system`))).toThrow(
@@ -117,6 +120,7 @@ describe("the encryption that a connection string asks for", () => {
 
   it("takes a client certificate with its key, and encrypts because of it", () => {
     const [cert, key] = [join(dir, "cert"), join(dir, "key")];
+
     expect(tlsOptions(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({ ...unverified, cert: "the cert", key: "the key" });
 
     expect(tlsEnv(url(`sslcert=${cert}&sslkey=${key}`))).toEqual({

@@ -138,6 +138,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
 
   try {
     const all = await loadSettings(here, saved);
+
     all.at(worktreePath);
     settings = all;
   } catch (error) {
@@ -184,10 +185,12 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   try {
     if (candidate) {
       const name = assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
+
       // Refuses what can't be done as asked.
       tlsOptions(candidate.url);
       ({ url } = candidate);
       const server = await askServer(url, name);
+
       ({ version } = server);
 
       if (server.isDerived) {
@@ -414,6 +417,7 @@ export async function runConfig(globals: Globals, io: Io, opts: ConfigChanges = 
 
   if (opts.share) {
     const { ignoredHere, names } = await share(place);
+
     io.err(`note: ${SETTINGS_FILENAME} now has ${names.join(", ")}. Commit it, and everyone who works on this project has the same`);
 
     if (ignoredHere !== null) {
@@ -424,5 +428,6 @@ export async function runConfig(globals: Globals, io: Io, opts: ConfigChanges = 
   }
 
   const config = await readConfig(globals, place);
+
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), place.inPrimary).join("\n"));
 }

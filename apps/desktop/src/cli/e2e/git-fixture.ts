@@ -57,12 +57,14 @@ function repoHandle(root: string): GitRepo {
     },
     addWorktree(branch: string): string {
       const dir = join(realParent, `${name}-${dirNameForBranch(branch)}`);
+
       git(["worktree", "add", "-b", branch, dir]);
 
       return realpathSync(dir);
     },
     addDetachedWorktree(alias: string): string {
       const dir = join(realParent, `${name}-${dirNameForBranch(alias)}`);
+
       git(["worktree", "add", "--detach", dir]);
 
       return realpathSync(dir);
@@ -86,6 +88,7 @@ function initGit(dir: string): void {
 
 export function createRepo(parent: string, name = "app"): GitRepo {
   const root = join(parent, name);
+
   mkdirSync(root, { recursive: true });
   initGit(root);
   // An initial commit so the repo has a resolvable HEAD (getBranchForPath, worktree add).

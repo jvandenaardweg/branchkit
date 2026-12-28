@@ -268,6 +268,7 @@ export async function runPromote(
   }
 
   const what = { source: dbName, worktreePath: worktree };
+
   await promoteWorktreeDb(cli.ctx, await promoteRequest(cli.ctx.migrations, cli.mainWorktreeRoot, what, deps.resolveOriginMigrations));
   print(args.json ? JSON.stringify({ promoted: dbName }) : `promoted ${dbName} into ${baseDbName}`);
 }
@@ -411,6 +412,7 @@ export async function runStatus(
 
     if (drift && drift.originOnly.length > 0) {
       const age = fetchAgeLabel(origin.lastFetchedAt, Date.now());
+
       print(`main checkout: ${drift.originOnly.length} migration(s) behind ${origin.defaultBranch}${age ? ` (${age})` : ""} — pull main`);
     }
   } else {

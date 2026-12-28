@@ -25,6 +25,7 @@ const listing =
 
     for (const file of files.filter((name) => name.startsWith(inside))) {
       const [name, ...rest] = file.slice(inside.length).split("/");
+
       entries.set(name, { isDirectory: rest.length > 0, name });
     }
 
@@ -44,6 +45,7 @@ async function foldersIn(root: string): Promise<string[]> {
     // Each finds the first one only: look again without that, until there is none left.
     for (let found = await find(root, list(), true); found !== null; found = await find(root, list(), true)) {
       const inside = `${found}/`;
+
       folders.push(found);
       files = files.filter((file) => !file.startsWith(inside));
     }

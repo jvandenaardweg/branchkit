@@ -151,6 +151,7 @@ export async function loadSettings(
 
   const isSafe = (root: string, file: string): boolean => {
     const known = safe.get(root) ?? isSafeFile(root, file);
+
     safe.set(root, known);
 
     return known;

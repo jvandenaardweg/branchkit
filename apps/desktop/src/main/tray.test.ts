@@ -13,6 +13,7 @@ const electronMock = vi.hoisted(() => {
   const nativeThemeHandlers: Record<string, () => void> = {};
   const nativeTheme = { shouldUseDarkColors: false, on: vi.fn((event: string, cb: () => void) => (nativeThemeHandlers[event] = cb)) };
   const trayState = { throwOnConstruct: false };
+
   class FakeTray {
     handlers: Record<string, () => void> = {};
     setToolTip = vi.fn();
@@ -399,6 +400,7 @@ describe("rendering from a topology update", () => {
     electronMock.dialog.showMessageBoxSync.mockReturnValueOnce(1);
     topoMock.state.activeId = "p1";
     const g = graph({ orphans: [orphan({ name: "o1" }), orphan({ name: "o2" })] });
+
     topoMock.state.latest = makeUpdate(g);
     topoMock.state.subscribeCb?.(makeUpdate(g));
     findItem("Sweep orphaned databases…")?.click?.(undefined as never, undefined as never, undefined as never);
@@ -551,6 +553,7 @@ describe("runTrayAction lifecycle and guards", () => {
 
   it("shows a 'Running …' row while in-flight and blocks a second concurrent action", async () => {
     const d = deferred<unknown>();
+
     actionMock.state.runImpl = () => d.promise;
 
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
@@ -586,6 +589,7 @@ describe("base pending migrations", () => {
   it("renders the pending row and runs migrateBase behind a confirm", async () => {
     electronMock.dialog.showMessageBoxSync.mockReturnValueOnce(1);
     const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: "/repo/main", pending: ["m1", "m2"] } });
+
     topoMock.state.activeId = "p1";
     topoMock.state.latest = makeUpdate(g);
     topoMock.state.subscribeCb?.(makeUpdate(g));
@@ -606,6 +610,7 @@ describe("base pending migrations", () => {
 
   it("singularises the row and omits the run item when no default-branch worktree exists", () => {
     const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: null, pending: ["m1"] } });
+
     topoMock.state.subscribeCb?.(makeUpdate(g));
 
     expect(findItem("Base: 1 pending migration")).toBeDefined();
@@ -625,6 +630,7 @@ describe("updater status row", () => {
     updaterMock.state.statusCb?.({ state: "available", version: "9.9.9", releaseNotes: null });
 
     const row = findItem("Update available: v9.9.9");
+
     expect(row).toBeDefined();
     expect(row?.enabled).toBe(false);
     expect(row?.click).toBeUndefined();
@@ -662,9 +668,11 @@ describe("project switcher", () => {
 
   it("switches active project, persists it, and broadcasts to live windows only", () => {
     const liveSend = vi.fn();
+
     electronMock.BrowserWindow.getAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send: liveSend } }]);
     const switcher = findItem("Project");
     const p2 = (switcher?.submenu as MenuItemConstructorOptions[] | undefined)?.find((i) => i.label === "Project p2");
+
     p2?.click?.(undefined as never, undefined as never, undefined as never);
 
     expect(storeMock.setLastActiveProjectId).toHaveBeenCalledWith("p2");
@@ -678,6 +686,7 @@ describe("project switcher", () => {
     electronMock.nativeThemeHandlers.updated?.();
     const switcher = findItem("Project");
     const items = switcher?.submenu as MenuItemConstructorOptions[];
+
     expect(items.find((i) => i.label === "Project p2")?.checked).toBe(true);
     expect(items.find((i) => i.label === "Project p1")?.checked).toBe(false);
   });

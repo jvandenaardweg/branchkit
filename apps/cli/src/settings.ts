@@ -167,6 +167,7 @@ function writeJson(path: string, content: object, mode: number): void {
 /** Save for this clone, readable by the user alone: the connection string carries a password. */
 export function writeSettings(path: string, { envFile, envKey, ...rest }: SavedSettings): void {
   const settings: SavedFile = { ...rest, injection: injectionFor(envFile ?? null, envKey) };
+
   writeJson(path, settings, 0o600);
 }
 

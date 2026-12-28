@@ -95,6 +95,7 @@ suite("standalone CLI against a real Postgres", () => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-cli-")));
     const repo = join(tmp, "repo");
     const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("e2e_app")}\n`);
     writeFileSync(join(repo, "AGENTS.md"), `${AGENT_NOTE}\n`);
@@ -133,6 +134,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("new: run in a folder inside the worktree, writes the worktree's env file and no other", async () => {
     const inside = join(feature, "apps", "web");
+
     mkdirSync(inside, { recursive: true });
     const result = await cli("new", "--worktree", inside);
 
@@ -144,6 +146,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("new: run again, says the database was already there and creates nothing", async () => {
     const out: string[] = [];
+
     clearGitCaches();
 
     const code = await runCli(["new", "--worktree", feature], {
@@ -174,6 +177,7 @@ suite("standalone CLI against a real Postgres", () => {
     await devServer.connect();
 
     const result = await cli("checkpoint", "save", "before", "--worktree", feature);
+
     await devServer.end().catch(() => undefined);
 
     expect(result.code, result.err.join("\n")).toBe(0);
@@ -185,10 +189,12 @@ suite("standalone CLI against a real Postgres", () => {
     await sql(FEATURE_DB, "DELETE FROM widget");
 
     const refused = await cli("checkpoint", "restore", "before", "--worktree", feature);
+
     expect(refused.code).toBe(2);
     expect(await widgets(FEATURE_DB)).toBe(0);
 
     const result = await cli("checkpoint", "restore", "before", "--yes", "--worktree", feature);
+
     expect(result.code, result.err.join("\n")).toBe(0);
     expect(await widgets(FEATURE_DB)).toBe(4);
     expect(await comment(FEATURE_DB)).toMatchObject({ clonedFrom: NAMING.snapshotDbName, restoredFrom: CHECKPOINT_DB });
@@ -222,6 +228,7 @@ suite("standalone CLI against a real Postgres", () => {
       });
 
       let err = "";
+
       child.stderr.on("data", (chunk) => (err += String(chunk)));
       const [code] = (await once(child, "close")) as [number];
 
@@ -297,13 +304,16 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("run: gives the command every variable, overrides a leaked one, and passes its exit code on", () => {
       const inBranch = spawnCli(feature, ["run", "--", process.execPath, "-e", PRINT_ENV], { DATABASE_URL: uriFor("e2e_app") });
+
       expect(inBranch.code, inBranch.err).toBe(0);
       const [database, direct, name] = JSON.parse(inBranch.out) as string[];
+
       expect([database, name]).toEqual([uriFor(FEATURE_DB), FEATURE_DB]);
       expect(direct).toContain(`/${FEATURE_DB}?schema=public`);
 
       expect(spawnCli(feature, ["run", "--", process.execPath, "-e", "process.exit(7)"]).code).toBe(7);
       const missing = spawnCli(feature, ["run", "--", "no-such-command"]);
+
       expect([missing.code, missing.err]).toEqual([1, expect.stringContaining("command not found: no-such-command")]);
       // Options of the command are its own, with and without a -- before it.
       expect(spawnCli(feature, ["run", "node", "-v"])).toMatchObject({ code: 0, out: expect.stringMatching(/^v\d+/) });
@@ -318,6 +328,7 @@ suite("standalone CLI against a real Postgres", () => {
       const app = `const { Client } = require("pg"); const c = new Client(); c.connect().then(() => c.query("SELECT current_database()")).then(({ rows }) => { console.log(rows[0].current_database); return c.end(); });`;
       const modules = { NODE_PATH: join(import.meta.dirname, "..", "node_modules") };
       const run = spawnCli(feature, ["run", "--", process.execPath, "-e", app], modules);
+
       expect([run.code, run.out.trim()], run.err).toEqual([0, FEATURE_DB]);
       expect(run.err).toContain(`runs on ${FEATURE_DB} (DATABASE_URL, DIRECT_URL, PGDATABASE)\n`);
 
@@ -330,8 +341,10 @@ suite("standalone CLI against a real Postgres", () => {
 
       // One that is psql gets there whatever the shell has: libpq goes by a service or an address before anything else.
       const psql = join(tmp, "psql");
+
       writeFileSync(psql, `#!/bin/sh\necho "$PGHOST/$PGDATABASE/$PGSERVICE$PGHOSTADDR"\n`, { mode: 0o755 });
       const elsewhere = { PGDATABASE: "other", PGHOST: "example.com", PGHOSTADDR: "10.0.0.1", PGSERVICE: "other" };
+
       expect(spawnCli(feature, ["run", "--", psql], elsewhere).out).toBe(`localhost/${FEATURE_DB}/\n`);
       expect(spawnCli(feature, ["run", "--", "sh", psql], elsewhere).out).toBe("example.com/other/other10.0.0.1\n");
     }, 60_000);
@@ -339,6 +352,7 @@ suite("standalone CLI against a real Postgres", () => {
     it("run and env leave the primary checkout on the base", () => {
       const repo = join(tmp, "repo");
       const run = spawnCli(repo, ["run", "--", process.execPath, "-e", PRINT_ENV], { DATABASE_URL: "postgres://elsewhere/db" });
+
       expect([run.code, JSON.parse(run.out)[0]]).toEqual([0, "postgres://elsewhere/db"]);
       expect(spawnCli(repo, ["env"])).toMatchObject({ code: 0, out: "\n" });
     }, 60_000);
@@ -354,9 +368,11 @@ suite("standalone CLI against a real Postgres", () => {
       expect((await cli("env", "--worktree", feature)).json.env).toHaveProperty(["spring.datasource.url"]);
       rmSync(join(feature, ".env.development"));
       const out = spawnSync("sh", ["-c", `${spawnCli(feature, ["env"]).out}\necho "$DATABASE_URL"`], { encoding: "utf8" }).stdout;
+
       expect(out.trim()).toBe(uriFor(FEATURE_DB));
 
       const before = await dbNames();
+
       expect(spawnCli(hotfix, ["env"])).toMatchObject({ code: 2, err: expect.stringContaining("Ask the user which one") });
       expect(await dbNames()).toEqual(before);
     }, 60_000);
@@ -380,6 +396,7 @@ suite("standalone CLI against a real Postgres", () => {
     it("use-base: keeps the worktree on the shared database and remembers it, until new", async () => {
       const name = `${NAMING.devDbPrefix}choice`;
       const choice = join(tmp, "choice");
+
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "choice", choice]);
       const database = async (): Promise<unknown> => (await cli("env", "--worktree", choice)).json.database;
       const status = async (): Promise<Record<string, unknown>> => (await cli("status", "--worktree", choice)).json;
@@ -388,11 +405,13 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await status()).toMatchObject({ branch: "choice", database: null, state: "undecided" });
       expect((await cli("checkpoint", "ls", "--worktree", choice)).json).toEqual({ checkpoints: [], database: null });
       const shared = await cli("use-base", "--worktree", choice);
+
       expect(shared.code, shared.err.join("\n")).toBe(0);
       expect(shared.json.database).toBe("e2e_app");
       expect(await database()).toBe("e2e_app");
       expect(await status()).toMatchObject({ database: "e2e_app", from: null, state: "base" });
       const run = spawnCli(choice, ["run", "--", process.execPath, "-e", PRINT_ENV]);
+
       expect(JSON.parse(run.out)[0]).toBe(uriFor("e2e_app"));
       expect(await dbNames()).not.toContain(name);
 
@@ -412,6 +431,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("run on a terminal: asks until an answer is given, and remembers only that", async () => {
       const asked = join(tmp, "asked");
+
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "asked", asked]);
       const answers = ["", "Not now", "The shared e2e_app", "Its own database"];
       const prompts: Array<{ initial: string; title: string }> = [];
@@ -538,6 +558,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("checkpoint ls: names each checkpoint and says how long ago it was saved", async () => {
     const out: string[] = [];
+
     clearGitCaches();
 
     const code = await runCli(["checkpoint", "ls", "--worktree", feature], {
@@ -621,6 +642,7 @@ suite("standalone CLI against a real Postgres", () => {
     ]);
 
     const states = (result.json.databases as Array<{ migrations: { state: string } | null }>).map((db) => db.migrations?.state);
+
     expect(states).toEqual(["pending", undefined, undefined, "in_sync", "pending"]);
 
     // The primary checkout works on base, so that is the row marked as here.
@@ -634,6 +656,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     for (const dir of [join(tmp, "repo"), feature, hotfix]) {
       const init = join(dir, migrations, "20260101T0900_init");
+
       mkdirSync(init, { recursive: true });
       writeFileSync(join(init, "migration.json"), JSON.stringify({ createdAt: "2026-01-01", from: null, to: "h1" }));
     }
@@ -672,6 +695,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(result.code, result.err.join("\n")).toBe(0);
     const databases = result.json.databases as Array<{ migrations: { ahead: string[]; state: string } | null; name: string }>;
     const stateOf = (name: string) => databases.find((db) => db.name === name)?.migrations;
+
     expect(stateOf(FEATURE_DB)).toMatchObject({ state: "in_sync" });
     expect(stateOf(HOTFIX_DB)).toMatchObject({ ahead: ["h2"], state: "ahead" });
   });
@@ -687,6 +711,7 @@ suite("standalone CLI against a real Postgres", () => {
   async function view(worktree: string, steps: Step[], opening?: string) {
     const errors: string[] = [];
     const { copied, frames, terminal } = typing(steps);
+
     clearGitCaches();
 
     await runInteractive(
@@ -728,6 +753,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect(frames[0]).toContain(".env  ✗ no DATABASE_URL yet (`write env file` adds it)");
     expect(frames.at(-2)).toContain(".env  ✓ points here");
     const names = await dbNames();
+
     expect(names).not.toContain(`ckpt_${HOTFIX_DB}_mid`);
     expect(names).toContain(HOTFIX_DB);
   }, 60_000);
@@ -737,10 +763,12 @@ suite("standalone CLI against a real Postgres", () => {
     // Another terminal creates a database while the view is open.
     const create = (): Promise<unknown> => sql("postgres", `CREATE DATABASE "${elsewhere}"`);
     const { frames: drawn } = await view(hotfix, [{ sequence: "?" }, ...key("space"), create, { ctrl: true, name: "r" }, ...key("escape")]);
+
     await sql("postgres", `DROP DATABASE "${elsewhere}"`);
 
     // However long the reload took, its line is one frame here.
     const frames = drawn.filter((frame, index) => !isLoading(frame) || !isLoading(drawn[index - 1]));
+
     expect(frames).toHaveLength(7);
     expect(frames[0]).toContain("[ctrl+r] reload   [?] help   [q] quit");
     expect(frames[1]).toContain("Press any key to go back.");
@@ -758,6 +786,7 @@ suite("standalone CLI against a real Postgres", () => {
   it("worktrees without a database: listed under the base, and given the base or their own from the view", async () => {
     const repo = join(tmp, "repo");
     const [a, b] = [join(tmp, "spike-a"), join(tmp, "spike-b")];
+
     execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "spike-a", a]);
     execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "spike-b", b]);
     const ownDb = `${NAMING.devDbPrefix}spike_b`;
@@ -778,11 +807,13 @@ suite("standalone CLI against a real Postgres", () => {
     try {
       // Right after the setup, in the primary checkout: the saved mark, and the first worktree still to choose.
       const { frames: first } = await view(repo, [], "✓ setup saved in .git/branchkit.json");
+
       expect(first[0]).toMatch(/❯ +[├└]─ ○ spike-a +– +– +not chosen yet/);
       expect(first[0]).toMatch(/ ⌂ ● e2e_app /);
       expect(first[0]).toContain("✓ setup saved in .git/branchkit.json");
 
       const { frames } = await view(a, [pick("use-base"), ...key("down"), pick("new")]);
+
       // It opens on this worktree's own row, with its two choices.
       expect(frames[0]).toMatch(/❯ ⌂ [├└]─ ○ spike-a +– +– +not chosen yet/);
       expect(frames[1]).toMatch(/❯ new +give it a database of its own[^]* use-base +keep it on the shared e2e_app/);
@@ -808,6 +839,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("interactive: warns up front when the server's client tools are missing, and installs them on i", async () => {
     const marker = join(mkdtempSync(join(tmpdir(), "bk-tools-")), "installed");
+
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
     // Stands in for a Homebrew install: the "tools" exist once the command has run.
@@ -829,6 +861,7 @@ suite("standalone CLI against a real Postgres", () => {
     const changelog = `## 9.0.0\n### Features\n* one new thing\n${"* another\n".repeat(60)}## 8.0.0\n### BREAKING CHANGES\n* one thing is gone`;
     const release = { changelog, programs: {}, sha256: "", version: "9.0.0" };
     const install = vi.fn().mockRejectedValueOnce(new Error("no connection")).mockResolvedValueOnce(["updated the agent skill too"]);
+
     clearGitCaches();
     const context = await buildContext({ worktree: hotfix }, () => undefined);
     const updates = { available: () => Promise.resolve(release), install, latest: () => Promise.resolve(release) };
@@ -836,6 +869,7 @@ suite("standalone CLI against a real Postgres", () => {
     const { frames } = await press(context, [offered, ...key("v", "n", "v", "y", "v", "y")], { updates }).finally(context.dispose);
 
     const offer = frames.find((frame) => frame.includes("Install it now? [y/N]"));
+
     expect(offer).toContain("- one thing is gone");
     expect(offer).toContain("- one new thing");
     expect(frames.some((frame) => frame.includes("not updated"))).toBe(true);
@@ -850,6 +884,7 @@ suite("standalone CLI against a real Postgres", () => {
     // What a shell that loaded the worktree's .env hands the next invocation.
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
     const result = await cli("new", "--worktree", feature);
+
     vi.stubEnv("DATABASE_URL", "");
 
     expect(result.code, result.err.join("\n")).toBe(0);
@@ -863,6 +898,7 @@ suite("standalone CLI against a real Postgres", () => {
     const init = await cli("init", "--no-snapshot", "--worktree", feature);
     const settings = join(tmp, "repo", ".git", "branchkit.json");
     const saved = existsSync(settings) ? (JSON.parse(readFileSync(settings, "utf8")) as { url: string }) : null;
+
     rmSync(settings, { force: true });
     vi.stubEnv("DATABASE_URL", "");
 
@@ -881,6 +917,7 @@ suite("standalone CLI against a real Postgres", () => {
     expect((await dbNames()).filter((name) => name.startsWith(`${FEATURE_DB}_`))).toEqual([]);
 
     const shown = await cli("config", "--worktree", feature, "--url", uriFor(FEATURE_DB));
+
     expect(shown.code).toBe(0);
     expect(shown.json).toMatchObject({ refused: (result.json as { error: string }).error, server: { version: expect.any(Number) } });
   });
@@ -897,10 +934,12 @@ suite("standalone CLI against a real Postgres", () => {
     try {
       // Any command records the new name: the old one can then be used again without taking this database.
       const seen = await cli("env", "--worktree", hotfix);
+
       expect(seen.code, seen.err.join("\n")).toBe(0);
       expect(seen.err.join("\n")).toMatch(/renamed from hotfix/);
       expect(await comment(HOTFIX_DB)).toMatchObject({ worktreeBranch: "hotfix-renamed" });
       const again = await cli("new", "--worktree", hotfix);
+
       expect(again.code, again.err.join("\n")).toBe(0);
       expect(again.json).toMatchObject({ database: HOTFIX_DB });
       expect(await dbNames()).not.toContain(`${NAMING.devDbPrefix}hotfix_renamed`);
@@ -920,11 +959,13 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("a branch switch is not a rename: the new branch gets its own database, the old one keeps its own", async () => {
     const SWITCHED_DB = `${NAMING.devDbPrefix}hotfix_2`;
+
     await cli("new", "--worktree", hotfix); // re-link under "hotfix" after the rename test renamed it back
     execFileSync("git", ["-C", hotfix, "switch", "-q", "-c", "hotfix-2"]);
 
     try {
       const switched = await cli("new", "--worktree", hotfix);
+
       expect(switched.code, switched.err.join("\n")).toBe(0);
       expect(switched.json).toMatchObject({ database: SWITCHED_DB });
       expect(await comment(HOTFIX_DB)).toMatchObject({ worktreeBranch: "hotfix" });
@@ -934,6 +975,7 @@ suite("standalone CLI against a real Postgres", () => {
     }
 
     const back = await cli("new", "--worktree", hotfix);
+
     expect(back.json).toMatchObject({ database: HOTFIX_DB });
     await sql("e2e_app", `DROP DATABASE "${SWITCHED_DB}"`);
   }, 60_000);
@@ -941,6 +983,7 @@ suite("standalone CLI against a real Postgres", () => {
   it("status: refuses, as every command does, when it can't be told which of the worktree's databases is meant", async () => {
     const switched = join(tmp, "switched");
     const git = (...args: string[]): Buffer => execFileSync("git", ["-C", switched, ...args]);
+
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "one", switched]);
     expect((await cli("new", "--worktree", switched)).code).toBe(0);
     git("checkout", "-q", "-b", "two");
@@ -949,6 +992,7 @@ suite("standalone CLI against a real Postgres", () => {
     git("checkout", "-q", "--detach");
 
     const status = await cli("status", "--worktree", switched);
+
     expect(status).toMatchObject({ code: 2, err: [expect.stringContaining("is on a detached HEAD and has several databases")] });
     expect(status.err).toEqual((await cli("check", "--worktree", switched)).err);
 
@@ -961,6 +1005,7 @@ suite("standalone CLI against a real Postgres", () => {
   it("status: says so in both worktrees when their branches make the name of the same database, unless something else made that", async () => {
     const [one, two] = [join(tmp, "same-one"), join(tmp, "same-two")];
     const git = (...args: string[]): Buffer => execFileSync("git", ["-C", join(tmp, "repo"), ...args]);
+
     git("worktree", "add", "-q", "-b", "same/name", one);
     git("worktree", "add", "-q", "-b", "same-name", two);
     await sql("postgres", `CREATE DATABASE "${NAMING.devDbPrefix}same_name"`);
@@ -1028,6 +1073,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("interactive: a finished clone leaves the selection where the user moved it", async () => {
     const other = join(tmp, "moved-on");
+
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "moved-on", other]);
 
     try {
@@ -1045,14 +1091,17 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("never takes a database of another project whose names begin like this one's", async () => {
     const [base, snapshot] = [`${NAMING.devDbPrefix}tools`, `${NAMING.devDbPrefix}tools_snapshot`];
+
     await sql("postgres", `CREATE DATABASE "${base}"`);
     await sql("postgres", `CREATE DATABASE "${snapshot}"`);
     await sql("postgres", `COMMENT ON DATABASE "${snapshot}" IS '${JSON.stringify({ clonedFrom: base, kind: "snapshot" })}'`);
     const listed = (await cli("ls", "--worktree", feature)).json.databases as Array<{ name: string }>;
+
     expect(listed.map(({ name }) => name)).not.toContain(snapshot);
 
     for (const branch of ["tools", "tools-snapshot"]) {
       const path = join(tmp, branch);
+
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", branch, path]);
 
       for (const command of [["new"], ["reset", "--yes"], ["rm", "--yes"]]) {
@@ -1075,13 +1124,16 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("new on a detached worktree names the database after its directory, and orphans it once the worktree is gone", async () => {
     const detached = join(tmp, "grok-1");
+
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "--detach", detached]);
     const created = await cli("new", "--worktree", detached);
+
     expect(created.code, created.err.join("\n")).toBe(0);
     expect(created.json).toMatchObject({ database: `${NAMING.devDbPrefix}wt_grok_1` });
 
     // Another one in a folder with that name, which only its token can tell from this one.
     const twin = join(tmp, "twin", "grok-1");
+
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "--detach", twin]);
     expect((await cli("status", "--worktree", twin)).json).toMatchObject({ database: null, state: "undecided" });
     execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", twin]);
@@ -1100,6 +1152,7 @@ suite("standalone CLI against a real Postgres", () => {
     await sql("e2e_app", "INSERT INTO widget VALUES (4), (5); DELETE FROM widget WHERE id = 1;");
 
     const result = await cli("reset", "--yes", "--worktree", hotfix);
+
     expect(result.code, result.err.join("\n")).toBe(0);
 
     expect(result.err.filter((line) => line.startsWith("→"))).toEqual([
@@ -1116,15 +1169,18 @@ suite("standalone CLI against a real Postgres", () => {
     const { start } = await comment(FEATURE_DB);
     const name = `start_e2e_app_${start}`;
     const usedBy = expect.arrayContaining([CHECKPOINT_DB, FEATURE_DB]);
+
     expect((await cli("tree", "--worktree", feature)).json.startCopies).toEqual([{ name, sizeBytes: expect.any(Number), usedBy }]);
     expect(await widgets(name)).toBe(3);
   });
 
   it("reset: makes a full copy after a schema change, while base is in use, and of a snapshot from an older version", async () => {
     const devServer = new Client({ connectionString: uriFor("e2e_app") });
+
     await devServer.connect();
     await devServer.query("ALTER TABLE widget ADD COLUMN note text");
     const changed = await cli("reset", "--yes", "--worktree", hotfix);
+
     expect(changed.code, changed.err.join("\n")).toBe(0);
     expect(changed.err).toContain(`→ refresh ${NAMING.snapshotDbName} from e2e_app (full copy: base's schema changed)`);
     expect(await sql(HOTFIX_DB, "SELECT count(note)::int AS notes FROM widget")).toEqual([{ notes: 0 }]);
@@ -1133,8 +1189,10 @@ suite("standalone CLI against a real Postgres", () => {
     await devServer.end();
 
     const { syncPoint: _new, ...old } = await comment(NAMING.snapshotDbName);
+
     await sql("postgres", `COMMENT ON DATABASE "${NAMING.snapshotDbName}" IS '${JSON.stringify(old)}'`);
     const upgraded = await cli("reset", "--yes", "--worktree", hotfix);
+
     expect(upgraded.err.join("\n")).toMatch(/full copy: the snapshot has no record of where base stood/);
     expect(await widgets(HOTFIX_DB)).toBe(5);
     expect(await comment(NAMING.snapshotDbName)).toHaveProperty("syncPoint");
@@ -1142,6 +1200,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("reset --fresh: rebuilds the snapshot in full", async () => {
     const fresh = await cli("reset", "--yes", "--fresh", "--worktree", hotfix);
+
     expect(fresh.code, fresh.err.join("\n")).toBe(0);
     expect(fresh.err).toContain(`→ refresh ${NAMING.snapshotDbName} from e2e_app (full copy)`);
     expect(fresh.json.snapshot).toMatchObject({ state: "fresh" });
@@ -1150,6 +1209,7 @@ suite("standalone CLI against a real Postgres", () => {
 
   it("new --fresh refuses an existing database, pointing at reset --fresh", async () => {
     const result = await cli("new", "--fresh", "--worktree", hotfix);
+
     expect(result.code).toBe(2);
     expect(result.err.join("\n")).toMatch(/reset --fresh/);
   });
@@ -1220,6 +1280,7 @@ suite("standalone CLI against a real Postgres", () => {
     const diffText = async (...args: string[]): Promise<string> => {
       const out: string[] = [];
       const io: Io = { color: false, confirm: () => Promise.resolve(false), err: () => undefined, out: (line) => out.push(line) };
+
       expect(await runCli(["diff", "--worktree", worktree, "--url", uriFor("e2e_promote"), ...args], io)).toBe(0);
 
       return out.join("\n");
@@ -1228,6 +1289,7 @@ suite("standalone CLI against a real Postgres", () => {
     /** Why `diff` refuses. */
     const refusal = async (...args: string[]): Promise<string> => {
       const { code, err } = await diff(...args);
+
       expect(code).toBe(2);
 
       return err.join("\n");
@@ -1249,6 +1311,7 @@ suite("standalone CLI against a real Postgres", () => {
       ]);
 
       const { code, json } = await diff();
+
       expect(code).toBe(0);
 
       expect(json).toMatchObject({
@@ -1348,6 +1411,7 @@ suite("standalone CLI against a real Postgres", () => {
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "add", "-q", "-b", "sibling", join(tmp, "sibling")]);
       expect((await cli("new", "--worktree", join(tmp, "sibling"), "--url", uriFor("e2e_promote"))).code).toBe(0);
       const sibling = { branch: "sibling", database: `${naming.devDbPrefix}sibling` };
+
       expect((await diff("sibling")).json).toMatchObject(sibling);
       execFileSync("git", ["-C", join(tmp, "repo"), "worktree", "remove", "--force", join(tmp, "sibling")]);
 
@@ -1372,11 +1436,13 @@ suite("standalone CLI against a real Postgres", () => {
     it("diff <branch>: compares that branch in the primary checkout, which works on the base", async () => {
       const inRepo = ["--worktree", join(tmp, "repo")];
       const lines = async (...args: string[]): Promise<string[]> => (await diffText(...inRepo, ...args)).split("\n");
+
       expect(await lines("coupons")).toEqual([...(await diffText()).split("\n").slice(0, -1), "One table: branchkit diff coupons coupon"]);
       expect((await lines("coupons", "item")).at(-1)).toBe("One row: branchkit diff coupons item 2");
       expect(await lines("coupons", "item", "2")).toEqual((await diffText("item", "2")).split("\n"));
 
       const others = "Branches that have a database: coupons";
+
       expect(await refusal(...inRepo)).toBe(`error: say which branch to compare with e2e_promote: \`branchkit diff <branch>\`\n${others}`);
       expect(await refusal(...inRepo, "item")).toBe(`error: branch "item" has no database to compare\n${others}`);
       expect(await refusal(...inRepo, "main")).toContain("this checkout works on e2e_promote itself. Name the branch");
@@ -1400,6 +1466,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(steps).toEqual([...steps].sort((a, b) => a - b));
       // Back through the same steps: each from where it was left.
       const later = frames.slice(steps[4] + 1);
+
       expect(later.findIndex((frame) => /❯ 2 +changed/.test(frame))).toBeLessThan(later.findIndex((frame) => /❯ item/.test(frame)));
       expect(frames.at(-1)).toContain("what you can do");
     }, 60_000);
@@ -1426,6 +1493,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("interactive: says which table it is at while it compares", async () => {
       const frames = await pressIn([pick("diff")], slow);
+
       expect(frames.some((frame) => atLastTable.test(frame))).toBe(true);
     }, 60_000);
 
@@ -1436,6 +1504,7 @@ suite("standalone CLI against a real Postgres", () => {
       );
 
       const cancelled = frames.slice(frames.findLastIndex((frame) => isLoading(frame)) + 1);
+
       // For esc, for its end and for the resize that the pause ends with.
       expect(cancelled).toHaveLength(3);
     }, 60_000);
@@ -1471,6 +1540,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       expect(result.code).toBe(2);
       const err = result.err.join("\n");
+
       expect(err).toContain("Migration  20260101000000_coupons is new");
       expect(err).toContain("1 new · 1 changed · 1 only in base");
 
@@ -1493,6 +1563,7 @@ suite("standalone CLI against a real Postgres", () => {
 
         await setVersion("0.1");
         const result = await promote("--yes");
+
         await setVersion(v);
 
         expect(result.code).toBe(2);
@@ -1506,9 +1577,11 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("replaces the base and the snapshot, keeps the old base as a backup, and leaves the branch in use", async () => {
       const app = new Client({ connectionString: uriFor(branchDb) });
+
       await app.connect();
       const result = await promote("--yes");
       const stillThere = await app.query("SELECT count(*)::int AS c FROM item");
+
       await app.end();
 
       expect(result.code, result.err.join("\n")).toBe(0);
@@ -1516,6 +1589,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
       expect(await names(naming.snapshotDbName)).toBe("1a 2B 3c");
       const [backup] = await backups();
+
       expect(await names(backup)).toBe("1a 2b 9z");
 
       expect(result.json).toMatchObject({
@@ -1532,17 +1606,20 @@ suite("standalone CLI against a real Postgres", () => {
       await sql(branchDb, "INSERT INTO item VALUES (4, 'd')");
       // A y typed while it still compares is no answer.
       const declined = await pressIn([pick("promote"), ...early(key("y")), ...key("n")], slow);
+
       expect(declined.some((frame) => atLastTable.test(frame))).toBe(true);
       expect(declined.some((frame) => /1 table differs[^]*This REPLACES e2e_promote .*\[y\/N\]/.test(frame))).toBe(true);
       expect(declined.at(-1)).toContain("cancelled");
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
 
       const promoted = await pressIn([pick("promote"), ...key("y")]);
+
       expect(promoted.at(-1)).toContain(`promoted ${branchDb} into e2e_promote`);
       expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
       expect(await backups()).toHaveLength(2);
 
       const undo = (await backups()).at(-1) ?? "";
+
       await pressIn([{ row: undo }, pick("restore"), ...key("y")]);
       expect(await comment("e2e_promote")).toMatchObject({ restoredFrom: undo });
       expect(await names("e2e_promote")).toBe("1a 2B 3c");
@@ -1550,6 +1627,7 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("--undo puts the base back that a promote replaced, once that was agreed to", async () => {
       const at = ["--worktree", worktree, "--url", uriFor("e2e_promote")];
+
       expect((await cli("promote", "--yes", ...at)).code).toBe(0);
       expect(await names("e2e_promote")).toBe("1a 2B 3c 4d");
       const before = (await backups()).at(-1);
@@ -1575,8 +1653,10 @@ suite("standalone CLI against a real Postgres", () => {
 
     it("needs a database of its own to promote", async () => {
       const primary = await cli("promote", "--yes", "--worktree", join(tmp, "repo"), "--url", uriFor("e2e_promote"));
+
       expect([primary.code, primary.err.join("\n")]).toEqual([2, expect.stringContaining("is the primary checkout")]);
       const without = await cli("promote", "--yes", "--worktree", hotfix, "--url", uriFor("e2e_promote"));
+
       expect([without.code, without.err.join("\n")]).toEqual([2, expect.stringContaining("no database of its own to promote")]);
     }, 60_000);
 
@@ -1690,6 +1770,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect([...(await sql(BASE, added)), ...(await sql(one.db, added))]).toEqual([]);
 
       const { code, err, json } = await cli("config", "set", "shared-ids", "on", ...at(one));
+
       expect({ code, json }).toMatchObject({ code: 0, json: { sharedIds: { source: "saved", value: true } } });
       expect(err.join("\n")).toContain("`branchkit reset` replaces a branch database with one that shares its ids");
       expect((await cli("reset", "--yes", ...at(one))).code).toBe(0);
@@ -1749,6 +1830,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect((await cli("promote", "--yes", ...at(one))).code).toBe(0);
       expect([await add(BASE), await add(two.db), await add(one.db)]).toEqual([10, 11, 12]);
       const left = "SELECT proname AS name FROM pg_proc WHERE proname LIKE 'branchkit%' UNION ALL SELECT tgname FROM pg_trigger";
+
       expect(await sql(BASE, left)).toEqual([{ name: "branchkit_count" }]);
       expect(await sql(snapshotDbName, left)).toEqual([]);
     }, 60_000);
@@ -1783,6 +1865,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       try {
         const { code, err } = await cli("reset", "--yes", ...at(two));
+
         expect(code).toBe(0);
 
         expect(err.join("\n")).toMatch(
@@ -1905,6 +1988,7 @@ suite("standalone CLI against a real Postgres", () => {
 
       for (const [checkout, args, said] of refusals) {
         const { code, err } = await mergeIn(checkout, ...args, "--yes");
+
         expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining(said) });
       }
     });
@@ -1912,6 +1996,7 @@ suite("standalone CLI against a real Postgres", () => {
     it("writes nothing while a conflict is open, and shows how to settle it", async () => {
       const before = await items(BASE);
       const { code, out } = await mergeText(main, true, "prices");
+
       expect(code).toBe(2);
       const asJson = await mergeIn(main, "prices", "--yes");
 
@@ -1963,6 +2048,7 @@ With --plan ${asJson.json.plan}, a merge does only this: it stops when something
       });
 
       const declined = await mergeText(main, false, ...settled);
+
       expect(declined).toMatchObject({ code: 0, out: "" });
 
       expect(declined.err).toContain(
@@ -1995,6 +2081,7 @@ warning: ${stayBehind}`,
       expect(await comment(BASE)).toMatchObject({ mergedFrom: branchDb });
 
       const again = await mergeText(main, true, ...settled.filter((arg) => !/take|branch$/.test(arg)));
+
       expect(again.out).toContain(`nothing merged from ${branchDb} into ${BASE}: 0 of 1 new row came over\n`);
 
       // Whoever drops the branch's database is told, also when nobody is asked.
@@ -2039,6 +2126,7 @@ warning: ${stayBehind}`,
 
       try {
         const open = await mergeIn(main, "prices", "--dry-run");
+
         expect(open.json).toMatchObject({ conflicts: [{ take: "item:2" }, { take: "item:4" }, { take: "tag:4/x" }] });
         const takes = ["--take", "item=branch", "--take", "tag:4/x=branch"];
 
@@ -2091,6 +2179,7 @@ warning: ${stayBehind}`,
 
       try {
         const { code, err } = await mergeIn(worktree, "main", "--take", "branch", "--yes");
+
         expect({ code, err: err.join("\n") }).toEqual({ code: 2, err: expect.stringContaining("it is protected") });
         expect((await mergeIn(worktree, "main", "--dry-run")).code).toBe(0);
       } finally {
@@ -2103,6 +2192,7 @@ warning: ${stayBehind}`,
 
       try {
         const { err } = await mergeIn(main);
+
         expect(err.join("\n")).toContain(`Branches that have a database: ${branchDb}`);
         expect(await mergeIn(main, branchDb, "--dry-run")).toMatchObject({ code: 0, json: { from: branchDb, into: BASE } });
       } finally {
@@ -2112,10 +2202,12 @@ warning: ${stayBehind}`,
 
     it("takes --skip for one merge, and still goes by what an earlier version saved of it", async () => {
       const saved = join(main, ".git", "branchkit.json");
+
       writeSettings(saved, { envKey: "DATABASE_URL", url: uriFor(BASE) });
 
       try {
         const first = await mergeIn(main, "prices", "--take", "branch", "--skip", "item,note", "--yes");
+
         expect(first).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
 
         expect(first.err).toContain(
@@ -2126,6 +2218,7 @@ warning: ${stayBehind}`,
 
         writeSettings(saved, { envKey: "DATABASE_URL", merge: { skip: ["item", "note"] }, url: uriFor(BASE) });
         const second = await mergeIn(main, "prices", "--skip", "item", "--yes");
+
         expect(second).toMatchObject({ code: 0, json: { conflicts: [], tables: [] } });
 
         expect(second.err).toContain(
@@ -2140,15 +2233,18 @@ warning: ${stayBehind}`,
 
     it("brings what the base changed into a branch, with `sync` or as git would say it", async () => {
       const { err } = await mergeText(worktree, false, "main", "--take", "item:2=branch");
+
       expect(err).toContain(`This writes these changes to ${branchDb}. \`branchkit sync --undo\` takes them back.\nSync is experimental.`);
       expect(err).not.toContain("branchkit promote");
       const result = await mergeIn(worktree, "main", "--take", "item:2=branch", "--yes");
+
       expect(result).toMatchObject({ code: 0, json: { from: BASE, into: branchDb, tables: [{ inserted: 0, table: "item", updated: 1 }] } });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
       expect((await mergeIn(worktree, "--undo", "--yes")).code).toBe(0);
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 c 3, 5 branch 5");
 
       const sync = (...args: string[]): ReturnType<typeof cli> => cli("sync", ...args, "--worktree", worktree, "--url", uriFor(BASE));
+
       expect((await sync("--take", "item:2=branch", "--yes")).json).toMatchObject({ from: BASE, into: branchDb });
       expect(await items(branchDb)).toBe("1 a 10, 2 b 10, 3 C 3, 5 branch 5");
       expect((await sync("--list")).json).toMatchObject({ merges: expect.arrayContaining([expect.objectContaining({ into: branchDb })]) });
@@ -2159,9 +2255,11 @@ warning: ${stayBehind}`,
     it("wants the same migrations on both sides, and runs them on what the branch began with", async () => {
       const statement = "ALTER TABLE item ADD COLUMN stock int NOT NULL DEFAULT 0";
       const name = "20260301000000_stock";
+
       await migrate(name, statement, [worktree]);
       await sql(branchDb, "UPDATE item SET stock = 7 WHERE id = 3");
       const refused = await mergeIn(main, "prices", "--yes");
+
       expect(refused.code).toBe(2);
 
       expect(refused.err.join("\n")).toContain(
@@ -2170,6 +2268,7 @@ warning: ${stayBehind}`,
 
       await migrate(name, statement, [main]);
       const merged = await mergeIn(main, "prices", "--take", "base", "--yes");
+
       expect(merged.err).toContain(`→ run ${name} on the data the branch began with`);
 
       expect(merged).toMatchObject({
@@ -2196,6 +2295,7 @@ warning: ${stayBehind}`,
       const inCode = (path: string, migrations: Array<[string, number]>): void => {
         mkdirSync(join(path, "drizzle", "meta"), { recursive: true });
         const entries = migrations.map(([tag, when], idx) => ({ idx, tag, when }));
+
         writeFileSync(join(path, "drizzle", "meta", "_journal.json"), JSON.stringify({ entries }));
 
         for (const [tag] of migrations) {
@@ -2210,6 +2310,7 @@ warning: ${stayBehind}`,
 
       execFileSync("git", ["init", "-qb", "main", repo]);
       const author = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+
       execFileSync("git", ["-C", repo, ...author, "commit", "-q", "--allow-empty", "-m", "init"]);
       execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "sale", checkout]);
       inCode(repo, [["0000_init", 10]]);
@@ -2226,6 +2327,7 @@ warning: ${stayBehind}`,
 
       // Both sides have one that is older than the newest one of the other.
       const [sale, tax, cart] = [["0001_sale", 20] as const, ["0001_tax", 30] as const, ["0002_cart", 40] as const];
+
       await run(branch, ...sale);
       await run(branch, ...cart);
       await run(base, ...tax);
@@ -2241,6 +2343,7 @@ warning: ${stayBehind}`,
         `\`npx drizzle-kit migrate\` never runs ${tag} on ${db}, which already has a newer migration. The psql command runs and records what it leaves out`;
 
       const refused = await merge(repo, "sale");
+
       expect(refused.code).toBe(2);
 
       expect(refused.err.join("\n")).toContain(
@@ -2268,10 +2371,12 @@ warning: ${stayBehind}`,
 
     it("asks before it settles a conflict, also when that changes no row, and can undo it", async () => {
       const flags = ["prices", "--skip", "note"];
+
       expect((await mergeIn(main, ...flags, "--take", "base", "--yes")).code).toBe(0);
       await sql(branchDb, "UPDATE item SET price = 11 WHERE id = 1");
       await sql(BASE, "UPDATE item SET price = 12 WHERE id = 1");
       const declined = await mergeText(main, false, ...flags, "--take", "base");
+
       expect(declined).toMatchObject({ code: 0, out: "" });
       expect(declined.err).toContain("1 conflict settled:\n  item 1  the base wins");
 
@@ -2286,6 +2391,7 @@ warning: ${stayBehind}`,
 
     it("undoes a merge for a checkpoint too that was saved after it", async () => {
       const at = ["--worktree", worktree, "--url", uriFor(BASE)];
+
       await sql(branchDb, "UPDATE item SET price = 33 WHERE id = 3");
 
       const changes = (): Promise<unknown[]> =>
@@ -2294,6 +2400,7 @@ warning: ${stayBehind}`,
         );
 
       const before = await changes();
+
       expect(before).toMatchObject([{ tables: [{ table: "item", updated: 1 }] }, { conflicts: [{ take: "item:1" }] }]);
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
       expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
@@ -2306,8 +2413,10 @@ warning: ${stayBehind}`,
 
     it("undoes a merge for a checkpoint too when the branch has another copy of what it began with since", async () => {
       const at = ["--worktree", worktree, "--url", uriFor(BASE)];
+
       await sql(branchDb, "INSERT INTO note (body) VALUES ('kept')");
       const kept = (): Promise<unknown[]> => sql(branchDb, "SELECT body FROM note WHERE body = 'kept'");
+
       expect((await mergeIn(main, "prices", "--take", "base", "--yes")).code).toBe(0);
       expect((await cli("checkpoint", "save", "after", ...at)).code).toBe(0);
       // A merge only writes to a copy that no checkpoint has, so this makes one, also when it changes nothing.
@@ -2317,12 +2426,14 @@ warning: ${stayBehind}`,
       expect((await mergeIn(worktree, "main", "--take", "branch", "--yes")).code).toBe(0);
       expect(await kept()).toHaveLength(1);
       const { tables } = (await mergeIn(main, "prices", "--take", "base", "--dry-run")).json as { tables: unknown[] };
+
       expect(tables).toContainEqual({ deleted: 0, inserted: 1, table: "note", updated: 0 });
       expect((await cli("checkpoint", "rm", "after", ...at, "--yes")).code).toBe(0);
     });
 
     it("asks before the work of a branch goes when a promote put a base without it in place", async () => {
       const older = join(tmp, "older");
+
       execFileSync("git", ["-C", main, "worktree", "add", "-q", "-b", "older", older]);
       cpSync(join(main, "prisma"), join(older, "prisma"), { recursive: true });
       const promote = (checkout: string): ReturnType<typeof cli> => cli("promote", "--yes", "--worktree", checkout, "--url", uriFor(BASE));
@@ -2334,6 +2445,7 @@ warning: ${stayBehind}`,
         expect((await promote(older)).code).toBe(0);
 
         const asked = await mergeText(worktree, true, "main");
+
         expect(asked.code).toBe(2);
         expect(asked.out).toContain(": the base was replaced, and does not have it\n    --take note:");
         expect(asked.out).toContain(`warning: ${BASE} was replaced since ${branchDb} was merged into it`);
@@ -2395,10 +2507,12 @@ warning: ${stayBehind}`,
     expect(result.code, result.err.join("\n")).toBe(0);
     expect(result.json).toEqual({ checkpoints: ["before"], database: FEATURE_DB, dropped: true });
     const names = await dbNames();
+
     expect(names).not.toContain(FEATURE_DB);
     expect(names).not.toContain(CHECKPOINT_DB);
     // Other branches still began with the old snapshots that are left.
     const { startCopies } = (await cli("tree", "--worktree", hotfix)).json as { startCopies: Array<{ name: string; usedBy: string[] }> };
+
     expect(startCopies.map(({ name }) => name)).toEqual(names.filter((name) => name.startsWith("start_e2e_app_")).sort());
     expect(startCopies.every(({ usedBy }) => usedBy.length > 0 && !usedBy.includes(FEATURE_DB))).toBe(true);
     expect(names).toContain("e2e_app");
@@ -2406,21 +2520,26 @@ warning: ${stayBehind}`,
 
   it("rm, reset and checkpoint save: say so when there is no database, and create none", async () => {
     const again = await cli("rm", "--yes", "--worktree", feature);
+
     expect(again).toMatchObject({ code: 0, json: { checkpoints: [], database: null, dropped: false } });
 
     const reset = await cli("reset", "--yes", "--worktree", feature);
+
     expect(reset.code).toBe(2);
     expect(reset.err.join("\n")).toMatch(/no database of its own to reset — `branchkit new`/);
     const save = await cli("checkpoint", "save", "x", "--worktree", feature);
+
     expect(save.code).toBe(2);
     expect(save.err.join("\n")).toMatch(/no database of its own to checkpoint/);
     expect(await dbNames()).not.toContain(FEATURE_DB);
 
     const primary = join(tmp, "repo");
+
     expect(await cli("rm", "--yes", "--worktree", primary)).toMatchObject({ code: 0, json: { database: null, dropped: false } });
 
     for (const verb of ["save", "restore", "rm"]) {
       const refused = await cli("checkpoint", verb, "x", "--yes", "--worktree", primary);
+
       expect(refused.code).toBe(2);
       expect(refused.err.join("\n")).toMatch(/primary checkout works on the base database e2e_app, which has no checkpoints/);
     }
@@ -2448,21 +2567,25 @@ warning: ${stayBehind}`,
 
     try {
       const skipped = await guided(key("return", "down", "down", "return"), { worktree: feature });
+
       expect([skipped.saved, skillInstalled(), commandsAllowed()]).toEqual([true, false, false]);
 
       rmSync(agentsFile);
       writeFileSync(join(feature, "CLAUDE.md"), "# Claude\n");
       const skill = await guided(key("return", "down", "return"), { worktree: feature });
+
       expect(skill.frames.join("")).toContain("puts a note in CLAUDE.md");
       expect(skill.frames.join("")).not.toContain("Add a note");
       expect([skillInstalled(), commandsAllowed(), readFileSync(join(feature, "CLAUDE.md"), "utf8")]).toEqual([true, false, "# Claude\n"]);
 
       const { out } = await guided(key("return", "return"), { worktree: feature });
+
       expect(out.join("\n")).toContain("Added the database note to CLAUDE.md");
       expect(commandsAllowed()).toBe(true);
       expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe(`# Claude\n\n${AGENT_NOTE}\n`);
 
       const again = await guided(key("return"), { worktree: feature });
+
       expect(again.frames.join("")).not.toMatch(/AI coding agent|Add a note/);
     } finally {
       rmSync(join(feature, "CLAUDE.md"), { force: true });
@@ -2474,6 +2597,7 @@ warning: ${stayBehind}`,
     await cli("new", "--worktree", feature);
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
     const result = await cli("new", "--worktree", feature);
+
     vi.stubEnv("DATABASE_URL", "");
     expect(result.code, result.err.join("\n")).toBe(0);
     expect(result.json).toMatchObject({ database: FEATURE_DB });
@@ -2483,6 +2607,7 @@ warning: ${stayBehind}`,
     rmSync(settingsFile());
     vi.stubEnv("DATABASE_URL", uriFor(FEATURE_DB));
     const result = await cli("init", "--no-snapshot", "--worktree", feature);
+
     vi.stubEnv("DATABASE_URL", "");
     expect(result.code, result.err.join("\n")).toBe(0);
     expect(result.json).toMatchObject({ base: "e2e_app", snapshotBuilt: false });
@@ -2510,6 +2635,7 @@ warning: ${stayBehind}`,
     );
 
     const list = frames.find((frame) => frame.includes("Which database do your branches start from?")) ?? "";
+
     expect(list).toMatch(/❯ e2e_app +[\d.]+ MB, 1 tables?/);
     expect(list).toContain("e2e_other");
     // Copies Branchkit made are not bases.
@@ -2517,30 +2643,36 @@ warning: ${stayBehind}`,
     expect(list).not.toContain(FEATURE_DB);
     expect(frames.find((frame) => frame.includes("Keep this setup?"))).toContain("current setup, saved in ");
     const left = frames.find((frame) => frame.includes("This leaves the databases of e2e_app behind")) ?? "";
+
     expect(left).toMatch(new RegExp(`${NAMING.snapshotDbName}, \\d+ branch databases? and \\d+ kept snapshots? \\([\\d.]+ MB\\)`));
     expect(left).toContain("They stay on the server, but Branchkit no longer lists them.");
     const menu = frames.findLast((frame) => frame.includes("What do you want to change?")) ?? "";
+
     expect(menu).toMatch(/pg tools +version \d+/);
     expect(menu).toMatch(/Remote hosts +refused/);
     expect(saved).toBe(true);
 
     const created = await cli("new", "--worktree", feature);
     const db = "e2e_other_dev_feature";
+
     expect(created.code, created.err.join("\n")).toBe(0);
     expect(created.json).toMatchObject({ database: db, envFile: join(feature, ".env.test.local") });
     expect(readFileSync(join(feature, ".env.test.local"), "utf8")).toBe(`PG_URL=${uriFor(db)}\n`);
 
     // Cancelling the switch back keeps the base; a plain `init --url` says what it leaves in one line.
     const kept = await guided(key("e", "return", "up", "return", "down", "return", "escape", "escape", "q"), { worktree: feature });
+
     expect(kept.frames.join("")).toContain("This leaves the databases of e2e_other behind");
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
     // A base that --url names is a switch too: Enter on the summary says what it leaves before it saves.
     const flagged = await guided(key("return", "down", "return", "q"), { url: uriFor("e2e_app"), worktree: feature });
+
     expect(flagged.frames.join("")).toContain("This leaves the databases of e2e_other behind");
     expect(flagged.frames.join("")).not.toContain("current setup, saved in");
     expect(flagged.saved).toBe(false);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ url: uriFor("e2e_other") });
     const out: string[] = [];
+
     clearGitCaches();
 
     await runCli(["init", "--no-snapshot", "--url", uriFor("e2e_app"), "--worktree", feature], {
@@ -2580,6 +2712,7 @@ warning: ${stayBehind}`,
   it("init: shows why a connection fails and only saves once it works", async () => {
     rmSync(settingsFile(), { force: true });
     const wrong = new URL(uriFor("e2e_app"));
+
     wrong.port = "1";
 
     const { frames, saved } = await guided(
@@ -2599,6 +2732,7 @@ warning: ${stayBehind}`,
     );
 
     const drawn = frames.join("");
+
     expect(drawn).toMatch(/Could not connect to Postgres at localhost:1/);
     expect(drawn).toContain('There is no database "nope" on this server.');
     expect(saved).toBe(true);
@@ -2632,6 +2766,7 @@ warning: ${stayBehind}`,
     const picker = "Which database do your branches start from?";
     const own = at(`${uriFor("postgres")} \r\n`);
     const bare = at(`${uriFor("")} \r\n`, own + 1);
+
     expect(own).toBeGreaterThan(0);
     expect(at(picker, own)).toBeGreaterThan(own);
     expect(bare).toBeGreaterThan(own);
@@ -2644,6 +2779,7 @@ warning: ${stayBehind}`,
     // An app that keeps its tables there (Supabase's local setup) can branch from it.
     await sql("postgres", "CREATE TABLE app_table (id int)");
     const withTables = await guided(key("e", "return", "q", "q"), { worktree: feature });
+
     await sql("postgres", "DROP TABLE app_table");
     expect(withTables.frames.join("")).toMatch(/\n {2}postgres +[\d.]+ MB, 1 table/);
   }, 60_000);
@@ -2660,13 +2796,16 @@ warning: ${stayBehind}`,
 
   it("new: writes the env file the setup names in a folder, also when run from that folder", async () => {
     const inside = join(feature, "apps", "web");
+
     mkdirSync(inside, { recursive: true });
     writeFileSync(join(inside, ".gitignore"), "*\n");
     rmSync(settingsFile(), { force: true });
     const init = await cli("init", "--url", uriFor("e2e_app"), "--env-path", "apps/web/.env.local", "--worktree", feature);
+
     expect(init.code, init.err.join("\n")).toBe(0);
 
     const result = await cli("new", "--worktree", inside);
+
     expect(result.code, result.err.join("\n")).toBe(0);
     expect(result.json.envFile).toBe(join(inside, ".env.local"));
     expect(readFileSync(join(inside, ".env.local"), "utf8")).toContain("DATABASE_URL=");
@@ -2678,9 +2817,11 @@ warning: ${stayBehind}`,
     rmSync(settingsFile(), { force: true });
     const exclude = join(tmp, "repo", ".git", "info", "exclude");
     const before = existsSync(exclude) ? readFileSync(exclude, "utf8") : null;
+
     mkdirSync(join(feature, "config"));
     // Env file, Another file; then accept the summary. Run from a folder inside the worktree: the file is still the worktree's.
     const inside = join(feature, "apps", "web");
+
     mkdirSync(inside, { recursive: true });
 
     const { frames, out } = await guided(
@@ -2698,16 +2839,19 @@ warning: ${stayBehind}`,
     rmSync(join(feature, "apps"), { recursive: true });
     // Asked about again, the cursor is on the file in use: Enter keeps it.
     const kept = await guided(key("e", "down", "return", "return", "return", "return", "return"), { worktree: feature });
+
     expect(kept.saved).toBe(true);
     expect(JSON.parse(readFileSync(settingsFile(), "utf8"))).toMatchObject({ injection: { targetFile: "config/db.env" } });
     rmSync(join(feature, "config"), { recursive: true });
     const gone = await cli("new", "--worktree", feature);
+
     expect(gone.code).toBe(2);
     expect(gone.err.join("\n")).toMatch(/folder of config\/db\.env does not exist/);
     mkdirSync(join(feature, "config"));
     expect(execFileSync("git", ["-C", feature, "check-ignore", "config/db.env"], { encoding: "utf8" }).trim()).toBe("config/db.env");
 
     const again = await guided(key("return"), { worktree: feature });
+
     expect(again.frames.join("")).toContain("ignored by git");
     expect(again.out.join("\n")).not.toContain("Git now ignores");
 
@@ -2724,6 +2868,7 @@ warning: ${stayBehind}`,
     rmSync(settingsFile(), { force: true });
     execFileSync("git", ["-C", feature, "add", "-f", "--intent-to-add", ".env"]);
     const tracked = await cli("init", "--env-path", ".env", "--worktree", feature);
+
     execFileSync("git", ["-C", feature, "reset", "-q"]);
     const gits = await cli("init", "--env-path", ".git/config", "--worktree", join(tmp, "repo"));
     const missing = await cli("init", "--url", uriFor("nope"), "--worktree", feature);
@@ -2741,6 +2886,7 @@ warning: ${stayBehind}`,
     expect(existsSync(settingsFile())).toBe(false);
 
     const ok = await cli("init", "--env-path", ".env.local", "--env-key", "PG_URL", "--url", uriFor("e2e_app"), "--worktree", feature);
+
     expect(ok.code, ok.err.join("\n")).toBe(0);
     expect(ok.json).toMatchObject({ base: "e2e_app", envFile: ".env.local", envKey: "PG_URL", file: settingsFile() });
     rmSync(settingsFile());
@@ -2753,6 +2899,7 @@ warning: ${stayBehind}`,
     try {
       const first = await cli("init", "--url", uriFor("e2e_app"), "--worktree", feature);
       const other = await cli("init", "--url", uriFor("e2e_app_development"), "--worktree", feature);
+
       expect([first.json.snapshotBuilt, other.json.snapshotBuilt]).toEqual([false, true]);
       expect(await comment(NAMING.snapshotDbName)).toMatchObject({ clonedFrom: "e2e_app_development" });
       expect((await cli("init", "--url", uriFor("e2e_app"), "--worktree", feature)).json.snapshotBuilt).toBe(true);
@@ -2767,6 +2914,7 @@ warning: ${stayBehind}`,
     rmSync(settingsFile(), { force: true });
     expect((await cli("init", "--url", uriFor("e2e_app"), "--worktree", feature)).code).toBe(0);
     const made = await cli("new", "--worktree", feature);
+
     expect(made.code, made.err.join("\n")).toBe(0);
     const before = readFileSync(settingsFile(), "utf8");
     const oldFile = String(made.json.envFile);
@@ -2775,9 +2923,11 @@ warning: ${stayBehind}`,
     const primaryEnv = readFileSync(join(tmp, "repo", ".env"), "utf8");
     const line = `DATABASE_URL=${String(made.json.url)}`;
     const question = `Remove the old DATABASE_URL line from ${relative(feature, oldFile)}?`;
+
     expect(oldText).toContain(line);
 
     const scripted = await cli("init", "--env-path", ".env.moved.local", "--worktree", feature);
+
     expect(scripted.code, scripted.err.join("\n")).toBe(0);
 
     expect(scripted.err.join("\n")).toMatch(
@@ -2788,12 +2938,14 @@ warning: ${stayBehind}`,
 
     writeFileSync(settingsFile(), before);
     const declined = await guided(key("return", "down", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
+
     expect(declined.frames.join("")).toContain(question);
     expect(declined.out.join("\n")).not.toContain("Moved the database URL");
     expect([readFileSync(oldFile, "utf8"), existsSync(newFile)]).toEqual([oldText, false]);
 
     writeFileSync(settingsFile(), before);
     const accepted = await guided(key("return", "return"), { worktree: feature }, { envPath: ".env.moved.local" });
+
     expect(accepted.out.join("\n")).toMatch(/Moved the database URL of \d+ worktrees? to DATABASE_URL in \.env\.moved\.local/);
     expect(readFileSync(newFile, "utf8")).toContain(line);
     expect(existsSync(oldFile) ? readFileSync(oldFile, "utf8") : "").not.toContain("DATABASE_URL=");

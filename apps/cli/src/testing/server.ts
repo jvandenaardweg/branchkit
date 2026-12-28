@@ -42,6 +42,7 @@ export function useServer(major: number): Server {
     },
     uriFor(db, user) {
       const uri = new URL(connectionStringForDb(url, db));
+
       Object.assign(uri, user && { password: user.password, username: user.name });
 
       return uri.toString();

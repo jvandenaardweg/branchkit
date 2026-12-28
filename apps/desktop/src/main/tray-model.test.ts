@@ -93,6 +93,7 @@ describe("buildTrayModel", () => {
 
   it("alerts (red) with count 0 when Postgres is unreachable", () => {
     const model = buildTrayModel(graph({ reachable: false, error: "down" }), PROJECT, null);
+
     expect(model.reachable).toBe(false);
     expect(model.attention).toEqual({ alert: true, count: 0 });
     expect(model.headerLabel).toMatch(/unreachable/);
@@ -133,11 +134,13 @@ describe("buildTrayModel", () => {
 
   it("labels a detached-HEAD worktree as (detached)", () => {
     const model = buildTrayModel(graph({ worktrees: [worktree({ branch: null })] }), PROJECT, null);
+
     expect(model.worktrees[0].branch).toBe("(detached)");
   });
 
   it("surfaces the snapshot drift short-label + tone from core", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
+
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
 
@@ -154,6 +157,7 @@ describe("buildTrayModel", () => {
     const snapshotState = { kind: "refresh" as const, runId: "run1", status: "rebuilding" as const };
     const withDb = buildTrayModel(graph({ snapshot: snapshotNode(null), snapshotState }), PROJECT, null);
     const midDrop = buildTrayModel(graph({ snapshot: null, snapshotState }), PROJECT, null);
+
     expect(withDb.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
     expect(midDrop.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
     // muted never tints the icon
@@ -182,6 +186,7 @@ describe("buildTrayModel", () => {
 
   it("falls back to the drift status when no rebuild state is present", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 0, behind: 0 }), snapshotState: null }), PROJECT, null);
+
     expect(model.snapshot).toEqual({ label: "in sync", tone: "green" });
   });
 
@@ -195,6 +200,7 @@ describe("buildTrayModel", () => {
     });
 
     const model = buildTrayModel(graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }), PROJECT, null);
+
     expect(model.orphans).toEqual({ count: 2, sweepable: 1 });
   });
 
@@ -209,6 +215,7 @@ describe("buildTrayModel", () => {
 
     const clean = buildTrayModel(graph({ worktrees: [worktree()] }), PROJECT, null);
     const withOrphans = buildTrayModel(graph({ worktrees: [worktree()], orphans }), PROJECT, null);
+
     expect(withOrphans.overallTone).toBe(clean.overallTone);
     expect(withOrphans.overallTone).toBe("green");
     expect(withOrphans.attention).toEqual({ alert: false, count: 0 });
@@ -245,6 +252,7 @@ describe("buildTrayModel", () => {
 
     const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT, null);
     const none = buildTrayModel(graph({ worktrees: [] }), PROJECT, null);
+
     expect(red.overallTone).toBe("red");
     expect(amber.overallTone).toBe("amber");
     expect(green.overallTone).toBe("green");
@@ -253,6 +261,7 @@ describe("buildTrayModel", () => {
 
   it("an amber snapshot raises overallTone to amber even when worktrees are green", () => {
     const model = buildTrayModel(graph({ worktrees: [worktree()], snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
+
     expect(model.overallTone).toBe("amber");
   });
 

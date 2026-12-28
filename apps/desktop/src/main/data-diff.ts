@@ -198,6 +198,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   }
 
   const shared = running;
+
   shared.waiters += 1;
 
   if (opts.onProgress) {

@@ -31,8 +31,10 @@ export function runCheckpointSave(globals: Globals, io: Io, name: string): Promi
   return withTarget(globals, io, async (target) => {
     checkpointedDb(target);
     const dbName = await ownDb(target, "checkpoint");
+
     await closingClients(target, dbName, io, () => saveCheckpoint(target.ctx, dbName, name));
     const checkpoint = slugifyCheckpointName(name);
+
     print(globals, io, { checkpoint, database: dbName }, `saved checkpoint "${checkpoint}" of ${dbName}`);
   });
 }
@@ -71,6 +73,7 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
 
     // A name that a database of its own would get is not that of a database.
     const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;
+
     print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database }, human);
   });
 }

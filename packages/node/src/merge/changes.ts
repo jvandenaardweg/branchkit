@@ -62,6 +62,7 @@ async function differingGroups(loader: Loader, sourceSql: string, startSql: stri
 /** Loads the rows of both sides, or those for which `where` holds. */
 async function loadRows({ source, start, target }: Loader, { after, before, table }: Change, where = "true"): Promise<void> {
   const select = `SELECT ${columnList(table.columns)} FROM ${table.from} t WHERE ${where}`;
+
   await copyRows(start, select, target, `${before} (${columnList(table.columns)})`);
   await copyRows(source, select, target, `${after} (${columnList(table.columns)})`);
 }
@@ -78,6 +79,7 @@ async function loadFresh(
 ): Promise<boolean> {
   const columns = columnList(table.columns);
   const keys = columnList(keyColumns(table));
+
   await copyRows(source, `SELECT ${columns} FROM ${table.from} t WHERE ${isFresh}`, target, `${after} (${columns})`);
   await start.query(`CREATE TEMP TABLE branchkit_fresh AS SELECT ${keys} FROM ${table.name} LIMIT 0`);
   await start.query("CREATE TEMP TABLE branchkit_kept AS TABLE pg_temp.branchkit_fresh");
@@ -86,6 +88,7 @@ async function loadFresh(
     await copyRows(target, `SELECT ${keys} FROM ${after}`, start, `pg_temp.branchkit_fresh (${keys})`);
     await start.query("ANALYZE pg_temp.branchkit_fresh");
     const inFresh = `EXISTS (SELECT FROM pg_temp.branchkit_fresh f WHERE ${sameKey("f", "t", table.key)})`;
+
     await copyRows(start, `SELECT ${columns} FROM ${table.from} t WHERE ${inFresh}`, target, `${before} (${columns})`);
     const { found } = await queryRow<{ found: number }>(target, `SELECT count(*)::float8 AS found FROM ${before}`);
 

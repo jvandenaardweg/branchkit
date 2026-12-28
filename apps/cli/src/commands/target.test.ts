@@ -18,6 +18,7 @@ describe("orUseBase", () => {
     // The primary checkout has no such choice.
     await expect(orUseBase(Promise.reject(refusal), true)).rejects.toBe(refusal);
     const lost = new Error("the server is gone");
+
     await expect(orUseBase(Promise.reject(lost), false)).rejects.toBe(lost);
   });
 });

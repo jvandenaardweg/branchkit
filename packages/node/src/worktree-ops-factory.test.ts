@@ -74,6 +74,7 @@ describe("createLazyPgToolRunner", () => {
 
   it("wires the progress size probe to databaseSizeBytes over the given connector", async () => {
     const tools = createLazyPgToolRunner(CONNECTION, CONNECTOR, { pgRootDir: "/pg/root" });
+
     await tools.dumpRestore("a", "b", () => {});
 
     mocks.databaseSizeBytes.mockResolvedValue(42);
@@ -130,12 +131,14 @@ describe("createWorktreeOpsContext", () => {
   it("builds the snapshot sync on the same connection string and tools", async () => {
     const sync = { check: vi.fn(), readPoint: vi.fn(), readStartPoint: vi.fn(), update: vi.fn() };
     const snapshotSync = vi.fn(() => sync);
+
     mocks.runnerDumpSchema.mockResolvedValue("CREATE TABLE t ();");
     const { ctx } = createWorktreeOpsContext({ ...OPTS, snapshotSync });
 
     expect(ctx.snapshotSync).toBe(sync);
     expect(snapshotSync).toHaveBeenCalledWith(CONNECTION, expect.any(Function));
     const [, dumpSchema] = snapshotSync.mock.calls[0] as unknown as [string, (db: string) => Promise<string>];
+
     await expect(dumpSchema("app_dev")).resolves.toBe("CREATE TABLE t ();");
     expect(mocks.runnerDumpSchema).toHaveBeenCalledWith("app_dev");
   });

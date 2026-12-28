@@ -60,6 +60,7 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 
   const measure = () => {
     const { width, height } = canvas.getBoundingClientRect();
+
     squares = squaresFor(canvas, slug);
     canvas.width = Math.round(width * devicePixelRatio);
     canvas.height = Math.round(height * devicePixelRatio);
@@ -91,6 +92,7 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
   );
 
   const sizes = new ResizeObserver(measure);
+
   sizes.observe(canvas);
   // The text can move while the canvas keeps its size.
   sizes.observe(canvas.parentElement as HTMLElement);
@@ -113,6 +115,7 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
  */
 export function GreenSquares({ slug }: { slug?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+
   useEffect(() => attempt("squares", () => start(canvas.current as HTMLCanvasElement, slug)), [slug]);
 
   return <canvas ref={canvas} aria-hidden="true" />;

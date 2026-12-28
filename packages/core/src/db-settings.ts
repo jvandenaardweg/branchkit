@@ -30,6 +30,7 @@ export async function copyDbSettings(connector: PgConnector, fromDb: string, toD
       } catch (error) {
         await client.query("ROLLBACK");
         const whose = role === null ? "" : ` of role ${role}`;
+
         warn(`${toDb} does not have the setting ${name}${whose} that ${fromDb} has: ${messageOf(error)}`);
       }
     }

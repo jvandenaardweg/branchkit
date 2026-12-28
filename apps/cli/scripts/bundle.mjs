@@ -38,6 +38,7 @@ const dist = join(root, "dist");
 const latest = join(dist, "latest", "download");
 const files = join(dist, "download", `v${pkg.version}`);
 const outfile = join(files, "branchkit.cjs");
+
 rmSync(dist, { force: true, recursive: true });
 
 const installer = readFileSync(join(root, "install.sh"), "utf8");
@@ -91,6 +92,7 @@ const programs = {};
 
 for (const target of TARGETS.filter((name) => existsSync(join(root, "out", archiveName(name))))) {
   const archive = join(files, archiveName(target));
+
   copyFileSync(join(root, "out", archiveName(target)), archive);
   const licenses = execFileSync("tar", ["-xzOf", archive, "LICENSES.txt"], { encoding: "utf8" });
 
@@ -102,6 +104,7 @@ for (const target of TARGETS.filter((name) => existsSync(join(root, "out", archi
 }
 
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
+
 mkdirSync(latest, { recursive: true });
 writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, programs, notes, changelog }, null, 2)}\n`);
 const checksums = [...Object.entries(programs).map(([target, sum]) => `${sum}  ${archiveName(target)}`), `${sha256}  branchkit.cjs`];
@@ -124,6 +127,7 @@ const scratch = mkdtempSync(join(tmpdir(), "branchkit-smoke-"));
 
 try {
   const copy = join(scratch, "branchkit.cjs");
+
   copyFileSync(outfile, copy);
   // Or the Branchkit you use would take this one for its own update.
   const env = { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" };
@@ -151,6 +155,7 @@ try {
   }
 
   const oldNode = join(scratch, "old-node.cjs");
+
   writeFileSync(oldNode, 'Object.defineProperty(process, "versions", { value: { ...process.versions, node: "18.20.8" } });');
   const old = spawnSync(process.execPath, ["--require", oldNode, copy, "--version"], { encoding: "utf8" });
 

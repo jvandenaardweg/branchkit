@@ -39,6 +39,7 @@ describe("slugifyBranch", () => {
 
   it("leaves a name that just fits as it is, and ends one that is a character longer in a hash", () => {
     const fits = "a".repeat(MAX_IDENTIFIER_LENGTH - "app_dev_".length);
+
     expect(slugifyBranch(fits, "app_dev_")).toBe(fits);
     expect(slugifyBranch(`${fits}a`, "app_dev_")).toMatch(/^a{46}_[0-9a-f]{8}$/);
 
@@ -50,6 +51,7 @@ describe("slugifyBranch", () => {
 
   it("tells two long names apart that start the same, but not by case or punctuation, as with short ones", () => {
     const long = `feature/${"checkout-".repeat(8)}`;
+
     expect(slugifyBranch(`${long}csv`, "app_dev_")).not.toBe(slugifyBranch(`${long}pdf`, "app_dev_"));
     expect(slugifyBranch(`${long}csv`, "app_dev_")).toBe(slugifyBranch(`${long.toUpperCase()}_CSV`, "app_dev_"));
   });
@@ -69,10 +71,12 @@ describe("shadowDbNameFor", () => {
   it("truncates the parent (never the suffix) to stay within the identifier limit", () => {
     const parent = "p".repeat(MAX_IDENTIFIER_LENGTH);
     const shadow = shadowDbNameFor(parent);
+
     expect(shadow).toMatch(/^p{47}_[0-9a-f]{8}_shadow$/);
     expect(shadow).toHaveLength(MAX_IDENTIFIER_LENGTH);
     expect(shadowDbNameFor(`${parent.slice(1)}q`)).not.toBe(shadow);
     const fits = "p".repeat(MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length);
+
     expect(shadowDbNameFor(fits)).toBe(`${fits}_shadow`);
     expect(shadowDbNamesOf(fits)).toEqual([`${fits}_shadow`]);
     expect(shadowDbNamesOf(parent)).toEqual([shadow, `${fits}_shadow`]);
@@ -82,6 +86,7 @@ describe("shadowDbNameFor", () => {
     // The shadow budget must never shorten existing worktree DB names.
     const longBranch = "a".repeat(100);
     const parent = devDbNameForBranch(longBranch, DEFAULT_NAMING);
+
     expect(parent.length).toBe(MAX_IDENTIFIER_LENGTH);
     expect(shadowDbNameFor(parent).length).toBe(MAX_IDENTIFIER_LENGTH);
   });
@@ -101,6 +106,7 @@ describe("backupDbName length cap", () => {
     const base = "a".repeat(45);
     const naming = defaultNamingForBase(base);
     const name = backupDbName("20260704120000", naming);
+
     expect(name.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
     expect(() => assertSafeIdentifier("backup database", name)).not.toThrow();
     expect(isBackupDbName(name, naming)).toBe(true);
@@ -111,6 +117,7 @@ describe("backupDbName length cap", () => {
     const start = "a_very_long_product_name_for_the_acme_office"; // 44: the longest that is not cut
     const [short, billing, catalog] = [start, `${start}_billing`, `${start}_catalog`].map(defaultNamingForBase);
     const stamp = "20260704120000";
+
     expect(backupDbName(stamp, short)).toBe(`${start}_bak_${stamp}`);
     expect(backupDbName(stamp, billing)).toMatch(/^a_very_long_product_name_for_the_ac_[0-9a-f]{8}_bak_20260704120000$/);
 
@@ -128,11 +135,13 @@ describe("backupDbName length cap", () => {
 describe("parseBackupTimestamp", () => {
   it("parses backup db names to ISO timestamps", () => {
     const name = backupDbName("20260630143022", DEFAULT_NAMING);
+
     expect(parseBackupTimestamp(name, DEFAULT_NAMING)).toBe("2026-06-30T14:30:22.000Z");
   });
 
   it("returns null for a name that has the infix and a stamp at the same place, of another base", () => {
     const name = backupDbName("20260102030405", DEFAULT_NAMING);
+
     expect(parseBackupTimestamp(name, DEFAULT_NAMING)).toBe("2026-01-02T03:04:05.000Z");
     expect(parseBackupTimestamp(`x${name.slice(1)}`, DEFAULT_NAMING)).toBeNull();
   });
@@ -154,11 +163,13 @@ describe("parseBackupTimestamp", () => {
 describe("isWorktreeCloneDbName", () => {
   it("never takes the base or the snapshot for one, not even when they are called like one", () => {
     const cfg = { ...CUSTOM, baseDbName: "myapp_wt_main", snapshotDbName: "myapp_wt_snapshot" };
+
     expect(["myapp_wt_main", "myapp_wt_snapshot", "myapp_wt_x"].filter((name) => isWorktreeCloneDbName(name, cfg))).toEqual(["myapp_wt_x"]);
   });
 
   it("accepts dev-prefixed clones and shadows, never base, snapshot or a backup sharing the prefix", () => {
     const naming = defaultNamingForBase("myapp_dev"); // backups (myapp_dev_bak_*) share the dev prefix
+
     expect(isWorktreeCloneDbName("myapp_dev_feature", naming)).toBe(true);
     expect(isWorktreeCloneDbName("myapp_dev_feature_shadow", naming)).toBe(true);
     expect(isWorktreeCloneDbName("myapp_dev_bak_20260101000000", naming)).toBe(false);
@@ -196,6 +207,7 @@ describe("findOrphanDbNames", () => {
 
   it("treats a live branch's shadow database as claimed", () => {
     const names = ["app_dev_main", "app_dev_main_shadow"];
+
     expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual([]);
   });
 
@@ -203,6 +215,7 @@ describe("findOrphanDbNames", () => {
     const branch = "feature/checkout-with-saved-payment-methods-and-coupon-codes";
     const cut = cutDbNameFor(branch, DEFAULT_NAMING.devDbPrefix);
     const names = [cut, ...shadowDbNamesOf(cut), devDbNameForBranch(branch, DEFAULT_NAMING)];
+
     expect(new Set(names).size).toBe(4);
     expect(findOrphanDbNames(names, [branch], DEFAULT_NAMING)).toEqual([]);
     expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual([...names].sort());
@@ -210,6 +223,7 @@ describe("findOrphanDbNames", () => {
 
   it("reports a dead branch's shadow database as orphaned alongside its parent", () => {
     const names = ["app_dev_gone", "app_dev_gone_shadow"];
+
     expect(findOrphanDbNames(names, ["main"], DEFAULT_NAMING)).toEqual(["app_dev_gone", "app_dev_gone_shadow"]);
   });
 });
@@ -244,12 +258,14 @@ describe("custom NamingConfig", () => {
   it("truncates slugs to the config prefix length", () => {
     const longBranch = "b".repeat(100);
     const name = devDbNameForBranch(longBranch, CUSTOM);
+
     expect(name.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
     expect(name.startsWith("myapp_wt_")).toBe(true);
   });
 
   it("uses the config's base name and infix for backups", () => {
     const name = backupDbName("20260630143022", CUSTOM);
+
     expect(name).toBe("myapp_dev_backup_20260630143022");
     expect(isBackupDbName(name, CUSTOM)).toBe(true);
     expect(parseBackupTimestamp(name, CUSTOM)).toBe("2026-06-30T14:30:22.000Z");
@@ -268,6 +284,7 @@ describe("defaultNamingForBase", () => {
 
   it("strips a trailing _dev without colliding with the derived prefix", () => {
     const naming = defaultNamingForBase("myapp_dev");
+
     expect(naming.snapshotDbName).toBe("myapp_snapshot");
     expect(naming.devDbPrefix).toBe("myapp_dev_");
     expect(() => assertNamingSafe(naming)).not.toThrow();
@@ -275,6 +292,7 @@ describe("defaultNamingForBase", () => {
 
   it("uses the full name as stem when there is no dev suffix", () => {
     const naming = defaultNamingForBase("myapp");
+
     expect(naming.snapshotDbName).toBe("myapp_snapshot");
     expect(naming.devDbPrefix).toBe("myapp_dev_");
   });
@@ -288,6 +306,7 @@ describe("defaultNamingForBase", () => {
 
   it("truncates long stems to the identifier and prefix limits", () => {
     const naming = defaultNamingForBase("a".repeat(MAX_IDENTIFIER_LENGTH));
+
     expect(naming.snapshotDbName).toBe(`${"a".repeat(54)}_snapshot`);
     expect(naming.snapshotDbName.length).toBe(MAX_IDENTIFIER_LENGTH);
     expect(naming.devDbPrefix).toBe(`${"a".repeat(35)}_dev_`);
@@ -296,6 +315,7 @@ describe("defaultNamingForBase", () => {
 
   it("shrinks the prefix when truncation would make it a prefix of the base name", () => {
     const naming = defaultNamingForBase(`${"a".repeat(35)}_dev_suffix`);
+
     expect(naming.devDbPrefix).toBe(`${"a".repeat(34)}_dev_`);
     expect(() => assertNamingSafe(naming)).not.toThrow();
   });
@@ -314,6 +334,7 @@ describe("defaultNamingForBase", () => {
 
     for (const base of bases) {
       const naming = defaultNamingForBase(base);
+
       expect(() => assertNamingSafe(naming)).not.toThrow();
       expect(naming.snapshotDbName.length).toBeLessThanOrEqual(MAX_IDENTIFIER_LENGTH);
       expect(naming.devDbPrefix.length).toBeLessThanOrEqual(MAX_DEV_DB_PREFIX_LENGTH);
@@ -325,6 +346,7 @@ describe("defaultNamingForBase", () => {
       for (let at = 0; at + infix.length <= MAX_IDENTIFIER_LENGTH; at += 1) {
         for (const length of [at + infix.length, 40, 45, 54, 55, MAX_IDENTIFIER_LENGTH]) {
           const base = `${"a".repeat(at)}${infix}`.padEnd(length, "b");
+
           expect(() => assertNamingSafe(defaultNamingForBase(base)), base).not.toThrow();
         }
       }

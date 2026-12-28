@@ -147,6 +147,7 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
 
   if (activeProjectId && model.base && model.base.pending > 0) {
     const projectId = activeProjectId;
+
     items.push({ label: `Base: ${model.base.pending} pending migration${model.base.pending === 1 ? "" : "s"}`, enabled: false });
 
     if (model.base.canMigrate && model.base.defaultBranchWorktreePath) {
@@ -188,6 +189,7 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   // Informational — orphans never tint the icon or count toward attention.
   if (activeProjectId && model.orphans.count > 0) {
     const projectId = activeProjectId;
+
     items.push({ type: "separator" });
     items.push({ label: `${model.orphans.count} orphaned database${model.orphans.count === 1 ? "" : "s"}`, enabled: false });
 
@@ -257,6 +259,7 @@ function revealDirectory(path: string): void {
 
 function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean): MenuItemConstructorOptions[] {
   const sub: MenuItemConstructorOptions[] = [];
+
   sub.push({ label: "Reveal folder", click: () => revealDirectory(wt.path) });
 
   if (wt.dbExists) {

@@ -71,11 +71,13 @@ it("starts a command again after a switch to another database, with all that it 
   });
 
   const ended = runInPrimary(dir, ["sh", "-c", `cd "${dir}" && exec sh script.sh`], (line) => said.push(line), envFor);
+
   await started(1);
   git("switch", "-q", "other");
   git("switch", "-q", "feature/a");
   await started(2);
   const [first, second] = lines("started").map((line) => line.split(" "));
+
   expect([first[0], second[0]]).toEqual(["base", "shop_dev_feature_a"]);
   expect(isRunning(first[1])).toBe(false);
   expect(said).toEqual(["branchkit: feature/a uses another database, so sh is started again"]);
@@ -106,6 +108,7 @@ it("does not start a command twice when the user chose a database for the branch
   };
 
   const command = ["sh", "-c", `echo run >> "${at("started")}"; sleep 0.6; exit 3`];
+
   expect(await runInPrimary(dir, command, say, envFor)).toBe(3);
   expect(lines("started")).toHaveLength(1);
   expect(say).not.toHaveBeenCalled();
@@ -118,6 +121,7 @@ it("asks for the variables again when the branch was switched meanwhile", async 
 
   const envFor = async (): Promise<NodeJS.ProcessEnv> => {
     const { branchDb } = await readWorktreeIdentity(dir);
+
     read.push(branchDb);
     git("switch", "-q", "feature/a");
 
@@ -135,6 +139,7 @@ it("says nothing about a switch once the command has ended, also when it was loo
   const command = ["sh", "-c", `echo run >> "${at("started")}"; until [ -e "${at("stop")}" ]; do sleep 0.02; done`];
   const listening = process.listenerCount("SIGTERM");
   const ended = runInPrimary(dir, command, say, () => Promise.resolve(process.env));
+
   await started(1);
   const reading = vi.mocked(readWorktreeIdentity);
   let goOn: () => void = () => undefined;
@@ -144,6 +149,7 @@ it("says nothing about a switch once the command has ended, also when it was loo
   });
 
   const before = reading.mock.calls.length;
+
   reading.mockImplementationOnce((path) => afterwards.then(() => readWorktreeIdentity(path)));
   git("switch", "-q", "feature/a");
   await vi.waitFor(() => expect(reading.mock.calls.length).toBeGreaterThan(before), { interval: 20, timeout: 5000 });
@@ -165,6 +171,7 @@ it("ends on a signal that comes while the command is being stopped for a switch"
     setInterval(() => undefined, 1000);`;
 
   const ended = runInPrimary(dir, [process.execPath, "-e", app], say, () => Promise.resolve(process.env));
+
   await started(1);
   git("switch", "-q", "feature/a");
   await vi.waitFor(() => expect(say).toHaveBeenCalledTimes(1), { interval: 20, timeout: 5000 });
@@ -195,10 +202,12 @@ it("goes on when git's folder can't be read halfway a git command, and looks aga
   await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
   const app = `require("node:fs").appendFileSync("${at("started")}", "app\\n"); setInterval(() => {}, 1000);`;
   const ended = runInPrimary(dir, [process.execPath, "-e", app], say, () => Promise.resolve(process.env));
+
   await started(1);
   const onChange = vi.mocked(watch).mock.lastCall?.at(-1) as unknown as (event: string, name: string) => void;
   // No repository without its HEAD.
   const head = readFileSync(at(".git/HEAD"), "utf8");
+
   rmSync(at(".git/HEAD"));
   onChange("rename", "HEAD");
 
@@ -236,6 +245,7 @@ describe("runCommand", () => {
     // Nothing of it is left to hear a signal, nor does a stop for it find anything.
     const stop = new AbortController();
     const running = runCommand([at("nope")], env, stop.signal);
+
     stop.abort();
     await expect(running).rejects.toThrow("command not found");
   });
@@ -248,12 +258,14 @@ describe("runCommand", () => {
     { exit: 0, isTTY: true, signal: "SIGINT" as const },
   ])("passes $signal on, on a terminal: $isTTY", async ({ exit, isTTY, signal }) => {
     const tty = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+
     Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: isTTY });
     const listeners = (): number => process.listenerCount(signal);
     const [count, before] = [listeners(), new Set<unknown>(process.listeners(signal))];
 
     try {
       const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 0.5`], env);
+
       await started(1);
       signalled(signal, before);
       expect(await running).toBe(exit);
@@ -269,6 +281,7 @@ describe("runCommand", () => {
     try {
       const stop = new AbortController();
       const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 30`], env, stop.signal);
+
       await started(1);
       stop.abort();
       expect(await running).toBe(143);
@@ -279,12 +292,14 @@ describe("runCommand", () => {
 
   it("stops at least the command itself where the other processes can't be listed", async () => {
     const restore = pretendPlatform("darwin");
+
     vi.stubEnv("PATH", programsIn(at("bin"), {}));
 
     try {
       const stop = new AbortController();
       const app = `require("node:fs").writeFileSync("${at("started")}", "app\\n"); setInterval(() => {}, 1000);`;
       const running = runCommand([process.execPath, "-e", app], env, stop.signal);
+
       await started(1);
       stop.abort();
       expect(await running).toBe(143);
@@ -297,8 +312,10 @@ describe("runCommand", () => {
   it("kills what does not end by itself, after five seconds", async () => {
     const stop = new AbortController();
     const running = runCommand(["sh", "-c", `trap "" TERM; echo >> "${at("started")}"; while :; do sleep 1; done`], env, stop.signal);
+
     await started(1);
     const from = Date.now();
+
     stop.abort();
     expect(await running).toBe(137);
     expect(Date.now() - from).toBeGreaterThan(4900);
