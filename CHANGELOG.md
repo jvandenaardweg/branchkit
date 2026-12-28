@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0](https://github.com/jvandenaardweg/branchkit/compare/v0.8.1...v0.9.0) (2026-12-28)
+
+
+### Features
+
+* **cli:** say when the base misses a migration ([#210](https://github.com/jvandenaardweg/branchkit/issues/210)) ([00b89fa](https://github.com/jvandenaardweg/branchkit/commit/00b89fa320368a6c3665ccdf8fabc2c2d8c3c0a3))
+* **cli:** shorten the question of a merge and name the next step ([#211](https://github.com/jvandenaardweg/branchkit/issues/211)) ([82a8e2c](https://github.com/jvandenaardweg/branchkit/commit/82a8e2c945288ebce028e16531e3981464f59377))
+* **cli:** show what each branch is about ([#207](https://github.com/jvandenaardweg/branchkit/issues/207)) ([ff57f80](https://github.com/jvandenaardweg/branchkit/commit/ff57f80ad55f1f4ebe71f5c45d36eab1bb047651))
+
 ## [0.8.1](https://github.com/jvandenaardweg/branchkit/compare/v0.8.0...v0.8.1) (2026-12-27)
 
 
