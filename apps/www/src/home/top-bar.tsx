@@ -7,16 +7,16 @@ import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
 import type { ICONS } from "./drawing";
 import { CopyButton, DOCS, External, InstallWays, Logo } from "./parts";
-import { AgentsOutline, ChangeOutline, CopyOutline } from "./pictures";
+import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 
 const GUIDES = `${REPO}/blob/main/docs`;
 
 /** The parts of the homepage. Their pictures are only there while the menu is open, so no page has to load them with its text. */
 const Product = ({ home, open }: { home: boolean; open: boolean }) =>
   [
-    { part: "start", name: "A database per branch", text: "Copy your dev database, data included.", picture: <CopyOutline /> },
-    { part: "agents", name: "AI agents side by side", text: "Every task gets its own copy.", picture: <AgentsOutline /> },
-    { part: "keep", name: "Diff and merge", text: "See what a branch changed, then keep it.", picture: <ChangeOutline /> },
+    { part: "start", name: "A database per branch", text: "Copy your dev database, data included.", picture: <BranchesInMenu /> },
+    { part: "agents", name: "AI agents side by side", text: "Every task gets its own copy.", picture: <AgentsInMenu /> },
+    { part: "keep", name: "Diff and merge", text: "See what a branch changed, then keep it.", picture: <MergeInMenu /> },
   ].map(({ part, name, text, picture }) => (
     <a href={`${home ? "" : "/"}#${part}`} key={part}>
       {open && picture}
