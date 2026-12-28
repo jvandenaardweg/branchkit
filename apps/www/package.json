@@ -13,6 +13,7 @@
     "deploy": "pnpm run build && cf deploy --prebuilt",
     "og-image": "cf build && node scripts/og-image.mjs",
     "article-images": "node scripts/article-images.mjs",
+    "article-dates": "node scripts/article-dates.mjs",
     "fonts": "node scripts/fonts.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

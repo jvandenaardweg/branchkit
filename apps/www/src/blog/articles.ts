@@ -16,7 +16,7 @@ export interface Article {
   first?: boolean;
   /** The picture on its card and at the top of its page. Without one, both have only text. */
   cover?: Scene;
-  /** When it went live, and when its text last really changed: the full date, with the time zone. */
+  /** When it went live, and when its text last changed, also for a typo: the full date, with the time zone. */
   published: string;
   updated: string;
 }

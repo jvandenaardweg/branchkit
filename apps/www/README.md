@@ -64,8 +64,9 @@ To add an article, write the file, add it at the top of `articles.ts`, give it t
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
 every article by itself. Then make its image. Run every command before you publish it.
 
-After a real change to the text of an article, set its `updated` in `articles.ts`. The sitemap has that date for
-the article. `/blog` and `/blog/author` get a new date when there is a new article.
+When you change the text, title or description of an article, set its `updated` in `articles.ts`, also for a typo. A pull
+request fails without it, and `pnpm article-dates` checks it on your computer. The sitemap has that date for the article.
+`/blog` and `/blog/author` get a new date when there is a new article.
 
 ### The image of an article
 
@@ -137,6 +138,7 @@ pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
 pnpm article-images # remake the link preview images of the blog
+pnpm article-dates  # check that an article you changed has a new date
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit

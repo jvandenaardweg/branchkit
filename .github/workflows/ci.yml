@@ -18,7 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Also `main`, the first parent of the merge commit of a pull request.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@v6
 
@@ -45,6 +48,10 @@ jobs:
 
       - name: Format check
         run: pnpm exec oxfmt -c oxfmt.config.mjs --check .
+
+      - name: Check that an article that changed has a new date
+        if: github.event_name == 'pull_request'
+        run: node apps/www/scripts/article-dates.mjs HEAD^1
 
       # type-check depends on ^build, so core/ui dists are built first.
       - name: Type-check
