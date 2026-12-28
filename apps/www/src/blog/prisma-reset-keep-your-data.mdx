@@ -28,7 +28,7 @@ export const contents = [
 
 You run `npx prisma migrate dev`, and Prisma wants to reset your database. It’s only a dev database, but you’d still lose every product, user and order you made to test with.
 
-At Promptwatch, where I work, we ran into this all the time. It mostly happened when I was doing several things at once, with AI agents in git worktrees. One of them had run a migration in its worktree. Then I started something new from `main`, with a migration of its own, and Prisma said “Drift detected”. All those worktrees used the same database, so it had a change that my new branch knew nothing about.
+At the startup where I work, my team ran into this all the time. It mostly happened when I was doing several things at once, with AI agents in git worktrees. One of them had run a migration in its worktree. Then I started something new from `main`, with a migration of its own, and Prisma said “Drift detected”. All those worktrees used the same database, so it had a change that my new branch knew nothing about.
 
 There are other causes too, and you can fix each one without the reset. This guide is for Prisma 7, and for a dev database only, never for production. With Prisma 8, make the backup first, and then read [the Prisma 8 section](#prisma-8).
 
@@ -137,7 +137,7 @@ The first cause comes from another branch. The other four can happen on any bran
 
 <H3 id="branch">Another branch ran a migration</H3>
 
-Merge the other branch to keep its change, or undo its migration in your database. This is the one we had all the time at Promptwatch: two branches with migrations, and one database. In the shop, Prisma misses `0005_rename_price` on `add-sale`. Look up which branch has it:
+Merge the other branch to keep its change, or undo its migration in your database. This is the one my team had all the time: two branches with migrations, and one database. In the shop, Prisma misses `0005_rename_price` on `add-sale`. Look up which branch has it:
 
 ```sh
 git log --all --source --oneline -- prisma/migrations/0005_rename_price

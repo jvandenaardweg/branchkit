@@ -290,13 +290,6 @@ const AuthorLink = () => (
     {AUTHOR.name}
   </a>
 );
-const Story = () => (
-  <>
-    {AUTHOR.story[0]}
-    <External href={AUTHOR.company.url}>{AUTHOR.company.name}</External>
-    {AUTHOR.story[1]}
-  </>
-);
 
 /** Who wrote it, in a box at the end of every article. */
 const WrittenBy = () => (
@@ -312,9 +305,7 @@ const WrittenBy = () => (
       </p>
       <Profiles />
     </div>
-    <p>
-      <Story />
-    </p>
+    <p>{AUTHOR.story}</p>
   </section>
 );
 
@@ -340,9 +331,7 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
               ))}
             </div>
           </div>
-          <p className="tale">
-            <Story />
-          </p>
+          <p className="tale">{AUTHOR.story}</p>
         </div>
       </div>
       <div className={large ? "grid two" : "grid three"}>
