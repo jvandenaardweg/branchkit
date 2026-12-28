@@ -201,9 +201,87 @@ suite("the commands when something is off", () => {
     expect((await cli(["protect", "feature", "--worktree", project.repo])).err).toBe('error: branch "feature" has no database to protect');
   }, 60_000);
 
+  it("describe: says what a branch is for, which `ls`, `status` and a search show", async () => {
+    const { feature, repo } = project;
+    expect((await ok("describe", "feature", "Add a sale", "--worktree", repo)).out).toBe(`described ${own} as "Add a sale"`);
+    expect((await inFeature(["ls"])).out).toMatch(new RegExp(`${own} .*feature · Add a sale · `));
+    expect((await inFeature(["status"])).out).toMatch(/About +Add a sale/);
+    expect((await ok("ls", "SALE", "--worktree", repo)).out).toMatch(new RegExp(`\\n\\n● ${own} .*Add a sale.*$`));
+
+    await ok("reset", "--yes", "--worktree", feature);
+    const about = { number: null, source: "description", text: "Add a sale" };
+    const found = JSON.parse((await ok("ls", "sale", "--json", "--worktree", repo)).out) as Record<string, unknown>;
+    expect(found).toMatchObject({ databases: [{ about, found: [], name: own }], worktrees: [{ about, database: own }] });
+    expect(await inFeature(["ls", "sale", "nosuch"])).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('Nothing here has "sale nosuch" in its name, its description or its work.'),
+    });
+
+    const json = async (...argv: string[]): Promise<unknown> => JSON.parse((await inFeature([...argv, "--json"])).out);
+    expect(await json("describe", "Tax")).toEqual({ database: own, description: "Tax" });
+    expect(await json("describe", "")).toEqual({ database: own, description: null });
+    expect((await inFeature(["describe", " "])).out).toBe(`${own} has no description any more`);
+    expect(await json("new", "--about", "Add a sale")).toMatchObject({ created: false, description: "Add a sale" });
+  }, 60_000);
+
+  it("describe: the description stays through whatever else is done with the database, also when its branch gets another name", async () => {
+    const { feature, repo } = project;
+    const said = async (): Promise<unknown> => (JSON.parse((await inFeature(["status", "--json"])).out) as { about: unknown }).about;
+    await ok("describe", "Add a sale", "--worktree", feature);
+    const steps = [
+      ["protect"],
+      ["unprotect"],
+      ["checkpoint", "save", "before"],
+      ["checkpoint", "restore", "before", "--yes"],
+      ["sync", "--yes"],
+      ["merge", "--yes"],
+      ["checkpoint", "rm", "before", "--yes"],
+    ];
+    for (const step of steps) {
+      await ok(...step, "--worktree", feature);
+      expect(await said(), step.join(" ")).toEqual({ number: null, source: "description", text: "Add a sale" });
+    }
+    git("-C", repo, "branch", "-m", "feature", "sales");
+    await ok("new", "--worktree", feature);
+    expect(await said()).toMatchObject({ text: "Add a sale" });
+  }, 60_000);
+
+  it("shows a title or commit with control characters as text, wherever it is", async () => {
+    const { feature, repo } = project;
+    const odd = "Show\u001B[2J a price";
+    git("-C", feature, "commit", "-q", "--allow-empty", "-m", odd);
+    git("-C", feature, "commit", "-q", "--allow-empty", "-m", "Round\u001B]0;x\u0007 it");
+    for (const argv of [["ls"], ["status"], ["ls", "round"]]) {
+      const { out } = await inFeature(argv);
+      expect(out, argv.join(" ")).toContain(String.raw`Show\x1b[2J a price`);
+      expect(out.includes("\u001B[2J") || out.includes("\u001B]"), argv.join(" ")).toBe(false);
+    }
+    expect((await inFeature(["ls", "round"])).out).toContain(String.raw`found in: Round\x1b]0;x\x07 it`);
+    git("-C", repo, "merge", "-q", "--no-ff", "feature", "-m", `Merge pull request #12 from shop/feature\n\n${odd}`);
+    expect((await inFeature(["status"])).out).toContain(String.raw`Show\x1b[2J a price`);
+  }, 60_000);
+
+  it("describe: refuses a text without quotes, a branch without a text, and the base", async () => {
+    const said = async (...argv: string[]): Promise<string> => (await cli(["describe", ...argv, "--worktree", project.repo])).err;
+    expect(await said("feature", "Add", "sale")).toContain("put the text in quotes");
+    expect(await said("feature")).toContain('"feature" is a branch. To say what it is about: branchkit describe feature "<text>"');
+    expect(await said("main", "Mine")).toContain("shop is the base: you can only describe the database of a branch");
+    expect(await said("hotfix", "Mine")).toContain('branch "hotfix" has no database to describe');
+    expect((await cli(["new", "--about", "x".repeat(201), "--worktree", project.hotfix])).err).toContain("this one has 201");
+    expect(await dbNames()).not.toContain("shop_dev_hotfix");
+  }, 60_000);
+
+  it("ls <word>: finds a branch by a commit that its row does not show", async () => {
+    const { feature, repo } = project;
+    for (const message of ["Show a price", "Round the tax"]) {
+      git("-C", feature, "commit", "-q", "--allow-empty", "-m", message);
+    }
+    expect((await ok("ls", "round", "--worktree", repo)).out).toMatch(/feature · Show a price · .*\n {2}found in: Round the tax$/);
+  }, 60_000);
+
   it("protect: refuses the base, and a branch without a database", async () => {
     const protect = async (...argv: string[]): Promise<string> => (await cli(["protect", ...argv, "--worktree", project.repo])).err;
-    expect(await protect("main")).toBe("error: shop is the base: only the database of a branch can be protected");
+    expect(await protect("main")).toBe("error: shop is the base: you can only protect the database of a branch");
     expect(await protect("hotfix")).toBe('error: branch "hotfix" has no database to protect. Branches that have one: feature');
     expect((await cli(["protect", "--worktree", project.hotfix])).err).toMatch(
       /has no database of its own to protect — `branchkit new` creates one$/

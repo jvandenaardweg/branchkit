@@ -13,7 +13,7 @@ Start
   run <command>       start your app on the branch's database
 Look
   status [branch]     which database a branch uses, and how it is doing
-  ls                  every branch and its database
+  ls [word]           every branch and its database, or those about a word
   diff [branch]       what differs from the base
 Go back
   checkpoint          save the database under a name, or go back to a save
@@ -26,7 +26,7 @@ Clean up
   rm [branch]         drop a branch's database
   prune               drop those of branches that are gone
 
-More: use-base env check protect unprotect config hook skill update
-      changelog feedback
+More: use-base env check describe protect unprotect config hook skill
+      update changelog feedback
 Every command takes --json and --worktree <path>; --yes skips the question.
 branchkit help <command> explains one. branchkit alone lets you browse them all.`;

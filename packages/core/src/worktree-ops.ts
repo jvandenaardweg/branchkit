@@ -245,6 +245,36 @@ export async function setWorktreeDbProtected(connector: PgConnector, naming: Nam
   await setDbComment(connector, dbName, known, { ...meta, protectedAt: value ? nowIso() : undefined });
 }
 
+/** The longest description: it has to fit on a line of a list. */
+const MAX_ABOUT = 200;
+
+/** `text` as a description is kept: on one line. Undefined when nothing is left of it. */
+export function aboutText(text: string): string | undefined {
+  const line = text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
+  if (line.length > MAX_ABOUT) {
+    throw new RefusalError(`a description can have ${MAX_ABOUT} characters, and this one has ${line.length}`, { code: "USAGE" });
+  }
+  return line === "" ? undefined : line;
+}
+
+/** Record what a worktree database is for, in place of what was there. An empty `text` takes that away. Returns what is recorded now. */
+export async function setWorktreeDbAbout(
+  connector: PgConnector,
+  naming: NamingConfig,
+  dbName: string,
+  text: string
+): Promise<string | null> {
+  const about = aboutText(text);
+  assertSafeIdentifier("database name", dbName);
+  assertNotReservedDb(naming, dbName);
+  const meta = await readDbMeta(connector, dbName);
+  // As for a pin: what is recorded goes before the name.
+  assertKind(dbName, { kind: kindOf(meta) ?? (isBackupDbName(dbName, naming) ? "backup" : undefined) }, ["branch"]);
+  // And a database that nothing says Branchkit made stays that.
+  await setDbComment(connector, dbName, hasRecord(meta) ? "branch" : undefined, { ...meta, about });
+  return about ?? null;
+}
+
 /** What a database can be that has the name of a branch's: a shadow is dropped and replaced like one. */
 const BRANCH_KINDS: readonly DbKind[] = ["branch", "shadow"];
 
@@ -1497,7 +1527,8 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
     step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
       await installCopy(ctx, snapshotDbName, dbName, {
         kind: "branch",
-        meta: { clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink },
+        // What the branch is for stays the same.
+        meta: { about: meta.about, clonedFrom: snapshotDbName, clonedAt: nowIso(), ...newLink },
         // Base's as they are now: the snapshot only follows its schema and rows.
         settingsOf: ctx.naming.baseDbName,
         finish: async (staging) => {

@@ -7,6 +7,7 @@ const NOW = Date.parse("2026-12-23T12:00:00Z");
 const DB = "shop_dev_feature_add_sale";
 
 const own: Status = {
+  about: null,
   apps: { clients: [{ command: "node", connections: 2, databases: [DB], pid: 49_807 }], state: "ok", wrong: [] },
   base: "shop_development",
   branch: "feature/add-sale",

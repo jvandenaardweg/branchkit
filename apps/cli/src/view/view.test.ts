@@ -70,9 +70,9 @@ describe("actionsFor", () => {
 
   it("offers what goes by the files of a worktree only for a branch database that has one", () => {
     expect(names(byName("shop_dev_feature"), provisioned)).toBe(
-      "diff, sync, merge, checkpoint, reset, promote, copy url, write env file, protect, rm"
+      "diff, sync, merge, checkpoint, reset, promote, describe, copy url, write env file, protect, rm"
     );
-    expect(names(byName("shop_dev_old"), provisioned)).toBe("diff, sync, merge, checkpoint, copy url, protect, rm");
+    expect(names(byName("shop_dev_old"), provisioned)).toBe("diff, sync, merge, checkpoint, describe, copy url, protect, rm");
   });
 
   it("offers the other one for a database that is protected", () => {
@@ -81,7 +81,7 @@ describe("actionsFor", () => {
 
   it("offers a new database only to a linked worktree that has none yet: from the base, or from the branch that is selected", () => {
     expect(canProvisionHere(dbs, fresh)).toBe(true);
-    expect(names(byName("shop_dev_feature"), fresh)).toContain("promote, new from this, copy url");
+    expect(names(byName("shop_dev_feature"), fresh)).toContain("promote, new from this, describe, copy url");
     expect(names(byName("shop_development"), fresh)).toBe("new, copy url, back up");
     expect(about(byName("shop_development"), fresh)[0]).toBe("a database for this worktree, copied from this one");
     expect(canProvisionHere(dbs, provisioned)).toBe(false);
@@ -425,7 +425,7 @@ describe("layoutFrame on a narrow terminal", () => {
       expect(lines).toHaveLength(height);
       return lines[0].replace(/^.*MB/, "");
     };
-    expect([first(12, 28), first(12, 27), first(11, 27)]).toEqual(["", "  (6/12)", ""]);
+    expect([first(12, 29), first(12, 28), first(11, 28)]).toEqual(["", "  (6/12)", ""]);
   });
 
   it("keeps the end of a long typed value in view, with its help on the next line", () => {
@@ -463,6 +463,7 @@ describe("detailLines", () => {
   it("shows a branch database's full connection string, worktree, env file, origin and checkpoints", () => {
     expect(text(byName("shop_dev_feature"), { file: ".env.local", key: "DATABASE_URL", state: "here" })).toEqual([
       "|shop_dev_feature  ·  branch",
+      "About|—",
       "URL|postgres://me:pw@localhost:5432/x",
       "Worktree|~/feature  (feature)",
       "Env file|.env.local  ✓ points here",
@@ -483,6 +484,7 @@ describe("detailLines", () => {
   it("shows a worktree without a database on the same labels: nothing while undecided, the base once chosen", () => {
     expect(text(undecidedRow)).toEqual([
       "|new  ·  worktree without a database",
+      "About|—",
       "URL|—",
       "Worktree|~/new  (new)",
       "Env file|—",
@@ -491,13 +493,28 @@ describe("detailLines", () => {
       "Migrations|—",
       "Checkpoints|—",
     ]);
-    expect(text(sharingRow, { file: ".env.local", key: "DATABASE_URL", state: "here" }).slice(0, 5)).toEqual([
+    expect(text(sharingRow, { file: ".env.local", key: "DATABASE_URL", state: "here" }).slice(0, 6)).toEqual([
       "|new  ·  worktree on the shared base",
+      "About|—",
       "URL|postgres://me:pw@localhost:5432/x",
       "Worktree|~/new  (new)",
       "Env file|.env.local  ✓ points to the base",
       "Origin|works on shop_development, shared with the main checkout",
     ]);
+  });
+
+  it("says what a branch is about, and where that comes from", () => {
+    const line = (patch: Partial<ListedRow>): string => text({ ...byName("shop_dev_feature"), ...patch })[1];
+    const said = "Add a sale";
+
+    expect(line({ about: { number: null, source: "description", text: said } })).toBe("About|Add a sale");
+    expect(line({ about: { number: "#12", source: "pull_request", text: said } })).toBe("About|Add a sale  (merged as #12)");
+    expect(line({ about: { number: null, source: "commit", text: said } })).toBe("About|Add a sale  (its first commit)");
+    expect(line({ about: { number: null, source: "migration", text: said } })).toBe("About|Add a sale  (its newest migration)");
+    expect(line({ about: { number: null, source: "commit", text: "Add\u001B[2J" } })).toBe(
+      String.raw`About|Add\x1b[2J  (its first commit)`
+    );
+    expect(line({ idle: true })).toBe("About|no unmerged commits, and no description");
   });
 
   it("says when the env file points elsewhere, and calls out pins, orphans and dropped sources", () => {

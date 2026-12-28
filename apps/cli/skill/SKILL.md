@@ -51,6 +51,8 @@ The **primary checkout** is the folder that was cloned, and the user works in it
 - **Before you add rows that have to reach the base later**: `branchkit sync` on the branch, so that they get ids the base has not
   used. A row with an id that the base gave out too can't be merged.
 - **What this branch changed**: `branchkit diff` compares its database with the base, `branchkit diff <table>` lists the rows.
+- **Once a branch has its own database**: `branchkit describe "<what the task is, in a few words>"`, so that the user knows it again
+  among the others. To find the branch of an earlier task: `branchkit ls <word>`.
 
 ## What the user decides
 

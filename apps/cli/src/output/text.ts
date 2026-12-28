@@ -32,6 +32,9 @@ export function shorten(text: string, width: number): string {
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
+/** Cut at the end, for what is read from its start. */
+export const cutEnd = (text: string, width: number): string => (textWidth(text) <= width ? text : `${takeStart(text, width - 1)}…`);
+
 export const plural = (count: number, noun: string, many = `${noun}s`): string => `${count} ${count === 1 ? noun : many}`;
 
 const CONTROL: Record<string, string> = { "\n": String.raw`\n`, "\r": String.raw`\r`, "\t": String.raw`\t` };

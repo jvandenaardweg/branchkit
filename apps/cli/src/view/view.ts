@@ -10,6 +10,7 @@ import { readDbMeta } from "@branchkit/core/db-meta";
 import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { listDifferingRows, readRow } from "@branchkit/core/table-rows";
 
+import { foundIn, searchTexts, wordsOf } from "../about";
 import { envFileFor } from "../actions/env-files";
 import { assertSameDbs, type DbIds, readDbIds } from "../actions/same-db";
 import { changesIn } from "../changelog";
@@ -23,7 +24,7 @@ import { changeLines } from "../output/changelog-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { DONE } from "../output/merge-lines";
 import { tableView } from "../output/table-view";
-import { leftBehindText } from "../output/text";
+import { escaped, leftBehindText } from "../output/text";
 import { painter } from "../output/text-width";
 import { runInstall, type ToolsIssue } from "../pg-tools";
 import { type ListedRow, loadTree, rowLabel, type TreeDb } from "../project-tree";
@@ -158,7 +159,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   /** What a job had to say that ended meanwhile, or while a question was up. */
   let unseen: Prompt | null = null;
   /** A search for a database, which leaves only the rows that match. With a cursor of its own: a job that ends meanwhile still moves the other one along. */
-  let find: { cursor: Cursor; field: Field } | null = null;
+  let find: { cursor: Cursor; field: Field; texts: ReadonlyMap<string, string[]> } | null = null;
   let update: string | null = null;
 
   let loads = 0;
@@ -191,6 +192,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     });
   };
 
+  /** The rows that have each of `words` in what is known of them. One that came since the search began has only what it shows. */
+  const foundRows = (words: string[], texts: ReadonlyMap<string, string[]>): Map<string, string[]> =>
+    new Map(
+      tree.databases.flatMap((db) => {
+        const found = words.length === 0 ? null : foundIn(db, texts.get(db.name) ?? [], words);
+        return found === null ? [] : [[db.name, found] as const];
+      })
+    );
+
   const draw = (): void => {
     if (closed) {
       // An action that outlives the view: the screen is the shell's again.
@@ -208,6 +218,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       // The gutter takes four columns, and the last one stays free (see layoutFrame).
       columns: terminal.columns() - 5,
       find: find ? lettersOf(find.field.value) : "",
+      found: find ? foundRows(wordsOf(find.field.value), find.texts) : undefined,
       home: homedir(),
       naming: context.naming,
       now,
@@ -668,6 +679,8 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       input = await confirmPlan(id, db);
     } else if (id === "checkpoint") {
       input = await askText(`Checkpoint name for ${db.name}`, defaultCheckpointName(new Date()));
+    } else if (id === "describe") {
+      input = await askText(`What ${db.name} is for`, db.about?.source === "description" ? escaped(db.about.text) : "");
     } else if (question !== null && !(await ask(question))) {
       input = null;
     }
@@ -695,10 +708,12 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     cursor = cursorAt(to);
   };
 
-  /** /: only the databases whose name matches what is typed, until enter goes to one of them or esc back to the tree as it was. */
+  /** /: only the databases whose name or work matches what is typed, until enter goes to one of them or esc back to the tree as it was. */
   const findDatabase = async (): Promise<void> => {
     prompt = null;
-    find = { cursor: { ...cursor }, field: { cursor: 0, value: "" } };
+    // Keys that are pressed meanwhile wait: it only asks git, which takes a moment.
+    const texts = await searchTexts(context.mainWorktreeRoot, tree.databases, tree.work, context.naming);
+    find = { cursor: { ...cursor }, field: { cursor: 0, value: "" }, texts };
     for (;;) {
       draw();
       const key = await terminal.readKey();

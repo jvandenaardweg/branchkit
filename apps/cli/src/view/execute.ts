@@ -11,6 +11,7 @@ import {
   dropCheckpoint,
   restoreCheckpoint,
   saveCheckpoint,
+  setWorktreeDbAbout,
   setWorktreeDbProtected,
 } from "@branchkit/core/worktree-ops";
 import { type Checkout, settleCheckout } from "@branchkit/node/checkout";
@@ -35,7 +36,7 @@ const isStillHere = ({ dbName, identity }: Checkout, tree: LoadedTree): boolean 
 /** What is done here; a comparison is a page of the view. */
 export type Executed = Exclude<ActionId, "diff">;
 
-/** Run one action against the selected database; returns the line to show when it succeeds. `input`: a checkpoint's name, or the plan that was shown. */
+/** Run one action against the selected database; returns the line to show when it succeeds. `input`: a checkpoint's name, a description, or the plan that was shown. */
 export async function execute(
   action: Executed,
   db: TreeDb,
@@ -106,6 +107,8 @@ export async function execute(
       return `restored ${db.name} over ${context.naming.baseDbName}`;
     case "backup":
       return `backed up to ${await backupBase(ctx)}`;
+    case "describe":
+      return `described ${db.name} as "${escaped(String(await setWorktreeDbAbout(ctx.connector, context.naming, db.name, input)))}"`;
     case "pin":
       await setWorktreeDbProtected(ctx.connector, context.naming, db.name, !db.pinned);
       return `${db.pinned ? "unprotected" : "protected"} ${db.name}`;

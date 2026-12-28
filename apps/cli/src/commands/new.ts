@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
 import { messageOf, RefusalError } from "@branchkit/core/errors";
+import { aboutText, setWorktreeDbAbout } from "@branchkit/core/worktree-ops";
 import { findBranchDb } from "@branchkit/node/checkout";
 
 import { createBranchDb } from "../actions/branch-db";
@@ -98,34 +99,48 @@ async function sweep(context: CliContext, io: Io): Promise<Pick<Swept, "dropped"
  * `new` — give this worktree its database (idempotent) and write its URL into the
  * env file. `--from <branch>` forks another branch's database instead of the snapshot;
  * `--fresh` rebuilds the snapshot in full first, where a clone copies only base's changed rows into it.
+ * `--about` records what it is for, also when it is there already.
  */
-export function runNew(globals: Globals, io: Io, name: string | undefined, opts: { fresh?: boolean; from?: string }): Promise<void> {
+export function runNew(
+  globals: Globals,
+  io: Io,
+  name: string | undefined,
+  opts: { about?: string; fresh?: boolean; from?: string }
+): Promise<void> {
   const make = async (target: Target): Promise<void> => {
     const { checkout, naming, settings, worktreePath } = target;
     if (opts.from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other", { code: "USAGE" });
     }
+    if (opts.about !== undefined) {
+      // Before anything is made: it refuses a text that is too long.
+      aboutText(opts.about);
+    }
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
+    const description = opts.about === undefined ? null : await setWorktreeDbAbout(target.ctx.connector, naming, made.database, opts.about);
     reportMade(target, made, io);
     await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));
+    const described = description === null ? [] : [`  described as "${escaped(description)}"`];
     const human = existing
       ? [
           `${made.database} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,
+          ...described,
           `  ${key} in ${file} points to it`,
         ]
       : [
           `created ${made.database}`,
+          ...described,
           `  a copy of ${from ?? `${naming.baseDbName}${taken}`}`,
           `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run <command>",
         ];
     const { dropped, leftOver } = await sweep(target, io);
-    print(globals, io, { ...made, created: !existing, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
+    print(globals, io, { ...made, created: !existing, description, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
     if (needsHook) {
       await offerHook(target, io, made.database);
     }
