@@ -29,6 +29,8 @@ const PHONE = { width: 390, height: 800 };
 
 const word = (name: string): HTMLElement => $(`.top [aria-controls=menu-${name}]`);
 const toggle = (): HTMLElement => $(".toggle");
+/** The dark layer over the page. */
+const layer = (): boolean => Boolean(document.querySelector(".shade")?.checkVisibility());
 /** The words whose menu is open, which is also what the visitor sees. */
 const opened = (): string[] => {
   const names = $$(".top [aria-controls^=menu-][aria-expanded=true]").map(({ textContent }) => textContent);
@@ -371,17 +373,16 @@ describe("on a phone", () => {
 
   it("leaves no dark layer over the page when the phone is turned", async () => {
     await open(<HomePage />, PHONE);
-    const layer = () => getComputedStyle($(".top"), "::after").content;
     await userEvent.click(toggle());
     await page.viewport(PHONE.height, PHONE.width);
-    expect([opened(), layer()]).toEqual([[], "none"]);
+    expect([opened(), layer()]).toEqual([[], false]);
     await userEvent.click(word("Docs"));
     expect(opened()).toEqual(["Docs"]);
     await userEvent.keyboard("{Escape}");
     await userEvent.click(word("Docs"));
-    expect([opened(), layer()]).toEqual([["Docs"], '""']);
+    expect([opened(), layer()]).toEqual([["Docs"], true]);
     await page.viewport(PHONE.width, PHONE.height);
-    expect(layer()).toBe("none");
+    expect(layer()).toBe(false);
   });
 
   it("closes with Escape and with a link", async () => {
@@ -400,9 +401,8 @@ describe("on a phone", () => {
 
   it("has the same button to install in the bar, and goes from its menu to the other one and back", async () => {
     await open(<HomePage />, PHONE);
-    const layer = () => getComputedStyle($(".top"), "::after").content;
     await userEvent.click(word("Install"));
-    expect([opened(), isOpen(), layer()]).toEqual([["Install"], false, '""']);
+    expect([opened(), isOpen(), layer()]).toEqual([["Install"], false, true]);
     const button = $("#menu-Install [data-copy=install]");
     await userEvent.click(button);
     await expect.poll(() => button.textContent).toBe("Copied");
@@ -410,7 +410,7 @@ describe("on a phone", () => {
     expect(counted).toEqual(["/c/install-header"]);
     expect([opened(), $$(".said")]).toEqual([["Install"], []]);
     await userEvent.click(toggle());
-    expect([opened(), isOpen(), layer()]).toEqual([[], true, "none"]);
+    expect([opened(), isOpen(), layer()]).toEqual([[], true, false]);
     await userEvent.click(word("Install"));
     expect([opened(), isOpen()]).toEqual([["Install"], false]);
     await userEvent.keyboard("{Escape}");
@@ -421,11 +421,26 @@ describe("on a phone", () => {
   it("stays open until the click of a tap on the dark layer, so that isn’t also one on what is under it", async () => {
     await open(<BlogPage />, PHONE);
     await userEvent.click(word("Install"));
-    $(".top").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    $(".shade").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
     await rest(50);
     expect(opened()).toEqual(["Install"]);
-    await act(() => $(".top").click());
+    await act(() => $(".shade").click());
     expect(opened()).toEqual([]);
+  });
+
+  it.each([
+    [390, 800],
+    [320, 454],
+    [852, 340],
+  ])("has nothing in the bar that reaches the bottom of a screen of %i by %i, where Safari has its own bar", async (width, height) => {
+    await open(<BlogPage />, { width, height });
+    await userEvent.click(word("Install"));
+    const { top, bottom, width: wide } = $(".shade").getBoundingClientRect();
+    // The layer goes on below the screen with the page.
+    expect([top, wide]).toEqual([0, innerWidth]);
+    expect(bottom).toBeGreaterThan(innerHeight);
+    expect($(".shade").closest(".top")).toBeNull();
+    expect($("#menu-Install").getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight - 12);
   });
 
   it("moves nothing for who asked for less motion", async () => {
