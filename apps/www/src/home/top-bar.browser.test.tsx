@@ -213,6 +213,13 @@ describe("the menu to install", () => {
     expect(String(getSelection())).toBe(INSTALL);
     expect(opened()).toEqual(["Install"]);
   });
+
+  it("stays open when its text is selected and the mouse lets go in the bar", async () => {
+    await open(<BlogPage />);
+    await userEvent.click(word("Install"));
+    await userEvent.dragAndDrop($("#menu-Install code"), $(".brand"));
+    expect(opened()).toEqual(["Install"]);
+  });
 });
 
 describe("the bar", () => {

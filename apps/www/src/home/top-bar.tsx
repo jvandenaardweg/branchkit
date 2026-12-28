@@ -110,6 +110,8 @@ export function TopBar({ path }: { path: string }) {
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
   const timer = useRef(0);
+  /** Where the mouse or the finger went down. */
+  const pressed = useRef<EventTarget>(null);
   const wait = (ms: number, then: () => void) => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(then, ms);
@@ -165,8 +167,17 @@ export function TopBar({ path }: { path: string }) {
       data-scrolled={scrolled}
       data-open={open ? (all ? "all" : word) : undefined}
       data-moved={moved}
-      // The empty part of the bar closes it too, and so does the dark layer over the page. With the click and not before, or a tap there would also be one on what is under it.
-      onClick={({ target, currentTarget }) => (target === currentTarget || (target as Element).closest("a")) && setOpen(false)}
+      onPointerDown={({ target }) => {
+        pressed.current = target;
+      }}
+      onClick={({ target, currentTarget }) => {
+        // The empty part of the bar closes it too, and so does the dark layer over the page. With the click and not before, or a tap there
+        // would also be one on what is under it. Selecting text in a menu and letting go in the bar ends in a click on the bar as well.
+        const onEmpty = target === currentTarget && pressed.current === target;
+        if (onEmpty || (target as Element).closest("a")) {
+          setOpen(false);
+        }
+      }}
       onPointerEnter={() => clearTimeout(timer.current)}
       onPointerLeave={({ pointerType }) => {
         if (pointerType === "mouse" && open && !all && !stays) {
