@@ -37,14 +37,17 @@ const dbs: TreeDb[] = treeOf({
     { branch: "new", isMain: false, path: "/code/new" },
   ],
 });
+
 const byName = (name: string): ListedRow => dbs.find((db) => db.name === name) as ListedRow;
 /** The row of the worktree at /code/new, which has no database: undecided, or on the shared base. */
 const undecidedRow = byName("worktree:/code/new");
 const sharingRow: ListedRow = { ...undecidedRow, usesBase: true };
+
 const names = (db: ListedRow, scope: Scope): string =>
   actionsFor(db, dbs, scope)
     .map(({ label }) => label)
     .join(", ");
+
 const about = (db: ListedRow, scope: Scope): string[] => actionsFor(db, dbs, scope).map((action) => action.about);
 
 const fresh: Scope = { branchWithoutDb: null, currentDb: "shop_dev_new" };
@@ -72,6 +75,7 @@ describe("actionsFor", () => {
     expect(names(byName("shop_dev_feature"), provisioned)).toBe(
       "diff, sync, merge, checkpoint, reset, promote, describe, copy url, write env file, protect, rm"
     );
+
     expect(names(byName("shop_dev_old"), provisioned)).toBe("diff, sync, merge, checkpoint, describe, copy url, protect, rm");
   });
 
@@ -92,6 +96,7 @@ describe("actionsFor", () => {
   it("offers one to a branch in the primary checkout too, by its name", () => {
     expect(canProvisionHere(dbs, primaryBranch)).toBe(true);
     expect(names(byName("shop_development"), primaryBranch)).toBe("new, copy url, back up");
+
     for (const name of ["shop_development", "shop_dev_feature"]) {
       expect(about(byName(name), primaryBranch)).toContain("a database for feat/x, copied from this one");
     }
@@ -102,12 +107,14 @@ describe("actionsFor", () => {
       expect(names(undecidedRow, scope)).toBe("new, use-base");
       expect(names(sharingRow, scope)).toBe("new, copy url, write env file");
     }
+
     expect(about(undecidedRow, fresh)).toEqual(["give it a database of its own", "keep it on the shared shop_development"]);
   });
 });
 
 describe("actionLines", () => {
   const actions: Action[] = ["diff", "sync", "merge", "reset", "rm"].map((label) => ({ about: `about ${label}`, id: "diff", label }));
+
   const list = (at: number, height: number, width = 60): string[] =>
     actionLines("shop_dev_x", actions.with(1, { ...actions[1], locked: true }), at, false, width, height);
 
@@ -131,12 +138,15 @@ describe("actionLines", () => {
         .slice(2, -2)
         .join("")
         .replaceAll(/about \w+| +/g, "");
+
     expect(list(0, 7)).toHaveLength(7);
+
     expect([shown(0), shown(2), shown(4)]).toEqual([
       "❯diffsyncwaitsforwhatisrunningmerge",
       "syncwaitsforwhatisrunning❯mergereset",
       "mergereset❯rm",
     ]);
+
     expect(list(4, 3)).toHaveLength(3);
     expect(Math.max(...list(0, 24, 20).map((line) => line.length))).toBe(19);
   });
@@ -147,20 +157,27 @@ describe("confirmationFor", () => {
     expect(confirmationFor("drop", byName("shop_dev_feature"), dbs, naming.baseDbName)).toBe(
       "Drop shop_dev_feature and its checkpoint? Its data is lost."
     );
+
     expect(confirmationFor("drop", byName("ckpt_shop_dev_feature_before"), dbs, naming.baseDbName)).toBe(
       'Drop checkpoint "before" of shop_dev_feature?'
     );
+
     expect(confirmationFor("drop", byName("shop_dev_theirs"), dbs, naming.baseDbName)).toBe(
       "Drop shop_dev_theirs? It may still be in use: made for a worktree of another clone: ~/x. Its data is lost."
     );
+
     const another: TreeDb = { ...byName("ckpt_shop_dev_feature_before"), name: "ckpt_shop_dev_feature_after" };
+
     expect(confirmationFor("drop", byName("shop_dev_feature"), [...dbs, another], naming.baseDbName)).toBe(
       "Drop shop_dev_feature and its 2 checkpoints? Its data is lost."
     );
+
     expect(confirmationFor("reset", byName("shop_dev_feature"), dbs, naming.baseDbName)).toContain("fresh clone");
+
     expect(confirmationFor("restore", byName("shop_development_bak_20261213120000"), dbs, naming.baseDbName)).toContain(
       "over shop_development"
     );
+
     expect(confirmationFor("restore", byName("ckpt_shop_dev_feature_before"), dbs, naming.baseDbName)).toContain(
       'Roll shop_dev_feature back to checkpoint "before"'
     );
@@ -199,6 +216,7 @@ describe("layoutFrame", () => {
       naming,
       worktrees: [{ branch: "main", isMain: true, path: "/code/shop" }],
     });
+
     const withWorktree = treeOf({
       catalog: [{ meta: {}, name: "shop_development", sizeBytes: 1 }],
       checkpoints: [],
@@ -209,16 +227,20 @@ describe("layoutFrame", () => {
         { branch: "add-sale", isMain: false, path: "/code/pay" },
       ],
     });
+
     expect(emptyHint(dbs, primary)).toEqual([]);
+
     expect(emptyHint(none, primary)).toEqual([
       "No branch databases yet.",
       "Any branch but the main one can have its own: run `branchkit new` on it.",
       "This checkout keeps using shop_development.",
     ]);
+
     expect(emptyHint(withWorktree, primaryBranch)).toEqual([
       "No branch databases yet.",
       "Press enter to give feat/x its own, or run `branchkit new`.",
     ]);
+
     expect(emptyHint(withWorktree, primary)).toEqual([
       "No branch databases yet.",
       "Select a worktree and press enter, or run `branchkit new` in it.",
@@ -226,6 +248,7 @@ describe("layoutFrame", () => {
 
     const two = { ...frame(0), empty: emptyHint(withWorktree, primary), rows: ["row 0", "row 1"] };
     const roomy = layoutFrame(two, 40).lines;
+
     expect(roomy.slice(3, 9)).toEqual([
       "❯   row 0",
       "  ⌂ row 1",
@@ -234,6 +257,7 @@ describe("layoutFrame", () => {
       "    Select a worktree and press enter, or run `branchkit",
       "    new` in it.",
     ]);
+
     // A short terminal keeps its rows and its panel title: the hint is the first to go.
     const tight = layoutFrame(two, 13).lines;
     expect(tight.join("\n")).not.toContain("No branch databases yet.");
@@ -317,11 +341,13 @@ describe("layoutFrame on a narrow terminal", () => {
   it("keeps the row and the question on a screen that is too small for all of it", () => {
     const small = { ...frame, prompt: { kind: "confirm" as const, question: "Drop it?" }, width: 80 };
     const [row, question] = ["❯   row 5", "Drop it? [y/N]"];
+
     const [header, title, keys] = [
       expect.stringContaining("(6/12)"),
       expect.stringMatching(/^ shop_dev/),
       expect.stringMatching(/^ \[↑↓\]/),
     ];
+
     const rule = "─".repeat(79);
     expect(layoutFrame(small, 9).lines).toEqual([header, "", "    DATABASE", row, rule, title, rule, keys, question]);
     expect(layoutFrame(small, 4).lines).toEqual([header, row, keys, question]);
@@ -391,6 +417,7 @@ describe("layoutFrame on a narrow terminal", () => {
       ["i", "install pg 18 tools"],
       ["v", "update to 0.4.0"],
     ];
+
     expect(keysAt(130, offers)).toMatch(/^ \[↑↓\] select .* {3}\[q\] quit {3}\[i\] install pg 18 tools {3}\[v\] update to 0\.4\.0$/);
     expect(keysAt(96, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools   [v] update to 0.4.0");
     expect(keysAt(80, offers)).toBe(" [enter] what you can do   [?] help   [q] quit   [i] install pg 18 tools");
@@ -408,6 +435,7 @@ describe("layoutFrame on a narrow terminal", () => {
   it("says how to end the typing on the same line where that fits", () => {
     const last = (value: string, width: number): string | undefined =>
       layoutFrame({ ...frame, prompt: { kind: "input", label: "Name", value }, width }, 30).lines.at(-1);
+
     const all = "Name: abc   enter save  ctrl+u clear  esc cancel";
     expect(last("abc", all.length + 1)).toBe(all);
     expect(last("abc", all.length)).toBe("enter save  ctrl+u clear  esc cancel");
@@ -420,11 +448,14 @@ describe("layoutFrame on a narrow terminal", () => {
 
   it("says which row of how many it is only when there are more than fit", () => {
     const wide = { ...frame, prompt: null, width: 100 };
+
     const first = (rows: number, height: number): string => {
       const { lines } = layoutFrame({ ...wide, rows: wide.rows.slice(0, rows) }, height);
       expect(lines).toHaveLength(height);
+
       return lines[0].replace(/^.*MB/, "");
     };
+
     expect([first(12, 29), first(12, 28), first(11, 28)]).toEqual(["", "  (6/12)", ""]);
   });
 
@@ -457,6 +488,7 @@ describe("helpLines", () => {
 
 describe("detailLines", () => {
   const input = { env: null, home: "/code", now: Date.parse("2026-12-15T12:00:00Z"), url: "postgres://me:pw@localhost:5432/x" };
+
   const text = (db: ListedRow, env: Parameters<typeof detailLines>[2]["env"] = null): string[] =>
     detailLines(db, dbs, { ...input, env }).map(({ label, value }) => `${label}|${value}`);
 
@@ -476,6 +508,7 @@ describe("detailLines", () => {
 
   it("keeps every label in place for every kind of row, with a dash where there is no value", () => {
     const labels = (db: ListedRow): string[] => detailLines(db, dbs, input).map((line) => line.label);
+
     for (const db of dbs.filter(isListed)) {
       expect(labels(db)).toEqual(["", ...DETAIL_LABELS]);
     }
@@ -493,6 +526,7 @@ describe("detailLines", () => {
       "Migrations|—",
       "Checkpoints|—",
     ]);
+
     expect(text(sharingRow, { file: ".env.local", key: "DATABASE_URL", state: "here" }).slice(0, 6)).toEqual([
       "|new  ·  worktree on the shared base",
       "About|—",
@@ -511,9 +545,11 @@ describe("detailLines", () => {
     expect(line({ about: { number: "#12", source: "pull_request", text: said } })).toBe("About|Add a sale  (merged as #12)");
     expect(line({ about: { number: null, source: "commit", text: said } })).toBe("About|Add a sale  (its first commit)");
     expect(line({ about: { number: null, source: "migration", text: said } })).toBe("About|Add a sale  (its newest migration)");
+
     expect(line({ about: { number: null, source: "commit", text: "Add\u001B[2J" } })).toBe(
       String.raw`About|Add\x1b[2J  (its first commit)`
     );
+
     expect(line({ idle: true })).toBe("About|no unmerged commits, and no description");
   });
 
@@ -521,6 +557,7 @@ describe("detailLines", () => {
     expect(text(byName("shop_dev_feature"), { file: ".envrc", key: "DATABASE_URL", state: "elsewhere" })).toContain(
       "Env file|.envrc  ✗ points at another database (`write env file` fixes that)"
     );
+
     expect(text(byName("shop_dev_pinned"))[0]).toBe("|shop_dev_pinned  ·  branch  ·  🔒 protected");
     expect(text(byName("shop_dev_old"))).toContain("Worktree|none: its worktree is gone (orphan)");
     expect(text(byName("shop_dev_theirs"))).toContain("Worktree|none here: made for a worktree of another clone: ~/x");
@@ -541,13 +578,16 @@ describe("touchedBy", () => {
       "shop_development",
       "shop_snapshot",
     ]);
+
     expect(touched("restore", "ckpt_shop_dev_feature_before")).toEqual(["ckpt_shop_dev_feature_before", "shop_dev_feature"]);
     expect(touched("drop", "shop_dev_feature")).toEqual(["shop_dev_feature", "ckpt_shop_dev_feature_before"]);
     expect(touched("reset", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_snapshot"]);
     expect(touched("promote", "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development", "shop_snapshot"]);
+
     for (const action of ["diff", "merge", "sync"] as const) {
       expect(touched(action, "shop_dev_feature")).toEqual(["shop_dev_feature", "shop_development"]);
     }
+
     expect(touched("checkpoint", "shop_dev_old")).toEqual(["shop_dev_old"]);
   });
 
@@ -584,6 +624,7 @@ describe("toolsIssueText", () => {
     expect(toolsIssueText(issue)).toBe(
       "Postgres 16 client tools missing (only 14, 15 found) — backup and promote can't run. Press i to install them with Homebrew."
     );
+
     expect(toolsIssueText({ ...issue, install: null, found: "none found" })).toBe(
       "Postgres 16 client tools missing (none found) — backup and promote can't run. Install them, or set BRANCHKIT_PG_DIR."
     );
@@ -616,6 +657,7 @@ describe("planLines", () => {
   it("keeps what is lost and the question on screen, however many tables differ", () => {
     const lines = planLines(view, false, 100, 10);
     expect(lines).toHaveLength(10);
+
     expect(lines.slice(-4)).toEqual([
       " …",
       " ",
@@ -626,11 +668,13 @@ describe("planLines", () => {
 
   it("cuts notes that are taller than the screen, never the question", () => {
     const notes = [`not counted: rows of ${Array.from({ length: 80 }, (_, index) => `some_table_${index}`).join(", ")}`];
+
     for (const height of [24, 10, 3, 1]) {
       const lines = planLines({ ...view, notes }, false, 80, height);
       expect(lines.length).toBeLessThanOrEqual(height);
       expect(lines.at(-1)).toContain("[y/N]");
     }
+
     expect(planLines({ ...view, notes }, false, 80, 10).at(-2)).toBe(" …");
   });
 

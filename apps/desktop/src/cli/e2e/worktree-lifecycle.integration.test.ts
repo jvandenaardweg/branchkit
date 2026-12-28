@@ -22,6 +22,7 @@ import { BASE_DB, devDbFor, setupBareBase, setupBase } from "./scenario-fixture"
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e worktree-lifecycle] Docker present but pg tools unavailable — suite skipped");
 }
@@ -44,8 +45,10 @@ async function cliCapturingNotes(
   depsOverrides: Parameters<typeof cli>[1] = {}
 ): Promise<{ code: number; notes: string; out: string[] }> {
   const spy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
   try {
     const { code, out } = await cli(argv, depsOverrides);
+
     return { code, notes: spy.mock.calls.map((call) => String(call[0])).join(""), out };
   } finally {
     spy.mockRestore();
@@ -54,9 +57,11 @@ async function cliCapturingNotes(
 
 suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Postgres)", () => {
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   let server: E2eServer;
 
   beforeAll(async () => {
@@ -68,11 +73,13 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);
@@ -85,6 +92,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
     const devDb = devDbFor("feat-a");
     const url = server.uriFor(BASE_DB);
     expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
+
     return { repo, wt, devDb, url };
   }
 
@@ -101,6 +109,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
     const rows = await server.run("postgres", "SELECT shobj_description(d.oid, 'pg_database') AS c FROM pg_database d WHERE datname = $1", [
       dbName,
     ]);
+
     return String(rows[0]?.c ?? "");
   }
 
@@ -161,6 +170,7 @@ suite("worktree lifecycle commands (create, removal hooks, codex-setup, real Pos
         migration: fx.migrationSettings(),
         provisioning: { autoDrop, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
       };
+
       const configFile = join(tmp, "cli-projects.json");
       writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
       vi.stubEnv("BRANCHKIT_CONFIG", configFile);

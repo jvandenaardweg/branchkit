@@ -9,6 +9,7 @@ import { inspectRepoDir, isLocalConnectionString, type PathExists, type ReadText
 
 function fakeExists(paths: string[]): PathExists {
   const set = new Set(paths);
+
   return (path) => set.has(path);
 }
 
@@ -28,6 +29,7 @@ const file = (name: string): DirEntry => ({ isDirectory: false, name });
 describe("inspectRepoDir", () => {
   it("detects a git repo and finds the real migrations path", async () => {
     const exists = fakeExists(["/repo/.git"]);
+
     const list = fakeList({
       "/repo": [dir("packages")],
       "/repo/packages": [dir("database")],
@@ -35,6 +37,7 @@ describe("inspectRepoDir", () => {
       "/repo/packages/database/prisma": [dir("migrations")],
       "/repo/packages/database/prisma/migrations": [file("migration_lock.toml")],
     });
+
     expect(await inspectRepoDir("/repo", exists, list, fakeReadText({}))).toEqual({
       path: "/repo",
       defaultName: "repo",
@@ -56,11 +59,13 @@ describe("inspectRepoDir", () => {
 
   it("finds the drizzle migrations path via meta/_journal.json", async () => {
     const exists = fakeExists(["/repo/.git"]);
+
     const list = fakeList({
       "/repo": [dir("drizzle")],
       "/repo/drizzle": [dir("meta"), file("0000_init.sql")],
       "/repo/drizzle/meta": [file("_journal.json")],
     });
+
     const pick = await inspectRepoDir("/repo", exists, list, fakeReadText({}));
     expect(pick.drizzleMigrationsPath).toBe("drizzle");
     expect(pick.prismaMigrationsPath).toBeNull();
@@ -74,6 +79,7 @@ describe("inspectRepoDir", () => {
       "/repo/drizzle": [dir("meta")],
       "/repo/drizzle/meta": [file("_journal.json")],
     };
+
     const list = vi.fn<(path: string) => DirEntry[]>((path) => tree[path] ?? []);
 
     const pick = await inspectRepoDir("/repo", fakeExists([]), list, fakeReadText({}));
@@ -86,6 +92,7 @@ describe("inspectRepoDir", () => {
 
 describe("inspectRepoDir connection detection", () => {
   const local = "postgres://user:pass@localhost:5432/myapp_development";
+
   const detect = async (files: Record<string, string>) =>
     (await inspectRepoDir("/repo", fakeExists([]), fakeList({}), fakeReadText(files))).detectedConnection;
 
@@ -142,11 +149,13 @@ describe("inspectRepoDir connection detection", () => {
       "/repo/apps": [dir("api"), dir("worker")],
       "/repo/packages": [dir("db")],
     });
+
     const files = fakeReadText({
       "/repo/apps/api/.env": `DATABASE_URL=${local}\n`,
       "/repo/apps/worker/.env": `DATABASE_URL=${local}\n`,
       "/repo/packages/db/.env": `DATABASE_URL=${local}\n`,
     });
+
     expect((await inspectRepoDir("/repo", fakeExists([]), tree, files)).detectedConnection).toBe(local);
   });
 

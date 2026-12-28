@@ -29,6 +29,7 @@ const H = vi.hoisted(() => {
     initialId: null as string | null,
     windows: [] as Array<{ isDestroyed: () => boolean; webContents: { send: ReturnType<typeof vi.fn> } }>,
   };
+
   const listDatabases = vi.fn(async () => []);
   const listWorktrees = vi.fn(async () => []);
   const leftOverDbs = vi.fn(async () => new Map());
@@ -43,6 +44,7 @@ const H = vi.hoisted(() => {
   const createPooledConnector = vi.fn((cs: string) => ({ connectionString: cs, end: vi.fn(async () => {}), query: vi.fn() }));
   const buildMigrationAdapter = vi.fn(() => ({ kind: "none" }));
   const notifyDbDown = vi.fn();
+
   const buildTopology = vi.fn(async (deps: TopologyDeps) => {
     // Invoke every deps arrow so topologyDepsFor's closures are covered.
     await deps.listDatabases();
@@ -56,14 +58,18 @@ const H = vi.hoisted(() => {
     await deps.listTreeDirectories("/repo", "HEAD", "prisma/migrations");
     await deps.readTreeFile("/repo", "HEAD", "drizzle/meta/_journal.json");
     deps.connectionStringForDb("db");
+
     if (state.gate) {
       await state.gate;
     }
+
     if (state.throw) {
       throw new Error("boom");
     }
+
     return { ...state.graph };
   });
+
   return {
     state,
     listDatabases,
@@ -85,6 +91,7 @@ const H = vi.hoisted(() => {
 });
 
 vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => H.state.windows } }));
+
 vi.mock("@branchkit/node/git", () => ({
   defaultBranchRef: H.defaultBranchRef,
   getWorktreeGitInfo: H.getWorktreeGitInfo,
@@ -92,18 +99,22 @@ vi.mock("@branchkit/node/git", () => ({
   listTreeDirectories: H.listTreeDirectories,
   readTreeFile: H.readTreeFile,
 }));
+
 vi.mock("@branchkit/node/left-over", () => ({ leftOverDbs: H.leftOverDbs }));
 vi.mock("@branchkit/node/origin-migrations", () => ({ resolveMainBranch: H.resolveMainBranch }));
 vi.mock("@branchkit/node/worktree-link", () => ({ listLocalBranches: H.listLocalBranches, listWorktreesWithTokens: H.listWorktrees }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: H.buildMigrationAdapter }));
 vi.mock("./notifications", () => ({ notifyDbDown: H.notifyDbDown }));
+
 vi.mock("@branchkit/node/pg-client", () => ({
   connectionStringForDb: H.connectionStringForDb,
   createPooledConnector: H.createPooledConnector,
   listDatabases: H.listDatabases,
 }));
+
 vi.mock("./snapshot-run-state", () => ({ snapshotRuns: { get: () => H.state.snapshot } }));
 vi.mock("./origin-fetch-state", () => ({ originFetchAttempts: { get: () => H.state.originFetch } }));
+
 vi.mock("./store", () => ({
   getConfigStore: () => ({
     get: (id: string) => H.state.projectsById[id] ?? null,
@@ -111,6 +122,7 @@ vi.mock("./store", () => ({
     getRefreshIntervalMs: () => 8000,
   }),
 }));
+
 vi.mock("./topology", () => ({ buildTopology: H.buildTopology }));
 
 const topo = await import("./topology-service");
@@ -303,6 +315,7 @@ describe("topology-service default instance", () => {
 
     // Hold the build so a poll stays in flight.
     let release: () => void = () => {};
+
     H.state.gate = new Promise<void>((r) => {
       release = r;
     });
@@ -331,9 +344,11 @@ describe("topology-service default instance", () => {
 
     // getAndWatch() whose active project changes mid-build skips applyGraph but still returns.
     let release2: () => void = () => {};
+
     H.state.gate = new Promise<void>((r) => {
       release2 = r;
     });
+
     const pending = topo.getAndWatch("x1"); // repoints active to x1, build gated
     topo.setActiveProject("x2"); // switch back to x2 while the getAndWatch build is in-flight
     H.state.gate = null;

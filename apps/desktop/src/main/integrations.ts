@@ -19,20 +19,24 @@ import { getCliInstallStatus } from "./cli-install";
 function configPathFor(repoDir: string, tool: IntegrationTool): string {
   const base = resolve(repoDir);
   const filePath = resolve(base, templateFor(tool).relativePath);
+
   // relativePath is a fixed constant, so this can only fire on programmer error —
   // but a path that writes outside the repo must be impossible, not just unlikely.
   if (!filePath.startsWith(base + sep)) {
     throw new Error(`integration config path escapes the repo: ${filePath}`);
   }
+
   return filePath;
 }
 
 /** That path, for a change to it. Refuses one that a link leads out of the repo, such as a `.claude` that is `~/.claude`: its hooks count for every repo. */
 function writablePathFor(repoDir: string, tool: IntegrationTool): string {
   const { relativePath } = templateFor(tool);
+
   if (leavesWorktree(repoDir, relativePath)) {
     throw new Error(`refusing to change ${relativePath}: it is a link to a file outside this repo, which other projects may use`);
   }
+
   return configPathFor(repoDir, tool);
 }
 
@@ -47,6 +51,7 @@ function readIfExists(filePath: string): string | null {
 function statusFor(repoDir: string, tool: IntegrationTool): IntegrationStatus {
   const template = templateFor(tool);
   const filePath = configPathFor(repoDir, tool);
+
   return {
     tool,
     label: template.label,
@@ -72,6 +77,7 @@ export function previewIntegration(repoDir: string, tool: IntegrationTool): Inte
   const filePath = writablePathFor(repoDir, tool);
   const existing = readIfExists(filePath);
   const after = mergeIntegration(tool, existing);
+
   return {
     after,
     changed: existing !== after,
@@ -87,6 +93,7 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
   const after = mergeIntegration(tool, readIfExists(filePath));
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, after);
+
   return getIntegrationsStatus(repoDir);
 }
 
@@ -94,10 +101,12 @@ export function applyIntegration(repoDir: string, tool: IntegrationTool): Integr
 export function removeIntegrationConfig(repoDir: string, tool: IntegrationTool): IntegrationsStatus {
   const filePath = writablePathFor(repoDir, tool);
   const existing = readIfExists(filePath);
+
   // No file → nothing of ours to remove; don't create one just to write "{}".
   if (existing !== null) {
     writeFileSync(filePath, removeIntegration(tool, existing));
   }
+
   return getIntegrationsStatus(repoDir);
 }
 
@@ -105,5 +114,6 @@ export function assertIntegrationTool(value: unknown): IntegrationTool {
   if (typeof value === "string" && (INTEGRATION_TOOLS as readonly string[]).includes(value)) {
     return value as IntegrationTool;
   }
+
   throw new Error(`unknown integration tool: ${String(value)}`);
 }

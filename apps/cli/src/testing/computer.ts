@@ -42,6 +42,7 @@ export interface Seat {
 function bundleIn(dir: string): string {
   const outfile = join(dir, "branchkit.cjs");
   const src = join(import.meta.dirname, "..");
+
   buildSync({
     bundle: true,
     define: { "import.meta.dirname": JSON.stringify(src) },
@@ -51,6 +52,7 @@ function bundleIn(dir: string): string {
     outfile,
     platform: "node",
   });
+
   return outfile;
 }
 
@@ -61,6 +63,7 @@ export function computerIn(dir: string): Computer {
   const own = `exec ${(PROGRAM === null ? [process.execPath, bundleIn(dir)] : [PROGRAM]).map(quoted).join(" ")}`;
   const install = (command = own): void => void programsIn(join(dir, "bin"), { branchkit: `${command} "$@"` });
   install();
+
   const env = {
     BRANCHKIT_NO_UPDATE_CHECK: "1",
     // Prisma asks its makers for a newer version, and tells them that it was used.
@@ -74,13 +77,17 @@ export function computerIn(dir: string): Computer {
     TERM: "xterm-256color",
     TMPDIR: dir,
   };
+
   const start: Computer["start"] = (cwd, line) => spawn("sh", ["-c", line], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   const run: Computer["run"] = (cwd, line) => ended(start(cwd, line));
+
   const ok: Computer["ok"] = async (cwd, line) => {
     const { code, err, out } = await run(cwd, line);
     expect(code, `${line}\n${out}\n${err}`).toBe(0);
+
     return out;
   };
+
   return {
     git: (cwd, ...args) =>
       execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
@@ -98,6 +105,7 @@ export function computerIn(dir: string): Computer {
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => (drawn += chunk));
       // The view starts every frame in the top left corner.
       const screen = (): string => stripVTControlCharacters(drawn.split("\u001B[H").at(-1) ?? "").replaceAll("\r", "");
+
       return {
         ended: ended(child),
         async sees(text) {
@@ -106,6 +114,7 @@ export function computerIn(dir: string): Computer {
             .catch(() => {
               throw new Error(`no ${JSON.stringify(text)} on the screen:\n${screen()}`);
             });
+
           return screen().split("\n");
         },
         type(keys) {

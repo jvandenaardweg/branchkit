@@ -35,8 +35,10 @@ const shape = (name: string, fields: Partial<TableSchemaDiff>): TableSchemaDiff 
 const column = (name: string, base: string | null, branch: string | null): ColumnDiff => {
   const side = (text: string | null) => {
     const [, type = "", notNull, value = null] = /^(.*?)( not null)?(?: = ([^]*))?$/.exec(text ?? "") ?? [];
+
     return text === null ? null : { default: value, notNull: notNull !== undefined, type };
   };
+
   return { base: side(base), branch: side(branch), change: base === null ? "added" : branch === null ? "removed" : "changed", name };
 };
 
@@ -55,6 +57,7 @@ const ESC = "\u001B[31m";
 
 describe("overviewLines", () => {
   const notCompared = "Not compared: views, functions, triggers, sequences, row level security";
+
   const diff = diffOf(
     [
       entry("audit", { mode: "counts-only", rowCount: { base: 1200, worktree: null }, status: "dropped" }),
@@ -111,6 +114,7 @@ describe("overviewLines", () => {
       "",
       notCompared,
     ]);
+
     expect(lostDataLine(diff, false)).toBe(
       "Data: 6 tables differ · 3 base rows will be overwritten · 1,201 base rows will be lost · base columns lost: users.legacy · not counted: rows of events, visits"
     );
@@ -119,6 +123,7 @@ describe("overviewLines", () => {
   it("names only the kind of rule that differs, and one enum value as one", () => {
     const check = { change: "added" as const, columns: ["at"], definition: "CHECK ((at > 0))" };
     const index = { change: "added" as const, definition: "btree (at)", unique: false };
+
     const lines = overviewLines(
       diffOf([], {
         enums: [{ change: "changed", name: "status", schema: "public", valuesOnlyInBase: ["void"], valuesOnlyInBranch: [] }],
@@ -126,6 +131,7 @@ describe("overviewLines", () => {
       }),
       false
     );
+
     expect(lines.slice(3)).toEqual([
       "  a      1 constraint  same",
       "  b      2 indexes     same",
@@ -151,6 +157,7 @@ describe("overviewLines", () => {
       "",
       notCompared,
     ]);
+
     expect(lostDataLine(diffOf([]), false)).toBe("Data: identical to base");
     // Red is for data that is lost.
     expect(lostDataLine(diffOf([]), true)).toBe("Data: identical to base");
@@ -167,6 +174,7 @@ describe("tableLines", () => {
       data: entry("orders", { counts: { added: 1, changed: 12, removed: 1 } }),
       schema: shape("orders", { columns: [column("note", "character varying(80)", "text"), column("coupon_id", null, "integer")] }),
     });
+
     const rows: DifferingRow[] = [
       changed,
       { change: "added", columns: [], pk: { id: "1047" } },
@@ -237,6 +245,7 @@ describe("tableLines", () => {
   it("lists every constraint, also of a column that was there, and pairs only what is about the same", () => {
     const added = (columns: string[], definition: string) => ({ change: "added" as const, columns, definition });
     const removed = (columns: string[], definition: string) => ({ change: "removed" as const, columns, definition });
+
     const schema = shape("orders", {
       columns: [column("code", null, "text"), column("note", "text", "character varying(9)")],
       constraints: [
@@ -250,6 +259,7 @@ describe("tableLines", () => {
         added(["price"], "CHECK ((price > 1))"),
       ],
     });
+
     expect(tableLines(item("orders", { schema }), [], false, 100).slice(3, -2)).toEqual([
       "  code    –          text, references codes(code)",
       "  note    text       varchar(9)",
@@ -264,6 +274,7 @@ describe("tableLines", () => {
 
   it("says nothing of more rows or of columns where there are none", () => {
     const data = entry("orders", { counts: { added: 1, changed: 0, removed: 0 } });
+
     expect(tableLines(item("orders", { data }), [{ change: "added", columns: [], pk: { id: "7" } }], false, 80)).toEqual([
       "orders compared with base",
       "",
@@ -289,6 +300,7 @@ describe("tableLines", () => {
         { change: "removed", definition: "btree (lower((status)::text))", unique: false },
       ],
     });
+
     const lines = tableLines(item("t", { schema }), [], false, 160);
 
     expect(lines.slice(3, 7)).toEqual([
@@ -297,7 +309,9 @@ describe("tableLines", () => {
       "  check   CHECK (((status)::text = 'a'::text))                   CHECK ((status = 'a'::text))",
       "  index   btree (lower((status)::text))                          btree (lower(status))",
     ]);
+
     const { constraints, indexes } = schema;
+
     expect(overviewLines(diffOf([], { tables: [shape("t", { constraints, indexes })] }), false)[3]).toBe(
       "  t      1 constraint, 1 index  same"
     );
@@ -309,6 +323,7 @@ describe("tableLines", () => {
       columns: [column("id", null, "bigint not null = nextval('coupons_id_seq'::regclass)")],
       constraints: [{ change: "added", columns: ["id"], definition: "PRIMARY KEY (id)" }],
     });
+
     const data = entry("coupons", { counts: { added: 0, changed: 0, removed: 0 }, mode: "counts-only", status: "new" });
 
     expect(tableLines(item("coupons", { data, schema }), [], false, 80)).toEqual([
@@ -319,7 +334,9 @@ describe("tableLines", () => {
       "",
       "  It has no rows.",
     ]);
+
     const gone = entry("audit", { mode: "counts-only", rowCount: { base: 3, worktree: null }, status: "dropped" });
+
     expect(tableLines(item("audit", { data: gone, schema: shape("audit", { change: "removed" }) }), [], false, 80)).toEqual([
       "audit is only in base",
       "",
@@ -334,9 +351,11 @@ describe("tableLines", () => {
       tableLines(item("events", { data: entry("events", { rowCount: { base: 5, worktree: 6 }, ...fields }) }), [], false, 200)[2];
 
     expect(note({ mode: "counts-only" })).toBe("  Rows: 6 instead of 5. They can't be listed without a primary key that both have.");
+
     expect(note({ mode: "too-large" })).toBe(
       "  Rows: 6 instead of 5. Over 500,000 are too many to compare one by one. For one of them: branchkit diff events <id>"
     );
+
     expect(tableLines(item("events", {}), [], false, 80)).toEqual(["events compared with base", "", "  The same in both."]);
   });
 
@@ -357,6 +376,7 @@ describe("tableLines", () => {
 
 describe("rowLines", () => {
   const row = (base: RowDiff["base"], worktree: RowDiff["worktree"]): RowDiff => ({ base, pk: { id: "7" }, worktree });
+
   const lines = (base: RowDiff["base"], worktree: RowDiff["worktree"], columns = 80): string[] =>
     rowLines("orders", row(base, worktree), false, columns);
 
@@ -374,6 +394,7 @@ describe("rowLines", () => {
       "",
       "  The other 2 columns are the same.",
     ]);
+
     expect(lines({ a: "1" }, { a: "1" })).toEqual(["orders 7 compared with base", "", "  The same in both."]);
   });
 
@@ -386,6 +407,7 @@ describe("rowLines", () => {
       "",
       "  The other column is empty.",
     ]);
+
     expect(lines({}, null)).toEqual(["orders 7 is only in base", "", "  It has no other columns."]);
   });
 
@@ -398,11 +420,14 @@ describe("rowLines", () => {
       "  v.gone  null  –",
       "  v.new   –     []",
     ]);
+
     // Positions say nothing in a list that got longer.
     expect(shown('{"l": [1, 2]}', '{"l": [0, 1, 2]}')).toEqual(["  v.l     [1,2]  [0,1,2]"]);
+
     expect(shown('{"n":10000000000000000001,"x":1}', '{"n":10000000000000000002,"x":2}')).toEqual([
       '  v       {"n":10000000000000000001,"x":1}  {"n":10000000000000000002,"x":2}',
     ]);
+
     expect(shown('{"n":12345678901.1234561,"x":1}', '{"n":12345678901.1234567,"x":2}')[0]).toContain("12345678901.1234567");
     expect(shown('{"a": 1, "b": 2}', '{"b": 2, "a": 1}')).toEqual(['  v       {"a": 1, "b": 2}  {"b": 2, "a": 1}']);
     expect(shown("{a,b}", "{a,c}")).toEqual(["  v       {a,b}  {a,c}"]);
@@ -425,6 +450,7 @@ describe("rowLines", () => {
     expect(drawn.length).toBeLessThanOrEqual(3 + 5 + 2);
     expect(drawn.at(-1)).toBe("  Long values are cut. In full: branchkit diff --json orders 7");
     expect(Math.max(...drawn.slice(0, -1).map((line) => line.length))).toBeLessThanOrEqual(60);
+
     expect(lines({ note: "one two three four five six" }, { note: "one two three four five seven" }, 40).slice(3)).toEqual([
       "  note    one two three   one two three",
       "          four five six   four five",
@@ -434,6 +460,7 @@ describe("rowLines", () => {
 
   it("cuts a value that fits by its length, but not in the lines its words need", () => {
     const words = (first: string): string => [first, ...Array.from({ length: 5 }, (_, index) => `${index}${"x".repeat(9)}`)].join(" ");
+
     expect(lines({ v: words("before-it.") }, { v: words("after-it..") }, 50).slice(3)).toEqual([
       "  v       before-it.           after-it..",
       "          0xxxxxxxxx           0xxxxxxxxx",
@@ -455,6 +482,7 @@ describe("rowLines", () => {
     expect(rowLines("orders", row({ v: "a, b" }, { v: "a; b" }), true, 80)[3]).toBe(
       "  v       a\u001B[31m,\u001B[39m b  a\u001B[32m;\u001B[39m b"
     );
+
     expect(rowLines("orders", row({ v: "a b" }, { v: "a bc" }), true, 80)[3]).toBe(
       "  v       a \u001B[31mb\u001B[39m   a \u001B[32mbc\u001B[39m"
     );
@@ -462,6 +490,7 @@ describe("rowLines", () => {
 
   it("leaves the words between two that differ as they are, the same ones on both sides", () => {
     const [red, green] = [31, 32].map((code) => (word: string) => `\u001B[${code}m${word}\u001B[39m`);
+
     const line = rowLines(
       "orders",
       row({ v: "ships in three days, with a two year warranty" }, { v: "ships in one day, with a five year warranty" }),
@@ -516,16 +545,19 @@ describe("rowLines", () => {
 describe("text from a database", () => {
   it("can't move the cursor or colour the terminal", () => {
     const events = { schema: "public", table: `t${ESC}` };
+
     const schema = shape("t", {
       columns: [column(`c${ESC}`, null, "text = 'a\nb'::text")],
       constraints: [{ change: "added", columns: [], definition: `CHECK (a <> '${ESC}')` }],
       indexes: [{ change: "added", definition: "btree (a) WHERE a <> '\n'", unique: false }],
       ref: events,
     });
+
     const enums = [{ change: "added" as const, name: `e${ESC}`, schema: "public", valuesOnlyInBase: [], valuesOnlyInBranch: [`v${ESC}`] }];
     const data = entry("t", { columnsOnlyInBase: [`c${ESC}`], counts: { added: 0, changed: 1, removed: 0 }, ref: events });
     const diff = diffOf([data], { enums, tables: [schema] }, { onlyInBase: [], onlyInBranch: [`m${ESC}`] });
     const pk = { id: `k${ESC}` };
+
     const all = [
       ...overviewLines({ ...diff, branch: `b${ESC}` }, false),
       ...tableLines(item("t", { data, schema }), [{ change: "changed", columns: [`c${ESC}`], pk }], false, 80),

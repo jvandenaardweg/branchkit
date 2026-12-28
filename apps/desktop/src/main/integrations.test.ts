@@ -23,6 +23,7 @@ describe("integrations FS wiring", () => {
     const repo = await tmpRepo();
 
     const before = getIntegrationsStatus(repo);
+
     expect(before.tools.map((t) => [t.tool, t.state])).toEqual([
       ["claude", "not-configured"],
       ["cursor", "not-configured"],
@@ -114,15 +115,18 @@ describe("a config that a link leads out of the repo", () => {
     const [repo, home] = [await tmpRepo(), await tmpRepo()];
     const settings = join(home, "settings.json");
     await writeFile(settings, "{}");
+
     if (kind === "folder") {
       await symlink(home, join(repo, ".claude"));
     } else {
       await mkdir(join(repo, ".claude"));
       await symlink(settings, join(repo, ".claude", "settings.json"));
     }
+
     for (const change of [previewIntegration, applyIntegration, removeIntegrationConfig]) {
       expect(() => change(repo, "claude")).toThrow("it is a link to a file outside this repo");
     }
+
     expect(await readFile(settings, "utf8")).toBe("{}");
     expect(await readdir(home)).toEqual(["settings.json"]);
     expect(getIntegrationsStatus(repo).tools).toHaveLength(3);

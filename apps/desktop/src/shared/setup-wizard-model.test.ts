@@ -48,6 +48,7 @@ describe("planWizardSteps", () => {
     const bothDetected = planWizardSteps(
       status("installed", [tool("claude", "not-configured", true), tool("cursor", "not-configured", true)])
     );
+
     expect(bothDetected.tools).toEqual(["claude", "cursor"]);
 
     const noneDetected = planWizardSteps(status("installed", [CLAUDE_UNSET, CURSOR_UNSET]));

@@ -7,6 +7,7 @@ import { type Releases, startReleases } from "../testing/releases";
 const [newest] = ownChangelog();
 
 const running = vi.hoisted(() => ({ version: "0.2.0" }));
+
 vi.mock("../version", () => ({
   get VERSION() {
     return running.version;
@@ -37,6 +38,7 @@ describe("branchkit changelog", () => {
     running.version = "0.1.0";
     await cli("skill");
     running.version = "0.2.0";
+
     for (const _time of ["first", "second"]) {
       const { out } = await cli("changelog", "--json");
       expect(JSON.parse(out)).toMatchObject({ from: "0.1.0", to: "0.2.0" });
@@ -69,6 +71,7 @@ describe("branchkit changelog", () => {
       err: "",
       out: "nothing changed since 99.0.0: this is branchkit 0.2.0",
     });
+
     expect(JSON.parse((await cli("changelog", "99.0.0", "--json")).out)).toEqual({ from: "99.0.0", to: "0.2.0", changes: [] });
   });
 });

@@ -25,7 +25,9 @@ const tables = [
   entry("events", { mode: "counts-only", pk: null }),
   entry("orders", { counts: { added: 0, changed: 1030, removed: 0 } }),
 ];
+
 const text = { default: null, notNull: false, type: "text" };
+
 const diff: BranchDiff = {
   base: "shop_development",
   branch: "coupons",
@@ -48,11 +50,13 @@ const diff: BranchDiff = {
     ],
   },
 };
+
 const orders: DifferingRow[] = Array.from({ length: 30 }, (_, index) => ({
   change: "changed",
   columns: ["status", "total"],
   pk: { id: String(index + 1) },
 }));
+
 const row: RowDiff = {
   base: Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`c${index}`, "old"])),
   pk: { id: "1" },
@@ -75,6 +79,7 @@ const openView = (fields: Partial<DiffView> = {}): DiffView => ({
 const draw = (view: DiffView, { height, width } = SIZE): string[] => {
   const { lines, ...drawn } = diffPage(view, false, width, height, NOW);
   Object.assign(view, drawn);
+
   return lines;
 };
 
@@ -86,6 +91,7 @@ const press = (view: DiffView, keys: string, size = SIZE): string[] =>
     .reduce<string[]>(
       (_, name) => {
         Object.assign(view, diffKey(view, { name }));
+
         return draw(view, size);
       },
       draw(view, size)
@@ -140,6 +146,7 @@ describe("the steps", () => {
 
     view.values = row;
     const lines = press(view, "down down");
+
     expect(lines.slice(0, 5)).toEqual([
       "shop  ›  coupons  ›  orders  ›  1",
       "",
@@ -147,6 +154,7 @@ describe("the steps", () => {
       "  c2      old   new",
       "  c3      old   new",
     ]);
+
     expect(lines.slice(-3)).toEqual(["  ↓ 10 more", "─".repeat(70), " [↑↓] scroll   [esc] back to the rows"]);
     expect(press(view, "space space space").at(-4)).toBe("  c19     old   new");
   });
@@ -175,6 +183,7 @@ describe("the steps", () => {
       " [↑↓] select   [enter] open the table   [esc] back to the databases",
       " [↑↓] select   [enter] open   [esc] back",
     ];
+
     const keys = (width: number): string | undefined => draw(openView(), { height: 14, width }).at(-1);
     expect([keys(long.length + 1), keys(long.length - 1)]).toEqual([long, short]);
   });
@@ -200,6 +209,7 @@ describe("diffPage", () => {
     ]) {
       const view = openView();
       press(view, "down down enter", { height, width });
+
       for (const [keys, selected] of [
         ["space ".repeat(20), /^❯ …/],
         ["pageup", /^❯ (\d|note)/],
@@ -208,6 +218,7 @@ describe("diffPage", () => {
         expect(lines).toHaveLength(height);
         expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(width);
         expect(lines[2]).toMatch(/^ {2}(ROW|COLUMN) /);
+
         if (height > 7) {
           expect(cursor(lines)).toMatch(selected);
         }
@@ -235,12 +246,14 @@ describe("diffPage", () => {
   it("says that rows are not listed only when some are not", () => {
     const table = { data: entry("orders", { counts: { added: 0, changed: 30, removed: 0 } }), name: "orders", ref: ref("orders") };
     const lines = draw(openView({ table }), { height: 60, width: 70 });
+
     expect(lines.slice(0, 4)).toEqual([
       "shop  ›  coupons  ›  orders",
       "",
       "  ROW           COLUMNS THAT DIFFER",
       "❯ 1    changed  status, total",
     ]);
+
     expect(lines.slice(32, 35)).toEqual(["  30   changed  status, total", "", ""]);
     const some = draw(openView({ rows: new Map([[tableKey(ref("orders")), orders.slice(0, 29)]]), table }), { height: 60, width: 70 });
     expect(some.slice(31, 35)).toEqual(["  29   changed  status, total", "", "  … 1 more, not listed here", ""]);
@@ -285,6 +298,7 @@ describe("diffPage", () => {
 
   it("says so when nothing differs", () => {
     const same = { ...diff, data: { ...diff.data, tables: [] }, migrations: null, schema: { enums: [], tables: [] } };
+
     expect(
       draw(openView({ diff: same }))
         .join(" ")

@@ -108,6 +108,7 @@ describe("runBackupDrop", () => {
     await expect(runBackupDrop({ json: false, name: "app_wt_feature_foo", yes: true }, deps, () => {})).rejects.toThrow(
       /not a backup database/
     );
+
     await expect(runBackupDrop({ json: false, name: "app_dev", yes: true }, deps, () => {})).rejects.toThrow(/not a backup database/);
   });
 
@@ -220,8 +221,10 @@ describe("runSweep", () => {
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     seedWorktreeDb(pg, "app_wt_old");
+
     deps.confirm = () => {
       delete leftOver.app_wt_gone;
+
       return Promise.resolve(true);
     };
 

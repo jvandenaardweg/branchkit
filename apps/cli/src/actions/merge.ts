@@ -38,31 +38,40 @@ export const verbOf = (from: MergeSide): "merge" | "sync" => (from === "branch" 
 async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
   const problem = migrationsProblem(context.migration, context.settings.main);
+
   if (problem !== null) {
     throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
+
   const migrations = await compareMigrations(context, branchDb, journals);
+
   if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
     return;
   }
+
   const { onlyInBase, onlyInBranch } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
+
   /** What `database` lacks, and how it gets that. */
   const describe = async (database: string, other: string, names: string[], how: (run: string) => string): Promise<string[]> => {
     if (names.length === 0) {
       return [];
     }
+
     const { migrateCommand } = ctx.migrations;
     const passed = (await ctx.migrations.listPassedOver?.(ctx.connector, database, names, journals)) ?? [];
+
     const commands = [
       ...(passed.length > 0
         ? [`psql -1 -v ON_ERROR_STOP=1 ${passed.map(({ file, record }) => `-f ${quoted(file)} -c "${record}"`).join(" ")}`]
         : []),
       ...(passed.length < names.length ? [migrateCommand] : []),
     ];
+
     // Without `run`, the shell or an env file can lead it to another branch's database.
     const run = `run ${commands.map((command) => `\`branchkit run -- ${command}\``).join(" and then ")}`;
     const skipped = passed.map(({ name }) => name).join(", ");
+
     return [
       `${database} lacks migrations that ${other} has: ${names.join(", ")}`,
       how(run),
@@ -73,6 +82,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
         : []),
     ];
   };
+
   const lines = [
     ...(await describe(
       naming.baseDbName,
@@ -87,11 +97,13 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
       (run) => `Merge the main branch into the code of ${branchPath ?? "its worktree"} and ${run} there, then merge the data`
     )),
   ];
+
   throw new RefusalError(lines.join("\n"), { code: "MIGRATIONS_DIFFER" });
 }
 
 export function looseText({ column, direct, example, of, rows, table }: LooseId, into: string): string {
   const said = `${table}.${column} seems to hold the id of a row of ${of.join(" or ")} that stays behind, in ${plural(rows, "row")} (${example}). In ${into} that is another row, or none`;
+
   return `${said}. If it is one, leave the table out with --skip ${quoted(table)}${direct ? ", or give the column a foreign key" : ""}`;
 }
 
@@ -105,6 +117,7 @@ export function resultOf({ ctx, naming }: CliContext, plan: MergePlan, { branchD
   const into = target === "base" ? base : branchDb;
   // Of base's own rows, nothing is lost with the branch.
   const about = from === "branch" ? aboutStayed({ from: branchDb, into, stayed: plan.stayed }, ctx.shareCounters !== undefined) : null;
+
   return {
     conflicts: plan.conflicts.map((conflict) => ({
       because: conflict.because,
@@ -141,6 +154,7 @@ function alwaysSkipped(context: CliContext, folder: string): { notes: string[]; 
   const { project, saved } = settings.at(folder).merge;
   const [theirs, own] = [project, saved].map((merge) => mergeFlags(merge).join(" "));
   const file = shownSettings(context);
+
   return {
     notes: [
       ...(theirs === "" ? [] : [`with ${theirs}, from the project's ${SETTINGS_FILENAME}`]),
@@ -179,6 +193,7 @@ export async function openMerge<Takes extends Take[], T>(
   const dirs = branchPath === null ? [mainWorktreeRoot] : [branchPath, mainWorktreeRoot];
   await assertSameMigrations(context, place, dirs);
   await assertCanMerge(connectionString, base);
+
   return withBranchLock(ctx, branch, async () => {
     signal?.throwIfAborted();
     const { connector, migrations: adapter, onEvent } = ctx;
@@ -189,9 +204,11 @@ export async function openMerge<Takes extends Take[], T>(
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);
     const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
     ctx.onEvent({ ...finding, type: "step:start" });
+
     return withMerge({ base, branch, connectionString, from, remembered: settings.skip, signal, skip, start }, async (merge) => {
       const plans = await merge.plan(...takes);
       ctx.onEvent({ ...finding, type: "step:done" });
+
       return fn({ merge, notes, plans, settings });
     });
   });
@@ -205,15 +222,19 @@ export async function writeMerge(
   { isExact, shown, take }: { isExact: boolean; shown: MergePlan; take: Take }
 ): Promise<MergePlan & { merged: boolean }> {
   const { ctx, naming } = context;
+
   if (from === "base") {
     // Asked again: it can have been protected while the question was open.
     await assertNotProtectedDb(ctx.connector, branchDb);
   }
+
   const write = (): ReturnType<Merge["write"]> => merge.write(take, shown, isExact);
   const into = from === "branch" ? naming.baseDbName : branchDb;
   const written = await (shown.tables.length > 0 ? step(ctx, "write-changes", `write to ${into}`, write) : write());
+
   if (written.merged && from === "branch") {
     await noteLeftBehind(ctx, branchDb, written.stayed.length);
   }
+
   return written;
 }

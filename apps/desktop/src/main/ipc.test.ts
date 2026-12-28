@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // All collaborators of ipc.ts are module-level imports, so every one is mocked here.
 const h = vi.hoisted(() => {
   const fn = () => vi.fn();
+
   return {
     // electron
     ipcHandle: fn(),
@@ -77,27 +78,34 @@ vi.mock("electron", () => ({
   dialog: { showOpenDialog: h.showOpenDialog },
   shell: { openPath: h.openPath },
 }));
+
 vi.mock("node:fs", () => ({ existsSync: h.existsSync, statSync: h.statSync }));
+
 // Partial: only isBackupDbName is scripted — the unmocked ./data-diff module needs the
 // real devDbNameForBranch/assertSafeIdentifier (and core's data-diff engine runs for real).
 vi.mock("@branchkit/core/worktree-naming", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@branchkit/core/worktree-naming")>()),
   isBackupDbName: h.isBackupDbName,
 }));
+
 vi.mock("@branchkit/core/env-injection", () => ({ detectInjectionTarget: h.detectInjectionTarget }));
+
 vi.mock("@branchkit/core/worktree-ops", () => ({
   backupBehindMain: h.backupBehindMain,
   listManagedDbs: h.listManagedDbs,
   setWorktreeDbProtected: h.setWorktreeDbProtected,
 }));
+
 vi.mock("./store", () => ({ getConfigStore: h.getConfigStore }));
 vi.mock("./app-url-policy", () => ({ appUrlPolicy: h.appUrlPolicy, isAppRendererUrl: h.isAppRendererUrl }));
 vi.mock("./cli-config", () => ({ syncCliProjectsFile: h.syncCliProjectsFile }));
+
 vi.mock("./cli-install", () => ({
   getCliInstallStatus: h.getCliInstallStatus,
   installCliShim: h.installCliShim,
   uninstallCliShim: h.uninstallCliShim,
 }));
+
 vi.mock("@branchkit/node/git", () => ({
   // There is no repo: git can't say what it has on the branches.
   execGit: () => Promise.reject(new Error("not a git repository")),
@@ -107,12 +115,14 @@ vi.mock("@branchkit/node/git", () => ({
   listWorktrees: h.listWorktrees,
   pruneWorktrees: h.pruneWorktrees,
 }));
+
 vi.mock("./integrations", () => ({
   applyIntegration: h.applyIntegration,
   assertIntegrationTool: h.assertIntegrationTool,
   getIntegrationsStatus: h.getIntegrationsStatus,
   previewIntegration: h.previewIntegration,
 }));
+
 vi.mock("./login-items", () => ({ getLoginItemState: h.getLoginItemState, setOpenAtLogin: h.setOpenAtLogin }));
 vi.mock("./migration-diff", () => ({ worktreeMigrationDiff: h.worktreeMigrationDiff }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: h.buildMigrationAdapter }));
@@ -151,23 +161,28 @@ const store = {
 function trustedEvent(extra: Record<string, unknown> = {}) {
   const frame = { url: "app://renderer/index.html" };
   const sender = { mainFrame: frame, isDestroyed: () => false, send: vi.fn() };
+
   return { senderFrame: frame, sender, ...extra };
 }
 
 /** Map of every registered invoke channel -> its (sender-validating) wrapper. */
 function invokeHandlers(): Map<string, (event: unknown, ...args: unknown[]) => unknown> {
   const map = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+
   for (const [ch, fn] of h.ipcHandle.mock.calls) {
     map.set(ch as string, fn as (event: unknown, ...args: unknown[]) => unknown);
   }
+
   return map;
 }
 
 function onHandlers(): Map<string, (event: unknown, ...args: unknown[]) => unknown> {
   const map = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+
   for (const [ch, fn] of h.ipcOn.mock.calls) {
     map.set(ch as string, fn as (event: unknown, ...args: unknown[]) => unknown);
   }
+
   return map;
 }
 
@@ -281,12 +296,14 @@ describe("projects channels", () => {
     h.getMainWorktreeRoot.mockResolvedValue("/repo/main");
     h.detectInjectionTarget.mockReturnValue({ targetFile: ".envrc", format: "shell" });
     h.existsSync.mockReturnValue(true); // the detected file exists → willCreate false
+
     await expect(call(IPC.projectsPreviewInjection, "p1")).resolves.toEqual({
       targetFile: ".envrc",
       format: "shell",
       willCreate: false,
       worktreeName: "main",
     });
+
     expect(h.getMainWorktreeRoot).toHaveBeenCalledWith(PROJECT.repoDir);
     expect(h.detectInjectionTarget).toHaveBeenCalledWith("/repo/main");
   });
@@ -343,6 +360,7 @@ describe("backupsBehindMain", () => {
     h.getMainWorktreeRoot.mockResolvedValue("/repo");
     h.backupBehindMain.mockResolvedValue(["mig_2"]);
     await expect(call(IPC.backupsBehindMain, "p1", "app_dev_bak_1")).resolves.toEqual(["mig_2"]);
+
     expect(h.backupBehindMain).toHaveBeenCalledWith(
       { adapter: PROJECT.migration },
       { connector: PROJECT.baseConnectionString },
@@ -395,8 +413,10 @@ describe("actionRun / actionCancel", () => {
   it("streams events to a live sender and delegates to runProjectAction", async () => {
     h.runProjectAction.mockImplementation(({ onEvent }: { onEvent: (e: unknown) => void }) => {
       onEvent({ type: "stdout", data: "hi" });
+
       return Promise.resolve({ code: 0 });
     });
+
     const event = trustedEvent();
     const payload = { projectId: "p1", runId: "r1", request: { kind: "refresh" } };
     await expect(handlers.get(IPC.actionRun)?.(event, payload)).resolves.toEqual({ code: 0 });
@@ -406,8 +426,10 @@ describe("actionRun / actionCancel", () => {
   it("skips sending events when the sender is destroyed", async () => {
     h.runProjectAction.mockImplementation(({ onEvent }: { onEvent: (e: unknown) => void }) => {
       onEvent({ type: "stdout", data: "hi" });
+
       return Promise.resolve({ code: 0 });
     });
+
     const send = vi.fn();
     const frame = { url: "app://renderer" };
     const event = { senderFrame: frame, sender: { mainFrame: frame, isDestroyed: () => true, send } };
@@ -549,12 +571,14 @@ describe("dbSetProtected", () => {
   it("sets protection and forces a re-poll for a valid name", async () => {
     h.setWorktreeDbProtected.mockResolvedValue(undefined);
     await call(IPC.dbSetProtected, "p1", "app_dev_wt_foo", true);
+
     expect(h.setWorktreeDbProtected).toHaveBeenCalledWith(
       { connector: PROJECT.baseConnectionString },
       PROJECT.naming,
       "app_dev_wt_foo",
       true
     );
+
     expect(h.refreshNow).toHaveBeenCalledTimes(1);
   });
 });
@@ -632,6 +656,7 @@ describe("data diff channels", () => {
     { branch: "main", head: "aaa", isMain: true, path: "/repo" },
     { branch: "feature", head: "bbb", isMain: false, path: "/repo/wt" },
   ];
+
   /** Lists the worktree's database, and answers just enough of the engine's SQL for an empty two-database diff. */
   const emptyDiffConnector = {
     withClient: (_db: string, fn: (client: { query: (text: string) => Promise<{ rows: object[] }> }) => unknown) =>

@@ -42,14 +42,17 @@ const quoted = (value: string): string => `'${value.replaceAll("\\", "\\\\").rep
 
 async function withDatabases<T>(connectionString: string, names: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
   const clients = names.map((name) => new Client(clientConfigFor(connectionString, name)));
+
   for (const client of clients) {
     // The query that runs into a lost connection reports it; an idle one must not crash the process.
     client.on("error", () => {});
   }
+
   try {
     await Promise.all(clients.map((client) => client.connect()));
     // Not the project's own: we can be a superuser, and must not run a function or operator that somebody else put there.
     await Promise.all(clients.map((client) => client.query("SET search_path = pg_catalog, pg_temp")));
+
     return await fn(...clients);
   } finally {
     await Promise.all(clients.map((client) => client.end()));
@@ -86,25 +89,33 @@ async function findRoute(client: Client, base: string): Promise<string> {
     client,
     `SELECT current_setting('port') AS port, current_setting('unix_socket_directories') AS sockets, system_identifier::text AS server FROM pg_control_system()`
   );
+
   const hosts = [...sockets.split(",").map((dir) => dir.trim()), "127.0.0.1", "::1"].filter(Boolean);
   let reason: unknown;
+
   for (const host of hosts) {
     const target = `host=${quoted(host)} port=${port} dbname=${quoted(base)} user=${ROLE} application_name=${APPLICATION_NAME} connect_timeout=2`;
     await client.query("SAVEPOINT route");
+
     try {
       await client.query(`SELECT pg_catalog.branchkit_connect('branchkit_try', $1 || ${PASSWORD_SQL})`, [target]);
+
       await client.query(
         `SELECT * FROM pg_catalog.branchkit_ask('branchkit_try', 'SELECT pg_catalog.branchkit_count(''here'', NULL, ${server})') AS t(n bigint)`
       );
+
       await client.query("SELECT pg_catalog.branchkit_disconnect('branchkit_try')");
+
       return target;
     } catch (error) {
       reason ??= error;
       await client.query("ROLLBACK TO route");
     }
   }
+
   // The first way is the likely one. Of a connection that fails, the detail says why.
   const { detail, message } = reason as DatabaseError;
+
   throw new Error([message, detail].filter(Boolean).join(": "));
 }
 
@@ -114,17 +125,23 @@ export async function shareCounters(connectionString: string, base: string, bran
     if (!(await isSuperuser(client))) {
       return NOT_ALLOWED;
     }
+
     const known = new Set(
       (await inBase.query<CounterRow>(COUNTERS_SQL)).rows.map(({ column, sequence, table }) => `${table} ${column} ${sequence}`)
     );
+
     await runQuietly(client, [REMOVE_SQL]);
+
     const counters = (await client.query<CounterRow>(COUNTERS_SQL)).rows.filter(({ column, sequence, table }) =>
       known.has(`${table} ${column} ${sequence}`)
     );
+
     if (counters.length === 0) {
       return null;
     }
+
     await client.query("BEGIN");
+
     try {
       await openBase(inBase);
       await client.query([QUIET_SQL, ...LINK_SQL].join(";\n"));
@@ -132,9 +149,11 @@ export async function shareCounters(connectionString: string, base: string, bran
       const ledgers = await queryRow<Ledgers>(client, LEDGERS_SQL);
       await client.query(branchSql(target, ledgers, counters).join(";\n"));
       await client.query("COMMIT");
+
       return null;
     } catch (error) {
       await client.query("ROLLBACK");
+
       return messageOf(error);
     }
   });
@@ -146,6 +165,7 @@ export async function shareCounters(connectionString: string, base: string, bran
  */
 export async function readShared(client: Client): Promise<Map<string, string>> {
   const { rows } = await client.query<{ path: string[]; start: string }>(SHARED_SQL);
+
   return new Map(rows.map(({ path, start }) => [path.map(quoteIdent).join("."), start]));
 }
 
@@ -155,10 +175,12 @@ export async function isSharing(connectionString: string, database: string): Pro
     if ((await readShared(client)).size === 0) {
       return (await client.query(COUNTERS_SQL)).rowCount === 0 ? null : false;
     }
+
     const { isAnswered } = await queryRow<{ isAnswered: boolean }>(
       client,
       `SELECT pg_catalog.branchkit_base('here', NULL, system_identifier) IS NOT NULL AS "isAnswered" FROM pg_control_system()`
     );
+
     return isAnswered;
   });
 }
@@ -169,15 +191,19 @@ export async function keepCounters(connectionString: string, from: string, to: s
     if (!(await readAsked(old)).isAsked) {
       return null;
     }
+
     if (!(await isSuperuser(next))) {
       return NOT_ALLOWED;
     }
+
     await openBase(next);
     const { rows } = await old.query<CounterRow>(FILLED_SQL);
+
     await next.query("SELECT pg_catalog.branchkit_count('past', ARRAY[s], n) FROM unnest($1::text[], $2::bigint[]) AS u(s, n)", [
       rows.map(({ sequence }) => sequence),
       rows.map(({ last }) => last),
     ]);
+
     return null;
   });
 }

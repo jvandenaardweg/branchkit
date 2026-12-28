@@ -65,11 +65,14 @@ const BLOCKS: { name: string; use: string; code: string; picture: ReactNode }[] 
 /** Every block at a glance, for whoever works on the website. Only `pnpm dev` has this page, see routes/library.tsx. */
 export function LibraryPage() {
   const [round, setRound] = useState(0);
+
   useEffect(() => {
     const gone = new AbortController();
     startPictures({ reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: gone.signal });
+
     return () => gone.abort();
   }, [round]);
+
   return (
     <main className="body library">
       <header>

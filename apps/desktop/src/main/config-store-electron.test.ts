@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => {
   const encryptString = vi.fn((plain: string) => Buffer.from(`sealed:${plain}`));
   const decryptString = vi.fn((buf: Buffer) => buf.toString("utf8").replace(/^sealed:/, ""));
   const stores: Array<{ get(key: string): unknown }> = [];
+
   return { isEncryptionAvailable, encryptString, decryptString, stores };
 });
 

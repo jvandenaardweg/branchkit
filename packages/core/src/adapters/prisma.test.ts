@@ -18,12 +18,16 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
 
   it("reads the table of the schema that the connection names, quoted, also to detect Prisma", async () => {
     const asked: string[] = [];
+
     const connector = fakeConnector((text) => {
       asked.push(text);
+
       return Promise.resolve({ rows: [] });
     });
+
     await new PrismaMigrationAdapter(undefined, undefined, 'my "app"').listAppliedMigrations(connector, "db");
     await detectPrismaMigrations(connector, "db", "app");
+
     expect(asked).toEqual([
       expect.stringContaining('FROM "my ""app"""."_prisma_migrations" '),
       expect.stringContaining('FROM "app"."_prisma_migrations" '),
@@ -32,11 +36,14 @@ describe("PrismaMigrationAdapter.listAppliedMigrations", () => {
 
   it("treats a missing _prisma_migrations table (42P01) as no migrations applied", async () => {
     const adapter = new PrismaMigrationAdapter();
+
     const connector = fakeConnector(() => {
       const err = new Error("no table") as Error & { code: string };
       err.code = "42P01";
+
       return Promise.reject(err);
     });
+
     expect(await adapter.listAppliedMigrations(connector, "db")).toEqual([]);
   });
 
@@ -51,23 +58,28 @@ describe("PrismaMigrationAdapter.listMigrationsOnRef", () => {
   it("filters non-matching names and sorts, without reading any file", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     let readTreeFileCalled = false;
+
     const reader: RefTreeReader = {
       listTreeDirectories: (repoDir, ref, treePath) => {
         expect(repoDir).toBe("/repo");
         expect(ref).toBe("origin/main");
         expect(treePath).toBe("prisma/migrations");
+
         return Promise.resolve(["20260301000000_c", "not_a_migration", "20260101000000_a", "20260201000000_b"]);
       },
       readTreeFile: () => {
         readTreeFileCalled = true;
+
         return Promise.resolve(null);
       },
     };
+
     expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual([
       "20260101000000_a",
       "20260201000000_b",
       "20260301000000_c",
     ]);
+
     expect(readTreeFileCalled).toBe(false);
   });
 });
@@ -99,10 +111,12 @@ describe("PrismaMigrationAdapter.listOnDiskMigrations", () => {
   it("knows the names that Prisma's guides give a baseline and squashed migrations, on disk and on a ref", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const names = ["000000000000_squashed_migrations", "0_init", "20260101000000_add_users"];
+
     for (const name of names) {
       await mkdir(join(root, "prisma/migrations", name), { recursive: true });
       await writeFile(join(root, "prisma/migrations", name, "migration.sql"), `-- ${name}`);
     }
+
     const adapter = new PrismaMigrationAdapter();
     const onDisk = await adapter.listOnDiskMigrations(root);
     expect(onDisk).toEqual(names);
@@ -134,16 +148,19 @@ describe("PrismaMigrationAdapter.migrationsDir + readMigrationSql", () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
     await mkdir(join(root, "prisma/migrations/20260101000000_x"), { recursive: true });
+
     for (const name of ["draft", "x20260101000000_init", "2026_init", "../20260101000000_secret"]) {
       await mkdir(join(root, "prisma/migrations", name), { recursive: true });
       await writeFile(join(root, "prisma/migrations", name, "migration.sql"), "secret");
       expect(await adapter.readMigrationSql(root, name), name).toBeNull();
     }
+
     expect(await adapter.readMigrationSql(root, "20260101000000_x/../../20260101000000_secret")).toBeNull();
   });
 
   it("rejects unsafe or non-Prisma names without reading", async () => {
     const adapter = new PrismaMigrationAdapter("prisma/migrations");
+
     for (const bad of ["../../etc/passwd", "not_a_migration", "20260101000000/../../x", ""]) {
       expect(await adapter.readMigrationSql("/wt", bad)).toBeNull();
     }
@@ -155,8 +172,10 @@ describe("findPrismaMigrationsPath", () => {
     const at = (name: string, entries: Array<[name: string, isDirectory: boolean]>) =>
       findPrismaMigrationsPath("/root", (path) => {
         const inside = entries.map(([entry, isDirectory]) => ({ isDirectory, name: entry }));
+
         return path === "/root" ? [{ isDirectory: true, name }] : path === `/root/${name}` ? inside : [];
       });
+
     const lock = "migration_lock.toml";
     expect(await at("history", [[lock, false]])).toBe("history");
     expect(await at("history", [[lock, true]])).toBeNull();
@@ -185,10 +204,12 @@ describe("findPrismaMigrationsPath", () => {
 
   it("ignores node_modules and hidden directories", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
+
     for (const dir of ["node_modules/some-pkg/prisma/migrations", ".cache/prisma/migrations"]) {
       await mkdir(join(root, dir), { recursive: true });
       await writeFile(join(root, dir, "migration_lock.toml"), "provider = postgres");
     }
+
     expect(await findPrismaMigrationsPath(root)).toBeNull();
   });
 
@@ -200,12 +221,15 @@ describe("findPrismaMigrationsPath", () => {
 
   it("probes the conventional location first, skipping the repo walk entirely", async () => {
     const listed: string[] = [];
+
     const list: ListDirEntries = (path) => {
       listed.push(path);
+
       return path === join("/root", "prisma/migrations")
         ? [{ isDirectory: false, name: "migration_lock.toml" }]
         : [{ isDirectory: true, name: "src" }];
     };
+
     expect(await findPrismaMigrationsPath("/root", list)).toBe("prisma/migrations");
     // One probe readdir — the up-to-2000-dir BFS never started.
     expect(listed).toEqual([join("/root", "prisma/migrations")]);

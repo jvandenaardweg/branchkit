@@ -109,6 +109,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.attention).toEqual({ alert: false, count: 0 });
     expect(model.worktrees.map((w) => w.pill)).toEqual(["⚠ 1 pending", "no database"]);
   });
@@ -125,6 +126,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.attention).toEqual({ alert: true, count: 2 });
     expect(model.worktrees[2].promote.safe).toBe(true);
   });
@@ -144,6 +146,7 @@ describe("buildTrayModel", () => {
       ...snapshotNode({ ahead: 0, behind: 0 }),
       dataFreshness: { changedRows: 7, snapshotAt: null, state: "stale" as const },
     };
+
     expect(buildTrayModel(graph({ snapshot }), PROJECT, null).snapshot).toEqual({ label: "base has newer data", tone: "amber" });
   });
 
@@ -163,6 +166,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.snapshot).toEqual({ label: "refresh failed", tone: "red" });
   });
 
@@ -172,6 +176,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.snapshot).toEqual({ label: "restore failed", tone: "red" });
   });
 
@@ -188,6 +193,7 @@ describe("buildTrayModel", () => {
       name,
       sizeLabel: "1 MB",
     });
+
     const model = buildTrayModel(graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }), PROJECT, null);
     expect(model.orphans).toEqual({ count: 2, sweepable: 1 });
   });
@@ -200,6 +206,7 @@ describe("buildTrayModel", () => {
       name: `app_dev_gone_${i}`,
       sizeLabel: "1 GB",
     }));
+
     const clean = buildTrayModel(graph({ worktrees: [worktree()] }), PROJECT, null);
     const withOrphans = buildTrayModel(graph({ worktrees: [worktree()], orphans }), PROJECT, null);
     expect(withOrphans.overallTone).toBe(clean.overallTone);
@@ -219,6 +226,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.worktrees.map((w) => w.branch)).toEqual(["new", "mid", "old"]);
   });
 
@@ -228,11 +236,13 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     const amber = buildTrayModel(
       graph({ worktrees: [worktree({ migrations: migrations({ state: "pending", pending: ["m"] }) }), worktree()] }),
       PROJECT,
       null
     );
+
     const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT, null);
     const none = buildTrayModel(graph({ worktrees: [] }), PROJECT, null);
     expect(red.overallTone).toBe("red");
@@ -255,12 +265,14 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.overallTone).toBe("amber");
     expect(model.base).toEqual({ canMigrate: true, defaultBranchWorktreePath: "/repo", pending: 2 });
   });
 
   it("a stale main checkout surfaces a pull-main line with fetch age and raises overallTone to amber", () => {
     const builtAt = Date.parse("2026-07-18T12:00:00.000Z");
+
     const model = buildTrayModel(
       graph({
         worktrees: [worktree()],
@@ -273,6 +285,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       builtAt
     );
+
     expect(model.mainCheckout).toEqual({ label: "main checkout 1 migration behind origin — pull main (last fetch 2h ago)", tone: "amber" });
     expect(model.overallTone).toBe("amber");
   });
@@ -286,6 +299,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(inSync.mainCheckout).toBeNull();
     expect(inSync.overallTone).toBe("green");
 
@@ -297,6 +311,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(localOnly.mainCheckout).toBeNull();
   });
 
@@ -309,6 +324,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.overallTone).toBe("red");
   });
 

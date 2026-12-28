@@ -111,6 +111,7 @@ function BaseOverviewCard({
 }) {
   const base = graph.base;
   const pending = graph.baseMigrationStatus?.pending.length ?? 0;
+
   return (
     <Card variant="inset">
       <NodeCardHeader label="Base" name={base?.name ?? naming.baseDbName} onOpen={() => onSelect("base")} />
@@ -161,6 +162,7 @@ function SnapshotOverviewCard({
   const snapshot = graph.snapshot;
   const rebuilding = graph.snapshotState?.status === "rebuilding";
   const drift = snapshotDriftStatus(snapshot?.drift ?? null, snapshot?.dataFreshness ?? null);
+
   return (
     <Card variant="inset">
       <NodeCardHeader label="Snapshot" name={snapshot?.name ?? naming.snapshotDbName} onOpen={() => onSelect("snapshot")} />

@@ -9,20 +9,27 @@ import { type BranchWork, type MergedRequest, readBranchWork, readMergedCommits 
 import { clearGitCaches } from "./git";
 
 let repo: string;
+
 const git = (...args: string[]): string =>
   execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
+
 const commit = (message: string): string => {
   git("commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message);
+
   return git("rev-parse", "HEAD");
 };
+
 const start = (branch: string, from = "main"): string => git("switch", "-q", "-c", branch, from);
+
 /** Merge `branch` into main as GitHub does. */
 const merge = (branch: string, title: string, number = 12): void => {
   git("switch", "-q", "main");
   git("merge", "-q", "--no-ff", branch, "-m", `Merge pull request #${number} from shop/${branch}\n\n${title}`);
 };
+
 const read = async (): Promise<Map<string, BranchWork>> => {
   clearGitCaches();
+
   return (await readBranchWork(repo)) as Map<string, BranchWork>;
 };
 
@@ -31,6 +38,7 @@ beforeEach(() => {
   git("init", "-q", "-b", "main");
   commit("start");
 });
+
 afterEach(() => rmSync(repo, { force: true, recursive: true }));
 
 describe("readBranchWork", () => {
@@ -63,6 +71,7 @@ describe("readBranchWork", () => {
 
     const work = await read();
     expect(work.get("fix-tax")).toEqual({ commits: ["Add a sale price", "Fix the tax"], first: "Fix the tax", merged: null });
+
     for (const branch of ["add-sale", "new-cart"]) {
       expect(work.get(branch), branch).toEqual({ commits: ["Add a sale price"], first: "Add a sale price", merged: null });
     }
@@ -107,6 +116,7 @@ describe("readBranchWork", () => {
       merge("fix-tax", title, number);
       git("branch", "-q", "-D", "fix-tax");
     }
+
     git("branch", "fix-tax", "main^2");
     git("switch", "-q", "fix-tax");
     commit("One more");
@@ -129,6 +139,7 @@ describe("readBranchWork", () => {
       git("switch", "-q", "main");
       git("merge", "-q", "--no-ff", branch, "-m", message);
     }
+
     const work = await read();
     expect(work.get("add-sale")?.merged).toMatchObject({ number: "!7", title: "Add a sale price" });
     expect([work.get("fix-tax"), work.get("new-cart")].map((found) => found?.merged)).toEqual([null, null]);

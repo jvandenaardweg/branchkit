@@ -13,8 +13,10 @@ const electronMock = vi.hoisted(() => {
       return state.supported;
     }
   }
+
   return { state, FakeNotification };
 });
+
 vi.mock("electron", () => ({ Notification: electronMock.FakeNotification }));
 
 import { notifyDbDown, showNotification } from "./notifications";

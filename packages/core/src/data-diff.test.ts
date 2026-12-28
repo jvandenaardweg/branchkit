@@ -40,9 +40,11 @@ interface FakeTable {
 
 function djb2(text: string): number {
   let hash = 5381;
+
   for (let i = 0; i < text.length; i++) {
     hash = ((hash << 5) + hash + (text.codePointAt(i) ?? 0)) >>> 0;
   }
+
   return hash;
 }
 
@@ -56,6 +58,7 @@ function pkGreater(a: string[], b: string[]): boolean {
       return a[i] > b[i];
     }
   }
+
   return false;
 }
 
@@ -73,40 +76,51 @@ class FakeDataPg implements PgConnector {
     if (!this.dbs.has(database)) {
       this.dbs.set(database, []);
     }
+
     const client: SqlClient = {
       query: <R extends Record<string, unknown>>(text: string, values?: unknown[]) =>
         Promise.resolve(this.run(database, text, values) as { rows: R[] }),
     };
+
     return fn(client);
   }
 
   private table(db: string, sql: string): FakeTable {
     const match = sql.match(/FROM "([^"]+)"\."([^"]+)"/);
+
     if (!match) {
       throw new Error(`fake: no table in: ${sql}`);
     }
+
     const table = this.dbs.get(db)?.find((t) => t.ref.schema === match[1] && t.ref.table === match[2]);
+
     if (!table) {
       throw new Error(`fake: unknown table ${match[1]}.${match[2]} in ${db}`);
     }
+
     return table;
   }
 
   /** Hashes a row as `sql` does: by its columns, and by whether it has a value of its own in one of the new ones. */
   private rowHasher(sql: string): ((row: Record<string, string | null>) => string) | null {
     const [, list] = sql.match(/ROW\((.*?)\)::text(?:\)(?:,| AS)| COLLATE)/) ?? [];
+
     if (list === undefined) {
       return null;
     }
+
     const [plain, tests = ""] = list.split(", CASE WHEN ");
     const columns = [...plain.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+
     const hasOwn = (row: Record<string, string | null>) =>
       tests.split(" OR ").some((test) => test !== "" && this.isOwnValue(row, test)) || null;
+
     return (row) => String(djb2(JSON.stringify([...columns.map((column) => row[column]), hasOwn(row)])));
   }
 
   private isOwnValue(row: Record<string, string | null>, test: string): boolean {
     const [, column, given] = test.match(/"([^"]+)"::text IS DISTINCT FROM (?:NULL|'([^']*)'::text)/) ?? [];
+
     return row[column] !== (given ?? null);
   }
 
@@ -116,28 +130,37 @@ class FakeDataPg implements PgConnector {
     if (sql.startsWith("SET ")) {
       return { rows: [] };
     }
+
     if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS name")) {
       const tables = this.dbs.get(db) ?? [];
+
       return { rows: tables.map((t) => ({ name: t.ref.table, schema: t.ref.schema })) };
     }
+
     if (sql.includes("attmissingval")) {
       const columns = (this.dbs.get(db) ?? []).flatMap(({ ref, columns: names, given = {} }) =>
         names.map((name) => ({ given: name in given ? `'${given[name]}'::text` : null, name, schema: ref.schema, tbl: ref.table }))
       );
+
       return { rows: columns };
     }
+
     if (sql.startsWith("SELECT n.nspname AS schema, c.relname AS tbl")) {
       const tables = this.dbs.get(db) ?? [];
       const columns = (t: FakeTable) => (sql.includes("'jsonb'::regtype") ? (t.json ?? []) : t.columns);
       const names = sql.includes("FROM pg_index") ? (t: FakeTable) => t.pk : columns;
+
       return { rows: tables.flatMap((t) => names(t).map((name) => ({ name, schema: t.ref.schema, tbl: t.ref.table }))) };
     }
+
     if (sql.startsWith("SELECT count(*)::text AS n")) {
       const table = this.table(db, sql);
       const hash = this.rowHasher(sql);
       const fp = hash === null ? "0" : String(table.rows.reduce((sum, row) => sum + djb2(hash(row)), 0));
+
       return { rows: [{ fp, n: String(table.rows.length) }] };
     }
+
     if (sql.includes(" AS h FROM ")) {
       const table = this.table(db, sql);
       const hash = this.rowHasher(sql);
@@ -145,6 +168,7 @@ class FakeDataPg implements PgConnector {
       const cursor = sql.includes("WHERE") ? (values as string[]) : null;
       const sorted = [...table.rows].sort((a, b) => (pkGreater(pkOf(table, a), pkOf(table, b)) ? 1 : -1));
       const page = sorted.filter((row) => cursor === null || pkGreater(pkOf(table, row), cursor)).slice(0, limit);
+
       return {
         rows: page.map((row) => ({
           ...Object.fromEntries(pkOf(table, row).map((value, i) => [`k${i}`, value])),
@@ -152,14 +176,18 @@ class FakeDataPg implements PgConnector {
         })),
       };
     }
+
     if (sql.includes(") IN (")) {
       const table = this.table(db, sql);
       const wanted = new Set<string>();
       const flat = values as string[];
+
       for (let i = 0; i < flat.length; i += table.pk.length) {
         wanted.add(JSON.stringify(flat.slice(i, i + table.pk.length)));
       }
+
       const valueColumns = [...sql.matchAll(/(?:CASE WHEN )?"([^"]+)"::text[^,]*? AS v\d+/g)];
+
       const rows = table.rows
         .filter((row) => wanted.has(JSON.stringify(pkOf(table, row))))
         .map((row) => ({
@@ -171,8 +199,10 @@ class FakeDataPg implements PgConnector {
             ])
           ),
         }));
+
       return { rows };
     }
+
     throw new Error(`fake: unhandled SQL: ${sql}`);
   }
 }
@@ -222,6 +252,7 @@ describe("SQL builders", () => {
       'SELECT "a"::text AS k0, "b"::text AS k1, md5(ROW("a", "b", "v")::text) AS h FROM' +
         ' (SELECT * FROM "public"."users" WHERE ("a", "b") > ($1, $2) ORDER BY "a", "b" LIMIT 100) AS page ORDER BY "a", "b"'
     );
+
     expect(keysetPageSql(REF, ["id"], ['"id"'], false, 5)).toBe(
       'SELECT "id"::text AS k0, md5(ROW("id")::text) AS h FROM (SELECT * FROM "public"."users" ORDER BY "id" LIMIT 5) AS page ORDER BY "id"'
     );
@@ -232,6 +263,7 @@ describe("SQL builders", () => {
       'SELECT "a"::text AS k0, "b"::text AS k1, "v"::text AS v0 FROM "public"."users"' +
         ' WHERE ("a", "b") IN (($1, $2), ($3, $4)) ORDER BY "a", "b"'
     );
+
     expect(rowPageSql(REF, ["id"], ["v"], 1, (column) => `length("${column}")`)).toContain('length("v") AS v0');
   });
 });
@@ -260,6 +292,7 @@ describe("rollupTotals", () => {
       table({ mode: "too-large", rowCount: { base: 1000, worktree: 900 }, status: "differs" }),
       table({}),
     ]);
+
     expect(totals).toEqual({ addedRows: 12, baseRowsLost: 43, changedRows: 2, removedRows: 3, tablesDiffering: 5 });
   });
 });
@@ -285,10 +318,12 @@ describe("dataDiffSummaryLine", () => {
   it("reads green / amber / red by severity", () => {
     expect(dataDiffSummaryLine(diff(0, 0))).toEqual({ text: "Data: identical to base", tone: "green" });
     expect(dataDiffSummaryLine(diff(1, 0))).toEqual({ text: "Data: 1 table differs", tone: "amber" });
+
     expect(dataDiffSummaryLine(diff(5, 300))).toEqual({
       text: "Data: 5 tables differ · 300 base rows will be lost",
       tone: "red",
     });
+
     expect(dataDiffSummaryLine(diff(2, 1)).text).toBe("Data: 2 tables differ · 1 base row will be lost");
     expect(dataDiffSummaryLine(diff(2, 1234)).text).toBe("Data: 2 tables differ · 1,234 base rows will be lost");
   });
@@ -296,9 +331,12 @@ describe("dataDiffSummaryLine", () => {
   it("counts the rows of the base that get other values, which is no loss for sure", () => {
     const changed = (tablesDiffering: number, baseRowsLost: number, changedRows: number) => {
       const { totals, ...rest } = diff(tablesDiffering, baseRowsLost);
+
       return dataDiffSummaryLine({ ...rest, totals: { ...totals, changedRows } });
     };
+
     expect(changed(1, 0, 1)).toEqual({ text: "Data: 1 table differs · 1 base row will be overwritten", tone: "amber" });
+
     expect(changed(2, 3, 1200)).toEqual({
       text: "Data: 2 tables differ · 1,200 base rows will be overwritten · 3 base rows will be lost",
       tone: "red",
@@ -331,6 +369,7 @@ describe("dataDiffSummaryLine", () => {
       table("visits", { status: "differs" }),
       table("users", { counts: { added: 1, changed: 0, removed: 0 }, status: "differs" }),
     ];
+
     expect(dataDiffSummaryLine({ ...diff(2, 0), tables })).toEqual({
       text: "Data: 2 tables differ · not counted: rows of log.events, visits",
       tone: "red",
@@ -388,6 +427,7 @@ describe("computeDataDiff", () => {
 
     const { detail, summary } = await computeDataDiff(pg, "base", "wt");
     const users = summary.tables[0];
+
     expect(users).toMatchObject({
       counts: { added: 1, changed: 1, removed: 1 },
       mode: "rows",
@@ -396,6 +436,7 @@ describe("computeDataDiff", () => {
       status: "differs",
       truncated: false,
     });
+
     expect(summary.totals).toEqual({ addedRows: 1, baseRowsLost: 1, changedRows: 1, removedRows: 1, tablesDiffering: 1 });
     expect(detail[tableKey(REF)]).toMatchObject({ added: [["4"]], changed: [["2"]], removed: [["3"]] });
   });
@@ -407,11 +448,13 @@ describe("computeDataDiff", () => {
 
     const { summary } = await computeDataDiff(pg, "base", "wt");
     const byTable = Object.fromEntries(summary.tables.map((t) => [t.ref.table, t]));
+
     expect(byTable.avatars).toMatchObject({
       counts: { added: 1, changed: 0, removed: 0 },
       rowCount: { base: null, worktree: 1 },
       status: "new",
     });
+
     expect(byTable.audit_log).toMatchObject({ counts: null, rowCount: { base: 2, worktree: null }, status: "dropped" });
     expect(summary.totals.baseRowsLost).toBe(2);
     expect(summary.totals.addedRows).toBe(1);
@@ -429,6 +472,7 @@ describe("computeDataDiff", () => {
 
   it("excludes Prisma 8's own tables, but not one of yours with such a name", async () => {
     const pg = new FakeDataPg();
+
     for (const ref of [
       { schema: "prisma", table: "config" },
       { schema: "prisma", table: "contract" },
@@ -438,6 +482,7 @@ describe("computeDataDiff", () => {
     ]) {
       pg.addTable("wt", usersTable([], { ref }));
     }
+
     const { summary } = await computeDataDiff(pg, "base", "wt");
     expect(summary.tables.map((table) => table.ref)).toEqual([{ schema: "public", table: "ledger" }]);
   });
@@ -445,10 +490,12 @@ describe("computeDataDiff", () => {
   it("compares one table when asked for one", async () => {
     const pg = new FakeDataPg();
     const orders = { schema: "public", table: "orders" };
+
     for (const db of ["base", "wt"]) {
       pg.addTable(db, usersTable([userRow("1", `${db}@x.com`, "A")]));
       pg.addTable(db, usersTable([userRow("1", `${db}@x.com`, "A")], { ref: orders }));
     }
+
     const { summary } = await computeDataDiff(pg, "base", "wt", { only: orders });
     expect(summary.tables.map((table) => table.ref)).toEqual([orders]);
     expect(pg.sqlLog.some((entry) => entry.sql.includes('"users"'))).toBe(false);
@@ -458,6 +505,7 @@ describe("computeDataDiff", () => {
     const pg = new FakeDataPg();
     const rows = ["1", "2", "3", "4"].map((id) => userRow(id, `${id}@x.com`, "A"));
     pg.addTable("base", usersTable(rows));
+
     pg.addTable("wt", {
       ...usersTable(rows.map((row, i) => ({ ...row, coupon: i === 0 ? "SAVE10" : null, paid: ["f", "t", null, "f"][i] }))),
       columns: ["id", "email", "name", "coupon", "paid"],
@@ -469,6 +517,7 @@ describe("computeDataDiff", () => {
     expect(summary.tables[0]).toMatchObject({ counts: { added: 0, changed: 3, removed: 0 }, mode: "rows", status: "differs" });
     expect(summary.totals).toMatchObject({ changedRows: 3, tablesDiffering: 1 });
     expect(detail[tableKey(REF)].changed).toEqual([["1"], ["2"], ["3"]]);
+
     expect(await listDifferingRows(pg, "base", "wt", summary.tables[0], { detail, limit: 10 })).toEqual([
       { change: "changed", columns: ["coupon"], pk: { id: "1" } },
       { change: "changed", columns: ["paid"], pk: { id: "2" } },
@@ -478,6 +527,7 @@ describe("computeDataDiff", () => {
 
   it("tells columns apart on a table that has none on one side, or on both", async () => {
     const pg = new FakeDataPg();
+
     for (const [db, columns] of [
       ["base", []],
       ["wt", ["id"]],
@@ -485,7 +535,9 @@ describe("computeDataDiff", () => {
       pg.addTable(db, { columns: [], pk: [], ref: { schema: "public", table: "bare" }, rows: [] });
       pg.addTable(db, { columns: [...columns], pk: [], ref: REF, rows: [] });
     }
+
     const { summary } = await computeDataDiff(pg, "base", "wt");
+
     expect(summary.tables.map(({ columnsOnlyInWorktree, ref }) => [ref.table, columnsOnlyInWorktree])).toEqual([
       ["bare", []],
       ["users", ["id"]],
@@ -515,10 +567,12 @@ describe("computeDataDiff", () => {
     pg.addTable("base", { columns: [], pk: [], ref: bare, rows: [{}] });
     pg.addTable("wt", { columns: [], pk: [], ref: bare, rows: [{}] });
     const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+
     expect(summary.tables).toMatchObject([
       { columnsOnlyInBase: ["a"], columnsOnlyInWorktree: ["b"], mode: "counts-only", ref: REF, status: "differs" },
       { columnsOnlyInBase: [], columnsOnlyInWorktree: [], mode: "counts-only", ref: bare, status: "differs" },
     ]);
+
     expect(detail).toEqual({});
   });
 
@@ -558,22 +612,30 @@ describe("computeDataDiff", () => {
       const rows = ["1", "2", "3"].map((id) => userRow(id, "a@x.com", "A"));
       pg.addTable("base", usersTable(rows));
       pg.addTable("wt", usersTable(rows.map((row) => ({ ...row, name: "B" }))));
+
       for (const table of ["new_1", "new_2"]) {
         pg.addTable("wt", { columns: ["id"], pk: ["id"], ref: { schema: "public", table }, rows: [] });
       }
+
       const controller = new AbortController();
+
       const connector = interceptQueries(pg, async (query, text, values) => {
         const result = await query(text, values);
+
         if (abortAt(text)) {
           controller.abort();
         }
+
         return result;
       });
+
       await expect(computeDataDiff(connector, "base", "wt", { batchSize: 1, signal: controller.signal })).rejects.toThrow(
         DATA_DIFF_CANCELLED
       );
+
       return pg.sqlLog.map(({ sql }) => sql).filter((sql) => !sql.startsWith("SET ") && !sql.includes("pg_class"));
     };
+
     expect(await run((sql) => sql.includes('"new_1"'))).toHaveLength(1);
     expect((await run((sql) => sql.includes('"new_2"'))).some((sql) => sql.includes('"users"'))).toBe(false);
     // Of the three pages of each side only the first is read.
@@ -582,12 +644,14 @@ describe("computeDataDiff", () => {
 
   it("counts the tables as it goes, and lists the ones that differ first, by name", async () => {
     const pg = new FakeDataPg();
+
     const table = (name: string, rows: string[], schema = "public"): FakeTable => ({
       columns: ["id"],
       pk: [],
       ref: { schema, table: name },
       rows: rows.map((id) => ({ id })),
     });
+
     pg.addTable("base", table("zebra", ["1"]));
     pg.addTable("base", table("lost", ["1"]));
     pg.addTable("base", table("apple", ["1"]));
@@ -598,6 +662,7 @@ describe("computeDataDiff", () => {
     pg.addTable("wt", table("same", ["1"], "audit"));
     const progress: DataDiffProgress[] = [];
     const { summary } = await computeDataDiff(pg, "base", "wt", { onProgress: (event) => progress.push(event) });
+
     expect(progress).toEqual([
       { phase: "enumerate", tablesDone: 0, tablesTotal: 0 },
       ...["added", "lost", "zebra", "apple", "same"].map((name, i) => ({
@@ -607,6 +672,7 @@ describe("computeDataDiff", () => {
         tablesTotal: 5,
       })),
     ]);
+
     expect(summary.tables.map(({ ref, status }) => `${ref.schema}.${ref.table} ${status}`)).toEqual([
       "public.apple differs",
       "public.lost dropped",
@@ -614,6 +680,7 @@ describe("computeDataDiff", () => {
       "audit.same identical",
       "public.zebra identical",
     ]);
+
     expect(summary.tables.map(({ truncated }) => truncated)).toEqual([false, false, false, false, false]);
   });
 
@@ -638,6 +705,7 @@ describe("computeDataDiff", () => {
     const query = vi.fn((sql: string) =>
       sql.includes("client_connection_check_interval") ? Promise.reject(new Error("must be set to 0")) : Promise.resolve({ rows: [] })
     );
+
     await expect(pinSession({ query })).resolves.toBeUndefined();
     expect(query).toHaveBeenCalledTimes(2);
   });
@@ -664,6 +732,7 @@ function seededRows(): FakeDataPg {
   const pg = new FakeDataPg();
   const users = usersTable([]);
   pg.addTable("base", { ...users, rows: ["1", "2", "3", "4"].map((id) => userRow(id, `${id}@x.com`, "A")) });
+
   pg.addTable("wt", {
     ...users,
     columns: [...users.columns, "status"],
@@ -673,9 +742,11 @@ function seededRows(): FakeDataPg {
       { ...userRow("9", "9@x.com", null), status: "open" },
     ],
   });
+
   const avatars = ["1", "2"].map((id) => ({ id, url: `u${id}` }));
   pg.addTable("wt", { columns: ["url", "id"], pk: ["id"], ref: AVATARS, rows: avatars });
   pg.addTable("base", { columns: ["note"], pk: [], ref: AUDIT, rows: [{ note: "n1" }] });
+
   return pg;
 }
 
@@ -683,6 +754,7 @@ describe("listDifferingRows", () => {
   const list = async (pg: PgConnector, limit: number, ref = REF) => {
     const { detail, summary } = await computeDataDiff(pg, "base", "wt");
     const entry = summary.tables.find((table) => tableKey(table.ref) === tableKey(ref)) as TableDataDiff;
+
     return listDifferingRows(pg, "base", "wt", entry, { detail, limit });
   };
 
@@ -694,6 +766,7 @@ describe("listDifferingRows", () => {
       { change: "removed", columns: [], pk: { id: "3" } },
       { change: "removed", columns: [], pk: { id: "4" } },
     ]);
+
     expect((await list(seededRows(), 1)).map(({ pk }) => pk.id)).toEqual(["1", "9", "3"]);
   });
 
@@ -722,12 +795,14 @@ describe("listDifferingRows", () => {
   it("refuses unsafe database names, as reading a row does", async () => {
     const pg = seededRows();
     const { detail, summary } = await computeDataDiff(pg, "base", "wt");
+
     for (const [base, worktree, label] of [
       ['bad"db', "wt", "baseDbName"],
       ["base", "wt;drop", "worktreeDbName"],
     ]) {
       expect(() => listDifferingRows(pg, base, worktree, summary.tables[0], { detail, limit: 1 })).toThrow(`invalid ${label}`);
       expect(() => readRow(pg, base, worktree, REF, ["1"])).toThrow(`invalid ${label}`);
+
       await expect(
         fetchRowDiffPage(pg, base, worktree, {
           bucket: "added",
@@ -759,12 +834,15 @@ describe("listDifferingRows", () => {
     pg.addTable("wt", { columns: ["org", "user", "role"], pk: ["org", "user"], ref, rows: rows("y") });
     const { detail, summary } = await computeDataDiff(pg, "base", "wt");
     const opened: string[] = [];
+
     const counting: PgConnector = {
       withClient: (database, fn) => {
         opened.push(database);
+
         return pg.withClient(database, fn);
       },
     };
+
     pg.sqlLog = [];
     expect(await listDifferingRows(counting, "base", "wt", summary.tables[0], { detail, limit: 1000 })).toHaveLength(250);
     expect(opened).toEqual(["base", "wt"]);
@@ -791,11 +869,13 @@ describe("readRow", () => {
         worktree: { email: "1@x.com", name: "B", status: "paid" },
       },
     });
+
     expect((await read(["9"])).row).toEqual({
       base: null,
       pk: { id: "9" },
       worktree: { email: "9@x.com", name: null, status: "open" },
     });
+
     expect((await read(["3"])).row).toEqual({ base: { email: "3@x.com", name: "A" }, pk: { id: "3" }, worktree: null });
     expect((await read(["2"], AVATARS)).row).toEqual({ base: null, pk: { id: "2" }, worktree: { url: "u2" } });
   });
@@ -819,6 +899,7 @@ describe("readRow", () => {
       interceptQueries(seededRows(), (run, text, values) =>
         text.includes(") IN (") ? Promise.reject(Object.assign(new Error("no such luck"), { code })) : run(text, values)
       );
+
     expect((await read(["abc"], REF, failing("22P02"))).row).toBeNull();
     await expect(read(["1"], REF, failing("57014"))).rejects.toThrow("no such luck");
   });
@@ -829,8 +910,10 @@ describe("fetchRowDiffPage", () => {
     const pg = new FakeDataPg();
     pg.addTable("base", usersTable([userRow("1", "a@x.com", "Bob"), userRow("3", "c@x.com", "C")]));
     pg.addTable("wt", usersTable([userRow("1", "a@x.com", "Robert"), userRow("2", "b@x.com", "B")]));
+
     return pg;
   }
+
   const request = { newColumns: [], pkColumns: ["id"], ref: REF, sharedColumns: ["id", "email", "name"] };
 
   it("added rows read only the worktree", async () => {
@@ -841,9 +924,11 @@ describe("fetchRowDiffPage", () => {
   it("has the columns only the worktree has on that side", async () => {
     const page = (bucket: "added" | "changed" | "removed", id: string) =>
       fetchRowDiffPage(seededRows(), "base", "wt", { ...request, bucket, newColumns: ["status"], pks: [[id]] });
+
     expect((await page("changed", "1")).rows).toEqual([
       { base: { email: "1@x.com", name: "A" }, pk: { id: "1" }, worktree: { email: "1@x.com", name: "B", status: "paid" } },
     ]);
+
     expect((await page("added", "9")).rows[0].worktree).toEqual({ email: "9@x.com", name: null, status: "open" });
     expect((await page("removed", "3")).rows[0].base).toEqual({ email: "3@x.com", name: "A" });
   });

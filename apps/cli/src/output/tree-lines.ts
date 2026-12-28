@@ -51,6 +51,7 @@ function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: numb
   const age = db.at === null ? null : formatAge(db.at, now);
   // A copy of a branch database that is drawn elsewhere: its source was dropped (or recreated since).
   const lost = db.from !== null && db.from !== db.parent && db.from !== naming.snapshotDbName;
+
   const parts = (folder: string | null): Record<ListedRow["role"], Array<string | false | null | undefined>> => ({
     backup: ["backup", age],
     base: [db.branch ?? "base", folder, db.sizeBytes === null && "database not found"],
@@ -63,14 +64,17 @@ function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: numb
     checkpoint: ["checkpoint", lost && `of ${db.from} (dropped)`, age],
     worktree: [db.usesBase ? `uses ${naming.baseDbName}` : "not chosen yet", about, folder],
   });
+
   const textWith = (folder: string | null): string => escaped(parts(folder)[db.role].filter(Boolean).join(" · "));
   const full = textWith(path);
+
   return db.about === null ? shorten(full, width) : textWidth(full) <= width ? full : cut(textWith(null), width);
 }
 
 /** Core's label, in words that can't be about the rows, which `sync` brings over. */
 function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
   const label = migrationPillLabel(migrations);
+
   return migrations.state === "in_sync" ? { ...label, text: "same migrations" } : label;
 }
 
@@ -82,13 +86,17 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.role === "worktree") {
     return db.usesBase ? { style: "yellow", text: "uses base" } : { style: "dim", text: "not chosen yet" };
   }
+
   if (db.orphan) {
     return { style: "magenta", text: "orphan" };
   }
+
   if (db.doubt) {
     return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : db.doubt.reason === "switched" ? "left over" : "unclear" };
   }
+
   const label = migrationsOf(db);
+
   return label && { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
 }
 
@@ -104,21 +112,26 @@ export function treeLines(dbs: TreeDb[]): Array<{ db: ListedRow; prefix: string 
   const lines: Array<{ db: ListedRow; prefix: string }> = [];
   const listed = dbs.filter(isListed);
   const snapshot = dbs.find((db) => db.role === "snapshot");
+
   const walk = (db: ListedRow, prefix: string, childPrefix: string): void => {
     lines.push({ db, prefix });
     const isBase = db.role === "base";
+
     // The snapshot has no row, so what is under it is under the base.
     const children = (isBase ? UNDER_BASE : UNDER_BRANCH).flatMap((role) =>
       listed.filter((child) => child.role === role && (child.parent === db.name || (isBase && child.parent === snapshot?.name)))
     );
+
     for (const [index, child] of children.entries()) {
       const last = index === children.length - 1;
       walk(child, `${childPrefix}${last ? "└─ " : "├─ "}`, `${childPrefix}${last ? "   " : "│  "}`);
     }
   };
+
   for (const db of listed.filter((candidate) => candidate.parent === null)) {
     walk(db, "", "");
   }
+
   return lines;
 }
 
@@ -129,6 +142,7 @@ const sizeOf = (rows: Array<{ sizeBytes: number | null }>): string =>
 export function headerFacts(dbs: TreeDb[], options: RenderOptions): string[] {
   const checkpoints = dbs.filter((db) => db.role === "checkpoint").length;
   const worktrees = dbs.filter((db) => db.role === "worktree").length;
+
   return [
     escaped(options.project),
     // The server line can carry the Postgres version as a fact of its own.
@@ -154,6 +168,7 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
     // These two say it in their detail.
     status: db.role === "worktree" || db.orphan ? null : status(db),
   }));
+
   const nameWidth = Math.max(...rows.map((r) => r.prefix.length + 2 + textWidth(r.name)));
   const sizeWidth = Math.max(...rows.map((r) => r.size.length));
   const here = "  ← here";
@@ -167,17 +182,21 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
     const shortened = details.get(r.db) as string;
     const namePad = " ".repeat(nameWidth - r.prefix.length - 2 - textWidth(r.name));
     const tail = `${r.status ? `  ${paint(r.status.style, r.status.text)}` : ""}${r.db.current ? paint("green", here) : ""}`;
+
     return [
       `${paint("dim", r.prefix)}${paint(style, char)} ${r.db.current ? paint("bold", r.name) : r.name}${namePad}`,
       paint("dim", r.size.padStart(sizeWidth)),
       `${paint("dim", shortened)}${tail === "" ? "" : " ".repeat(detailWidth - textWidth(shortened))}${tail}`,
     ].join("  ");
   };
+
   const drawFound = (text: string): string =>
     paint("dim", cut(`  found in: ${escaped(text)}`, options.columns ?? Number.POSITIVE_INFINITY));
+
   // They take space, so they are named, below the list they are no part of.
   const hidden = [...dbs.filter((db) => !isListed(db)), ...options.startCopies];
   const copies = hidden.length > 1 ? ` and ${plural(hidden.length - 1, "more copy", "more copies")}` : "";
+
   return [
     headerLine(headerFacts(dbs, options), paint),
     "",
@@ -194,5 +213,6 @@ export function renderList(dbs: TreeDb[], options: RenderOptions): string {
 /** The header's facts as one line: the project in bold, the rest dim. */
 export function headerLine(facts: string[], paint: (style: "bold" | "dim", text: string) => string, separator = "  ·  "): string {
   const [project = "", ...rest] = facts;
+
   return `${paint("bold", project)}${paint("dim", rest.map((fact) => `${separator}${fact}`).join(""))}`;
 }

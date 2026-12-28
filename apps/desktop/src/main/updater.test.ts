@@ -7,6 +7,7 @@ import { IPC } from "../shared/api";
 const appState = { isPackaged: false };
 
 const send = vi.fn();
+
 const fakeWin = {
   isDestroyed: () => false,
   webContents: { send },
@@ -24,6 +25,7 @@ vi.mock("electron", () => ({
 }));
 
 const handledChannels = new Map<string, (...args: unknown[]) => unknown>();
+
 vi.mock("./ipc", () => ({
   handle: vi.fn((channel: string, listener: (...args: unknown[]) => unknown) => {
     handledChannels.set(channel, listener);
@@ -32,6 +34,7 @@ vi.mock("./ipc", () => ({
 
 // The auto-update setting is read from the config store; a mutable fake mirrors get/set.
 const storeState = { autoUpdateEnabled: true };
+
 vi.mock("./store", () => ({
   getConfigStore: () => ({
     getAutoUpdateEnabled: () => storeState.autoUpdateEnabled,
@@ -43,6 +46,7 @@ vi.mock("./store", () => ({
 
 // The install busy-guard consults action-service.
 const busyState = { busy: false };
+
 vi.mock("./action-service", () => ({
   isBusy: () => busyState.busy,
 }));
@@ -61,6 +65,7 @@ const importSpy = vi.fn();
 vi.mock("electron-updater", () => ({
   get default() {
     importSpy();
+
     return { autoUpdater };
   },
 }));
@@ -70,9 +75,11 @@ let onUpdaterStatus: typeof import("./updater").onUpdaterStatus;
 
 function invoke(channel: string, ...args: unknown[]): Promise<unknown> {
   const listener = handledChannels.get(channel);
+
   if (!listener) {
     throw new Error(`${channel} not registered`);
   }
+
   return Promise.resolve(listener({} as never, ...(args as never[])));
 }
 
@@ -141,9 +148,11 @@ describe("initUpdater", () => {
 
   it("packaged: swallows a checkForUpdates rejection (surfaced via error event)", async () => {
     appState.isPackaged = true;
+
     autoUpdater.checkForUpdates = vi.fn(async () => {
       throw new Error("boom");
     });
+
     initUpdater();
 
     await expect(invokeCheck()).resolves.toBeUndefined();
@@ -172,6 +181,7 @@ describe("initUpdater", () => {
     expect(send).toHaveBeenLastCalledWith(IPC.updateStatus, { state: "checking" });
 
     autoUpdater.emit("update-available", { version: "1.2.3", releaseNotes: "## Fixes\n- thing" });
+
     expect(send).toHaveBeenLastCalledWith(IPC.updateStatus, {
       state: "available",
       version: "1.2.3",
@@ -190,10 +200,12 @@ describe("initUpdater", () => {
 
   it("surfaces an error raised during a user-initiated check", async () => {
     appState.isPackaged = true;
+
     // The real autoUpdater emits `error` while checkForUpdates() is still in flight.
     autoUpdater.checkForUpdates = vi.fn(async () => {
       autoUpdater.emit("error", new Error("nope"));
     });
+
     initUpdater();
 
     await invokeCheck();
@@ -204,9 +216,11 @@ describe("initUpdater", () => {
   it("stays silent on a background (launch) check error — no persistent banner", async () => {
     vi.useFakeTimers();
     appState.isPackaged = true;
+
     autoUpdater.checkForUpdates = vi.fn(async () => {
       autoUpdater.emit("error", new Error("bg boom"));
     });
+
     initUpdater();
 
     await vi.advanceTimersByTimeAsync(10_000);
@@ -228,6 +242,7 @@ describe("initUpdater", () => {
         { version: "2.0.0", note: "second" },
       ],
     });
+
     expect(send).toHaveBeenLastCalledWith(IPC.updateStatus, { state: "available", version: "2.0.0", releaseNotes: "first\n\nsecond" });
   });
 
@@ -340,9 +355,11 @@ describe("initUpdater", () => {
   it("update:setAutoUpdate swallows a failing eager download (surfaced via the error event)", async () => {
     appState.isPackaged = true;
     storeState.autoUpdateEnabled = false;
+
     autoUpdater.downloadUpdate = vi.fn(async () => {
       throw new Error("dl boom");
     });
+
     initUpdater();
     await invokeCheck();
     autoUpdater.emit("update-available", { version: "4.0.0", releaseNotes: null });
@@ -386,9 +403,11 @@ describe("initUpdater", () => {
   it("packaged: launch check swallows a rejection", async () => {
     vi.useFakeTimers();
     appState.isPackaged = true;
+
     autoUpdater.checkForUpdates = vi.fn(async () => {
       throw new Error("launch boom");
     });
+
     initUpdater();
 
     await vi.advanceTimersByTimeAsync(10_000);

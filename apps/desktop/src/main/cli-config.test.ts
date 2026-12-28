@@ -31,6 +31,7 @@ describe("buildCliProjectsFile", () => {
   it("projects the CLI-relevant settings, keyed by repoDir", () => {
     const file = buildCliProjectsFile([PROJECT]);
     expect(file.version).toBe(1);
+
     expect(file.projects).toEqual([
       {
         repoDir: "/repo",
@@ -55,6 +56,7 @@ describe("syncCliProjectsFile", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }

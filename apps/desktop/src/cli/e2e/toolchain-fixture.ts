@@ -36,6 +36,7 @@ export function stageFixture(fixtureName: string, parent: string): ToolchainRepo
   // Symlink the installed deps so the copy's toolchain bins + drivers resolve.
   symlinkSync(join(src, "node_modules"), join(dest, "node_modules"));
   const repo = adoptRepo(dest);
+
   return {
     repo,
     runToolchain(bin, args, databaseUrl) {

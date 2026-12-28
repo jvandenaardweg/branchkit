@@ -27,6 +27,7 @@ const STEPS: Array<{ body: string; title: string }> = [
  */
 export function ProvisioningExplainer({ compact = false, onOpenIntegrations }: { compact?: boolean; onOpenIntegrations?: () => void }) {
   const steps = compact ? STEPS.slice(0, 3) : STEPS;
+
   return (
     <Card padding="md" variant="inset">
       <div>

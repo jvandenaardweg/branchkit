@@ -19,11 +19,14 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     refreshes: 0,
     nowMs: 1000,
   };
+
   let projects: ProjectSummary[] = [];
   let fetchImpl: (repoDir: string) => Promise<{ refUpdates: string[] }> = () => Promise.resolve({ refUpdates: [] });
+
   const ports: FetchServicePorts = {
     fetchOrigin: (repoDir) => {
       state.fetched.push(repoDir);
+
       return fetchImpl(repoDir);
     },
     hasOriginRemote: () => Promise.resolve(true),
@@ -35,12 +38,14 @@ function makeService(overrides: Partial<FetchServicePorts> = {}) {
     },
     schedule: (fn, ms) => {
       state.pending = { fn, ms };
+
       return () => {
         state.pending = null;
       };
     },
     ...overrides,
   };
+
   return {
     svc: createFetchService(ports),
     state,
@@ -72,6 +77,7 @@ describe("fetch-service", () => {
     await flush();
 
     expect(h.state.fetched).toEqual(["/repo-p1", "/repo-p3"]);
+
     expect(h.state.attempts).toEqual([
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p1" },
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p3" },
@@ -109,6 +115,7 @@ describe("fetch-service", () => {
       { attempt: { at: 1000, error: "host unreachable", ok: false }, projectId: "p1" },
       { attempt: { at: 1000, error: null, ok: true }, projectId: "p2" },
     ]);
+
     // A failed cycle still re-arms — the loop must survive flaky remotes.
     expect(h.state.pending?.ms).toBe(15 * MINUTE_MS);
   });
@@ -155,7 +162,9 @@ describe("fetch-service", () => {
   it("coalesces runNow during a running cycle into one queued re-run", async () => {
     const h = makeService();
     h.setProjects([project("p1", 15)]);
+
     let release: () => void = () => {};
+
     h.setFetch(
       () =>
         new Promise<{ refUpdates: string[] }>((r) => {

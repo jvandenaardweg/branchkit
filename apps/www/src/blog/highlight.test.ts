@@ -20,23 +20,30 @@ async function pieces(lang: string, code: string): Promise<string[]> {
     properties: { className: [`language-${lang}`] },
     children: [{ type: "text", value: code }],
   };
+
   const tree: Piece = { type: "root", children: [{ type: "element", tagName: "pre", properties: {}, children: [text as Piece] }] };
   const color = rehypeShiki.call({} as never, highlight) as unknown as (tree: Piece) => Promise<void>;
   await color(tree);
   const found: string[] = [];
+
   const walk = ({ value, tagName, properties, children = [] }: Piece, look: string): void => {
     if (value?.trim()) {
       found.push(`${value.trim()}${look}`);
     }
+
     if (tagName === "wbr") {
       found.push("<wbr>");
     }
+
     const of = [properties?.style?.match(/#\w+/)?.[0], properties?.class].filter(Boolean).join(" ");
+
     for (const child of children) {
       walk(child, of ? ` (${of})` : "");
     }
   };
+
   walk(tree, "");
+
   return found;
 }
 

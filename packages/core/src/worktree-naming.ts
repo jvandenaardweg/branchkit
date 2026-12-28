@@ -65,17 +65,20 @@ export function assertSafeIdentifier(label: string, value: string): void {
 export function assertNamingSafe(naming: NamingConfig): void {
   assertSafeIdentifier("baseDbName", naming.baseDbName);
   assertSafeIdentifier("snapshotDbName", naming.snapshotDbName);
+
   if (!IDENTIFIER_PATTERN.test(naming.devDbPrefix) || naming.devDbPrefix.length > MAX_DEV_DB_PREFIX_LENGTH) {
     throw new RefusalError(
       `invalid devDbPrefix: "${naming.devDbPrefix}" — only letters, digits, and underscores (max ${MAX_DEV_DB_PREFIX_LENGTH}) are allowed`,
       { code: "BAD_NAME" }
     );
   }
+
   if (!IDENTIFIER_PATTERN.test(naming.backupInfix)) {
     throw new RefusalError(`invalid backupInfix: "${naming.backupInfix}" — only letters, digits, and underscores are allowed`, {
       code: "BAD_NAME",
     });
   }
+
   // The dev-prefix namespace must not contain base/snapshot: if it did, some branch
   // slug would derive their exact name and a create/drop would clobber the source of
   // truth. Reject the overlap at config time so it can never reach a destructive op.
@@ -95,10 +98,13 @@ export function assertNamingSafe(naming: NamingConfig): void {
 export function dbNameFromConnectionString(connectionString: string): string | null {
   try {
     const url = new URL(connectionString);
+
     if (!url.protocol.startsWith("postgres")) {
       return null;
     }
+
     const dbName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+
     return dbName || null;
   } catch {
     return null;
@@ -113,15 +119,18 @@ export function dbNameFromConnectionString(connectionString: string): string | n
  */
 export function defaultNamingForBase(baseDbName: string): NamingConfig {
   assertSafeIdentifier("baseDbName", baseDbName);
+
   const stripped = baseDbName.endsWith("_development")
     ? baseDbName.slice(0, -"_development".length)
     : baseDbName.endsWith("_dev")
       ? baseDbName.slice(0, -"_dev".length)
       : baseDbName;
+
   const stem = stripped || baseDbName;
   const snapshotDbName = `${stem.slice(0, MAX_IDENTIFIER_LENGTH - "_snapshot".length)}_snapshot`;
   const room = MAX_DEV_DB_PREFIX_LENGTH - "_dev_".length;
   let devDbPrefix = `${stem.slice(0, room)}_dev_`;
+
   // Truncating the stem can land exactly before an interior `_dev_`, making the
   // candidate a prefix of base/snapshot — which assertNamingSafe rejects because a
   // branch slug could then derive their exact name. One character less is always clear,
@@ -129,6 +138,7 @@ export function defaultNamingForBase(baseDbName: string): NamingConfig {
   if (baseDbName.startsWith(devDbPrefix)) {
     devDbPrefix = `${stem.slice(0, room - 1)}_dev_`;
   }
+
   return { backupInfix: BACKUP_INFIX, baseDbName, devDbPrefix, snapshotDbName };
 }
 
@@ -143,9 +153,11 @@ function slugify(name: string): string {
 /** `text` as eight hex digits (FNV-1a). Not node:crypto: the renderer imports this module. */
 function shortHash(text: string): string {
   let hash = 0x81_1c_9d_c5;
+
   for (const char of text) {
     hash = Math.imul(hash ^ (char.codePointAt(0) as number), 0x01_00_01_93);
   }
+
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
@@ -154,7 +166,9 @@ function fitName(name: string, room: number): string {
   if (name.length <= room) {
     return name;
   }
+
   const end = `_${shortHash(name)}`;
+
   return `${name.slice(0, Math.max(0, room - end.length))}${end}`;
 }
 
@@ -185,6 +199,7 @@ export function shadowDbNameFor(dbName: string): string {
 /** What the shadow of `dbName` can be called: {@link shadowDbNameFor}, and for a long name also what older versions made of it, without a hash. */
 export function shadowDbNamesOf(dbName: string): string[] {
   const cut = `${dbName.slice(0, MAX_IDENTIFIER_LENGTH - SHADOW_DB_SUFFIX.length)}${SHADOW_DB_SUFFIX}`;
+
   return [...new Set([shadowDbNameFor(dbName), cut])];
 }
 
@@ -196,6 +211,7 @@ export function shadowDbNamesOf(dbName: string): string[] {
  */
 export function stagingDbNames(naming: NamingConfig): { snapshot: string; base: string; backup: string } {
   const named = (suffix: string): string => `${naming.snapshotDbName.slice(0, MAX_IDENTIFIER_LENGTH - suffix.length)}${suffix}`;
+
   return { snapshot: named("_next"), base: named("_next_base"), backup: named("_next_bak") };
 }
 
@@ -232,6 +248,7 @@ const checkpointRoom = (slug: string): number => MAX_IDENTIFIER_LENGTH - CHECKPO
  */
 export function startDbName(baseDbName: string, startId: string): string {
   const prefix = "start_";
+
   return `${prefix}${baseDbName.slice(0, MAX_IDENTIFIER_LENGTH - prefix.length - 1 - startId.length)}_${startId}`;
 }
 
@@ -244,6 +261,7 @@ export function startDbName(baseDbName: string, startId: string): string {
  */
 export function backupDbPrefix({ backupInfix, baseDbName }: NamingConfig): string {
   const room = MAX_IDENTIFIER_LENGTH - backupInfix.length - BACKUP_TIMESTAMP_LENGTH;
+
   return `${fitName(baseDbName, room)}${backupInfix}`;
 }
 
@@ -255,15 +273,19 @@ export function backupDbName(timestamp: string, cfg: NamingConfig): string {
 /** Parse the trailing 14-digit stamp from a backup db name (<base>_bak_YYYYMMDDHHMMSS) to ISO. */
 export function parseBackupTimestamp(name: string, cfg: NamingConfig): string | null {
   const prefix = backupDbPrefix(cfg);
+
   if (!name.startsWith(prefix)) {
     return null;
   }
+
   const stamp = name.slice(prefix.length);
+
   // Exactly the 14-digit stamp: this is the sole gate for backup drop/restore, so a
   // longer name that merely starts with a stamp must not pass as a backup.
   if (!/^\d{14}$/.test(stamp)) {
     return null;
   }
+
   const [y, mo, d, h, mi, s] = [
     stamp.slice(0, 4),
     stamp.slice(4, 6),
@@ -272,7 +294,9 @@ export function parseBackupTimestamp(name: string, cfg: NamingConfig): string | 
     stamp.slice(10, 12),
     stamp.slice(12, 14),
   ];
+
   const date = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
@@ -303,21 +327,25 @@ export function isWorktreeCloneDbName(name: string, cfg: NamingConfig): boolean 
  */
 export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg: NamingConfig, links?: OrphanLinkInfo): string[] {
   const claimed = new Set<string>();
+
   const claim = (dbName: string): void => {
     for (const name of [dbName, ...shadowDbNamesOf(dbName)]) {
       claimed.add(name);
     }
   };
+
   for (const branch of liveBranches) {
     if (slugifyBranch(branch, cfg.devDbPrefix).length > 0) {
       claim(devDbNameForBranch(branch, cfg));
       claim(cutDbNameFor(branch, cfg.devDbPrefix));
     }
   }
+
   // A database linked to a live worktree is claimed by that link whatever its name —
   // the worktree's branch may have been renamed since (see worktree-link.ts).
   for (const [dbName, meta] of links?.metas ?? []) {
     const branch = branchById(meta, links?.localBranches);
+
     if (
       (meta.worktreeToken !== undefined && links?.liveTokens.has(meta.worktreeToken)) ||
       (branch !== undefined && liveBranches.includes(branch)) ||
@@ -326,6 +354,7 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
       claim(dbName);
     }
   }
+
   return dbNames.filter((name) => isWorktreeCloneDbName(name, cfg) && !claimed.has(name)).sort();
 }
 
@@ -340,11 +369,13 @@ export interface OrphanLinkInfo {
 /** Branches that have the same dev database name (collision risk). `nameOf`: that of a branch, `dbNameOfBranch` in worktree-link.ts. */
 export function findSlugCollisions(branches: string[], nameOf: (branch: string) => string): Map<string, string[]> {
   const byDb = new Map<string, string[]>();
+
   for (const branch of branches) {
     const dbName = nameOf(branch);
     const group = byDb.get(dbName) ?? [];
     group.push(branch);
     byDb.set(dbName, group);
   }
+
   return new Map([...byDb.entries()].filter(([, group]) => group.length > 1));
 }

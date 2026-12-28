@@ -18,9 +18,11 @@ function checkpointedDb({ checkout, naming }: Target): string {
   if (checkout.state === "primary") {
     throw new RefusalError(noCheckpoints(naming), { code: "PRIMARY_CHECKOUT" });
   }
+
   if (checkout.dbName === null) {
     throw checkout.refusal;
   }
+
   return checkout.dbName;
 }
 
@@ -43,9 +45,11 @@ export function runCheckpointRestore(globals: Globals, io: Io, name: string): Pr
     const prompt = `This ROLLS BACK database "${dbName}" to checkpoint "${checkpoint}" — everything written since is lost.`;
     const checkpointDb = await existingCheckpoint(target.ctx, dbName, name);
     const ask = await askAbout(target, globals, io, [dbName, checkpointDb]);
+
     if (!(await ask(prompt))) {
       return;
     }
+
     await closingClients(target, dbName, io, () => restoreCheckpoint(target.ctx, dbName, name));
     print(globals, io, { checkpoint, database: dbName }, `restored ${dbName} to checkpoint "${checkpoint}"`);
   });
@@ -57,12 +61,14 @@ export function runCheckpointLs(globals: Globals, io: Io): Promise<void> {
     const { checkout, ctx, naming } = target;
     const { dbName } = checkout;
     const checkpoints = dbName === null ? [] : await listCheckpoints(ctx.connector, naming, dbName);
+
     const human =
       checkpoints.length > 0
         ? table([["NAME", "SAVED"], ...checkpoints.map((c) => [c.name, c.savedAt ? formatAge(c.savedAt, Date.now()) : "-"])])
         : checkout.state === "primary"
           ? noCheckpoints(naming)
           : `no checkpoints of ${dbName ?? "this worktree, which has no database of its own"}`;
+
     // A name that a database of its own would get is not that of a database.
     const database = checkout.state === "own" || checkpoints.length > 0 ? dbName : null;
     print(globals, io, { checkpoints: checkpoints.map((c) => ({ name: c.name, savedAt: c.savedAt })), database }, human);
@@ -75,9 +81,11 @@ export function runCheckpointRm(globals: Globals, io: Io, name: string): Promise
     const dbName = checkpointedDb(target);
     const checkpoint = slugifyCheckpointName(name);
     const ask = await askAbout(target, globals, io, [await existingCheckpoint(target.ctx, dbName, name)]);
+
     if (!(await ask(`This DROPS checkpoint "${checkpoint}" of "${dbName}".`))) {
       return;
     }
+
     await dropCheckpoint(target.ctx, dbName, name);
     print(globals, io, { checkpoint, database: dbName }, `dropped checkpoint "${checkpoint}" of ${dbName}`);
   });

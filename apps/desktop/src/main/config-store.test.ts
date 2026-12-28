@@ -7,6 +7,7 @@ function inMemoryStore(): ProjectsPersistence & { data: StoredProject[] } {
   let data: StoredProject[] = [];
   let lastActiveProjectId: string | null = null;
   let refreshIntervalMs = 8000;
+
   return {
     get data() {
       return data;
@@ -34,8 +35,10 @@ const REVERSIBLE_SECRETS: SecretBox = {
 
 function idFactory(): () => string {
   let n = 0;
+
   return () => {
     n += 1;
+
     return `id-${n}`;
   };
 }
@@ -53,6 +56,7 @@ const INPUT: ProjectInput = {
 function makeStore(): { store: ConfigStore; persistence: ReturnType<typeof inMemoryStore> } {
   const persistence = inMemoryStore();
   const store = new ConfigStore(persistence, REVERSIBLE_SECRETS, idFactory());
+
   return { store, persistence };
 }
 
@@ -60,13 +64,16 @@ describe("ConfigStore", () => {
   it("reads persistence once across repeated list/get, and writes refresh the cache", () => {
     const persistence = inMemoryStore();
     let reads = 0;
+
     const counting: ProjectsPersistence = {
       ...persistence,
       read: () => {
         reads += 1;
+
         return persistence.read();
       },
     };
+
     const store = new ConfigStore(counting, REVERSIBLE_SECRETS, idFactory());
     const { id } = store.add(INPUT);
     store.list();
@@ -84,13 +91,16 @@ describe("ConfigStore", () => {
 
   it("memoizes secret decryption per ciphertext", () => {
     let decrypts = 0;
+
     const secrets: SecretBox = {
       ...REVERSIBLE_SECRETS,
       decrypt: (cipher) => {
         decrypts += 1;
+
         return REVERSIBLE_SECRETS.decrypt(cipher);
       },
     };
+
     const store = new ConfigStore(inMemoryStore(), secrets, idFactory());
     const { id } = store.add(INPUT);
     store.get(id);
@@ -169,9 +179,11 @@ describe("ConfigStore", () => {
 
   it("rejects a file-injection target that is absolute or escapes the worktree", () => {
     const { store } = makeStore();
+
     expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "/etc/evil", key: "DATABASE_URL" } })).toThrow(
       /relative path/
     );
+
     expect(() => store.add({ ...INPUT, injection: { mode: "file", targetFile: "../evil.env", key: "DATABASE_URL" } })).toThrow(
       /relative path/
     );

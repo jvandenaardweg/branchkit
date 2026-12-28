@@ -22,6 +22,7 @@ export function runMigrateCommand(opts: {
   return new Promise<void>((resolvePromise, reject) => {
     if (signal?.aborted) {
       reject(new Error("migration cancelled"));
+
       return;
     }
 
@@ -35,6 +36,7 @@ export function runMigrateCommand(opts: {
     signal?.addEventListener("abort", onAbort, { once: true });
 
     let timedOut = false;
+
     const timer = setTimeout(() => {
       timedOut = true;
       killProcessGroup(child);
@@ -59,6 +61,7 @@ export function runMigrateCommand(opts: {
     child.on("close", (code) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+
       if (timedOut) {
         reject(new Error(`migration command timed out after ${timeoutMs / 1000}s: ${command}`));
       } else if (signal?.aborted) {

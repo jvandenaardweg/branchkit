@@ -27,6 +27,7 @@ describe("the database views with wide characters in a path", () => {
       snapshotDrift: null,
       ...over,
     }) as TreeDb;
+
   const dbs = [
     db({ path: "/home/me/shop" }),
     db({
@@ -39,6 +40,7 @@ describe("the database views with wide characters in a path", () => {
     }),
     db({ branch: "b", name: "shop_dev_b", path: "/home/me/b", pinned: true, role: "branch" }),
   ];
+
   const options = {
     color: false,
     home: "/home/me",
@@ -51,10 +53,12 @@ describe("the database views with wide characters in a path", () => {
 
   it.each([60, 80, 100])("keeps every line of the full-screen view within %i columns", (width) => {
     const view = tableView(dbs, { ...options, columns: width - 5 });
+
     for (const row of view.rows) {
       expect(textWidth(row.text)).toBeLessThanOrEqual(width - 5);
       expect(row.text.includes("🔒")).toBe(row.db.pinned);
     }
+
     const { lines } = layoutFrame(
       {
         busy: [],
@@ -71,6 +75,7 @@ describe("the database views with wide characters in a path", () => {
       },
       30
     );
+
     for (const line of lines) {
       // The rules are drawn one wider and clipped with the rest.
       expect(textWidth(line)).toBeLessThanOrEqual(width - 1);
@@ -79,10 +84,12 @@ describe("the database views with wide characters in a path", () => {
 
   it("lines up what follows a path in the plain tree", () => {
     const current = dbs.map((entry) => ({ ...entry, current: true }));
+
     const ends = renderList(current, { ...options, columns: 70 })
       .split("\n")
       .filter((line) => line.endsWith("← here"))
       .map((line) => textWidth(line));
+
     expect(ends).toHaveLength(3);
     expect(new Set(ends).size).toBe(1);
   });

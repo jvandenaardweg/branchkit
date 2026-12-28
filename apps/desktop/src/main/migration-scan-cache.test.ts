@@ -39,6 +39,7 @@ describe("cachedMigrationScan", () => {
     for (let i = 0; i < 513; i++) {
       await cachedMigrationScan("/repo/migrations", `m${i}`, () => Promise.resolve(SQL));
     }
+
     // m0 was evicted → re-requesting it reads again (a miss).
     const readEvicted = vi.fn<() => Promise<string | null>>().mockResolvedValue(SQL);
     await cachedMigrationScan("/repo/migrations", "m0", readEvicted);

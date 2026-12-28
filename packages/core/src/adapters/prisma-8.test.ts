@@ -20,14 +20,17 @@ type Edge = [name: string, from: string | null, to: string];
 
 async function repo(edges: Edge[], prisma7: string[] = []): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "branchkit-p8-"));
+
   for (const [name, from, to] of edges) {
     const dir = join(root, "migrations/app", name);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "migration.json"), JSON.stringify({ createdAt: name, from, to }));
   }
+
   for (const name of prisma7) {
     await mkdir(join(root, "prisma/migrations", name), { recursive: true });
   }
+
   return root;
 }
 
@@ -47,11 +50,14 @@ function connect({ ledger = [], prisma7, signature }: Db): PgConnector {
       if (!prisma7) {
         throw missing();
       }
+
       return prisma7.map((migration_name) => ({ migration_name }));
     }
+
     if (signature === undefined) {
       throw missing();
     }
+
     return text.includes("signatures")
       ? [{ core_hash: signature }]
       : ledger.map(([migration_name, origin_core_hash, destination_core_hash]) => ({
@@ -60,7 +66,9 @@ function connect({ ledger = [], prisma7, signature }: Db): PgConnector {
           origin_core_hash,
         }));
   };
+
   const client = { query: async (text: string) => ({ rows: answer(text) }) } as unknown as SqlClient;
+
   return { withClient: (_db, fn) => fn(client) };
 }
 
@@ -90,8 +98,10 @@ describe("findPrisma8MigrationsPath", () => {
           "/root/migrations": inMigrations,
           "/root/migrations/app": inApp,
         };
+
         return dirs[path] ?? [];
       });
+
     const [app, init] = ["app", INIT].map((name) => ({ isDirectory: true, name }));
     const readme = { isDirectory: false, name: "README.md" };
     expect(await at([readme, app], [readme, init])).toBe("migrations/app");
@@ -108,6 +118,7 @@ describe("listOnDiskMigrations", () => {
       [COUPON, "h1", "h2"],
       [INIT, null, "h1"],
     ]);
+
     await mkdir(join(root, "migrations/app/refs"));
     await mkdir(join(root, "migrations/app/20260105T0900_half_written"));
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, COUPON]);
@@ -117,16 +128,19 @@ describe("listOnDiskMigrations", () => {
 
   it("leaves out what it can't read as a migration", async () => {
     const root = await repo([[INIT, null, "h1"]]);
+
     const files: Record<string, unknown> = {
       "20260105T0900_no_target": { from: "h1" },
       "20260106T0900_number": { from: "h1", to: 2 },
       "20260107T0900_no_origin": { to: "h2" },
       "20260108T0900_null": null,
     };
+
     for (const [name, content] of Object.entries(files)) {
       await mkdir(join(root, "migrations/app", name));
       await writeFile(join(root, "migrations/app", name, "migration.json"), JSON.stringify(content));
     }
+
     await writeFile(join(root, "migrations/app/20260109T0900_file"), "");
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT]);
   });
@@ -138,6 +152,7 @@ describe("listOnDiskMigrations", () => {
       [INVOICE, "h1", "invoice"],
       [INVOICE_AGAIN, "coupon", "both"],
     ]);
+
     // Named by hand: it is the oldest one, although its name says that it is the newest.
     const renamed = "20270101T0900_invoice";
     await rename(join(root, "migrations/app", INVOICE), join(root, "migrations/app", renamed));
@@ -155,7 +170,9 @@ describe("listOnDiskMigrations", () => {
       [COUPON, "h1", "coupon"],
       [INVOICE, "h1", "invoice"],
     ];
+
     expect(await adapter.listOnDiskMigrations(await repo(fork))).toEqual([INIT, COUPON, INVOICE]);
+
     expect(await adapter.listOnDiskMigrations(await repo([...fork, [INVOICE_AGAIN, "coupon", "both"]]))).toEqual([
       INIT,
       COUPON,
@@ -171,6 +188,7 @@ describe("listAppliedMigrations", () => {
       [COUPON, "h1", "h2"],
       [INVOICE, "h2", "h3"],
     ]);
+
     expect(await adapter.listAppliedMigrations(connect({ ledger: [[COUPON, "h1", "h2"]], signature: "h2" }), "db", [root])).toEqual([
       INIT,
       COUPON,
@@ -198,6 +216,7 @@ describe("listAppliedMigrations", () => {
 
   it("does not call a database that `db update` moved in sync", async () => {
     const root = await repo([[INIT, null, "h1"]]);
+
     const migrated = connect({
       ledger: [
         [INIT, "empty", "h1"],
@@ -205,6 +224,7 @@ describe("listAppliedMigrations", () => {
       ],
       signature: "elsewhere",
     });
+
     expect(await adapter.listAppliedMigrations(migrated, "db", [root])).toEqual([INIT, "elsewhere"]);
     // Adopted with `db sign`, so the ledger's first row starts at a contract it never recorded reaching.
     const adopted = connect({ ledger: [["", "h1", "elsewhere"]], signature: "elsewhere" });
@@ -213,6 +233,7 @@ describe("listAppliedMigrations", () => {
 
   it("names a migration from another branch by the ledger, and compares databases without a checkout", async () => {
     const root = await repo([[INIT, null, "h1"]]);
+
     const db = connect({
       ledger: [
         [INIT, "empty", "h1"],
@@ -220,6 +241,7 @@ describe("listAppliedMigrations", () => {
       ],
       signature: "h2",
     });
+
     expect(await adapter.listAppliedMigrations(db, "db", [root])).toEqual([INIT, COUPON, "h2"]);
     expect(await adapter.listAppliedMigrations(db, "db")).toEqual([INIT, COUPON, "h2"]);
     // Nothing in the ledger either: only the contract is known.
@@ -236,8 +258,10 @@ describe("listAppliedMigrations", () => {
       [INVOICE, "h1", "invoice"],
       [INVOICE_AGAIN, "coupon", "both"],
     ]);
+
     const onDisk = await adapter.listOnDiskMigrations(root);
     const applied = await adapter.listAppliedMigrations(connect({ signature: "invoice" }), "db", [root, root]);
+
     expect(assessMigrationStatus({ applied, mainOnDisk: onDisk, worktreeOnDisk: onDisk })).toMatchObject({
       pending: [COUPON, INVOICE_AGAIN],
       state: "pending",
@@ -250,6 +274,7 @@ describe("listAppliedMigrations", () => {
       [COUPON, "h1", "h2"],
       [INVOICE, "h2", "h1"],
     ]);
+
     expect(await adapter.listAppliedMigrations(connect({ signature: "h1" }), "db", [root])).toEqual([INIT, COUPON, INVOICE]);
   });
 });
@@ -292,10 +317,12 @@ describe("a project upgraded from Prisma 7", () => {
 
   it("does not know what is applied when only the Prisma 7 history can't be read", async () => {
     const main = await repo(edges, [OLD]);
+
     const denied = (when: (sql: string) => boolean, db: Db) =>
       interceptQueries(connect(db), (run, text, values) =>
         when(text) ? Promise.reject(Object.assign(new Error("permission denied"), { code: "42501" })) : run(text, values)
       );
+
     const isPrisma7 = (sql: string) => sql.includes("_prisma_migrations");
     expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD], signature: "h2" }), "db", [main])).toBeNull();
     expect(await upgraded.listAppliedMigrations(denied(isPrisma7, { prisma7: [OLD] }), "db", [main])).toBeNull();
@@ -305,18 +332,23 @@ describe("a project upgraded from Prisma 7", () => {
 describe("listMigrationsOnRef", () => {
   it("reads only the migrations the checkout lacks from the ref", async () => {
     const local = await repo([[INIT, null, "h1"]]);
+
     const origin = await repo([
       [INIT, null, "h1"],
       [COUPON, "h1", "h2"],
     ]);
+
     const read: string[] = [];
+
     const reader: RefTreeReader = {
       listTreeDirectories: async (_repo, _ref, path) => (path === "migrations/app" ? [INIT, COUPON, "refs"] : []),
       readTreeFile: (_repo, _ref, path) => {
         read.push(path);
+
         return readFile(join(origin, path), "utf8");
       },
     };
+
     expect(await adapter.listMigrationsOnRef(reader, local, "origin/main")).toEqual([INIT, COUPON]);
     expect(read).toEqual([`migrations/app/${COUPON}/migration.json`]);
   });

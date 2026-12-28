@@ -34,10 +34,13 @@ const CKPT = "ckpt_app_dev_wt_feature_good";
 
 function setup(dbs: string[] = [DB]): { ctx: WorktreeOpsContext; events: WorktreeOpEvent[]; pg: FakePg } {
   const pg = new FakePg();
+
   for (const db of ["app_dev", "app_snap", ...dbs]) {
     pg.dbs.add(db);
   }
+
   const events: WorktreeOpEvent[] = [];
+
   return { ctx: { connector: pg, migrations: new NoneAdapter(), naming: NAMING, onEvent: (e) => events.push(e), tools: pg }, events, pg };
 }
 
@@ -188,6 +191,7 @@ describe("dropCheckpoint / dropCheckpointsOf / listCheckpoints", () => {
     pg.comments.set("ckpt_no_name", { checkpointOf: DB });
     pg.comments.set("ckpt_no_owner", { checkpointName: "good" });
     pg.comments.set(CKPT, { checkpointName: "good", checkpointOf: DB });
+
     for (const dbName of [undefined, DB]) {
       expect(await listCheckpoints(pg, ctx.naming, dbName)).toEqual([{ dbName: CKPT, name: "good", of: DB, savedAt: null }]);
     }

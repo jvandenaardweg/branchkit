@@ -20,6 +20,7 @@ const PNG_URI = `data:image/png;base64,${PNG.toString("base64")}`;
 /** Fresh module per test — the owner → data-URI memo is module-level state. */
 async function loadGetProjectAvatar() {
   vi.resetModules();
+
   return (await import("./github-avatar")).getProjectAvatar;
 }
 

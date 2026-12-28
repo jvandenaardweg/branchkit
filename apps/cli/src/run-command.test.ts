@@ -11,10 +11,13 @@ import { pretendPlatform, programsIn } from "./testing/on-path";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
+
   return { ...fs, watch: vi.fn(fs.watch) };
 });
+
 vi.mock("@branchkit/node/worktree-link", async (original) => {
   const link = await original<typeof import("@branchkit/node/worktree-link")>();
+
   return { ...link, readWorktreeIdentity: vi.fn(link.readWorktreeIdentity) };
 });
 
@@ -51,13 +54,17 @@ it("starts a command again after a switch to another database, with all that it 
   const app = `const fs = require("node:fs");
     fs.appendFileSync("started", process.env.DB + " " + process.pid + "\\n");
     setInterval(() => fs.existsSync("stop") && process.exit(5), 20);`;
+
   writeFileSync(at("app.js"), app);
   writeFileSync(at("script.sh"), `trap "" TERM\n"${process.execPath}" app.js\nexit $?\n`);
+
   for (const branch of ["feature/a", "other"]) {
     git("branch", branch);
   }
+
   await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
   const said: string[] = [];
+
   const envFor = async (): Promise<NodeJS.ProcessEnv> => ({
     ...process.env,
     DB: (await readWorktreeIdentity(dir)).branchDb ?? "base",
@@ -76,9 +83,11 @@ it("starts a command again after a switch to another database, with all that it 
   // As a bisect does: the app goes on.
   git("switch", "-q", "--detach");
   git("switch", "-q", "feature/a");
+
   await new Promise((done) => {
     setTimeout(done, 400);
   });
+
   expect(isRunning(second[1])).toBe(true);
   writeFileSync(at("stop"), "");
   expect(await ended).toBe(5);
@@ -87,12 +96,15 @@ it("starts a command again after a switch to another database, with all that it 
 
 it("does not start a command twice when the user chose a database for the branch just before", async () => {
   git("switch", "-q", "-c", "feature/a");
+
   const envFor = async (): Promise<NodeJS.ProcessEnv> => {
     await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
     // Git writes HEAD again.
     git("switch", "-q", "feature/a");
+
     return process.env;
   };
+
   const command = ["sh", "-c", `echo run >> "${at("started")}"; sleep 0.6; exit 3`];
   expect(await runInPrimary(dir, command, say, envFor)).toBe(3);
   expect(lines("started")).toHaveLength(1);
@@ -103,12 +115,15 @@ it("asks for the variables again when the branch was switched meanwhile", async 
   git("branch", "feature/a");
   await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
   const read: Array<string | null> = [];
+
   const envFor = async (): Promise<NodeJS.ProcessEnv> => {
     const { branchDb } = await readWorktreeIdentity(dir);
     read.push(branchDb);
     git("switch", "-q", "feature/a");
+
     return { ...process.env, DB: branchDb ?? "base" };
   };
+
   expect(await runInPrimary(dir, ["sh", "-c", `echo "$DB" >> "${at("started")}"`], say, envFor)).toBe(0);
   expect(read).toEqual([null, "shop_dev_feature_a"]);
   expect(lines("started")).toEqual(["shop_dev_feature_a"]);
@@ -123,9 +138,11 @@ it("says nothing about a switch once the command has ended, also when it was loo
   await started(1);
   const reading = vi.mocked(readWorktreeIdentity);
   let goOn: () => void = () => undefined;
+
   const afterwards = new Promise<void>((resolve) => {
     goOn = resolve;
   });
+
   const before = reading.mock.calls.length;
   reading.mockImplementationOnce((path) => afterwards.then(() => readWorktreeIdentity(path)));
   git("switch", "-q", "feature/a");
@@ -142,9 +159,11 @@ it("says nothing about a switch once the command has ended, also when it was loo
 it("ends on a signal that comes while the command is being stopped for a switch", async () => {
   git("branch", "feature/a");
   await recordBranchDb(dir, "feature/a", [], "shop_dev_feature_a");
+
   const app = `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 500));
     require("node:fs").appendFileSync(${JSON.stringify(at("started"))}, "run\\n");
     setInterval(() => undefined, 1000);`;
+
   const ended = runInPrimary(dir, [process.execPath, "-e", app], say, () => Promise.resolve(process.env));
   await started(1);
   git("switch", "-q", "feature/a");
@@ -159,12 +178,14 @@ it("starts a command without a watch when the system has none left", async () =>
   vi.mocked(watch).mockImplementationOnce(() => {
     throw new Error("ENOSPC: System limit for number of file watchers reached");
   });
+
   expect(await runInPrimary(dir, ["sh", "-c", "exit 4"], say, () => Promise.resolve(process.env))).toBe(4);
 });
 
 it("goes on without a watch that fails later", async () => {
   await runInPrimary(dir, ["sh", "-c", "exit 0"], say, () => {
     vi.mocked(watch).mock.results.at(-1)?.value.emit("error", new Error("EMFILE"));
+
     return Promise.resolve(process.env);
   });
 });
@@ -180,9 +201,11 @@ it("goes on when git's folder can't be read halfway a git command, and looks aga
   const head = readFileSync(at(".git/HEAD"), "utf8");
   rmSync(at(".git/HEAD"));
   onChange("rename", "HEAD");
+
   await new Promise((done) => {
     setTimeout(done, 400);
   });
+
   expect(say).not.toHaveBeenCalled();
   writeFileSync(at(".git/HEAD"), head.replace("main", "feature/a"));
   await started(2);
@@ -193,6 +216,7 @@ it("goes on when git's folder can't be read halfway a git command, and looks aga
 
 describe("runCommand", () => {
   const { env } = process;
+
   /** What a signal to this process does to the command, without sending one: that would stop the tests. */
   const signalled = (name: NodeJS.Signals, before: ReadonlySet<unknown>): void => {
     for (const listener of process.listeners(name).filter((found) => !before.has(found))) {
@@ -227,6 +251,7 @@ describe("runCommand", () => {
     Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: isTTY });
     const listeners = (): number => process.listenerCount(signal);
     const [count, before] = [listeners(), new Set<unknown>(process.listeners(signal))];
+
     try {
       const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 0.5`], env);
       await started(1);
@@ -240,6 +265,7 @@ describe("runCommand", () => {
 
   it.each(["darwin", "linux"] as const)("stops the command, whichever way the processes are listed (%s)", async (platform) => {
     const restore = pretendPlatform(platform);
+
     try {
       const stop = new AbortController();
       const running = runCommand(["sh", "-c", `echo >> "${at("started")}"; exec sleep 30`], env, stop.signal);
@@ -254,6 +280,7 @@ describe("runCommand", () => {
   it("stops at least the command itself where the other processes can't be listed", async () => {
     const restore = pretendPlatform("darwin");
     vi.stubEnv("PATH", programsIn(at("bin"), {}));
+
     try {
       const stop = new AbortController();
       const app = `require("node:fs").writeFileSync("${at("started")}", "app\\n"); setInterval(() => {}, 1000);`;
@@ -285,13 +312,16 @@ it("reads /proc for what runs: whatever its name holds, and not what ended", () 
     21: "21 (a) R 7 (b) S 20 20 20 0",
     22: "22 (defunct) Z 20 20 20 0",
   };
+
   for (const [pid, stat] of Object.entries(stats)) {
     mkdirSync(at(`proc/${pid}`), { recursive: true });
     writeFileSync(at(`proc/${pid}/stat`), `${stat}\n`);
   }
+
   // It ended between the list and the look; and what is no process.
   mkdirSync(at("proc/23"));
   mkdirSync(at("proc/sys"));
+
   expect(linuxProcesses(at("proc"))).toEqual([
     { parent: 0, pid: 1 },
     { parent: 1, pid: 20 },

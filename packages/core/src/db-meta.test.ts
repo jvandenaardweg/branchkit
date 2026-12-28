@@ -45,6 +45,7 @@ describe("parseDbMeta", () => {
     const link = `"worktreeBranch":"test","worktreePath":"/code/test","worktreeToken":"wt_1"`;
     expect(parseDbMeta(`{"version":1,"kind":"branch","lastPromotedAt":"${at}",${link}}`)).toEqual({});
     expect(parseDbMeta(`{${link},"protectedAt":"${at}"}`)).toEqual({ protectedAt: at });
+
     expect(parseDbMeta(`{"version":1,"kind":"branch","clonedAt":"${at}",${link}}`)).toMatchObject({
       kind: "branch",
       worktreeToken: "wt_1",
@@ -55,9 +56,11 @@ describe("parseDbMeta", () => {
     for (const comment of [null, "", "null", "12", '"text"', "[1]", "true", "{"]) {
       expect(parseDbMeta(comment), String(comment)).toEqual({});
     }
+
     expect(parseDbMeta('{"clonedFrom":{"name":"x"},"start":1,"worktreePath":null,"clonedAt":"now","other":"x"}')).toEqual({
       clonedAt: "now",
     });
+
     expect(parseDbMeta('{"kind":"toString","clonedAt":"now"}')).toEqual({ clonedAt: "now" });
     expect(parseDbMeta('{"kind":["base"],"clonedAt":"now"}')).toEqual({ clonedAt: "now" });
   });
@@ -68,17 +71,20 @@ describe("dbCommentSql", () => {
     const pg = new FakePg();
     pg.dbs.add("shop_dev_x");
     await setDbComment(pg, "shop_dev_x", kind, meta);
+
     return pg.comments.get("shop_dev_x");
   };
 
   it("writes the version and the kind, and of what it is given only what that kind has", async () => {
     const branch = parseDbMeta(OLDER[0][1]);
+
     expect(await written("branch", { ...branch, lastPromotedAt: at })).toEqual({
       version: 1,
       kind: "branch",
       ...branch,
       lastPromotedAt: at,
     });
+
     expect(await written("base", { ...branch, mergedAt: at, mergedFrom: "shop_dev_y" })).toEqual({
       version: 1,
       kind: "base",

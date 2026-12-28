@@ -67,25 +67,31 @@ function machoIsSystem(ref) {
 /** Resolve a dep ref (absolute, @rpath, @loader_path) to a real file on disk. */
 function machoResolveRef(ref, ownerDir, searchDirs) {
   let candidate = ref;
+
   if (ref.startsWith("@loader_path/") || ref.startsWith("@executable_path/")) {
     candidate = join(ownerDir, ref.replace(/^@(loader|executable)_path\//, ""));
   } else if (ref.startsWith("@rpath/")) {
     const name = ref.slice("@rpath/".length);
+
     for (const dir of searchDirs) {
       if (existsSync(join(dir, name))) {
         return realpathSync(join(dir, name));
       }
     }
+
     return null;
   }
+
   if (existsSync(candidate)) {
     return realpathSync(candidate);
   }
+
   for (const dir of searchDirs) {
     if (existsSync(join(dir, basename(ref)))) {
       return realpathSync(join(dir, basename(ref)));
     }
   }
+
   return null;
 }
 
@@ -94,10 +100,12 @@ function machoRelocate({ sources, binDir, libDir, bundledBases }) {
   const rewrite = (file, libPrefix) => {
     for (const ref of machoDepRefs(file)) {
       const base = basename(ref);
+
       if (!machoIsSystem(ref) && bundledBases.has(base) && ref !== `${libPrefix}${base}`) {
         sh("install_name_tool", ["-change", ref, `${libPrefix}${base}`, file]);
       }
     }
+
     sh("codesign", ["--force", "--sign", "-", file]);
   };
 
@@ -106,6 +114,7 @@ function machoRelocate({ sources, binDir, libDir, bundledBases }) {
     sh("install_name_tool", ["-id", `@loader_path/${base}`, file]);
     rewrite(file, "@loader_path/");
   }
+
   for (const { tool } of sources) {
     rewrite(join(binDir, tool), "@loader_path/../lib/");
   }
@@ -122,10 +131,12 @@ function machoVerifyResolution({ sources, binDir, libDir, bundledBases }) {
     ...sources.map(({ tool }) => ({ file: join(binDir, tool), libPrefix: "@loader_path/../lib/" })),
     ...[...bundledBases].map((base) => ({ file: join(libDir, base), libPrefix: "@loader_path/" })),
   ];
+
   for (const { file, libPrefix } of checks) {
     for (const ref of machoDepRefs(file)) {
       const base = basename(ref);
       const inBundle = ref === `${libPrefix}${base}` && bundledBases.has(base) && existsSync(join(libDir, base));
+
       if (!machoIsSystem(ref) && !inBundle) {
         throw new Error(`${basename(file)}: ${ref} resolves outside the bundle — install-name rewrite failed`);
       }
@@ -163,28 +174,36 @@ function elfIsSystem(soname) {
  */
 function elfDeps(file) {
   const deps = [];
+
   for (const line of sh("ldd", [file]).split("\n")) {
     const notFound = line.trim().match(/^(\S+)\s+=>\s+not found/);
+
     if (notFound) {
       throw new Error(`${basename(file)}: ${notFound[1]} => not found (unresolvable dependency)`);
     }
+
     const match = line.trim().match(/^(\S+)\s+=>\s+(\/\S+)/);
+
     if (match) {
       deps.push({ soname: match[1], path: match[2] });
     }
   }
+
   return deps;
 }
 
 /** BFS-copy every non-system transitive dep into lib/ under its referenced soname. */
 function elfCollectDeps({ sources, binDir, libDir, bundledBases }) {
   const queue = sources.map(({ tool }) => join(binDir, tool));
+
   while (queue.length > 0) {
     const file = queue.shift();
+
     for (const { soname, path } of elfDeps(file)) {
       if (elfIsSystem(soname) || bundledBases.has(soname)) {
         continue;
       }
+
       bundledBases.add(soname);
       const dest = join(libDir, soname);
       copyFileSync(realpathSync(path), dest);
@@ -199,6 +218,7 @@ function elfRelocate({ sources, binDir, libDir, bundledBases }) {
   for (const { tool } of sources) {
     sh("patchelf", ["--set-rpath", "$ORIGIN/../lib", join(binDir, tool)]);
   }
+
   for (const base of bundledBases) {
     sh("patchelf", ["--set-rpath", "$ORIGIN", join(libDir, base)]);
   }
@@ -208,11 +228,13 @@ function elfRelocate({ sources, binDir, libDir, bundledBases }) {
 function elfVerifyResolution({ sources, binDir, libDir, bundledBases }) {
   const files = [...sources.map(({ tool }) => join(binDir, tool)), ...[...bundledBases].map((base) => join(libDir, base))];
   const libReal = realpathSync(libDir);
+
   for (const file of files) {
     for (const { soname, path } of elfDeps(file)) {
       if (elfIsSystem(soname)) {
         continue;
       }
+
       if (realpathSync(dirname(path)) !== libReal) {
         throw new Error(`${basename(file)}: ${soname} resolves outside the bundle (${path}) — rpath rewrite failed`);
       }
@@ -225,6 +247,7 @@ function elfVerifyResolution({ sources, binDir, libDir, bundledBases }) {
 function main() {
   const fromIdx = process.argv.indexOf("--from");
   const fromDir = fromIdx === -1 ? null : process.argv[fromIdx + 1];
+
   if (fromIdx !== -1 && !fromDir) {
     // A silent fall-through to PATH here would vendor whatever major PATH holds
     // (e.g. when a `$(brew --prefix ...)` substitution comes up empty in CI).
@@ -233,6 +256,7 @@ function main() {
 
   const sources = TOOLS.map((tool) => {
     const found = fromDir ? join(fromDir, tool) : which(tool);
+
     if (!found || !existsSync(found)) {
       throw new Error(
         fromDir
@@ -240,15 +264,18 @@ function main() {
           : `${tool} not found on PATH — install a PostgreSQL client (e.g. \`brew install libpq\`) first.`
       );
     }
+
     return { tool, real: realpathSync(found) };
   });
 
   // The bundle is keyed by the source's major so the app can match it to the server.
   const versionOut = sh(sources[0].real, ["--version"]).trim();
   const major = Number(versionOut.match(/\(PostgreSQL\) (\d+)/)?.[1]);
+
   if (!Number.isInteger(major)) {
     throw new Error(`could not parse a Postgres major from: "${versionOut}"`);
   }
+
   const OUT_ROOT = join(ROOT, "resources", "pg", PLATFORM_DIR, String(major));
   const BIN_DIR = join(OUT_ROOT, "bin");
   const LIB_DIR = join(OUT_ROOT, "lib");
@@ -276,24 +303,31 @@ function main() {
     // basename (so install-name rewrites line up with the ref).
     const searchDirs = new Set(sources.map((s) => dirname(s.real)));
     const queue = sources.map(({ tool, real }) => ({ file: join(BIN_DIR, tool), ownerDir: dirname(real) }));
+
     while (queue.length > 0) {
       const { file, ownerDir } = queue.shift();
+
       for (const ref of machoDepRefs(file)) {
         if (machoIsSystem(ref)) {
           continue;
         }
+
         const base = basename(ref);
+
         if (bundledBases.has(base)) {
           // Already collected (covers a copied dylib's own id line re-listing itself).
           continue;
         }
+
         const real = machoResolveRef(ref, ownerDir, [...searchDirs]);
+
         if (!real) {
           // Mirror ldd's `=> not found` hard error: an unresolvable ref means the
           // source install is broken, and skipping it would ship a bundle that only
           // loads where the missing dylib happens to exist.
           throw new Error(`${basename(file)}: ${ref} could not be resolved from the source install`);
         }
+
         searchDirs.add(dirname(real));
         bundledBases.add(base);
         const dest = join(LIB_DIR, base);
@@ -302,6 +336,7 @@ function main() {
         queue.push({ file: dest, ownerDir: dirname(real) });
       }
     }
+
     machoRelocate(ctx);
   } else {
     elfCollectDeps(ctx);
@@ -313,7 +348,9 @@ function main() {
   for (const { tool } of sources) {
     sh(join(BIN_DIR, tool), ["--version"]);
   }
+
   const version = sh(join(BIN_DIR, "pg_dump"), ["--version"]).trim();
+
   if (process.platform === "darwin") {
     machoVerifyResolution(ctx);
   } else {

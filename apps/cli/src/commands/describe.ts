@@ -13,15 +13,18 @@ import { meantDb, withTarget } from "./target";
 export function runDescribe(globals: Globals, io: Io, words: string[]): Promise<void> {
   return withTarget(globals, io, async (target) => {
     const [text, name] = words.toReversed();
+
     if (words.length > 2) {
       throw new RefusalError('put the text in quotes: branchkit describe [branch] "<text>"', { code: "USAGE" });
     }
+
     // Else a text that was forgotten would name this branch after another one.
     if (name === undefined && (await readLocalBranches(target.mainWorktreeRoot)).has(text)) {
       throw new RefusalError(`"${text}" is a branch. To say what it is about: branchkit describe ${quoted(text)} "<text>"`, {
         code: "USAGE",
       });
     }
+
     const database = await meantDb(target, name, "describe");
     const description = await setWorktreeDbAbout(target.ctx.connector, target.naming, database, text);
     print(globals, io, { database, description }, describedText(database, description));

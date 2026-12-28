@@ -14,13 +14,16 @@ export function getLoginItemState(): LoginItemState {
   if (process.platform === "linux") {
     return unsupportedLoginItem("platform");
   }
+
   if (!app.isPackaged) {
     return unsupportedLoginItem("dev");
   }
+
   try {
     return toLoginItemState(app.getLoginItemSettings());
   } catch (error) {
     console.error("getLoginItemSettings failed:", error);
+
     return unsupportedLoginItem("os");
   }
 }
@@ -29,16 +32,19 @@ export function setOpenAtLogin(openAtLogin: boolean): LoginItemState {
   if (process.platform === "linux") {
     return unsupportedLoginItem("platform");
   }
+
   // Never register the bare Electron dev binary as a login item.
   if (!app.isPackaged) {
     return unsupportedLoginItem("dev");
   }
+
   try {
     app.setLoginItemSettings({ openAtLogin });
   } catch (error) {
     // Fall through to the re-read: the returned state reflects what the OS accepted.
     console.error("setLoginItemSettings failed:", error);
   }
+
   return getLoginItemState();
 }
 
@@ -48,6 +54,7 @@ export function wasOpenedAtLoginLaunch(): boolean {
     return app.getLoginItemSettings().wasOpenedAtLogin === true;
   } catch (error) {
     console.error("getLoginItemSettings failed:", error);
+
     return false;
   }
 }

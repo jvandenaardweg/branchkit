@@ -7,6 +7,7 @@ import photo from "./author-large.jpg";
 /** Made by scripts/article-images.mjs. */
 const imageOf = (name: string) => `${SITE}/og/${name}.png`;
 const BLOG_ID = { "@id": `${SITE}/blog#blog` };
+
 /** A page under the blog, for the path that Google shows above its title. */
 const underBlog = (name: string) => ({
   "@type": "BreadcrumbList",
@@ -65,6 +66,7 @@ export const authorHead = () =>
 export function articleHead({ slug, title, description, published, updated }: Article) {
   const path = articlePath(slug);
   const image = imageOf(slug);
+
   return pageHead({
     path,
     title,

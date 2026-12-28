@@ -14,22 +14,29 @@ const url = "postgres://localhost:5432/shop";
 describe("the settings of a checkout", () => {
   let tmp = "";
   let repo = "";
+
   const git = (...args: string[]): string =>
     execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+
   const project = (content: object, dir = repo): void => writeFileSync(join(dir, "branchkit.json"), JSON.stringify(content));
+
   const commit = (content: object): void => {
     project(content);
     git("add", "-A");
     git("commit", "-q", "-m", "settings");
   };
+
   const load = (saved?: Omit<SavedSettings, "url">): Promise<CloneSettings> => {
     clearGitCaches();
     const settingsFile = join(repo, ".git", "branchkit.json");
+
     if (saved) {
       writeSettings(settingsFile, { ...saved, url });
     }
+
     return loadSettings({ mainWorktreeRoot: repo, settingsFile });
   };
+
   const mainKey = async (): Promise<string> => (await load()).main.envKey.value;
 
   beforeEach(() => {
@@ -38,31 +45,40 @@ describe("the settings of a checkout", () => {
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     git("commit", "-q", "--allow-empty", "-m", "init");
   });
+
   afterEach(() => rmSync(tmp, { recursive: true }));
 
   it("are the defaults without any file, then what is saved, then what the project says", async () => {
     const at = async (saved?: Omit<SavedSettings, "url">) => {
       const { envFile, envKey, injection } = (await load(saved)).at(repo);
+
       return { envFile, envKey, injection };
     };
+
     expect(await at()).toEqual({
       envFile: { source: "default", value: null },
       envKey: { source: "default", value: "DATABASE_URL" },
       injection: { autoDetect: true, format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile: ".env.local" },
     });
+
     expect(await at({ envKey: "DATABASE_URL" })).toMatchObject({ envFile: { source: "default" }, envKey: { source: "saved" } });
     const saved = { envFile: ".env.mine", envKey: "MY_URL" };
+
     expect(await at(saved)).toMatchObject({
       envFile: { source: "saved", value: ".env.mine" },
       envKey: { source: "saved", value: "MY_URL" },
     });
+
     project({ envKey: "POSTGRES_URL" });
+
     expect(await at(saved)).toMatchObject({
       envFile: { source: "saved", value: ".env.mine" },
       envKey: { source: "project", value: "POSTGRES_URL" },
       injection: { autoDetect: false, key: "POSTGRES_URL", targetFile: ".env.mine" },
     });
+
     project({ envFile: "./apps/web/.envrc" });
+
     expect(await at(saved)).toMatchObject({
       envFile: { source: "project", value: "apps/web/.envrc" },
       envKey: { source: "saved", value: "MY_URL" },
@@ -72,6 +88,7 @@ describe("the settings of a checkout", () => {
 
   it("add what is saved for a merge to what the project says", async () => {
     project({ merge: { skip: ["audit"] } });
+
     expect((await load({ envKey: "DATABASE_URL", merge: { skip: ["audit", "sessions"] } })).at(repo).merge).toEqual({
       project: { skip: ["audit"] },
       saved: { skip: ["sessions"] },
@@ -82,10 +99,13 @@ describe("the settings of a checkout", () => {
     git("branch", "old");
     commit({ envKey: "POSTGRES_URL", migrations: "db/migrations/" });
     git("branch", "renames");
+
     const worktree = (name: string): string => {
       git("worktree", "add", "-q", join(tmp, name), name);
+
       return join(tmp, name);
     };
+
     const [old, renames] = ["old", "renames"].map(worktree);
     project({ envKey: "OTHER_URL", migrations: "elsewhere" }, renames);
 
@@ -146,6 +166,7 @@ describe("the settings of a checkout", () => {
     const settingsFile = join(bare, "branchkit.json");
     writeSettings(settingsFile, { envKey: "MY_URL", url });
     const settings = await loadSettings({ mainWorktreeRoot: bare, settingsFile });
+
     expect([settings.main.envKey, settings.at(bare).envKey, settings.main.project?.warnings]).toEqual([
       { source: "project", value: "POSTGRES_URL" },
       { source: "project", value: "POSTGRES_URL" },

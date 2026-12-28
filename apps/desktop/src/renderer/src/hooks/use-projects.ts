@@ -39,6 +39,7 @@ export function useProjects(): ProjectsState {
     async (input: ProjectInput) => {
       const project = await window.api.projects.add(input);
       await reload();
+
       return project;
     },
     [reload]
@@ -48,6 +49,7 @@ export function useProjects(): ProjectsState {
     async (id: string, input: ProjectInput) => {
       const project = await window.api.projects.update(id, input);
       await reload();
+
       return project;
     },
     [reload]

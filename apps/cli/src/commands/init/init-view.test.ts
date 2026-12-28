@@ -15,6 +15,7 @@ const base: NonNullable<Summary["base"]> = {
   sizeBytes: 1024,
   source: "dotenv",
 };
+
 const summary: Summary = {
   base,
   branchPattern: "shop_dev_<branch>",
@@ -31,6 +32,7 @@ const summary: Summary = {
   project: "shop",
   toolsIssue: null,
 };
+
 const text = (overrides: Partial<Summary> = {}): string => summaryLines({ ...summary, ...overrides }, false, 100).join("\n");
 
 describe("the summary", () => {
@@ -62,6 +64,7 @@ describe("the summary", () => {
 
   it("names the other settings that lead to the base", () => {
     const alsoRedirected = { files: [".env", "apps/web/.env"], keys: ["DIRECT_URL", "SHADOW_URL"] };
+
     expect(text({ alsoRedirected })).toMatch(
       /\n {2}Variable +DATABASE_URL\n +\+ DIRECT_URL, SHADOW_URL +also lead to the base, in \.env, apps\/web\/\.env\n/
     );
@@ -160,6 +163,7 @@ describe("names from the files of a project", () => {
       false,
       200
     );
+
     expect(lines.join("")).toMatch(plain);
     expect(lines.join("\n")).toContain(String.raw`Base database   shop\x1b[2K\r\x07`);
   });
@@ -169,6 +173,7 @@ describe("names from the files of a project", () => {
       ...choiceLines(name, [name], [{ label: name, note: name, value: 1 }], 0, false),
       ...inputLines("URL", "", name, false, 200),
     ];
+
     expect(lines.join("")).toMatch(plain);
     expect(lines).toContain(String.raw`❯ shop\x1b[2K\r\x07  shop\x1b[2K\r\x07`);
   });
@@ -181,6 +186,7 @@ describe("leftBehindText", () => {
     expect(leftBehindText({ ...nothing, branches: 2, bytes: 4.4 * 1024 ** 3, checkpoints: 1, snapshot: "shop_snapshot" })).toBe(
       "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"
     );
+
     expect(leftBehindText({ ...nothing, backups: 2, bytes: 1024 })).toBe("2 backups (1.0 KB)");
     expect(leftBehindText({ ...nothing, branches: 1, bytes: 1024, startCopies: 1 })).toBe("1 branch database and 1 kept snapshot (1.0 KB)");
   });
@@ -206,6 +212,7 @@ describe("the summary on a narrow terminal", () => {
       "  Base database   shop_development   localhost:5432, 1.0 KB",
       "                                     from your env file",
     ]);
+
     expect(Math.max(...lines.slice(0, -1).map((line) => line.length))).toBeLessThanOrEqual(70);
   });
 });

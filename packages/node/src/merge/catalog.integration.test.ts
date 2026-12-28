@@ -16,19 +16,24 @@ suite("what the tables are like", () => {
   /** The catalog of a database with nothing but `schema`. */
   async function catalogOf(schema: string, own?: Map<string, string[]>): Promise<Catalog> {
     await client.query("BEGIN");
+
     try {
       await client.query(schema);
+
       return await readCatalog(client, own);
     } finally {
       await client.query("ROLLBACK");
     }
   }
+
   /** Of its only table. */
   const tableOf = async (schema: string): Promise<ReturnType<typeof findTable>> => {
     const { tables } = await catalogOf(schema);
     expect(tables.size).toBe(1);
+
     return [...tables.values()][0];
   };
+
   const names = (columns: { name: string }[]): string[] => columns.map(({ name }) => name);
 
   beforeAll(async () => {
@@ -103,7 +108,9 @@ suite("what the tables are like", () => {
       CREATE TABLE kind (id int PRIMARY KEY);
       CREATE TABLE thing (id int PRIMARY KEY, kind_id int REFERENCES kind, migration varchar(36) REFERENCES _prisma_migrations);
       CREATE TABLE empty ()`);
+
     expect([...tables.keys()]).toEqual(['"public"."kind"', '"public"."thing"']);
+
     expect(foreignKeys.map(({ child, childColumns, parent, parentColumns }) => [child, childColumns, parent, parentColumns])).toEqual([
       ['"public"."thing"', ['"kind_id"'], '"public"."kind"', ['"id"']],
     ]);
@@ -114,6 +121,7 @@ suite("what the tables are like", () => {
       "CREATE TABLE thing (id int PRIMARY KEY, a int, b int, twice int GENERATED ALWAYS AS (a * 2) STORED); CREATE TABLE other (b int)",
       new Map([['"public"."thing"', ['"b"']]])
     );
+
     const [thing, other] = [...tables.values()];
     expect(thing).toMatchObject({ columns: ['"id"', '"a"', '"b"'], compared: ['"id"', '"a"'], generated: ['"twice"'] });
     expect(other.compared).toEqual(['"b"']);
@@ -123,6 +131,7 @@ suite("what the tables are like", () => {
     const catalog = await catalogOf(
       `CREATE SCHEMA shop; CREATE TABLE thing (a int); CREATE TABLE shop.thing (a int); CREATE TABLE "a.b" (a int)`
     );
+
     const found = (typed: string): string => findTable(catalog, typed).name;
     expect(found("thing")).toBe('"public"."thing"');
     expect(found("public.thing")).toBe('"public"."thing"');
@@ -134,6 +143,7 @@ suite("what the tables are like", () => {
   it("says once what differs between two databases, from which side one looks", async () => {
     const one = await catalogOf("CREATE TABLE thing (id int PRIMARY KEY, a int, b int); CREATE TABLE mine (a int)");
     const other = await catalogOf("CREATE TABLE thing (id int, a text NOT NULL UNIQUE, c int); CREATE TABLE yours (a int)");
+
     expect(catalogDifferences({ catalog: one, name: "one" }, { catalog: other, name: "other" })).toEqual([
       "thing.a is integer in one, and text in other",
       "thing.b is only in one",
@@ -142,6 +152,7 @@ suite("what the tables are like", () => {
       "thing.c is only in other",
       "table yours is only in other",
     ]);
+
     expect(catalogDifferences({ catalog: one, name: "one" }, { catalog: one, name: "same" })).toEqual([]);
   });
 });

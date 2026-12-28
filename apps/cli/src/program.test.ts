@@ -23,6 +23,7 @@ async function cli(...argv: string[]): Promise<{ code: number; err: string; out:
   const err: string[] = [];
   const out: string[] = [];
   const code = await runCli(argv, { ...io, err: (line) => err.push(line), out: (line) => out.push(line) });
+
   return { code, err: err.join("\n"), out: out.join("\n") };
 }
 
@@ -37,6 +38,7 @@ describe("--json", () => {
     const { code, err, out } = await cli(...argv);
     // For who reads along, as without it.
     expect(err).not.toBe("");
+
     return { code, result: JSON.parse(out) };
   };
 
@@ -46,6 +48,7 @@ describe("--json", () => {
       code: 1,
       result: { error: expect.stringContaining("Could not connect to Postgres"), code: "UNREACHABLE_SERVER", refused: false },
     });
+
     expect(await failure("--json", "merge", "--take", "mine")).toEqual({
       code: 2,
       result: { error: expect.stringContaining("--take mine does not say which side wins"), code: "USAGE", refused: true },
@@ -57,6 +60,7 @@ describe("--json", () => {
       code: 2,
       result: { error: "unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)", code: "USAGE", refused: true },
     });
+
     const { result } = await failure("env", "add-sale", "--json");
     expect(result).toEqual({ error: expect.stringMatching(/^too many arguments[^]*--worktree <branch>/), code: "USAGE", refused: true });
     expect(await failure("checkpoint", "--json")).toMatchObject({ code: 2, result: { code: "USAGE", refused: true } });
@@ -100,7 +104,9 @@ describe("help", () => {
       err: "error: unknown command 'tre' — did you mean `tree`? (`branchkit help` lists the commands)",
       out: "",
     });
+
     expect((await cli("frobnicate")).err).toBe("error: unknown command 'frobnicate' (`branchkit help` lists the commands)");
+
     expect(await cli("help", "chekpoint")).toEqual({
       code: 2,
       err: "error: unknown command 'chekpoint' — did you mean `checkpoint`? (`branchkit help` lists the commands)",
@@ -110,11 +116,13 @@ describe("help", () => {
 
   it("says for a git word that is no verb here what does that to a database", async () => {
     const checkout = await cli("checkout", "feature/x");
+
     expect(checkout).toEqual({
       code: 2,
       err: "error: unknown command 'checkout' (`branchkit help` lists the commands)\nGit makes the branch: `git switch -c <branch>`, or `git worktree add <path> -b <branch>` for a folder of its own. Then `branchkit new` on it",
       out: "",
     });
+
     // With an option that no verb has either.
     expect(await cli("checkout", "-b", "feature/x")).toEqual(checkout);
     expect((await cli("new", "-b", "feature/x")).err).toBe("error: unknown option '-b'");
@@ -137,6 +145,7 @@ describe("help", () => {
         err: expect.stringContaining(`\nIt acts on the worktree it runs in. For another branch: \`branchkit ${verb} --worktree <branch>\``),
       });
     }
+
     // Another `rm`, of which commander says the same.
     expect((await cli("checkpoint", "rm", "a", "b")).err).toBe("error: too many arguments for 'rm'. Expected 1 argument but got 2: a, b.");
   });
@@ -162,6 +171,7 @@ describe("help", () => {
       const [, advice] = (await cli(word)).err.split("\n");
       expect({ named: [...advice.matchAll(/`branchkit ([a-z-]+)/g)].map(([, verb]) => verb), word }).toEqual({ named: instead, word });
     }
+
     expect(verbs()).toEqual(expect.arrayContaining(instead));
   });
 
@@ -186,9 +196,11 @@ describe("help", () => {
     expect(await instead("snapshot", "before rename")).toBe("checkpoint save 'before rename'");
     expect(await instead("snapshot", "restore", "before-rename")).toBe("checkpoint restore before-rename");
     expect(await instead("snapshot", "delete", "before-rename")).toBe("checkpoint rm before-rename");
+
     for (const argv of [["snapshots"], ["snapshot", "list"], ["snapshots", "ls"]]) {
       expect(await instead(...argv), argv.join(" ")).toBe("checkpoint ls");
     }
+
     expect((await cli("checkpoint", "before-rename")).err).toBe(
       "error: unknown command 'before-rename'\n`branchkit checkpoint save before-rename` saves the database under that name, `branchkit checkpoint restore before-rename` goes back to it"
     );
@@ -196,20 +208,26 @@ describe("help", () => {
 
   it("runs a word that can only mean one verb, and says so", async () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
+
     try {
       const { code, err } = await cli("--worktree", dir, "list");
+
       expect({ code, err }).toEqual({
         code: 2,
         err: expect.stringMatching(/^`list` is the same as `ls`\nerror: .* is not inside a git repository/),
       });
+
       expect((await cli("checkpoint", "list", "--worktree", dir)).err).toMatch(
         /^`checkpoint list` is the same as `checkpoint ls`\nerror: /
       );
+
       expect((await cli("--worktree", dir, "list", "--json")).out).toContain("is not inside a git repository");
     } finally {
       rmSync(dir, { recursive: true });
     }
+
     expect((await cli("help", "delete")).out).toBe((await cli("help", "rm")).out);
+
     // The help has one name for each.
     for (const word of ["create", "list", "delete", "remove", "upgrade", "pull", "hooks"]) {
       expect(HELP.split(/[^a-z-]+/), word).not.toContain(word);
@@ -219,6 +237,7 @@ describe("help", () => {
 
 describe("on the terminal that it is started from", () => {
   let tty: FakeTty;
+
   afterEach(() => {
     tty.restore();
     vi.unstubAllEnvs();
@@ -264,9 +283,11 @@ describe("on the terminal that it is started from", () => {
 
   it("says what is wrong when it can't ask", async () => {
     tty = fakeTty();
+
     vi.spyOn(process.stderr, "write").mockImplementation(() => {
       throw new Error("write EIO");
     });
+
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow("write EIO");
   });
 
@@ -279,12 +300,15 @@ describe("on the terminal that it is started from", () => {
     tty.restore();
 
     tty = fakeTty({ terminals: ["stdout", "stderr"] });
+
     await expect(defaultIo().confirm("This DROPS it.")).rejects.toThrow(
       "nothing is done yet. This DROPS it. Pass --yes once the user has agreed to this"
     );
+
     await expect(defaultIo().confirm("This writes it.", undefined, "--yes --plan 1a2b3c4d")).rejects.toThrow(
       "nothing is done yet. This writes it. Pass --yes --plan 1a2b3c4d once the user has agreed to this"
     );
+
     expect(tty.written()).toBe("");
   });
 
@@ -293,8 +317,10 @@ describe("on the terminal that it is started from", () => {
       tty = fakeTty({ columns: 120, terminals });
       const { color, columns, interactive, loading } = defaultIo();
       tty.restore();
+
       return { color: Boolean(color), columns, interactive, moves: loading !== undefined };
     };
+
     const plain = { color: false, columns: undefined, interactive: false, moves: false };
     vi.stubEnv("NO_COLOR", undefined);
     expect(seen()).toEqual({ color: true, columns: 120, interactive: true, moves: true });
@@ -307,10 +333,12 @@ describe("on the terminal that it is started from", () => {
 
   it("picks one of a few with the arrow keys, below what is there already", async () => {
     tty = fakeTty();
+
     const choices = [
       { label: "One", value: 1 },
       { label: "Two", note: "the second", value: 2 },
     ];
+
     const picked = defaultIo().choose?.("Which one?", ["A note."], choices);
     await vi.waitFor(() => expect(tty.written()).toContain("Which one?"));
     tty.type("\u001B[B\r");
@@ -337,10 +365,12 @@ describe("on the terminal that it is started from", () => {
 describe("the verbs that are about this computer", () => {
   let dir: string;
   const inRepo = (...argv: string[]) => cli("--worktree", dir, ...argv);
+
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(dir, { force: true, recursive: true });
   });
+
   const folder = (): string => realpathSync(mkdtempSync(join(tmpdir(), "branchkit-program-")));
 
   it("`hook` adds the git hook to a repository and takes it out", async () => {
@@ -356,6 +386,7 @@ describe("the verbs that are about this computer", () => {
     writeFileSync(join(dir, ".git", "branchkit.json"), "{");
     execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
     const { code, err } = await inRepo("hook", "post-checkout", "a", "b", "1");
+
     expect({ code, err }).toEqual({
       code: 0,
       err: expect.stringMatching(/^branchkit: could not point the env file to this branch's database: the saved setup/),
@@ -367,9 +398,11 @@ describe("the verbs that are about this computer", () => {
     vi.stubEnv("HOME", dir);
     vi.stubEnv("CODEX_HOME", undefined);
     mkdirSync(join(dir, ".codex", "skills", "branchkit"), { recursive: true });
+
     const [path, shared, own] = [".claude/skills/branchkit/SKILL.md", ".agents/skills/branchkit", ".codex/skills/branchkit"].map((at) =>
       join(dir, at)
     );
+
     expect((await cli("skill", "install")).out).toBe(`installed ${path}\nlinked ${shared}\nskipped ${own} (not a link)`);
     expect(existsSync(join(shared, "SKILL.md"))).toBe(true);
     expect(JSON.parse((await cli("skill", "install", "--json")).out)).toEqual({ linked: [shared], path, skipped: [own] });
@@ -377,12 +410,14 @@ describe("the verbs that are about this computer", () => {
 
   it("`check --wait` takes a number of seconds only", async () => {
     dir = folder();
+
     for (const wait of ["soon", "0", "-5"]) {
       expect(await inRepo("check", `--wait=${wait}`)).toMatchObject({
         code: 2,
         err: expect.stringContaining("give a number of seconds, e.g. 30"),
       });
     }
+
     expect((await inRepo("check", "--wait", "0.5")).err).toContain("is not inside a git repository");
   });
 
@@ -396,14 +431,17 @@ describe("the verbs that are about this computer", () => {
 describe("outside a git repository", () => {
   it("every verb that needs the repo refuses in words, before it connects to anything", async () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-nogit-"));
+
     try {
       for (const argv of [["ls"], ["tree"], ["diff"], ["new"], ["env"], ["init"], ["checkpoint", "ls"], ["run", "--", "true"]]) {
         const result = await cli("--worktree", dir, ...argv);
         expect({ argv, code: result.code }).toEqual({ argv, code: 2 });
+
         expect(result.err).toBe(
           `error: ${dir} is not inside a git repository — run branchkit in your project's checkout, or pass --worktree <path>`
         );
       }
+
       expect((await cli("--worktree", dir, "skill")).code).toBe(0);
     } finally {
       rmSync(dir, { force: true, recursive: true });
@@ -416,10 +454,12 @@ describe("buildProgram", () => {
   // with "node: <file>: not found" (exit 9) before a line of the CLI runs. In-process tests can't see that.
   it("has no flag that node takes for itself", () => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-flags-"));
+
     try {
       const script = join(dir, "argv.cjs");
       writeFileSync(script, "process.stdout.write(JSON.stringify(process.argv.slice(2)))");
       const flags = longFlags(buildProgram(io));
+
       for (const flag of flags) {
         const args = [flag, join(dir, "no-such-file")];
         const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });

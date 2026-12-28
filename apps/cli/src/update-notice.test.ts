@@ -8,39 +8,53 @@ import { type Releases, startReleases } from "./testing/releases";
 import { availableUpdate } from "./update-notice";
 
 const disk = vi.hoisted(() => ({ hasHome: true, readOnly: false }));
+
 vi.mock("node:os", async (importOriginal) => {
   const os = await importOriginal<typeof import("node:os")>();
+
   const homedir: typeof os.homedir = () => {
     if (!disk.hasHome) {
       throw new Error("ENOENT: no such file or directory, uv_os_homedir");
     }
+
     return os.homedir();
   };
+
   return { ...os, homedir };
 });
+
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
+
   const write: typeof fs.writeFileSync = (...args) => {
     if (disk.readOnly) {
       throw new Error("EROFS: read-only file system");
     }
+
     fs.writeFileSync(...args);
   };
+
   return { ...fs, writeFileSync: write };
 });
+
 const running = vi.hoisted(() => ({ version: "" }));
+
 vi.mock("./version", () => ({
   get VERSION() {
     return running.version;
   },
 }));
+
 vi.mock("./changelog", async (importOriginal) => {
   const changelog = await importOriginal<typeof import("./changelog")>();
+
   // Of the version that runs, as in a released file.
   const ownChangelog = () => {
     const all = NEWER + CHANGELOG;
+
     return changelog.parseChangelog(all.slice(all.indexOf(`## ${running.version}`)));
   };
+
   return { ...changelog, ownChangelog };
 });
 
@@ -57,6 +71,7 @@ const NEWER = `
 
 * six
 `;
+
 const CHANGELOG = `
 ## 0.4.0 (2026-12-26)
 
@@ -93,12 +108,15 @@ const CHANGELOG = `
 
 const HOUR_MS = 60 * 60 * 1000;
 const LATEST = "/latest/download/latest.json";
+
 const FOR_A_PERSON = `
 Branchkit 0.4.0 is available (you have 0.2.0): 1 breaking change, 3 new features, 2 fixes, 1 other change.
 See what changed: branchkit update --check
 Install it: branchkit update`;
+
 const FOR_AN_AGENT = `
 Branchkit 0.4.0 is available (this is 0.2.0): 1 breaking change, 3 new features, 2 fixes, 1 other change. Changes: branchkit update --check --json`;
+
 const AFTER_AN_UPDATE = `
 Branchkit was updated from 0.3.0 to 0.4.0, with 1 breaking change. Changes: branchkit changelog 0.3.0 --json`;
 
@@ -124,6 +142,7 @@ const person = (...argv: string[]): ReturnType<typeof invoke> => invoke(argv, { 
 async function agent(session: string, ...argv: string[]): ReturnType<typeof invoke> {
   vi.stubEnv("CLAUDECODE", "1");
   vi.stubEnv("CLAUDE_CODE_SESSION_ID", session);
+
   try {
     return await invoke(argv);
   } finally {
@@ -137,6 +156,7 @@ const later = (hours: number): void => {
 };
 
 const cache = (): string => join(releases.home, ".cache", "branchkit", "update.json");
+
 const writeCache = (text: string): void => {
   mkdirSync(dirname(cache()), { recursive: true });
   writeFileSync(cache(), text);
@@ -145,6 +165,7 @@ const writeCache = (text: string): void => {
 /** What was asked for, once a request that was still on its way must have arrived too. */
 const requests = async (): Promise<string[]> => {
   await fetch(`${process.env.BRANCHKIT_INSTALL_URL}/last`);
+
   return releases.requests.filter((url) => url !== "/last");
 };
 
@@ -188,6 +209,7 @@ describe("a newer version", () => {
       expect(await availableUpdate()).toBeNull();
       vi.stubEnv(off, undefined);
     }
+
     // Before a request, the time of the next one is kept.
     expect(existsSync(cache())).toBe(false);
     expect((await invoke(["skill"])).err).toBe("");
@@ -251,8 +273,10 @@ describe("a newer version", () => {
   it("is also there as a program for who has it as the file for Node, which is all that 0.2.0 could install", async () => {
     releases.addProgram("");
     running.version = "0.4.0";
+
     const text =
       "Branchkit 0.4.0 is also a program that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
+
     const terminal = { color: true, interactive: true, loading: () => undefined };
     expect((await invoke(["skill"], terminal)).err).toBe(`\n\u001B[32m${text}\u001B[39m`);
     expect((await person("skill")).err).toBe("");
@@ -305,6 +329,7 @@ describe("when the look goes wrong", () => {
     vi.stubEnv("BRANCHKIT_INSTALL_URL", "http://127.0.0.1:1");
     later(25);
     expect(await person("skill")).toMatchObject({ code: 0, err: FOR_A_PERSON });
+
     expect(JSON.parse(readFileSync(cache(), "utf8"))).toMatchObject({
       lookAt: Date.now() + HOUR_MS,
       release: { version: "0.4.0" },
@@ -334,6 +359,7 @@ describe("when the look goes wrong", () => {
       expect(await person("skill")).toMatchObject({ code: 0, err: "" });
       expect(await agent("a", "skill")).toMatchObject({ code: 0, err: "" });
     };
+
     disk.readOnly = true;
     await silent();
     expect(await requests()).toEqual([]);
@@ -385,6 +411,7 @@ describe("after an update that breaks something", () => {
     expect((await agent("a", "skill", "--json")).err).toBe(AFTER_AN_UPDATE);
     expect((await agent("a", "skill")).err).toBe("");
     expect((await agent("b", "skill")).err).toBe(AFTER_AN_UPDATE);
+
     for (const [name, value] of [
       ["CODEX_THREAD_ID", "a"],
       ["COPILOT_AGENT_SESSION_ID", "a"],
@@ -439,6 +466,7 @@ describe("after an update that breaks something", () => {
   it("comes before the news of a newer version", async () => {
     releases.publish("0.5.0", NEWER + CHANGELOG);
     expect((await agent("a", "skill")).err).toBe(AFTER_AN_UPDATE);
+
     expect((await agent("a", "skill")).err).toBe(
       "\nBranchkit 0.5.0 is available (this is 0.4.0): 1 breaking change, 1 fix. Changes: branchkit update --check --json"
     );

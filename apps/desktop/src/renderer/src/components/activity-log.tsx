@@ -39,9 +39,11 @@ export const ActivityLine = memo(function ActivityLine({ className, event }: { c
  */
 function displayEvent(events: ActivityEntry[]): ActivityEntry {
   const latest = events[events.length - 1];
+
   if (latest.type === "exit" && String(latest.data) !== "0") {
     return events.findLast((event) => event.type === "error") ?? latest;
   }
+
   return latest;
 }
 
@@ -70,6 +72,7 @@ export function ActivityLog({
 
   const jumpToLatest = () => {
     const el = scrollRef.current;
+
     if (el) {
       el.scrollTop = el.scrollHeight;
       stickToEndRef.current = true;
@@ -79,6 +82,7 @@ export function ActivityLog({
 
   useEffect(() => {
     const el = scrollRef.current;
+
     if (expanded && events.length > 0 && el && stickToEndRef.current) {
       el.scrollTop = el.scrollHeight;
     }

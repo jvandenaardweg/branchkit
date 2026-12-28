@@ -35,10 +35,12 @@ function makePorts(overrides: Partial<Ports> = {}): {
 } {
   queryFn = vi.fn().mockResolvedValue({ rows: [{ "?column?": 1 }] });
   connectorEnd = vi.fn().mockResolvedValue(undefined);
+
   const connector = {
     end: connectorEnd,
     withClient: vi.fn(async (_db: string, fn: (c: unknown) => unknown) => fn({ query: queryFn })),
   };
+
   opsCtx = {
     connector,
     tools: { dumpRestore: vi.fn().mockResolvedValue(undefined) },
@@ -46,11 +48,13 @@ function makePorts(overrides: Partial<Ports> = {}): {
     migrations: { adapter: true },
     onEvent: () => {},
   } as never;
+
   return {
     clearAppliedMigrationsCache: vi.fn(),
     connectionStringForDb: vi.fn((cs: string, db: string) => `${cs}/${db}`),
     createOpsContext: vi.fn((opts) => {
       opsCtx = { ...opsCtx, onEvent: opts.onEvent, onSnapshotRebuildStart: opts.onSnapshotRebuildStart };
+
       return { connector, ctx: opsCtx };
     }),
     fetchOriginForProject: vi.fn().mockResolvedValue({ refUpdates: [] }),
@@ -74,6 +78,7 @@ let service: ActionService;
 
 function run(args: { projectId?: string; runId?: string; request: ActionRequest; notify?: (r: unknown) => unknown }) {
   const events: { type: string; data: string }[] = [];
+
   const promise = service.runProjectAction({
     projectId: args.projectId ?? "p1",
     runId: args.runId ?? "run-1",
@@ -81,6 +86,7 @@ function run(args: { projectId?: string; runId?: string; request: ActionRequest;
     onEvent: (e) => events.push(e),
     notify: args.notify as never,
   });
+
   return { promise, events };
 }
 
@@ -97,10 +103,12 @@ describe("runProjectAction", () => {
     const result = await promise;
 
     expect(result).toEqual({ code: 1, error: "project not found: nope" });
+
     expect(events).toEqual([
       { type: "error", data: "project not found: nope" },
       { type: "exit", data: "1" },
     ]);
+
     expect(ports.runAction).not.toHaveBeenCalled();
     expect(service.isBusy()).toBe(false);
   });
@@ -112,6 +120,7 @@ describe("runProjectAction", () => {
     const result = await promise;
 
     expect(result).toEqual({ code: 0 });
+
     // The ops context is assembled through the shared factory with the app's pool
     // tuning, pg root, and this run's abort signal.
     expect(ports.createOpsContext).toHaveBeenCalledWith({
@@ -123,6 +132,7 @@ describe("runProjectAction", () => {
       pool: { idleTimeoutMillis: 5000 },
       tools: { pgRootDir: "/pg/root", signal: expect.any(AbortSignal) },
     });
+
     // The run-scoped pool is torn down so nothing stays parked between actions,
     // and the poll's applied-migrations cache is dropped on completion.
     expect(connectorEnd).toHaveBeenCalledTimes(1);
@@ -214,7 +224,9 @@ describe("runProjectAction", () => {
       expect(service.isBusy()).toBe(false);
 
       let capturedSignal: AbortSignal | undefined;
+
       let resolveRun: () => void = () => {};
+
       ports.runAction.mockImplementation(
         (_deps: unknown, _req: unknown, _onEvent: unknown, signal: AbortSignal) =>
           new Promise<void>((res) => {
@@ -243,6 +255,7 @@ describe("runProjectAction", () => {
 
     it("refuses a second concurrent action on the same project without touching its state", async () => {
       let resolveRun: () => void = () => {};
+
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
 
       const first = run({ runId: "run-a", request: { kind: "refresh" } });
@@ -266,6 +279,7 @@ describe("runProjectAction", () => {
       // A long-running fetch (up to 120s) is git-only: it must not block DB actions,
       // be blocked by them, disable tray items, or pause the auto-provision backstop.
       let resolveFetch: () => void = () => {};
+
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveFetch = res)));
 
       const fetch = run({ runId: "run-fetch", request: { kind: "fetchOrigin" } });
@@ -278,6 +292,7 @@ describe("runProjectAction", () => {
 
       // …and a fetch proceeds while a DB action is in flight.
       let resolveAction: () => void = () => {};
+
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveAction = res)));
       const backup = run({ runId: "run-backup", request: { kind: "backup" } });
       await vi.waitFor(() => expect(ports.runAction).toHaveBeenCalledTimes(3));
@@ -295,6 +310,7 @@ describe("runProjectAction", () => {
 
     it("allows concurrent actions on different projects", async () => {
       let resolveRun: () => void = () => {};
+
       ports.runAction.mockImplementationOnce(() => new Promise<void>((res) => (resolveRun = res)));
 
       const first = run({ projectId: "p1", runId: "run-a", request: { kind: "refresh" } });
@@ -336,8 +352,10 @@ describe("runProjectAction", () => {
     it("marks the rebuild failed when the snapshot mutation had started", async () => {
       ports.runAction.mockImplementation((deps: { ctx: { onSnapshotRebuildStart: () => void } }) => {
         deps.ctx.onSnapshotRebuildStart();
+
         return Promise.reject(new Error("mid-rebuild"));
       });
+
       const { promise } = run({ runId: "run-fail", request: { kind: "refresh" } });
 
       const result = await promise;

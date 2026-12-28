@@ -19,17 +19,21 @@ const LOCK_TRIES = 10;
  */
 export async function lockTables(target: Client, { foreignKeys, tables }: Catalog, changes: Map<string, unknown>): Promise<void> {
   const near = new Set(changes.keys());
+
   for (const { child, parent } of foreignKeys) {
     if (changes.has(child) || changes.has(parent)) {
       near.add(child).add(parent);
     }
   }
+
   if (near.size === 0) {
     return; // Undoing a merge that only settled conflicts writes to no table.
   }
+
   const names = [...near].map((name) => (tables.get(name) as Table).from);
   await target.query(`SET LOCAL statement_timeout = ${LOCK_TRY_MS}`);
   await target.query("SAVEPOINT locks");
+
   for (let attempt = 1; ; attempt++) {
     try {
       await target.query(`LOCK TABLE ${names.join(", ")} IN SHARE ROW EXCLUSIVE MODE`);
@@ -39,15 +43,18 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
       if (!["40P01", "55P03", "57014"].includes(String((error as { code?: unknown }).code))) {
         throw error;
       }
+
       if (attempt === LOCK_TRIES) {
         throw new CodedError("the tables to write to stay in use by another transaction. Try again when it is done", {
           cause: error,
           code: "IN_USE",
         });
       }
+
       await target.query("ROLLBACK TO SAVEPOINT locks");
     }
   }
+
   await target.query("SET LOCAL statement_timeout = 0");
 }
 
@@ -58,11 +65,14 @@ export async function lockTables(target: Client, { foreignKeys, tables }: Catalo
 export async function replaceRows(client: Client, table: Table, gone: string[], added: string): Promise<{ added: number; gone: number }> {
   const columns = columnList(table.columns);
   let deleted = 0;
+
   // One at a time, so that Postgres can match all rows at once. With an OR it looks for each row on its own.
   for (const rows of gone) {
     deleted += Number((await client.query(`DELETE FROM ${table.from} t WHERE ${hasRow(rows, "t", table)}`)).rowCount);
   }
+
   const inserted = await client.query(`INSERT INTO ${table.name} (${columns}) OVERRIDING SYSTEM VALUE SELECT ${columns} FROM ${added}`);
+
   return { added: Number(inserted.rowCount), gone: deleted };
 }
 
@@ -71,7 +81,9 @@ export async function writeRows(target: Client, { added, gone, table }: Change):
     target,
     `SELECT (SELECT count(*)::float8 FROM ${gone}) AS gone, (SELECT count(*)::float8 FROM ${added}) AS added`
   );
+
   const written = await replaceRows(target, table, [gone], added);
+
   if (written.gone !== planned.gone || written.added !== planned.added) {
     throw new CodedError(
       `${table.label}: took out ${written.gone} rows and put in ${written.added}, instead of ${planned.gone} and ${planned.added}. Nothing was changed`,
@@ -88,9 +100,11 @@ export function brokenRule(error: unknown): { name: string; rows: string; table:
   const { code, column, constraint, detail, table } = error as Partial<
     Record<"code" | "column" | "constraint" | "detail" | "table", string>
   >;
+
   if (code === undefined || !BROKEN_RULE.has(code)) {
     return null;
   }
+
   return {
     name: constraint ?? (column === undefined ? "the ranges of its partitions" : `the rule that ${column} is not empty`),
     // For the other two it is the whole row, with everything in it.
@@ -104,12 +118,15 @@ export async function keptIds(target: Client, { after, before, gone, table }: Ch
   if (table.counted === null || table.key.length === 0) {
     return [];
   }
+
   const { column } = table.counted;
   const has = (rows: string): string => hasRow(rows, "b", table);
+
   const rows = await queryRows<{ id: string }>(
     target,
     `SELECT b.${column}::text AS id FROM ${before} b WHERE b.${column} IS NOT NULL AND NOT ${has(after)} AND ${has(table.from)} AND NOT ${has(gone)}`
   );
+
   return rows.map(({ id }) => ({ id, table: table.name }));
 }
 
@@ -125,6 +142,7 @@ export async function keepsOldRows(target: Client, { after, before, table }: Cha
       : `SELECT EXISTS (SELECT FROM ${contentCounts(before, table)} b JOIN ${contentCounts(table.from, table)} t USING (content)
           LEFT JOIN ${contentCounts(after, table)} a USING (content) WHERE least(b.rows, t.rows) > coalesce(a.rows, 0)) AS some`
   );
+
   return some;
 }
 
@@ -158,6 +176,7 @@ export async function keepQuiet(...clients: Client[]): Promise<void> {
         client,
         "SELECT quote_ident(current_user) AS role, current_setting('server_version_num')::int AS version"
       );
+
       throw new RefusalError(cantMerge(role, version), { cause: error, code: "MISSING_RIGHTS" });
     }
   }
@@ -169,6 +188,7 @@ export async function readNotes(client: Client): Promise<DbMeta | null> {
     client,
     "SELECT pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = current_database()"
   );
+
   return comment === null || comment.startsWith("{") ? parseDbMeta(comment) : null;
 }
 
@@ -177,6 +197,7 @@ async function changeNotes(target: Client, database: string, change: (meta: DbMe
   // Two branches can be merged at the same time, when they changed other tables.
   await target.query("SELECT pg_advisory_xact_lock(hashtextextended('branchkit notes', 0))");
   const meta = await readNotes(target);
+
   if (meta !== null) {
     await target.query(dbCommentSql(database, kindOf(meta) === "branch" ? "branch" : "base", { ...meta, ...change(meta) }));
   }
@@ -185,6 +206,7 @@ async function changeNotes(target: Client, database: string, change: (meta: DbMe
 /** When the merges into a database were that nobody undid, the last one at the end. */
 function mergesIn({ mergedAt, merges }: DbMeta): string[] {
   const times = merges?.split(" ") ?? [];
+
   // An earlier Branchkit notes only the last one, and drops the others.
   return mergedAt === undefined || times.includes(mergedAt) ? times : [...times, mergedAt];
 }

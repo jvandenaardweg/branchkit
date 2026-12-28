@@ -56,6 +56,7 @@ export function OrphansDetail({
   const card = (orphan: LeftOver) => {
     const pinned = Boolean(orphan.meta.protectedAt);
     const highlighted = orphan.name === highlightedName;
+
     return (
       <Card
         key={orphan.name}
@@ -161,6 +162,7 @@ export function OrphansDetail({
           if (deleteTarget) {
             onAction({ acceptDoubt: deleteTarget.doubt !== undefined, dbName: deleteTarget.name, kind: "dropOrphan" });
           }
+
           setConfirmDelete(null);
         }}
         onOpenChange={(next) => !next && setConfirmDelete(null)}

@@ -48,10 +48,12 @@ describe("cachedListApplied", () => {
 
   it("evicts the stalest key at the FIFO cap", async () => {
     const fetch = vi.fn().mockResolvedValue([]);
+
     // Fill to one past the 256-entry cap: k0 (the stalest) is evicted.
     for (let i = 0; i <= 256; i++) {
       await cachedListApplied(`k${i}`, fetch);
     }
+
     expect(fetch).toHaveBeenCalledTimes(257);
     await cachedListApplied("k0", fetch); // evicted → refetch
     expect(fetch).toHaveBeenCalledTimes(258);

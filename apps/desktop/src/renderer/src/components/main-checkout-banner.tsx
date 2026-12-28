@@ -25,10 +25,13 @@ export function MainCheckoutBanner({
   if (!status) {
     return null;
   }
+
   const { drift, fetchAge } = originFreshness(status);
+
   if (!drift.pullNeeded) {
     return null;
   }
+
   return (
     <Notice className="shrink-0" flush size="lg" tone="amber">
       <div className="flex items-center gap-3">

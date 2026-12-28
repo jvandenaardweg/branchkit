@@ -32,7 +32,9 @@ function namesOf(table: Table): string[] {
   const name = plain(table.name.slice(table.name.lastIndexOf('."') + 1))
     .replaceAll(/(?<=[a-z\d])(?=[A-Z])/g, "_")
     .toLowerCase();
+
   const many = `${name.replace(/(?<![aeiou])y$/, "ie").replace(/(s|x|ch|sh)$/, "$1e")}s`;
+
   return [name, many, name.replace(/ies$/, "y"), name.replace(/(s|x|ch|sh)es$/, "$1"), name.replace(/s$/, "")];
 }
 
@@ -71,6 +73,7 @@ const isIdOf = (column: string, name: string, end = "id"): boolean => flat(colum
 function typeColumnOf(table: Table, column: string): string | undefined {
   const names = table.columns.map(plain).filter((name) => name !== column);
   const own = flat(column).replace(/id$/, "");
+
   return (
     names.find((name) => own !== flat(column) && ["", "type", "kind", "table", "model", "class"].some((end) => flat(name) === own + end)) ??
     (ANY_ROW_ID.test(flat(column)) ? names.find((name) => ANY_TABLE.test(flat(name))) : undefined)
@@ -90,9 +93,12 @@ interface Reader {
 function readerOf(table: Table, column: string, { stayed, words }: Search): Reader {
   if ([...words].some((word) => isIdOf(column, word))) {
     const named = stayed.filter(({ names }) => names.some((name) => isIdOf(column, name)));
+
     return { direct: true, tablesIn: () => named };
   }
+
   const typeColumn = typeColumnOf(table, column);
+
   if (typeColumn !== undefined) {
     return {
       // The other rows of this one can point at other tables.
@@ -100,11 +106,13 @@ function readerOf(table: Table, column: string, { stayed, words }: Search): Read
       tablesIn: (row) => {
         // Laravel has `App\Models\Order` in it.
         const type = flat(row[typeColumn]?.match(/\w+$/)?.[0] ?? "");
+
         return stayed.filter(({ names }) => names.some((name) => flat(name) === type));
       },
       typeColumn,
     };
   }
+
   return { direct: true, tablesIn: () => (VAGUE_ID.test(column) ? stayed : []) };
 }
 
@@ -113,9 +121,12 @@ function tablesOf(value: string, column: string, inRow: Stayed[], stayed: Stayed
   if (NUMBER.test(value)) {
     return inRow.filter(({ ids }) => ids.has(value));
   }
+
   const listed = /^\{[-\d,]+\}$/.test(value) ? value.slice(1, -1).split(",") : [];
+
   return stayed.filter(({ ids, names, written }) => {
     const isList = listed.length > 0 && names.some((name) => isIdOf(column, name, "ids"));
+
     return (isList ? listed : [...value.matchAll(written)].map((match) => match[1])).some((id) => ids.has(id));
   });
 }
@@ -129,41 +140,53 @@ export async function findLooseIds(
   if (rows.length === 0) {
     return [];
   }
+
   const idsPerTable = new Map<string, Set<string>>();
+
   for (const { id, table } of rows) {
     idsPerTable.set(table, (idsPerTable.get(table) ?? new Set()).add(id));
   }
+
   const stayed = [...idsPerTable].map(([name, ids]): Stayed => {
     const table = tables.get(name) as Table;
     const names = namesOf(table);
     const called = `(?:${names.map(inText).join("|")})`;
     const written = new RegExp(`(?:${called}_?ids?"?\\s*[:=]\\s*\\[?\\s*"?|/${called}/)(\\d+)`, "gi");
+
     return { ids, label: table.label, name, names, written };
   });
+
   const words = new Set([...tables.values()].flatMap(namesOf));
   const loose = new Map<string, LooseId>();
+
   for (const { after, table } of changes) {
     // Postgres sees to those with a foreign key.
     const own = foreignKeys.filter(({ child }) => child === table.name).flatMap(({ childColumns }) => childColumns);
     const known = new Set([...own, table.counted?.column]);
+
     const columns = table.columns.filter(
       (column) => !known.has(column) && /^(integer|bigint|text|character varying|jsonb?)/.test(String(table.types.get(column)))
     );
+
     if (columns.length === 0) {
       continue;
     }
+
     const readers = columns.map((column) => ({ column: plain(column), ...readerOf(table, plain(column), { stayed, words }) }));
     const types = new Set(readers.map(({ typeColumn }) => typeColumn));
     // The one that says which table it is can have any type.
     const read = table.columns.filter((column) => columns.includes(column) || types.has(plain(column)));
     const found = await queryRows<Row>(target, `SELECT ${read.map((column) => `${column}::text AS ${column}`).join(", ")} FROM ${after}`);
+
     for (const row of found) {
       for (const { column, direct, tablesIn } of readers) {
         const value = row[column];
         const of = value === null ? [] : tablesOf(value, column, tablesIn(row), stayed).map(({ label }) => label);
+
         if (value !== null && of.length > 0) {
           const key = JSON.stringify([table.name, column]);
           const before = loose.get(key) ?? { column, direct: true, example: value.slice(0, 80), of: [], rows: 0, table: table.label };
+
           loose.set(key, {
             ...before,
             direct: before.direct && direct && NUMBER.test(value),
@@ -174,5 +197,6 @@ export async function findLooseIds(
       }
     }
   }
+
   return [...loose.values()];
 }

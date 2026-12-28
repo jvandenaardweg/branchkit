@@ -11,6 +11,7 @@ describe("readDirEntries", () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     await mkdir(join(root, "sub"));
     await writeFile(join(root, "file.txt"), "");
+
     expect((await readDirEntries(root)).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       { isDirectory: false, name: "file.txt" },
       { isDirectory: true, name: "sub" },
@@ -47,13 +48,17 @@ describe("findRepoDir", () => {
   /** A repo of directories only; `isMatch` looks for one with the name `target`. */
   const find = (paths: string[], isListed = false) => {
     const listed: string[] = [];
+
     const list = (path: string): DirEntry[] => {
       listed.push(path);
+
       const names = paths.flatMap((dir) =>
         `/repo/${dir}/`.startsWith(`${path}/`) ? [`/repo/${dir}/`.slice(path.length + 1).split("/")[0]] : []
       );
+
       return [...new Set(names)].filter(Boolean).map((name) => ({ isDirectory: !name.endsWith(".txt"), name }));
     };
+
     return findRepoDir("/repo", list, (name) => name === "target", isListed).then((found) => ({ found, listed }));
   };
 
@@ -91,6 +96,7 @@ describe("isMissingRelationError", () => {
   it("is only what Postgres says of a missing table or schema", () => {
     expect(isMissingRelationError({ code: "42P01" })).toBe(true);
     expect(isMissingRelationError({ code: "3F000" })).toBe(true);
+
     for (const error of [{ code: "42501" }, new Error("42P01"), "42P01", null, undefined, 42]) {
       expect(isMissingRelationError(error)).toBe(false);
     }

@@ -23,9 +23,11 @@ import { programsIn } from "./testing/on-path";
 
 const CLI = `#!/usr/bin/env node
 console.log("branchkit " + process.argv.slice(2).join(" "));`;
+
 const PROGRAM = `#!/bin/sh
 echo "branchkit program $*"
 `;
+
 const SCRIPT = readFileSync(join(import.meta.dirname, "..", "install.sh"), "utf8");
 /** What `uname` says on a Mac, whatever this machine is: the installer looks for more on Linux. */
 const ON_MAC = 'case "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac';
@@ -35,6 +37,7 @@ let home: string;
 let releases: string;
 /** The checksum of each published file. */
 let sums: Map<string, string>;
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "branchkit-install-"));
   [home, releases] = [join(root, "home"), join(root, "releases")];
@@ -42,10 +45,12 @@ beforeEach(() => {
   sums = new Map();
   publish(CLI);
 });
+
 afterEach(() => rmSync(root, { force: true, recursive: true }));
 
 /** Where a release has its file `name`. */
 const released = (name: string): string => join(releases, "download", "v1.2.3", name);
+
 const addSum = (name: string): unknown =>
   sums.set(
     name,
@@ -84,10 +89,12 @@ function install({ args = [], env = {}, programs = {}, script = SCRIPT }: Given 
   const checksums = [...sums].map(([name, sum]) => `${sum}  ${name}`).join("\n");
   writeFileSync(file, script.replace("__VERSION__", "1.2.3").replace("__CHECKSUMS__", `\n${checksums}\n`));
   const path = [programsIn(join(root, "programs"), programs), dirname(process.execPath), "/usr/bin", "/bin"].join(":");
+
   const { status, stderr, stdout } = spawnSync("/bin/sh", [file, ...args], {
     encoding: "utf8",
     env: { BRANCHKIT_INSTALL_URL: `file://${releases}`, HOME: home, PATH: path, SHELL: "/bin/zsh", ...env },
   });
+
   return { code: status, err: stderr, out: stdout };
 }
 
@@ -104,6 +111,7 @@ describe("install.sh, with a program for the system", () => {
   it("installs it, and needs no Node", () => {
     publishProgram("darwin-arm64");
     const result = install({ programs: { node: "exit 127", uname: ON_MAC } });
+
     expect(result).toEqual({
       code: 0,
       err: "",
@@ -118,6 +126,7 @@ Get started, in your project:
   branchkit new                 give it its own database
 `,
     });
+
     expect(inHome()).toEqual(FILES);
     expect(readlinkSync(join(home, COMMAND))).toBe(join(home, FOLDER, "branchkit"));
     expect(read(`${FOLDER}/LICENSES.txt`)).toBe("of what is in it");
@@ -156,16 +165,19 @@ Get started, in your project:
     const sum = sums.get("branchkit-darwin-arm64.tar.gz") as string;
     publishProgram("darwin-arm64", "#!/bin/sh\necho something else\n");
     sums.set("branchkit-darwin-arm64.tar.gz", sum);
+
     expect(install(onMac)).toMatchObject({
       code: 1,
       err: "branchkit install: the download does not match its checksum, so nothing was changed.\n",
     });
+
     expect(read(COMMAND)).toBe(PROGRAM);
     expect(inHome()).toEqual(FILES);
   });
 
   // The two loaders are where a Linux with glibc has them, so on a Mac every Linux looks like one without.
   const glibc = (file: string): boolean => process.platform === "linux" && existsSync(file);
+
   it.each([
     ["Darwin", "arm64", 0, "darwin-arm64"],
     ["Darwin", "x86_64", 0, "darwin-x64"],
@@ -177,9 +189,11 @@ Get started, in your project:
     ["FreeBSD", "amd64", 0, null],
   ])("takes the one for %s %s (in Rosetta: %i): %s", (system, machine, translated, expected) => {
     const systems = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"];
+
     for (const name of systems) {
       publishProgram(name, `#!/bin/sh\necho ${name}\n`);
     }
+
     const uname = `case "$1" in -s) echo ${system} ;; *) echo ${machine} ;; esac`;
     const { code } = install({ programs: { sysctl: `echo ${translated}`, uname } });
     expect(code).toBe(0);
@@ -190,6 +204,7 @@ Get started, in your project:
 describe("install.sh, without a program for the system", () => {
   it("installs the command, the agent skill and the folder on PATH, and can be run again", () => {
     const first = install({ programs: { pg_dump: "" } });
+
     expect(first).toEqual({
       code: 0,
       err: "",
@@ -204,6 +219,7 @@ Get started, in your project:
   branchkit new                 give it its own database
 `,
     });
+
     expect(spawnSync(join(home, COMMAND), ["new"], { encoding: "utf8" }).stdout).toBe("branchkit new\n");
     expect(read(FILE)).toBe(CLI);
     const files = inHome();
@@ -217,11 +233,14 @@ Get started, in your project:
   it("goes on when the agent skill can't be added, and says how to try again", () => {
     publish(`#!/usr/bin/env node
 if (process.argv[2] === "skill") { console.error("error: no room"); process.exit(1); }`);
+
     const { code, err, out } = install();
+
     expect({ code, err }).toEqual({
       code: 0,
       err: "error: no room\nAdding the skill for your AI agents failed. To try again, run `branchkit skill install`.\n",
     });
+
     expect(out).toContain("is added to PATH");
     expect(out).toContain("Get started");
     expect(read(".zshrc")).toContain(".local/bin");
@@ -267,15 +286,19 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
 
   it("removes what a killed install or update left, once it is over a day old, and nothing else", () => {
     install();
+
     const leave = (name: string, inside: string[], days: number): void => {
       const folder = join(home, FOLDER, name);
       mkdirSync(folder);
+
       for (const file of inside) {
         writeFileSync(join(folder, file), "");
       }
+
       const then = new Date(Date.now() - days * 24 * 60 * 60_000);
       utimesSync(folder, then, then);
     };
+
     leave("new-aB3dE6", ["branchkit-darwin-arm64.tar.gz", "branchkit", "LICENSES.txt"], 3);
     leave("new.aB3dE6", [], 3);
     leave("new.bUsy00", ["branchkit"], 0.5);
@@ -285,6 +308,7 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     utimesSync(join(home, FOLDER, "new-a_file"), 0, 0);
 
     expect(install()).toMatchObject({ code: 0, err: "" });
+
     expect(readdirSync(join(home, FOLDER)).toSorted()).toEqual([
       "branchkit.cjs",
       "new-a_file",
@@ -299,10 +323,12 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     const before = inHome();
     writeFileSync(released("branchkit.cjs"), `${CLI}\n// and something else`);
     const { code, err } = install();
+
     expect({ code, err }).toEqual({
       code: 1,
       err: "branchkit install: the download does not match its checksum, so nothing was changed.\n",
     });
+
     expect(inHome()).toEqual(before);
     expect(read(FILE)).toBe(CLI);
   });
@@ -310,11 +336,13 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
   it.each(["file", "link", "broken link"])("leaves a `branchkit` alone that it did not put there: a %s", (kind) => {
     const command = join(home, COMMAND);
     mkdirSync(dirname(command), { recursive: true });
+
     if (kind === "file") {
       writeFileSync(command, "mine");
     } else {
       symlinkSync(kind === "link" ? process.execPath : "/nowhere", command);
     }
+
     const before = inHome();
     const { code, err } = install();
     expect(code).toBe(1);
@@ -328,6 +356,7 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
   it.skipIf(process.getuid?.() === 0)("downloads nothing when the command's folder can't be written", () => {
     const bin = join(home, "bin");
     mkdirSync(bin, { mode: 0o555 });
+
     expect(install({ env: { BRANCHKIT_BIN_DIR: bin } })).toEqual({
       code: 1,
       err: `branchkit install: ${bin} can't be written, so nothing was changed. To use another folder, set BRANCHKIT_BIN_DIR.\n`,
@@ -349,6 +378,7 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     // Not what this machine has: only what the script needs.
     const only = join(root, "only");
     mkdirSync(only);
+
     for (const name of [
       "cat",
       "chmod",
@@ -369,10 +399,12 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
       "uname",
     ]) {
       const found = ["/usr/bin", "/bin"].map((dir) => join(dir, name)).find((file) => existsSync(file));
+
       if (found) {
         symlinkSync(found, join(only, name));
       }
     }
+
     symlinkSync(process.execPath, join(only, "node"));
     expect(install({ env: { PATH: only } }).out).toContain(needs);
     expect(install({ programs: { pg_dump: "" } }).out).not.toContain(needs);
@@ -423,12 +455,15 @@ describe("the startup file that install.sh adds its folder to", () => {
     } else {
       writeFileSync(join(home, inTheWay), "");
     }
+
     const folder = env.ZDOTDIR ? join(home, env.ZDOTDIR) : home;
     const { code, err, out } = install({ env: { ZDOTDIR: folder } });
+
     expect({ code, err }).toEqual({
       code: 0,
       err: `${folder}/.zshrc can't be changed, so ${home}/.local/bin is not on your PATH yet. Add this line to your shell's startup file:\n  ${line()}\n`,
     });
+
     expect(out).not.toContain("is added to PATH");
     expect(out).toContain("Get started");
   });

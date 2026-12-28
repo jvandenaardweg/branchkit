@@ -27,10 +27,12 @@ let root: string;
 function bundleMajor(major: number, { dump = "echo data", restore = "cat > $0.in", lib = false } = {}): void {
   const bin = join(root, String(major), "bin");
   mkdirSync(bin, { recursive: true });
+
   for (const [tool, script] of [["pg_dump", dump] as const, ["pg_restore", restore] as const]) {
     const keep = 'for arg; do echo "$arg"; done > $0.args; echo "$PGPASSWORD" > $0.password';
     writeFileSync(join(bin, tool), `#!/bin/sh\n${keep}\n${script}\n`, { mode: 0o755 });
   }
+
   if (lib) {
     mkdirSync(join(root, String(major), "lib"));
   }
@@ -47,6 +49,7 @@ const written = (file: string, major = 16): string => readFileSync(join(root, St
 /** Copy with the bundled programs, and give what was reported meanwhile. */
 async function copy(options: PgToolRunnerOptions = {}, events: WorktreeOpEvent[] = []): Promise<WorktreeOpEvent[]> {
   await createPgToolRunnerAt(root, URL, options).dumpRestore("src_db", "dst_db", (event) => events.push(event));
+
   return events;
 }
 
@@ -109,6 +112,7 @@ describe("availablePgMajorsAt", () => {
     for (const name of ["17", "9", "16", "notes", "bin", "17beta", "v18"]) {
       mkdirSync(join(root, name));
     }
+
     expect(availablePgMajorsAt(root)).toEqual([9, 16, 17]);
   });
 });
@@ -136,6 +140,7 @@ describe("createPgToolRunnerAt", () => {
     const events = await copy({ serverMajor: 16 });
 
     expect(written("pg_restore.in")).toBe("data\n");
+
     expect(written("pg_dump.args").trim().split("\n")).toEqual([
       "-h",
       "myhost",
@@ -148,6 +153,7 @@ describe("createPgToolRunnerAt", () => {
       "--compress=0",
       "src_db",
     ]);
+
     expect(written("pg_restore.args").trim().split("\n")).toEqual([
       "-h",
       "myhost",
@@ -161,7 +167,9 @@ describe("createPgToolRunnerAt", () => {
       "-d",
       "dst_db",
     ]);
+
     expect([written("pg_dump.password"), written("pg_restore.password")]).toEqual(["p@ss\n", "p@ss\n"]);
+
     expect(events.filter(({ type }) => type === "log").map(({ data }) => data)).toEqual([
       "using bundled pg tools v16 for server v16",
       "reading schemas",
@@ -174,6 +182,7 @@ describe("createPgToolRunnerAt", () => {
     bundleMajor(17);
     const events: WorktreeOpEvent[] = [];
     await createPgToolRunnerAt(root, "postgresql:///db").dumpRestore("a", "b", (event) => events.push(event));
+
     expect(written("pg_dump.args", 17).trim().split("\n")).toEqual([
       "-h",
       "localhost",
@@ -186,6 +195,7 @@ describe("createPgToolRunnerAt", () => {
       "--compress=0",
       "a",
     ]);
+
     expect(events[0]).toEqual({ data: "using bundled pg tools v17", type: "log" });
   });
 
@@ -234,6 +244,7 @@ describe("createPgToolRunnerAt", () => {
     'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"',
     "Command was: SET transaction_timeout = 0;",
   ];
+
   it.each([
     ["in English", [...timeoutRefused, "pg_restore: warning: errors ignored on restore: 1"]],
     [
@@ -335,10 +346,12 @@ describe("createPgToolRunnerAt", () => {
 
     const sourceSizeBytes = (db: string) => Promise.resolve(db === "src_db" ? 3000 : null);
     const all = progressOf(await copy({ progressIntervalMs: 0, sourceSizeBytes }));
+
     expect(all).toMatchObject([
       { bytes: 1000, step: "dump-restore", totalBytes: 3000 },
       { bytes: 1500, data: "1.5 kB / ~3.0 kB (50%)", totalBytes: 3000 },
     ]);
+
     // Half a second apart unless told otherwise.
     expect(progressOf(await copy({ sourceSizeBytes }))).toMatchObject([{ bytes: 1000 }]);
   });
@@ -346,6 +359,7 @@ describe("createPgToolRunnerAt", () => {
   it("copies on when the size can't be told", async () => {
     bundleMajor(16, { dump: "head -c 1500 /dev/zero" });
     const events = await copy({ sourceSizeBytes: () => Promise.reject(new Error("probe failed")) });
+
     expect(events.filter(({ type }) => type === "progress")).toEqual([
       { bytes: 1500, data: "1.5 kB copied", step: "dump-restore", totalBytes: null, type: "progress" },
     ]);
@@ -374,6 +388,7 @@ describe("dumpSchema", () => {
   it("asks pg_dump for the schema alone, without waiting long for a lock", async () => {
     bundleMajor(16, { dump: "echo 'CREATE TABLE t ();'" });
     await expect(createPgToolRunnerAt(root, URL).dumpSchema("app")).resolves.toBe("CREATE TABLE t ();\n");
+
     expect(written("pg_dump.args").trim().split("\n")).toEqual([
       "-h",
       "myhost",
@@ -388,6 +403,7 @@ describe("dumpSchema", () => {
       "--lock-wait-timeout=1000",
       "app",
     ]);
+
     expect(written("pg_dump.password")).toBe("p@ss\n");
   });
 
@@ -399,10 +415,12 @@ describe("dumpSchema", () => {
   it("rejects with what pg_dump said, else with the error itself", async () => {
     bundleMajor(16, { dump: "echo 'pg_dump: error: canceling statement due to lock timeout' >&2; exit 1" });
     const runner = createPgToolRunnerAt(root, URL);
+
     await expect(runner.dumpSchema("app")).rejects.toMatchObject({
       code: "PG_TOOLS_FAILED",
       message: expect.stringMatching(/^pg_dump: error: canceling statement due to lock timeout$/),
     });
+
     bundleMajor(16, { dump: "exit 1" });
     await expect(runner.dumpSchema("app")).rejects.toThrow("Command failed");
   });

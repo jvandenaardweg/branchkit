@@ -37,15 +37,19 @@ function readSettings(path: string): Record<string, unknown> {
   if (!existsSync(path)) {
     return {};
   }
+
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${path} is not a JSON object`);
   }
+
   return parsed as Record<string, unknown>;
 }
 
 function allowList(settings: Record<string, unknown>): string[] {
   const permissions = settings.permissions as { allow?: unknown } | undefined;
+
   return Array.isArray(permissions?.allow) ? permissions.allow.filter((rule): rule is string => typeof rule === "string") : [];
 }
 
@@ -53,6 +57,7 @@ function allowList(settings: Record<string, unknown>): string[] {
 export function commandsAllowed(home: string = homedir()): boolean {
   try {
     const allowed = new Set(allowList(readSettings(claudeSettingsPath(home))));
+
     return ALLOWED_RULES.every((rule) => allowed.has(rule));
   } catch {
     return false;
@@ -68,6 +73,7 @@ export function allowCommands(home: string = homedir()): string {
   settings.permissions = { ...permissions, allow: [...allow, ...ALLOWED_RULES.filter((rule) => !allow.includes(rule))] };
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+
   return path;
 }
 
@@ -95,6 +101,7 @@ ${END}`;
  */
 export function noteTargets(root: string): Array<{ create: boolean; file: string }> {
   const real = realpathSync(root);
+
   const resolved = (file: string): string | null => {
     try {
       return realpathSync(join(root, file));
@@ -102,30 +109,40 @@ export function noteTargets(root: string): Array<{ create: boolean; file: string
       return null;
     }
   };
+
   // A link to a file outside the checkout is not this repo's to change; AGENTS.md linked to CLAUDE.md is one file.
   const inside = (path: string): boolean => !relative(real, path).startsWith("..");
+
   const read = (file: string): string | null => {
     const path = resolved(file);
+
     return path !== null && inside(path) ? readFileSync(path, "utf8") : null;
   };
+
   const agents = read("AGENTS.md");
   const claude = read("CLAUDE.md");
   // Fresh only when neither name exists at all: a link that leads elsewhere is skipped, never replaced.
   const absent = (file: string): boolean => lstatSync(join(root, file), { throwIfNoEntry: false }) === undefined;
+
   if (absent("AGENTS.md") && absent("CLAUDE.md")) {
     return [
       { create: true, file: "AGENTS.md" },
       { create: true, file: "CLAUDE.md" },
     ];
   }
+
   const targets = [];
+
   if (agents !== null && !agents.includes(BEGIN)) {
     targets.push({ create: false, file: "AGENTS.md" });
   }
+
   const sameFile = agents !== null && resolved("AGENTS.md") === resolved("CLAUDE.md");
+
   if (claude !== null && !sameFile && !claude.includes(BEGIN) && !/^@AGENTS\.md\s*$/m.test(claude)) {
     targets.push({ create: false, file: "CLAUDE.md" });
   }
+
   return targets;
 }
 
@@ -133,8 +150,10 @@ export function noteTargets(root: string): Array<{ create: boolean; file: string
 export function writeNote(root: string): string[] {
   const targets = noteTargets(root);
   const fresh = targets.some((target) => target.create);
+
   for (const { file } of targets) {
     const path = fresh ? join(root, file) : realpathSync(join(root, file));
+
     if (fresh) {
       // `wx`: never through something that appeared since.
       writeFileSync(path, file === "CLAUDE.md" ? "@AGENTS.md\n" : `${AGENT_NOTE}\n`, { flag: "wx" });
@@ -143,5 +162,6 @@ export function writeNote(root: string): string[] {
       writeFileSync(path, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}\n${AGENT_NOTE}\n`);
     }
   }
+
   return targets.map((target) => target.file);
 }

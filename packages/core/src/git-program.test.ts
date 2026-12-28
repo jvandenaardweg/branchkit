@@ -13,10 +13,12 @@ const TOOLS = "/Library/Developer/CommandLineTools";
 function mac({ gits, tools }: { gits: string[]; tools?: string }): void {
   vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
   vi.mocked(existsSync).mockImplementation((path) => gits.includes(String(path)));
+
   vi.mocked(readlinkSync).mockImplementation((path) => {
     if (tools === undefined || path !== "/var/db/xcode_select_link") {
       throw new Error("ENOENT");
     }
+
     return tools;
   });
 }

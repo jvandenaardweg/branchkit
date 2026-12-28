@@ -41,6 +41,7 @@ describe("slugifyBranch", () => {
     const fits = "a".repeat(MAX_IDENTIFIER_LENGTH - "app_dev_".length);
     expect(slugifyBranch(fits, "app_dev_")).toBe(fits);
     expect(slugifyBranch(`${fits}a`, "app_dev_")).toMatch(/^a{46}_[0-9a-f]{8}$/);
+
     // What a branch makes may never change: its database is found by it.
     expect(devDbNameForBranch("feature/checkout-with-saved-payment-methods-and-coupon-codes-csv", DEFAULT_NAMING)).toBe(
       "app_dev_feature_checkout_with_saved_payment_methods_an_a456b15a"
@@ -112,6 +113,7 @@ describe("backupDbName length cap", () => {
     const stamp = "20260704120000";
     expect(backupDbName(stamp, short)).toBe(`${start}_bak_${stamp}`);
     expect(backupDbName(stamp, billing)).toMatch(/^a_very_long_product_name_for_the_ac_[0-9a-f]{8}_bak_20260704120000$/);
+
     for (const [one, others] of [
       [short, [billing, catalog]],
       [billing, [short, catalog]],
@@ -217,6 +219,7 @@ describe("findSlugCollisions", () => {
     const collisions = findSlugCollisions(["feature/foo", "feature-foo", "other-branch"], (branch) =>
       devDbNameForBranch(branch, DEFAULT_NAMING)
     );
+
     expect(collisions.size).toBe(1);
     expect(collisions.get("app_dev_feature_foo")).toEqual(["feature/foo", "feature-foo"]);
   });
@@ -225,6 +228,7 @@ describe("findSlugCollisions", () => {
 describe("assertSafeIdentifier", () => {
   it("rejects names with unsafe characters", () => {
     expect(() => assertSafeIdentifier("db", 'x"; DROP DATABASE y; --')).toThrow(/only letters, digits/);
+
     for (const name of ["has-dash", "", "naïve", "line\n", "a b", "a.b"]) {
       expect(() => assertSafeIdentifier("db", name), name).toThrow(/^invalid db: [^]*only letters, digits/);
     }
@@ -307,6 +311,7 @@ describe("defaultNamingForBase", () => {
       `${"a".repeat(35)}_dev_suffix`,
       BASE_DB,
     ];
+
     for (const base of bases) {
       const naming = defaultNamingForBase(base);
       expect(() => assertNamingSafe(naming)).not.toThrow();

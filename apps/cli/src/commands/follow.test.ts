@@ -26,6 +26,7 @@ async function follow(branch: string, ...options: string[]): Promise<string[]> {
   const said: string[] = [];
   git(repo, "switch", "-q", ...options, branch);
   await followSwitch({ err: (line: string) => said.push(line) } as unknown as Io, repo, true);
+
   return said;
 }
 
@@ -50,11 +51,14 @@ describe("branchkit run on the base, without the server", () => {
   async function run(): Promise<{ said: string[]; values: Array<string | null> }> {
     const said: string[] = [];
     const file = join(dir, "values");
+
     const script = `const { DATABASE_URL: a = null, TOOLS_URL: b = null } = process.env;
       require("node:fs").writeFileSync(${JSON.stringify(file)}, JSON.stringify([a, b]))`;
+
     clearGitCaches();
     const io = { err: (line: string) => said.push(line) } as unknown as Io;
     expect(await runCli(["--worktree", repo, "run", "--", process.execPath, "-e", script], io)).toBe(0);
+
     return { said, values: JSON.parse(readFileSync(file, "utf8")) as Array<string | null> };
   }
 
@@ -116,6 +120,7 @@ describe("following a git switch", () => {
       `.env.local: DATABASE_URL → ${DB}`,
       `branchkit: feature/a uses ${DB}. Restart your app, unless you started it with \`branchkit run\`: that does it for you`,
     ]);
+
     expect(env()).toBe(mine.replace("shop_development", DB));
     expect((await follow("main"))[0]).toBe(".env.local: DATABASE_URL → shop_development");
     expect(env()).toBe(mine);
@@ -155,9 +160,11 @@ describe("following a git switch", () => {
     await follow("main");
     const staging = "DATABASE_URL=postgres://staging.example.com/shop\n";
     writeFileSync(join(repo, ".env.local"), staging);
+
     expect(await follow("feature/a")).toEqual([
       expect.stringMatching(/^warning: DATABASE_URL in \.env\.local still leads to another database .+ start the app with `branchkit run/),
     ]);
+
     expect(env()).toBe(staging);
   });
 

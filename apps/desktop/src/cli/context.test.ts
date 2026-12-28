@@ -24,13 +24,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@branchkit/node/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktreeRoot }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
+
 vi.mock("@branchkit/node/pg-client", () => ({
   createDbLock: vi.fn(),
   connectionStringForDb: mocks.connectionStringForDb,
   createPooledConnector: mocks.createPooledConnector,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
+
 vi.mock("@branchkit/node/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
+
 vi.mock("./config", () => ({
   cliProjectsPath: mocks.cliProjectsPath,
   fallbackEntry: mocks.fallbackEntry,
@@ -38,6 +41,7 @@ vi.mock("./config", () => ({
   resolveConnectionString: mocks.resolveConnectionString,
   resolveProjectEntry: mocks.resolveProjectEntry,
 }));
+
 vi.mock("./pg-root", () => ({ pgRootDirForCli: mocks.pgRootDirForCli }));
 
 import { buildCliContext, stderrEvents } from "./context";
@@ -98,6 +102,7 @@ describe("stderrEvents", () => {
 describe("buildCliContext", () => {
   it("uses the app-exported entry and wires the ops context without a divergence note", async () => {
     const onEvent: OnEvent = () => {};
+
     const result = await buildCliContext("/repo/wt", undefined, onEvent);
 
     expect(mocks.getMainWorktreeRoot).toHaveBeenCalledWith("/repo/wt");
@@ -171,10 +176,12 @@ describe("lazy tool runner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith({ connector: true });
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
+
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
       serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
+
     expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(1);
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
   });

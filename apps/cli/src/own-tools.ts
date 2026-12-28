@@ -26,6 +26,7 @@ export function setOwnTools(tools: OwnTools | null): void {
 
 function isThisMachine(url: string): boolean {
   const host = normalHost(pgConnectionParams(url).host);
+
   return host === "localhost" || host.startsWith("/");
 }
 
@@ -42,6 +43,7 @@ export const hasOwnTools = (url: string | null): boolean => own !== null && !own
 function isWhole(file: string, bytes: Buffer): boolean {
   try {
     accessSync(file, constants.X_OK);
+
     return readFileSync(file).equals(bytes);
   } catch {
     return false;
@@ -53,17 +55,22 @@ export function ownToolsDir(url: string | null): string | null {
   if (own === null || ownToolsLackTls(url)) {
     return null;
   }
+
   const { id, ...tools } = own;
+
   return inToolsCache((cache) => {
     const dir = join(cache, "own-tools", id);
+
     for (const [name, inside] of Object.entries(tools)) {
       const file = join(dir, name);
       const bytes = readFileSync(inside);
+
       if (!isWhole(file, bytes)) {
         mkdirSync(dir, { recursive: true });
         putInPlace(file, (staging) => writeFileSync(staging, bytes, { mode: 0o755 }));
       }
     }
+
     return dir;
   });
 }

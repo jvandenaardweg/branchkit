@@ -107,15 +107,18 @@ describe("worktree tokens", () => {
 describe("a worktree's branch", () => {
   it("is the one it is rebasing", async () => {
     const wt = join(dir, "wt");
+
     const commit = (file: string): void => {
       writeFileSync(join(wt, file), file);
       git(wt, "add", "-A");
       git(wt, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", file);
     };
+
     git(repo, "worktree", "add", "-q", wt, "-b", "feat/a");
     git(wt, "switch", "-q", "-c", "feat/b");
     commit("one");
     const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
+
     // Stops after replaying the commit: HEAD is detached while the rebase is in progress.
     expect(() =>
       execFileSync(
@@ -126,6 +129,7 @@ describe("a worktree's branch", () => {
         }
       )
     ).toThrow();
+
     expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
 
     expect((await readWorktreeIdentity(wt)).branch).toBe("feat/b");
@@ -155,6 +159,7 @@ describe("link robustness", () => {
     rmSync(identity.tokenFile);
     const adminDir = join(identity.tokenFile, "..");
     chmodSync(adminDir, 0o500);
+
     try {
       expect((await ensureWorktreeToken(identity)).token).toBeNull();
     } finally {
@@ -208,11 +213,14 @@ describe("branch ids", () => {
 
   it("gives one to every branch when several worktrees are linked at once", async () => {
     const branches = Array.from({ length: 6 }, (_, index) => `b${index}`);
+
     for (const branch of branches) {
       git(repo, "worktree", "add", "-q", join(dir, branch), "-b", branch);
     }
+
     const links = await Promise.all([...branches, "b0"].map((branch) => worktreeLinkAt(join(dir, branch), [], `app_dev_${branch}`)));
     const now = await listLocalBranches(repo);
+
     for (const link of links) {
       expect(now?.get(link?.worktreeBranch ?? "")?.ids).toContain(link?.worktreeBranchId);
     }
@@ -271,6 +279,7 @@ describe("branch ids", () => {
     rmSync(join(repo, ".git", "config.lock"));
 
     chmodSync(join(repo, ".git"), 0o500);
+
     try {
       expect(await worktreeLinkAt(wt, [], "app_dev_feat")).not.toHaveProperty("worktreeBranchId");
     } finally {
@@ -290,6 +299,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
 
     const identity = await readWorktreeIdentity(repo);
     expect(identity).toMatchObject({ branch: "feature/a", branchDb: A, isPrimary: true, token: expect.stringMatching(ID) });
+
     expect(await worktreeLinkAt(repo, [], A)).toEqual({
       worktreeBranch: "feature/a",
       worktreeBranchId: identity.token,
@@ -297,6 +307,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
       worktreeRepo: expect.stringMatching(/^repo_/),
       worktreeToken: identity.token,
     });
+
     expect(await listWorktreesWithTokens(repo)).toEqual([expect.objectContaining({ branch: "feature/a", token: identity.token })]);
 
     git(repo, "branch", "-m", "feature/login");
@@ -304,6 +315,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
     git(repo, "switch", "-q", "main");
     expect(await readWorktreeIdentity(repo)).toMatchObject({ branchDb: null, token: null });
     expect(await recordedBranchDbs(repo)).toEqual(new Map([["feature/login", A]]));
+
     expect((await listLocalBranches(repo))?.get("feature/login")).toEqual({
       dbName: A,
       ids: [identity.token],
@@ -355,6 +367,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
     git(repo, "branch", "feat");
     git(repo, "pack-refs", "--all");
     git(repo, "branch", "Feat");
+
     for (const branch of ["feat", "Feat"]) {
       git(repo, "symbolic-ref", "HEAD", `refs/heads/${branch}`);
       expect((await readWorktreeIdentity(repo)).branch).toBe(branch);
@@ -425,6 +438,7 @@ case "$*" in *--get-regexp*) ;; *)
     exit 255
   fi;;
 esac`);
+
     await recordBranchDb(repo, "main", [], A);
     expect(await recordedBranchDbs(repo)).toEqual(new Map([["main", A]]));
     expect(existsSync(join(dir, "bin", "try3"))).toBe(true);
@@ -443,6 +457,7 @@ esac`);
 
   it("says so when it can't be recorded", async () => {
     writeFileSync(join(repo, ".git", "config.lock"), "");
+
     await expect(recordBranchDb(repo, "main", [], A)).rejects.toMatchObject({
       code: "GIT_CONFIG",
       message: expect.stringContaining("could not record the database of main in the git config"),
@@ -459,6 +474,7 @@ describe("link helpers", () => {
     const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
 
     expect(await readWorktreeIdentity(bare)).toMatchObject({ branch: null, commonDir: bare, isPrimary: true, path: bare, token: null });
+
     expect((await listWorktreesWithTokens(bare)).map((worktree) => [worktree.path, worktree.branch, worktree.token])).toEqual([
       [bare, null, null],
       [wt, "feat", token],
@@ -473,6 +489,7 @@ describe("link helpers", () => {
     // Its worktree is still there when that folder is not.
     const { token } = await ensureWorktreeToken(await readWorktreeIdentity(wt));
     rmSync(join(repo, "sub"), { recursive: true });
+
     expect((await listWorktreesWithTokens(wt)).map((worktree) => [worktree.branch, worktree.choseBase, worktree.token])).toEqual([
       [expect.anything(), false, null],
       ["sub-wt", false, token],

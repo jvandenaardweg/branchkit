@@ -37,6 +37,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     ({ rows } = await makeProducts(computer, server, main, "desk", uriFor("desk")));
     computer.git(main, "worktree", "add", "-q", "-b", "add-sale", sale);
   });
+
   afterAll(() => {
     rmSync(tmp, { force: true, recursive: true });
   });
@@ -66,6 +67,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
     await sql("desk_dev_add_sale", "UPDATE product SET name = 'sofa' WHERE id = 2");
     const shrink = `(until [ -f "${tmp}/small" ]; do sleep 0.1; done; stty rows 24 cols 70 < /dev/tty) &`;
     const seat = computer.sit(sale, `${shrink} branchkit; ${AFTER}`, "110x32");
+
     /** Choose what is `down` places below the first in the list of what can be done. */
     const choose = async (name: string, down: number): Promise<void> => {
       seat.type(ENTER);
@@ -74,6 +76,7 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
       await seat.sees(`❯ ${name} `);
       seat.type(ENTER);
     };
+
     await seat.sees("what you can do");
     seat.type(ENTER);
     await seat.sees("❯ diff ");
@@ -124,8 +127,10 @@ describe.skipIf(major === null)("branchkit in a terminal", () => {
       seat.type(answer);
       const { out } = await seat.ended;
       expect(out).toMatch(AS_BEFORE);
+
       return AS_BEFORE.exec(out)?.[1];
     };
+
     await resetWith(`n${ENTER}`);
     expect(await rows("desk_dev_add_sale")).toBe("1 lamp, 2 sofa");
     expect(await resetWith(CTRL_C)).toBe("130");

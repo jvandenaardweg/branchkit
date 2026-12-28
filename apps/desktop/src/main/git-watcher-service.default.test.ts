@@ -15,6 +15,7 @@ const H = vi.hoisted(() => {
     listener: (eventType: string, filename: string | null) => void;
     options: unknown;
   }>;
+
   return {
     watchers,
     watch: vi.fn((dir: string, options: unknown, listener: (eventType: string, filename: string | null) => void) => {
@@ -30,7 +31,9 @@ const H = vi.hoisted(() => {
           }
         },
       };
+
       watchers.push(watcher);
+
       return watcher;
     }),
     gitCommonDir: vi.fn(async (repoDir: string): Promise<string | null> => `${repoDir}/.git`),
@@ -45,11 +48,13 @@ const H = vi.hoisted(() => {
 vi.mock("node:fs", () => ({ watch: H.watch }));
 vi.mock("@branchkit/node/git", () => ({ gitCommonDir: H.gitCommonDir, invalidateRepoStateCaches: H.invalidateRepoStateCaches }));
 vi.mock("./store", () => ({ getConfigStore: () => ({ list: () => H.projects }) }));
+
 vi.mock("./topology-service", () => ({
   getActiveProjectId: H.getActiveProjectId,
   refreshNow: H.refreshNow,
   subscribeActiveProject: (fn: (id: string | null) => void) => {
     H.activeProjectSubscriber = fn;
+
     return () => {
       H.activeProjectSubscriber = null;
     };

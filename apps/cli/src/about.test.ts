@@ -10,6 +10,7 @@ import { treeOf } from "./testing/tree";
 
 const naming = defaultNamingForBase("shop_dev");
 const at = "2026-12-10T12:00:00Z";
+
 const merged = (patch: Partial<MergedRequest> = {}): MergedRequest => ({
   at,
   isSame: true,
@@ -19,15 +20,18 @@ const merged = (patch: Partial<MergedRequest> = {}): MergedRequest => ({
   title: "Add a sale price",
   ...patch,
 });
+
 const work = (name: string, commits: string[], request: MergedRequest | null = null): Map<string, BranchWork> =>
   new Map([[name, { commits, first: commits[0] ?? null, merged: request }]]);
 
 type Meta = DbWithMeta["meta"];
+
 const catalogOf = (meta: Meta, forkMeta: Meta): Array<DbWithMeta & { sizeBytes: number }> => [
   { meta: {}, name: "shop_dev", sizeBytes: 1 },
   { meta: { clonedAt: "2026-12-01T12:00:00Z", clonedFrom: "shop_snapshot", ...meta }, name: "shop_dev_add_sale", sizeBytes: 1 },
   { meta: { clonedAt: "2026-12-02T12:00:00Z", clonedFrom: "shop_dev_add_sale", ...forkMeta }, name: "shop_dev_new_cart", sizeBytes: 1 },
 ];
+
 /** The base, the database of `add-sale`, a fork of that for `new-cart`, and a worktree of `fix-tax` without one. */
 const rowsOf = (catalog: ReturnType<typeof catalogOf>): TreeDb[] =>
   treeOf({
@@ -40,12 +44,15 @@ const rowsOf = (catalog: ReturnType<typeof catalogOf>): TreeDb[] =>
       { branch: "fix-tax", isMain: false, path: "/code/shop-fix-tax" },
     ],
   });
+
 const [SALE, CART, TAX] = ["shop_dev_add_sale", "shop_dev_new_cart", "worktree:/code/shop-fix-tax"];
 const rowIn = (rows: TreeDb[], name: string): TreeDb => rows.find((db) => db.name === name) as TreeDb;
+
 const migrationsAhead = (...names: string[]): TreeDb["migrations"] => ({
   ...assessMigrationStatus({ applied: names, mainOnDisk: [], worktreeOnDisk: names }),
   guarded: true,
 });
+
 interface Setup {
   forkMeta?: Meta;
   forkMigrations?: string[];
@@ -53,9 +60,11 @@ interface Setup {
   migrations?: string[];
   random?: boolean;
 }
+
 function nameAll(known: Map<string, BranchWork> | null, setup: Setup = {}): { rows: TreeDb[]; works: Map<string, BranchWork> } {
   const catalog = catalogOf(setup.meta ?? {}, setup.forkMeta ?? {});
   const rows = rowsOf(catalog);
+
   for (const [db, migrations] of [
     [SALE, setup.migrations],
     [CART, setup.forkMigrations],
@@ -64,8 +73,10 @@ function nameAll(known: Map<string, BranchWork> | null, setup: Setup = {}): { ro
       rowIn(rows, db).migrations = migrationsAhead(...migrations);
     }
   }
+
   return { rows, works: nameRows(rows, { dbs: catalog, naming, randomNames: setup.random ?? false, work: known }) };
 }
+
 const named = (...args: Parameters<typeof nameAll>): TreeDb[] => nameAll(...args).rows;
 const sale = (...args: Parameters<typeof nameAll>): About | null => rowIn(named(...args), SALE).about;
 
@@ -82,6 +93,7 @@ describe("nameRows", () => {
       source: "description",
       text: "The sale",
     });
+
     expect(sale(all, { meta: recorded, migrations })).toEqual({ number: "#12", source: "pull_request", text: "Add a sale price" });
     expect(sale(open, { meta: recorded, migrations })).toEqual({ number: null, source: "migration", text: "add sale price" });
     expect(sale(open, { meta: recorded })).toEqual({ number: null, source: "commit", text: "First" });
@@ -101,6 +113,7 @@ describe("nameRows", () => {
   it("says nothing of a fork by the migrations of the branch that it is a copy of", () => {
     const cart = (known: Map<string, BranchWork> | null, setup: Setup): About | null =>
       rowIn(named(known, { ...setup, forkMeta: { worktreeBranch: "new-cart" } }), CART).about;
+
     const own = [...migrations, "20261203093000_add_cart"];
     const commits = work("new-cart", ["Start a cart"]);
 

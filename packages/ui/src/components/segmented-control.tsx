@@ -36,6 +36,7 @@ export function SegmentedControl<T extends string>({
       id={id}
       onValueChange={(next) => {
         const selected = next[0];
+
         if (selected !== undefined && selected !== value) {
           onValueChange(selected as T);
         }

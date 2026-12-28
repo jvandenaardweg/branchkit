@@ -133,9 +133,11 @@ describe("the tools a command gets", () => {
     expect(installedToolMajors(forServer(99))).toEqual(expect.arrayContaining([98, 99]));
     expect(target(99, forServer(99))).toBe(join(machine, "pg_dump"));
     expect(localToolsIssue(forServer(99))).toBeNull();
+
     expect(localToolsIssue(forServer(100))?.message).toMatch(
       /^Postgres 100 client tools \(pg_dump\/pg_restore\) missing — only .*98, 99 found\. A copy/
     );
+
     // Nothing is copied with them either.
     expect(() => pgToolsRoot(forServer(100))).toThrow(localToolsIssue(forServer(100))?.message);
   });
@@ -166,9 +168,11 @@ describe("the tools a command gets", () => {
     expect(hasOwnTools(url)).toBe(false);
     expect(target(98, { serverMajor: 98, url })).toBe(join(machine, "pg_dump"));
     const issue = localToolsIssue({ serverMajor: 99, url });
+
     expect(issue?.found).toMatch(
       /98 found, and the ones inside Branchkit can't encrypt, so here they need sslmode=disable in the connection string$/
     );
+
     expect(issue?.message).toContain(issue?.found);
     // For the next connection they are there again.
     expect(target(98, { serverMajor: 98, url: "postgres://me@localhost/shop?sslmode=disable" })).toContain("own-tools");

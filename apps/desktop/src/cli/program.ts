@@ -38,6 +38,7 @@ function act(io: CliIo, body: (renderer: EventRenderer) => Promise<void>): () =>
   return async () => {
     const renderer = createEventRenderer(io);
     let ok = false;
+
     try {
       await body(renderer);
       ok = true;
@@ -53,14 +54,17 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   // Injected deps (tests) win; otherwise DEFAULT_DEPS comes from the lazily
   // loaded base module so building/routing the program never evaluates it.
   const resolveDeps = async (): Promise<CommandDeps> => deps ?? (await import("./commands-base")).DEFAULT_DEPS;
+
   // Each command module paired with the deps, loaded on first use. The literal
   // import() specifiers stay at the call sites so the bundler still resolves them.
   const lazy =
     <M>(load: () => Promise<M>) =>
     async (): Promise<{ cmds: M; deps: CommandDeps }> => {
       const [cmds, d] = await Promise.all([load(), resolveDeps()]);
+
       return { cmds, deps: d };
     };
+
   const commands = lazy<Commands>(() => import("./commands"));
   const serverCommands = lazy<ServerCommands>(() => import("./commands-server"));
   const hookCommands = lazy<HookCommands>(() => import("./commands-hooks"));
@@ -89,9 +93,11 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     cmd
       .option("--url <postgres-url>", "connection string (default: $DATABASE_URL, then the primary checkout's .env)")
       .option("--json", "emit machine-readable JSON on stdout", false);
+
     if (destructive) {
       cmd.option("--yes", "skip the confirmation prompt (required off a TTY)", false);
     }
+
     return cmd;
   };
 
@@ -115,6 +121,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   ).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await commands();
+
       await cmds.runEnsure(
         { fresh: opts.fresh, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree },
         d,
@@ -129,6 +136,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
+
         await cmds.runCreate(
           { branch, fresh: opts.fresh, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
           d,
@@ -142,6 +150,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
+
         await cmds.runDrop(
           { branch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
           d,
@@ -156,6 +165,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
+
         await cmds.runPromote(
           { branch, fetch: opts.fetch, json: opts.json, onEvent: renderer.onEvent, url: opts.url, worktree: opts.worktree, yes: opts.yes },
           d,
@@ -171,6 +181,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     .action((branch, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await commands();
+
         await cmds.runStatus(
           {
             branch,
@@ -196,6 +207,7 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
   ).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await commands();
+
       await cmds.runRemoved(
         { json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, worktree: opts.worktree },
         d,
@@ -227,12 +239,14 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
     );
 
   const backup = program.command("backup").description("back up base, and list/drop/restore backups");
+
   serverArgs(backup, false).action((opts) =>
     act(io, async (renderer) => {
       const { cmds, deps: d } = await serverCommands();
       await cmds.runBackup({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
     })()
   );
+
   serverArgs(backup.command("list"), false)
     .description("list backup databases, newest first")
     .action((opts) =>
@@ -241,12 +255,14 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
         await cmds.runBackupList({ json: opts.json, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url }, d, print);
       })()
     );
+
   serverArgs(backup.command("drop"), true)
     .description("drop a backup database (refuses non-backup names)")
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runBackupDrop(
           { json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes },
           d,
@@ -254,12 +270,14 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
         );
       })()
     );
+
   serverArgs(backup.command("restore"), true)
     .description("restore a backup over base + snapshot (current base is preserved as a new backup first)")
     .argument("<name>", "backup database name")
     .action((name, opts) =>
       act(io, async (renderer) => {
         const { cmds, deps: d } = await serverCommands();
+
         await cmds.runBackupRestore(
           { json: opts.json, name, onEvent: renderer.onEvent, repo: opts.repo, url: opts.url, yes: opts.yes },
           d,
@@ -325,13 +343,17 @@ export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Comma
 /** Parse + run one invocation; returns the process exit code (never throws). */
 export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = defaultIo()): Promise<number> {
   const program = buildProgram(deps, io);
+
   try {
     if (argv.length === 0) {
       // A bare `branchkit-desktop` is a discovery gesture, not a mistake: full help, exit 0.
       program.outputHelp();
+
       return 0;
     }
+
     await program.parseAsync(argv, { from: "user" });
+
     return 0;
   } catch (error) {
     if (error instanceof CommanderError) {
@@ -339,7 +361,9 @@ export async function runCli(argv: string[], deps?: CommandDeps, io: CliIo = def
       // Commander has already printed its message through configureOutput.
       return error.exitCode === 0 ? 0 : 2;
     }
+
     io.writeErr(`branchkit-desktop: ${errorMessage(error)}\n`);
+
     return exitCodeForError(error);
   }
 }

@@ -37,29 +37,36 @@ const CASES = [
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e toolchain.prisma] Docker present but pg tools unavailable — suite skipped");
 }
 
 suite("Prisma toolchain conformance (real prisma migrate deploy)", () => {
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   let server: E2eServer;
+
   beforeAll(async () => {
     server = await startServer(containerMajorFor(activeTools));
   }, 180_000);
+
   afterAll(async () => {
     await server?.stop();
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);

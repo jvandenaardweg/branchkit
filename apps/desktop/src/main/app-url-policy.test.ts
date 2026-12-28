@@ -6,6 +6,7 @@ const PACKAGED = {
   packagedIndexPath: "/Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html",
   rendererDevUrl: undefined,
 };
+
 const DEV = { packagedIndexPath: PACKAGED.packagedIndexPath, rendererDevUrl: "http://localhost:5173/" };
 
 describe("isAppRendererUrl (packaged)", () => {

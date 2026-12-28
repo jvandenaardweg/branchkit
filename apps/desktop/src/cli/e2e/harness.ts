@@ -32,6 +32,7 @@ import { fakeIo } from "../testing";
 export function hasDocker(): boolean {
   try {
     execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+
     return true;
   } catch {
     return false;
@@ -55,26 +56,32 @@ export interface E2eServer {
 export async function startServer(imageMajor: number): Promise<E2eServer> {
   const container: StartedPostgreSqlContainer = await startPostgres(imageMajor);
   const baseUri = container.getConnectionUri();
+
   const uriFor = (db: string): string => {
     const url = new URL(baseUri);
     url.pathname = `/${db}`;
+
     return url.toString();
   };
+
   const run: RunSql = async (db, sql, values) => {
     const client = new Client({ connectionString: uriFor(db) });
     await client.connect();
+
     try {
       return (await client.query(sql, values)).rows as Record<string, unknown>[];
     } finally {
       await client.end();
     }
   };
+
   return {
     uriFor,
     run,
     dbExists: async (name) => (await run("postgres", "SELECT 1 FROM pg_database WHERE datname = $1", [name])).length > 0,
     async dropAllE2e() {
       const rows = await run("postgres", "SELECT datname FROM pg_database WHERE datname LIKE 'e2e\\_%' ESCAPE '\\'");
+
       for (const row of rows) {
         await run("postgres", `DROP DATABASE IF EXISTS "${String(row.datname)}" WITH (FORCE)`);
       }
@@ -93,6 +100,7 @@ export async function cli(
   const { io, out, err } = fakeIo();
   const deps: CommandDeps = { ...DEFAULT_DEPS, ...depsOverrides };
   const code = await runCli(argv, deps, io);
+
   return { code, out, err };
 }
 
@@ -124,6 +132,7 @@ const HOST_REPO_ROOT = realpathSync(
 /** Throw if `mainWorktreeRoot` resolves inside the branchkit checkout. */
 export function assertNotHostRepo(mainWorktreeRoot: string): void {
   const resolved = realpathSync(mainWorktreeRoot);
+
   if (resolved === HOST_REPO_ROOT || resolved.startsWith(HOST_REPO_ROOT + sep)) {
     throw new Error(`refusing to run e2e against the branchkit checkout itself: ${resolved}`);
   }
@@ -142,8 +151,10 @@ export interface StatusJson {
 /** Parse the last non-empty stdout line as JSON (commands print exactly one JSON line with --json). */
 export function parseJsonLine<T = StatusJson>(out: string[]): T {
   const line = out.findLast((l) => l.trim().length > 0);
+
   if (line === undefined) {
     throw new Error("expected a JSON line on stdout");
   }
+
   return JSON.parse(line) as T;
 }

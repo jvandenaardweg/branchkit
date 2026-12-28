@@ -34,6 +34,7 @@ suite("sslmode, against real servers", () => {
   let plain: StartedPostgreSqlContainer;
 
   const file = (name: string): string => join(tmp, name);
+
   const urlOf = (server: StartedPostgreSqlContainer, params: string, { db = "postgres", host = "localhost", user = "test" } = {}): string =>
     `postgres://${user}:test@${host}:${server.getPort()}/${db}${params && `?${params}`}`;
 
@@ -44,16 +45,19 @@ suite("sslmode, against real servers", () => {
         () => true,
         () => false
       );
+
     const [driver, tools] = await Promise.all([
       works(createConnector(url).withClient("postgres", (client) => client.query("SELECT 1"))),
       works(createPgToolRunnerAt(pgToolsRoot({ serverMajor: major, url }), url, { serverMajor: major }).dumpSchema("postgres")),
     ]);
+
     return { driver, tools };
   }
 
   /** A CA, and what it signed: the server's certificate for `localhost`, and one for the role `cert_user`. */
   function makeCertificates(): void {
     const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: tmp, stdio: "pipe" });
+
     for (const ca of ["ca", "other-ca"]) {
       openssl(
         "req",
@@ -71,7 +75,9 @@ suite("sslmode, against real servers", () => {
         `${ca}.crt`
       );
     }
+
     writeFileSync(file("names"), "subjectAltName=DNS:localhost\n");
+
     for (const [name, subject] of [
       ["server", "localhost"],
       ["client", "cert_user"],
@@ -86,9 +92,11 @@ suite("sslmode, against real servers", () => {
     const client = new Client({ connectionString: urlOf(server, "") });
     await client.connect();
     const put = (name: string, text: string) => putOnServer((sql) => client.query(sql), name, text);
+
     for (const name of ["ca.crt", "server.crt", "server.key"]) {
       await put(name, readFileSync(file(name), "utf8"));
     }
+
     // With `md5` it takes both kinds of passwords: Postgres 13 still makes those by itself.
     await put("pg_hba.conf", "hostssl all cert_user all cert\nhostssl all all all md5");
     await client.query("CREATE ROLE cert_user LOGIN");
@@ -97,9 +105,11 @@ suite("sslmode, against real servers", () => {
     await client.query("ALTER SYSTEM SET ssl = on");
     await client.query("SELECT pg_reload_conf()");
     await client.end();
+
     await vi.waitFor(
       async () => {
         const ready = await getsIn(urlOf(server, "sslmode=require"));
+
         if (!(ready.driver && ready.tools)) {
           throw new Error("the server does not take encrypted connections yet");
         }
@@ -177,6 +187,7 @@ suite("sslmode, against real servers", () => {
 
   it("$PGSSLMODE decides for a connection string that says nothing, and only for that", async () => {
     vi.stubEnv("PGSSLMODE", "require");
+
     try {
       expect(await getsIn(urlOf(plain, ""))).toEqual(none);
       expect(await getsIn(urlOf(plain, "sslmode=disable"))).toEqual(both);
@@ -189,18 +200,21 @@ suite("sslmode, against real servers", () => {
     async function cli(...argv: string[]): Promise<{ code: number; err: string; out: string }> {
       const out: string[] = [];
       const err: string[] = [];
+
       const code = await runCli([...argv, ...(argv.includes("--worktree") ? [] : ["--worktree", file("feature")])], {
         color: false,
         confirm: () => Promise.reject(new RefusalError("pass --yes", { code: "NEEDS_YES" })),
         err: (line) => err.push(line),
         out: (line) => out.push(line),
       });
+
       return { code, err: err.join("\n"), out: out.join("\n") };
     }
 
     beforeAll(() => {
       const git = (...args: string[]) =>
         execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdio: "pipe" });
+
       git("init", "-q", "-b", "main", file("repo"));
       git("-C", file("repo"), "commit", "-q", "--allow-empty", "-m", "init");
       git("-C", file("repo"), "worktree", "add", "-q", "-b", "feature", file("feature"));
@@ -217,11 +231,14 @@ suite("sslmode, against real servers", () => {
 
     it("encrypts whatever else it does: this server takes nothing else", async () => {
       const url = urlOf(strict, `sslmode=verify-full&sslrootcert=${file("ca.crt")}`, { db: "shop_development" });
+
       const sql = (db: string, statement: string) =>
         createConnector(url).withClient(db, async (client) => (await client.query(statement)).rows as unknown[]);
+
       const works = async (...argv: string[]) => {
         const { code, err, out } = await cli(...argv, "--url", url);
         expect(code, `${argv.join(" ")}: ${err}`).toBe(0);
+
         return out;
       };
 
@@ -291,7 +308,9 @@ suite("sslmode, against real servers", () => {
         code: 2,
         err: expect.stringContaining('sslmode "required" — use one of disable,'),
       });
+
       expect(await refusal("sslmode=verify-ca")).toMatchObject({ code: 2, err: expect.stringContaining("add sslrootcert=<file>") });
+
       expect(await refusal(`sslmode=require&sslrootcert=${file("gone.crt")}`)).toMatchObject({
         code: 2,
         err: expect.stringContaining(`can't read the sslrootcert of the connection string, ${file("gone.crt")} (ENOENT)`),
@@ -302,6 +321,7 @@ suite("sslmode, against real servers", () => {
   it("tells the app that a server can't encrypt", async () => {
     expect(await testConnection(urlOf(plain, "sslmode=require"))).toMatchObject({ error: expect.stringContaining("SSL"), ok: false });
     expect(await testConnection(urlOf(strict, "sslmode=require"))).toMatchObject({ ok: true });
+
     expect(await testConnection(urlOf(strict, "sslmode=required"))).toMatchObject({
       error: expect.stringContaining("required"),
       ok: false,

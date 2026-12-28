@@ -36,6 +36,7 @@ export const comparedSoFar = ({ table: name, tablesDone, tablesTotal }: DataDiff
 /** `diff` for a table, or a row by its key; `option` goes first, as nothing after a `--` is one. */
 export function diffCommand(names: string[], option?: "--json"): string {
   const options = [...(option ? [option] : []), ...(names.some((name) => name.startsWith("-")) ? ["--"] : [])];
+
   return ["branchkit diff", ...options, ...names.map(quoted)].join(" ");
 }
 
@@ -51,6 +52,7 @@ export interface Block {
 /** `rows` in columns under `titles`; an item each. */
 export function columnsBlock(titles: string[], rows: string[][], paint: Paint): Block {
   const [head, ...lines] = table([titles.map((title) => paint("dim", title)), ...rows]).split("\n");
+
   return { items: lines.map((line) => [`  ${line}`]), titles: `  ${head}` };
 }
 
@@ -70,13 +72,16 @@ export interface TableItem {
 
 export function tableItems({ data, schema }: Pick<BranchDiff, "data" | "schema">): TableItem[] {
   const items = new Map<string, TableItem>();
+
   for (const entry of schema.tables) {
     items.set(tableKey(entry.ref), { name: tableName(entry.ref), ref: entry.ref, schema: entry });
   }
+
   for (const entry of data.tables) {
     const key = tableKey(entry.ref);
     items.set(key, { ...items.get(key), data: entry, name: tableName(entry.ref), ref: entry.ref });
   }
+
   return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -92,16 +97,22 @@ function columnsCell(schema: TableSchemaDiff | undefined, paint: Paint): string 
   if (schema === undefined) {
     return paint("dim", "same");
   }
+
   if (schema.change !== "changed") {
     return paint(STYLE[schema.change], schema.change === "added" ? "new table" : WORD.removed);
   }
+
   const kinds = new Set(schema.columns.map((column) => column.change));
+
   if (kinds.size > 0) {
     const [change] = kinds.size === 1 ? kinds : ["changed" as const];
+
     return paint(STYLE[change], `${count(schema.columns.length)} ${WORD[change]}`);
   }
+
   const constraints = constraintPairs(schema).length;
   const indexes = indexPairs(schema).length;
+
   return paint(
     "yellow",
     [...(constraints > 0 ? [plural(constraints, "constraint")] : []), ...(indexes > 0 ? [plural(indexes, "index", "indexes")] : [])].join(
@@ -114,12 +125,17 @@ function rowsCell(data: TableDataDiff | undefined, paint: Paint): string {
   if (data === undefined) {
     return paint("dim", "same");
   }
+
   const counts = rowCounts(data);
+
   if (counts === null) {
     const [base, worktree] = [data.rowCount.base, data.rowCount.worktree].map(Number);
+
     return paint("yellow", base === worktree ? `some of ${count(base)}` : `${count(worktree)} instead of ${count(base)}`);
   }
+
   const parts = KINDS.filter((kind) => counts[kind] > 0).map((kind) => paint(STYLE[kind], `${count(counts[kind])} ${WORD[kind]}`));
+
   return parts.join(paint("dim", " · ")) || paint("dim", data.status === "new" || data.status === "dropped" ? "none" : "same");
 }
 
@@ -130,21 +146,26 @@ export function tablesBlock(items: TableItem[], color: boolean, columns: number)
   const cells = items.map((item) => [columnsCell(item.schema, paint), rowsCell(item.data, paint)]);
   const beside = [0, 1].reduce((width, index) => width + 2 + widest([titles[index + 1], ...cells.map((row) => row[index])]), 2);
   const rows = items.map((item, index) => [cut(item.name, Math.max(12, columns - beside)), ...cells[index]]);
+
   return columnsBlock(titles, rows, paint);
 }
 
 /** The migrations and enum values that differ: they belong to no table. */
 export function otherLines({ migrations, schema }: Pick<BranchDiff, "migrations" | "schema">, color: boolean): string[] {
   const paint = painter(color);
+
   const line = (label: string, text: string, change: SchemaChange, verb = "is"): string =>
     `  ${paint("dim", padEnd(label, 9))}  ${escaped(text)} ${verb} ${paint(STYLE[change], WORD[change])}`;
+
   const values = (name: string, of: string[], change: SchemaChange): string[] =>
     of.length === 0 ? [] : [line("Enum", `${name}: ${of.join(", ")}`, change, of.length === 1 ? "is" : "are")];
+
   return [
     ...(migrations?.onlyInBranch ?? []).map((name) => line("Migration", name, "added")),
     ...(migrations?.onlyInBase ?? []).map((name) => line("Migration", name, "removed")),
     ...schema.enums.flatMap((entry) => {
       const name = dataDiffTableName({ schema: entry.schema, table: entry.name });
+
       return entry.change === "changed"
         ? [...values(name, entry.valuesOnlyInBranch, "added"), ...values(name, entry.valuesOnlyInBase, "removed")]
         : [line("Enum", name, entry.change)];
@@ -161,6 +182,7 @@ export const NO_DIFFERENCES = "No differences in tables, rows, enums or migratio
 export function overviewLines(diff: BranchDiff, color: boolean, columns = Number.POSITIVE_INFINITY): string[] {
   const items = tableItems(diff);
   const others = otherLines(diff, color);
+
   return [
     `${painter(color)("bold", escaped(diff.branch ?? diff.database))} compared with base`,
     ...(items.length > 0 ? ["", ...flat(tablesBlock(items, color, columns))] : []),
@@ -174,6 +196,7 @@ export function overviewLines(diff: BranchDiff, color: boolean, columns = Number
 /** What a promote loses, in one line. */
 export function lostDataLine({ data }: BranchDiff, color: boolean): string {
   const { text, tone } = dataDiffSummaryLine(data);
+
   return tone === "red" ? painter(color)("red", escaped(text)) : escaped(text);
 }
 
@@ -189,6 +212,7 @@ interface Pair {
 }
 
 type Side = "base" | "branch";
+
 const SIDES: Record<Side, { style: "green" | "red"; title: string }> = {
   base: { style: "red", title: "BASE" },
   branch: { style: "green", title: "THIS BRANCH" },
@@ -205,23 +229,29 @@ function differing(text: string, other: string): [from: number, end: number] {
   const shorter = Math.min(text.length, other.length);
   const isWord = (char: string | undefined): boolean => char !== undefined && !WORD_END.test(char);
   let from = 0;
+
   while (from < shorter && text[from] === other[from]) {
     from += 1;
   }
+
   let same = 0;
+
   while (same < shorter - from && text[text.length - 1 - same] === other[other.length - 1 - same]) {
     same += 1;
   }
+
   if (isWord(text[from]) || isWord(other[from])) {
     while (isWord(text[from - 1])) {
       from -= 1;
     }
   }
+
   if (isWord(text[text.length - same - 1]) || isWord(other[other.length - same - 1])) {
     while (same > 0 && isWord(text[text.length - same])) {
       same -= 1;
     }
   }
+
   return [from, text.length - same];
 }
 
@@ -248,16 +278,20 @@ function markedSides({ base, branch }: Pair): Record<Side, Marked | null> {
   if (base === null || branch === null) {
     const whole = (text: string | null): Marked | null =>
       text === null ? null : { pieces: [{ differs: true, text }], span: [0, text.length], text };
+
     return { base: whole(base), branch: whole(branch) };
   }
+
   const [from, end] = differing(base, branch);
   const branchEnd = branch.length - (base.length - end);
   const [before, after] = [base.slice(from, end), branch.slice(from, branchEnd)];
   const words = diffArrays(wordsOf(before.slice(0, MAX_COMPARED)), wordsOf(after.slice(0, MAX_COMPARED)));
+
   const pieces = (lacks: "added" | "removed", text: string): Piece[] => [
     ...words.filter((part) => !part[lacks]).map((part) => ({ differs: part.added || part.removed, text: part.value.join("") })),
     { differs: true, text: text.slice(MAX_COMPARED) },
   ];
+
   return {
     base: { pieces: pieces("added", before), span: [from, end], text: base },
     branch: { pieces: pieces("removed", after), span: [from, branchEnd], text: branch },
@@ -267,9 +301,11 @@ function markedSides({ base, branch }: Pair): Record<Side, Marked | null> {
 /** What `pieces`, read as one text, have from `from` to `end`. */
 function slicePieces(pieces: Piece[], from: number, end: number): Piece[] {
   let next = 0;
+
   return pieces.map(({ differs, text }) => {
     const at = next;
     next += text.length;
+
     return { differs, text: text.slice(Math.max(0, from - at), Math.max(0, end - at)) };
   });
 }
@@ -278,6 +314,7 @@ function slicePieces(pieces: Piece[], from: number, end: number): Piece[] {
 function broken(text: string, width: number): string[] {
   const lines: string[] = [];
   let rest = text;
+
   while (textWidth(rest) > width) {
     // Letters that join the next ones are one character, however many there are.
     const fits = takeStart(rest, width) || [...rest].slice(0, width / 2).join("");
@@ -285,6 +322,7 @@ function broken(text: string, width: number): string[] {
     lines.push(line);
     rest = rest.slice(line.length);
   }
+
   return [...lines, rest];
 }
 
@@ -302,22 +340,28 @@ function cell(
   const stop = isLong ? between(text, start + room) : text.length;
   const before = start > 0 ? `…${text.slice(start, from).replace(/^\S*\s/, "")}` : text.slice(0, from);
   const after = stop < text.length ? `${text.slice(end, stop).replace(/\s\S*$/, "")}…` : text.slice(end);
+
   const shown = [{ differs: false, text: before }, ...slicePieces(pieces, 0, stop - from), { differs: false, text: after }].map(
     (piece) => ({
       ...piece,
       text: escaped(piece.text),
     })
   );
+
   let at = 0;
+
   const lines = broken(shown.map((piece) => piece.text).join(""), width).map((line) => {
     const first = at;
     at += line.length;
+
     return slicePieces(shown, first, at)
       .map((piece) => (piece.differs ? paint(style, piece.text) : piece.text))
       .join("")
       .trimEnd();
   });
+
   const isTall = lines.length > MAX_LINES;
+
   return { isCut: isTall || start > 0 || stop < text.length, lines: isTall ? [...lines.slice(0, MAX_LINES - 1), "…"] : lines };
 }
 
@@ -327,34 +371,45 @@ function pairsBlock(pairs: Pair[], sides: Side[], color: boolean, columns: numbe
   const names = pairs.map((pair) => escaped(pair.name));
   const nameWidth = Math.max("COLUMN".length, Math.min(widest(names), Math.floor(columns * 0.35)));
   const room = Math.max(20, columns - 4 - nameWidth - 2 * (sides.length - 1));
+
   // Measured only as far as it matters: a value can be megabytes.
   const needed = (side: Side): number =>
     Math.max(SIDES[side].title.length, widest(pairs.map((pair) => escaped((pair[side] ?? "–").slice(0, room)))));
+
   // Base takes what it needs: up to half, or more when the branch leaves it.
   const base = Math.min(needed("base"), Math.max(Math.floor(room / 2), room - needed("branch")));
   const widths = sides.length === 1 ? [room] : [base, room - base];
   // The same on both sides, so that they read alike.
   const lead = Math.min(...widths);
   let isCut = false;
+
   const items = pairs.map((pair, index) => {
     const marked = markedSides(pair);
+
     const cells = sides.map((side, position) => {
       const value = marked[side];
+
       if (value === null) {
         return [paint("dim", "–")];
       }
+
       const drawn = cell(value, { lead, paint, style: SIDES[side].style, width: widths[position] });
       isCut ||= drawn.isCut;
+
       return drawn.lines;
     });
+
     return Array.from({ length: Math.max(...cells.map((lines) => lines.length)) }, (_, line) => {
       const name = line === 0 ? shorten(names[index], nameWidth) : "";
+
       return `  ${[padEnd(name, nameWidth), ...cells.map((lines, position) => padEnd(lines[line] ?? "", widths[position]))].join("  ")}`.trimEnd();
     });
   });
+
   const titles = ["COLUMN", ...sides.map((side) => SIDES[side].title)].map((title, index) =>
     padEnd(paint("dim", title), index === 0 ? nameWidth : widths[index - 1])
   );
+
   return { isCut, items, titles: `  ${titles.join("  ")}`.trimEnd() };
 }
 
@@ -377,6 +432,7 @@ function columnText({ default: value, notNull, type }: ColumnShape, constraints:
   const implied = serial !== undefined || (constraints.includes("primary key") && !exact);
   // The cast Postgres adds to a text default says nothing the type does not.
   const text = exact ? value : value?.replace(/^('(?:[^']|'')*')::[\w ."()]+(\[\])*$/, "$1");
+
   return [
     serial ?? typeText(type),
     ...(notNull && !implied ? ["not null"] : []),
@@ -398,9 +454,11 @@ const expressionText = (sql: string): string =>
 /** A constraint as its kind and the rest, e.g. `check` and `(total > 0)`. */
 function constraintText(definition: string): [kind: string, text: string] {
   const [, kind, rest] = /^(PRIMARY KEY|UNIQUE|CHECK|FOREIGN KEY|EXCLUDE) ?(.*)$/s.exec(definition) as RegExpExecArray;
+
   const text = rest.replaceAll(/\b(?:REFERENCES|ON (?:UPDATE|DELETE) (?:CASCADE|RESTRICT|SET NULL|SET DEFAULT))\b/g, (keywords) =>
     keywords.toLowerCase()
   );
+
   // Postgres puts a check in parentheses twice.
   return [kind.toLowerCase(), kind === "FOREIGN KEY" ? text : expressionText(rest).replace(/^\(\((.*)\)\)$/s, "$1")];
 }
@@ -409,9 +467,11 @@ function constraintText(definition: string): [kind: string, text: string] {
 function inlineConstraint({ columns, definition }: ConstraintDiff): string | null {
   const [kind, text] = constraintText(definition);
   const inline = /^\((?:"[^"]*"|[^",)]*)\) ?(.*)$/s.exec(text);
+
   if (columns.length !== 1 || inline === null || !["foreign key", "primary key", "unique"].includes(kind)) {
     return null;
   }
+
   return kind === "foreign key" ? inline[1] : [kind, inline[1]].filter(Boolean).join(" ");
 }
 
@@ -423,6 +483,7 @@ const ownConstraint = ({ columns }: TableSchemaDiff, constraint: ConstraintDiff)
 function pairOf<T>(name: string, base: T | null, branch: T | null, text: (side: T, exact: boolean) => string): Pair {
   const write = (exact: boolean): Pair => ({ base: base && text(base, exact), branch: branch && text(branch, exact), name });
   const short = write(false);
+
   return short.base === short.branch ? write(true) : short;
 }
 
@@ -432,15 +493,18 @@ function definitionPairs(
   text: (sql: string) => string
 ): Pair[] {
   const pairs: Array<Pair & { on: string }> = [];
+
   for (const { change, name, on, sql } of definitions) {
     const side: Side = change === "added" ? "branch" : "base";
     const other = pairs.find((pair) => pair.name === name && pair.on === on && pair[side] === null);
+
     if (other === undefined) {
       pairs.push({ base: null, branch: null, name, on, [side]: sql });
     } else {
       other[side] = sql;
     }
   }
+
   return pairs.map(({ base, branch, name }) => pairOf(name, base, branch, (sql, exact) => (exact ? sql : text(sql))));
 }
 
@@ -477,8 +541,10 @@ function schemaPairs(schema: TableSchemaDiff): Pair[] {
     const constraints = schema.constraints
       .filter((constraint) => constraint.columns[0] === name)
       .flatMap((constraint) => ownConstraint(schema, constraint) ?? []);
+
     return pairOf(name, base, branch, (shape, exact) => columnText(shape, constraints, exact));
   });
+
   return [...columns, ...constraintPairs(schema), ...indexPairs(schema)];
 }
 
@@ -495,19 +561,25 @@ export const keyText = (pk: Record<string, string>): string => Object.values(pk)
 /** As many of `names` as fit in `width`, at least one, and how many more there are. */
 function namesIn(names: string[], width: number): string {
   const all = names.join(", ");
+
   if (names.length < 2 || textWidth(all) <= width) {
     return all;
   }
+
   let shown = names[0];
   let text = `${shown} and ${names.length - 1} more`;
+
   for (const [index, name] of names.slice(1, -1).entries()) {
     shown += `, ${name}`;
     const longer = `${shown} and ${names.length - index - 2} more`;
+
     if (textWidth(longer) > width) {
       break;
     }
+
     text = longer;
   }
+
   return text;
 }
 
@@ -518,6 +590,7 @@ export function rowsBlock(rows: DifferingRow[], color: boolean, columns: number,
   const words = rows.map((row) => WORD[row.change]);
   const room = Math.max(16, columns - widest(keys) - widest(words) - 6);
   const titles = ["ROW", "", rows.some((row) => row.columns.length > 0) ? "COLUMNS THAT DIFFER" : ""];
+
   return columnsBlock(
     titles,
     rows.map((row, index) => [keys[index], paint(STYLE[row.change], words[index]), namesIn(row.columns.map(escaped), room)]),
@@ -528,18 +601,22 @@ export function rowsBlock(rows: DifferingRow[], color: boolean, columns: number,
 /** How many rows differ that are not among `rows`. */
 export const unlisted = ({ data }: TableItem, rows: DifferingRow[]): number => {
   const counts = data && rowCounts(data);
+
   return counts ? KINDS.reduce((sum, kind) => sum + counts[kind], 0) - rows.length : 0;
 };
 
 /** Why no rows are listed. `branchArg`: the branch that `diff` has to be given before the table, if any. */
 export function noRowsNote({ data, name, schema }: TableItem, branchArg: string[] = []): string {
   const total = rowsCell(data, painter(false));
+
   if (data?.mode === "too-large") {
     return `Rows: ${total}. Over ${count(ROW_DIFF_CAP)} are too many to compare one by one. For one of them: ${diffCommand([...branchArg, name])} <id>`;
   }
+
   if (total === "same") {
     return schema === undefined ? "The same in both." : "The rows are the same.";
   }
+
   return total === "none"
     ? "It has no rows."
     : `Rows: ${total}. They can't be listed without a primary key${data?.status === "differs" ? " that both have" : ""}.`;
@@ -553,6 +630,7 @@ export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean
   const paint = painter(color);
   const schema = schemaBlock(item, color, columns);
   const more = unlisted(item, rows);
+
   const below =
     rows.length === 0
       ? wrap(noRowsNote(item, branchArg), columns - 2).map((line) => `  ${line}`)
@@ -564,6 +642,7 @@ export function tableLines(item: TableItem, rows: DifferingRow[], color: boolean
           "",
           paint("dim", `One row: ${diffCommand([...branchArg, item.name, ...Object.values(rows[0].pk)])}`),
         ];
+
   return [title(item.name, item.schema?.change, paint), ...(schema === null ? [] : ["", ...flat(schema)]), "", ...below];
 }
 
@@ -585,15 +664,19 @@ function jsonPairs(name: string, base: unknown, branch: unknown): Pair[] {
   if (JSON.stringify(base) === JSON.stringify(branch)) {
     return [];
   }
+
   if (isTree(base) && isTree(branch) && Array.isArray(base) === Array.isArray(branch)) {
     const [before, after] = [base, branch] as Array<Record<string, unknown>>;
+
     if (!Array.isArray(base) || base.length === (branch as unknown[]).length) {
       return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) =>
         jsonPairs(Array.isArray(base) ? `${name}[${key}]` : `${name}.${key}`, valueIn(before, key), valueIn(after, key))
       );
     }
   }
+
   const text = (value: unknown): string | null => (typeof value === "string" ? valueText(value) : (JSON.stringify(value) ?? null));
+
   return [{ base: text(base), branch: text(branch), name }];
 }
 
@@ -601,9 +684,11 @@ function jsonPairs(name: string, base: unknown, branch: unknown): Pair[] {
 function valuePairs(name: string, base: string | null | undefined, branch: string | null | undefined): Pair[] {
   // JSON.parse rounds a number of more than 15 digits: then a difference could go unseen.
   const isJson = [base, branch].every((value) => typeof value === "string" && /^\s*[[{]/.test(value) && !/\d(?:\.?\d){15}/.test(value));
+
   if (isJson) {
     try {
       const pairs = jsonPairs(name, JSON.parse(String(base)), JSON.parse(String(branch)));
+
       // None: only the order of the keys or the spaces differ.
       if (pairs.length > 0) {
         return pairs;
@@ -612,6 +697,7 @@ function valuePairs(name: string, base: string | null | undefined, branch: strin
       // A Postgres array, or text that only starts like JSON.
     }
   }
+
   return [{ base: valueText(base), branch: valueText(branch), name }];
 }
 
@@ -631,6 +717,7 @@ export function rowBlock(names: string[], row: RowDiff, color: boolean, columns:
   const drawn = pairs.length === 0 ? null : pairsBlock(pairs, sidesOf(change), color, columns);
   const left = all.length - shown.length;
   const others = left === 1 ? "The other column is" : `The other ${count(left)} columns are`;
+
   const notes = [
     ...(change === "changed" && shown.length === 0 ? ["The same in both."] : []),
     ...(change === "changed" && shown.length > 0 && left > 0 ? [`${others} the same.`] : []),
@@ -638,6 +725,7 @@ export function rowBlock(names: string[], row: RowDiff, color: boolean, columns:
     ...(change !== "changed" && all.length === 0 ? ["It has no other columns."] : []),
     ...(drawn?.isCut ? [`Long values are cut. In full: ${diffCommand([...names, ...Object.values(row.pk)], "--json")}`] : []),
   ];
+
   return { block: drawn, notes };
 }
 
@@ -645,6 +733,7 @@ export function rowBlock(names: string[], row: RowDiff, color: boolean, columns:
 export function rowLines(name: string, row: RowDiff, color: boolean, columns: number, branchArg: string[] = []): string[] {
   const paint = painter(color);
   const { block, notes } = rowBlock([...branchArg, name], row, color, columns);
+
   return [
     title(`${name} ${keyText(row.pk)}`, rowChange(row), paint),
     ...(block === null ? [] : ["", ...flat(block)]),

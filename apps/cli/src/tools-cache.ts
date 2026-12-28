@@ -12,6 +12,7 @@ function temporaryFolder(): string {
     process.once("exit", () => rmSync(made, { force: true, recursive: true }));
     temporary = made;
   }
+
   return temporary;
 }
 
@@ -23,11 +24,13 @@ export function inToolsCache(prepare: (cache: string) => string, env: Record<str
   try {
     const cache = join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "branchkit");
     mkdirSync(cache, { recursive: true });
+
     return prepare(cache);
   } catch (error) {
     if (!["EACCES", "EPERM", "EROFS"].includes(String((error as { code?: unknown }).code))) {
       throw error;
     }
+
     return prepare(temporaryFolder());
   }
 }

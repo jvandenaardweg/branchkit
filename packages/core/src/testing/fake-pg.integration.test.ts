@@ -19,6 +19,7 @@ const DISCONNECT = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE
 const IN_USE = "SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' LIMIT 1";
 const COMMENT = `COMMENT ON DATABASE "${A}" IS E'{"note":"it''s a \\\\\\\\path"}';`;
 const READ_COMMENT = "SELECT pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1";
+
 const COLLATION =
   "SELECT datcollversion AS recorded, pg_database_collation_actual_version(oid) AS actual FROM pg_database WHERE datname = $1";
 
@@ -111,6 +112,7 @@ type Connect = (database: string, fn: (query: Query) => Promise<void>) => Promis
 async function outcome(statements: Statement[], connect: Connect): Promise<unknown[]> {
   const results: unknown[] = [];
   const [first] = statements;
+
   try {
     await connect(typeof first === "string" ? "postgres" : (first.on ?? "postgres"), async (query) => {
       for (const statement of statements) {
@@ -123,6 +125,7 @@ async function outcome(statements: Statement[], connect: Connect): Promise<unkno
   } catch (error) {
     results.push((error as { code?: string }).code ?? error);
   }
+
   return results;
 }
 
@@ -135,10 +138,13 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
     const client = new Client({ connectionString: url.toString() });
     client.on("error", () => {});
     await client.connect();
+
     return client;
   };
+
   const connect = async <T>(database: string, fn: (query: Query) => Promise<T>): Promise<T> => {
     const client = await open(database);
+
     try {
       return await fn((sql, values) => client.query(sql, values));
     } finally {
@@ -149,6 +155,7 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
   beforeAll(async () => {
     container = await startPostgres(major);
   }, 120_000);
+
   afterAll(() => container?.stop());
 
   it.each(CASES.map((one, index) => ({ ...own(one, index), index })))(
@@ -158,9 +165,11 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
       const fake = new FakePg();
       fake.serverVersionNum = major * 10_000;
       fake.dbs.add(a).add(b);
+
       if (inUse) {
         fake.clients.add(a);
       }
+
       const faked = await outcome(statements, (database, fn) =>
         fake.withClient(database, (client) => fn((...args) => client.query(...args)))
       );
@@ -169,6 +178,7 @@ suite.concurrent.each([13, 19])("FakePg and Postgres %i", (major) => {
       const user = inUse ? await open(a) : null;
       const real = await outcome(statements, connect);
       await user?.end().catch(() => {});
+
       const { rows } = await connect("postgres", (query) =>
         query("SELECT datname FROM pg_database WHERE starts_with(datname, $1) ORDER BY datname", [own("fake_", index)])
       );

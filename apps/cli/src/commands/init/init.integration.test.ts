@@ -28,13 +28,17 @@ import { needsInit } from "./init";
 import { Setup } from "./setup";
 
 const machine = vi.hoisted(() => ({ hasTools: true, hidesVersion: false, port: "1" }));
+
 vi.mock("node:fs", async (original) => {
   const { withoutInstalls } = await import("../../testing/on-path");
+
   return withoutInstalls(await original(), () => !machine.hasTools);
 });
+
 /** The server on the usual port of this machine is the one of this test. */
 vi.mock("@branchkit/node/pg-client", async (original) => {
   const client = await original<typeof import("@branchkit/node/pg-client")>();
+
   return {
     ...client,
     createConnector: (...[url, options]: Parameters<typeof client.createConnector>) =>
@@ -56,6 +60,7 @@ suite("the setup against a real Postgres", () => {
 
   const dbNames = async (): Promise<string[]> =>
     (await sql("postgres", "SELECT datname FROM pg_database")).map((row) => String(row.datname));
+
   const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
   const settingsFile = (): string => join(repo, ".git", "branchkit.json");
   const settings = (): Record<string, unknown> => JSON.parse(readFileSync(settingsFile(), "utf8")) as Record<string, unknown>;
@@ -63,12 +68,14 @@ suite("the setup against a real Postgres", () => {
   /** The CLI off a terminal. */
   async function cli(...argv: string[]): Promise<{ code: number; err: string; out: string }> {
     const [err, out]: [string[], string[]] = [[], []];
+
     const io = {
       color: false,
       confirm: () => Promise.resolve(false),
       err: (line: string) => err.push(line),
       out: (line: string) => out.push(line),
     };
+
     return { code: await runCli([...argv, "--worktree", feature], io), err: err.join("\n"), out: out.join("\n") };
   }
 
@@ -77,20 +84,25 @@ suite("the setup against a real Postgres", () => {
     machine.hasTools = false;
     vi.stubEnv("PATH", `${dir}:/usr/bin:/bin`);
   }
+
   const versionTool = (version: number): Record<string, string> => ({
     pg_dump: `echo "pg_dump (PostgreSQL) ${version}.1"`,
     pg_restore: "cat > /dev/null",
   });
+
   const onPath = dirname(realpathSync(execFileSync("sh", ["-c", "command -v pg_dump"], { encoding: "utf8" }).trim()));
   // On Debian and Ubuntu that is where their wrapper is, and not the tools.
   const installed = toolDirsByMajor([onPath, ...versionedBinDirs()], majorOfTool).get(major as number) as string;
+
   /** The real tools, in a folder where nothing looks by itself. */
   const realTools = (): string => {
     const bin = join(tmp, "pg", "bin");
     mkdirSync(bin, { recursive: true });
+
     for (const tool of ["pg_dump", "pg_restore"]) {
       symlinkSync(join(installed, tool), join(bin, tool));
     }
+
     return bin;
   };
 
@@ -110,13 +122,16 @@ suite("the setup against a real Postgres", () => {
     git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
     git("worktree", "add", "-q", "-b", "feature", feature);
+
     for (const name of ["DATABASE_URL", "BRANCHKIT_PG_DIR", "CODEX_HOME"]) {
       vi.stubEnv(name, "");
     }
+
     vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
     vi.stubEnv("HOME", join(tmp, "home"));
     machine.port = "1";
   });
+
   afterEach(async () => {
     tty?.restore();
     tty = undefined;
@@ -124,6 +139,7 @@ suite("the setup against a real Postgres", () => {
     machine.hidesVersion = false;
     vi.unstubAllEnvs();
     rmSync(tmp, { force: true, recursive: true });
+
     for (const name of (await dbNames()).filter((db) => db.startsWith("shop_") || db.startsWith("other"))) {
       await sql("postgres", `DROP DATABASE "${name}" WITH (FORCE)`);
     }
@@ -142,6 +158,7 @@ suite("the setup against a real Postgres", () => {
   describe("without a connection string", () => {
     it("finds the server on the usual port, with the user Postgres itself makes when yours has no access", async () => {
       onUsualPort();
+
       const { frames, saved } = await guided(
         [...key("return", "return", "return"), ...skipOffers],
         { worktree: feature },
@@ -159,6 +176,7 @@ suite("the setup against a real Postgres", () => {
       onUsualPort();
       const other = "public.shobj_description(oid, text)";
       await sql("postgres", `CREATE FUNCTION ${other} RETURNS text LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'not of Postgres'; END $$`);
+
       try {
         const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
         expect(frames.join("")).toContain("Which database do your branches start from?");
@@ -170,6 +188,7 @@ suite("the setup against a real Postgres", () => {
     it("asks for a URL when that server has no database to pick yet", async () => {
       onUsualPort();
       await sql("postgres", "ALTER DATABASE shop ALLOW_CONNECTIONS false");
+
       try {
         const { frames } = await guided(key("return", "escape", "q"), { worktree: feature });
         expect(frames.join("")).not.toContain("Which database do your branches start from?");
@@ -216,6 +235,7 @@ suite("the setup against a real Postgres", () => {
         mkdirSync(join(repo, "apps", name), { recursive: true });
         writeFileSync(join(repo, "apps", name, ".env"), `DATABASE_URL=${uriFor(name)}\n`);
       }
+
       const { frames, saved } = await guided(key("return", "down", "down", "return", "escape", "q"), { worktree: feature });
       expect(frames.find((frame) => frame.includes("name several"))).toMatch(/❯ jobs +localhost:\d+, from apps\/jobs\/\.env/);
       expect(frames.join("")).toContain("Base database URL");
@@ -230,6 +250,7 @@ suite("the setup against a real Postgres", () => {
       expect(err).toEqual(["nothing saved — run `branchkit init` to set this repo up"]);
       expect(outcome).toBe("skipped");
       expect(existsSync(settingsFile())).toBe(false);
+
       expect(await cli("init")).toEqual({
         code: 2,
         err: "error: no base database found — pass --url postgres://user:password@localhost:5432/database",
@@ -242,14 +263,18 @@ suite("the setup against a real Postgres", () => {
     const bare = await startPostgres(major as number);
     const url = new URL(bare.getConnectionUri());
     url.pathname = "/";
+
     try {
       const client = new Client({ connectionString: bare.getConnectionUri().replace(/\/test$/, "/postgres") });
       await client.connect();
       await client.query("DROP DATABASE test");
+
       const { frames } = await guided([...key("return"), clear, ...type(url.toString()), ...key("return", "escape", "q")], {
         worktree: feature,
       });
+
       await client.end();
+
       expect(frames.join("")).toContain(
         "No database on this server can be a base yet. Create your app's database first, then name it in the URL."
       );
@@ -261,6 +286,7 @@ suite("the setup against a real Postgres", () => {
   it("keeps the base when a switch to a typed one is cancelled, and asks again", async () => {
     await sql("postgres", 'CREATE DATABASE "other"');
     expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
+
     const { frames, saved } = await guided(
       [
         ...key("e", "return", "down", "down", "return"),
@@ -270,6 +296,7 @@ suite("the setup against a real Postgres", () => {
       ],
       { worktree: feature }
     );
+
     expect(frames.join("")).toContain("This leaves the databases of shop behind");
     expect(frames.filter((frame) => frame.includes("Which database do your branches start from?")).length).toBeGreaterThan(3);
     expect(saved).toBe(false);
@@ -282,6 +309,7 @@ suite("the setup against a real Postgres", () => {
       { url: uriFor("other"), worktree: feature },
       { snapshot: false }
     );
+
     expect(frames.filter((frame) => frame.includes('There is no database "other" on this server.'))).toHaveLength(2);
     expect(saved).toBe(true);
     expect(settings()).toMatchObject({ url: uriFor("other") });
@@ -290,21 +318,26 @@ suite("the setup against a real Postgres", () => {
   describe.runIf(toolsCanBeMissing)("when the tools that copy a database are missing", () => {
     // An app that is running: without one, Postgres can make the first copy itself.
     let app: Client;
+
     beforeEach(async () => {
       app = new Client({ connectionString: uriFor("shop") });
       await app.connect();
     });
+
     afterEach(() => app.end());
 
     it("installs them on a yes, says why that failed, and builds the snapshot with them the second time", async () => {
       const bin = join(tmp, "bin");
+
       // Stands in for Homebrew: fails first, and then has the real tools.
       programsIn(bin, {
         brew: `[ "$*" = "install postgresql@${major}" ] || exit 9
 if [ ! -e "${tmp}/tried" ]; then touch "${tmp}/tried"; echo "no network"; exit 1; fi
 ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       });
+
       onlyToolsIn(bin);
+
       const { frames, out, saved } = await guided([...key("return"), ...skipOffers, ...key("return", "return")], {
         url: uriFor("shop"),
         worktree: feature,
@@ -322,6 +355,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     it("takes them from a folder, once that has the right version, and remembers it", async () => {
       onlyToolsIn(programsIn(join(tmp, "old"), versionTool(12)));
       const tools = realTools();
+
       const { frames, out, saved } = await guided(
         [
           ...key("return"),
@@ -352,29 +386,35 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
     it("saves the setup without a snapshot when that is skipped, and off a terminal says what is missing", async () => {
       onlyToolsIn(programsIn(join(tmp, "none"), {}));
+
       const { out, saved } = await guided([...key("return"), ...skipOffers, ...key("down", "return")], {
         url: uriFor("shop"),
         worktree: feature,
       });
+
       expect(saved).toBe(true);
       expect(out.join("\n")).not.toContain("snapshot");
 
       const scripted = await cli("init");
+
       expect(scripted).toMatchObject({
         code: 0,
         err: expect.stringContaining(`warning: no snapshot built — Postgres ${major} client tools`),
       });
+
       expect(await dbNames()).not.toContain("shop_snapshot");
     });
 
     it("names the ones inside Branchkit in the menu, where it has them", async () => {
       const inside = fakeTools(join(tmp, "inside"), 98);
       setOwnTools({ id: "a", pg_dump: join(inside, "pg_dump"), pg_restore: join(inside, "pg_restore") });
+
       try {
         const { frames } = await guided(key("e", "down", "down", "down", "return", "escape", "escape", "q"), {
           url: uriFor("shop"),
           worktree: feature,
         });
+
         expect(frames.join("")).toMatch(/The ones inside Branchkit +version 98/);
         expect(frames.join("")).not.toContain("The ones on this machine");
       } finally {
@@ -386,6 +426,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       onlyToolsIn(programsIn(join(tmp, "old"), versionTool(12)));
       const tools = realTools();
       const toTools = key("e", "down", "down", "down", "return");
+
       const first = await guided(
         [
           ...toTools,
@@ -397,6 +438,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
         { url: uriFor("shop"), worktree: feature },
         { snapshot: false }
       );
+
       const menus = first.frames.filter((frame) => frame.includes("What do you want to change?"));
       expect(menus[0]).toMatch(/pg tools +version 12\r?\n/);
       expect(menus.at(-1)).toMatch(new RegExp(`pg tools +version 12, ${major}, with `));
@@ -407,6 +449,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const back = await guided([...toTools, ...key("up", "return", "return", "return"), ...skipOffers, ...key("down", "return")], {
         worktree: feature,
       });
+
       expect(back.saved).toBe(true);
       expect(settings()).not.toHaveProperty("pgBinDir");
 
@@ -422,11 +465,15 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
           pg_dump: `[ "$1" = --version ] || { echo "pg_dump: error: disk full" >&2; exit 1; }\necho "pg_dump (PostgreSQL) ${major}.1"`,
         })
       );
+
       const failure = "the setup is saved, but building the first snapshot failed: pg_dump exited with code 1";
+
       await expect(guided([...key("return"), ...skipOffers], { url: uriFor("shop"), worktree: feature })).rejects.toThrow(
         `${failure} — pg_dump: error: disk full — \`branchkit new\` tries it again`
       );
+
       expect(settings()).toMatchObject({ url: uriFor("shop") });
+
       // Without a terminal the reason is a line of its own.
       expect(await cli("init")).toEqual({
         code: 1,
@@ -440,12 +487,14 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     it("has to be another one when git tracks it", async () => {
       writeFileSync(join(feature, ".env.local"), "PORT=3000\n");
       execFileSync("git", ["-C", feature, "add", "-f", ".env.local"]);
+
       const { frames, saved } = await guided(
         // Backed out once; then the third in the list.
         [...key("return", "escape", "return", "down", "down", "return", "return"), ...skipOffers],
         { url: uriFor("shop"), worktree: feature },
         { envPath: ".env.local", snapshot: false }
       );
+
       const list = frames.find((frame) => frame.includes("Where should each worktree get its database URL?")) ?? "";
       expect(list).toMatch(/❯ \.env\.local +tracked by git or a link, can't be used/);
       expect(list).toMatch(/\.envrc +for direnv, /);
@@ -474,11 +523,13 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       "postgres",
       `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`
     );
+
     await sql(
       "postgres",
       `COMMENT ON DATABASE "${name}" IS '${JSON.stringify({ ...(JSON.parse(String(comment)) as object), ...fields })}'`
     );
   }
+
   const lastWith = ({ frames }: { frames: string[] }, text: string): string => frames.findLast((frame) => frame.includes(text)) ?? "";
   const save = { url: "", worktree: "" };
 
@@ -500,6 +551,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const menus = (await guided(key("x", "e", "j", "x", "j", "k", "escape", "q"), save)).frames.filter((frame) =>
         frame.includes("What do you want to change?")
       );
+
       expect(menus.map((frame) => /❯ (\w+(?: \w+)?)/.exec(frame)?.[1])).toEqual([
         "Base database",
         "Env file",
@@ -513,6 +565,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const chosen = await guided(key("e", "down", "return", "up", "up", "up", "up", "return", "return", "q"), save, {
         envPath: ".env.next",
       });
+
       expect(lastWith(chosen, "Where should each worktree")).toMatch(/❯ Detect it in each worktree +\.env\S* here/);
       expect(chosen.frames.find((frame) => frame.includes("Use this setup?"))).toMatch(/Env file +\.env\.next +in each worktree/);
       expect(lastWith(chosen, "Use this setup?")).toMatch(/Env file +\.env\S* +detected in each worktree/);
@@ -526,9 +579,11 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     it.runIf(toolsCanBeMissing)("sets the tools and other machines without a base too", async () => {
       onlyToolsIn(join(tmp, "none"));
       const keys = key("e", "down", "down", "down", "return", "down", "return");
+
       const all = await guided([...keys, ...type(realTools()), ...key("return", "up", "return", "down", "return", "escape", "q")], {
         worktree: feature,
       });
+
       const menus = all.frames.filter((frame) => frame.includes("What do you want to change?"));
       expect(menus[0]).toMatch(/Base database +not found/);
       expect(menus[0]).toMatch(/pg tools +none found/);
@@ -546,10 +601,12 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
   it("goes on without the version of a server that does not tell it", async () => {
     machine.hidesVersion = true;
+
     const { frames } = await guided(key("e", "return", "escape", "down", "down", "down", "return", "escape", "escape", "q"), {
       url: uriFor("shop"),
       worktree: feature,
     });
+
     expect(frames[0]).toMatch(/Base database +shop/);
     expect(frames[0]).not.toMatch(/Server +PostgreSQL/);
     expect(frames.find((frame) => frame.includes("Which database do your branches start from?"))).toMatch(/\n.*Postgres on localhost:\d+/);
@@ -568,6 +625,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
   it("takes the server's own database when an app keeps its tables there", async () => {
     await sql("postgres", "CREATE TABLE kept (id int)");
+
     try {
       const { code, err, out } = await cli("init", "--url", uriFor("postgres"), "--no-snapshot", "--json");
       expect(code, err).toBe(0);
@@ -603,11 +661,13 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
 
     it("may be on another machine when that was saved, and only that one", async () => {
       const url = "postgres://db.invalid/shop";
+
       const saveUrl = (fields: object): void =>
         writeFileSync(
           settingsFile(),
           JSON.stringify({ injection: { autoDetect: true, key: "DATABASE_URL", mode: "file" }, url, ...fields })
         );
+
       saveUrl({});
       expect((await opened())?.problem).toContain("remote host");
       saveUrl({ allowRemote: true });
@@ -619,6 +679,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
   describe("a setup that replaces another one", () => {
     it("counts the checkpoints that stay behind with the branches", async () => {
       await sql("postgres", 'CREATE DATABASE "other"');
+
       for (const argv of [
         ["init", "--url", uriFor("shop")],
         ["new", "--yes"],
@@ -627,6 +688,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
         const { code, err } = await cli(...argv);
         expect(code, err).toBe(0);
       }
+
       const { out } = await cli("init", "--url", uriFor("other"), "--no-snapshot");
       expect(out).toMatch(/Left behind, of shop: .*1 branch database.*1 checkpoint/);
       await sql("postgres", "DROP DATABASE ckpt_shop_dev_feature_before");
@@ -637,6 +699,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
         settingsFile(),
         JSON.stringify({ injection: { autoDetect: true, key: "DATABASE_URL", mode: "file" }, url: "postgres://localhost:1/old" })
       );
+
       const { code, err, out } = await cli("init", "--url", uriFor("shop"), "--no-snapshot");
       expect(code, err).toBe(0);
       expect(out).not.toContain("Left behind");
@@ -647,8 +710,10 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const init = async (db: string): Promise<unknown> => {
         const { code, err, out } = await cli("init", "--url", uriFor(db), "--json");
         expect(code, err).toBe(0);
+
         return (JSON.parse(out) as { snapshotBuilt: boolean }).snapshotBuilt;
       };
+
       await sql("postgres", 'CREATE DATABASE "shop_development"');
       expect(await init("shop")).toBe(true);
       // One from before a snapshot said what it is of: of the base that was saved then, or of this one.
@@ -664,12 +729,15 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       git("worktree", "add", "-q", "-b", "hotfix", hotfix);
       expect((await cli("init", "--url", uriFor("shop"))).code).toBe(0);
       expect((await cli("new", "--yes")).code).toBe(0);
+
       const other = async (...argv: string[]): Promise<string> => {
         const err: string[] = [];
         const io = { color: false, confirm: () => Promise.resolve(false), err: (line: string) => err.push(line), out: () => undefined };
         expect(await runCli([...argv, "--worktree", hotfix], io), err.join("\n")).toBe(0);
+
         return err.join("\n");
       };
+
       await other("new", "--yes");
       await other("rm", "--yes");
       const line = "database URL as DATABASE_URL in .env.local — `branchkit new` there writes DATABASE_URL in .env.next";
@@ -753,6 +821,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     const { frames, out } = await guided(key("return", "return"), setUp, { snapshot: false });
     const lines = (frames.at(-2) ?? "").split("\r\n");
     const title = "Do you use an AI coding agent?";
+
     expect(lines.slice(lines.indexOf(title), -2)).toEqual([
       title,
       "It then asks you before its work touches the database: a branched database, or the shared one?",
@@ -763,6 +832,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       "  Only the skill  changes nothing in this project",
       "  No              `branchkit skill install` does it later",
     ]);
+
     expect(frames.join("")).not.toMatch(/Give new rows ids|Drop left-over|Add a note/);
     expect(out.join("\n")).toContain("Added the database note to AGENTS.md and CLAUDE.md");
     expect(readFileSync(join(feature, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
@@ -832,6 +902,7 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       url: uriFor("shop"),
       worktree: feature,
     });
+
     expect(frames.findLast((frame) => frame.includes("What do you want to change?"))).toMatch(/❯ Remote hosts +refused/);
   });
 
@@ -839,11 +910,13 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     await sql("postgres", 'CREATE DATABASE "other_private"');
     await sql("postgres", 'REVOKE CONNECT ON DATABASE "other_private" FROM PUBLIC');
     await sql("postgres", "CREATE ROLE app LOGIN CREATEDB PASSWORD 'app'");
+
     try {
       const { frames } = await guided(key("e", "return", "escape", "escape", "q"), {
         url: uriFor("shop", { name: "app", password: "app" }),
         worktree: feature,
       });
+
       const list = frames.find((frame) => frame.includes("Which database do your branches start from?")) ?? "";
       expect(list).toMatch(/\n {2}other_private *\r?\n/);
       expect(list).toMatch(/❯ shop +[\d.]+ MB, 1 table\b/);
@@ -856,18 +929,23 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
     tty = fakeTty({ columns: 120, rows: 40 });
     const globals = { json: false, worktree: feature, yes: false };
+
     expect([await needsInit(globals), await needsInit({ ...globals, url: "x" }), await needsInit({ ...globals, yes: true })]).toEqual([
       true,
       false,
       false,
     ]);
+
     const done = runCli(["--worktree", feature], defaultIo());
+
     const press = async (shown: string, ...keys: string[]): Promise<void> => {
       await vi.waitFor(() => expect(tty?.written()).toContain(shown), { timeout: 20_000 });
+
       for (const pressed of keys) {
         tty?.type(pressed);
       }
     };
+
     await press("Use this setup?", "\r");
     await press("Do you use an AI coding agent?", "\u001B[B", "\u001B[B", "\r");
     await press("\u001B[?1049h", "q");
@@ -903,10 +981,12 @@ ln -s "${installed}/pg_dump" "${installed}/pg_restore" "${bin}"`,
       const done = runCli(["--worktree", feature], defaultIo());
       await shows("Use this setup?");
       terminal.type(pressed);
+
       if (goesOn) {
         await shows("\u001B[?1049h");
         terminal.type("q");
       }
+
       await done;
       expect(terminal.written().includes("\u001B[?1049h")).toBe(goesOn);
       expect(existsSync(settingsFile())).toBe(false);

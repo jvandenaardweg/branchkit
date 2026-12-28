@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..", "..", "..");
+
 /** What the program is made of, by file. */
 const sources = new Map(
   ["packages/core/src", "packages/node/src", "apps/cli/src"].flatMap((folder) =>
@@ -19,9 +20,11 @@ const sources = new Map(
 it("has every code in the README, and no other", () => {
   const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
   const [, section] = /\n### Error codes\n(.*?)\n## /s.exec(readme) as RegExpExecArray;
+
   const documented = [...section.matchAll(/^\| (`[^|]+) \|/gm)].flatMap(([, codes]) =>
     [...codes.matchAll(/`([^`]+)`/g)].map(([, code]) => code)
   );
+
   expect(documented.toSorted()).toEqual(ERROR_CODES.toSorted());
 });
 
@@ -37,6 +40,7 @@ it("has no code that the CLI does not use", async () => {
     platform: "node",
     write: false,
   });
+
   const files = outputFiles[0].text.split(/^\s*\/\/ (?=(?:apps|node_modules|packages)\/)/m);
   const own = files.filter((file) => /^(?:apps|packages)\//.test(file) && !file.startsWith("packages/core/src/errors.ts"));
   const unused = ERROR_CODES.filter((code) => !own.some((text) => text.includes(`"${code}"`)));
@@ -46,6 +50,7 @@ it("has no code that the CLI does not use", async () => {
 
 it("gives what the CLI throws itself a code", () => {
   const withoutCode = [...sources].filter(([, text]) => /\bnew Error\(/.test(text)).map(([file]) => file);
+
   expect(withoutCode.toSorted()).toEqual([
     // Only a person sees these, in the view or in the questions of `init`.
     "apps/cli/src/agents.ts",

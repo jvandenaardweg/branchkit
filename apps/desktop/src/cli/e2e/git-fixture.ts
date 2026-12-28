@@ -46,6 +46,7 @@ function repoHandle(root: string): GitRepo {
   const realRoot = realpathSync(root);
   const realParent = realpathSync(dirname(root));
   const name = basename(root);
+
   return {
     root: realRoot,
     parent: realParent,
@@ -57,15 +58,18 @@ function repoHandle(root: string): GitRepo {
     addWorktree(branch: string): string {
       const dir = join(realParent, `${name}-${dirNameForBranch(branch)}`);
       git(["worktree", "add", "-b", branch, dir]);
+
       return realpathSync(dir);
     },
     addDetachedWorktree(alias: string): string {
       const dir = join(realParent, `${name}-${dirNameForBranch(alias)}`);
       git(["worktree", "add", "--detach", dir]);
+
       return realpathSync(dir);
     },
     removeWorktree(dir: string, opts: { pruneRecord?: boolean } = {}) {
       rmSync(dir, { recursive: true, force: true });
+
       if (opts.pruneRecord) {
         git(["worktree", "prune"]);
       }
@@ -88,6 +92,7 @@ export function createRepo(parent: string, name = "app"): GitRepo {
   writeFileSync(join(root, ".gitkeep"), "");
   execFileSync("git", ["-C", root, "add", "-A"]);
   execFileSync("git", ["-C", root, "commit", "-m", "chore: init"]);
+
   return repoHandle(root);
 }
 
@@ -97,5 +102,6 @@ export function adoptRepo(dir: string): GitRepo {
   writeFileSync(join(dir, ".gitignore"), "node_modules\n");
   execFileSync("git", ["-C", dir, "add", "-A"]);
   execFileSync("git", ["-C", dir, "commit", "-m", "chore: fixture"]);
+
   return repoHandle(dir);
 }

@@ -89,6 +89,7 @@ function cacheKey(projectId: string, worktreePath: string): string {
  */
 export function invalidateDataDiffCache(projectId?: string): void {
   cacheEpoch += 1;
+
   // Deleting during Map iteration is safe; the in-flight entries remove themselves
   // asynchronously when their aborted compute settles.
   for (const key of cache.keys()) {
@@ -96,6 +97,7 @@ export function invalidateDataDiffCache(projectId?: string): void {
       cache.delete(key);
     }
   }
+
   for (const [key, entry] of inFlight.entries()) {
     if (projectId === undefined || key.startsWith(`${projectId}\u0000`)) {
       entry.controller.abort();
@@ -114,6 +116,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   // Resolved before the abort check below: everything from there to the in-flight
   // registration must stay synchronous so concurrent callers share one compute.
   const linkedDb = await listedWorktreeDb(deps.connector, deps.naming, await deps.listWorktrees(), target);
+
   // The caller's cancel can land while the guard's git call above is in flight, and an
   // already-aborted signal never fires 'abort' for a listener added later — so check
   // explicitly here. Everything between this check and the listener registration below
@@ -121,6 +124,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   if (opts.signal?.aborted) {
     throw new Error(DATA_DIFF_CANCELLED);
   }
+
   // No database (not provisioned yet, or its name is another worktree's) — nothing to compare (mirrors the schema diff).
   if (linkedDb === null) {
     return {
@@ -131,27 +135,33 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
   }
 
   const key = cacheKey(deps.projectId, worktreePath);
+
   if (opts.refresh) {
     cache.delete(key);
   }
+
   const cached = cache.get(key);
+
   if (cached) {
     return { computedAtMs: cached.computedAtMs, fromCache: true, summary: cached.summary };
   }
 
   let running = inFlight.get(key);
+
   // A doomed run (last waiter cancelled, abort not yet observed at an engine
   // checkpoint) must not be joined — the new caller would inherit a cancellation it
   // never asked for. Start fresh; the doomed run's finally only deletes itself.
   if (running?.controller.signal.aborted) {
     running = undefined;
   }
+
   if (!running) {
     const controller = new AbortController();
     const sinks = new Set<(progress: DataDiffProgress) => void>();
     const compute = deps.compute ?? computeDataDiff;
     const dbName = linkedDb;
     const startEpoch = cacheEpoch;
+
     const promise = compute(deps.connector, deps.naming.baseDbName, dbName, {
       onProgress: (progress) => {
         for (const sink of sinks) {
@@ -162,11 +172,13 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
     })
       .then((result) => {
         const cacheEntry: CacheEntry = { computedAtMs: Date.now(), detail: result.detail, summary: result.summary };
+
         // Don't cache a result nobody wants (aborted) or that predates an
         // invalidation (the databases may have changed under the scan).
         if (!controller.signal.aborted && cacheEpoch === startEpoch) {
           cache.set(key, cacheEntry);
         }
+
         return cacheEntry;
       })
       .finally(() => {
@@ -176,6 +188,7 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
           inFlight.delete(key);
         }
       });
+
     // Swallow the rejection on the shared promise so an abort with zero remaining
     // waiters doesn't surface as an unhandled rejection; each caller still awaits
     // (and rejects) via its own branch below.
@@ -186,23 +199,30 @@ export async function worktreeDataDiff(deps: DataDiffDeps, worktreePath: string,
 
   const shared = running;
   shared.waiters += 1;
+
   if (opts.onProgress) {
     shared.sinks.add(opts.onProgress);
   }
+
   // A cancel means THIS caller stopped caring (dialog closed, view unmounted) —
   // the compute survives while anyone else still waits, and its result caches.
   const abortListener = () => {
     shared.waiters -= 1;
+
     if (shared.waiters <= 0) {
       shared.controller.abort();
     }
   };
+
   opts.signal?.addEventListener("abort", abortListener, { once: true });
+
   try {
     const entry = await shared.promise;
+
     return { computedAtMs: entry.computedAtMs, fromCache: false, summary: entry.summary };
   } finally {
     opts.signal?.removeEventListener("abort", abortListener);
+
     if (opts.onProgress) {
       shared.sinks.delete(opts.onProgress);
     }
@@ -223,29 +243,39 @@ export async function worktreeDataDiffRows(
   { worktreePath, ref, bucket, offset, limit }: DataDiffRowsRequest
 ): Promise<DataDiffRowPage> {
   const target = await requireWorktree(deps, worktreePath);
+
   if (!target.branch) {
     return { pksInPage: 0, rows: [] };
   }
+
   if (bucket !== "added" && bucket !== "changed" && bucket !== "removed") {
     throw new Error(`invalid row-diff bucket: ${String(bucket)}`);
   }
+
   if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500) {
     throw new Error(`invalid row-diff page: offset=${String(offset)} limit=${String(limit)}`);
   }
+
   const entry = cache.get(cacheKey(deps.projectId, worktreePath));
+
   if (!entry) {
     throw new Error("data diff expired — refresh the comparison first");
   }
+
   const detail = entry.detail[tableKey({ schema: ref.schema, table: ref.table })];
+
   if (!detail) {
     throw new Error(`no row diff available for "${ref.schema}"."${ref.table}"`);
   }
+
   const pks = detail[bucket].slice(offset, offset + limit);
   const fetchRows = deps.fetchRows ?? fetchRowDiffPage;
   const dbName = await listedWorktreeDb(deps.connector, deps.naming, await deps.listWorktrees(), target);
+
   if (dbName === null) {
     throw new Error("this worktree has no database to page rows from");
   }
+
   return fetchRows(deps.connector, deps.naming.baseDbName, dbName, {
     bucket,
     newColumns: [...detail.newColumns.keys()],

@@ -95,6 +95,7 @@ export interface RunActionDeps {
 async function currentLeftOver(deps: RunActionDeps, ops: WorktreeOps): Promise<ReadonlyMap<string, Doubt | null>> {
   const { connector, naming } = deps.ctx;
   const dbs = await ops.listWorktreeDbsWithMeta(connector, naming);
+
   return (deps.leftOver ?? leftOverDbs)(await deps.getMainWorktreeRoot(), naming, dbs);
 }
 
@@ -110,11 +111,13 @@ async function resolveActionDb(
 ): Promise<{ dbName: string; link: WorktreeLink | null }> {
   const branch = await resolveWorktreeBranch(worktreePath, deps.getBranchForPath);
   const found = await worktreeDbAt(deps.ctx, worktreePath, branch, { readState: deps.linkState });
+
   if (asked !== undefined && asked !== found.dbName) {
     throw new RefusalError(`${worktreePath} is on ${branch} now, whose database is "${found.dbName}" and not "${asked}" — try again`, {
       code: "CHANGED_MEANWHILE",
     });
   }
+
   return found;
 }
 
@@ -133,10 +136,13 @@ function assertNotAborted(signal: AbortSignal | undefined): void {
 function redactConnectionString(connectionString: string): string {
   try {
     const url = new URL(connectionString);
+
     if (!url.password) {
       return connectionString;
     }
+
     url.password = "***";
+
     return url.toString();
   } catch {
     return connectionString;
@@ -153,13 +159,16 @@ async function requireProjectWorktree(deps: RunActionDeps, request: ActionReques
   if (!request.worktreePath) {
     throw new Error(missing);
   }
+
   const target = resolve(request.worktreePath);
   const worktrees = await deps.listWorktrees();
+
   if (!worktrees.some((wt) => resolve(wt.path) === target)) {
     throw new RefusalError(`refusing ${request.kind} for "${request.worktreePath}" — not a worktree of this project`, {
       code: "WRONG_CHECKOUT",
     });
   }
+
   return request.worktreePath;
 }
 
@@ -194,6 +203,7 @@ export async function runAction(
       if (!request.dbName || !isBackupDbName(request.dbName, ctx.naming)) {
         throw new Error("dropBackup requires a valid backup database name");
       }
+
       await ops.dropBackupDb(ctx, request.dbName);
       break;
     }
@@ -201,6 +211,7 @@ export async function runAction(
       if (!request.dbName || !isBackupDbName(request.dbName, ctx.naming)) {
         throw new Error("restoreBackup requires a valid backup database name");
       }
+
       await ops.restoreBackupDb(ctx, request.dbName, await deps.getMainWorktreeRoot());
       break;
     }
@@ -208,6 +219,7 @@ export async function runAction(
     case "ensure": {
       const worktreePath = await requireProjectWorktree(deps, request, `${request.kind} requires a worktree`);
       const { dbName, link } = await resolveActionDb(deps, worktreePath, request.dbName);
+
       const outcome = await ops.provisionWorktreeDb(ctx, dbName, {
         connectionStringForDb: deps.connectionStringForDb,
         destructive: request.kind === "create",
@@ -216,6 +228,7 @@ export async function runAction(
         shadowDb: deps.provisioning.shadowDb,
         worktreePath,
       });
+
       onEvent({ type: "log", data: `connection string: ${redactConnectionString(outcome.connectionString)}` });
       break;
     }
@@ -229,22 +242,28 @@ export async function runAction(
       if (!request.dbName || !isWorktreeCloneDbName(request.dbName, ctx.naming)) {
         throw new Error("dropOrphan requires a worktree-clone database name");
       }
+
       const doubt = (await currentLeftOver(deps, ops)).get(request.dbName);
+
       if (doubt && (doubt.reason === "unknown" || request.acceptDoubt !== true)) {
         throw new RefusalError(`refusing to drop "${request.dbName}" — it may still be in use: ${doubt.message}`, { code: "IN_USE" });
       }
+
       if (doubt === undefined) {
         throw new RefusalError(`refusing to drop "${request.dbName}" — a live worktree claims it (it is not orphaned)`, { code: "IN_USE" });
       }
+
       await ops.dropWorktreeDb(ctx, request.dbName, { keepLeftBehind: request.unattended });
       break;
     }
     case "sweepOrphans": {
       const orphans = [...(await currentLeftOver(deps, ops))].flatMap(([name, doubt]) => (doubt === null ? [name] : []));
+
       if (orphans.length === 0) {
         onEvent({ type: "log", data: "no orphaned databases" });
         break;
       }
+
       await ops.sweepOrphanDbs(ctx, orphans);
       break;
     }
@@ -266,9 +285,11 @@ export async function runAction(
       // rides the standard error/exit event stream.
       onEvent({ type: "log", data: "fetching origin…" });
       const { refUpdates } = await deps.fetchOrigin();
+
       for (const line of refUpdates) {
         onEvent({ type: "log", data: line });
       }
+
       onEvent({ type: "log", data: fetchOutcomeLabel({ refUpdates }) });
       break;
     }
@@ -278,10 +299,13 @@ export async function runAction(
         request,
         "migrateBase requires a worktree with the default branch checked out"
       );
+
       const command = ctx.migrations.migrateCommand;
+
       if (!command) {
         throw new Error("no migration command configured for this project");
       }
+
       const connectionString = deps.connectionStringForDb(ctx.naming.baseDbName);
       await runMigrateCommand({ command, connectionString, cwd: worktreePath, onEvent, signal });
       onEvent({ type: "log", data: "migrations applied — refreshing snapshot…" });

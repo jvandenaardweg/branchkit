@@ -19,6 +19,7 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
   const drop = async (context: CliContext, dbName: string): Promise<Awaited<ReturnType<typeof dropBranchDb>> | null> => {
     const ask = await askAbout(context, globals, io, [dbName]);
     await warnLeftBehind(context, io, dbName);
+
     return (await ask(`This DROPS database "${dbName}" and its checkpoints.`)) ? dropBranchDb(context, dbName) : null;
   };
 
@@ -26,26 +27,35 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
     const { checkout, ctx, inPrimary, naming } = target;
     const { dbName } = checkout;
     const exists = checkout.state === "own";
+
     // Checkpoints can outlive their database (the desktop app drops only the database): those are still dropped.
     if (dbName === null || (!exists && (await listCheckpoints(ctx.connector, naming, dbName)).length === 0)) {
       const why =
         checkout.state === "primary"
           ? `the primary checkout works on the base database ${naming.baseDbName}, which is never dropped`
           : `${holderOf(target)} has no database of its own`;
+
       print(globals, io, { checkpoints: [], database: null, dropped: false }, `nothing to drop — ${why}`);
+
       return;
     }
+
     const checkpoints = await drop(target, dbName);
+
     if (checkpoints === null) {
       return;
     }
+
     // The primary checkout goes back to the base, and its env files with it. What a worktree uses next is still to be chosen.
     const settings = inPrimary ? [] : (await otherSettings(target, naming.baseDbName)).settings;
+
     for (const line of goneLines(settings, dbName)) {
       const back = pointBack(naming.baseDbName, naming.baseDbName, target);
       io.err(escaped(`warning: ${line}. ${back}, \`${sameBranch("new", target)}\` makes a new copy`));
     }
+
     const gone = exists ? `dropped ${dbName}` : `dropped the checkpoints of ${dbName}, which was already gone`;
+
     print(
       globals,
       io,
@@ -62,10 +72,13 @@ export function runRm(globals: Globals, io: Io, name?: string): Promise<void> {
         code: "NOT_A_BRANCH_DATABASE",
       });
     }
+
     const checkpoints = await drop(context, dbName);
+
     if (checkpoints !== null) {
       print(globals, io, { checkpoints, database: dbName, dropped: true }, `dropped ${dbName}`);
     }
   };
+
   return onBranch(globals, io, name, dropHere, { onDb });
 }

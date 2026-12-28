@@ -110,6 +110,7 @@ describe("assessMigrationStatus with originMigrations", () => {
       mainOnDisk: ["20260101_init"],
       worktreeOnDisk: ["20260101_init", "20260630_feature"],
     };
+
     const result = assessMigrationStatus(args);
 
     expect(result).toEqual({ ...assessMigrationStatus({ ...args, originMigrations: [] }), aheadMergedUpstream: [], behindOrigin: [] });
@@ -165,6 +166,7 @@ describe("assessMigrationStatus with originMigrations", () => {
       originMigrations: ["m1", "m2", "m3"],
       worktreeOnDisk: ["m1"],
     });
+
     expect(behindResult.state).toBe("behind");
 
     const behindOriginResult = assessMigrationStatus({
@@ -173,6 +175,7 @@ describe("assessMigrationStatus with originMigrations", () => {
       originMigrations: ["m1", "m3"],
       worktreeOnDisk: ["m1", "m4"],
     });
+
     expect(behindOriginResult.state).toBe("behind_origin");
     expect(behindOriginResult.pending).toEqual(["m4"]);
   });
@@ -190,13 +193,16 @@ describe("mainCheckoutDrift", () => {
 describe("readMigrationStatus", () => {
   const onDisk: Record<string, string[]> = { "/main": ["m1", "m2"], "/wt": ["m1", "m2"] };
   const read: Array<[string, readonly string[] | undefined]> = [];
+
   const migrations = Object.assign(new NoneAdapter(), {
     listAppliedMigrations: (_connector: unknown, database: string, dirs?: readonly string[]) => {
       read.push([database, dirs]);
+
       return Promise.resolve(["m1", "m2"]);
     },
     listOnDiskMigrations: (dir: string) => Promise.resolve(onDisk[dir] ?? []),
   });
+
   const ports = { connector: new FakePg(), migrations };
 
   it("judges a worktree's database by the main checkout and origin", async () => {

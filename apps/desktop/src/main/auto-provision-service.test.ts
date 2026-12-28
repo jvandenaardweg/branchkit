@@ -6,6 +6,7 @@ import type { ProjectConfig, ProvisioningSettings, TopologyGraph } from "../shar
 // Every collaborator of auto-provision-service.ts is a module-level import, so each is mocked here.
 const h = vi.hoisted(() => {
   const fn = () => vi.fn();
+
   return {
     // ./action-service
     isBusy: fn(),
@@ -23,11 +24,13 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("./action-service", () => ({ isBusy: h.isBusy, runProjectAction: h.runProjectAction }));
+
 vi.mock("./auto-provision-model", () => ({
   planAutoProvision: h.planAutoProvision,
   ensureNotification: h.ensureNotification,
   dropNotification: h.dropNotification,
 }));
+
 vi.mock("./store", () => ({ getConfigStore: h.getConfigStore }));
 vi.mock("./topology-service", () => ({ subscribe: h.subscribe, refreshNow: h.refreshNow }));
 
@@ -39,6 +42,7 @@ type UpdateCallback = (update: TopologyUpdate) => void;
 function subscribeCallback(): UpdateCallback {
   startAutoProvisionService();
   const calls = h.subscribe.mock.calls;
+
   return calls[calls.length - 1][0] as UpdateCallback;
 }
 
@@ -200,12 +204,15 @@ describe("handleUpdate re-entrancy", () => {
   it("ignores overlapping updates while an auto-run is already in flight", async () => {
     useProject(makeProject({ autoEnsure: true }));
     h.planAutoProvision.mockReturnValue({ ensures: ["/wt/a"], drops: [], nextState: {} });
+
     let resolveRun: (result: { code: 0 | 1 }) => void = () => {};
+
     h.runProjectAction.mockReturnValue(
       new Promise((resolve) => {
         resolveRun = resolve;
       })
     );
+
     const graph = makeGraph([{ branch: "feature/a", path: "/wt/a" }]);
     const cb = subscribeCallback();
 

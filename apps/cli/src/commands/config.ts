@@ -65,6 +65,7 @@ const FROM_PROJECT = `from ${SETTINGS_FILENAME}`;
 const FILE_NOTES = { detected: "detected in this worktree", project: FROM_PROJECT, saved: "saved, in each worktree" };
 const KEY_NOTES = { default: "default", project: FROM_PROJECT, saved: "saved" };
 const REMOTE_NOTES = { default: "default", flag: "from --allow-remote", saved: "saved" };
+
 const TOOLS_NOTES = {
   env: "from $BRANCHKIT_PG_DIR",
   found: "found on this machine",
@@ -116,6 +117,7 @@ async function askServer(url: string, base: string): Promise<{ isDerived: boolea
   const connector = createConnector(url, { queryTimeoutMs: SERVER_WAIT_MS });
   const answers = Promise.all([serverMajorVersion(connector), readDbMeta(connector, base).then(isDerivedDb, () => false)]);
   const [version, isDerived] = await Promise.race([answers, sleep(SERVER_WAIT_MS, [null, false] as const, { ref: false })]);
+
   return { isDerived, version };
 }
 
@@ -125,12 +127,15 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   const { mainWorktreeRoot, settingsFile: file, worktreePath } = here;
   let saved: SavedSettings | null = null;
   let problem: string | null = null;
+
   try {
     saved = readSettings(file);
   } catch (error) {
     problem = messageOf(error);
   }
+
   let settings = savedSettingsOnly(saved);
+
   try {
     const all = await loadSettings(here, saved);
     all.at(worktreePath);
@@ -138,17 +143,21 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   } catch (error) {
     problem = messageOf(error);
   }
+
   const candidates = await connectionCandidates(globals, mainWorktreeRoot, settings);
+
   // The same pick as every command; when that takes a server that is down, the first on offer.
   const candidate: ConnectionCandidate | undefined = await pickConnection(candidates, Boolean(globals.allowRemote)).catch(() =>
     candidates.at(0)
   );
+
   const base = candidate ? dbNameFromConnectionString(candidate.url) : null;
   // Null when it is not a postgres:// URL: the commands refuse it, and say why.
   const address = serverAddress(candidate?.url ?? "");
   const { envFile: setFile, envKey, injection, merge, project } = settings.at(worktreePath);
   const naming = base === null ? null : namingFor(base);
   const spot = envSpot(worktreePath, injection);
+
   // A file that is set is shown as it is: that is where every worktree has it.
   const envFile =
     candidate && address && naming && injection.autoDetect
@@ -160,6 +169,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
           worktreePath,
         })
       : spot.file;
+
   const { main } = settings;
   const migration = await detectMigration(mainWorktreeRoot, main.migrations);
   const noMigrations = migrationsProblem(migration, main);
@@ -170,6 +180,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   let refused: string | null = null;
   let url: string | null = null;
   let version: number | null = null;
+
   try {
     if (candidate) {
       const name = assertBaseUrl(candidate.url, Boolean(globals.allowRemote || allowSaved));
@@ -178,6 +189,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
       ({ url } = candidate);
       const server = await askServer(url, name);
       ({ version } = server);
+
       if (server.isDerived) {
         throw derivedBaseError(name);
       }
@@ -185,11 +197,13 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
   } catch (error) {
     refused = messageOf(error);
   }
+
   /** A choice that is off until it is made. */
   const choice = (value: boolean | undefined): Config["autoPrune"] => ({
     source: value === undefined ? "default" : "saved",
     value: value === true,
   });
+
   return {
     allowRemote: {
       source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
@@ -233,6 +247,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   // The line above the table already says where the saved setup is.
   const from = (source: ConnectionCandidate["source"]): string => (source === "saved" ? "saved" : SOURCE_LABELS[source]);
   const { base, server } = config;
+
   const rows: Array<[label: string, value: string, note: string]> = [
     base
       ? ["Base database", paint("bold", escaped(base.value)), from(base.source)]
@@ -263,15 +278,18 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
     ["Auto-prune", config.autoPrune.value ? `after ${DAYS_KEPT} days` : "off", config.autoPrune.source],
     ["Ids of new rows", config.sharedIds.value ? "shared (experimental)" : "per database", config.sharedIds.source],
   ];
+
   const width = Math.max(...rows.map((row) => textWidth(row[1])));
   const saved = mergeFlags(mergeSettingsBeside(config.merge, config.projectMerge));
   const shared = mergeFlags(config.projectMerge);
   const flags = (heading: string, all: string[]): string[] => (all.length > 0 ? [heading, ...all.map((flag) => `  ${flag}`), ""] : []);
+
   const setup = config.problem
     ? paint("red", "the setup can't be read")
     : config.saved
       ? `setup saved in ${escaped(tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home))}`
       : "no setup saved: this is what the commands detect";
+
   return [
     `${paint("bold", escaped(config.project))}  ${paint("dim", setup)}`,
     "",
@@ -304,17 +322,22 @@ interface Shared {
 async function share(place: RepoPlace): Promise<Shared> {
   const { settingsFile, worktreePath } = place;
   const path = join(worktreePath, SETTINGS_FILENAME);
+
   if (path === settingsFile) {
     throw new RefusalError("a bare repository has no files to commit. Run this in one of its worktrees", { code: "WRONG_CHECKOUT" });
   }
+
   const { at, saved } = await loadSettings(place);
   const { envFile, envKey, merge, project } = at(worktreePath);
+
   const own: ProjectSettings = {
     ...(envKey.source === "saved" && envKey.value !== DEFAULT_ENV_KEY ? { envKey: envKey.value } : {}),
     ...(envFile.source === "saved" ? { envFile: saved?.envFile } : {}),
     ...(merge.saved.skip.length > 0 ? { merge: mergedSettings(merge.project, merge.saved) } : {}),
   };
+
   const names = Object.keys(own);
+
   if (names.length === 0) {
     throw saved === null
       ? new RefusalError("there is nothing to share yet. Run `branchkit init` first, which saves a setup", { code: "NO_SETUP" })
@@ -322,10 +345,12 @@ async function share(place: RepoPlace): Promise<Shared> {
           code: "NOTHING_TO_SHARE",
         });
   }
+
   // What somebody can set for themselves is not always right for everyone.
   parseProjectFile(JSON.stringify(own), SETTINGS_FILENAME);
   writeProjectFile(path, project?.content ?? {}, own);
   const rule = own.envFile && (await askGit(worktreePath, "check-ignore", "--verbose", "--", `./${own.envFile}`));
+
   return { ignoredHere: own.envFile && !/^(?:[^/:][^:]*\/)?\.gitignore:/.test(rule ?? "") ? own.envFile : null, names };
 }
 
@@ -345,16 +370,20 @@ const VALUES: Record<string, OnOff> = { false: "off", off: "off", on: "on", true
 /** What `config set <name> <value>` is to change. `name` may also be as `config --json` has it. */
 export function changeOf(name: string, value: string): ConfigChanges {
   const setting = Object.entries(SETTINGS).find((names) => names.includes(name));
+
   if (setting === undefined) {
     throw new RefusalError(
       `there is no setting ${quoted(name)}. These can be on or off: ${Object.keys(SETTINGS).join(", ")}. \`branchkit init\` changes the rest`,
       { code: "USAGE" }
     );
   }
+
   const chosen = VALUES[value.toLowerCase()];
+
   if (chosen === undefined) {
     throw new RefusalError(`${setting[0]} is on or off, not ${quoted(value)}`, { code: "USAGE" });
   }
+
   return { [setting[1]]: chosen };
 }
 
@@ -368,26 +397,32 @@ function save(file: string, choice: Pick<SavedSettings, "autoPrune" | "sharedIds
 /** `config` — change what `opts` has, then print the setup: human as a table, `--json` as one object without the connection string. */
 export async function runConfig(globals: Globals, io: Io, opts: ConfigChanges = {}): Promise<void> {
   const place = await locateRepo(folderOf(globals));
+
   if (opts.autoPrune !== undefined) {
     save(place.settingsFile, { autoPrune: opts.autoPrune === "on" });
   }
+
   if (opts.sharedIds !== undefined) {
     save(place.settingsFile, { sharedIds: opts.sharedIds === "on" });
+
     if (opts.sharedIds === "on") {
       io.err(
         "note: this is experimental, and for the branch databases that you make from now on. The first one adds a role to the server that can only count, and a hidden function to the base. `branchkit reset` replaces a branch database with one that shares its ids"
       );
     }
   }
+
   if (opts.share) {
     const { ignoredHere, names } = await share(place);
     io.err(`note: ${SETTINGS_FILENAME} now has ${names.join(", ")}. Commit it, and everyone who works on this project has the same`);
+
     if (ignoredHere !== null) {
       io.err(
         `note: add ${escaped(ignoredHere)} to .gitignore too. Without that, \`branchkit new\` refuses to write a password to it for your team`
       );
     }
   }
+
   const config = await readConfig(globals, place);
   io.out(globals.json ? JSON.stringify(config) : configLines(config, io.color, homedir(), place.inPrimary).join("\n"));
 }

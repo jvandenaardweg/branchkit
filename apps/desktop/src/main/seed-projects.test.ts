@@ -13,27 +13,32 @@ import { seedProjectsFromEnv } from "./seed-projects";
 function fakeStore(initialCount = 0) {
   const added: ProjectInput[] = [];
   const activated: Array<string | null> = [];
+
   const store = {
     list: () => Array.from({ length: initialCount + added.length }, (_, i) => ({ id: `p${i}` })),
     add: (input: ProjectInput) => {
       added.push(input);
+
       return { id: `p${initialCount + added.length - 1}`, name: input.name };
     },
     setLastActiveProjectId: (id: string | null) => {
       activated.push(id);
     },
   } as unknown as ConfigStore;
+
   return { store, added, activated };
 }
 
 describe("seedProjectsFromEnv", () => {
   let tmp: string;
+
   beforeEach(() => {
     tmp = mkdtempSync(join(tmpdir(), "seed-projects-"));
     // The module logs per-entry outcomes; keep test output clean and assertable.
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
+
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -43,6 +48,7 @@ describe("seedProjectsFromEnv", () => {
   const seedFile = (entries: unknown): string => {
     const path = join(tmp, "seed.json");
     writeFileSync(path, JSON.stringify(entries));
+
     return path;
   };
 
@@ -86,10 +92,12 @@ describe("seedProjectsFromEnv", () => {
       "BRANCHKIT_SEED_PROJECTS",
       seedFile([{ name: "demo", repoDir: repo, connectionString: "postgres://u@localhost/app_development" }])
     );
+
     const { store, added, activated } = fakeStore();
     await seedProjectsFromEnv(store);
 
     expect(added).toHaveLength(1);
+
     expect(added[0]).toMatchObject({
       name: "demo",
       repoDir: repo,
@@ -99,6 +107,7 @@ describe("seedProjectsFromEnv", () => {
       provisioning: DEFAULT_PROVISIONING,
       autoFetchIntervalMinutes: 0,
     });
+
     expect(added[0].naming.baseDbName).toBe("app_development");
     expect(activated).toEqual(["p0"]);
   });
@@ -110,6 +119,7 @@ describe("seedProjectsFromEnv", () => {
     const drizzleRepo = join(tmp, "drizzle-repo");
     mkdirSync(join(drizzleRepo, "drizzle", "meta"), { recursive: true });
     writeFileSync(join(drizzleRepo, "drizzle", "meta", "_journal.json"), '{"entries":[]}');
+
     vi.stubEnv(
       "BRANCHKIT_SEED_PROJECTS",
       seedFile([
@@ -120,6 +130,7 @@ describe("seedProjectsFromEnv", () => {
         { name: "drizzled", repoDir: drizzleRepo, connectionString: "postgres://u@localhost/third_db" },
       ])
     );
+
     const { store, added, activated } = fakeStore();
     await seedProjectsFromEnv(store);
 

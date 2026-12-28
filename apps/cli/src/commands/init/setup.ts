@@ -66,10 +66,13 @@ export async function checkEnvFile(
   file: string
 ): Promise<{ ignored: boolean; note: string; problem: null } | { ignored: false; note: null; problem: string }> {
   const problem = envSpotProblem(worktreePath, file);
+
   if (problem !== null) {
     return { ignored: false, note: null, problem: `${problem}. Choose another file that git ignores.` };
   }
+
   const ignored = isIgnored(worktreePath, file);
+
   return { ignored, note: ignored ? "ignored by git" : "not ignored by git yet: this setup does that", problem: null };
 }
 
@@ -131,6 +134,7 @@ export class Setup {
   /** What the project's file says, for everyone: that is not chosen here. */
   get fromProject(): Summary["fromProject"] {
     const { envFile, envKey } = this.settings.at(this.worktreePath);
+
     return {
       envFile: envFile.source === "project",
       envKey: envKey.source === "project",
@@ -162,17 +166,21 @@ export class Setup {
     const dir = folderOf(globals);
     const place = await locateRepo(dir);
     let saved: SavedSettings | null = null;
+
     try {
       saved = readSettings(place.settingsFile);
     } catch {
       // A broken file is what running init again is for: start over from detection.
     }
+
     const settings = await loadSettings(place, saved);
     const { envFile, envKey } = settings.at(place.worktreePath);
+
     const flags = [
       { flag: opts.envPath && posix.normalize(opts.envPath), name: "envFile", setting: envFile },
       { flag: opts.envKey, name: "envKey", setting: envKey },
     ];
+
     for (const { flag, name, setting } of flags) {
       if (setting.source === "project" && flag !== undefined && flag !== setting.value) {
         throw new RefusalError(`${name} is ${setting.value} in the project's ${SETTINGS_FILENAME}. Change it there, for everyone`, {
@@ -180,18 +188,23 @@ export class Setup {
         });
       }
     }
+
     const { problem } = envFile.source === "project" ? await checkEnvFile(place.worktreePath, String(envFile.value)) : { problem: null };
+
     if (problem !== null) {
       throw new RefusalError(`envFile in the project's ${SETTINGS_FILENAME} can't be used: ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
+
     const setup = new Setup(globals, place, settings, {
       base: null,
       envFile: opts.envPath ?? envFile.value,
       envKey: opts.envKey ?? envKey.value,
       pgBinDir: saved?.pgBinDir,
     });
+
     const candidates = await connectionCandidates({ envKey: opts.envKey, url: globals.url }, place.mainWorktreeRoot, settings);
     setup.draft.base = await findBase(candidates, (source) => setup.allowsRemote(source));
+
     return setup;
   }
 
@@ -209,25 +222,32 @@ export class Setup {
   /** What a switch to `next` leaves on the saved base's server; null when it is no switch, or nothing is left. */
   async leftBy(next: Base): Promise<string | null> {
     const from = this.saved?.url ?? null;
+
     if (from === null || next.problem !== null || [familyKey(from), this.switchAccepted].includes(familyKey(next.url))) {
       return null;
     }
+
     try {
       const naming = defaultNamingForBase(assertBaseUrl(from, this.allowsRemote("saved")));
+
       if (serverKey(from) === serverKey(next.url) && defaultNamingForBase(next.name).devDbPrefix === naming.devDbPrefix) {
         // `shop` and `shop_development` derive the same names: every branch stays listed.
         return null;
       }
+
       const connector = createConnector(from, { queryTimeoutMs: 5000 });
+
       const [managed, checkpoints, startCopies] = await Promise.all([
         listManagedDbs(connector, naming),
         listCheckpoints(connector, naming),
         listStartCopies(connector, naming),
       ]);
+
       const names = [...managed.map((db) => db.name), ...checkpoints.map((checkpoint) => checkpoint.dbName)];
       const sizes = await Promise.all(names.map((name) => databaseSizeBytes(connector, name)));
       const backups = managed.filter((db) => isBackupDbName(db.name, naming)).length;
       const snapshot = managed.some((db) => db.name === naming.snapshotDbName);
+
       return leftBehindText({
         backups,
         // Everything else under the prefix: the snapshot's staging copy is counted with the branches it would serve.
@@ -270,6 +290,7 @@ export class Setup {
     const { base, envFile, envKey, pgBinDir } = this.draft;
     const { saved } = this;
     const before = this.settings.at(this.worktreePath);
+
     // Against what the file holds: --env-path or --env-key makes the summary differ from it.
     const same =
       saved !== null &&
@@ -278,6 +299,7 @@ export class Setup {
       envFile === before.envFile.value &&
       envKey === before.envKey.value &&
       pgBinDir === saved.pgBinDir;
+
     return same ? this.shownPath() : undefined;
   }
 
@@ -288,6 +310,7 @@ export class Setup {
   /** With the tools in `dir`, for the base as it is now. */
   toolsFrom(dir?: string): ToolsFor {
     const { base } = this.draft;
+
     return { dir, serverMajor: base?.server?.major ?? null, url: base?.server ? base.url : null };
   }
 
@@ -298,9 +321,11 @@ export class Setup {
   /** What `branchkit new` would give a database here; null on the main branch, and on one that has its own already. */
   async newTarget(): Promise<string | null> {
     const { branch, branchDb } = this.identity;
+
     if (!this.inPrimary) {
       return "this worktree";
     }
+
     return branch === null || branchDb !== null || branch === (await mainBranch(this)) ? null : branch;
   }
 
@@ -311,32 +336,40 @@ export class Setup {
   /** Whether the snapshot is there, and of this base: another one can derive the same name (`shop`, `shop_development`). */
   hasSnapshot(): boolean {
     const snapshot = this.server.databases.find((db) => db.name === this.snapshotName());
+
     if (snapshot === undefined) {
       return false;
     }
+
     // One from before snapshots recorded their base was taken of the base saved then.
     const saved = this.savedBase;
     const savedShares = saved !== null && namingFor(saved)?.snapshotDbName === snapshot.name;
+
     return (snapshot.meta.clonedFrom ?? (savedShares ? saved : this.baseName)) === this.baseName;
   }
 
   /** The primary checkout's other settings that lead to the base, which `new` redirects as well. */
   async alsoRedirected(): Promise<Summary["alsoRedirected"]> {
     const { base, envKey } = this.draft;
+
     if (base === null || base.problem !== null) {
       return null;
     }
+
     // As othersOf tells them, from what was read of the server already: nothing is saved yet to open a context with.
     const onServer = new Set(this.server.databases.map(({ name }) => name));
     const own = this.server.databases.filter(({ meta, name }) => name !== base.name && !isDerivedDb(meta));
+
     const family = {
       ...familyOf(base.url, defaultNamingForBase(base.name)),
       files: await lookForEnvFiles(this.mainWorktreeRoot),
       others: new Set(own.map(({ name }) => name)),
     };
+
     const found = findEnvRefs(this.mainWorktreeRoot, family);
     const tests = onlyForTests(found, { file: this.envFileShown(), key: envKey });
     const refs = found.filter(({ database, key }) => key !== envKey && (onServer.has(database) || !tests.has(database)));
+
     return refs.length === 0 ? null : { files: [...new Set(refs.map((ref) => ref.file))], keys: [...new Set(refs.map((ref) => ref.key))] };
   }
 
@@ -347,6 +380,7 @@ export class Setup {
     const file = this.envFileShown();
     const invalid = injectionProblem(envFile, envKey);
     const checked = invalid === null ? await checkEnvFile(this.worktreePath, file) : { note: null, problem: invalid };
+
     return {
       base: base && {
         file: base.file,
@@ -376,9 +410,11 @@ export class Setup {
   save(): void {
     const { base, envFile, envKey, pgBinDir } = this.draft;
     const { fromProject, saved } = this;
+
     if (!base || base.problem !== null) {
       throw new RefusalError(base?.problem ?? "no base database chosen", { code: base?.code ?? "NO_CONNECTION_STRING" });
     }
+
     writeSettings(this.path, {
       allowRemote: this.allowsRemote(base.source) || undefined,
       autoPrune: saved?.autoPrune,
@@ -398,25 +434,31 @@ export class Setup {
    */
   async oldEnvLines(): Promise<OldLine[]> {
     const { envFile, envKey } = this.settings.at(this.worktreePath);
+
     if (!this.hasSaved || (envFile.value === this.draft.envFile && envKey.value === this.draft.envKey)) {
       return [];
     }
+
     try {
       return await this.withSaved(async (context) => {
         const { baseDbName } = context.naming;
         const { mainWorktreeRoot } = context;
         const old: OldLine[] = [];
+
         for (const { database, path, usesBase } of (await placeTree(context)).worktrees) {
           const worksOn = database ?? (usesBase ? baseDbName : null);
           const line = { from: envSpot(path, this.settings.at(path).injection), to: envSpot(path, context.settings.at(path).injection) };
+
           // A worktree that has not chosen was never written to: a line there is its user's.
           if (worksOn !== null) {
             const family = await familyAt(context, worksOn, path);
+
             if (isLeftover({ ...line, family, mainWorktreeRoot, root: path })) {
               old.push({ ...line, database: worksOn, path });
             }
           }
         }
+
         return old;
       });
     } catch {
@@ -431,6 +473,7 @@ export class Setup {
   moveEnvLines(lines: OldLine[]): Promise<number> {
     return this.withSaved(async (context) => {
       let moved = 0;
+
       for (const { database, from, path, to } of lines) {
         try {
           await pointWorktreeAt(context, database, path);
@@ -439,6 +482,7 @@ export class Setup {
           // Refused, e.g. git tracks the new file in this worktree: the old line stays, and is counted as not moved.
         }
       }
+
       return moved;
     });
   }

@@ -47,11 +47,13 @@ describe("the git hook", () => {
     if (version !== undefined) {
       gitThatIs(version);
     }
+
     expect(await hasHook(repo)).toBe(false);
     expect(await installHook(repo)).toContain("added a git hook");
     expect(await hasHook(repo)).toBe(true);
     expect(await installHook(repo)).toBe("the git hook is there already");
     expect(existsSync(file())).toBe(!isNew || version !== undefined);
+
     if (existsSync(file())) {
       expect(statSync(file()).mode % 0o1000).toBe(0o755);
     }
@@ -95,10 +97,12 @@ describe("the git hook", () => {
     gitThatIs("2.54.0");
     // As another git that is busy with it has.
     writeFileSync(join(repo, ".git", "config.lock"), "");
+
     await expect(installHook(repo)).rejects.toMatchObject({
       code: "GIT_CONFIG",
       message: expect.stringContaining(`could not write to the git config of ${repo}`),
     });
+
     rmSync(join(repo, ".git", "config.lock"));
     git("config", "hook.branchkit.command", "of another Node");
     writeFileSync(join(repo, ".git", "config.lock"), "");
@@ -119,18 +123,22 @@ describe("the git hook", () => {
   it("never changes somebody else's hook with a git that has only files: it says what to add", async () => {
     gitThatIs("2.53.9");
     writeFileSync(file(), "#!/bin/sh\necho mine\n");
+
     await expect(installHook(repo)).rejects.toMatchObject({
       code: "GIT_HOOK",
       message: expect.stringMatching(/its own git hooks in .+\/hooks,[^]+branchkit hook post-checkout "\$@" \|\| true/),
     });
+
     expect(readFileSync(file(), "utf8")).toBe("#!/bin/sh\necho mine\n");
 
     rmSync(file());
     git("config", "core.hooksPath", ".husky/_");
+
     await expect(installHook(repo)).rejects.toMatchObject({
       code: "GIT_HOOK",
       message: expect.stringContaining("with Husky the file .husky/post-checkout"),
     });
+
     expect(existsSync(file())).toBe(false);
   });
 
@@ -140,17 +148,20 @@ describe("the git hook", () => {
     const line = await installHook(repo).catch((error: Error) => error.message.split("\n").at(-1)?.trim());
     const home = join(repo, "home");
     const out = join(repo, "out");
+
     const hook = (...args: string[]): string =>
       execFileSync("sh", ["-ec", `${line}\necho "$PATH"`, "post-checkout", ...args], {
         encoding: "utf8",
         env: { HOME: home, OUT: out, PATH: "/usr/bin:/bin" },
         stdio: ["ignore", "pipe", "pipe"],
       });
+
     // With what it says on stderr, which is nothing.
     const quiet = execFileSync("sh", ["-ec", `{ ${line}\n} 2>&1`, "post-checkout", "a", "b", "1"], {
       encoding: "utf8",
       env: { HOME: home, PATH: "/usr/bin:/bin" },
     });
+
     expect(quiet).toBe("");
 
     programsIn(join(home, ".local", "bin"), { branchkit: 'echo "$@" >> "$OUT"; exit 3' });
@@ -180,6 +191,7 @@ describe("the git hook", () => {
     gitThatIs("2.47.3");
     await installHook(repo);
     const own = readFileSync(file(), "utf8");
+
     for (const text of [`${own}echo mine\n`, `#!/bin/sh\necho mine\n${own}`]) {
       writeFileSync(file(), text);
       await expect(removeHook(repo)).rejects.toThrow("take it out there");
@@ -189,6 +201,7 @@ describe("the git hook", () => {
 
   it("refuses a folder that is in no repository", async () => {
     rmSync(join(repo, ".git"), { recursive: true });
+
     await expect(installHook(repo)).rejects.toMatchObject({
       code: "NO_REPOSITORY",
       message: expect.stringContaining("is not inside a git repository"),

@@ -6,6 +6,7 @@
 export function withPlatform<T>(platform: string, fn: () => T): T {
   const original = process.platform;
   Object.defineProperty(process, "platform", { value: platform, configurable: true });
+
   try {
     return fn();
   } finally {

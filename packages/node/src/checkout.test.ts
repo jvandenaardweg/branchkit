@@ -58,6 +58,7 @@ function git(cwd: string, ...args: string[]): string {
 function worktree(name: string, ...args: string[]): string {
   const path = join(dir, name);
   git(repo, "worktree", "add", "-q", path, ...(args.length > 0 ? args : ["-b", name]));
+
   return path;
 }
 
@@ -75,6 +76,7 @@ async function give(path: string, name: string): Promise<void> {
 /** What a command that only looks says of it, without the identity. */
 async function judged(path: string): Promise<Omit<Checkout, "identity">> {
   const { identity: _, ...checkout } = await readCheckout(ctx, path);
+
   return checkout;
 }
 
@@ -82,6 +84,7 @@ async function judged(path: string): Promise<Omit<Checkout, "identity">> {
 async function settled(path: string): Promise<Omit<Checkout, "identity">> {
   const { identity: _, ...checkout } = await settleCheckout(ctx, path);
   expect(await judged(path)).toEqual(checkout);
+
   return checkout;
 }
 
@@ -203,12 +206,14 @@ describe("whether a checkout on the base could get a database of its own", () =>
 
     database("app_dev_test");
     database("app_dev_staging");
+
     for (const [path, name] of [
       [wt, "app_dev_test"],
       [repo, "app_dev_staging"],
     ]) {
       expect(await refusal(path)).toContain(`refusing to use "${name}": nothing records that Branchkit made it`);
     }
+
     expect((await readWorktreeIdentity(repo)).worksOnBase).toBe(true);
   });
 });
@@ -286,6 +291,7 @@ describe("run by git, in a hook of a worktree", () => {
     expect(await settleCheckout(ctx, other)).toMatchObject({ dbName: "app_dev_other", identity: { branch: "other", path: other } });
     expect(await settleCheckout(ctx, repo)).toMatchObject({ identity: { branch: "main", path: repo }, state: "primary" });
     mkdirSync(join(here, "sub"));
+
     for (const folder of [here, join(here, "sub")]) {
       expect(await settleCheckout(ctx, folder)).toMatchObject({ dbName: "app_dev_here", identity: { branch: "here", path: here } });
     }
@@ -301,6 +307,7 @@ describe("beside another clone of the repo", () => {
     git(clone, "worktree", "add", "-q", "-b", "feat", theirs);
     await give(theirs, "app_dev_feat");
     await settleCheckout(ctx, theirs);
+
     return { clone, theirs };
   }
 
@@ -433,11 +440,13 @@ describe("what a command that acts on a checkout records", () => {
     await settled(wt);
     const { token } = await readWorktreeIdentity(wt);
     const linked = pg.comments.get("app_dev_feat") ?? {};
+
     expect(linked).toMatchObject({
       clonedAt: "2026-01-01T00:00:00.000Z",
       worktreeBranchId: expect.stringMatching(ID),
       worktreeToken: token,
     });
+
     expect(linked).not.toHaveProperty("worktreeRemovedAt");
 
     const { worktreeBranchId, ...older } = linked;
@@ -464,6 +473,7 @@ describe("what a command that acts on a checkout records", () => {
     database("app_dev_other", made);
     const adminDir = join(repo, ".git", "worktrees", "other");
     chmodSync(adminDir, 0o500);
+
     try {
       expect(await settled(sandboxed)).toMatchObject({ dbName: "app_dev_other", state: "own" });
       expect(pg.comments.get("app_dev_other")).toEqual(made);
@@ -507,6 +517,7 @@ describe("findBranchDb", () => {
       await give(wt, `app_dev_${name}`);
       git(wt, "branch", "-m", `${name}-renamed`);
     }
+
     expect(await find("one-renamed")).toMatchObject({ dbName: "app_dev_one", path: join(dir, "one") });
     expect(await find("two-renamed")).toMatchObject({ dbName: "app_dev_two", path: join(dir, "two") });
   });
@@ -535,6 +546,7 @@ describe("findBranchDb", () => {
     // Then it doesn't work on the base there any more.
     expect(await find("feature")).toMatchObject({ exists: true, isPrimary: false, path: repo });
     git(repo, "switch", "-q", "main");
+
     expect(await find("feature")).toEqual({
       branch: "feature",
       branches: ["feature"],
@@ -544,6 +556,7 @@ describe("findBranchDb", () => {
       isPrimary: false,
       path: null,
     });
+
     expect(await find("nothing")).toMatchObject({ branches: ["feature"], dbName: "app_dev_nothing", exists: false });
   });
 
@@ -568,10 +581,12 @@ describe("the desktop app's lookups", () => {
   /** The server with only these databases. */
   function catalog(dbs: Array<{ meta: DbMeta; name: string }>): FakePg {
     const server = new FakePg();
+
     for (const { meta, name } of dbs) {
       server.dbs.add(name);
       server.comments.set(name, { clonedFrom: "app_snapshot", ...meta });
     }
+
     return server;
   }
 
@@ -601,8 +616,10 @@ describe("the desktop app's lookups", () => {
   it("listHolders asks git after the databases are there, so one that is made meanwhile has its worktree", async () => {
     const listed = async () => {
       await give(worktree("late"), "app_dev_late");
+
       return listWorktreeDbsWithMeta(pg, NAMING);
     };
+
     const { dbs, holders } = await listHolders(repo, NAMING, listed());
     expect(holders.get("app_dev_late")?.branch).toBe("late");
     expect(dbs.find(({ branchDeleted }) => branchDeleted)).toBeUndefined();
@@ -618,10 +635,12 @@ describe("the desktop app's lookups", () => {
     const ta = (await ensureWorktreeToken(await readWorktreeIdentity(a))).token;
     const tb = (await ensureWorktreeToken(await readWorktreeIdentity(b))).token;
     const worktrees = await listWorktreesWithTokens(repo);
+
     const dbs = [
       { meta: { worktreeBranch: "gone", worktreeToken: ta as string }, name: "app_dev_feat" },
       { meta: { worktreeBranch: "feat", worktreeToken: tb as string }, name: "app_dev_other" },
     ];
+
     const target = (path: string) => worktrees.find((w) => w.path === path) as (typeof worktrees)[number];
     expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(a))).toBe("app_dev_feat");
     expect(await listedWorktreeDb(catalog(dbs), NAMING, worktrees, target(b))).toBe("app_dev_other");

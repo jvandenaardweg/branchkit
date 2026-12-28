@@ -33,12 +33,15 @@ export interface BranchDiff extends SchemaComparison {
 /** `journals`: the checkouts to read migration names from. */
 export async function compareMigrations(context: CliContext, name: string, journals: string[]): Promise<SchemaComparison["migrations"]> {
   const { connector, migrations } = context.ctx;
+
   if (!migrations.guardsPromote) {
     return null;
   }
+
   const [base, branch] = await Promise.all(
     [context.naming.baseDbName, name].map((db) => migrations.listAppliedMigrations(connector, db, journals))
   );
+
   return base === null || branch === null ? null : { onlyInBase: missingFrom(branch, base), onlyInBranch: missingFrom(base, branch) };
 }
 
@@ -49,14 +52,17 @@ export async function compareSchemas(
   worktreePath: string | null
 ): Promise<{ comparison: SchemaComparison; tables: DataDiffTableRef[] }> {
   const { ctx, mainWorktreeRoot, naming } = context;
+
   // A branch that is not checked out has no worktree, but can have a database from the primary checkout.
   const notCheckedOut = async (): Promise<string | undefined> =>
     branchOfPrimary(name, await readDbMeta(ctx.connector, name), await listLocalBranches(mainWorktreeRoot));
+
   const [branch = null, migrations, { diff, tables }] = await Promise.all([
     worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
     compareMigrations(context, name, worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot]),
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
+
   return { comparison: { base: naming.baseDbName, branch, database: name, migrations, schema: diff }, tables };
 }
 
@@ -80,14 +86,17 @@ export async function compareData(
   const { baseDbName } = context.naming;
   const step = `compare ${options.only ? tableName(options.only) : name} with ${baseDbName}`;
   onEvent({ data: step, type: "step:start" });
+
   const { detail, summary } = await computeDataDiff(connector, baseDbName, name, {
     ...options,
     onProgress: (progress) => onEvent({ data: comparedSoFar(progress), type: "progress" }),
     pkListCap: limit,
     // Also when it fails, unlike core's steps: a promote goes on then.
   }).finally(() => onEvent({ data: step, type: "step:done" }));
+
   const isSame = (entry: TableDataDiff): boolean =>
     entry.status === "identical" && entry.columnsOnlyInBase.length + entry.columnsOnlyInWorktree.length === 0;
+
   return { data: { ...summary, tables: summary.tables.filter((entry) => !isSame(entry)) }, detail };
 }
 
@@ -101,6 +110,7 @@ export async function compareWithBase(
   // Not at the same time: a failure of this one would leave the long one running.
   const { comparison } = await compareSchemas(context, name, worktreePath);
   const { data, detail } = await compareData(context, name, options);
+
   return { detail, diff: { ...comparison, data } };
 }
 
@@ -108,6 +118,7 @@ export async function compareWithBase(
 export function findTable(tables: DataDiffTableRef[], typed: string): DataDiffTableRef | undefined {
   const names = ({ schema, table }: DataDiffTableRef): string[] => [table, `${schema}.${table}`];
   const alike = tables.filter((ref) => names(ref).some((name) => name.toLowerCase() === typed.toLowerCase()));
+
   return (
     alike.find((ref) => dataDiffTableName(ref) === typed) ??
     alike.find((ref) => names(ref)[1] === typed) ??

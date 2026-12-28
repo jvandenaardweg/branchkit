@@ -201,6 +201,7 @@ describe("isSafeMigrationName", () => {
 
 describe("buildMigrationDiff", () => {
   const assessment = { ahead: ["m_ahead"], behind: ["m_behind"], pending: ["m_pending"] };
+
   const sqlByDirName: Record<string, string> = {
     "/wt\0m_ahead": 'DROP TABLE "gone";',
     "/wt\0m_pending": 'CREATE INDEX "i" ON "t" ("x");',
@@ -209,12 +210,14 @@ describe("buildMigrationDiff", () => {
 
   it("orders ahead → pending → behind and reads each set from the right dir", async () => {
     const reads: Array<{ dir: string; name: string }> = [];
+
     const diff = await buildMigrationDiff({
       assessment,
       mainDir: "/main",
       worktreeDir: "/wt",
       readMigrationSql: (dir, name) => {
         reads.push({ dir, name });
+
         return Promise.resolve(sqlByDirName[`${dir}\0${name}`] ?? null);
       },
     });
@@ -224,6 +227,7 @@ describe("buildMigrationDiff", () => {
       ["m_pending", "pending"],
       ["m_behind", "behind"],
     ]);
+
     // ahead + pending read from /wt, behind read from /main.
     expect(reads).toContainEqual({ dir: "/wt", name: "m_ahead" });
     expect(reads).toContainEqual({ dir: "/wt", name: "m_pending" });
@@ -238,6 +242,7 @@ describe("buildMigrationDiff", () => {
       worktreeDir: "/wt",
       readMigrationSql: () => Promise.resolve(null),
     });
+
     expect(diff.migrations).toHaveLength(1);
     expect(diff.migrations[0].unreadable).toBe(true);
     expect(diff.counts).toEqual({ destructive: 0, total: 0, warn: 0 });
@@ -250,6 +255,7 @@ describe("buildMigrationDiff", () => {
       worktreeDir: "/wt",
       readMigrationSql: (dir, name) => Promise.resolve(sqlByDirName[`${dir}\0${name}`] ?? "DROP TABLE never_read;"),
     });
+
     expect(diff.migrations.at(-1)).toEqual({
       counts: { destructive: 0, total: 0, warn: 0 },
       migration: "m_origin",
@@ -257,20 +263,24 @@ describe("buildMigrationDiff", () => {
       statements: [],
       unreadable: true,
     });
+
     expect(diff.migrations).toHaveLength(4);
   });
 
   it("does not invoke the reader for behind entries when mainDir is null", async () => {
     let called = 0;
+
     const diff = await buildMigrationDiff({
       assessment: { ahead: [], behind: ["m_behind"], pending: [] },
       mainDir: null,
       worktreeDir: "/wt",
       readMigrationSql: () => {
         called += 1;
+
         return Promise.resolve("SELECT 1;");
       },
     });
+
     expect(called).toBe(0);
     expect(diff.migrations[0].unreadable).toBe(true);
     expect(diff.migrations[0].relation).toBe("behind");

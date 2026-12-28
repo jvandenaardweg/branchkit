@@ -48,15 +48,19 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
 
   const confirm = async () => {
     setDeleteError(null);
+
     if (dropDbs) {
       const result = await runner.run({ kind: "purgeProject" });
+
       if (result?.code !== 0) {
         // Drops failed (or never started) — keep the project so the remaining
         // databases stay visible; the error is already in the activity log.
         return;
       }
     }
+
     setDeleting(true);
+
     try {
       await onDelete(projectId);
     } catch (err) {
@@ -79,6 +83,7 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
         onConfirm={confirm}
         onOpenChange={(next) => {
           setOpen(next);
+
           if (!next) {
             reset({ dropDbs: false });
             runner.clear();

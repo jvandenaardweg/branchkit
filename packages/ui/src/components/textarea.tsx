@@ -11,6 +11,7 @@ import type * as React from "react";
  */
 function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
   const fieldAria = useFieldControl();
+
   return (
     <textarea
       {...fieldAria}

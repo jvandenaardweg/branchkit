@@ -24,6 +24,7 @@ suite("a branch that is given by name", () => {
 
   it("is the same as in the folder of that branch, for every command that takes one", async () => {
     await sql(own, "INSERT INTO item VALUES (7)");
+
     for (const argv of [["status"], ["check"], ["diff"], ["diff", "--table", "item"], ["new"], ["protect"], ["reset"], ["unprotect"]]) {
       const byName = await here(...argv, "feature", "--json", "--yes");
       const there = await cli([...argv, "--json", "--yes", "--worktree", project.feature]);
@@ -32,6 +33,7 @@ suite("a branch that is given by name", () => {
       const elsewhere = await cli([...argv, own, "--json", "--yes", "--worktree", project.hotfix]);
       expect(result(elsewhere), argv.join(" ")).toEqual(result(there));
     }
+
     const { code, out } = await here("reset", "feature", "--json", "--yes");
     expect({ code, out: JSON.parse(out) }).toMatchObject({ code: 0, out: { database: own } });
     expect(await sql(own, "SELECT * FROM item WHERE id = 7")).toEqual([]);
@@ -41,21 +43,26 @@ suite("a branch that is given by name", () => {
     expect((await here("status", "feature")).out).toMatch(
       /^feature has its own database: shop_dev_feature\n[^]*See what changed: branchkit diff feature$/
     );
+
     expect((await here("status", "hotfix")).out).toMatch(
       /^hotfix has no database of its own yet\n[^]*Create one: branchkit new hotfix\. Or keep the shared shop: branchkit use-base --worktree hotfix$/
     );
+
     expect((await here("status", "main")).out).toContain("main is in the primary checkout, which works on the base database: shop");
     expect((await cli(["status", "shop", "--worktree", project.feature])).out).toContain("main is in the primary checkout");
     expect((await here("check", "feature")).out).toContain("`branchkit check feature --wait 30` waits for that");
+
     expect(await here("check", "hotfix")).toMatchObject({
       code: 2,
       err: expect.stringContaining(
         "hotfix has no database of its own. Ask the user which one to use: `branchkit new hotfix` creates a branched database, `branchkit use-base --worktree hotfix` keeps the shared shop"
       ),
     });
+
     expect((await here("reset", "hotfix")).err).toContain(
       "hotfix has no database of its own to reset — `branchkit new hotfix` creates one"
     );
+
     expect((await here("rm", "hotfix")).out).toBe("nothing to drop — hotfix has no database of its own");
     expect((await here("protect", "feature")).out).toContain("until `branchkit unprotect feature`");
     await ok("unprotect", "feature", "--worktree", project.repo);
@@ -72,18 +79,22 @@ suite("a branch that is given by name", () => {
   it("asks before it replaces or drops, with the name of the database", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     expect(await here("reset", "feature")).toMatchObject({ code: 0, err: expect.stringContaining(`This REPLACES database "${own}"`) });
+
     expect(await here("rm", "feature")).toMatchObject({
       code: 0,
       err: expect.stringContaining(`This DROPS database "${own}" and its checkpoints.\naborted`),
     });
+
     expect(await dbNames()).toContain(own);
     expect((await here("rm", "feature", "--yes")).out).toBe(`dropped ${own}`);
     expect(await dbNames()).not.toContain(own);
+
     // The primary checkout works on the base, whatever its name is here.
     for (const name of ["main", "shop"]) {
       expect((await here("rm", name, "--yes")).out).toBe(
         "nothing to drop — the primary checkout works on the base database shop, which is never dropped"
       );
+
       expect(await here("reset", name, "--yes")).toMatchObject({ code: 2, err: expect.stringContaining("is the primary checkout") });
     }
   }, 120_000);
@@ -93,6 +104,7 @@ suite("a branch that is given by name", () => {
     const { out } = await here("status", "feature");
     expect(out).toMatch(/^feature has its own database: shop_dev_feature\n\n {2}Checked out +in no folder\n {2}Copied from +shop, /);
     expect(out).not.toMatch(/App|Branch /);
+
     expect(JSON.parse((await here("status", "feature", "--json")).out)).toMatchObject({
       apps: null,
       branch: "feature",
@@ -100,7 +112,9 @@ suite("a branch that is given by name", () => {
       state: "own",
       worktree: null,
     });
+
     expect(JSON.parse((await here("status", own, "--json")).out)).toMatchObject({ branch: null, database: own });
+
     for (const verb of ["check", "new", "promote", "reset"]) {
       expect(await here(verb, "feature"), verb).toMatchObject({
         code: 2,
@@ -109,8 +123,10 @@ suite("a branch that is given by name", () => {
         ),
       });
     }
+
     expect(await here("rm", "feature")).toMatchObject({ code: 0, err: expect.stringContaining(`This DROPS database "${own}"`) });
     expect((await here("rm", "feature", "--yes")).out).toBe(`dropped ${own}`);
+
     expect(await here("rm", "feature", "--yes")).toMatchObject({
       code: 2,
       err: expect.stringContaining("feature has no database, and is not checked out in any folder"),
@@ -123,9 +139,11 @@ suite("a branch that is given by name", () => {
       err: `error: there is no branch "add-sale" yet
 Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -b add-sale\` for a folder of its own. Then \`branchkit new\` on it`,
     });
+
     expect((await here("reset", "featur")).err).toBe(`error: there is no branch "featur"\nBranches that have a database: feature`);
     git("branch", "add-login");
     expect((await here("new", "add-login")).err).toContain("add-login has no database, and is not checked out in any folder");
+
     // An option without its dashes reads as such a name.
     for (const [words, option] of [
       ["merge undo", "merge --undo"],
@@ -135,11 +153,14 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
     ]) {
       expect((await here(...words.split(" "))).err, words).toContain(`\nAs an option it is \`branchkit ${option}\``);
     }
+
     for (const words of ["merge take", "rm undo"]) {
       expect((await here(...words.split(" "))).err, words).not.toContain("As an option");
     }
+
     // Off main, that has no folder.
     git("switch", "-q", "-c", "side");
+
     expect(await here("status", "main")).toMatchObject({
       code: 2,
       err: expect.stringContaining("main works on the base database shop, and is not checked out in any folder"),
@@ -149,16 +170,20 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
   it("is not one whose name only makes the same database, or that it had before", async () => {
     git("-C", project.hotfix, "switch", "-q", "-c", "fix/tax");
     await ok("new", "--worktree", project.hotfix);
+
     const refuses = async (name: string, why: string): Promise<void> => {
       for (const verb of ["status", "reset", "rm"]) {
         const { code, err } = await here(verb, name, "--yes");
         expect({ code, err }, `${verb} ${name}`).toEqual({ code: 2, err: `error: there is no branch "${name}"${why}` });
       }
     };
+
     await refuses("fix-tax", "\nBranches that have a database: feature, fix/tax");
+
     for (const folder of [project.feature, project.hotfix]) {
       git("worktree", "remove", "--force", folder);
     }
+
     git("branch", "-m", "feature", "add-sale");
     await refuses("fix-tax", ": shop_dev_fix_tax is the database of fix/tax");
     await refuses("feature", ": shop_dev_feature is the database of add-sale");
@@ -168,13 +193,16 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
   it("merges it from the folder of a branch without a database of its own", async () => {
     await sql(own, "INSERT INTO item VALUES (7)");
     const inHotfix = (...argv: string[]): Promise<Ran> => cli([...argv, "--worktree", project.hotfix]);
+
     for (const argv of [["merge"], ["merge", "hotfix"], ["merge", "main"]]) {
       expect((await inHotfix(...argv)).err, argv.join(" ")).toContain("this worktree has no database of its own to merge");
     }
+
     expect(await inHotfix("merge", "feature", "--yes")).toMatchObject({
       code: 0,
       out: expect.stringContaining("merged shop_dev_feature into shop"),
     });
+
     expect(await sql("shop", "SELECT * FROM item WHERE id = 7")).toEqual([{ id: 7 }]);
   }, 60_000);
 
@@ -188,10 +216,12 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
     // Here `feature` is a table.
     expect((await inHotfix("diff", "feature")).out).toMatch(/^feature /);
     expect(JSON.parse((await inHotfix("diff", "feature", "--table", "item", "--json")).out)).toMatchObject({ database: own });
+
     expect(JSON.parse((await inHotfix("diff", "--table", "item", "8", "--json")).out)).toMatchObject({
       database: "shop_dev_hotfix",
       row: { base: null },
     });
+
     expect((await inHotfix("diff", own)).out).toContain(`One table: branchkit diff ${own} item`);
     // Without a database of its own there is only that of another.
     await ok("rm", "hotfix", "--yes", "--worktree", project.hotfix);
@@ -211,9 +241,11 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
       vi.spyOn(process, "cwd").mockReturnValue(project.repo);
       expect(JSON.parse((await ok("env", "--json", "--worktree", "feature")).out)).toMatchObject({ database: own });
       await ok("checkpoint", "save", "before", "--worktree", "feature");
+
       expect((await ok("use-base", "--worktree", "hotfix")).out).toBe(
         "hotfix uses the shared shop — `branchkit new hotfix` gives it its own database"
       );
+
       expect((await cli(["env", "feature"])).err).toContain(
         "It acts on the worktree it runs in. For another branch: `branchkit env --worktree <branch>`"
       );
@@ -223,10 +255,12 @@ Git makes the branch: \`git switch -c add-sale\`, or \`git worktree add <path> -
       expect((await cli(["env", "--worktree", "./feature"])).err).toContain("is not inside a git repository");
       expect((await cli(["env", "--worktree", "featur"])).err).toContain("there is no folder featur here, and no branch with that name");
       git("branch", "add-login");
+
       expect(await cli(["env", "--worktree", "add-login"])).toMatchObject({
         code: 2,
         err: expect.stringContaining("add-login is not checked out in any folder\nTo work on it: `git switch add-login`"),
       });
+
       // Its folder can be gone without a word to git.
       rmSync(project.hotfix, { recursive: true });
       expect((await cli(["env", "--worktree", "hotfix"])).err).toContain("hotfix is not checked out in any folder");

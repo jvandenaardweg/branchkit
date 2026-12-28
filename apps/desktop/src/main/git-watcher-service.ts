@@ -79,18 +79,24 @@ export function isRelevantGitEvent(filename: string | null): boolean {
   if (filename === null) {
     return true;
   }
+
   const path = filename.replaceAll("\\", "/"); // win32 reports backslash separators
+
   if (path.endsWith(".lock")) {
     return false;
   }
+
   const isWorktreePath = path === "worktrees" || path.startsWith("worktrees/");
   const rel = isWorktreePath ? path.split("/").slice(2).join("/") : path;
+
   if (rel === "index" || rel === "objects" || rel.startsWith("objects/") || rel === "logs" || rel.startsWith("logs/")) {
     return false;
   }
+
   if (isWorktreePath) {
     return true;
   }
+
   return (
     rel === "FETCH_HEAD" || rel === "HEAD" || rel === "ORIG_HEAD" || rel === "packed-refs" || rel === "refs" || rel.startsWith("refs/")
   );
@@ -129,9 +135,11 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
   function flush(): void {
     cancelTimers();
     const repoDir = watchedRepoDir;
+
     if (repoDir === null) {
       return;
     }
+
     // Order matters: the rebuild must not read the caches the event just stale-dated.
     ports.invalidateCaches(repoDir);
     ports.refreshTopology();
@@ -141,6 +149,7 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
     if (!isRelevantGitEvent(filename)) {
       return;
     }
+
     cancelDebounce?.();
     cancelDebounce = ports.schedule(flush, DEBOUNCE_MS);
     cancelMaxWait ??= ports.schedule(flush, MAX_WAIT_MS);
@@ -151,6 +160,7 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
     // repo may have been replaced — then poll-only until the next external trigger.
     console.error("git watcher error:", error.message);
     detach();
+
     cancelErrorRetry = ports.schedule(() => {
       cancelErrorRetry = null;
       void rearm();
@@ -161,21 +171,28 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
     if (!started) {
       return;
     }
+
     const gen = ++generation;
     const id = suspended ? null : ports.getActiveProjectId();
     const repoDir = id === null ? null : ports.getRepoDir(id);
     const root = repoDir === null ? null : await ports.resolveCommonDir(repoDir);
+
     if (gen !== generation) {
       return; // superseded by a newer rearm/stop/suspend while resolving
     }
+
     if (root !== null && root === watchedRoot && handle !== null) {
       watchedRepoDir = repoDir; // same gitdir (e.g. a settings save): keep the live watcher
+
       return;
     }
+
     detach();
+
     if (root === null || repoDir === null) {
       return; // no active project / not a repo → poll-only
     }
+
     try {
       handle = ports.watch(root, onEvent, onError);
       watchedRoot = root;
@@ -191,10 +208,13 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
       if (started) {
         return;
       }
+
       started = true;
+
       unsubscribe = ports.subscribeActiveProject(() => {
         void rearm();
       });
+
       // Topology's start() notify has already fired by the time we start — arm from
       // the current state instead of depending on startup ordering.
       void rearm();
@@ -210,11 +230,14 @@ export function createGitWatcherService(ports: GitWatcherPorts): GitWatcherServi
       if (value === suspended) {
         return;
       }
+
       suspended = value;
       generation += 1;
+
       if (!started) {
         return;
       }
+
       if (value) {
         detach();
       } else {
@@ -238,6 +261,7 @@ const defaultService = createGitWatcherService({
   resolveCommonDir: (repoDir) => gitCommonDir(repoDir),
   schedule: (fn, ms) => {
     const handle = setTimeout(fn, ms);
+
     return () => clearTimeout(handle);
   },
   subscribeActiveProject: (fn) => topologyService.subscribeActiveProject(fn),
@@ -245,6 +269,7 @@ const defaultService = createGitWatcherService({
     // recursive: native on darwin/win32 and supported on linux since node 20 (Electron 43 ships node 24+).
     const watcher = fsWatch(dir, { recursive: true }, (_eventType, filename) => onEvent(typeof filename === "string" ? filename : null));
     watcher.on("error", onError);
+
     return { close: () => watcher.close() };
   },
 });

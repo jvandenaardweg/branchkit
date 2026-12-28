@@ -27,9 +27,11 @@ export function useFieldControlContext(): FieldControlContext | null {
 /** Props a plain control spreads to associate itself with its LabeledField's label + hint/error. */
 export function useFieldControl(): { "aria-describedby"?: string; "aria-invalid"?: true; id?: string } {
   const ctx = useContext(FieldControlCtx);
+
   if (!ctx) {
     return {};
   }
+
   return {
     "aria-describedby": ctx.describedBy,
     "aria-invalid": ctx.invalid || undefined,
@@ -63,6 +65,7 @@ export function LabeledField({ children, className, error, hint, label }: Labele
   const hintId = `${uid}-hint`;
   const errorId = `${uid}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
+
   return (
     <Field className={cn("gap-1.5", className)} data-invalid={error ? true : undefined}>
       <FieldLabel className="font-medium text-foreground text-sm" htmlFor={controlId} id={labelId}>

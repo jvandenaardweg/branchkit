@@ -57,6 +57,7 @@ function ProjectScreen() {
     },
     [navigate, projectId]
   );
+
   const setTab = useCallback(
     (next: DetailTab) => {
       void navigate({

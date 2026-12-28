@@ -22,10 +22,12 @@ const listing =
   (path) => {
     const entries = new Map<string, DirEntry>();
     const inside = path === root ? "" : `${relative(root, path)}/`;
+
     for (const file of files.filter((name) => name.startsWith(inside))) {
       const [name, ...rest] = file.slice(inside.length).split("/");
       entries.set(name, { isDirectory: rest.length > 0, name });
     }
+
     return [...entries.values()];
   };
 
@@ -37,6 +39,7 @@ async function foldersIn(root: string): Promise<string[]> {
   let files = (listed ?? "").split("\0").filter((file) => file !== "" && existsSync(join(root, file)));
   const folders: string[] = [];
   const list = (): ListDirEntries => listForPostgres(listing(root, files));
+
   for (const find of [findPrisma8MigrationsPath, findPrismaMigrationsPath, findDrizzleMigrationsPath]) {
     // Each finds the first one only: look again without that, until there is none left.
     for (let found = await find(root, list(), true); found !== null; found = await find(root, list(), true)) {
@@ -45,6 +48,7 @@ async function foldersIn(root: string): Promise<string[]> {
       files = files.filter((file) => !file.startsWith(inside));
     }
   }
+
   return folders;
 }
 
@@ -61,8 +65,10 @@ export async function migrationFolders(
   if (migration.type === "none") {
     return null;
   }
+
   const checked = new Set([migration.migrationsPath, "prisma7MigrationsPath" in migration ? migration.prisma7MigrationsPath : undefined]);
   const found = await Promise.all([...new Set([mainWorktreeRoot, worktreePath])].map(foldersIn));
+
   return {
     checked: migration.migrationsPath,
     unchecked: [...new Set(found.flat())].filter((folder) => !checked.has(folder)).toSorted(),

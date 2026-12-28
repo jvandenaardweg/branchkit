@@ -34,6 +34,7 @@ function makeRepo(path: string): void {
 async function addWorktree(from: string, name: string): Promise<{ path: string; token: string }> {
   const path = join(dir, name);
   git(from, "worktree", "add", "-q", "-b", name, path);
+
   return { path, token: (await worktreeLinkAt(path, [], "app_dev_feat"))?.worktreeToken ?? "" };
 }
 
@@ -55,6 +56,7 @@ describe("listWorktreeRecords", () => {
       await addWorktree(repo, "moved"),
       await addWorktree(repo, "locked"),
     ];
+
     rmSync(deleted.path, { recursive: true });
     renameSync(moved.path, join(dir, "elsewhere"));
     git(repo, "worktree", "lock", locked.path);
@@ -64,12 +66,14 @@ describe("listWorktreeRecords", () => {
 
     expect(id).toMatch(/^repo_[a-z2-7]{12}@.+\/repo\/\.git$/);
     expect(records[0]).toEqual({ branch: "main", folder: "there", isMain: true, path: repo, token: null });
+
     expect(Object.fromEntries(records.slice(1).map(({ branch, folder, token }) => [branch, [folder, token]]))).toEqual({
       deleted: ["gone", deleted.token],
       locked: ["absent", locked.token],
       moved: ["gone", moved.token],
       there: ["there", there.token],
     });
+
     // Pruning is what makes git forget one.
     git(repo, "worktree", "prune");
     expect((await listWorktreeRecords(repo)).worktrees.map(({ branch }) => branch).toSorted()).toEqual(["locked", "main", "there"]);
@@ -167,6 +171,7 @@ describe("the id of a copied repository", () => {
     expect(readFileSync(join(copy, ".git", "branchkit-repo-id"), "utf8")).toBe(
       readFileSync(join(repo, ".git", "branchkit-repo-id"), "utf8")
     );
+
     expect(copied.repo).not.toBe(original.repo);
   });
 });
@@ -196,9 +201,11 @@ describe("seenFromClone", () => {
   /** Whether the database of the worktree at `path` is seen as one that a deleted branch left. */
   const isDeleted = async (path: string): Promise<boolean> => (await seenFromClone([await linked(path)], repo))[0].branchDeleted === true;
   const metas = new Map<string, DbWithMeta>();
+
   async function linked(path: string): Promise<DbWithMeta> {
     const known = metas.get(path) ?? { meta: (await worktreeLinkAt(path, [], "app_dev_feat")) ?? {}, name: "app_dev_feat" };
     metas.set(path, known);
+
     return known;
   }
 

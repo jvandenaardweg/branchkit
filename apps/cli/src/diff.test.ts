@@ -25,11 +25,13 @@ describe("findTable", () => {
 /** After these fail, a promote goes on and asks: no moving line may be left to run through its question. */
 describe("a comparison that fails", () => {
   const failing = (): Promise<never> => Promise.reject(new Error("permission denied"));
+
   const contextOf = (parts: Partial<Record<"listAppliedMigrations" | "query", () => Promise<unknown>>>) => {
     const { listAppliedMigrations, query = () => Promise.resolve({ rows: [] }) } = parts;
     const onEvent = vi.fn();
     const connector = { withClient: (_: string, work: (client: object) => unknown) => work({ query }) };
     const ctx = { connector, migrations: { guardsPromote: true, listAppliedMigrations }, onEvent };
+
     return { context: { ctx, naming: { baseDbName: "shop_development" } } as unknown as CliContext, onEvent };
   };
 

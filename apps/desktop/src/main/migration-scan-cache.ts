@@ -26,20 +26,26 @@ export async function cachedMigrationScan(
 ): Promise<MigrationSqlScan> {
   const key = `${migrationsDir}\0${name}`;
   const hit = cache.get(key);
+
   if (hit) {
     return hit;
   }
+
   const scan = scanMigration(await read());
+
   if (!scan.unreadable) {
     cache.set(key, scan);
+
     if (cache.size > CACHE_LIMIT) {
       // Map preserves insertion order, so the first key is the oldest entry.
       const oldest = cache.keys().next().value;
+
       if (oldest !== undefined) {
         cache.delete(oldest);
       }
     }
   }
+
   return scan;
 }
 

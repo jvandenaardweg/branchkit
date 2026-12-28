@@ -12,6 +12,7 @@ const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCodePoint(32 + i))
 const CHARACTERS = `${ASCII}\u00A0·×–—‘’“”•…←↑→↓✓❯`;
 
 const { resolve } = createRequire(import.meta.url);
+
 const FONTS = [
   // The first two are inside the stylesheet, and so inside every page: each kilobyte counts.
   { name: "HostGrotesk", source: resolve("@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2") },
@@ -27,14 +28,17 @@ const FONTS = [
 
 if (process.argv.includes("--check")) {
   const built = join(import.meta.dirname, "../.cloudflare/output/v1/workers/default/assets");
+
   for (const page of globSync("**/*.html", { cwd: built })) {
     const missing = new Set([...readFileSync(join(built, page), "utf-8")].filter((c) => c > "~" && !CHARACTERS.includes(c)));
+
     if (missing.size > 0) {
       throw new Error(
         `${page} has characters that the fonts don't: ${[...missing].join(" ")}. Add them to scripts/fonts.mjs and run \`pnpm fonts\`.`
       );
     }
   }
+
   console.log("The fonts have every character on the pages");
 } else {
   for (const { name, source, variationAxes } of FONTS) {

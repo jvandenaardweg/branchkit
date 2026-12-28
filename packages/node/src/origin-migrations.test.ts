@@ -71,6 +71,7 @@ describe("resolveOriginMigrations", () => {
     execFileSync("git", ["init", "-q", "-b", "feature", lonely]);
     migrate(lonely, "20260101000000_init");
     await recordBranchDb(lonely, "feature", [], "app_dev_feature");
+
     expect(await resolveOriginMigrations(prisma, lonely)).toEqual({
       defaultBranch: null,
       lastFetchedAt: null,
@@ -81,6 +82,7 @@ describe("resolveOriginMigrations", () => {
     git(main, "switch", "-q", "-c", "feature");
     await recordBranchDb(main, "feature", [], "app_dev_feature");
     const failing = Object.assign(new PrismaMigrationAdapter(), { listMigrationsOnRef: () => Promise.reject(new Error("git exploded")) });
+
     expect(await resolveOriginMigrations(failing, main)).toEqual({
       defaultBranch: null,
       lastFetchedAt: null,

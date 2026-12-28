@@ -47,18 +47,25 @@ export async function startReleases(version: string): Promise<Releases> {
   const requests: string[] = [];
   let hangs = false;
   let cutsOff = false;
+
   const server = createServer((request, response) => {
     requests.push(String(request.url));
+
     if (hangs) {
       return;
     }
+
     const body = files.get(request.url);
+
     if (cutsOff) {
       response.writeHead(200, { "content-length": 1000 }).write("half of it", () => response.destroy());
+
       return;
     }
+
     response.writeHead(body === undefined ? 404 : 200).end(body);
   });
+
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
@@ -66,6 +73,7 @@ export async function startReleases(version: string): Promise<Releases> {
   for (const name of ["BRANCHKIT_NO_UPDATE_CHECK", "CI", "XDG_CACHE_HOME", "XDG_DATA_HOME", ...AGENT_VARIABLES]) {
     vi.stubEnv(name, undefined);
   }
+
   vi.stubEnv("BRANCHKIT_INSTALL_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   vi.stubEnv("HOME", home);
   const installed = managedFile();
@@ -89,9 +97,11 @@ export async function startReleases(version: string): Promise<Releases> {
       process.argv[1] = running;
       vi.unstubAllEnvs();
       server.closeAllConnections();
+
       await new Promise((resolve) => {
         server.close(resolve);
       });
+
       rmSync(home, { force: true, recursive: true });
     },
     cutOff() {

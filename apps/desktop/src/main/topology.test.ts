@@ -55,6 +55,7 @@ class FakeAdapter implements MigrationAdapter {
   }
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath);
+
     return names.filter((n) => PRISMA_MIGRATION_DIR_PATTERN.test(n)).sort();
   }
   migrationsDir(dir: string): string {
@@ -62,11 +63,13 @@ class FakeAdapter implements MigrationAdapter {
   }
   readMigrationSql(dir: string, name: string): Promise<string | null> {
     this.readCount += 1;
+
     return Promise.resolve(this.sqlByKey[`${dir}\0${name}`] ?? null);
   }
   listAppliedMigrations(_c: PgConnector, db: string, journalDirs?: readonly string[]): Promise<string[] | null> {
     this.appliedQueries.push(db);
     this.journalDirsByDb[db] = journalDirs;
+
     return Promise.resolve(db in this.appliedByDb ? this.appliedByDb[db] : null);
   }
 }
@@ -83,6 +86,7 @@ function deps(
   overrides: Partial<TopologyDeps> & { adapter: MigrationAdapter; databases: CatalogDb[]; worktrees: WorktreeInfo[]; throwOnList?: boolean }
 ): TopologyDeps {
   const { adapter, databases, worktrees, throwOnList, ...rest } = overrides;
+
   return {
     naming: NAMING,
     adapter,
@@ -130,6 +134,7 @@ describe("buildTopology", () => {
       recordedCollversion: null,
       sizeBytes: 1,
     });
+
     const databases: CatalogDb[] = [
       row("app_dev", null),
       row("app_snap", null),
@@ -141,6 +146,7 @@ describe("buildTopology", () => {
       }),
       row("app_dev_wt_gone", { clonedFrom: "app_snap", worktreeToken: "wt_deaddeaddead" }),
     ];
+
     const worktrees = [
       { branch: "main", head: "aaa", isMain: true, path: "/repo", token: null },
       { branch: "jordy/eng-42", head: "bbb", isMain: false, path: "/repo/wt-a", token: "wt_aaaaaaaaaaaa" },
@@ -161,11 +167,13 @@ describe("buildTopology", () => {
       recordedCollversion: null,
       sizeBytes: 1,
     });
+
     const databases = [
       row("app_dev", null),
       row("app_snap", null),
       row("app_dev_wt_feat_x", { clonedFrom: "app_snap", worktreeBranch: "feat/x", worktreeToken: "wt_aaaaaaaaaaaa" }),
     ];
+
     const worktrees = [
       { branch: "feat/x", head: "a", isMain: false, path: "/repo/a", token: "wt_aaaaaaaaaaaa" },
       { branch: "feat-x", head: "b", isMain: false, path: "/repo/b", token: "wt_bbbbbbbbbbbb" },
@@ -220,6 +228,7 @@ describe("buildTopology", () => {
         actualCollversion: null,
       },
     ];
+
     const adapter = new FakeAdapter(
       { "/repo": ["m1"], "/repo/wt-feature": ["m1"] },
       { app_dev: ["m1"], app_snap: ["m1"], app_dev_wt_feature: ["m1"] }
@@ -256,6 +265,7 @@ describe("buildTopology", () => {
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
@@ -279,9 +289,13 @@ describe("buildTopology", () => {
 
   it("starts listDatabases and listWorktrees in parallel (stage 1 has no serial dependency)", async () => {
     const calls: string[] = [];
+
     let releaseDbs: (value: CatalogDb[]) => void = () => {};
+
     let releaseWts: (value: WorktreeInfo[]) => void = () => {};
+
     const adapter = new FakeAdapter({}, {});
+
     const promise = buildTopology(
       deps({
         adapter,
@@ -289,18 +303,21 @@ describe("buildTopology", () => {
         worktrees: [],
         listDatabases: () => {
           calls.push("databases");
+
           return new Promise<CatalogDb[]>((resolve) => {
             releaseDbs = resolve;
           });
         },
         listWorktrees: () => {
           calls.push("worktrees");
+
           return new Promise<WorktreeInfo[]>((resolve) => {
             releaseWts = resolve;
           });
         },
       })
     );
+
     await new Promise((resolve) => setImmediate(resolve));
     // Both were invoked before either resolved — a serial await would show only one.
     expect(calls).toEqual(["databases", "worktrees"]);
@@ -331,11 +348,13 @@ describe("buildTopology", () => {
         actualCollversion: null,
       },
     ];
+
     const adapter = new FakeAdapter({}, {});
 
     const graph = await buildTopology(deps({ adapter, databases, leftOver: GONE, worktrees: WORKTREES }));
 
     expect(graph.orphans).toHaveLength(1);
+
     expect(graph.orphans[0]).toEqual({
       connectionString: "postgres://u:p@localhost:5432/app_dev_wt_gone",
       connections: 3,
@@ -354,7 +373,9 @@ describe("buildTopology", () => {
       recordedCollversion: null,
       sizeBytes: 1,
     });
+
     const databases = ["app_dev", "app_dev_wt_feature", "app_dev_wt_gone", "app_dev_wt_theirs"].map(row);
+
     const graphFor = (leftOver: TopologyDeps["leftOver"]) =>
       buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, leftOver, worktrees: WORKTREES }));
 
@@ -367,12 +388,14 @@ describe("buildTopology", () => {
         ])
       )
     );
+
     expect(graph.orphans.map((o) => o.name)).toEqual(["app_dev_wt_gone"]);
     expect(graph.unclaimed.map((o) => [o.name, o.doubt])).toEqual([["app_dev_wt_theirs", "made for a worktree of another clone: /x"]]);
 
     const unknown = await graphFor((dbs) =>
       Promise.resolve(new Map(dbs.map((db) => [db.name, { message: "git failed", reason: "unknown" as const }])))
     );
+
     expect([unknown.orphans, unknown.unclaimed]).toEqual([[], []]);
   });
 
@@ -380,9 +403,11 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const leftOver = (): never => {
       throw new Error("asked");
     };
+
     const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, leftOver, worktrees: WORKTREES }));
 
     expect(graph.orphans).toEqual([]);
@@ -407,6 +432,7 @@ describe("buildTopology", () => {
         actualCollversion: null,
       },
     ];
+
     const adapter = new FakeAdapter({ "/repo": ["m1", "m2"] }, { app_dev: ["m1", "m2"], app_dev_bak_20260101000000: ["m1"] });
 
     const graph = await buildTopology(deps({ adapter, databases, worktrees: WORKTREES }));
@@ -422,6 +448,7 @@ describe("buildTopology", () => {
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
 
     expect(graph.snapshot?.drift).toBeNull();
@@ -434,6 +461,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     // Migration names must match PRISMA_MIGRATION_DIR_PATTERN (leading 14-digit timestamp);
     // migrateCommand set so canMigrate is true. baseRef "origin/main" → default branch "main" → /repo worktree.
     const adapter = Object.assign(
@@ -463,6 +491,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const adapter = new FakeAdapter({ "/repo": [] }, { app_dev: [], app_snap: [] });
 
     const graph = await buildTopology(
@@ -485,6 +514,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     // Origin has a migration the main checkout's disk lacks (stale checkout) and the
     // checkout has one origin lacks (unpushed).
     const adapter = new FakeAdapter(
@@ -508,6 +538,7 @@ describe("buildTopology", () => {
       drift: { localOnly: ["20260701000000_local"], originOnly: ["20260615000000_m3"] },
       lastFetchedAt: 1_752_800_000_000,
     });
+
     // The same origin list reclassifies the worktree: origin's m3 is missing everywhere locally.
     expect(graph.worktrees[0].migrations.behindOrigin).toEqual(["20260615000000_m3"]);
     expect(graph.worktrees[0].migrations.promotable).toBe(false);
@@ -517,6 +548,7 @@ describe("buildTopology", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const adapter = new FakeAdapter(
       { "/repo": ["20260101000000_init"], "/repo/wt-feature": ["20260101000000_init"] },
       { app_dev_wt_feature: ["20260101000000_init"] }
@@ -535,6 +567,7 @@ describe("buildTopology", () => {
 
   it("reports base rows written since the snapshot on the snapshot node only", async () => {
     const snapshotAt = "2026-06-01T00:00:00Z";
+
     const databases: CatalogDb[] = [
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 1, recordedCollversion: null, actualCollversion: null, writes: "150" },
       {
@@ -547,6 +580,7 @@ describe("buildTopology", () => {
         writes: "0",
       },
     ];
+
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
 
     expect(graph.snapshot?.dataFreshness).toEqual({ changedRows: 50, snapshotAt, state: "stale" });
@@ -558,6 +592,7 @@ describe("buildTopology", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: "2.36", actualCollversion: "2.41" },
     ];
+
     const graph = await buildTopology(deps({ adapter: new NoneAdapter(), databases, worktrees: WORKTREES }));
 
     expect(graph.base?.collationMismatch).toEqual({ recorded: "2.36", actual: "2.41" });
@@ -576,6 +611,7 @@ describe("buildTopology migrationDiffCounts", () => {
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] }, true, {
       "/repo/wt-feature\0m2": 'DROP TABLE "x";',
     });
+
     const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
     expect(graph.worktrees[0].migrations.state).toBe("pending");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
@@ -598,6 +634,7 @@ describe("buildTopology migrationDiffCounts", () => {
     const adapter = new FakeAdapter({ "/repo": ["m1"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1"] }, true, {
       "/repo/wt-feature\0m2": 'DROP INDEX "i";',
     });
+
     await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
     await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
     expect(adapter.readCount).toBe(1);
@@ -617,6 +654,7 @@ describe("buildTopology migrationDiffCounts", () => {
       readMigrationSql: () => Promise.resolve(null),
       listAppliedMigrations: (_c, db) => Promise.resolve(db === "app_dev_wt_feature" ? ["m1"] : null),
     };
+
     const graph = await buildTopology(deps({ adapter: nullDirAdapter, databases: DBS, worktrees: WORKTREES }));
     expect(graph.worktrees[0].migrations.state).toBe("in_sync");
     expect(graph.worktrees[0].migrationDiffCounts).toBeNull();
@@ -628,6 +666,7 @@ describe("buildTopology migrationDiffCounts", () => {
     const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] }, true, {
       "/repo\0m2": 'DROP TABLE "x";',
     });
+
     const graph = await buildTopology(deps({ adapter, databases: DBS, worktrees: WORKTREES }));
     expect(graph.worktrees[0].migrations.state).toBe("behind");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
@@ -640,6 +679,7 @@ describe("buildTopology edge branches", () => {
       { name: "app_dev", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
       { name: "app_snap", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const graph = await buildTopology(
       deps({
         adapter: new FakeAdapter({}, {}),
@@ -648,6 +688,7 @@ describe("buildTopology edge branches", () => {
         listWorktrees: () => Promise.reject(new Error("git failed")),
       })
     );
+
     // Postgres is still reachable, so base/snapshot surface; git degradation only empties worktrees.
     expect(graph.reachable).toBe(true);
     expect(graph.base?.name).toBe("app_dev");
@@ -682,7 +723,9 @@ describe("buildTopology edge branches", () => {
         actualCollversion: null,
       },
     ];
+
     const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees: WORKTREES }));
+
     expect(graph.backups.map((b) => b.name)).toEqual([
       "app_dev_bak_20260301000000",
       "app_dev_bak_20260201000000",
@@ -700,6 +743,7 @@ describe("buildTopology edge branches", () => {
         listDatabases: () => Promise.reject("kaboom"),
       })
     );
+
     expect(graph.reachable).toBe(false);
     expect(graph.error).toBe("Postgres is unreachable");
   });
@@ -710,10 +754,13 @@ describe("buildTopology edge branches", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev_wt_feature", sizeBytes: 1, comment: MADE, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const worktrees: WorktreeInfo[] = [{ path: "/repo/wt-feature", branch: "feature", isMain: false, head: "bbb" }];
+
     const adapter = new FakeAdapter({ "/repo/wt-feature": ["m1"] }, { app_dev_wt_feature: ["m1"] }, true, {
       "/repo/wt-feature\0m1": 'DROP TABLE "y";',
     });
+
     const graph = await buildTopology(deps({ adapter, databases, worktrees }));
     expect(graph.worktrees[0].migrations.state).toBe("ahead");
     expect(graph.worktrees[0].migrationDiffCounts).toEqual({ destructive: 1, total: 1, warn: 0 });
@@ -724,11 +771,13 @@ describe("buildTopology edge branches", () => {
     const databases: CatalogDb[] = [
       { name: "app_dev_wt_feature_foo", sizeBytes: 1, comment: null, connections: 0, recordedCollversion: null, actualCollversion: null },
     ];
+
     const worktrees: WorktreeInfo[] = [
       { path: "/repo", branch: "main", isMain: true, head: "aaa" },
       { path: "/repo/wt-a", branch: "feature/foo", isMain: false, head: "bbb" },
       { path: "/repo/wt-b", branch: "feature-foo", isMain: false, head: "ccc" },
     ];
+
     const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
     const byBranch = new Map(graph.worktrees.map((w) => [w.branch, w.slugCollisionBranches]));
     expect(byBranch.get("feature/foo")).toEqual(["feature-foo"]);
@@ -738,20 +787,25 @@ describe("buildTopology edge branches", () => {
   it("warns of two long branches only while nothing says which of them a database from an older version is", async () => {
     const [csv, pdf] = ["csv", "pdf"].map((end) => `feature/${"checkout-".repeat(8)}${end}`);
     const name = cutDbNameFor(csv, "app_dev_wt_");
+
     const worktrees: WorktreeInfo[] = [
       { path: "/repo", branch: "main", isMain: true, head: "aaa" },
       { path: "/repo/csv", branch: csv, isMain: false, head: "bbb" },
       { path: "/repo/pdf", branch: pdf, isMain: false, head: "ccc" },
     ];
+
     const collisionsWith = async (comment: string): Promise<Array<{ collisions: string[]; dbName: string }>> => {
       const databases = [{ actualCollversion: null, comment, connections: 0, name, recordedCollversion: null, sizeBytes: 1 }];
       const graph = await buildTopology(deps({ adapter: new FakeAdapter({}, {}), databases, worktrees }));
+
       return graph.worktrees.map(({ dbName, slugCollisionBranches }) => ({ collisions: slugCollisionBranches, dbName }));
     };
+
     expect(await collisionsWith('{"clonedFrom":"app_snap"}')).toEqual([
       { collisions: [pdf], dbName: name },
       { collisions: [csv], dbName: "" },
     ]);
+
     expect(await collisionsWith(`{"clonedFrom":"app_snap","worktreeBranch":"${csv}"}`)).toEqual([
       { collisions: [], dbName: name },
       { collisions: [], dbName: expect.stringMatching(/_[0-9a-f]{8}$/) },
@@ -768,6 +822,7 @@ it("gives a worktree no database that another clone of the repo still uses", asy
     recordedCollversion: null,
     sizeBytes: 1,
   });
+
   const graph = await buildTopology(
     deps({
       adapter: new FakeAdapter({}, {}),
@@ -776,6 +831,7 @@ it("gives a worktree no database that another clone of the repo still uses", asy
       worktrees: WORKTREES,
     })
   );
+
   expect(graph.worktrees.map((wt) => wt.dbExists)).toEqual([false]);
 });
 
@@ -788,15 +844,20 @@ describe("while the primary checkout is on a branch with a database of its own",
     recordedCollversion: null,
     sizeBytes: 1,
   });
+
   const databases = [row("app_dev"), row("app_snap"), row("app_dev_wt_feature", { clonedFrom: "app_snap" })];
   // Its files are that branch's: they have m2, which is not on the main branch.
   const adapter = new FakeAdapter({ "/repo": ["m1", "m2"], "/repo/wt-feature": ["m1", "m2"] }, { app_dev_wt_feature: ["m1", "m2"] });
+
   const statesOf = async (token: string | null, asked: string[] = []): Promise<string[]> => {
     const worktrees = WORKTREES.map((wt) => ({ ...wt, token: wt.isMain ? token : null }));
+
     const getMainBranch = (path: string) => {
       asked.push(path);
+
       return Promise.resolve({ migrations: ["m1"], name: "main" });
     };
+
     return (await buildTopology(deps({ adapter, databases, getMainBranch, worktrees }))).worktrees.map((wt) => wt.migrations.state);
   };
 

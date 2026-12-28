@@ -27,6 +27,7 @@ const statusListeners = new Set<(status: UpdateStatus) => void>();
 function broadcast(status: UpdateStatus): void {
   lastStatus = status;
   broadcastToWindows(IPC.updateStatus, status);
+
   for (const listener of statusListeners) {
     listener(status);
   }
@@ -35,9 +36,11 @@ function broadcast(status: UpdateStatus): void {
 /** Subscribe to updater status in-process (the tray). Returns an unsubscribe fn; replays the last status. */
 export function onUpdaterStatus(listener: (status: UpdateStatus) => void): () => void {
   statusListeners.add(listener);
+
   if (lastStatus) {
     listener(lastStatus);
   }
+
   return () => statusListeners.delete(listener);
 }
 
@@ -49,13 +52,16 @@ function normalizeReleaseNotes(notes: unknown): string | null {
   if (typeof notes === "string") {
     return notes;
   }
+
   if (Array.isArray(notes)) {
     const joined = notes
       .map((n) => (n && typeof n === "object" && "note" in n ? String((n as { note?: unknown }).note ?? "") : ""))
       .filter(Boolean)
       .join("\n\n");
+
     return joined || null;
   }
+
   return null;
 }
 
@@ -68,10 +74,13 @@ export async function installDownloadedUpdate(): Promise<{ ok: boolean; reason?:
   if (!app.isPackaged) {
     return { ok: false };
   }
+
   if (actionService.isBusy()) {
     return { ok: false, reason: "busy" };
   }
+
   (await getUpdater()).quitAndInstall();
+
   return { ok: true };
 }
 
@@ -93,14 +102,18 @@ function getUpdater(): Promise<AppUpdater> {
       autoUpdater.autoDownload = getConfigStore().getAutoUpdateEnabled();
       autoUpdater.autoInstallOnAppQuit = true;
       autoUpdater.on("checking-for-update", () => broadcast({ state: "checking" }));
+
       autoUpdater.on("update-available", (info) =>
         broadcast({ state: "available", version: info.version, releaseNotes: normalizeReleaseNotes(info.releaseNotes) })
       );
+
       autoUpdater.on("update-not-available", () => broadcast({ state: "not-available" }));
       autoUpdater.on("download-progress", (progress) => broadcast({ state: "downloading", percent: Math.round(progress.percent) }));
+
       autoUpdater.on("update-downloaded", (info) =>
         broadcast({ state: "downloaded", version: info.version, releaseNotes: normalizeReleaseNotes(info.releaseNotes) })
       );
+
       autoUpdater.on("error", (error) => {
         // Only surface errors from an operation the user actually triggered (see
         // `userInitiatedInFlight`); background-check failures stay silent.
@@ -108,9 +121,11 @@ function getUpdater(): Promise<AppUpdater> {
           broadcast({ state: "error", message: error.message });
         }
       });
+
       return autoUpdater;
     });
   }
+
   return updaterPromise;
 }
 
@@ -126,7 +141,9 @@ export function initUpdater(): void {
     if (!app.isPackaged) {
       return;
     }
+
     userInitiatedInFlight = true;
+
     try {
       await (await getUpdater()).checkForUpdates();
     } catch {
@@ -140,7 +157,9 @@ export function initUpdater(): void {
     if (!app.isPackaged) {
       return;
     }
+
     userInitiatedInFlight = true;
+
     try {
       await (await getUpdater()).downloadUpdate();
     } catch {
@@ -159,13 +178,16 @@ export function initUpdater(): void {
   handle(IPC.updateSetAuto, async (_event, enabled: boolean): Promise<boolean> => {
     const next = Boolean(enabled);
     getConfigStore().setAutoUpdateEnabled(next);
+
     if (app.isPackaged) {
       const autoUpdater = await getUpdater();
       autoUpdater.autoDownload = next;
+
       // Turned on while an update is already known — start fetching it now. This is a user
       // action, so let a download error surface (flag held for the download's lifetime).
       if (next && lastStatus?.state === "available") {
         userInitiatedInFlight = true;
+
         autoUpdater
           .downloadUpdate()
           .catch(() => {
@@ -176,6 +198,7 @@ export function initUpdater(): void {
           });
       }
     }
+
     return getConfigStore().getAutoUpdateEnabled();
   });
 
@@ -189,6 +212,7 @@ export function initUpdater(): void {
           // best-effort; errors are surfaced via the "error" event
         });
     };
+
     setTimeout(check, LAUNCH_CHECK_DELAY_MS);
     setInterval(check, PERIODIC_CHECK_MS);
   }

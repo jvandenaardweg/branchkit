@@ -20,6 +20,7 @@ describe("activity", () => {
   it("marks the last step of that name as done, also one that has no name of its own", () => {
     const activity = startActivity("roll back", T0);
     const doneSteps = (): string[] => activity.steps.filter((step) => step.done).map((step) => step.label);
+
     for (const event of [
       { data: "stop the apps", type: "step:start" },
       { data: "copy, first try", step: "copy", type: "step:start" },
@@ -27,6 +28,7 @@ describe("activity", () => {
     ] as const) {
       expect(applyEvent(activity, event)).toBe(true);
     }
+
     expect(doneSteps()).toEqual([]);
     applyEvent(activity, { bytes: 1, data: "1 MB", type: "progress" });
     expect(applyEvent(activity, { data: "copied", step: "copy", type: "step:done" })).toBe(true);
@@ -73,6 +75,7 @@ describe("busyLines", () => {
     applyEvent(restore, { bytes: 1, data: "1 MB / ~4 MB (25%)", totalBytes: 4, type: "progress" });
 
     expect(busyLines([], T0)).toEqual([]);
+
     expect(busyLines([restore, startActivity("save checkpoint: shop_dev_x", T0 + 3000)], T0 + 5000)).toEqual([
       `⠋ back up shop_development  ${"█".repeat(5)}${"░".repeat(15)} 1 MB / ~4 MB (25%)  ·  5s`,
       "⠋ save checkpoint: shop_dev_x  ·  2s",
@@ -96,6 +99,7 @@ describe("failureText", () => {
     expect(failureText(new Error("pg_restore exited with code 1"), activity)).toBe(
       "error: pg_restore exited with code 1 — pg_restore: error: unsupported version (1.16) in file header"
     );
+
     expect(failureText(new Error("refusing: pinned"), activity)).toBe("error: refusing: pinned");
   });
 
@@ -105,6 +109,7 @@ describe("failureText", () => {
 
   it("adds core's way back when a promote failed halfway", () => {
     const activity = startActivity("promote to base: shop_dev_feature", 0);
+
     applyEvent(activity, {
       data: 'restore from "shop_development_bak_20261223060457".',
       type: "error",

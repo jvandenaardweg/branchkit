@@ -81,6 +81,7 @@ describe("planAutoProvision — ensures", () => {
         worktree({ path: "/wt/collision", slugCollisionBranches: ["feature/foo", "feature-foo"] }),
       ],
     });
+
     expect(planAutoProvision(g, SETTINGS, {}, NOW).ensures).toEqual([]);
   });
 
@@ -89,9 +90,11 @@ describe("planAutoProvision — ensures", () => {
     expect(planAutoProvision(graph({ reachable: false, worktrees: wt }), SETTINGS, {}, NOW).ensures).toEqual([]);
     expect(planAutoProvision(graph({ snapshot: null, worktrees: wt }), SETTINGS, {}, NOW).ensures).toEqual([]);
     const snapshotGone = graph({ worktrees: wt });
+
     if (snapshotGone.snapshot) {
       snapshotGone.snapshot.exists = false;
     }
+
     expect(planAutoProvision(snapshotGone, SETTINGS, {}, NOW).ensures).toEqual([]);
     expect(planAutoProvision(graph({ worktrees: wt }), { ...SETTINGS, autoEnsure: false }, {}, NOW).ensures).toEqual([]);
   });
@@ -118,6 +121,7 @@ describe("planAutoProvision — ensures", () => {
       "ensure:/wt/foo": { attempts: 2, lastAt: NOW },
       "ensure:/wt/vanished": { attempts: 1, lastAt: NOW },
     };
+
     const plan = planAutoProvision(graph({ worktrees: [worktree({ dbExists: true })] }), SETTINGS, state, NOW);
     expect(plan.nextState).toEqual({});
   });
@@ -141,6 +145,7 @@ describe("planAutoProvision — drops", () => {
         orphan("app_dev_ours"),
       ],
     });
+
     expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_ours"]);
     expect(planAutoProvision(g, { ...SETTINGS, autoDrop: false }, {}, NOW).drops).toEqual([]);
   });
@@ -154,6 +159,7 @@ describe("planAutoProvision — drops", () => {
     const g = graph({
       orphans: [orphan("app_dev_gone"), orphan("app_dev_gone_shadow", { shadowOf: "app_dev_gone", clonedAt: "x" })],
     });
+
     expect(planAutoProvision(g, SETTINGS, {}, NOW).drops).toEqual(["app_dev_gone"]);
   });
 
@@ -190,6 +196,7 @@ describe("notification copy", () => {
       title: "Auto-provision failed",
       body: "feature/foo: unknown error",
     });
+
     expect(dropNotification("app_dev_gone")({ code: 1 })).toEqual({
       title: "Auto-drop failed",
       body: "app_dev_gone: unknown error",

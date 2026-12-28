@@ -8,6 +8,7 @@ const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
+
   return () => {
     listeners.delete(listener);
   };
@@ -15,6 +16,7 @@ function subscribe(listener: () => void): () => void {
 
 function write(key: string, value: unknown): void {
   cache.set(key, value);
+
   for (const listener of listeners) {
     listener();
   }
@@ -39,6 +41,7 @@ export function useCachedIpcValue<T>(
   // per key so the mount-and-focus effect doesn't re-run (and re-fetch) on each render.
   const loadRef = useRef(load);
   const onErrorRef = useRef(onError);
+
   useEffect(() => {
     loadRef.current = load;
     onErrorRef.current = onError;
@@ -58,6 +61,7 @@ export function useCachedIpcValue<T>(
     const update = () => void reload();
     update();
     window.addEventListener("focus", update);
+
     return () => window.removeEventListener("focus", update);
   }, [reload]);
 

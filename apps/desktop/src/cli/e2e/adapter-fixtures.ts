@@ -59,6 +59,7 @@ export const prismaFixture: AdapterFixture = {
     const migrationsDir = join(dir, "prisma", "migrations");
     await mkdir(migrationsDir, { recursive: true });
     await writeFile(join(migrationsDir, "migration_lock.toml"), 'provider = "postgresql"\n');
+
     for (const name of names) {
       const dirForName = join(migrationsDir, name);
       await mkdir(dirForName, { recursive: true });
@@ -68,6 +69,7 @@ export const prismaFixture: AdapterFixture = {
 
   async seedLedger(run, db, names) {
     await run(db, PRISMA_LEDGER_DDL);
+
     for (const name of names) {
       await run(
         db,
@@ -80,6 +82,7 @@ export const prismaFixture: AdapterFixture = {
 
   async seedUnfinished(run, db, name) {
     await run(db, PRISMA_LEDGER_DDL);
+
     await run(
       db,
       `INSERT INTO _prisma_migrations (id, checksum, finished_at, migration_name, applied_steps_count)
@@ -90,6 +93,7 @@ export const prismaFixture: AdapterFixture = {
 
   async countApplied(run, db) {
     const rows = await run(db, "SELECT count(*)::int AS c FROM _prisma_migrations WHERE finished_at IS NOT NULL");
+
     return Number(rows[0].c);
   },
 };
@@ -130,24 +134,29 @@ export const drizzleFixture: AdapterFixture = {
     const drizzleDir = join(dir, "drizzle");
     const metaDir = join(drizzleDir, "meta");
     await mkdir(metaDir, { recursive: true });
+
     for (const tag of names) {
       await writeFile(join(drizzleDir, `${tag}.sql`), drizzleSql(tag));
     }
+
     // Rewritten wholesale each call, matching how drizzle-kit regenerates the journal.
     const journal = {
       version: "7",
       dialect: "postgresql",
       entries: names.map((tag) => ({ idx: drizzleIdx(tag), version: "7", when: drizzleWhen(tag), tag, breakpoints: true })),
     };
+
     await writeFile(join(metaDir, "_journal.json"), `${JSON.stringify(journal, null, 2)}\n`);
   },
 
   async seedLedger(run, db, names) {
     await run(db, "CREATE SCHEMA IF NOT EXISTS drizzle;");
+
     await run(
       db,
       'CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);'
     );
+
     for (const tag of names) {
       // Idempotent by created_at (the primary key the adapter maps via), so re-seeding a
       // superset appends only the new rows.
@@ -162,6 +171,7 @@ export const drizzleFixture: AdapterFixture = {
 
   async countApplied(run, db) {
     const rows = await run(db, 'SELECT count(*)::int AS c FROM "drizzle"."__drizzle_migrations"');
+
     return Number(rows[0].c);
   },
 };

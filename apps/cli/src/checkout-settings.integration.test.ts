@@ -22,6 +22,7 @@ suite("a project with settings of its own", () => {
   const read = (...path: string[]): string => readFileSync(join(...path), "utf8");
   const saved = (): string => join(project.repo, ".git", "branchkit.json");
   const write = (dir: string, content: object): void => writeFileSync(join(dir, "branchkit.json"), JSON.stringify(content));
+
   /** Has it on the main branch, as a pull does. */
   function commit(content: object): void {
     write(project.repo, content);
@@ -42,6 +43,7 @@ suite("a project with settings of its own", () => {
     expect(early).toMatchObject({ code: 2, err: expect.stringContaining("until then, run `branchkit init --env-key POSTGRES_URL`") });
     await ok("init", "--no-snapshot", "--env-key", "POSTGRES_URL", "--worktree", hotfix);
     expect((await ok("status", "--worktree", hotfix)).err).not.toContain("error");
+
     for (const file of [saved(), join(hotfix, "branchkit.json")]) {
       rmSync(file);
     }
@@ -50,6 +52,7 @@ suite("a project with settings of its own", () => {
     await ok("new", "--worktree", hotfix);
     expect(existsSync(saved())).toBe(false);
     expect(read(hotfix, ".env")).toContain(`POSTGRES_URL=${uriFor("shop_dev_hotfix")}`);
+
     expect(JSON.parse((await ok("env", "--json", "--worktree", hotfix)).out)).toMatchObject({
       env: { POSTGRES_URL: uriFor("shop_dev_hotfix") },
     });
@@ -68,9 +71,11 @@ suite("a project with settings of its own", () => {
   it("finds the base in the env file that the project names", async () => {
     const { hotfix, repo } = project;
     writeFileSync(join(repo, ".env"), "");
+
     for (const dir of [repo, hotfix]) {
       mkdirSync(join(dir, "apps", "web"), { recursive: true });
     }
+
     writeFileSync(join(repo, "apps", "web", ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
     commit({ envFile: "apps/web/.env" });
     // The file of another app, with the same variable.
@@ -106,6 +111,7 @@ suite("a project with settings of its own", () => {
 
   it("never gets a password in a file that git would take along", async () => {
     const { hotfix, repo } = project;
+
     for (const [envFile, why] of [
       ["config.env", "git does not ignore config.env, which the project's branchkit.json names — add it to .gitignore"],
       [".gitignore", "the project's branchkit.json names that file"],
@@ -115,6 +121,7 @@ suite("a project with settings of its own", () => {
       const { code, err } = await cli(["new", "--worktree", hotfix]);
       expect([code, err]).toEqual([2, expect.stringContaining(why)]);
     }
+
     // To git, `:/safe.env` is a pattern for the file `safe.env`, which it does ignore.
     mkdirSync(join(hotfix, ":"));
     writeFileSync(join(hotfix, ".gitignore"), ".env*\n/safe.env\n");
@@ -145,20 +152,24 @@ suite("a project with settings of its own", () => {
   it("checks the migrations that it names, and refuses what needs them while they are not there", async () => {
     const { feature, repo } = project;
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+
     for (const name of ["a", "b"]) {
       mkdirSync(join(repo, name, "drizzle", "meta"), { recursive: true });
       writeFileSync(join(repo, name, "drizzle", "meta", "_journal.json"), JSON.stringify({ dialect: "postgresql", entries: [] }));
     }
+
     commit({ migrations: "b/drizzle" });
     expect((await cli(["promote", "--yes", "--worktree", feature])).err).toMatch(/checked: +b\/drizzle\n +not checked: +a\/drizzle/);
 
     commit({ migrations: "db" });
     const why = "there are no Prisma or Drizzle migrations for Postgres in db, which branchkit.json names as their folder";
     expect((await ok("ls", "--worktree", feature)).err).toContain(`warning: ${why}. Until that is right, promote and merge refuse`);
+
     expect(await cli(["promote", "--yes", "--worktree", feature])).toMatchObject({
       code: 2,
       err: expect.stringContaining(`refusing to promote: ${why}`),
     });
+
     expect(await cli(["merge", "feature", "--yes", "--worktree", repo])).toMatchObject({
       code: 2,
       err: expect.stringContaining(`refusing to merge: ${why}`),
@@ -181,9 +192,11 @@ suite("a project with settings of its own", () => {
 
     await project.sql("shop_dev_feature", "INSERT INTO item VALUES (4)");
     const second = await merge("--skip", "other");
+
     expect(second.err).toContain(
       'note: --skip other was for this merge only. For all of them, put "merge": {"skip":["other"]} in branchkit.json'
     );
+
     expect(JSON.parse(read(saved()))).not.toHaveProperty("merge");
   }, 60_000);
 
@@ -191,12 +204,14 @@ suite("a project with settings of its own", () => {
     it("shows what the project says, and offers only the rest to change", async () => {
       const { repo } = project;
       commit({ envFile: ".env.shared", envKey: "POSTGRES_URL", migrations: "db" });
+
       const { frames, saved: isSaved } = await guided(
         // Down from the base: right on to the tools. Then the summary, and past the offers.
         [...key("e", "down", "return", "escape", "escape", "return"), ...key("down", "down", "return")],
         { worktree: repo },
         { snapshot: false }
       );
+
       const all = frames.join("");
       expect(all).toMatch(/Env file +\.env\.shared +from branchkit\.json, ignored by git/);
       expect(all).toMatch(/Variable +POSTGRES_URL +from branchkit\.json/);
@@ -215,10 +230,12 @@ suite("a project with settings of its own", () => {
       const init = (...flags: string[]) => cli(["init", "--no-snapshot", ...flags, "--worktree", repo]);
       await init("--url", uriFor("shop"), "--env-path", ".env.mine", "--env-key", "MY_URL");
       commit({ envFile: ".env.shared", envKey: "POSTGRES_URL" });
+
       expect(await init("--env-key", "MY_URL")).toMatchObject({
         code: 2,
         err: "error: envKey is POSTGRES_URL in the project's branchkit.json. Change it there, for everyone",
       });
+
       expect((await init("--env-path", ".env")).err).toContain("envFile is .env.shared in the project's branchkit.json");
       expect(await init("--env-path", "./.env.shared", "--env-key", "POSTGRES_URL")).toMatchObject({ code: 0 });
       expect(JSON.parse(read(saved()))).toMatchObject({ injection: { key: "MY_URL", targetFile: ".env.mine" } });

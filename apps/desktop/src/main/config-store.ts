@@ -94,6 +94,7 @@ function toSummary(stored: StoredProject): ProjectSummary {
  */
 function validate(input: ProjectInput): void {
   const result = projectInputSchema.safeParse(input);
+
   if (!result.success) {
     throw new Error(result.error.issues[0].message);
   }
@@ -121,6 +122,7 @@ export class ConfigStore {
 
   private readAll(): StoredProject[] {
     this.projectsCache ??= this.persistence.read();
+
     return this.projectsCache;
   }
 
@@ -131,10 +133,12 @@ export class ConfigStore {
 
   private decrypt(cipher: string): string {
     let plain = this.decryptCache.get(cipher);
+
     if (plain === undefined) {
       plain = this.secrets.decrypt(cipher);
       this.decryptCache.set(cipher, plain);
     }
+
     return plain;
   }
 
@@ -145,9 +149,11 @@ export class ConfigStore {
   /** Full config including the decrypted secret — main-process only. */
   get(id: string): ProjectConfig | null {
     const stored = this.readAll().find((p) => p.id === id);
+
     if (!stored) {
       return null;
     }
+
     return {
       ...publicFields(stored),
       baseConnectionString: stored.encryptedConnection ? this.decrypt(stored.encryptedConnection) : "",
@@ -159,15 +165,18 @@ export class ConfigStore {
     validate({ ...input, naming });
     const stored = buildStored(input, naming, input.baseConnectionString ? this.encrypt(input.baseConnectionString) : null, this.makeId());
     this.writeAll([...this.readAll(), stored]);
+
     return toSummary(stored);
   }
 
   update(id: string, input: ProjectInput): ProjectSummary {
     const projects = [...this.readAll()];
     const index = projects.findIndex((p) => p.id === id);
+
     if (index === -1) {
       throw new Error(`project not found: ${id}`);
     }
+
     const existing = projects[index];
     const naming = this.resolveNaming(input, existing);
     validate({ ...input, naming });
@@ -176,6 +185,7 @@ export class ConfigStore {
     const updated = buildStored(input, naming, encryptedConnection, id);
     projects[index] = updated;
     this.writeAll(projects);
+
     return toSummary(updated);
   }
 
@@ -219,6 +229,7 @@ export class ConfigStore {
   private resolveNaming(input: ProjectInput, existing?: StoredProject): NamingSettings {
     const connection = input.baseConnectionString || (existing?.encryptedConnection ? this.decrypt(existing.encryptedConnection) : "");
     const derived = connection ? dbNameFromConnectionString(connection) : null;
+
     return derived ? { ...input.naming, baseDbName: derived } : input.naming;
   }
 
@@ -226,6 +237,7 @@ export class ConfigStore {
     if (!this.secrets.available()) {
       throw new Error("secure storage is unavailable — cannot persist the connection secret");
     }
+
     return this.secrets.encrypt(plain);
   }
 }
@@ -233,8 +245,10 @@ export class ConfigStore {
 /** The project or a thrown "not found" — for handlers where a missing id is caller error. */
 export function requireProject(store: ConfigStore, id: string): ProjectConfig {
   const project = store.get(id);
+
   if (!project) {
     throw new Error(`project not found: ${id}`);
   }
+
   return project;
 }

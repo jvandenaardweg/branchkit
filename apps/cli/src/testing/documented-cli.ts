@@ -18,21 +18,28 @@ interface Shape {
 /** `{a, b: [{c}], d: {e}}`, as the README writes it. */
 function parseShape(text: string): Shape {
   let at = 0;
+
   const read = (): Shape => {
     const shape: Shape = {};
     at += 1;
+
     while (text[at] !== "}") {
       const [, key, open] = /^[,\s]*(\w+)(?:: (\[?(?=\{)))?/.exec(text.slice(at)) ?? [];
+
       if (key === undefined) {
         throw new Error(`the README has a shape that can't be read: ${text}`);
       }
+
       at += (/^[,\s]*\w+(?:: \[?(?=\{))?/.exec(text.slice(at)) as RegExpExecArray)[0].length;
       shape[key] = open === undefined ? null : read();
       at += open === "[" ? 1 : 0;
     }
+
     at += 1;
+
     return shape;
   };
+
   return read();
 }
 
@@ -49,10 +56,13 @@ function mismatches(shape: Shape, value: unknown, path = ""): string[] {
   if (value === null) {
     return [];
   }
+
   if (Array.isArray(value)) {
     return value.flatMap((item) => mismatches(shape, item, `${path}[]`));
   }
+
   const object = value as Record<string, unknown>;
+
   return [
     ...Object.keys(shape).flatMap((key) => (key in object ? [] : [`${path}.${key} is missing`])),
     ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in the README`])),
@@ -66,28 +76,39 @@ export const seen = new Set<string>();
 /** Throws when `text`, which `argv` printed, is not what the README says. */
 function check(argv: string[], code: number, printed: string[]): void {
   const said = `${argv.join(" ")} printed ${printed.join("\n") || "nothing"}`;
+
   if (printed.length !== 1) {
     throw new Error(`stdout is not one JSON object: ${said}`);
   }
+
   const result = JSON.parse(printed[0]) as Record<string, unknown>;
+
   if ("error" in result) {
     const isCoded = ERROR_CODES.some((known) => known === result.code);
+
     if (Object.keys(result).join(",") !== "error,code,refused" || !isCoded || result.refused !== (code === 2) || code === 0) {
       throw new Error(`not how a failure is told, with exit ${code}: ${said}`);
     }
+
     return;
   }
+
   const words = argv.filter((word) => /^[a-z]/.test(word));
+
   const verb = words.includes("checkpoint")
     ? `checkpoint ${words[words.indexOf("checkpoint") + 1]}`
     : // Bare `branchkit` prints the list.
       (words.find((word) => VERBS.has(word)) ?? (words.length === 0 ? "ls" : undefined));
+
   const shapes = [...documented].filter(([name]) => name === verb || name.startsWith(`${verb} `));
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
+
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
     throw new Error(`the README does not say what this prints: ${said}`);
   }
+
   const fits = wrong.find(({ found }) => found.length === 0);
+
   if (fits) {
     seen.add(fits.name);
   } else if (shapes.length > 0) {
@@ -103,6 +124,7 @@ const OTHER_OUTPUT = new Set(["run", "skill"]);
 
 export async function runCli(argv: string[], io: Io): Promise<number> {
   const out: string[] = [];
+
   const kept: Io = {
     ...io,
     out(line) {
@@ -110,13 +132,16 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
       io.out(line);
     },
   };
+
   const own = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
   // Nobody is asked anything with --json, so another process can do it. What `run` starts writes to this one's stdout.
   const built = own.includes("--json") && !own.includes("run") ? PROGRAM : null;
   const code = await (built === null ? program.runCli(argv, kept) : runProgram(built, argv, kept));
+
   if (own.includes("--json") && !own.some((word) => OTHER_OUTPUT.has(word))) {
     check(own, code, out);
   }
+
   return code;
 }
 
@@ -124,6 +149,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
 export async function invoke(argv: string[], io: Partial<Io> = {}): Promise<{ code: number; err: string; out: string }> {
   const err: string[] = [];
   const out: string[] = [];
+
   const code = await runCli(argv, {
     color: false,
     confirm: () => Promise.resolve(false),
@@ -131,5 +157,6 @@ export async function invoke(argv: string[], io: Partial<Io> = {}): Promise<{ co
     out: (line) => out.push(line),
     ...io,
   });
+
   return { code, err: err.join("\n"), out: out.join("\n") };
 }

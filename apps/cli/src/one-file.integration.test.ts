@@ -35,6 +35,7 @@ const SCHEMA = `
   CREATE FUNCTION shout(text) RETURNS text LANGUAGE sql AS 'SELECT upper($1)';
   INSERT INTO author (name, mood, extra) VALUES ('Ada', 'happy', '{"a": [1, null]}'), (E'tab\\there\\nand a line', 'zażółć', NULL);
   INSERT INTO book (author_id, title) SELECT 1 + n % 2, 'Book ' || n FROM generate_series(1, 5000) n;`;
+
 const CONTENTS = `
   SELECT (SELECT md5(string_agg(author::text, '|' ORDER BY id)) FROM author) AS authors,
     (SELECT md5(string_agg(titles::text, '|' ORDER BY title, name)) FROM titles) AS titles,
@@ -50,11 +51,14 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   const branchkit = (cwd: string, ...args: string[]): { code: number | null; err: string; out: string } => {
     const { error, status, stderr, stdout } = spawnSync(PROGRAM as string, args, { cwd, encoding: "utf8", env });
+
     if (error) {
       throw error;
     }
+
     return { code: status, err: stderr, out: stdout };
   };
+
   const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", env, stdio: "pipe" });
 
   beforeAll(async () => {
@@ -62,9 +66,11 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     // Not /usr/bin, where a Linux has Node and pg_dump as well.
     const bin = join(tmp, "bin");
     mkdirSync(bin);
+
     for (const name of ["git", "sh"]) {
       symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), join(bin, name));
     }
+
     env = { GIT_CONFIG_NOSYSTEM: "1", HOME: join(tmp, "home"), PATH: bin, TMPDIR: tmp };
     mkdirSync(env.HOME);
 
@@ -82,6 +88,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
     for (const { datname } of await sql("postgres", String.raw`SELECT datname FROM pg_database WHERE datname LIKE '%onefile\_%'`)) {
       await sql("postgres", `DROP DATABASE "${String(datname)}" WITH (FORCE)`);
     }
+
     rmSync(tmp, { force: true, recursive: true });
   });
 
@@ -134,32 +141,40 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   it("encrypts when the connection asks for it, and then never copies in plain text", async () => {
     const [key, cert, other] = ["key.pem", "cert.pem", "other.pem"].map((name) => join(tmp, name));
+
     for (const [subject, out] of [
       ["localhost", cert],
       ["other", other],
     ]) {
       const names = ["-subj", `/CN=${subject}`, "-addext", `subjectAltName=DNS:${subject}`];
       const keyout = out === cert ? key : join(tmp, "other-key.pem");
+
       execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", ...names, "-keyout", keyout, "-out", out], {
         stdio: "pipe",
       });
     }
+
     /** The exit code of a command that only has to connect. */
     const connects = (host: string, params: string): number | null => {
       const url = new URL(uriFor("onefile_development"));
       url.hostname = host;
+
       return branchkit(join(tmp, "feature"), "ls", "--url", `${url.toString()}?${params}`).code;
     };
+
     expect(connects("localhost", "sslmode=disable")).toBe(0);
     expect(connects("localhost", "sslmode=require")).toBe(1);
+
     for (const [name, file] of [
       ["server.key", key],
       ["server.crt", cert],
     ]) {
       await putOnServer((text) => sql("postgres", text), name, readFileSync(file, "utf8"));
     }
+
     await sql("postgres", "ALTER SYSTEM SET ssl = on");
     await sql("postgres", "SELECT pg_reload_conf()");
+
     try {
       const feature = join(tmp, "feature");
       env.PGSSLMODE = "no-verify";
@@ -204,6 +219,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
 
   it("replaces itself by a newer one, while it runs", async () => {
     const releases = await startReleases("0.0.1");
+
     try {
       const own = join(dirname(releases.installed), "branchkit");
       copyFileSync(PROGRAM as string, own);

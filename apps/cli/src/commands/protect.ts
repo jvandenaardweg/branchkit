@@ -11,6 +11,7 @@ export function runProtect(globals: Globals, io: Io, name: string | undefined, p
   return withTarget(globals, io, async (target) => {
     const database = await meantDb(target, name, pinned ? "protect" : "unprotect");
     await setWorktreeDbProtected(target.ctx.connector, target.naming, database, pinned);
+
     print(
       globals,
       io,

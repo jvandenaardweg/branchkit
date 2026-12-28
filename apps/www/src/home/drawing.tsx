@@ -11,8 +11,10 @@ import type { CSSProperties, ReactNode } from "react";
 export type Ink = "q" | "w" | "g" | "r" | "a";
 
 const names = (...list: (string | false | undefined)[]) => list.filter(Boolean).join(" ");
+
 const time = (at?: number, takes?: number) =>
   at === undefined ? undefined : ({ "--t": `${at}s`, "--l": takes && `${takes}s` } as CSSProperties);
+
 const lit = (at?: number) => at !== undefined && "lit";
 export const round = (value: number) => Math.round(value * 10) / 10;
 
@@ -92,6 +94,7 @@ interface Run {
   at?: number;
   takes?: number;
 }
+
 /** Something bright that runs along a line. */
 export function Tip({ d, at = 0, takes = 0.7 }: Run) {
   return <path className="tip" pathLength={1} d={d} style={{ ...time(at, takes), "--tip": TIP / takes } as CSSProperties} />;
@@ -140,6 +143,7 @@ export function Database({
   const rim = (layer: number) => `M${left} ${round(top + third * layer)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * layer)}`;
   const lid = `M${left} ${round(top)}A${rx} ${ry} 0 0 1 ${right} ${round(top)}A${rx} ${ry} 0 0 1 ${left} ${round(top)}`;
   const wall = `V${round(top + third * 3)}A${rx} ${ry} 0 0 0 ${right} ${round(top + third * 3)}V${round(top)}`;
+
   return <path className={names(ink, dashed && "dash", lit(at))} d={`${lid}${wall}${rim(1)}${rim(2)}`} style={time(at)} />;
 }
 
@@ -218,7 +222,9 @@ export function Icon({ name, x, y, size, ink, at }: { name: IconName; x: number;
   if (name === "database") {
     return <Database x={x} y={y} width={size} ink={ink} at={at} />;
   }
+
   const scale = size / 24;
+
   return (
     <g className={names(ink, lit(at))} style={time(at)}>
       <path transform={`translate(${x - size / 2} ${y - size / 2}) scale(${scale})`} strokeWidth={1.5 / scale} d={ICONS[name]} />
@@ -263,6 +269,7 @@ export function Fade({
   at?: number;
 }) {
   const id = useId();
+
   return (
     <>
       <Gone at={at + 0.7}>
@@ -297,6 +304,7 @@ export function Layer({
 }) {
   const [rx, ry] = [width / 2, round(width * 0.12)];
   const [left, right] = [x - rx, x + rx];
+
   return (
     <path
       className={names(ink, dashed ? "dash" : "tile", lit(at))}
@@ -325,6 +333,7 @@ interface LabelProps {
   at?: number;
   anchor?: "start" | "middle" | "end";
 }
+
 export function Label({ x, y, children, ink, big, at, anchor = "middle" }: LabelProps) {
   return (
     <text className={names(ink, big && "big", lit(at))} x={x} y={y} textAnchor={anchor} style={time(at)}>
@@ -336,6 +345,7 @@ export function Label({ x, y, children, ink, big, at, anchor = "middle" }: Label
 export const Bar = ({ x, y, width }: { x: number; y: number; width: number }) => (
   <rect className="bar" x={round(x)} y={round(y)} width={round(width)} height={6} rx={3} />
 );
+
 const Box = ({ x, y, width, height, r = 4 }: { x: number; y: number; width: number; height: number; r?: number }) => (
   <rect x={round(x)} y={round(y)} width={round(width)} height={round(height)} rx={r} />
 );
@@ -346,16 +356,20 @@ interface Inside {
   w: number;
   h: number;
 }
+
 const Button = ({ x, y, w, h }: Inside) => (
   <rect className="button" x={round(x + w * 0.62)} y={round(y + h * 0.76)} width={round(w * 0.38)} height={round(h * 0.24)} rx={4} />
 );
+
 const APPS = {
   /** A few products, each with a picture and a price. */
   "add-sale": ({ x, y, w, h }: Inside) => {
     const [width, height] = [(w - 16) / 3, (h - 10) / 2];
+
     return [0, 1].flatMap((row) =>
       [0.5, 0.75, 0.6].map((part, column) => {
         const [left, top] = [x + column * (width + 8), y + row * (height + 10)];
+
         return (
           <g key={`${row} ${part}`}>
             <Box x={left} y={top} width={width} height={height - 12} />
@@ -369,6 +383,7 @@ const APPS = {
     <>
       {[0.5, 0.36].map((part, i) => {
         const middle = y + h * (0.13 + i * 0.33);
+
         return (
           <g key={part}>
             <Box x={x} y={middle - 9} width={18} height={18} r={3} />
@@ -385,6 +400,7 @@ const APPS = {
     <>
       {[0.42, 0.3, 0.36].map((part, i) => {
         const top = y + h * (0.08 + i * 0.22) - 3;
+
         return (
           <g key={part}>
             <Bar x={x} y={top} width={w * part} />
@@ -417,6 +433,7 @@ interface Place {
 /** A window with nothing in it, with its middle at x, y. */
 export function Window({ x, y, width, height, at, children }: Place & { at?: number; children?: ReactNode }) {
   const [left, top] = [x - width / 2, y - height / 2];
+
   return (
     <g className={names("q app", lit(at))} style={time(at)}>
       <rect className="tile" x={left} y={top} width={width} height={height} rx={8} />
@@ -432,6 +449,7 @@ export function Window({ x, y, width, height, at, children }: Place & { at?: num
 /** The app of a branch. It stays dim until `at`, when it has a database. */
 export function AppWindow({ app, at, ...place }: Place & { app: keyof typeof APPS; at?: number }) {
   const { x, y, width, height } = place;
+
   return (
     <Window {...place} at={at}>
       <Wake at={at}>{APPS[app]({ x: x - width / 2 + 16, y: y - height / 2 + 40, w: width - 32, h: height - 56 })}</Wake>

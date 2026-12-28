@@ -28,10 +28,13 @@ interface SeedEntry {
 /** Mirror of the setup wizard's ProjectInput assembly for one seed entry. */
 async function inputFor(entry: SeedEntry): Promise<ProjectInput> {
   const baseDbName = dbNameFromConnectionString(entry.connectionString);
+
   if (!baseDbName) {
     throw new Error("connectionString must be a postgres:// URL that names a database");
   }
+
   const inspection = await inspectRepoDir(entry.repoDir);
+
   return {
     name: entry.name,
     repoDir: entry.repoDir,
@@ -51,20 +54,27 @@ async function inputFor(entry: SeedEntry): Promise<ProjectInput> {
 
 export async function seedProjectsFromEnv(store: ConfigStore): Promise<void> {
   const path = process.env.BRANCHKIT_SEED_PROJECTS;
+
   if (!path || store.list().length > 0) {
     return;
   }
+
   let entries: unknown;
+
   try {
     entries = JSON.parse(await readFile(path, "utf8"));
   } catch (error) {
     console.error(`seed-projects: cannot read ${path}:`, error instanceof Error ? error.message : error);
+
     return;
   }
+
   if (!Array.isArray(entries)) {
     console.error(`seed-projects: ${path} must contain a JSON array of {name, repoDir, connectionString}`);
+
     return;
   }
+
   for (const entry of entries as SeedEntry[]) {
     // Per-entry: one bad entry (missing repo, invalid URL) must not block the rest
     // or the app boot; ConfigStore.add applies the shared schema validation.

@@ -26,6 +26,7 @@ declare module "@tanstack/react-router" {
 }
 
 const container = document.querySelector("#root");
+
 if (!container) {
   throw new Error("root container missing");
 }

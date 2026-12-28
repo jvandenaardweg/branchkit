@@ -64,12 +64,15 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
 
   async function fetchAndRecord(projectId: string, repoDir: string): Promise<FetchOriginResult> {
     lastConsideredAt.set(projectId, ports.now());
+
     try {
       const result = await ports.fetchOrigin(repoDir);
       ports.recordAttempt(projectId, { at: ports.now(), error: null, ok: true });
+
       return result;
     } catch (error) {
       ports.recordAttempt(projectId, { at: ports.now(), error: error instanceof Error ? error.message : String(error), ok: false });
+
       throw error;
     }
   }
@@ -77,25 +80,33 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
   /** Fetch every due opted-in project, sequentially; never throws, never notifies. */
   async function cycleOnce(): Promise<void> {
     let attempts = 0;
+
     for (const project of ports.listProjects()) {
       const intervalMs = project.autoFetchIntervalMinutes * 60_000;
+
       if (intervalMs <= 0) {
         continue;
       }
+
       const last = lastConsideredAt.get(project.id);
+
       if (last !== undefined && ports.now() - last < intervalMs) {
         continue; // not due yet — the cycle ran for another project's shorter cadence
       }
+
       // Marked considered even when skipped below, so a due-but-unfetchable project
       // waits out its interval instead of keeping the timer hot.
       lastConsideredAt.set(project.id, ports.now());
+
       // No origin remote → nothing to fetch; skip without recording (not a failure).
       if (!(await ports.hasOriginRemote(project.repoDir).catch(() => false))) {
         continue;
       }
+
       attempts += 1;
       await fetchAndRecord(project.id, project.repoDir).catch(() => {});
     }
+
     if (attempts > 0) {
       ports.refreshTopology();
     }
@@ -110,25 +121,32 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
 
   function scheduleNext(): void {
     clearTimer();
+
     if (!started) {
       return;
     }
+
     // Armed for the earliest next-due project; with nothing enabled there is no timer
     // (a settings change re-enters via runNow). Re-armed only after a cycle completes,
     // so slow fetches never overlap. After a machine sleep it simply fires late on
     // wake — acceptable for freshness.
     const now = ports.now();
     let nextDue = Number.POSITIVE_INFINITY;
+
     for (const project of ports.listProjects()) {
       const intervalMs = project.autoFetchIntervalMinutes * 60_000;
+
       if (intervalMs <= 0) {
         continue;
       }
+
       nextDue = Math.min(nextDue, (lastConsideredAt.get(project.id) ?? now - intervalMs) + intervalMs);
     }
+
     if (nextDue === Number.POSITIVE_INFINITY) {
       return;
     }
+
     cancelTimer = ports.schedule(
       () => {
         void runNow();
@@ -139,11 +157,15 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
 
   async function runNow(): Promise<void> {
     clearTimer();
+
     if (running) {
       queued = true;
+
       return;
     }
+
     running = true;
+
     try {
       do {
         queued = false;
@@ -152,6 +174,7 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
     } finally {
       running = false;
     }
+
     scheduleNext();
   }
 
@@ -160,6 +183,7 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
       if (started) {
         return;
       }
+
       started = true;
       void runNow();
     },
@@ -182,6 +206,7 @@ const defaultService = createFetchService({
   refreshTopology: () => topologyService.refreshNow(),
   schedule: (fn, ms) => {
     const handle = setTimeout(fn, ms);
+
     return () => clearTimeout(handle);
   },
 });

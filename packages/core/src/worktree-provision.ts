@@ -35,6 +35,7 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
     // Before anything is made: a refusal must not leave a database that the env file doesn't name.
     await findShadowDb(ctx, dbName);
   }
+
   if (req.destructive) {
     await createWorktreeDb(ctx, dbName, req.link);
   } else {
@@ -42,12 +43,14 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
   }
 
   let shadowConnectionString: string | undefined;
+
   if (req.shadowDb) {
     const shadowName = await ensureShadowDb(ctx, dbName);
     shadowConnectionString = req.connectionStringForDb(shadowName);
   }
 
   const outcome = await injectConnection(req.injection, req.worktreePath, req.connectionStringForDb(dbName), shadowConnectionString);
+
   // wroteFile implies file mode with a key (injectConnection's own guard).
   if (outcome.wroteFile && req.injection.key) {
     const keys = [req.injection.key, ...(outcome.shadowConnectionString ? [shadowKeyFor(req.injection.key)] : [])].join(", ");
@@ -57,5 +60,6 @@ export async function provisionWorktreeDb(ctx: WorktreeOpsContext, dbName: strin
     // provision looks like it did nothing at the injection step).
     ctx.onEvent({ type: "log", data: `ran command: ${outcome.ranCommand}` });
   }
+
   return { dbName, ...outcome };
 }

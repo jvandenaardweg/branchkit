@@ -20,9 +20,11 @@ let runCounter = 0;
 
 async function handleUpdate(update: TopologyUpdate): Promise<void> {
   const project = getConfigStore().get(update.projectId);
+
   if (!project || (!project.provisioning.autoEnsure && !project.provisioning.autoDrop)) {
     return;
   }
+
   // One auto-run at a time, and never while a user-initiated action is in flight;
   // the post-run refresh (and every future push) re-plans whatever was skipped.
   if (running || actionService.isBusy()) {
@@ -31,15 +33,18 @@ async function handleUpdate(update: TopologyUpdate): Promise<void> {
 
   const plan = planAutoProvision(update.graph, project.provisioning, attemptState, Date.now());
   attemptState = plan.nextState;
+
   if (plan.ensures.length === 0 && plan.drops.length === 0) {
     return;
   }
 
   running = true;
+
   try {
     for (const worktreePath of plan.ensures) {
       const branchLabel = update.graph.worktrees.find((wt) => wt.path === worktreePath)?.branch ?? worktreePath;
       runCounter += 1;
+
       await actionService.runProjectAction({
         projectId: update.projectId,
         runId: `auto_${runCounter}`,
@@ -48,8 +53,10 @@ async function handleUpdate(update: TopologyUpdate): Promise<void> {
         notify: ensureNotification(project.provisioning, project.injection, branchLabel),
       });
     }
+
     for (const dbName of plan.drops) {
       runCounter += 1;
+
       await actionService.runProjectAction({
         projectId: update.projectId,
         runId: `auto_${runCounter}`,

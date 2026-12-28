@@ -15,9 +15,11 @@ export function clipboardTools(platform: NodeJS.Platform, env: Record<string, st
   if (platform === "darwin") {
     return [{ args: [], command: "pbcopy" }];
   }
+
   if (platform === "win32") {
     return [{ args: [], command: "clip" }];
   }
+
   return [
     ...(env.WAYLAND_DISPLAY ? [{ args: [], command: "wl-copy" }] : []),
     ...(env.DISPLAY
@@ -56,6 +58,8 @@ export async function copyToClipboard(
       return "tool";
     }
   }
+
   writeTerminal(osc52(text));
+
   return "terminal";
 }

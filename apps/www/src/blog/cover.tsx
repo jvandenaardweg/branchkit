@@ -14,6 +14,7 @@ export function Cover({ scene }: { scene: Scene }) {
       {scene.things.map(([icon, left, top, ink, number]) => {
         const [x, y] = place(left, top);
         const [right, down] = [left < 0.5 ? -1 : 1, top > 0.6 ? 1 : -1];
+
         return (
           <g key={number}>
             <Box icon={icon} x={x} y={y} size={66} ink={ink} />

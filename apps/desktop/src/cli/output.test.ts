@@ -4,6 +4,7 @@ const readline = vi.hoisted(() => ({
   closed: 0,
   question: vi.fn<(prompt: string) => Promise<string>>(),
 }));
+
 vi.mock("node:readline/promises", () => ({
   createInterface: () => ({
     close: () => {
@@ -60,6 +61,7 @@ describe("confirmDestructive", () => {
 
   it("prompts on a TTY: y/yes accept, anything else declines, readline always closed", async () => {
     setStdinTTY(true);
+
     for (const [answer, expected] of [
       ["y", true],
       ["YES", true],
@@ -69,6 +71,7 @@ describe("confirmDestructive", () => {
       readline.question.mockResolvedValueOnce(answer);
       await expect(confirmDestructive("This DROPS things.", false)).resolves.toBe(expected);
     }
+
     expect(readline.question).toHaveBeenCalledWith("This DROPS things. Continue? [y/N] ");
     expect(readline.closed).toBe(4);
   });
@@ -78,6 +81,7 @@ describe("createEventRenderer (TTY)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -155,9 +159,11 @@ describe("createEventRenderer (TTY)", () => {
 
     const redraws = err.filter((chunk) => chunk.startsWith(CLEAR) && !chunk.endsWith("\n"));
     expect(redraws.length).toBeGreaterThan(0);
+
     for (const chunk of redraws) {
       expect(chunk.slice(CLEAR.length).length).toBeLessThan(40);
     }
+
     // Progress (the live part) survives; the label gives way with an ellipsis.
     const last = redraws[redraws.length - 1];
     expect(last).toContain("12.3 MB / ~99.9 MB (12%)");
@@ -181,9 +187,11 @@ describe("createEventRenderer (TTY)", () => {
     renderer.finish(true);
 
     const redraws = err.filter((chunk) => chunk.startsWith(CLEAR) && !chunk.endsWith("\n"));
+
     for (const chunk of redraws) {
       expect(chunk.slice(CLEAR.length).length).toBeLessThan(20);
     }
+
     expect(redraws[redraws.length - 1]).not.toContain("MB");
   });
 });
@@ -206,9 +214,11 @@ describe("createEventRenderer (piped)", () => {
     const { io, err } = fakeIo({ isTTY: false });
     const renderer = createEventRenderer(io);
     renderer.onEvent({ type: "step:start", step: "s", data: "copy" });
+
     for (let bytes = 10; bytes <= 1000; bytes += 10) {
       renderer.onEvent({ type: "progress", step: "dump-restore", bytes, totalBytes: 1000, data: `${bytes}/1000` });
     }
+
     const progressLines = err.filter((line) => line.includes("/1000"));
     // First event prints immediately (feedback that the copy started), then one per decile.
     expect(progressLines).toHaveLength(11);
@@ -220,9 +230,11 @@ describe("createEventRenderer (piped)", () => {
     const { io, err } = fakeIo({ isTTY: false });
     const renderer = createEventRenderer(io);
     renderer.onEvent({ type: "step:start", step: "s", data: "copy" });
+
     for (let i = 0; i < 90; i++) {
       renderer.onEvent({ type: "progress", step: "dump-restore", bytes: i, totalBytes: null, data: `${i} B copied` });
     }
+
     expect(err.filter((line) => line.includes("copied"))).toHaveLength(3);
   });
 
@@ -239,6 +251,7 @@ describe("defaultIo", () => {
   it("writes stdout lines and raw stderr text to the real streams", () => {
     const outSpy = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     const errSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
     try {
       const io = defaultIo();
       io.writeOut("hello");
@@ -260,12 +273,14 @@ describe("color + spinner edge paths", () => {
     const originalNoColor = process.env.NO_COLOR;
     Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
     process.env.NO_COLOR = "1";
+
     try {
       expect(defaultIo().colorEnabled).toBe(false);
       delete process.env.NO_COLOR;
       expect(defaultIo().colorEnabled).toBe(true);
     } finally {
       Object.defineProperty(process.stderr, "isTTY", { value: originalIsTTY, configurable: true });
+
       if (originalNoColor === undefined) {
         delete process.env.NO_COLOR;
       } else {

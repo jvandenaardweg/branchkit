@@ -22,6 +22,7 @@ const shortAge = (iso: string, now: number): string => formatAge(iso, now).repla
 /** What the ABOUT column says of a row, and whether that is about the work on it. */
 function aboutOf(db: ListedRow): { isWork: boolean; text: string } {
   const other = db.role === "base" ? "the base" : db.idle ? NO_WORK : "–";
+
   return { isWork: db.about !== null, text: db.about === null ? other : escaped(db.about.text) };
 }
 
@@ -44,12 +45,15 @@ function matching(cells: Cell[], find: string, found: ReadonlyMap<string, string
     ...result.obj,
     name: result.highlight((letters) => paint(["cyan", "underline"], letters)).join(""),
   }));
+
   const named = new Set(byName.map(({ db }) => db));
   const all = [...byName, ...cells.filter(({ db }) => found.has(db.name) && !named.has(db))];
+
   return all
     .toSorted((a, b) => Number(found.has(b.db.name)) - Number(found.has(a.db.name)))
     .map((cell) => {
       const [text] = found.get(cell.db.name) ?? [];
+
       return { ...cell, prefix: "", ...(text !== undefined && { about: { isWork: true, text: escaped(text) } }) };
     });
 }
@@ -60,8 +64,10 @@ function matching(cells: Cell[], find: string, found: ReadonlyMap<string, string
  */
 export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: number; find?: string }): TableView {
   const paint = painter(options.color);
+
   const cells = treeLines(dbs).map(({ db, prefix }): Cell => {
     const pill = status(db);
+
     return {
       about: aboutOf(db),
       age: db.at === null ? "–" : shortAge(db.at, options.now),
@@ -75,6 +81,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
       status: pill?.text ?? "",
     };
   });
+
   const width = options.columns;
   const sizeWidth = Math.max(4, ...cells.map((c) => c.size.length));
   const ageWidth = Math.max(3, ...cells.map((c) => c.age.length));
@@ -90,7 +97,9 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
     "dim",
     ["DATABASE".padEnd(nameWidth), "SIZE".padStart(sizeWidth), "AGE".padStart(ageWidth), "STATUS".padEnd(statusWidth), "ABOUT"].join("  ")
   );
+
   const shown = options.find ? matching(cells, options.find, options.found ?? new Map(), paint) : cells;
+
   const rows = shown.map((c) => {
     const { char, style } = glyph(c.db);
     // The end of a long name goes, never the lock.
@@ -99,6 +108,7 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
     const pad = " ".repeat(nameWidth - c.prefix.length - 2 - textWidth(name));
     const statusText = c.pill ? paint(c.pill.style, c.pill.text) : "";
     const about = cut(c.about.text, aboutWidth);
+
     return {
       db: c.db,
       text: [
@@ -110,5 +120,6 @@ export function tableView(dbs: TreeDb[], options: RenderOptions & { columns: num
       ].join("  "),
     };
   });
+
   return { columns, facts: headerFacts(dbs, options), rows };
 }

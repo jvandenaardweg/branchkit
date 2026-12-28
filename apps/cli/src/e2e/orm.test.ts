@@ -20,9 +20,11 @@ const major = systemPgMajor();
 function adviceFor(refusal: string, database: string): string {
   const [, how = ""] = refusal.split(`${database} lacks migrations that `);
   const advice = /`(branchkit run -- [^`]+)`/.exec(how)?.[1];
+
   if (advice === undefined) {
     throw new Error(`nothing for ${database} in: ${refusal}`);
   }
+
   return advice;
 }
 
@@ -33,6 +35,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
   beforeAll(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-orm-")));
   });
+
   afterAll(async () => {
     rmSync(tmp, { force: true, recursive: true });
     // Not in a test: Prisma has one for a moment, while the others run.
@@ -48,8 +51,10 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       const [shop, sale, tax] = ["shop", "shop-add-sale", "shop-fix-tax"].map((name) => join(dir, name));
       const computer = computerIn(dir);
       const { git, json, ok, run } = computer;
+
       const rows = async (db: string, table: string): Promise<string> =>
         (await sql(db, `SELECT * FROM ${table} ORDER BY id`)).map((row) => Object.values(row).map(String).join(" ")).join(", ");
+
       const commit = (path: string, message: string): void => {
         git(path, "add", "-A");
         git(path, "commit", "-q", "-m", message);
@@ -60,6 +65,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
         mkdirSync(dirname(join(shop, name)), { recursive: true });
         writeFileSync(join(shop, name), text);
       }
+
       writeFileSync(join(shop, "package.json"), '{ "type": "module" }\n');
       writeFileSync(join(shop, ".gitignore"), "node_modules\n.env\n.env.local\n");
       writeFileSync(join(shop, ".env"), `DATABASE_URL="${uriFor(base)}"\n`);
@@ -68,11 +74,13 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       await sql("postgres", `CREATE DATABASE ${base}`);
       await tool.migrate(computer, shop, "init");
       commit(shop, "init");
+
       await sql(
         base,
         `INSERT INTO product (name, price) VALUES ('lamp', 10), ('chair', 20), ('rug', 30);
          INSERT INTO customer (name) VALUES ('Ada'), ('Grace')`
       );
+
       await ok(shop, "branchkit init --yes");
 
       // One worktree gets the env file, and there the tool finds the database by itself. The other one has none, and uses `run`.
@@ -80,6 +88,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
         git(shop, "worktree", "add", "-q", "-b", path.replace(`${shop}-`, ""), path);
         installIn(path, tool);
       }
+
       await ok(sale, "cp ../shop/.env .env");
       const saleDb = String((await json(sale, "new")).database);
       const taxDb = String((await json(tax, "new")).database);
@@ -132,10 +141,12 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       commit(tax, "fix tax");
       const pulled = await run(tax, "git -c user.name=t -c user.email=t@example.com merge -q -m main main");
       expect(pulled.code === 0, pulled.out).toBe(tool.settle === undefined);
+
       if (tool.settle) {
         await tool.settle(computer, tax);
         commit(tax, "main");
       }
+
       const behind = await run(tax, "branchkit merge main --yes");
       expect(behind.code).toBe(2);
       await ok(tax, adviceFor(behind.err, taxDb));
@@ -181,6 +192,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
       for (const path of [sale, tax]) {
         git(shop, "worktree", "remove", "--force", path);
       }
+
       git(shop, "branch", "-q", "-D", "new-cart");
       await ok(shop, "branchkit prune --yes");
       const names = (await sql("postgres", "SELECT datname FROM pg_database")).map(({ datname }) => String(datname));

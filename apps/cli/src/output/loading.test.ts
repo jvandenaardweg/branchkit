@@ -13,6 +13,7 @@ const CLEAR = "\u001B[K";
 /** An Io on a terminal of `columns`, and what the terminal then shows: a line per row. */
 function terminal(columns = 80): { io: Io; screen: () => string[] } {
   let rows = [""];
+
   const write = (text: string): void => {
     for (const part of text.replaceAll(CLEAR, "").split(/(\r|\n)/)) {
       if (part === "\n") {
@@ -22,9 +23,11 @@ function terminal(columns = 80): { io: Io; screen: () => string[] } {
       }
     }
   };
+
   const moving = movingLine({ columns, write }, false);
   const print = (line: string): void => moving.print(() => write(`${line}\n`));
   const io: Io = { color: false, confirm: () => Promise.resolve(false), err: print, loading: moving.show, out: print };
+
   return { io, screen: () => rows };
 }
 
@@ -67,11 +70,14 @@ describe("progress", () => {
 describe("whileLoading", () => {
   it("takes its line away when the work fails", async () => {
     const { io, screen } = terminal();
+
     const failing = whileLoading(io, "→ download it", async () => {
       await vi.advanceTimersByTimeAsync(2000);
       expect(screen()).toEqual(["→ download it", "⠋ 2s"]);
+
       throw new Error("no such luck");
     });
+
     await expect(failing).rejects.toThrow("no such luck");
     expect(screen()).toEqual(["→ download it", ""]);
     expect(vi.getTimerCount()).toBe(0);
@@ -81,10 +87,13 @@ describe("whileLoading", () => {
 describe("runCli", () => {
   it("leaves nothing moving after a failure", async () => {
     const { io, screen } = terminal();
+
     io.out = () => {
       progress(io)({ data: "half way", type: "step:start" });
+
       throw new Error("no such luck");
     };
+
     expect(await runCli(["skill"], io)).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
     expect(screen()).toEqual(["→ half way", "error: no such luck", ""]);

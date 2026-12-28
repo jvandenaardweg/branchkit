@@ -10,26 +10,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // node:fs so writeFileSync can be forced to throw for the install-error branches while
 // every other fs call delegates to the real implementation.
 const osState = vi.hoisted(() => ({ home: "/tmp/branchkit-home" }));
+
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
+
   return { ...actual, homedir: () => osState.home };
 });
 
 const fsState = vi.hoisted(() => ({ throwOnWrite: false, throwOnRemove: false, thrown: undefined as unknown }));
+
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
+
   return {
     ...actual,
     writeFileSync: (...args: Parameters<typeof actual.writeFileSync>) => {
       if (fsState.throwOnWrite) {
         throw fsState.thrown;
       }
+
       return actual.writeFileSync(...args);
     },
     rmSync: (...args: Parameters<typeof actual.rmSync>) => {
       if (fsState.throwOnRemove) {
         throw fsState.thrown;
       }
+
       return actual.rmSync(...args);
     },
   };
@@ -57,6 +63,7 @@ function createDevBundle(root: string): string {
   mkdirSync(cliDir, { recursive: true });
   const bundle = join(cliDir, "branchkit.cjs");
   writeFileSync(bundle, "// bundled cli");
+
   return bundle;
 }
 
@@ -73,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   (process as unknown as { resourcesPath: string }).resourcesPath = originalResourcesPath;
+
   if (originalPath === undefined) {
     delete process.env.PATH;
   } else {

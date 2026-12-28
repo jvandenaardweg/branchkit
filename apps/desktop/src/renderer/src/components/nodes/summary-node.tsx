@@ -24,6 +24,7 @@ export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
   const rollup = SEGMENTS.filter(({ tone }) => data.tally[tone] > 0)
     .map(({ label, tone }) => `${data.tally[tone]} ${label}`)
     .join(", ");
+
   return (
     <NodeShell
       accent="muted"

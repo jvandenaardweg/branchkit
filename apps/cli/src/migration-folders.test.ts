@@ -13,18 +13,22 @@ const PRISMA = "migrations/20260101000000_init/migration.sql";
 describe("migrationFolders", () => {
   let repo = "";
   const git = (...args: string[]): string => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+
   const add = (...files: string[]): void => {
     for (const file of files) {
       mkdirSync(dirname(join(repo, file)), { recursive: true });
       writeFileSync(join(repo, file), "");
     }
   };
+
   const folders = async (worktree = repo, named?: string) =>
     migrationFolders({ mainWorktreeRoot: repo, migration: await detectMigration(repo, named) }, worktree);
+
   beforeEach(() => {
     repo = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-folders-")));
     git("init", "-q");
   });
+
   afterEach(() => {
     rmSync(repo, { force: true, recursive: true });
   });
@@ -33,6 +37,7 @@ describe("migrationFolders", () => {
     add(`prisma/${PRISMA}`, "packages/shop/prisma/migrations/migration_lock.toml");
     git("add", "-A");
     add(`packages/auth/prisma/${PRISMA}`, "drizzle/meta/_journal.json", "db/meta/_journal.json");
+
     expect(await folders()).toEqual({
       checked: "prisma/migrations",
       unchecked: ["db", "drizzle", "packages/auth/prisma/migrations", "packages/shop/prisma/migrations"],
@@ -80,10 +85,12 @@ describe("migrationFolders", () => {
     add(`prisma/${PRISMA}`, `packages/auth/prisma/${PRISMA}`, "packages/log/drizzle/meta/_journal.json", deep);
     const others = (...left: string[]) => left.toSorted();
     const [auth, first, log] = ["packages/auth/prisma/migrations", "prisma/migrations", "packages/log/drizzle"];
+
     // The folder itself, or one that it is in.
     for (const named of [auth, "packages/auth"]) {
       expect((await folders(repo, named))?.checked).toBe(auth);
     }
+
     expect((await folders(repo, auth))?.unchecked).toEqual(others(dirname(dirname(deep)), first, log));
     expect((await folders(repo, log))?.checked).toBe(log);
     expect((await folders(repo, "apps/a/b/c/d/e/f/prisma/migrations"))?.checked).toBe("apps/a/b/c/d/e/f/prisma/migrations");

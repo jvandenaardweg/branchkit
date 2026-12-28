@@ -25,9 +25,11 @@ let counted: string[];
 /** The block of commands that starts with `command`. */
 const block = (command: string): HTMLElement => {
   const found = $$(".code:not(.out)").find(({ textContent }) => textContent.startsWith(command));
+
   if (!found) {
     throw new Error(`No block starts with ${command}`);
   }
+
   return found;
 };
 
@@ -41,8 +43,10 @@ const made = (count: number): Article[] =>
     first: i === 2,
     updated: ARTICLES.worktrees.published,
   }));
+
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
+
 /** As in a browser that doesn't let the page copy anything. */
 function blockCopying(): void {
   vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
@@ -54,13 +58,17 @@ beforeEach(async () => {
   // Also stops a smooth scroll that the test before this one started.
   scrollTo({ top: 0, behavior: "instant" });
   const real = window.fetch.bind(window);
+
   vi.spyOn(window, "fetch").mockImplementation((address, options) => {
     if (!String(address).startsWith("/c/")) {
       return real(address, options);
     }
+
     counted.push(String(address));
+
     return Promise.resolve(new Response());
   });
+
   const place = document.createElement("div");
   document.body.append(place);
   root = createRoot(place);
@@ -138,6 +146,7 @@ it("copies the command with the big button, and counts it for the blog", async (
 
 it("names the column of every cell in the table, for phones", () => {
   const [, ...columns] = $$("thead th").map(({ textContent }) => textContent);
+
   for (const row of $$("tbody tr")) {
     expect($$("td", row).map(({ dataset }) => dataset.name)).toEqual(columns);
   }
@@ -210,6 +219,7 @@ describe("the figures", () => {
   it("have one drawing for a phone and one for a desktop, which say the same", () => {
     expect($$(".fig")).toHaveLength(3);
     const words = (drawing: Element) => $$("text", drawing as HTMLElement).map(({ textContent }) => textContent);
+
     for (const figure of $$(".fig")) {
       const [phone, desktop] = $$(".pic", figure);
       expect(words(phone).length).toBeGreaterThan(5);
@@ -223,8 +233,10 @@ describe("the figures", () => {
     await page.viewport(width, 800);
     const drawings = $$(".plate .pic").filter((drawing) => drawing.checkVisibility());
     expect(drawings).toHaveLength(3);
+
     for (const drawing of drawings) {
       const frame = drawing.getBoundingClientRect();
+
       for (const line of $$("text", drawing)) {
         const { left, right } = line.getBoundingClientRect();
         expect(left).toBeGreaterThan(frame.left);
@@ -235,10 +247,13 @@ describe("the figures", () => {
 
   it("have their colors on paper, also when nobody scrolled to them", async () => {
     const last = $$(".fig .pic .g").at(-1) as HTMLElement;
+
     const colorOn = async (media: string) => {
       await cdp().send("Emulation.setEmulatedMedia", { media });
+
       return getComputedStyle(last).color;
     };
+
     expect(last.closest(".in")).toBeNull();
     const waiting = await colorOn("screen");
     const onPaper = await colorOn("print");
@@ -253,16 +268,19 @@ describe("the contents of an article", () => {
   /** A smooth scroll through the whole article takes about a second. */
   const SCROLL = { timeout: 4000 };
   const names = text.contents.map(({ name }) => name);
+
   /** What is marked as read, and where the reader is. */
   const marked = (nav: string) => ({
     past: $$(`${nav} .past`).map(({ textContent }) => textContent),
     now: $$(`${nav} [aria-current]`).map(({ textContent }) => textContent),
   });
+
   const read = () => Number($(".graph").style.getPropertyValue("--read"));
 
   it("follow the reader on a large screen", async () => {
     expect(marked(".graph")).toEqual({ past: [], now: [] });
     expect(read()).toBe(0);
+
     for (const at of [0, 4, names.length - 1]) {
       $$(".graph a")[at].click();
       // Where `scroll-padding-top` puts it. A click before that gets lost here, though not on the website.
@@ -270,6 +288,7 @@ describe("the contents of an article", () => {
       await expect.poll(() => marked(".graph")).toEqual({ past: names.slice(0, at), now: [names[at]] });
       expect(read()).toBeGreaterThan(at / names.length);
     }
+
     scrollTo(0, document.documentElement.scrollHeight);
     await expect.poll(read, SCROLL).toBe(1);
   });
@@ -293,6 +312,7 @@ describe("the contents of an article", () => {
     await page.viewport(390, 800);
     const button = $(".where button");
     expect(button.textContent).toBe("In this article: In this article");
+
     for (const at of [1, 3, names.length - 1]) {
       await userEvent.click(button);
       expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -310,10 +330,13 @@ describe("the contents of an article", () => {
     await page.viewport(390, 700);
     const [bar, list] = [$(".where"), $(".where .list")];
     const links = $$(".where a");
+
     const isInView = (link: HTMLElement) => {
       const [a, b] = [link, list].map((part) => part.getBoundingClientRect());
+
       return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
     };
+
     expect(bar.getBoundingClientRect().top).toBeGreaterThan(300);
     await userEvent.click($(".where button"));
     await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
@@ -412,25 +435,33 @@ describe("the picture of an article", () => {
 describe("the green squares", () => {
   const motion = (value: "reduce" | "no-preference") =>
     cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+
   /** How much of a part of the canvas is green, from 0 to 1. Without a part: all of it. */
   const drawn = (canvas: HTMLCanvasElement, box: DOMRect = canvas.getBoundingClientRect()) => {
     const at = canvas.getBoundingClientRect();
     const [left, top] = [Math.max(box.left, at.left), Math.max(box.top, at.top)];
     const [width, height] = [Math.min(box.right, at.right) - left, Math.min(box.bottom, at.bottom) - top];
+
     if (width < 1 || height < 1) {
       return 0;
     }
+
     const context = canvas.getContext("2d") as CanvasRenderingContext2D;
     const { data } = context.getImageData(left - at.left, top - at.top, width, height);
+
     return data.filter((value, i) => i % 4 === 3 && value > 0).length / (data.length / 4);
   };
+
   const canvases = () => $$(".a-card canvas") as HTMLCanvasElement[];
+
   /** At least this much of the canvas is green, and none of it is behind a text or a button of the same place. */
   async function expectClear(canvas: HTMLCanvasElement, least = 0.01) {
     await expect.poll(() => drawn(canvas)).toBeGreaterThan(least);
     const range = document.createRange();
+
     for (const part of $$(":is(h1, h2, h3, p, .btn)", canvas.parentElement as HTMLElement)) {
       range.selectNodeContents(part);
+
       for (const box of part.matches(".btn") ? [part.getBoundingClientRect()] : range.getClientRects()) {
         expect(drawn(canvas, box as DOMRect)).toBe(0);
       }
@@ -442,10 +473,12 @@ describe("the green squares", () => {
   it.each([320, 390, 700, 1280])("are never behind the text or the button of a card on a screen of %d pixels", async (width) => {
     await motion("reduce");
     await page.viewport(width, 800);
+
     for (const articles of [undefined, made(7)]) {
       await show(<BlogPage articles={articles} />);
       await document.fonts.ready;
       expect(canvases()).toHaveLength(titles().length);
+
       for (const canvas of canvases()) {
         await expectClear(canvas);
       }
@@ -456,12 +489,14 @@ describe("the green squares", () => {
     await motion("reduce");
     await page.viewport(width, 800);
     const long = made(3).map((article, i) => ({ ...article, title: "A long title about databases ".repeat(i + 1) }));
+
     for (const articles of [undefined, made(1), long]) {
       await show(null);
       await show(<FromBlog articles={articles} />);
       await document.fonts.ready;
       const cards = $$(".from-blog li a");
       expect(cards.length).toBeGreaterThan(0);
+
       for (const card of cards) {
         // The subject with the date, and the title: what expectClear looks at.
         expect($$(":is(p, h3)", card)).toHaveLength(2);
@@ -490,12 +525,14 @@ describe("the green squares", () => {
   it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
     await motion("reduce");
     await page.viewport(width, 800);
+
     const long = {
       ...ARTICLES.worktrees,
       slug: "long",
       title: "A long title about databases ".repeat(5),
       description: "More about it. ".repeat(20),
     };
+
     for (const article of [...Object.values(ARTICLES), long]) {
       await show(<ArticlePage article={article} text={text} />);
       await document.fonts.ready;
@@ -522,24 +559,30 @@ describe("the green squares", () => {
 
   it("stay the same around the photo when the screen gets wider", async () => {
     await motion("reduce");
+
     const around = async (width: number) => {
       await page.viewport(width, 800);
       await show(null);
       await show(<AuthorPage />);
       const canvas = $(".about canvas") as HTMLCanvasElement;
       await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+
       return [...(canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, 600, 320).data].join("");
     };
+
     expect(await around(1440)).toBe(await around(1280));
   });
 
   it("are different for every article, and the same every time", async () => {
     await motion("reduce");
+
     const pictures = async () => {
       await show(<BlogPage articles={made(4)} />);
       await expect.poll(() => canvases().every((canvas) => drawn(canvas) > 0)).toBe(true);
+
       return canvases().map((canvas) => canvas.toDataURL());
     };
+
     const first = await pictures();
     expect(new Set(first).size).toBe(4);
     await show(null);
@@ -550,8 +593,10 @@ describe("the green squares", () => {
     const open = async () => {
       await show(null);
       await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+
       return canvases()[0];
     };
+
     await motion("reduce");
     const still = await open();
     await expect.poll(() => drawn(still)).toBeGreaterThan(0);
@@ -563,12 +608,15 @@ describe("the green squares", () => {
     canvas.scrollIntoView({ behavior: "instant" });
     await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
     expect(drawn(canvas)).toBeLessThan(finished);
+
     // After about a second nothing moves any more, and it is the same picture as without motion.
     const isStill = async () => {
       const before = canvas.toDataURL();
       await new Promise((resolve) => setTimeout(resolve, 250));
+
       return canvas.toDataURL() === before;
     };
+
     await expect.poll(isStill, { timeout: 4000 }).toBe(true);
     expect(drawn(canvas)).toBeCloseTo(finished, 2);
   });
@@ -624,6 +672,7 @@ describe("the page of the author", () => {
 describe("the overview", () => {
   it.each([3, 5, 6, 7])("has no gap in its last row with %i articles", async (count) => {
     await show(<BlogPage articles={made(count)} />);
+
     for (const grid of $$(".grid")) {
       const last = $$(".a-card", grid).at(-1) as HTMLElement;
       expect(Math.abs(grid.getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);

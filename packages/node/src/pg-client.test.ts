@@ -35,6 +35,7 @@ const pg = vi.hoisted(() => {
     poolConnect: vi.fn<() => Promise<{ query: unknown; release: unknown }>>(),
     poolEnd: vi.fn<() => Promise<void>>(),
   };
+
   return state;
 });
 
@@ -64,6 +65,7 @@ vi.mock("pg", () => {
       if (event === "error") {
         pg.poolErrorHandlers.push(handler);
       }
+
       return this;
     }
     connect() {
@@ -73,6 +75,7 @@ vi.mock("pg", () => {
       return pg.poolEnd();
     }
   }
+
   return { Client, Pool };
 });
 
@@ -86,6 +89,7 @@ beforeEach(() => {
   pg.poolQuery.mockReset().mockResolvedValue({ rows: [] });
   pg.poolRelease.mockReset();
   pg.poolEnd.mockReset().mockResolvedValue(undefined);
+
   pg.poolConnect.mockReset().mockImplementation(async () => ({
     query: (text: string, values?: unknown[]) => pg.poolQuery(text, values),
     release: (destroy?: boolean) => pg.poolRelease(destroy),
@@ -109,23 +113,30 @@ const NAMING: NamingConfig = {
 function captureConnector(rows: Record<string, unknown>[] = [], serverVersionNum = "160000") {
   const captured: { database?: string; text?: string; values?: unknown[] } = {};
   let versionProbes = 0;
+
   const connector: PgConnector = {
     withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       captured.database = database;
+
       const client: SqlClient = {
         query: <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
           if (text.startsWith("SHOW server_version_num")) {
             versionProbes += 1;
+
             return Promise.resolve({ rows: [{ server_version_num: serverVersionNum }] as unknown as R[] });
           }
+
           captured.text = text;
           captured.values = values;
+
           return Promise.resolve({ rows: rows as R[] });
         },
       };
+
       return fn(client);
     },
   };
+
   return { captured, connector, versionProbes: () => versionProbes };
 }
 
@@ -157,6 +168,7 @@ describe("listDatabases", () => {
         writes: "77",
       },
     ]);
+
     await expect(listDatabases(connector, NAMING)).resolves.toEqual([
       {
         actualCollversion: "2.41",
@@ -192,6 +204,7 @@ describe("listDatabases", () => {
     expect(versionProbes()).toBe(1);
     // The server can be upgraded while the app stays open.
     vi.useFakeTimers({ now: Date.now() + 5 * 60_000, toFake: ["Date"] });
+
     try {
       await listDatabases(connector, NAMING);
       await listDatabases(connector, NAMING);
@@ -235,10 +248,13 @@ describe("createConnector", () => {
   it("connects, runs fn, returns its value, and always ends the client", async () => {
     pg.clientQuery.mockResolvedValue({ rows: [{ n: 1 }] });
     const connector = createConnector("postgres://u:p@localhost:5432/base");
+
     const result = await connector.withClient("app_dev", async (client) => {
       const { rows } = await client.query("SELECT 1");
+
       return rows.length;
     });
+
     expect(result).toBe(1);
     expect(pg.clientConnect).toHaveBeenCalledTimes(1);
     expect(pg.clientEnd).toHaveBeenCalledTimes(1);
@@ -259,9 +275,11 @@ describe("createConnector", () => {
   it("rewrites unreachable-server errors to a friendly message and still ends the client", async () => {
     pg.clientConnect.mockRejectedValue(withCode("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"));
     const connector = createConnector("postgres://u:p@localhost:5432/base");
+
     await expect(connector.withClient("app_dev", async () => "unused")).rejects.toThrow(
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
+
     expect(pg.clientEnd).toHaveBeenCalledTimes(1);
   });
 
@@ -270,6 +288,7 @@ describe("createConnector", () => {
     ["a socket", "postgres://u:p@%2Ftmp%2Fpg:5433/base", "ENOENT", "/tmp/pg:5433"],
   ])("says which server is not running at %s", async (_what, url, code, address) => {
     pg.clientConnect.mockRejectedValue(Object.assign(withCode(`connect ${code}`, code), { syscall: "connect" }));
+
     await expect(createConnector(url).withClient("app_dev", async () => "unused")).rejects.toThrow(
       `Could not connect to Postgres at ${address} — is the database running?`
     );
@@ -282,12 +301,16 @@ describe("createConnector", () => {
 
   describe("in a sandbox", () => {
     afterEach(() => vi.unstubAllEnvs());
+
     const refused = (error: unknown): Promise<string> => {
       pg.clientConnect.mockRejectedValue(error);
       const connector = createConnector("postgres://u:p@localhost:5433/base");
+
       return connector.withClient("app_dev", async () => "unused").catch((thrown: Error) => thrown.message);
     };
+
     const denied = (address: string) => Object.assign(withCode(`connect EPERM ${address}`, "EPERM"), { syscall: "connect" });
+
     // What Node throws for a host with two addresses: no message, and the code of the first.
     const both = Object.assign(new AggregateError([denied("::1:5433"), denied("127.0.0.1:5433")], "unused"), {
       code: "EPERM",
@@ -296,14 +319,17 @@ describe("createConnector", () => {
 
     it("says that the connection is blocked, not that the database is down", async () => {
       vi.stubEnv("CODEX_SANDBOX_NETWORK_DISABLED", undefined);
+
       const message =
         "Not allowed to connect to Postgres at localhost:5433: a sandbox or a firewall blocks it. Run this command outside the sandbox, or let the sandbox connect to that address";
+
       expect(await refused(both)).toBe(message);
       expect(await refused(denied("127.0.0.1:5433"))).toBe(message);
     });
 
     it("names the setting in Codex, also when the sandbox keeps the host from being looked up", async () => {
       vi.stubEnv("CODEX_SANDBOX_NETWORK_DISABLED", "1");
+
       for (const error of [both, withCode("getaddrinfo EAI_AGAIN db", "EAI_AGAIN")]) {
         expect(await refused(error)).toContain("`network_access = true` under `[sandbox_workspace_write]` in ~/.codex/config.toml");
       }
@@ -327,6 +353,7 @@ describe("createPooledConnector", () => {
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     expect(pg.poolConfigs[0]).toMatchObject({ allowExitOnIdle: false, database: "postgres", max: 1, idleTimeoutMillis: 30_000 });
     expect(pg.poolErrorHandlers).toHaveLength(1);
+
     return connector.end();
   });
 
@@ -343,7 +370,9 @@ describe("createPooledConnector", () => {
     pg.poolQuery
       .mockRejectedValueOnce(withCode("terminating connection due to administrator command", "57P01"))
       .mockRejectedValueOnce(withCode("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"));
+
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
+
     await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow(
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
@@ -353,10 +382,13 @@ describe("createPooledConnector", () => {
     pg.poolQuery.mockRejectedValue(new Error("boom"));
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
     let runs = 0;
+
     const failing = connector.withClient("postgres", (client) => {
       runs += 1;
+
       return client.query("SELECT 1");
     });
+
     await expect(failing).rejects.toThrow("boom");
     expect(pg.poolRelease).toHaveBeenCalledWith(true);
     // Only a lost connection is a reason to do it all once more.
@@ -366,6 +398,7 @@ describe("createPooledConnector", () => {
   it("rewrites a non-dropped unreachable pool error to a friendly message", async () => {
     pg.poolQuery.mockRejectedValue(withCode("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"));
     const connector = createPooledConnector("postgres://u:p@localhost:5432/base");
+
     await expect(connector.withClient("postgres", (client) => client.query("SELECT 1"))).rejects.toThrow(
       "Could not connect to Postgres at localhost:5432 — is the database running?"
     );
@@ -391,6 +424,7 @@ describe("serverMajorVersion", () => {
         throw new Error("server unreachable");
       },
     };
+
     await expect(serverMajorVersion(connector)).resolves.toBeNull();
   });
 });
@@ -413,30 +447,39 @@ function routeTestConnectionQuery(opts: {
     if (text.startsWith("SHOW server_version_num")) {
       return { rows: [{ server_version_num: opts.serverVersionNum ?? "160002" }] };
     }
+
     if (text.startsWith("SHOW server_version")) {
       return { rows: [{ server_version: opts.serverVersion ?? "16.2" }] };
     }
+
     if (text.startsWith("SELECT rolcreatedb")) {
       return { rows: [{ rolcreatedb: opts.rolcreatedb ?? true, rolsuper: opts.rolsuper ?? false }] };
     }
+
     if (text.includes("FROM pg_database WHERE datname")) {
       return { rows: opts.dbExists === false ? [] : [{ one: 1 }] };
     }
+
     if (text.includes("_prisma_migrations")) {
       if (opts.prisma === "missing") {
         throw withCode('relation "_prisma_migrations" does not exist', "42P01");
       }
+
       if (opts.prisma === "error") {
         throw withCode("permission denied", "42501");
       }
+
       return { rows: [{ one: 1 }] };
     }
+
     if (text.includes("__drizzle_migrations")) {
       if (opts.drizzle === "missing" || opts.drizzle === undefined) {
         throw withCode('relation "drizzle.__drizzle_migrations" does not exist', "42P01");
       }
+
       return { rows: [{ one: 1 }] };
     }
+
     return { rows: [] };
   };
 }
@@ -447,6 +490,7 @@ describe("testConnection", () => {
   it("reports ok with detected Prisma migrations when the DB exists and the role can CREATE DATABASE", async () => {
     pg.clientQuery.mockImplementation(routeTestConnectionQuery({ prisma: "present" }));
     const result = await testConnection(CONN);
+
     expect(result).toMatchObject({
       ok: true,
       serverVersion: "16.2",
@@ -502,17 +546,22 @@ describe("testConnection", () => {
       if (text.startsWith("SHOW server_version_num")) {
         return { rows: [{ server_version_num: "160002" }] };
       }
+
       if (text.startsWith("SHOW server_version")) {
         return { rows: [] };
       }
+
       if (text.startsWith("SELECT rolcreatedb")) {
         return { rows: [{ rolcreatedb: true, rolsuper: false }] };
       }
+
       if (text.includes("FROM pg_database WHERE datname")) {
         return { rows: [{ one: 1 }] };
       }
+
       return { rows: [{ one: 1 }] };
     });
+
     const result = await testConnection(CONN, [15]);
     expect(result.ok).toBe(true);
     expect(result.serverVersion).toBeUndefined();
@@ -537,9 +586,11 @@ describe("databaseSizeBytes", () => {
     const connector: PgConnector = {
       withClient(database, fn) {
         expect(database).toBe("postgres");
+
         return fn({ query: async () => ({ rows: [{ size: "123456789" }] }) } as unknown as SqlClient);
       },
     };
+
     await expect(databaseSizeBytes(connector, "app_dev")).resolves.toBe(123_456_789);
   });
 
@@ -547,6 +598,7 @@ describe("databaseSizeBytes", () => {
     const empty: PgConnector = {
       withClient: (_db, fn) => fn({ query: async () => ({ rows: [] }) } as unknown as SqlClient),
     };
+
     await expect(databaseSizeBytes(empty, "gone")).resolves.toBeNull();
 
     const failing: PgConnector = {
@@ -554,6 +606,7 @@ describe("databaseSizeBytes", () => {
         throw new Error("unreachable");
       },
     };
+
     await expect(databaseSizeBytes(failing, "app_dev")).resolves.toBeNull();
   });
 });

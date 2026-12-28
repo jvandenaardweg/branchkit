@@ -22,6 +22,7 @@ export function Lines({ scene: { things, lines }, place }: { scene: Scene<Thing 
     const [[, x1, y1], [, x2, y2]] = [things[from], things[to]];
     const middle = (x1 + x2) / 2;
     const [start, ...curve] = [place(x1, y1), place(middle, y1), place(middle, y2), place(x2, y2)];
+
     return <Wire d={`M${start.join(" ")}C${curve.join(" ")}`} ink={ink} key={`${from} ${to}`} />;
   });
 }
@@ -31,6 +32,7 @@ export function Box({ icon, size, ...place }: { icon: IconName; x: number; y: nu
   if (icon === "database") {
     return <DatabaseTile size={size} {...place} />;
   }
+
   return (
     <>
       <Tile size={size} {...place} />

@@ -46,6 +46,7 @@ describe("saved settings", () => {
 
   it("keep the format that every version reads and writes", () => {
     const path = join(tmp(), "branchkit.json");
+
     // As 0.5.0 wrote them: `init`, and `init --env-path apps/web/.envrc --env-key PG_URL` with every other setting.
     const files = [
       { injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: true }, url: URL },
@@ -59,11 +60,13 @@ describe("saved settings", () => {
         url: URL,
       },
     ];
+
     for (const file of files) {
       writeFileSync(path, JSON.stringify(file));
       expect(changeSettings(path, {})).toBe(true);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(file);
     }
+
     expect(readSettings(path)).toMatchObject({ envFile: "apps/web/.envrc", envKey: "PG_URL" });
   });
 
@@ -83,10 +86,13 @@ describe("saved settings", () => {
   it("leave out what is no table's name in the choices for a merge", () => {
     const path = join(tmp(), "branchkit.json");
     const saved = { injection: injectionFor(null, "DATABASE_URL"), url: URL };
+
     const mergeIn = (merge: unknown): unknown => {
       writeFileSync(path, JSON.stringify({ ...saved, merge }));
+
       return readSettings(path)?.merge;
     };
+
     expect(mergeIn({ skip: ["log", null] })).toEqual({ skip: ["log"] });
     expect(mergeIn({ skip: "log" })).toBeUndefined();
     // As 0.5.0 saved what `--ref` said, which is gone.
@@ -134,6 +140,7 @@ describe("the project's file", () => {
       merge: { skip: ["audit"] },
       migrations: "packages/db/prisma/migrations",
     };
+
     expect(parse(all)).toEqual({ content: all, settings: all, warnings: [] });
     expect(parse({})).toEqual({ content: {}, settings: {}, warnings: [] });
     expect(parse({ merge: {} }).settings.merge).toBeUndefined();
@@ -147,8 +154,10 @@ describe("the project's file", () => {
       pgBinDir: "/tmp",
       sharedIds: true,
     };
+
     const { settings, warnings } = parse({ ...own, constructor: 1, envKey: "POSTGRES_URL", "seed\u001B[2J": "x", url: URL });
     expect(settings).toEqual({ envKey: "POSTGRES_URL" });
+
     expect(warnings).toEqual([
       ...Object.keys(own).map(
         (key) => `${key} in branchkit.json does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``
@@ -157,6 +166,7 @@ describe("the project's file", () => {
       String.raw`"seed\x1b[2J" in branchkit.json does nothing: this version of Branchkit does not know it`,
       "url in branchkit.json does nothing: everyone sets that for themselves, with `branchkit init` or `branchkit config`",
     ]);
+
     expect(warnings.join("")).not.toContain("secret");
   });
 

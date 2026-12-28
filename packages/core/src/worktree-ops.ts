@@ -107,6 +107,7 @@ export interface WorktreeOpsContext {
 function assertNotReservedDb(naming: NamingConfig, dbName: string): void {
   if (dbName === naming.baseDbName || dbName === naming.snapshotDbName) {
     const role = dbName === naming.baseDbName ? "base" : "snapshot";
+
     throw new RefusalError(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`, {
       code: "NOT_A_BRANCH_DATABASE",
     });
@@ -133,6 +134,7 @@ export async function step<T>(ctx: Pick<WorktreeOpsContext, "onEvent">, id: stri
   ctx.onEvent({ type: "step:start", step: id, data: label });
   const result = await fn();
   ctx.onEvent({ type: "step:done", step: id, data: label });
+
   return result;
 }
 
@@ -154,6 +156,7 @@ function withSnapshotLock<T>(ctx: WorktreeOpsContext, fn: () => Promise<T>): Pro
 export async function withBranchLock<T>(ctx: WorktreeOpsContext, dbName: string, fn: () => Promise<T>): Promise<T> {
   // The snapshot's name would take the lock that is about to be taken inside this one, and wait for itself.
   assertNotReservedDb(ctx.naming, dbName);
+
   return withDbLock(ctx, dbName, "wait-branch", fn);
 }
 
@@ -161,14 +164,17 @@ async function withDbLock<T>(ctx: WorktreeOpsContext, dbName: string, waitStep: 
   if (!ctx.withLock) {
     return fn();
   }
+
   const waiting = { data: `wait for another branchkit to finish with ${dbName}`, step: waitStep };
   let waited = false;
+
   return ctx.withLock(
     `branchkit:${dbName}`,
     () => {
       if (waited) {
         ctx.onEvent({ type: "step:done", ...waiting });
       }
+
       return fn();
     },
     () => {
@@ -192,6 +198,7 @@ function timestamp(): string {
 async function databaseExists(connector: PgConnector, dbName: string): Promise<boolean> {
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName]);
+
     return rows.length > 0;
   });
 }
@@ -200,6 +207,7 @@ async function databaseExists(connector: PgConnector, dbName: string): Promise<b
 async function databasesExist(connector: PgConnector, dbNames: string[]): Promise<Set<string>> {
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ datname: string }>("SELECT datname FROM pg_database WHERE datname = ANY($1)", [dbNames]);
+
     return new Set(rows.map((row) => row.datname));
   });
 }
@@ -251,9 +259,11 @@ const MAX_ABOUT = 200;
 /** `text` as a description is kept: on one line. Undefined when nothing is left of it. */
 export function cleanDescription(text: string): string | undefined {
   const line = text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
+
   if (line.length > MAX_ABOUT) {
     throw new RefusalError(`a description can have ${MAX_ABOUT} characters, and this one has ${line.length}`, { code: "USAGE" });
   }
+
   return line === "" ? undefined : line;
 }
 
@@ -272,6 +282,7 @@ export async function setWorktreeDbAbout(
   assertKind(dbName, { kind: kindOf(meta) ?? (isBackupDbName(dbName, naming) ? "backup" : undefined) }, ["branch"]);
   // And a database that nothing says Branchkit made stays that.
   await setDbComment(connector, dbName, hasRecord(meta) ? "branch" : undefined, { ...meta, about });
+
   return about ?? null;
 }
 
@@ -308,6 +319,7 @@ async function assertExpendable(connector: PgConnector, dbName: string, expected
   const meta = await readDbMeta(connector, dbName);
   assertKind(dbName, meta, expected);
   assertNotPinned(dbName, meta);
+
   return meta;
 }
 
@@ -338,8 +350,10 @@ async function createDatabaseLike(connector: PgConnector, sourceDb: string, dbNa
       "SELECT pg_encoding_to_char(d.encoding) AS encoding, to_jsonb(d) AS db FROM pg_database d WHERE d.datname = $1",
       [sourceDb]
     );
+
     const [{ db, encoding }] = rows;
     const provider = { b: "builtin", c: "libc", i: "icu" }[db.datlocprovider ?? ""];
+
     const options = {
       ENCODING: encoding,
       LC_COLLATE: db.datcollate,
@@ -348,6 +362,7 @@ async function createDatabaseLike(connector: PgConnector, sourceDb: string, dbNa
       [`${provider}_LOCALE`]: db.datlocale ?? db.daticulocale,
       ICU_RULES: db.daticurules,
     };
+
     const given = Object.entries(options).flatMap(([name, value]) => (value ? [` ${name} ${quoteLiteral(value)}`] : []));
     await client.query(`CREATE DATABASE "${dbName}" TEMPLATE template0${given.join("")} ALLOW_CONNECTIONS false;`);
     // Until cloneViaDump is done: its functions belong to the role that restores them, and run with the rights of that one.
@@ -393,11 +408,13 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
   assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
+
   await ctx.connector.withClient("postgres", async (client) => {
     // A client that was just connecting escapes the disconnect. Postgres lets nobody else in and waits 5 seconds for that one to
     // leave before it refuses, so it is disconnected in the meantime. From base, as a connector can have one connection to
     // `postgres`, which the copy uses.
     let running: Promise<unknown> | null = null;
+
     const late = setInterval(() => {
       running ??= ctx.connector
         .withClient(ctx.naming.baseDbName, (other) => other.query(disconnectClientsSql(fromDb)))
@@ -406,6 +423,7 @@ async function cloneViaTemplate(ctx: WorktreeOpsContext, fromDb: string, toDb: s
           running = null;
         });
     }, LATE_CLIENTS_MS);
+
     try {
       await createFromTemplate(client, fromDb, toDb, disconnectClientsSql(fromDb));
     } finally {
@@ -431,24 +449,30 @@ const LATE_CLIENTS_MS = 500;
 async function createFromTemplate(client: SqlClient, fromDb: string, toDb: string, first?: string): Promise<void> {
   const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num");
   const version = Number(rows[0]?.server_version_num);
+
   const create = async (): Promise<void> => {
     if (first !== undefined) {
       await client.query(first);
     }
+
     await client.query(`CREATE DATABASE "${toDb}" TEMPLATE "${fromDb}"${version >= 150_000 ? " STRATEGY FILE_COPY" : ""};`);
   };
+
   if (version < 180_000) {
     return create();
   }
+
   try {
     await client.query("SET file_copy_method = 'clone';");
     await create();
   } catch (error) {
     await client.query("SET file_copy_method = 'copy';");
+
     // A client in the way (55006) has nothing to do with how the files are copied.
     if ((error as { code?: unknown } | null)?.code === "55006") {
       throw error;
     }
+
     await create();
   }
 }
@@ -459,11 +483,14 @@ async function hasClients(client: SqlClient, dbName: string): Promise<boolean> {
     const { rows } = await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' LIMIT 1", [
       dbName,
     ]);
+
     if (rows.length === 0) {
       return false;
     }
+
     await sleep(100);
   }
+
   return true;
 }
 
@@ -476,17 +503,21 @@ async function cloneViaTemplateIfIdle(ctx: WorktreeOpsContext, fromDb: string, t
   assertSafeIdentifier("source database", fromDb);
   assertSafeIdentifier("target database", toDb);
   await dropDatabase(ctx.connector, toDb);
+
   return ctx.connector.withClient("postgres", async (client) => {
     // Asked first: CREATE DATABASE waits 5 seconds for clients to leave before it refuses.
     if (await hasClients(client, fromDb)) {
       return false;
     }
+
     try {
       await createFromTemplate(client, fromDb, toDb);
+
       return true;
     } catch (error) {
       // A client connected just now, the role does not own `fromDb`, its collation version changed, …
       log(ctx, `could not copy the files of ${fromDb}: ${messageOf(error)}`);
+
       return false;
     }
   });
@@ -516,26 +547,31 @@ async function refreshSnapshotLocked(ctx: WorktreeOpsContext, why?: string): Pro
   await dropDatabase(ctx.connector, staging.base);
   // With a snapshotSync it can be a file copy too, which is only known halfway.
   const method = ctx.snapshotSync ? `full copy${why ? `: ${why}` : ""}` : "pg_dump | pg_restore";
+
   await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} from ${baseDbName} (${method})`, async () => {
     // Read before the copy: a write landing during it then reads as "base changed",
     // never as a snapshot that silently lacks it.
     const baseWrites = await readDbWriteCount(ctx.connector, baseDbName);
     // Without a point (no pg_dump, say) the next clone makes a full copy again.
     const syncPoint = await readSyncPoint(ctx, baseDbName);
+
     // Build beside the snapshot, then swap: a failed or interrupted copy leaves the
     // current snapshot in place (a leftover staging DB is dropped by the next copy).
     if (!(ctx.snapshotSync && (await cloneViaTemplateIfIdle(ctx, baseDbName, staging.snapshot)))) {
       await cloneViaDump(ctx, baseDbName, staging.snapshot);
     }
+
     await stampSnapshot(ctx, staging.snapshot, { baseWrites, syncPoint });
     await installSnapshot(ctx, staging.snapshot);
   });
+
   log(ctx, `snapshot ready: ${snapshotDbName}`);
 }
 
 /** {@link assertOwnSnapshot}, when there is a database of that name. */
 async function assertSnapshotReplaceable({ connector, naming }: WorktreeOpsContext): Promise<void> {
   const meta = (await readDbMetas(connector, [naming.snapshotDbName])).get(naming.snapshotDbName);
+
   if (meta !== undefined) {
     assertOwnSnapshot(naming, meta);
   }
@@ -568,20 +604,25 @@ async function installSnapshot(ctx: WorktreeOpsContext, staging: string): Promis
   const replaced = await readDbMeta(ctx.connector, snapshotDbName);
   const kept = await startNameInUse(ctx, replaced);
   ctx.onSnapshotRebuildStart?.();
+
   if (kept !== null) {
     // At most the unfinished copy of a keepStart that was cut short: the snapshot still has this id.
     await dropDatabase(ctx.connector, kept);
+
     // One string, so one transaction, for the reasons in swapInBase.
     const statements = [
       disconnectClientsSql(snapshotDbName),
       renameDatabaseSql(snapshotDbName, kept),
       renameDatabaseSql(staging, snapshotDbName),
     ];
+
     const swap = () => swapIn(ctx, staging, snapshotDbName, [statements.join("\n")]);
     await swap().catch(retryWhenInUse(swap)).catch(retryWhenInUse(swap));
     log(ctx, `kept the old snapshot as ${kept}: a branch began with it`);
+
     return;
   }
+
   // Two queries: DROP DATABASE cannot run in a transaction block, which one string of statements is.
   await swapIn(ctx, staging, snapshotDbName, [dropDatabaseSql(snapshotDbName), renameDatabaseSql(staging, snapshotDbName)]);
 }
@@ -604,6 +645,7 @@ async function startNameInUse(ctx: WorktreeOpsContext, { clonedFrom, startId }: 
   if (startId === undefined || !isStartInUse(await startUse(ctx.connector, startId))) {
     return null;
   }
+
   return startTarget(ctx.naming, clonedFrom ?? ctx.naming.baseDbName, startId);
 }
 
@@ -618,12 +660,14 @@ const collidesWithProject = (naming: NamingConfig, name: string): boolean =>
 function startTarget(naming: NamingConfig, base: string, startId: string): string {
   const name = startDbName(base, startId);
   assertSafeIdentifier("starting copy", name);
+
   // As with a checkpoint: a name in a catalog pattern would be swept as a clone, or restored as a backup.
   if (collidesWithProject(naming, name)) {
     throw new RefusalError(`refusing to go on: the name "${name}" for a starting copy collides with this project's database naming`, {
       code: "NAME_TAKEN",
     });
   }
+
   return name;
 }
 
@@ -653,24 +697,31 @@ async function findStart(
   meta: DbMeta
 ): Promise<{ dbName: string; meta: DbMeta; shared: boolean }> {
   const { baseDbName, snapshotDbName } = ctx.naming;
+
   if (meta.start === undefined) {
     throw new RefusalError(
       `there is no record of the data ${dbName} began with: a version of branchkit that keeps none made it. A merge needs it. A reset gives it one, and drops its changes; a promote works without`,
       { code: "NO_MERGE_START" }
     );
   }
+
   const snapshot = await readDbMeta(ctx.connector, snapshotDbName);
+
   if (snapshot.startId === meta.start) {
     return { dbName: snapshotDbName, meta: snapshot, shared: true };
   }
+
   const copy = (await listStartCopies(ctx.connector, ctx.naming)).find(({ startId }) => startId === meta.start);
+
   if (copy === undefined) {
     throw new RefusalError(
       `the copy of the data ${dbName} began with is gone, and a merge needs it. A reset gives ${dbName} a new one, and drops its changes; a promote of it into ${baseDbName} works without`,
       { code: "NO_MERGE_START" }
     );
   }
+
   const shared = copy.isForUndo || copy.usedBy.some((user) => user !== dbName);
+
   return { dbName: copy.dbName, meta: await readDbMeta(ctx.connector, copy.dbName), shared };
 }
 
@@ -681,15 +732,19 @@ async function findStart(
 export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Promise<MergeStart> {
   assertNotReservedDb(ctx.naming, dbName);
   const meta = await readDbMeta(ctx.connector, dbName);
+
   const result = (start: { dbName: string; meta: DbMeta }): MergeStart => ({
     basePoint: start.meta.syncPoint,
     branchPoint: meta.startPoint,
     dbName: start.dbName,
   });
+
   const found = await findStart(ctx, dbName, meta);
+
   if (!found.shared) {
     return result(found); // Nothing else can begin with it while the lock on `dbName` is held.
   }
+
   return withSnapshotLock(ctx, async () => {
     // Asked again: before this lock, another process could update the snapshot, or rename it.
     const start = await findStart(ctx, dbName, meta);
@@ -697,19 +752,23 @@ export async function privateStart(ctx: WorktreeOpsContext, dbName: string): Pro
     const name = startTarget(ctx.naming, ctx.naming.baseDbName, startId);
     // Copied under the staging name, so a copy that is cut short is dropped by the next one.
     const staging = stagingTargets(ctx.naming).snapshot;
+
     await step(ctx, "copy-start", `copy the data ${dbName} began with to ${name}`, async () => {
       await cloneViaTemplate(ctx, start.dbName, staging);
       // Read again: a pin or a link can have been written while this one waited, and copied.
       const now = await readDbMeta(ctx.connector, dbName);
+
       // One string, so one transaction: the copy is never without the database it is for.
       const statements = [
         renameDatabaseSql(staging, name),
         dbCommentSql(name, "snapshot", { ...start.meta, startId }),
         dbCommentSql(dbName, "branch", { ...now, start: startId }),
       ];
+
       const swap = () => swapIn(ctx, staging, name, [statements.join("\n")]);
       await swap().catch(retryWhenInUse(swap));
     });
+
     return result({ dbName: name, meta: start.meta });
   });
 }
@@ -725,22 +784,28 @@ export async function withStartCopies<T>(
   fn: (copies: StartCopy[]) => Promise<T>
 ): Promise<T> {
   assertNotReservedDb(ctx.naming, dbName);
+
   const find = async (): Promise<StartCopy[]> => {
     const wanted: StartCopy[] = [];
+
     for (const copy of await listStartCopies(ctx.connector, ctx.naming)) {
       if (await isWanted(copy.dbName)) {
         wanted.push(copy);
       }
     }
+
     return wanted;
   };
+
   const users = new Set((await find()).flatMap(({ usedBy }) => usedBy));
   const branches = [...users].filter((name) => name !== dbName && isWorktreeCloneDbName(name, ctx.naming)).sort();
+
   // Asked again once they are all locked.
   const run = branches.reduce(
     (next, name) => () => withBranchLock(ctx, name, next),
     () => withSnapshotLock(ctx, async () => fn(await find()))
   );
+
   return run();
 }
 
@@ -750,11 +815,13 @@ export async function withStartCopies<T>(
  */
 async function dropUnusedStarts(ctx: WorktreeOpsContext): Promise<void> {
   const unused = async () => (await listStartCopies(ctx.connector, ctx.naming)).filter((copy) => !isStartInUse(copy));
+
   try {
     // Asked first without the lock, which another process can hold for minutes.
     if ((await unused()).length === 0) {
       return;
     }
+
     await withSnapshotLock(ctx, async () => {
       for (const { dbName } of await unused()) {
         await dropDatabase(ctx.connector, dbName);
@@ -769,17 +836,22 @@ async function dropUnusedStarts(ctx: WorktreeOpsContext): Promise<void> {
 /** Run `queries`, the last of which gives `dbName`'s name to the finished copy in `staging`. The caller vouches for both names. */
 async function swapIn(ctx: WorktreeOpsContext, staging: string, dbName: string, queries: string[]): Promise<void> {
   let started = false;
+
   await ctx.connector.withClient("postgres", async (client) => {
     // A connector may run this again when it lost the connection. If the rename had landed by then,
     // `dbName` is the finished copy: moving it out of the way again would leave none.
     const { rows } = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [staging]);
+
     if (rows.length === 0) {
       if (started) {
         return;
       }
+
       throw new CodedError(`the finished copy "${staging}" is gone — "${dbName}" was left as it was`, { code: "CHANGED_MEANWHILE" });
     }
+
     started = true;
+
     for (const query of queries) {
       await client.query(query);
     }
@@ -807,28 +879,36 @@ async function installCopy<K extends "branch" | "checkpoint">(
   assertSafeIdentifier("target database", toDb);
   const { base: replaced, snapshot: staging } = stagingTargets(ctx.naming);
   const isReplaced = await databaseExists(ctx.connector, toDb);
+
   if (isReplaced) {
     await assertNoSubscription(ctx, toDb);
   }
+
   await dropDatabase(ctx.connector, replaced);
+
   try {
     await cloneViaTemplate(ctx, fromDb, staging);
     await copyDbSettings(ctx.connector, settingsOf, staging, (message) => warn(ctx, message.replace(staging, toDb)));
     const statements = [renameDatabaseSql(staging, toDb), dbCommentSql(toDb, kind, { ...meta, ...(await finish?.(staging)) })];
+
     if (isReplaced) {
       statements.unshift(disconnectClientsSql(toDb), renameDatabaseSql(toDb, replaced));
     }
+
     const swap = async () => {
       // Asked again: it can have been pinned while the copy was made.
       await assertNotProtectedDb(ctx.connector, toDb);
       await swapIn(ctx, staging, toDb, [statements.join("\n")]);
     };
+
     await swap().catch(retryWhenInUse(swap)).catch(retryWhenInUse(swap));
   } catch (error) {
     // Best-effort: the next copy drops it too.
     await dropDatabase(ctx.connector, staging).catch(() => {});
+
     throw error;
   }
+
   if (isReplaced) {
     // What was asked for is done. The next copy drops it as well.
     await dropDatabase(ctx.connector, replaced).catch((error: unknown) =>
@@ -840,6 +920,7 @@ async function installCopy<K extends "branch" | "checkpoint">(
 /** Refuse to replace a database with a subscription, which Postgres does not drop: it would stay, under the staging name. */
 async function assertNoSubscription(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   const names = await ctx.connector.withClient("postgres", (client) => subscriptionsOf(client, dbName));
+
   if (names !== "") {
     throw new RefusalError(`refusing to replace "${dbName}": it has the logical replication subscription ${names}. Drop it first`, {
       code: "HAS_SUBSCRIPTION",
@@ -853,6 +934,7 @@ async function subscriptionsOf(client: SqlClient, dbName: string): Promise<strin
     "SELECT subname FROM pg_subscription JOIN pg_database d ON d.oid = subdbid WHERE d.datname = $1",
     [dbName]
   );
+
   return rows.map((row) => `"${row.subname}"`).join(", ");
 }
 
@@ -865,6 +947,7 @@ function retryWhenInUse<T>(fn: () => Promise<T>): (error: unknown) => Promise<T>
     if (isObjectInUse(error)) {
       return fn();
     }
+
     throw error;
   };
 }
@@ -885,8 +968,10 @@ async function swapInBase(
   const { baseDbName, snapshotDbName } = ctx.naming;
   const baseMeta = { ...opts.baseMeta, oldBase: backup ?? undefined };
   const statements = [renameDatabaseSql(staging, baseDbName), dbCommentSql(baseDbName, "base", baseMeta)];
+
   if (backup !== null) {
     assertSafeIdentifier("backup database", backup);
+
     statements.unshift(
       disconnectClientsSql(baseDbName),
       renameDatabaseSql(baseDbName, backup),
@@ -894,7 +979,9 @@ async function swapInBase(
       `COMMENT ON DATABASE "${backup}" IS NULL;`
     );
   }
+
   const swap = () => swapIn(ctx, staging, baseDbName, [statements.join("\n")]);
+
   try {
     // A client that was just connecting escapes the disconnect. Postgres then refuses the rename, after 5 seconds,
     // and undoes the rest: worth another try, now that the copies are there.
@@ -902,9 +989,11 @@ async function swapInBase(
   } catch (error) {
     // A connection lost at the end says nothing about the outcome, so ask the server.
     const existing = await databasesExist(ctx.connector, [staging, backup ?? baseDbName]).catch(() => null);
+
     if (existing !== null && !existing.has(staging) && existing.has(backup ?? baseDbName)) {
       return; // All of it happened; only the answer got lost.
     }
+
     if (backup !== null) {
       ctx.onEvent({
         type: "error",
@@ -914,6 +1003,7 @@ async function swapInBase(
             : `${opts.opLabel} failed: ${baseDbName} was not replaced and is as it was.`,
       });
     }
+
     throw error;
   }
 }
@@ -926,23 +1016,30 @@ async function swapInBase(
  */
 export async function assertBaseCanBeBackup(ctx: WorktreeOpsContext, opLabel: "promote" | "restore"): Promise<void> {
   const { baseDbName } = ctx.naming;
+
   await ctx.connector.withClient("postgres", async (client) => {
     const names = await subscriptionsOf(client, baseDbName);
+
     if (names !== "") {
       throw new RefusalError(
         `refusing to ${opLabel}: ${baseDbName} has the logical replication subscription ${names}, which would go on in its backup. Drop it first, and create it again afterwards`,
         { code: "HAS_SUBSCRIPTION" }
       );
     }
+
     const version = await client.query<{ server_version_num: string }>("SHOW server_version_num");
+
     if (Number(version.rows[0]?.server_version_num) < 150_000) {
       return; // Records no collation version, and copies regardless.
     }
+
     const { rows } = await client.query<{ actual: string | null; recorded: string | null }>(
       "SELECT datcollversion AS recorded, pg_database_collation_actual_version(oid) AS actual FROM pg_database WHERE datname = $1",
       [baseDbName]
     );
+
     const mismatch = detectCollationMismatch(rows[0]?.recorded ?? null, rows[0]?.actual ?? null);
+
     if (mismatch !== null) {
       throw new RefusalError(
         `refusing to ${opLabel}: the server's collation library changed since ${baseDbName} was made, so its backup could not be restored. Connect to ${baseDbName} and run these first:\nREINDEX DATABASE "${baseDbName}";\nALTER DATABASE "${baseDbName}" REFRESH COLLATION VERSION;`,
@@ -973,14 +1070,17 @@ async function dropReplicationSlots(ctx: WorktreeOpsContext, dbName: string): Pr
  */
 function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames> {
   const staging = stagingDbNames(naming);
+
   for (const name of Object.values(staging)) {
     assertSafeIdentifier("staging database", name);
+
     if (collidesWithProject(naming, name) || name.startsWith(CHECKPOINT_DB_PREFIX)) {
       throw new RefusalError(`refusing to go on: the staging name "${name}" collides with this project's database naming`, {
         code: "NAME_TAKEN",
       });
     }
   }
+
   return staging;
 }
 
@@ -990,12 +1090,15 @@ function stagingTargets(naming: NamingConfig): ReturnType<typeof stagingDbNames>
  */
 async function freeBackupDbName(ctx: WorktreeOpsContext): Promise<string> {
   const name = backupDbName(timestamp(), ctx.naming);
+
   if (!(await databaseExists(ctx.connector, name))) {
     return name;
   }
+
   await new Promise((resolve) => {
     setTimeout(resolve, 1000 - (Date.now() % 1000));
   });
+
   return freeBackupDbName(ctx);
 }
 
@@ -1006,13 +1109,17 @@ async function freeBackupDbName(ctx: WorktreeOpsContext): Promise<string> {
 export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
   assertNamingSafe(ctx.naming);
   const { baseDbName } = ctx.naming;
+
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new CodedError(`base database "${baseDbName}" does not exist — nothing to back up`, { code: "NO_BASE" });
   }
+
   const staging = stagingTargets(ctx.naming).backup;
+
   // A lock of its own: new branches don't have to wait for a backup.
   return withDbLock(ctx, staging, "wait-backup", async () => {
     const name = await freeBackupDbName(ctx);
+
     await step(ctx, "backup-base", `back up ${baseDbName} -> ${name}`, async () => {
       try {
         await cloneViaDump(ctx, baseDbName, staging);
@@ -1021,10 +1128,13 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
       } catch (error) {
         // Best-effort: the next backup drops it too.
         await dropDatabase(ctx.connector, staging).catch(() => {});
+
         throw error;
       }
     });
+
     log(ctx, `backup ready: ${name}`);
+
     return name;
   });
 }
@@ -1041,9 +1151,11 @@ export async function backupBase(ctx: WorktreeOpsContext): Promise<string> {
 export async function repairCollation(ctx: WorktreeOpsContext): Promise<void> {
   assertNamingSafe(ctx.naming);
   const { baseDbName } = ctx.naming;
+
   if (!(await databaseExists(ctx.connector, baseDbName))) {
     throw new CodedError(`base database "${baseDbName}" does not exist — nothing to repair`, { code: "NO_BASE" });
   }
+
   log(ctx, `reindexing ${baseDbName} (may take a while on large databases)...`);
   await ctx.connector.withClient(baseDbName, (client) => client.query(`REINDEX DATABASE "${baseDbName}";`));
   log(ctx, "refreshing collation version...");
@@ -1056,11 +1168,13 @@ function assertBackupDb(naming: NamingConfig, name: string, verb: "drop" | "rest
   assertNamingSafe(naming);
   assertSafeIdentifier("database name", name);
   const { baseDbName, snapshotDbName } = naming;
+
   if (!isBackupDbName(name, naming)) {
     throw new RefusalError(`refusing to ${verb} "${name}" — not a backup database (expected ${backupDbPrefix(naming)}<timestamp>)`, {
       code: "NOT_A_BRANCH_DATABASE",
     });
   }
+
   if (name === baseDbName || name === snapshotDbName) {
     throw new RefusalError(`refusing to ${verb} protected database "${name}"${verb === "restore" ? " onto itself" : ""}`, {
       code: "NOT_A_BRANCH_DATABASE",
@@ -1092,11 +1206,14 @@ export async function backupBehindMain(
   if (!migrations.guardsPromote) {
     return null;
   }
+
   try {
     const applied = await migrations.listAppliedMigrations(connector, backupName, [mainWorktreePath]);
+
     if (applied === null) {
       return null;
     }
+
     return missingFrom(applied, await migrations.listOnDiskMigrations(mainWorktreePath));
   } catch {
     return null;
@@ -1112,15 +1229,18 @@ export async function backupBehindMain(
  */
 export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mainWorktreePath: string): Promise<string | null> {
   assertBackupDb(ctx.naming, name, "restore");
+
   if (!(await databaseExists(ctx.connector, name))) {
     throw new CodedError(`backup database "${name}" does not exist — nothing to restore`, { code: "NO_DATABASE" });
   }
+
   assertKind(name, await readDbMeta(ctx.connector, name), ["backup"]);
 
   // Warn — never block — when the backup's applied migrations are behind the main
   // checkout: the restored base will need migrations run. Silent when unknown.
   // Mirrors the CLI's restoreBackup, so every restore surface warns identically.
   const behind = await backupBehindMain(ctx.migrations, ctx.connector, name, mainWorktreePath);
+
   if (behind && behind.length > 0) {
     warn(
       ctx,
@@ -1131,6 +1251,7 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
   const replaced = await readDbMeta(ctx.connector, ctx.naming.baseDbName);
   /** The database whose promote this takes back. */
   const undone = replaced.oldBase === name ? replaced.promotedFrom : undefined;
+
   const restore = (): Promise<string | null> =>
     withSnapshotLock(ctx, async () => {
       const backup = await replaceBaseAndSnapshot(ctx, name, {
@@ -1139,13 +1260,17 @@ export async function restoreBackupDb(ctx: WorktreeOpsContext, name: string, mai
         copy: "template",
         opLabel: "restore",
       });
+
       if (undone !== undefined) {
         await takeBackStart(ctx, undone, replaced);
       }
+
       return backup;
     });
+
   const kept = await (undone === undefined ? restore() : withBranchLock(ctx, undone, restore));
   await dropUnusedStarts(ctx);
+
   return kept;
 }
 
@@ -1164,8 +1289,10 @@ async function takeBackStart(
     const checkpoints = await listCheckpoints(ctx.connector, ctx.naming, promoted);
     const metas = await readDbMetas(ctx.connector, [promoted, ...checkpoints.map(({ dbName }) => dbName)]);
     const madeAt = metas.get(promoted)?.clonedAt ?? "";
+
     const isMadeAgain = (name: string, { clonedAt = "" }: DbMeta): boolean =>
       madeAt > promotedAt && (name === promoted || clonedAt > madeAt);
+
     for (const [name, meta] of metas) {
       if (
         !isMadeAgain(name, meta) &&
@@ -1208,34 +1335,44 @@ async function replaceBaseAndSnapshot(
 
   const onLost = (message: string): void => warn(ctx, `${message}, and the backup still has them`);
   let backup: string | null = null;
+
   try {
     await step(ctx, "copy-source", `copy ${source} (${opts.copy === "dump" ? "pg_dump | pg_restore" : "TEMPLATE"})`, () =>
       opts.copy === "dump" ? cloneViaDump(ctx, source, next.snapshot) : cloneViaTemplate(ctx, source, next.snapshot)
     );
+
     const hasBase = await databaseExists(ctx.connector, baseDbName);
+
     if (opts.opLabel === "promote" && hasBase) {
       const startDb = await findStart(ctx, source, await readDbMeta(ctx.connector, source)).then(
         (start) => start.dbName,
         () => null // Not on record: made by the app, or by an earlier version.
       );
+
       await keepGrants(ctx.connector, { fromDb: baseDbName, startDb, toDb: next.snapshot }, onLost);
     }
+
     // Copying base itself, once it is replaced, would keep its clients out all that time.
     await step(ctx, "copy-base", `copy it once more for ${snapshotDbName} (TEMPLATE)`, () =>
       cloneViaTemplate(ctx, next.snapshot, next.base)
     );
+
     // The snapshot's copy, not base's: the swap would wait for the connection this opens to be gone.
     await opts.recheck?.(next.snapshot);
+
     if (hasBase) {
       await ctx.keepCounters?.(baseDbName, next.base);
     }
+
     // Both move along with the database, and nothing writes to it before it is base.
     const syncPoint = await readSyncPoint(ctx, next.base);
     await stampSnapshot(ctx, next.snapshot, { baseWrites: await readDbWriteCount(ctx.connector, next.base), syncPoint });
+
     if (syncPoint !== undefined) {
       // Reading it connected to the copy: wait until that is gone here, not in the swap.
       await ctx.connector.withClient("postgres", (client) => hasClients(client, next.base));
     }
+
     // Base keeps the settings it has, also when `source` is from before branches had them, and gets those of `source`.
     await copySettings(ctx, baseDbName, next.base);
     await copySettings(ctx, source, next.base);
@@ -1246,14 +1383,18 @@ async function replaceBaseAndSnapshot(
     } else {
       log(ctx, `${baseDbName} does not exist — creating it from ${source} (no preservation backup needed).`);
     }
+
     const keep = backup === null ? "" : `, keep the old one as ${backup}`;
+
     await step(ctx, "replace-base", `replace ${baseDbName} with ${source}${keep} (rename)`, async () => {
       await swapInBase(ctx, next.base, backup, opts);
+
       if (backup !== null) {
         // Once more: until the swap, a branch could ask the old base for a number.
         await ctx.keepCounters?.(backup, baseDbName).catch((error) => {
           warn(ctx, `${baseDbName} can give out ids again that a branch took in the last moment: ${messageOf(error)}`);
         });
+
         await dropReplicationSlots(ctx, backup);
       }
     });
@@ -1262,6 +1403,7 @@ async function replaceBaseAndSnapshot(
     for (const name of [next.snapshot, next.base]) {
       await dropDatabase(ctx.connector, name).catch(() => {});
     }
+
     throw error;
   }
 
@@ -1269,17 +1411,21 @@ async function replaceBaseAndSnapshot(
     await step(ctx, "refresh-snapshot", `refresh ${snapshotDbName} (rename)`, () => installSnapshot(ctx, next.snapshot));
   } catch (error) {
     const kept = backup === null ? "" : ` The old ${baseDbName} is kept as "${backup}".`;
+
     ctx.onEvent({
       type: "error",
       data: `${baseDbName} was replaced, but ${snapshotDbName} was not: refresh it before you make new branches.${kept}`,
     });
+
     throw error;
   }
 
   log(ctx, `done. ${baseDbName} and ${snapshotDbName} now reflect ${source}.`);
+
   if (backup) {
     log(ctx, `previous base preserved as "${backup}" — drop it once you're happy.`);
   }
+
   return backup;
 }
 
@@ -1306,6 +1452,7 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
   if (!ctx.migrations.guardsPromote) {
     return;
   }
+
   const { defaultBranch, mainBranch, mainWorktreePath, source, worktreePath } = request;
 
   // An unreadable migrations source lists as [] — indistinguishable from "no
@@ -1318,6 +1465,7 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
   }
 
   const assessment = await readMigrationStatus(ctx, copy, worktreePath, request);
+
   if (assessment.state === "unknown") {
     throw new RefusalError(
       `refusing to promote: could not read applied migrations from "${source}" — apply migrations in this worktree first`,
@@ -1329,11 +1477,14 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
   const main = mainBranch ? `the branch ${mainBranch.name}` : `main checkout (${mainWorktreePath})`;
 
   const blocker = firstPromoteBlocker(assessment);
+
   if (blocker === null) {
     return;
   }
+
   const count = blocker.migrations.length;
   const list = blocker.migrations.join("\n");
+
   switch (blocker.reason) {
     case "ahead":
       if (assessment.aheadMergedUpstream.length === count) {
@@ -1342,6 +1493,7 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
           { code: "MAIN_BEHIND_ORIGIN" }
         );
       }
+
       throw new RefusalError(
         `refusing to promote: ${count} migration(s) applied in "${source}" but not on ${main}. Merge first:\n${list}`,
         { code: "MIGRATIONS_AHEAD" }
@@ -1373,6 +1525,7 @@ export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: Promot
 async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta: DbMeta): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   const { syncPoint } = meta;
+
   const why =
     syncPoint === undefined
       ? "the snapshot has no record of where base stood"
@@ -1384,14 +1537,17 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
             // With branches that began with it, base having changed at all is worth finding out first.
             let next = kept === null ? null : await sync.check(baseDbName, snapshotDbName, syncPoint);
             let startId: DbMeta["startId"] = newStartId();
+
             if (next === null) {
               if (kept !== null) {
                 await keepStart(ctx, meta, kept, startId);
               }
+
               next = await sync.update(baseDbName, snapshotDbName, syncPoint);
             } else {
               ({ startId } = meta);
             }
+
             // Only now: until this is written the older point stands, which only means more rows to compare.
             await setDbComment(ctx.connector, snapshotDbName, "snapshot", {
               ...meta,
@@ -1400,14 +1556,17 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
               startId,
               syncPoint: next,
             });
+
             return null;
           } catch (error) {
             return messageOf(error).split("\n")[0];
           }
         });
+
   if (why === null) {
     return;
   }
+
   try {
     await refreshSnapshotLocked(ctx, why);
   } catch (error) {
@@ -1430,30 +1589,41 @@ async function updateSnapshot(ctx: WorktreeOpsContext, sync: SnapshotSync, meta:
 async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   const { baseDbName, snapshotDbName } = ctx.naming;
   const existing = await databasesExist(ctx.connector, [snapshotDbName, baseDbName]);
+
   if (!existing.has(snapshotDbName)) {
     log(ctx, `snapshot "${snapshotDbName}" missing — building it first`);
     await refreshSnapshotLocked(ctx);
+
     return;
   }
+
   const meta = await readDbMeta(ctx.connector, snapshotDbName);
   assertOwnSnapshot(ctx.naming, meta);
+
   if (!existing.has(baseDbName)) {
     return;
   }
+
   // `shop` and `shop_development` derive the same snapshot name: one taken of the other holds the wrong data.
   const { clonedFrom } = meta;
+
   if (clonedFrom !== undefined && clonedFrom !== baseDbName) {
     log(ctx, `snapshot "${snapshotDbName}" is a copy of ${clonedFrom}, not ${baseDbName} — rebuilding it first`);
     await refreshSnapshotLocked(ctx);
+
     return;
   }
+
   if (ctx.snapshotSync) {
     await updateSnapshot(ctx, ctx.snapshotSync, meta);
+
     return;
   }
+
   if (!ctx.migrations.guardsPromote) {
     return;
   }
+
   try {
     // No journalDirs: this is a hash-vs-hash comparison via missingFrom, which is
     // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
@@ -1462,17 +1632,22 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
       ctx.migrations.listAppliedMigrations(ctx.connector, baseDbName),
       ctx.migrations.listAppliedMigrations(ctx.connector, snapshotDbName),
     ]);
+
     if (baseApplied === null || snapshotApplied === null) {
       warn(ctx, "could not compare base/snapshot migrations — using snapshot as-is (refresh if needed)");
+
       return;
     }
+
     const behind = missingFrom(snapshotApplied, baseApplied);
     const ahead = missingFrom(baseApplied, snapshotApplied);
+
     if (behind.length > 0 || ahead.length > 0) {
       log(
         ctx,
         `snapshot drifted from base (${behind.length} behind, ${ahead.length} ahead) — refreshing before clone:\n${[...behind, ...ahead].join("\n")}`
       );
+
       await refreshSnapshotLocked(ctx);
     }
   } catch {
@@ -1493,6 +1668,7 @@ function assertClaimableWorktreeName(naming: NamingConfig, dbName: string): void
       { code: "BAD_NAME" }
     );
   }
+
   // When base ends in `_dev`, the backup prefix (`<base>_bak_`) lies inside the dev
   // prefix, so a branch like `bak/20260101000000` derives a backup-shaped name that
   // backup drop/restore would then accept as a real backup.
@@ -1508,6 +1684,7 @@ function existingLink({ worktreeBranch, worktreeBranchId, worktreePath, worktree
   if (worktreeToken === undefined || worktreePath === undefined) {
     return undefined;
   }
+
   return { worktreeBranch, worktreeBranchId, worktreePath, worktreeRepo, worktreeToken };
 }
 
@@ -1523,6 +1700,7 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
   // unless the caller supplies a fresh one, so the worktree still finds it by token.
   const newLink = link === undefined ? existingLink(meta) : recordedLink(meta, link);
   await syncSnapshotBeforeClone(ctx);
+
   const clone = () =>
     step(ctx, "clone-db", `create ${dbName} from ${snapshotDbName} (TEMPLATE)`, async () => {
       await installCopy(ctx, snapshotDbName, dbName, {
@@ -1533,19 +1711,23 @@ async function cloneFromSnapshot(ctx: WorktreeOpsContext, dbName: string, link?:
         settingsOf: ctx.naming.baseDbName,
         finish: async (staging) => {
           await ctx.shareCounters?.(staging);
+
           // After it, as that writes to the copy. Nobody else knows the copy yet, so it still has the snapshot's rows.
           return startAtSnapshot(ctx, await readStartPoint(ctx));
         },
       });
     });
+
   await clone().catch(async (error: unknown) => {
     // The code Postgres gives when the server's collation library changed since the snapshot was made: it never copies that one again.
     if ((error as { code?: unknown } | null)?.code !== "XX000") {
       throw error;
     }
+
     await refreshSnapshotLocked(ctx, messageOf(error));
     await clone();
   });
+
   log(ctx, `${dbName} ready — point your tools at it via its connection string.`);
 }
 
@@ -1572,24 +1754,31 @@ export async function createWorktreeDb(ctx: WorktreeOpsContext, dbName: string, 
 export async function ensureWorktreeDb(ctx: WorktreeOpsContext, dbName: string, link?: WorktreeLink): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+
   const keepExisting = async (): Promise<boolean> => {
     if (!(await databaseExists(ctx.connector, dbName))) {
       return false;
     }
+
     log(ctx, `${dbName} already exists — skipping clone to preserve branch-local data`);
+
     if (link) {
       await linkWorktreeDb(ctx, dbName, link);
     }
+
     return true;
   };
+
   if (await keepExisting()) {
     return;
   }
+
   await withSnapshotLock(ctx, async () => {
     // Asked again: another process may have created it while this one waited, and a clone would drop it.
     if (link) {
       assertNotTaken(dbName, await readDbMeta(ctx.connector, dbName), link);
     }
+
     if (!(await keepExisting())) {
       await cloneFromSnapshot(ctx, dbName, link);
     }
@@ -1606,9 +1795,11 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
   assertNotReservedDb(ctx.naming, dbName);
   const meta = await readDbMeta(ctx.connector, dbName);
   assertKind(dbName, meta, BRANCH_KINDS);
+
   if (hasWorktreeLink(meta, link) && meta.worktreeRemovedAt === undefined && meta.leftOverSince === undefined) {
     return;
   }
+
   const { leftOverSince: _since, worktreeBranch: _branch, worktreeRemovedAt: _removed, ...rest } = meta;
   await setDbComment(ctx.connector, dbName, "branch", { ...rest, ...recordedLink(meta, link) });
 }
@@ -1617,6 +1808,7 @@ export async function linkWorktreeDb(ctx: WorktreeOpsContext, dbName: string, li
 export async function noteLeftBehind(ctx: WorktreeOpsContext, dbName: string, rows: number): Promise<void> {
   const meta = await readDbMeta(ctx.connector, dbName);
   const leftBehind = rows === 0 ? undefined : String(rows);
+
   if (meta.leftBehind !== leftBehind) {
     await setDbComment(ctx.connector, dbName, "branch", { ...meta, leftBehind });
   }
@@ -1629,10 +1821,13 @@ export async function noteLeftBehind(ctx: WorktreeOpsContext, dbName: string, ro
 export async function noteLeftOver(ctx: WorktreeOpsContext, { meta, name }: DbWithMeta, since: string | null): Promise<boolean> {
   assertSafeIdentifier("database name", name);
   assertNotReservedDb(ctx.naming, name);
+
   if (JSON.stringify(await readDbMeta(ctx.connector, name)) !== JSON.stringify(meta)) {
     return false;
   }
+
   await setDbComment(ctx.connector, name, "branch", { ...meta, leftOverSince: since ?? undefined });
+
   return true;
 }
 
@@ -1649,13 +1844,16 @@ export async function dropWorktreeDb(
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   await assertExpendable(ctx.connector, dbName, BRANCH_KINDS);
+
   const wasThere = await withBranchLock(ctx, dbName, async () => {
     // Asked again: it can have been pinned while this one waited.
     await assertNotProtectedDb(ctx.connector, dbName);
+
     // A merge holds this lock, and only notes at its end what it left behind.
     if (opts.keepLeftBehind && (await readDbMeta(ctx.connector, dbName)).leftBehind !== undefined) {
       throw new RefusalError(`keeping "${dbName}" — it has rows that its last merge left only there`, { code: "IN_USE" });
     }
+
     // The shadow (if the project ever opted in) is useless without its parent — drop
     // it too, but ONLY a database whose provenance says it is this parent's shadow:
     // a branch literally named "<x>_shadow" legitimately owns the same name, and a
@@ -1664,6 +1862,7 @@ export async function dropWorktreeDb(
       if (shadowMeta.shadowOf !== dbName) {
         continue;
       }
+
       // First, so that a shadow somebody is connected to keeps its parent when the drop is not forced.
       if (shadowMeta.protectedAt) {
         log(ctx, `keeping ${shadowName} — protected`);
@@ -1671,12 +1870,16 @@ export async function dropWorktreeDb(
         await dropDatabase(ctx.connector, shadowName, opts.force);
       }
     }
+
     const exists = await databaseExists(ctx.connector, dbName);
     await dropDatabase(ctx.connector, dbName, opts.force);
+
     return exists;
   });
+
   log(ctx, `dropped ${dbName} (if it existed)`);
   await dropUnusedStarts(ctx);
+
   return wasThere;
 }
 
@@ -1690,12 +1893,14 @@ export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Pro
   const shadowName = [...made].find(([, meta]) => meta.shadowOf === dbName)?.[0] ?? shadowDbNameFor(dbName);
   assertNotReservedDb(ctx.naming, shadowName);
   const meta = made.get(shadowName);
+
   if (meta !== undefined && meta.shadowOf === undefined) {
     throw new RefusalError(
       `refusing to use "${shadowName}" as the shadow database of "${dbName}": it is not one, and Prisma would empty it — rename this branch, or turn shadow databases off`,
       { code: "NAME_TAKEN" }
     );
   }
+
   return { exists: meta !== undefined, shadowName };
 }
 
@@ -1707,12 +1912,15 @@ export async function findShadowDb(ctx: WorktreeOpsContext, dbName: string): Pro
  */
 export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): Promise<string> {
   const { exists, shadowName } = await findShadowDb(ctx, dbName);
+
   if (exists) {
     return shadowName;
   }
+
   log(ctx, `creating shadow database ${shadowName} (empty)...`);
   await createEmptyDatabase(ctx.connector, shadowName);
   await setDbComment(ctx.connector, shadowName, "shadow", { shadowOf: dbName, clonedAt: nowIso() });
+
   return shadowName;
 }
 
@@ -1724,10 +1932,13 @@ export async function ensureShadowDb(ctx: WorktreeOpsContext, dbName: string): P
 export async function markWorktreeRemoved(ctx: WorktreeOpsContext, dbName: string): Promise<void> {
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
+
   if (!(await databaseExists(ctx.connector, dbName))) {
     log(ctx, `${dbName} does not exist — nothing to mark`);
+
     return;
   }
+
   const meta = await readDbMeta(ctx.connector, dbName);
   await setDbComment(ctx.connector, dbName, "branch", { ...meta, worktreeRemovedAt: nowIso() });
   log(ctx, `marked ${dbName}: worktree removed, database kept for sweeping`);
@@ -1743,32 +1954,39 @@ export async function sweepOrphanDbs(ctx: WorktreeOpsContext, dbNames: string[])
   for (const dbName of dbNames) {
     assertSafeIdentifier("database name", dbName);
     assertNotReservedDb(ctx.naming, dbName);
+
     if (!isWorktreeCloneDbName(dbName, ctx.naming)) {
       throw new RefusalError(`refusing to sweep "${dbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`, {
         code: "NOT_A_BRANCH_DATABASE",
       });
     }
   }
+
   // One batched read of what is recorded + one session for all drops, instead of two fresh
   // connections per orphan. Each DROP still autocommits as its own statement.
   const metas = await readDbMetas(ctx.connector, dbNames);
   const dropped: string[] = [];
   const skipped: string[] = [];
+
   await ctx.connector.withClient("postgres", async (client) => {
     for (const dbName of dbNames) {
       const { kind = "branch", protectedAt } = metas.get(dbName) ?? {};
+
       if (protectedAt || !BRANCH_KINDS.includes(kind)) {
         log(ctx, `skipping ${dbName} — ${protectedAt ? "protected" : `recorded as a ${kind}, of another project`}`);
         skipped.push(dbName);
         continue;
       }
+
       await client.query(dropDatabaseSql(dbName));
       log(ctx, `dropped ${dbName}`);
       dropped.push(dbName);
     }
   });
+
   log(ctx, `swept ${dropped.length} orphaned database(s), skipped ${skipped.length}`);
   await dropUnusedStarts(ctx);
+
   return { dropped, skipped };
 }
 
@@ -1789,6 +2007,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
   if (!(await databaseExists(ctx.connector, source))) {
     throw new CodedError(`source database "${source}" does not exist — nothing to promote`, { code: "NO_DATABASE" });
   }
+
   if (source === baseDbName || source === snapshotDbName) {
     throw new RefusalError(`refusing to promote "${source}" onto itself`, { code: "NOT_A_BRANCH_DATABASE" });
   }
@@ -1796,6 +2015,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
   if (!ctx.migrations.guardsPromote) {
     warn(ctx, "no migration adapter — cannot verify schema safety; promoting without a guard");
   }
+
   await assertPromoteSafe(ctx, request);
 
   // Dump/restore, NOT template: the source worktree's dev server may stay connected
@@ -1804,6 +2024,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     // The new snapshot is the dump, so what the source writes from here on is what it has beyond it.
     const startPoint = await readStartPoint(ctx);
     const { leftBehind, start, startPoint: oldStartPoint } = await readDbMeta(ctx.connector, source);
+
     const backup = await replaceBaseAndSnapshot(ctx, source, {
       baseMeta: { leftBehind, promotedAt: nowIso(), promotedFrom: source, start, startPoint: oldStartPoint },
       copy: "dump",
@@ -1821,6 +2042,7 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     try {
       const sourceMeta = await readDbMeta(ctx.connector, source);
       const promoted = await startAtSnapshot(ctx, startPoint);
+
       // Base has all of its rows now.
       await setDbComment(ctx.connector, source, "branch", {
         ...sourceMeta,
@@ -1831,10 +2053,13 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
     } catch (error) {
       warn(ctx, `promote succeeded but could not stamp lastPromotedAt on "${source}": ${messageOf(error)}`);
     }
+
     return backup;
   };
+
   const backup = await withBranchLock(ctx, source, () => withSnapshotLock(ctx, promote));
   await dropUnusedStarts(ctx);
+
   return backup;
 }
 
@@ -1851,14 +2076,18 @@ export async function promoteWorktreeDb(ctx: WorktreeOpsContext, request: Promot
 export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]> {
   assertNamingSafe(ctx.naming);
   const managed = await listManagedDbs(ctx.connector, ctx.naming);
+
   // Every guard runs before any drop, so a bad catalog name aborts untouched.
   for (const { name } of managed) {
     if (name === ctx.naming.baseDbName) {
       throw new RefusalError(`refusing to drop "${name}": it is the base database`, { code: "NOT_A_BRANCH_DATABASE" });
     }
+
     assertSafeIdentifier("database name", name);
   }
+
   const dropped: string[] = [];
+
   // One session for all drops (each DROP still autocommits as its own statement);
   // fail-fast preserved — the first error aborts with prior drops already logged.
   await ctx.connector.withClient("postgres", async (client) => {
@@ -1868,7 +2097,9 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
       dropped.push(name);
     }
   });
+
   log(ctx, `purged ${dropped.length} managed database(s); base "${ctx.naming.baseDbName}" untouched`);
+
   return dropped;
 }
 
@@ -1886,19 +2117,24 @@ export async function purgeProjectDbs(ctx: WorktreeOpsContext): Promise<string[]
 function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: string): { checkpointDb: string; slug: string } {
   assertNamingSafe(naming);
   assertSafeIdentifier("database name", dbName);
+
   if (!isWorktreeCloneDbName(dbName, naming)) {
     throw new RefusalError(`refusing to checkpoint "${dbName}": not a worktree clone (expected prefix "${naming.devDbPrefix}")`, {
       code: "NOT_A_BRANCH_DATABASE",
     });
   }
+
   const slug = slugifyCheckpointName(checkpoint);
+
   if (slug.length === 0 || slug.length > MAX_CHECKPOINT_NAME_LENGTH) {
     throw new RefusalError(`checkpoint name "${checkpoint}" must contain 1-${MAX_CHECKPOINT_NAME_LENGTH} letters, digits or underscores`, {
       code: "BAD_NAME",
     });
   }
+
   const checkpointDb = checkpointDbName(dbName, slug);
   assertSafeIdentifier("checkpoint database", checkpointDb);
+
   // The checkpoint prefix must stay outside every catalog pattern, or the name would
   // be listed/swept as a worktree clone or accepted as a promote backup.
   if (collidesWithProject(naming, checkpointDb)) {
@@ -1906,12 +2142,14 @@ function checkpointTarget(naming: NamingConfig, dbName: string, checkpoint: stri
       code: "NAME_TAKEN",
     });
   }
+
   return { checkpointDb, slug };
 }
 
 /** The checkpoint `slug` of `dbName`, also under the name that an older version gave it; undefined when there is none. */
 async function findCheckpoint(ctx: WorktreeOpsContext, dbName: string, slug: string): Promise<string | undefined> {
   const metas = await readDbMetas(ctx.connector, [checkpointDbName(dbName, slug), cutCheckpointDbName(dbName, slug)]);
+
   return [...metas].find(([, meta]) => meta.checkpointOf === dbName)?.[0];
 }
 
@@ -1919,9 +2157,11 @@ async function findCheckpoint(ctx: WorktreeOpsContext, dbName: string, slug: str
 export async function existingCheckpoint(ctx: WorktreeOpsContext, dbName: string, checkpoint: string): Promise<string> {
   const { slug } = checkpointTarget(ctx.naming, dbName, checkpoint);
   const checkpointDb = await findCheckpoint(ctx, dbName, slug);
+
   if (checkpointDb === undefined) {
     throw new RefusalError(`"${dbName}" has no checkpoint "${slug}"`, { code: "NO_CHECKPOINT" });
   }
+
   return checkpointDb;
 }
 
@@ -1935,6 +2175,7 @@ export async function saveCheckpoint(ctx: WorktreeOpsContext, dbName: string, ch
   const target = checkpointTarget(ctx.naming, dbName, checkpoint);
   // Under both locks, so that the start they share can't change or go before the checkpoint refers to it.
   await withBranchLock(ctx, dbName, () => withSnapshotLock(ctx, () => saveCheckpointLocked(ctx, dbName, target)));
+
   return target.checkpointDb;
 }
 
@@ -1944,22 +2185,27 @@ async function saveCheckpointLocked(
   { checkpointDb, slug }: { checkpointDb: string; slug: string }
 ): Promise<void> {
   const existing = await databasesExist(ctx.connector, [dbName, checkpointDb]);
+
   if (!existing.has(dbName)) {
     throw new RefusalError(`"${dbName}" does not exist — nothing to checkpoint`, { code: "NO_DATABASE" });
   }
+
   if ((await findCheckpoint(ctx, dbName, slug)) !== undefined) {
     throw new RefusalError(`"${dbName}" already has a checkpoint "${slug}" — remove it first or pick another name`, {
       code: "ALREADY_EXISTS",
     });
   }
+
   if (existing.has(checkpointDb)) {
     throw new RefusalError(
       `refusing to save checkpoint "${slug}": "${checkpointDb}" already exists and is not a checkpoint of "${dbName}"`,
       { code: "NAME_TAKEN" }
     );
   }
+
   await step(ctx, "checkpoint-save", `save ${dbName} as checkpoint "${slug}" (TEMPLATE)`, async () => {
     const { mergedAt, mergedFrom, merges, start, startPoint } = await readDbMeta(ctx.connector, dbName);
+
     await installCopy(ctx, dbName, checkpointDb, {
       kind: "checkpoint",
       meta: { checkpointName: slug, checkpointOf: dbName, clonedAt: nowIso(), mergedAt, mergedFrom, merges, start, startPoint },
@@ -1984,6 +2230,7 @@ async function restoreCheckpointLocked(ctx: WorktreeOpsContext, dbName: string, 
   const meta = await readDbMeta(ctx.connector, dbName);
   assertNotPinned(dbName, meta);
   const { mergedAt, mergedFrom, merges, start, startPoint } = await readDbMeta(ctx.connector, checkpointDb);
+
   await step(ctx, "checkpoint-restore", `restore ${dbName} from ${checkpointDb} (TEMPLATE)`, async () => {
     await installCopy(ctx, checkpointDb, dbName, {
       kind: "branch",
@@ -2008,11 +2255,14 @@ export async function dropCheckpoint(
 /** Drop every checkpoint of a worktree DB (they are useless without it). Returns the labels of those. */
 export async function dropCheckpointsOf(ctx: WorktreeOpsContext, dbName: string): Promise<string[]> {
   const checkpoints = await listCheckpoints(ctx.connector, ctx.naming, dbName);
+
   for (const checkpoint of checkpoints) {
     await dropDatabase(ctx.connector, checkpoint.dbName);
     log(ctx, `dropped checkpoint ${checkpoint.dbName}`);
   }
+
   await dropUnusedStarts(ctx);
+
   return checkpoints.map((checkpoint) => checkpoint.name);
 }
 
@@ -2032,20 +2282,26 @@ async function forkWorktreeDbLocked(ctx: WorktreeOpsContext, sourceDbName: strin
   assertSafeIdentifier("database name", dbName);
   assertNotReservedDb(ctx.naming, dbName);
   assertClaimableWorktreeName(ctx.naming, dbName);
+
   if (!isWorktreeCloneDbName(sourceDbName, ctx.naming)) {
     throw new RefusalError(`refusing to fork from "${sourceDbName}": not a worktree clone (expected prefix "${ctx.naming.devDbPrefix}")`, {
       code: "NOT_A_BRANCH_DATABASE",
     });
   }
+
   const existing = await databasesExist(ctx.connector, [sourceDbName, dbName]);
+
   if (!existing.has(sourceDbName)) {
     throw new RefusalError(`cannot fork from "${sourceDbName}": it does not exist`, { code: "NO_DATABASE" });
   }
+
   if (existing.has(dbName)) {
     throw new RefusalError(`refusing to fork into "${dbName}": it already exists — drop it first`, { code: "ALREADY_EXISTS" });
   }
+
   await step(ctx, "fork-db", `create ${dbName} from ${sourceDbName} (TEMPLATE)`, async () => {
     const { start, startPoint } = await readDbMeta(ctx.connector, sourceDbName);
+
     await installCopy(ctx, sourceDbName, dbName, {
       kind: "branch",
       meta: { clonedAt: nowIso(), clonedFrom: sourceDbName, start, startPoint, ...link },

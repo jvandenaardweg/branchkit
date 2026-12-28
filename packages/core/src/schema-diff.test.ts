@@ -14,6 +14,7 @@ interface FakeSchema {
 
 const place = (name: string): { schema: string; table: string } => {
   const [table, schema = "public"] = name.split(".").toReversed();
+
   return { schema, table };
 };
 
@@ -21,17 +22,21 @@ function rowsFor(sql: string, { columns = {}, constraints = [], enums = {}, inde
   if (sql.startsWith("SET ")) {
     return [];
   }
+
   if (sql.includes("pg_attrdef")) {
     return Object.entries(columns).map(([path, shape]) => {
       const { schema, table: name } = place(path.slice(path.lastIndexOf(".") + 1));
       const { schema: tableSchema, table } = place(path.slice(0, path.lastIndexOf(".")));
       const [, type, notNull, value = null] = /^(.*?)( not null)?(?: = (.*))?$/.exec(shape) ?? [];
+
       return { name, not_null: notNull !== undefined, schema: schema === "public" ? tableSchema : schema, tbl: table, type, value };
     });
   }
+
   if (sql.includes("pg_get_constraintdef")) {
     return constraints.map(([name, definition, on]) => ({ columns: on, definition, schema: place(name).schema, tbl: place(name).table }));
   }
+
   if (sql.includes("pg_get_indexdef")) {
     return indexes.map(([name, definition, unique]) => ({
       definition,
@@ -40,6 +45,7 @@ function rowsFor(sql: string, { columns = {}, constraints = [], enums = {}, inde
       tbl: place(name).table,
     }));
   }
+
   return Object.entries(enums).map(([name, values]) => ({ name: place(name).table, schema: place(name).schema, values }));
 }
 
@@ -48,6 +54,7 @@ const compare = (base: FakeSchema, branch: FakeSchema) => {
     withClient: (database, fn) =>
       fn({ query: (sql) => Promise.resolve({ rows: rowsFor(sql, database === "shop_development" ? base : branch) as never[] }) }),
   };
+
   return computeSchemaDiff(connector, "shop_development", "shop_dev_coupons");
 };
 
@@ -81,6 +88,7 @@ describe("computeSchemaDiff", () => {
     );
 
     expect(tables).toEqual([{ schema: "public", table: "orders" }]);
+
     expect(diff).toEqual({
       enums: [],
       tables: [
@@ -113,6 +121,7 @@ describe("computeSchemaDiff", () => {
     );
 
     expect(tables.map(({ schema, table }) => `${schema}.${table}`).sort()).toEqual(["log.events", "public.audit", "public.users"]);
+
     expect(diff.tables).toEqual([
       {
         change: "added",

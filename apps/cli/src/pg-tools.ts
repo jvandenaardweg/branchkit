@@ -36,6 +36,7 @@ function onPath(tool: string): string | null {
 /** Major from `pg_dump --version` (e.g. "pg_dump (PostgreSQL) 18.4 (Homebrew)" → 18). */
 export function parsePgMajor(versionOutput: string): number | null {
   const match = versionOutput.match(/\)\s*(\d+)/);
+
   return match ? Number(match[1]) : null;
 }
 
@@ -63,16 +64,21 @@ export function versionedBinDirs(): string[] {
 /** Bin directories holding both tools, keyed by major; earlier candidates win a major. */
 export function toolDirsByMajor(candidates: string[], majorOf: (pgDump: string) => number | null): Map<number, string> {
   const byMajor = new Map<number, string>();
+
   for (const dir of candidates) {
     const pgDump = join(dir, "pg_dump");
+
     if (!(existsSync(pgDump) && existsSync(join(dir, "pg_restore")))) {
       continue;
     }
+
     const major = majorOf(pgDump);
+
     if (major !== null && !byMajor.has(major)) {
       byMajor.set(major, dir);
     }
   }
+
   return byMajor;
 }
 
@@ -97,22 +103,27 @@ export interface ToolsFor {
 function installedToolDirs({ dir, serverMajor, url }: ToolsFor): Map<number, string> {
   const own = ownToolsDir(url);
   const first = [dir, own].filter((candidate) => candidate != null);
+
   if (own !== null) {
     const byMajor = toolDirsByMajor(first, majorOfTool);
+
     // Ours copy every server up to their own version: the machine's are only for a newer one.
     if (Math.max(...byMajor.keys()) >= (serverMajor ?? 0)) {
       return byMajor;
     }
   }
+
   const found = onPath("pg_dump");
   // Debian's wrapper says the version of the default cluster but runs the newest tools: its versioned folders are found anyway.
   const pathDump = found !== null && basename(realpathSync(found)) !== "pg_wrapper" ? found : null;
+
   return toolDirsByMajor([...first, ...(pathDump ? [dirname(pathDump)] : []), ...versionedBinDirs()], majorOfTool);
 }
 
 /** The majors of the client tools the commands would find, without preparing them for use. */
 export function installedToolMajors(tools: ToolsFor, env: Record<string, string | undefined> = process.env): number[] {
   const majors = env.BRANCHKIT_PG_DIR ? availablePgMajorsAt(env.BRANCHKIT_PG_DIR) : [...installedToolDirs(tools).keys()];
+
   return majors.toSorted((a, b) => a - b);
 }
 
@@ -124,32 +135,40 @@ export function pgToolsRoot(tools: ToolsFor, env: Record<string, string | undefi
   if (env.BRANCHKIT_PG_DIR) {
     return env.BRANCHKIT_PG_DIR;
   }
+
   const byMajor = installedToolDirs(tools);
   const issue = issueWith(byMajor, tools);
+
   if (issue) {
     throw new RefusalError(issue.message, { code: "NO_PG_TOOLS" });
   }
+
   if (byMajor.size === 0) {
     throw new RefusalError("pg_dump/pg_restore not found — install the Postgres client tools or set BRANCHKIT_PG_DIR", {
       code: "NO_PG_TOOLS",
     });
   }
+
   // A folder for each set of tools: another branchkit process can need others at the same time.
   const id = createHash("sha256")
     .update(JSON.stringify([...byMajor]))
     .digest("hex")
     .slice(0, 12);
+
   return inToolsCache((cache) => {
     const root = join(cache, `pg-tools-${id}`);
+
     for (const [major, dir] of byMajor) {
       const binDir = join(root, String(major), "bin");
       mkdirSync(binDir, { recursive: true });
+
       for (const name of ["pg_dump", "pg_restore"]) {
         if (!existsSync(join(binDir, name))) {
           putInPlace(join(binDir, name), (staging) => symlinkSync(join(dir, name), staging));
         }
       }
     }
+
     return root;
   }, env);
 }
@@ -173,11 +192,14 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
   if (serverMajor === null || installed.some((major) => major >= serverMajor)) {
     return null;
   }
+
   const install = hasBrew ? `brew install postgresql@${serverMajor}` : null;
+
   const found = [
     installed.length > 0 ? `only ${installed.join(", ")} found` : "none found",
     ...(lacksTls ? ["and the ones inside Branchkit can't encrypt, so here they need sslmode=disable in the connection string"] : []),
   ].join(", ");
+
   return {
     found,
     install,
@@ -188,6 +210,7 @@ export function toolsIssue(installed: number[], serverMajor: number | null, hasB
 
 function issueWith(byMajor: Map<number, string>, { serverMajor, url }: ToolsFor): ToolsIssue | null {
   const majors = [...byMajor.keys()].toSorted((a, b) => a - b);
+
   return toolsIssue(majors, serverMajor, onPath("brew") !== null, ownToolsLackTls(url));
 }
 
@@ -197,6 +220,7 @@ export function localToolsIssue(tools: ToolsFor): ToolsIssue | null {
     // A hand-picked tools directory is the user's call; the runner still matches majors in it.
     return null;
   }
+
   return issueWith(installedToolDirs(tools), tools);
 }
 
@@ -204,18 +228,22 @@ export function localToolsIssue(tools: ToolsFor): ToolsIssue | null {
 export function runInstall(command: string, onEvent: OnEvent): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn("sh", ["-c", command], { stdio: ["ignore", "pipe", "pipe"] });
+
     const onData = (chunk: Buffer): void => {
       const line = chunk
         .toString("utf8")
         .split(/\r?\n/)
         .findLast((text) => text.trim() !== "");
+
       if (line) {
         onEvent({ data: line.trim().slice(0, 80), type: "progress" });
       }
     };
+
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);
     child.on("error", reject);
+
     child.on("close", (code) => {
       if (code === 0) {
         resolve();

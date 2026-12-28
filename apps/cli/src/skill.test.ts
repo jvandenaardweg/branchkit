@@ -14,6 +14,7 @@ describe("the agent skill", () => {
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "branchkit-skill-"));
   });
+
   afterEach(() => rmSync(home, { force: true, recursive: true }));
 
   it("is a model-invoked skill named after the command", () => {
@@ -25,6 +26,7 @@ describe("the agent skill", () => {
     const text = `${skillMarkdown()}${AGENT_NOTE}`;
     const named = [...text.matchAll(/`branchkit ([a-z][^`]*)`/g)].map(([, words]) => words.split(" "));
     expect(named.length).toBeGreaterThan(10);
+
     for (const [name, sub, ...rest] of named) {
       const verb = program.commands.find((command) => command.name() === name);
       // What follows a verb with subcommands is one of those, unless it is an option.
@@ -34,6 +36,7 @@ describe("the agent skill", () => {
       const options = [...program.options, ...(command?.options ?? [])].map(({ long }) => long);
       expect(options, name).toEqual(expect.arrayContaining([sub, ...rest].filter((word) => word?.startsWith("--") && word !== "--")));
     }
+
     // The options that it names on their own, such as `--yes`.
     const everywhere = [program, ...program.commands].flatMap((command) => command.options.map(({ long }) => long));
     expect([...everywhere, "--help"]).toEqual(expect.arrayContaining([...text.matchAll(/`(--[a-z-]+)`/g)].map(([, option]) => option)));
@@ -61,7 +64,9 @@ describe("the agent skill", () => {
       join(codexHome, "skills", "branchkit"),
       join(home, ".config", "opencode", "skills", "branchkit"),
     ];
+
     expect(result.linked).toEqual(links);
+
     for (const link of links) {
       expect(readlinkSync(link)).toBe(join(home, ".claude", "skills", "branchkit"));
     }

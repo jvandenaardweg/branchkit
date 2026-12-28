@@ -27,7 +27,9 @@ function progressLabel(progress: DataDiffProgress | null): string {
   if (!progress || progress.phase === "enumerate") {
     return "Comparing with base — listing tables…";
   }
+
   const table = progress.table ? ` ${progress.table}` : "";
+
   return `Comparing${table} — ${progress.tablesDone}/${progress.tablesTotal} tables…`;
 }
 
@@ -53,6 +55,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
     setLoading(true);
     setError(null);
     setProgress(null);
+
     const handle = window.api.dataDiff(projectId, worktree.path, {
       onProgress: (event) => {
         if (!cancelled) {
@@ -61,6 +64,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
       },
       refresh: reload.refresh,
     });
+
     handle.done.then(
       (result) => {
         if (!cancelled) {
@@ -70,6 +74,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
           } else {
             setError("Comparison cancelled.");
           }
+
           setLoading(false);
         }
       },
@@ -80,6 +85,7 @@ export function DataDiffView({ projectId, worktree }: { projectId: string; workt
         }
       }
     );
+
     return () => {
       cancelled = true;
       // Tell main this waiter left; the compute only aborts when nobody else waits.
@@ -133,6 +139,7 @@ function DataDiffBody({
   if (loading) {
     return <DataDiffLoading />;
   }
+
   if (error) {
     return (
       <Notice className="flex flex-col items-start gap-2" tone="red">
@@ -143,15 +150,20 @@ function DataDiffBody({
       </Notice>
     );
   }
+
   if (!payload) {
     return null;
   }
+
   const { tables, totals } = payload.summary;
+
   if (totals.tablesDiffering === 0) {
     return <EmptyState description="Every table's content matches the current base." title="No data changes" />;
   }
+
   const differing = tables.filter((table) => table.status !== "identical");
   const identicalCount = tables.length - differing.length;
+
   return (
     <div className="flex flex-col gap-4">
       {totals.baseRowsLost > 0 ? (
@@ -207,10 +219,13 @@ function DataDiffLoading() {
 /** Row-count transition (`1,204 → 993 rows`) or the single side that exists. */
 function rowCountLabel(table: TableDataDiff): string {
   const { base, worktree } = table.rowCount;
+
   if (base !== null && worktree !== null) {
     return base === worktree ? `${formatCount(base)} rows` : `${formatCount(base)} → ${formatCount(worktree)} rows`;
   }
+
   const only = base ?? worktree ?? 0;
+
   return `${formatCount(only)} row${only === 1 ? "" : "s"}`;
 }
 
@@ -219,9 +234,11 @@ function countsOnlyReason(table: TableDataDiff): string | null {
   if (table.mode === "too-large") {
     return "too large — counts only";
   }
+
   if (table.status === "differs" && table.pk === null) {
     return "no primary key — counts only";
   }
+
   return null;
 }
 
@@ -238,6 +255,7 @@ function DiffTableRow({
 }) {
   const name = dataDiffTableName(table.ref);
   const reason = countsOnlyReason(table);
+
   const drift =
     table.columnsOnlyInBase.length > 0 || table.columnsOnlyInWorktree.length > 0
       ? [
@@ -247,6 +265,7 @@ function DiffTableRow({
           .filter(Boolean)
           .join(" · ")
       : null;
+
   const label = (
     <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
       <span className="min-w-0 truncate font-mono text-foreground text-sm" title={name}>
@@ -261,9 +280,11 @@ function DiffTableRow({
       {reason ? <span className="shrink-0 text-faint text-xs">{reason}</span> : null}
     </span>
   );
+
   // Only common tables with computed row buckets can drill down; NEW/DROPPED and
   // counts-only tables render as plain rows.
   const expandable = table.mode === "rows" && table.counts !== null && table.status === "differs";
+
   return (
     <div className="py-1.5 pl-3">
       {expandable ? (
@@ -300,9 +321,11 @@ function TableRowDiff({
   worktreePath: string;
 }) {
   const counts = table.counts;
+
   if (!counts) {
     return null;
   }
+
   return (
     <div className="flex flex-col gap-3">
       {BUCKETS.filter(({ bucket }) => counts[bucket] > 0).map(({ bucket, heading, tone }) => (
@@ -354,6 +377,7 @@ function BucketRows({
   const loadPage = (from: number) => {
     setLoading(true);
     setError(null);
+
     window.api.dataDiffRows(projectId, worktreePath, tableRef, bucket, from, ROW_PAGE).then(
       (page) => {
         // The React key is computed once per row on arrival, not per row per render
@@ -365,12 +389,15 @@ function BucketRows({
       },
       (err: unknown) => {
         const message = err instanceof Error ? err.message : "Could not load rows.";
+
         // An action invalidated main's cached PK lists mid-browse; recompute the whole
         // view instead of stranding a summary whose drill-down is gone.
         if (message.includes("data diff expired")) {
           onStale();
+
           return;
         }
+
         setError(message);
         setLoading(false);
       }
@@ -425,6 +452,7 @@ function CellValue({ value }: { value: string | null }) {
   if (value === null) {
     return <NullValue />;
   }
+
   // Always set title: truncation is by pixel width (max-w-64), so short-but-wide values clip too.
   return (
     <span className="inline-block max-w-64 truncate align-bottom" title={value}>
@@ -448,7 +476,9 @@ function DiffCell({ base, bucket, worktree }: { base: string | null; bucket: Row
       </span>
     );
   }
+
   const value = bucket === "removed" ? base : worktree;
+
   return <CellValue value={value} />;
 }
 
@@ -460,6 +490,7 @@ function RowDiffTable({ bucket, rows }: { bucket: RowDiffBucket; rows: KeyedRowD
   const pkColumns = Object.keys(first.pk);
   const valueColumns = Object.keys(first.worktree ?? first.base ?? {});
   const marker = MARKER[bucket];
+
   return (
     <div className="overflow-x-auto rounded-md bg-surface-2">
       <table className="w-full text-left font-mono text-xs">

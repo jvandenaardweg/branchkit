@@ -42,6 +42,7 @@ describe("runClaudeCreate", () => {
     const { deps, pg } = fakeDeps({
       gitResults: { "rev-parse --verify": new Error("no such ref"), "worktree add": "Preparing worktree (new branch)\n" },
     });
+
     seedServer(pg);
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { print, lines } = collectPrint();
@@ -74,6 +75,7 @@ describe("runClaudeCreate", () => {
     for (const name of ["..", ".", ""]) {
       expect(() => worktreeDirFor("/Users/x/repo", name)).toThrow(/invalid isolation name/);
     }
+
     // Slash-flattening neutralizes path-shaped names — they stay INSIDE the parent.
     expect(worktreeDirFor("/Users/x/repo", "../evil")).toBe("/Users/x/repo-worktrees/..-evil");
     expect(worktreeDirFor("/Users/x/repo", "/etc/passwd")).toBe("/Users/x/repo-worktrees/-etc-passwd");
@@ -147,6 +149,7 @@ describe("runCodexSetup", () => {
     // Scripting the toplevel as process.cwd()'s primary makes the fallback observable:
     // the git call targets cwd, the primary guard skips, nothing is provisioned.
     const cwd = resolve(process.cwd());
+
     for (const stdin of ["", "not json", "null", JSON.stringify({ cwd: 42 })]) {
       const { deps, pg, calls } = fakeDeps({ gitResults: gitFor(cwd, cwd) });
       seedServer(pg);
@@ -217,6 +220,7 @@ describe("hookSnippet", () => {
     for (const tool of ["claude", "codex", "cursor", "conductor"]) {
       expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit-desktop");
     }
+
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
     expect(hookSnippet("codex")).toContain("SessionStart");
     expect(hookSnippet("cursor")).toContain("setup-worktree");
@@ -239,6 +243,7 @@ describe("non-Error failure paths in the hook wrappers", () => {
     deps.buildCliContext = () => Promise.reject("weird string failure");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { print, lines } = collectPrint();
+
     try {
       await runClaudeCreate(payload, deps, print);
       expect(lines).toEqual([worktreeDirFor("/repo", "fix-bug")]);
@@ -253,6 +258,7 @@ describe("non-Error failure paths in the hook wrappers", () => {
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("boom string");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
     try {
       await expect(runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps)).resolves.toBeUndefined();
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining("boom string"));

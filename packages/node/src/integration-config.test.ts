@@ -51,6 +51,7 @@ describe("templates", () => {
 describe.each(INTEGRATION_TOOLS)("the integration of %s", (tool) => {
   it("is found once it was added, and is gone when it was removed, with what else is there left as it was", () => {
     const others = JSON.stringify({ hooks: { Stop: [{ hooks: [{ command: "say done", type: "command" }] }] }, version: 1 });
+
     for (const content of [null, "", others]) {
       expect(detectIntegration(tool, content)).toBe("not-configured");
       const merged = mergeIntegration(tool, content);
@@ -65,6 +66,7 @@ describe.each(INTEGRATION_TOOLS)("the integration of %s", (tool) => {
       expect(() => mergeIntegration(tool, content)).toThrow(`${templateFor(tool).relativePath} is not valid JSON`);
       expect(() => removeIntegration(tool, content)).toThrow(`${templateFor(tool).relativePath} is not valid JSON`);
     }
+
     const events = ["WorktreeCreate", "SessionStart"];
     const odd = [null, {}, { hooks: "nope" }, { hooks: [null, { command: 1 }, { type: "prompt" }] }];
     const strange = { hooks: Object.fromEntries(events.map((event) => [event, odd])), "setup-worktree": [null, 1] };
@@ -86,6 +88,7 @@ describe("isOurCommand", () => {
     ]) {
       expect(isOurCommand(command)).toBe(true);
     }
+
     for (const command of ["branchkit new", "branchkit ensured", "branchkit-desktop-ensure", "ensure branchkit", "npm run ensure"]) {
       expect(isOurCommand(command)).toBe(false);
     }
@@ -103,6 +106,7 @@ describe("claude — detect", () => {
     const partial = JSON.stringify({
       hooks: { WorktreeCreate: [{ hooks: [{ type: "command", command: CLAUDE_CREATE_COMMAND }] }] },
     });
+
     expect(detectClaude(partial)).toBe("stale");
   });
 });
@@ -118,6 +122,7 @@ describe("claude — merge", () => {
     const foreign = JSON.stringify({
       hooks: { WorktreeCreate: [{ hooks: [{ type: "command", command: "./my-own-setup.sh" }] }] },
     });
+
     expect(detectClaude(foreign)).toBe("manual");
     expect(() => mergeClaude(foreign)).toThrow(/already has a WorktreeCreate hook/);
   });
@@ -141,6 +146,7 @@ describe("claude — merge", () => {
         WorktreeRemove: [{ hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" claude-remove' }] }],
       },
     });
+
     const merged = JSON.parse(mergeClaude(content));
     expect(merged.hooks.WorktreeCreate[0]).toEqual({ hooks: "nope" });
     expect(merged.hooks.WorktreeCreate[1].hooks[0].command).toBe(CLAUDE_CREATE_COMMAND);
@@ -170,6 +176,7 @@ describe("cursor — merge", () => {
   it("creates the array from nothing and appends after existing commands", () => {
     expect(JSON.parse(mergeCursor(null))).toEqual({ "setup-worktree": [CURSOR_SETUP_COMMAND] });
     const existing = JSON.stringify({ "setup-worktree": ["npm ci", "cp $ROOT_WORKTREE_PATH/.env .env"] });
+
     expect(JSON.parse(mergeCursor(existing))["setup-worktree"]).toEqual([
       "npm ci",
       "cp $ROOT_WORKTREE_PATH/.env .env",
@@ -221,6 +228,7 @@ describe("claude — remove", () => {
         WorktreeRemove: [{ hooks: [{ type: "command", command: CLAUDE_REMOVE_COMMAND }] }],
       },
     });
+
     const removed = JSON.parse(removeClaude(content));
     expect(removed.hooks.WorktreeCreate).toEqual([{ hooks: [{ type: "command", command: "echo hi" }] }]);
     expect(removed.hooks.WorktreeRemove).toBeUndefined();
@@ -252,6 +260,7 @@ describe("codex — detect", () => {
     const foreign = JSON.stringify({
       hooks: { SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "./my-own-setup.sh" }] }] },
     });
+
     expect(detectCodex(foreign)).toBe("not-configured");
   });
 
@@ -259,6 +268,7 @@ describe("codex — detect", () => {
     const resumeMatcher = JSON.stringify({
       hooks: { SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: CODEX_SETUP_COMMAND }] }] },
     });
+
     expect(detectCodex(resumeMatcher)).toBe("configured");
   });
 });
@@ -277,6 +287,7 @@ describe("codex — merge", () => {
         SessionStart: [{ matcher: "startup", hooks: [{ type: "command", command: "./my-own-setup.sh" }] }],
       },
     });
+
     const merged = JSON.parse(mergeCodex(existing));
     expect(merged.features).toEqual({ hooks: true });
     expect(merged.hooks.Stop).toHaveLength(1);
@@ -289,6 +300,7 @@ describe("codex — merge", () => {
     const staleUnderResume = JSON.stringify({
       hooks: { SessionStart: [{ matcher: "resume", hooks: [{ type: "command", command: '"/old/.local/bin/branchkit" codex-setup' }] }] },
     });
+
     const merged = JSON.parse(mergeCodex(staleUnderResume));
     expect(merged.hooks.SessionStart).toHaveLength(1);
     expect(merged.hooks.SessionStart[0].matcher).toBe("resume");

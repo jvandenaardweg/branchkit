@@ -20,6 +20,7 @@ import { BASE_DB, devDbFor, setupBase, SNAPSHOT_DB } from "./scenario-fixture";
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e server-lifecycle] Docker present but pg tools unavailable — suite skipped");
 }
@@ -29,9 +30,11 @@ const SEEDED_BACKUP = "e2e_base_bak_20240101000000";
 
 suite("server lifecycle commands (refresh + backup family, real Postgres)", () => {
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   const fx = prismaFixture;
   const [m1, m2, m3] = fx.migrations;
   let server: E2eServer;
@@ -45,11 +48,13 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);
@@ -115,9 +120,11 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     const backedUp = await cli(["backup", "--repo", repo.root, "--url", url]);
     expect(backedUp.code).toBe(0);
     const newBackup = backedUp.out.findLast((l) => l.trim().length > 0);
+
     if (newBackup === undefined) {
       throw new Error("backup printed no name");
     }
+
     expect(newBackup).toMatch(/^e2e_base_bak_\d{14}$/);
 
     // The copy carried data + ledger through pg_dump | pg_restore.
@@ -129,6 +136,7 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     const listed = parseJsonLine<Array<{ createdAt: string; name: string }>>(
       (await cli(["backup", "list", "--json", "--repo", repo.root, "--url", url])).out
     );
+
     expect(listed.map((b) => b.name)).toEqual([newBackup, SEEDED_BACKUP]);
     expect(Number.isNaN(Date.parse(listed[0].createdAt))).toBe(false);
   }, 120_000);
@@ -181,11 +189,13 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     const widgets = await server.run(BASE_DB, "SELECT count(*)::int AS c FROM widget");
     expect(Number(widgets[0].c)).toBe(3);
     expect(await fx.countApplied(server.run, BASE_DB)).toBe(2);
+
     const comment = await server.run(
       "postgres",
       "SELECT shobj_description(d.oid, 'pg_database') AS c FROM pg_database d WHERE datname = $1",
       [BASE_DB]
     );
+
     expect(String(comment[0].c)).toContain("restoredFrom");
 
     // The snapshot was rebuilt from the restored base.
@@ -196,9 +206,11 @@ suite("server lifecycle commands (refresh + backup family, real Postgres)", () =
     const listed = parseJsonLine<Array<{ name: string }>>((await cli(["backup", "list", "--json", "--repo", repo.root, "--url", url])).out);
     expect(listed).toHaveLength(2);
     const preserved = listed.map((b) => b.name).find((name) => name !== SEEDED_BACKUP);
+
     if (preserved === undefined) {
       throw new Error("restore did not preserve the previous base as a backup");
     }
+
     const preservedWidgets = await server.run(preserved, "SELECT count(*)::int AS c FROM widget");
     expect(Number(preservedWidgets[0].c)).toBe(4);
     expect(await fx.countApplied(server.run, preserved)).toBe(3);

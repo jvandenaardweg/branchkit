@@ -23,6 +23,7 @@ export interface BeforeRows {
 
 export async function readBeforeRows(client: Client): Promise<BeforeRows> {
   const [counters, sequences] = [await readCounters(client), await readSequences(client)];
+
   return {
     counters,
     sequences,
@@ -33,8 +34,10 @@ export async function readBeforeRows(client: Client): Promise<BeforeRows> {
 /** Notes what was added since `before`, by one migration or by `several`. */
 export async function noteRows(client: Client, before: BeforeRows, several: boolean): Promise<void> {
   await client.query(`INSERT INTO ${S}.migrated VALUES ($1)`, [before.since]);
+
   for (const { last, oid } of await readCounters(client)) {
     const known = before.counters.find((counter) => counter.oid === oid);
+
     if (last !== (known?.last ?? null)) {
       await client.query(`INSERT INTO ${S}.numbers VALUES ($1, $2, $3, $4, $5)`, [oid, known?.last, last, known === undefined, several]);
     }
@@ -58,15 +61,18 @@ export async function keepOldRows(client: Client): Promise<void> {
   if ((await queryRows(client, `SELECT FROM ${S}.migrated LIMIT 1`)).length > 0) {
     return;
   }
+
   const catalog = await readCatalog(client);
   const varying = await readVarying(client, catalog);
   await client.query("BEGIN");
   // Not something for an event trigger of the project to see.
   await client.query("SET LOCAL session_replication_role = replica");
   await dropOldRows(client);
+
   for (const table of catalog.tables.values()) {
     const keys = keyColumns(table);
     const columns = varyingValues(table, varying);
+
     if (keys.length > 0 && columns.length > 0) {
       const [{ copy, kept }] = await queryRows<{ copy: string; kept: string }>(
         client,
@@ -74,10 +80,12 @@ export async function keepOldRows(client: Client): Promise<void> {
           FROM pg_attribute WHERE attrelid = $1::regclass AND attname = ANY ($2) GROUP BY attrelid`,
         [table.name, [...keys, ...columns].map(plain)]
       );
+
       await client.query(`CREATE TABLE ${S}.${copy} AS SELECT ${kept} FROM ${table.from} t`);
       await client.query(`ANALYZE ${S}.${copy}`);
     }
   }
+
   await client.query("COMMIT");
 }
 
@@ -90,24 +98,31 @@ async function readOldRows(client: Client): Promise<Map<string, { columns: Map<s
       JOIN pg_class c ON 'old_' || c.oid = k.relname JOIN pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_attribute a ON a.attrelid = c.oid AND 'c' || a.attnum = ka.attname AND NOT a.attisdropped`
   );
+
   const old = new Map<string, { columns: Map<string, string>; copy: string }>();
+
   for (const { column, copy, kept, name, schema } of rows) {
     const table = qualified(schema, name);
     old.set(table, { columns: (old.get(table)?.columns ?? new Map<string, string>()).set(quoteIdent(column), kept), copy });
   }
+
   return old;
 }
 
 /** Moves the start's counters past the rows that merges brought there, so that a migration goes on from the number it went on from in the others. */
 export async function followNumbers(start: Client, others: Client[]): Promise<void> {
   const counters = (await Promise.all(others.map(readCounters))).flat();
+
   for (const { counted, from } of (await readCatalog(start)).tables.values()) {
     const given = counters.flatMap(({ last, name }) => (name === counted?.sequence ? (last ?? []) : []));
+
     if (counted === null || given.length < others.length) {
       continue;
     }
+
     const { column, down, sequence } = counted;
     const [beyond, last] = down ? ["<", "min"] : [">", "max"];
+
     // Not past a number that was written by hand: neither of the two came that far.
     await start.query(
       `SELECT setval(${start.escapeLiteral(sequence)}::regclass, f.id) FROM ${sequence} s,
@@ -129,6 +144,7 @@ interface Range {
 
 const isPast = ({ column, down }: Counted, { above }: Range): string =>
   above === null ? "true" : `t.${column} ${down ? "<" : ">"} ${above}`;
+
 const isIn = (counted: Counted, range: Range): string =>
   `(${isPast(counted, range)} AND t.${counted.column} ${counted.down ? ">=" : "<="} ${range.upto})`;
 
@@ -146,14 +162,18 @@ const VARYING_SQL = `SELECT n.nspname AS schema, c.relname AS name, a.attname AS
 async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Promise<Map<string, Map<string, boolean>>> {
   const varying = new Map([...tables.keys()].map((name) => [name, new Map<string, boolean>()]));
   const rows = await queryRows<{ byDefault: boolean; column: string; name: string; schema: string }>(client, VARYING_SQL);
+
   for (const { byDefault, column, name, schema } of rows) {
     varying.get(qualified(schema, name))?.set(quoteIdent(column), byDefault);
   }
+
   for (let more = true; more;) {
     more = false;
+
     for (const { child, childColumns, parent, parentColumns } of foreignKeys) {
       for (const [i, column] of parentColumns.entries()) {
         const isRandom = column !== tables.get(parent)?.counted?.column && varying.get(parent)?.has(column);
+
         if (isRandom && !varying.get(child)?.has(childColumns[i])) {
           varying.get(child)?.set(childColumns[i], true);
           more = true;
@@ -161,6 +181,7 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
       }
     }
   }
+
   return varying;
 }
 
@@ -168,6 +189,7 @@ async function readVarying(client: Client, { foreignKeys, tables }: Catalog): Pr
 function varyingValues(table: Table, varying: Map<string, Map<string, boolean>>): string[] {
   const { compared, counted, name } = table;
   const keys = keyColumns(table);
+
   return compared.filter((column) => varying.get(name)?.has(column) && column !== counted?.column && !keys.includes(column));
 }
 
@@ -185,13 +207,17 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     `SELECT format('%I.%I', n.nspname, c.relname) AS sequence, above::text, upto::text, is_new AS "isNew", several FROM ${S}.numbers
       JOIN pg_class c ON c.oid = sequence JOIN pg_namespace n ON n.oid = c.relnamespace`
   );
+
   if ((await queryRows(start, `SELECT FROM ${S}.migrated LIMIT 1`)).length === 0) {
     return;
   }
+
   const [catalog, ...others] = [await readCatalog(start, own), await readCatalog(base), await readCatalog(branch)];
+
   if (others.some((other) => catalogDifferences({ catalog, name: "" }, { catalog: other, name: "" }).length > 0)) {
     return; // Then a merge is refused.
   }
+
   const varying = await readVarying(start, catalog);
   const oldRows = await readOldRows(start);
 
@@ -200,17 +226,22 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   const out = new Set<string>();
   /** Those of which a migration can have made up the keys. */
   const madeUp = new Set<string>();
+
   const takeOut = async ({ counted, from, name }: Table, where: string, ids: string[] = []): Promise<boolean> => {
     const ignored = [...ids, ...(varying.get(name) as Map<string, boolean>).keys(), ...(counted ? [counted.column] : [])].map(plain);
+
     const { rowCount } = await start.query(
       `WITH gone AS (DELETE FROM ${from} t WHERE ${where} RETURNING t.*) INSERT INTO ${S}.added_rows SELECT $1, to_jsonb(gone) - $2::text[] FROM gone`,
       [name, ignored]
     );
+
     if (rowCount) {
       out.add(name);
     }
+
     return Boolean(rowCount);
   };
+
   /** Copies the rows of both databases that are `wanted`, as far as their `columns` go. */
   const load = async (table: Table, columns: string[], wanted: string): Promise<void> => {
     for (const [copy, database] of [
@@ -228,12 +259,15 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     const varies = varying.get(name) as Map<string, boolean>;
     await load(table, columns, mine.map((range) => isPast(counted, range)).join(" OR "));
     const hasNumber = `o.${counted.column} = t.${counted.column}`;
+
     const isAlike =
       compared
         .filter((column) => column !== counted.column && !varies.has(column))
         .map((column) => sameValue(`o.${column}`, `t.${column}`))
         .join(" AND ") || "true";
+
     const isSame = `${hasNumber} AND ${isAlike}`;
+
     for (const range of mine) {
       /**
        * Whether the migration gave the rows the same numbers there. More of them are alike then than with numbers that are
@@ -250,17 +284,21 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
               FROM (SELECT ${isSame} AS same, o.${AGE} AS age FROM ${from} t JOIN ${copy} o ON ${hasNumber} WHERE ${isIn(counted, range)}) r) r
               WHERE NOT same AND (${range.several} OR age >= oldest)) AS yes`
         );
+
         return yes;
       };
+
       if (!((await linesUp(IN_BASE)) && (await linesUp(IN_BRANCH)))) {
         const isInBoth = [IN_BASE, IN_BRANCH].map((copy) => `EXISTS (SELECT FROM ${copy} o WHERE ${isSame})`).join(" AND ");
         await takeOut(table, `${isIn(counted, range)} AND NOT (${isInBoth})`);
       }
     }
+
     await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
   };
 
   const isWritten = `age(t.xmin) <= (SELECT max(age(since)) FROM ${S}.migrated)`;
+
   /**
    * What a migration wrote with another value in every database, like the time it ran, is nobody's change. So the start gets
    * the value of one of the two: of the one where nobody changed the row since, as what was changed in the other still is a change.
@@ -271,66 +309,86 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     const varies = varying.get(name) as Map<string, boolean>;
     const keys = keyColumns(table);
     const columns = varyingValues(table, varying);
+
     if (key.length === 0 || columns.length === 0) {
       return;
     }
+
     const { rows } = await queryRow<{ rows: number }>(start, `SELECT count(*)::float8 AS rows FROM ${from}`);
     const group = groupSql(keys, rows);
     // One transaction wrote either such values or the same everywhere, so that is asked of some of its rows.
     const groups = new Map<string, string[]>();
+
     for (const { bucket, xmin } of await queryRows<{ bucket: string; xmin: string }>(
       start,
       `SELECT DISTINCT ${group}::text AS bucket, t.xmin::text AS xmin FROM ${from} t WHERE ${isWritten}`
     )) {
       groups.set(xmin, [...(groups.get(xmin) ?? []), bucket]);
     }
+
     if (groups.size === 0) {
       return;
     }
+
     await load(table, [...keys, ...columns], inGroups(group, [...new Set([...groups.values()].flatMap((all) => all.slice(0, ENOUGH)))]));
     // A table that the migrations made has no old rows, and neither has one that got another key.
     const old = oldRows.get(name);
     const known = old && keys.every((column) => old.columns.has(column)) ? old : null;
     // As text, as a migration can change a type.
     const isOld = keys.map((column) => `w.${known?.columns.get(column)}::text COLLATE "C" = t.${column}::text COLLATE "C"`).join(" AND ");
+
     const inAll = `${from} t JOIN ${IN_BASE} b ON ${sameKey("b", "t", key)} JOIN ${IN_BRANCH} o ON ${sameKey("o", "t", key)}
       ${known ? `LEFT JOIN ${known.copy} w ON ${isOld}` : ""} WHERE ${isWritten}`;
+
     /** Whether the row was there before the migrations, with a value of its own in `column`. */
     const wasThere = (column: string): string => (known?.columns.has(column) ? "w.ctid IS NOT NULL" : "false");
+
     /** Whether a migration gave the row its value in `column`. */
     const isGiven = (column: string): string => {
       const before = known?.columns.get(column);
+
       return `(t.${column} IS NOT NULL${before ? ` AND NOT (${wasThere(column)} AND ${sameValue(`w.${before}`, `t.${column}`)})` : ""})`;
     };
+
     const isSame = (column: string): string => `(${sameValue(`t.${column}`, `b.${column}`)} OR ${sameValue(`t.${column}`, `o.${column}`)})`;
+
     const isVaried = columns.map((column) => {
       const inGiven = `FILTER (WHERE ${isGiven(column)})`;
       const isNew = varies.get(column) ? `NOT bool_or(${wasThere(column)}) ${inGiven}` : "false";
+
       return `coalesce(NOT bool_or(${isSame(column)}) ${inGiven} AND (${isNew} OR count(*) ${inGiven} >= ${FEW_ROWS}), false)`;
     });
+
     const varied = await queryRows<{ columns: boolean[]; xmin: string }>(
       start,
       `SELECT t.xmin::text AS xmin, ARRAY[${isVaried.join(", ")}] AS columns FROM ${inAll} GROUP BY 1`
     );
+
     const values = columns.flatMap((column, i) => {
       const by = varied.filter((written) => written.columns[i]).map(({ xmin }) => xmin);
+
       return by.length === 0 ? [] : [{ by: `t.xmin::text = ANY ('{${by.join(",")}}') AND ${isGiven(column)}`, column }];
     });
+
     if (values.length > 0) {
       if ([...groups.values()].some((all) => all.length > ENOUGH)) {
         await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
         await load(table, [...keys, ...values.map(({ column }) => column)], "true");
       }
+
       const isChanged = (copy: string): string => `${copy}.${AGE} < max(${copy}.${AGE}) OVER (PARTITION BY t.xmin::text)`;
+
       const news = values.map(
         ({ by, column }) =>
           `CASE WHEN ${isSame(column)} OR NOT (${by}) THEN t.${column} WHEN ${isChanged("o")} AND NOT ${isChanged("b")} THEN b.${column} ELSE o.${column} END AS ${column}`
       );
+
       await start.query(
         `UPDATE ${from} t SET ${values.map(({ column }) => `${column} = n.${column}`).join(", ")}
           FROM (SELECT ${[columnList(keys, "t"), ...news].join(", ")} FROM ${inAll}) n WHERE ${sameKey("n", "t", key)}`
       );
     }
+
     await start.query(`DROP TABLE ${IN_BASE}, ${IN_BRANCH}`);
   };
 
@@ -340,6 +398,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     const told = key.length === 0 && counted === null ? compared : keyColumns(table);
     const mine = ranges.filter(({ sequence }) => sequence === counted?.sequence);
     const isRandom = told.some((column) => varies.has(column) && column !== counted?.column);
+
     // The migration can have made up the ids too: a table of Prisma has no default for a uuid.
     if (isRandom || (key.length > 0 && mine.length === 0 && counted === null)) {
       // No row that was added here is in the others. One that isn't there may also have been deleted in both, which is as good as gone.
@@ -355,6 +414,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     } else if (counted !== null && mine.length > 0) {
       await sortOutNumbers(table, counted, mine);
     }
+
     await evenOut(table);
   }
 
@@ -368,8 +428,10 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
   // A row whose key has the number of one that is gone can't be told apart by that key.
   for (let more = true; more;) {
     more = false;
+
     for (const foreignKey of catalog.foreignKeys) {
       const [child, parent] = [foreignKey.child, foreignKey.parent].map((name) => catalog.tables.get(name) as Table);
+
       if (out.has(parent.name) && keyColumns(child).some((column) => foreignKey.childColumns.includes(column))) {
         const isSet = foreignKey.childColumns.map((column) => `t.${column} IS NOT NULL`).join(" AND ");
         // What pointed at nothing before the migrations is not theirs.
@@ -378,6 +440,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
       }
     }
   }
+
   await start.query(`TRUNCATE ${S}.numbers, ${S}.migrated`);
   await dropOldRows(start);
   await start.query("COMMIT");
@@ -386,13 +449,16 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
 /** The new rows that come over although the target has them already, under another number: a migration added them. */
 export async function findDoubled(target: Client, start: Client, changes: Iterable<Change>): Promise<string[]> {
   const added = new Map<string, string[]>();
+
   for (const { name, row } of await queryRows<{ name: string; row: string }>(
     start,
     `SELECT name, row::text AS row FROM ${S}.added_rows WHERE row <> '{}'`
   )) {
     added.set(name, [...(added.get(name) ?? []), row]);
   }
+
   const doubled: string[][] = [];
+
   for (const { after, table } of changes) {
     if (added.has(table.name)) {
       const rows = await queryRows<{ key: string[] }>(
@@ -400,8 +466,10 @@ export async function findDoubled(target: Client, start: Client, changes: Iterab
         `SELECT ${rowKey("a", table)} AS key FROM ${after} a WHERE a.${IS_NEW} AND to_jsonb(a) @> ANY ($1::jsonb[]) ORDER BY ${rowOrder("a", table)}`,
         [added.get(table.name)]
       );
+
       doubled.push(rows.map(({ key }) => `${table.label} ${key.join("/")}`));
     }
   }
+
   return doubled.flat();
 }

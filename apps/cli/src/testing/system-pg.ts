@@ -12,19 +12,24 @@ export const toolsCanBeMissing = PROGRAM === null;
 export function systemPgMajor(): number | null {
   if (PROGRAM !== null) {
     bringToolsOfProgram();
+
     return SERVER_MAJOR;
   }
+
   if (!hasDocker()) {
     return null;
   }
+
   try {
     execFileSync("sh", ["-c", "command -v pg_restore"], { stdio: "ignore" });
+
     return parsePgMajor(execFileSync("pg_dump", ["--version"], { encoding: "utf8" }));
   } catch (error) {
     // Skipping the tests there would pass without a word.
     if (process.env.CI) {
       throw error;
     }
+
     return null;
   }
 }

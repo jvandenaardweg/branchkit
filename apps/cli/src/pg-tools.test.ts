@@ -31,16 +31,19 @@ import { programsIn } from "./testing/on-path";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
+
   return { ...fs, existsSync: vi.fn(fs.existsSync), readdirSync: vi.fn(fs.readdirSync) };
 });
 
 function toolDir(root: string, name: string, tools = ["pg_dump", "pg_restore"]): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
+
   for (const tool of tools) {
     writeFileSync(join(dir, tool), "");
     chmodSync(join(dir, tool), 0o755);
   }
+
   return dir;
 }
 
@@ -84,6 +87,7 @@ describe("toolsIssue", () => {
       install: "brew install postgresql@18",
       serverMajor: 18,
     });
+
     expect(toolsIssue([14, 16], 18, true)?.message).toContain("only 14, 16 found. A copy needs that version or a newer one");
   });
 
@@ -99,6 +103,7 @@ describe("the tools on PATH", () => {
     vi.mocked(existsSync).mockReset();
     vi.mocked(readdirSync).mockReset();
   });
+
   const tools = (dir: string, major: number): string => fakeTools(join(dir, "bin"), major);
   /** For a server whose version is not known. */
   const using = (dir?: string) => ({ dir, serverMajor: null, url: null });
@@ -109,6 +114,7 @@ describe("the tools on PATH", () => {
     writeFileSync(join(root, "pg_wrapper"), '#!/bin/sh\necho "pg_dump (PostgreSQL) 4.1"\n', { mode: 0o755 });
     const wrapped = join(root, "wrapped");
     mkdirSync(wrapped);
+
     for (const name of ["pg_dump", "pg_restore"]) {
       symlinkSync(join(root, "pg_wrapper"), join(wrapped, name));
     }
@@ -145,6 +151,7 @@ describe("the tools on PATH", () => {
     const bin = join(linked, "3", "bin");
 
     chmodSync(bin, 0o500);
+
     try {
       expect(pgToolsRoot(using(made), env)).toBe(linked);
       chmodSync(bin, 0o700);
@@ -234,12 +241,15 @@ describe("the tools on PATH", () => {
       "/usr": ["bin", "pgsql-15", "pgsql-old"],
       "/usr/lib/postgresql": ["13", "common"],
     };
+
     vi.mocked(readdirSync).mockImplementation(((path: string) => {
       if (folders[path] === undefined) {
         throw new Error("ENOENT");
       }
+
       return folders[path];
     }) as unknown as typeof readdirSync);
+
     expect(versionedBinDirs()).toEqual([
       "/opt/homebrew/opt/postgresql@16/bin",
       "/opt/homebrew/opt/postgresql@17/bin",
@@ -264,25 +274,30 @@ describe("the tools on PATH", () => {
 describe("runInstall", () => {
   const install = async (command: string): Promise<{ failure: string | null; said: string[] }> => {
     const said: string[] = [];
+
     const failure = await runInstall(command, (event) => said.push(event.data ?? "")).then(
       () => null,
       (error: Error) => error.message
     );
+
     return { failure, said };
   };
 
   it("says what the installer says last, from either stream", async () => {
     const long = "x".repeat(100);
+
     expect(await install("printf 'one\\ntwo\\n\\n'; sleep 0.1; printf '\\n'; sleep 0.1; echo '  three  ' >&2")).toEqual({
       failure: null,
       said: ["two", "three"],
     });
+
     expect((await install(`echo ${long}`)).said).toEqual([long.slice(0, 80)]);
   });
 
   it("fails with the command and how it ended, or with why it could not start", async () => {
     expect((await install("exit 3")).failure).toBe("exit 3 exited with code 3");
     vi.stubEnv("PATH", "/nowhere");
+
     try {
       expect((await install("exit 0")).failure).toBe("spawn sh ENOENT");
     } finally {

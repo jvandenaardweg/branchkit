@@ -37,6 +37,7 @@ const SNAPSHOT_DB = "e2e_base_snapshot";
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e cli-matrix] Docker present but pg tools unavailable — suite skipped");
 }
@@ -45,6 +46,7 @@ if (hasDocker() && !tools) {
 async function querySql(url: string, sql: string): Promise<Record<string, unknown>[]> {
   const client = new Client({ connectionString: url });
   await client.connect();
+
   try {
     return (await client.query(sql)).rows as Record<string, unknown>[];
   } finally {
@@ -62,9 +64,11 @@ const execFileAsync = promisify(execFile);
 suite("CLI × adapter × real Postgres (testcontainers)", () => {
   // Non-null within the active suite (suite === describe only when tools resolved).
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   let server: E2eServer;
 
   beforeAll(async () => {
@@ -76,6 +80,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
@@ -83,6 +88,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
     // auto-detect fallback (the entry never matches, cliProjectsPath returns null).
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);
@@ -97,6 +103,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
     await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
     await server.run(BASE_DB, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1),(2),(3);");
     await fx.seedLedger(server.run, BASE_DB, names);
+
     return repo;
   }
 
@@ -109,6 +116,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
     const url = server.uriFor(BASE_DB);
     const ensured = await cli(["ensure", "--worktree", wt, "--url", url]);
     expect(ensured.code).toBe(0);
+
     return { repo, wt, devDb, url };
   }
 
@@ -133,9 +141,11 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       // The injected .env.local carries the dev DB URL and is genuinely connectable,
       // seeing the cloned widget data — not the base DB.
       const envUrl = readEnvLine(join(wt, ".env.local"), "DATABASE_URL");
+
       if (envUrl === null) {
         throw new Error(".env.local has no DATABASE_URL line");
       }
+
       expect(envUrl).toContain(devDb);
       const widgets = await querySql(envUrl, "SELECT count(*)::int AS c FROM widget");
       expect(Number(widgets[0].c)).toBe(3);
@@ -205,6 +215,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       // expected termination isn't an unhandled exception (same idiom as pg-client's pool).
       held.on("error", () => {});
       await held.connect();
+
       try {
         const res = await cli(["promote", "--yes", "--worktree", wt, "--url", url]);
         expect(res.code).toBe(0);
@@ -234,6 +245,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       "scenario 3c: promote --yes refuses when $drift, naming the migration (exit 2)",
       async ({ apply }) => {
         const { repo, wt, devDb, url } = await ensureInSync(fx);
+
         if (apply === "worktree") {
           await fx.writeMigrations(wt, [m1, m2, m3]);
         } else if (apply === "main") {
@@ -243,6 +255,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
           await fx.writeMigrations(wt, [m1, m2, m3]);
           await fx.seedLedger(server.run, devDb, [m1, m2, m3]);
         }
+
         const res = await cli(["promote", "--yes", "--worktree", wt, "--url", url]);
         expect(res.code).toBe(2);
         const stderr = res.err.join("");
@@ -276,6 +289,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       const listed = parseJsonLine<Array<{ name: string; meta: Record<string, unknown> }>>(
         (await cli(["list", "--json", "--repo", repo.root, "--url", url])).out
       );
+
       const names = listed.map((r) => r.name);
       expect(names).toContain(devA);
       expect(names).toContain(devB);
@@ -289,18 +303,22 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       repo.removeWorktree(wtB);
       expect((await cli(["removed", "--worktree", wtB, "--repo", repo.root, "--url", url])).code).toBe(0);
       expect(await server.dbExists(devB)).toBe(true);
+
       const comment = await server.run(
         "postgres",
         "SELECT shobj_description(d.oid, 'pg_database') AS c FROM pg_database d WHERE datname = $1",
         [devB]
       );
+
       expect(String(comment[0].c)).toContain("worktreeRemovedAt");
 
       // orphans/sweep: prune feat-b's record so no live branch claims its DB.
       repo.git(["worktree", "prune"]);
+
       const orphans = parseJsonLine<Array<{ name: string; protected: boolean }>>(
         (await cli(["orphans", "--json", "--repo", repo.root, "--url", url])).out
       );
+
       expect(orphans.map((o) => o.name)).toContain(devB);
       expect(orphans.map((o) => o.name)).not.toContain(decoy);
 
@@ -314,9 +332,11 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       const created = await cli(["claude-create"], { readStdin: () => Promise.resolve(payload) });
       expect(created.code).toBe(0);
       const newDir = created.out.findLast((l) => l.trim().length > 0);
+
       if (newDir === undefined) {
         throw new Error("claude-create printed no worktree path");
       }
+
       expect(existsSync(newDir)).toBe(true);
       expect(repo.git(["branch", "--list", "feat-c"])).toContain("feat-c");
       expect(await server.dbExists(devDbFor("feat-c"))).toBe(true);
@@ -325,6 +345,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
     it("scenario 5b: with autoDrop, removed keeps a database that has the only copy of rows, and drops another one", async () => {
       const repo = await setupBase(fx, [m1, m2]);
       const url = server.uriFor(BASE_DB);
+
       const entry: CliProjectEntry = {
         repoDir: repo.root,
         naming: defaultNamingForBase(BASE_DB),
@@ -332,19 +353,23 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
         migration: fx.migrationSettings(),
         provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false },
       };
+
       const configFile = join(tmp, "cli-projects.json");
       writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
       vi.stubEnv("BRANCHKIT_CONFIG", configFile);
 
       const [merged, plain] = ["feat-a", "feat-b"].map((branch) => ({ db: devDbFor(branch), path: repo.addWorktree(branch) }));
+
       for (const { path } of [merged, plain]) {
         expect((await cli(["ensure", "--worktree", path, "--url", url])).code).toBe(0);
       }
+
       // As a merge of the CLI records it.
       const [{ comment }] = await server.run(
         "postgres",
         `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${merged.db}'`
       );
+
       const meta = JSON.stringify({ ...JSON.parse(String(comment)), leftBehind: "2" });
       await server.run("postgres", `COMMENT ON DATABASE "${merged.db}" IS '${meta}'`);
 
@@ -352,6 +377,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
         repo.removeWorktree(path);
         expect((await cli(["removed", "--worktree", path, "--repo", repo.root, "--url", url])).code).toBe(0);
       }
+
       expect([await server.dbExists(merged.db), await server.dbExists(plain.db)]).toEqual([true, false]);
     }, 120_000);
 
@@ -370,6 +396,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
         migration: fx.migrationSettings(),
         provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: true },
       };
+
       const configFile = join(tmp, "cli-projects.json");
       writeFileSync(configFile, JSON.stringify({ version: 1, projects: [entry] }, null, 2));
       vi.stubEnv("BRANCHKIT_CONFIG", configFile);
@@ -380,9 +407,11 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
       const dbUrl = readEnvLine(join(wt, ".env.local"), "DATABASE_URL");
       const shadowUrl = readEnvLine(join(wt, ".env.local"), "SHADOW_DATABASE_URL");
       expect(dbUrl).toContain(devDb);
+
       if (shadowUrl === null) {
         throw new Error(".env.local has no SHADOW_DATABASE_URL line");
       }
+
       expect(shadowUrl).toContain(shadowDb);
 
       // The shadow is created EMPTY (Prisma resets it on migrate dev) — no cloned data.
@@ -440,6 +469,7 @@ suite("CLI × adapter × real Postgres (testcontainers)", () => {
           BRANCHKIT_PG_DIR: activeTools.rootDir,
         },
       });
+
       const status = JSON.parse(stdout.trim()) as StatusJson;
       expect(status.exists).toBe(true);
       expect(status.guarded).toBe(true);

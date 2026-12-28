@@ -36,9 +36,11 @@ function project(id: string): ProjectConfig {
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => {};
+
   const promise = new Promise<T>((r) => {
     resolve = r;
   });
+
   return { promise, resolve };
 }
 
@@ -50,7 +52,9 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
     broadcasts: [] as TopologyUpdate[],
     downs: [] as string[],
   };
+
   let buildImpl: () => Promise<TopologyGraph> = () => Promise.resolve(graph(true));
+
   const ports: TopologyServicePorts = {
     getProject: (id) => project(id),
     getInitialActiveProjectId: () => null,
@@ -62,12 +66,14 @@ function makeService(overrides: Partial<TopologyServicePorts> = {}) {
     notifyDown: (name) => state.downs.push(name),
     schedule: (fn, ms) => {
       state.pending = { fn, ms };
+
       return () => {
         state.pending = null;
       };
     },
     ...overrides,
   };
+
   return {
     svc: createTopologyService(ports),
     state,
@@ -135,9 +141,11 @@ describe("topology-service", () => {
 
   it("broadcasts again when the rebuilt graph differs", async () => {
     const h = makeService({ getInitialActiveProjectId: () => "p1" });
+
     const changed = graph(true, {
       backups: [{ connectionString: "", connections: 0, createdAt: null, name: "b1", sizeLabel: "1 MB" }],
     });
+
     const seq = [graph(true), changed];
     h.setBuild(() => Promise.resolve(seq.shift() ?? graph(true)));
 
@@ -159,10 +167,12 @@ describe("topology-service", () => {
   it("coalesces an getAndWatch() with an in-flight poll into a single build", async () => {
     let builds = 0;
     const d = deferred<TopologyGraph>();
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return d.promise;
       },
     });
@@ -180,10 +190,12 @@ describe("topology-service", () => {
 
   it("treats a same-id setActiveProject as a no-op (no rebuild, cache intact)", async () => {
     let builds = 0;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -204,6 +216,7 @@ describe("topology-service", () => {
     const d1 = deferred<TopologyGraph>();
     const d2 = deferred<TopologyGraph>();
     const builds: Record<string, Promise<TopologyGraph>> = { p1: d1.promise, p2: d2.promise };
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: (p) => builds[p.id] ?? Promise.resolve(graph(true)),
@@ -241,10 +254,12 @@ describe("topology-service", () => {
 
   it("re-emits when only the snapshot state changed between identical builds, then again when it clears", async () => {
     let snapshotState: SnapshotRunState | null = null;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       getSnapshotState: () => snapshotState,
     });
+
     h.setBuild(() => Promise.resolve(graph(true))); // fresh-but-equal graph every build
 
     h.svc.start();
@@ -265,10 +280,12 @@ describe("topology-service", () => {
 
   it("polls at the background cadence when no window is visible, and immediately + fast when one shows", async () => {
     let builds = 0;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -290,10 +307,12 @@ describe("topology-service", () => {
 
   it("ignores a redundant setForeground/setSuspended (no extra build, cadence unchanged)", async () => {
     let builds = 0;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -311,10 +330,12 @@ describe("topology-service", () => {
 
   it("stops polling while suspended (ignoring visibility changes) and resumes with an immediate poll", async () => {
     let builds = 0;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -364,10 +385,12 @@ describe("topology-service", () => {
 
   it("records foreground/suspended before start() without polling; start() then honours them", async () => {
     let builds = 0;
+
     const h = makeService({
       getInitialActiveProjectId: () => "p1",
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -389,9 +412,11 @@ describe("topology-service", () => {
 
   it("does not kick a cycle when setActiveProject is called before start()", async () => {
     let builds = 0;
+
     const h = makeService({
       buildGraph: () => {
         builds += 1;
+
         return Promise.resolve(graph(true));
       },
     });
@@ -472,12 +497,14 @@ describe("withCachedApplied", () => {
   /** Counting adapter double; every non-applied member must pass straight through. */
   function countingAdapter(applied: string[] | null) {
     let calls = 0;
+
     const adapter: MigrationAdapter = {
       guardsPromote: true,
       migrateCommand: "npx prisma migrate deploy",
       migrationsRelativePath: "prisma/migrations",
       listAppliedMigrations: () => {
         calls += 1;
+
         return Promise.resolve(applied);
       },
       listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
@@ -486,6 +513,7 @@ describe("withCachedApplied", () => {
       migrationsDir: (dir) => `${dir}/prisma/migrations`,
       readMigrationSql: () => Promise.resolve("SELECT 1;"),
     };
+
     return { adapter, calls: () => calls };
   }
 

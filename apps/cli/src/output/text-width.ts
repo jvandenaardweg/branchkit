@@ -25,12 +25,15 @@ export const graphemes = (text: string): string[] => Array.from(segmenter.segmen
 /** The start of `text`, as much as fits in `width` columns. Stops reading there: a stored value can be megabytes. */
 export function takeStart(text: string, width: number): string {
   let room = width;
+
   for (const { index, segment } of segmenter.segment(text)) {
     room -= textWidth(segment);
+
     if (room < 0) {
       return text.slice(0, index);
     }
   }
+
   return text;
 }
 
@@ -42,10 +45,13 @@ export const cut = (text: string, width: number): string =>
 export function takeEnd(text: string, width: number): string {
   const cells = graphemes(text);
   let room = width;
+
   const over = cells.findLastIndex((cell) => {
     room -= textWidth(cell);
+
     return room < 0;
   });
+
   return cells.slice(over + 1).join("");
 }
 
@@ -55,6 +61,7 @@ export const padEnd = (text: string, width: number): string => text + " ".repeat
 /** `rows` in aligned columns, the first row being the header. */
 export function table(rows: string[][]): string {
   const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => textWidth(row[column]))));
+
   return rows
     .map((row) =>
       row

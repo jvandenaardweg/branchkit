@@ -8,12 +8,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** What was asked of git, without the `-C <dir>`. It is the real git that answers: a made-up answer only tests what we think it says. */
 const asked = vi.hoisted((): string[][] => []);
+
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof ChildProcess>();
+
   const run = (file: string, args: string[], ...rest: object[]): unknown => {
     asked.push(args.slice(2));
+
     return (promisify(actual.execFile) as (...all: unknown[]) => unknown)(file, args, ...rest);
   };
+
   return { ...actual, execFile: Object.assign(() => undefined, { [promisify.custom]: run }) };
 });
 
@@ -56,14 +60,17 @@ function commit(cwd: string, message: string, files: Record<string, string> = {}
     mkdirSync(join(cwd, path, ".."), { recursive: true });
     writeFileSync(join(cwd, path), content);
   }
+
   git(cwd, "add", ".");
   git(cwd, "commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message);
+
   return git(cwd, "rev-parse", "HEAD");
 }
 
 function makeRepo(name: string, branch = "main"): string {
   const path = join(dir, name);
   git(dir, "init", "-q", "-b", branch, path);
+
   return path;
 }
 
@@ -71,6 +78,7 @@ function makeRepo(name: string, branch = "main"): string {
 function timesAsked(subcommand: string): number {
   const times = asked.filter((args) => args.includes(subcommand)).length;
   asked.length = 0;
+
   return times;
 }
 
@@ -78,6 +86,7 @@ function timesAsked(subcommand: string): number {
 function stopClock(): void {
   vi.useFakeTimers({ toFake: ["Date"] });
 }
+
 const pass = (ms: number): void => void vi.setSystemTime(Date.now() + ms);
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -86,11 +95,13 @@ beforeEach(() => {
   // Not what this machine has configured.
   vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
   vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+
   for (const who of ["AUTHOR", "COMMITTER"]) {
     vi.stubEnv(`GIT_${who}_NAME`, "t");
     vi.stubEnv(`GIT_${who}_EMAIL`, "t@t");
     vi.stubEnv(`GIT_${who}_DATE`, "1700000000 +0000");
   }
+
   clearGitCaches();
   dir = realpathSync(mkdtempSync(join(tmpdir(), "bk-git-")));
   repo = makeRepo("repo");
@@ -117,6 +128,7 @@ describe("parseGithubOwner", () => {
     ]) {
       expect(parseGithubOwner(url), url).toBe("acme");
     }
+
     expect(parseGithubOwner("git@github.com:a/app.git")).toBe("a");
     expect(parseGithubOwner("git@github.com:a-1/app.git")).toBe("a-1");
   });
@@ -148,6 +160,7 @@ describe("toExternalGitUrl", () => {
   it("normalizes http(s) remotes and leaves anything else untouched", () => {
     expect(toExternalGitUrl("https://github.com/acme/app.git")).toBe("https://github.com/acme/app");
     expect(toExternalGitUrl("HTTP://github.com/acme/app.github")).toBe("HTTP://github.com/acme/app.github");
+
     for (const other of ["/local/path/to/repo.git", "/local/https://x.git", "file:///ssh://a/b.git", "/a b@c:d.git"]) {
       expect(toExternalGitUrl(other)).toBe(other);
     }
@@ -189,6 +202,7 @@ function cloneOf(branch: string): { clone: string; origin: string } {
   commit(origin, "one");
   const clone = join(dir, "clone");
   git(dir, "clone", "-q", origin, clone);
+
   return { clone, origin };
 }
 
@@ -255,10 +269,13 @@ describe("listTreeDirectories", () => {
       [`${MIGRATIONS}/20240202_año "x"/migration.sql`]: "",
       [`${MIGRATIONS}/migration_lock.toml`]: "",
     });
+
     git(repo, "switch", "-q", "-c", "other", "HEAD~1");
+
     for (const path of [MIGRATIONS, `${MIGRATIONS}/`]) {
       expect(await listTreeDirectories(repo, "main", path)).toEqual(["20240101_init", '20240202_año "x"']);
     }
+
     expect(await listTreeDirectories(repo, "other", MIGRATIONS)).toEqual([]);
   });
 
@@ -334,9 +351,12 @@ describe("the worktrees of a repository", () => {
         { branch: null, head, isMain: false, path: detached },
         { branch: "feature/refs/heads/x", head, isMain: false, path: feature },
       ]);
+
       expect(await getMainWorktreeRoot(from)).toBe(repo);
     }
+
     const reason = expect.stringContaining("gitdir file points to non-existent location");
+
     expect(await listStaleWorktrees(repo)).toEqual([
       { branch: "feature/foo", path: gone, reason },
       { branch: null, path: goneToo, reason },
@@ -347,6 +367,7 @@ describe("the worktrees of a repository", () => {
       expect.stringMatching(/^Removing worktrees\/wt-gone(-too)?: \S/),
       expect.stringMatching(/^Removing worktrees\/wt-gone(-too)?: \S/),
     ]);
+
     expect(await listStaleWorktrees(repo)).toEqual([]);
     expect(await pruneWorktrees(repo)).toEqual([]);
     expect(await listWorktrees(repo)).toHaveLength(3);
@@ -370,12 +391,15 @@ describe("parsePorcelainWorktrees", () => {
   it("reads the lines of each record, whatever follows it", () => {
     const main = { branch: "main", head: "a1", path: "/repo", prunable: false, reason: "" };
     const text = "worktree /repo\nHEAD a1\nbranch refs/heads/main";
+
     for (const output of [text, `${text}\n`, `${text}\n\n\n`, `\n\n${text}\n\n`, `HEAD b2\nbranch refs/heads/x\nprunable\n\n${text}`]) {
       expect(parsePorcelainWorktrees(output)).toEqual([main]);
     }
+
     expect(parsePorcelainWorktrees("")).toEqual([]);
     // Older versions of git give no reason, and newer ones have lines that this doesn't know.
     const locked = "worktree /wt\nHEAD a1\ndetached\nlocked in use\nprunable";
+
     expect(parsePorcelainWorktrees(`${text}\n\n${locked}\n`)).toEqual([
       main,
       { branch: null, head: "a1", path: "/wt", prunable: true, reason: "" },
@@ -416,6 +440,7 @@ describe("getWorktreeGitInfo", () => {
     writeFileSync(join(repo, "new file"), "");
     writeFileSync(join(repo, "other"), "");
     git(repo, "add", "other");
+
     expect(await getWorktreeGitInfo(repo, "trunk")).toEqual({
       ahead: 2,
       behind: 1,
@@ -438,6 +463,7 @@ describe("getWorktreeGitInfo", () => {
   it("says that it doesn't know where there is nothing to compare with, no message, or no commit", async () => {
     git(repo, "branch", "-m", "main", "trunk");
     commit(repo, "");
+
     expect(await getWorktreeGitInfo(repo, "origin/develop")).toEqual({
       ahead: null,
       behind: null,
@@ -445,6 +471,7 @@ describe("getWorktreeGitInfo", () => {
       lastCommitAt: 1_700_000_000,
       lastCommitSubject: null,
     });
+
     const nothing = { ahead: null, behind: null, dirtyCount: 0, lastCommitAt: null, lastCommitSubject: null };
     expect(await getWorktreeGitInfo(makeRepo("new"))).toEqual(nothing);
     expect(await getWorktreeGitInfo(dir)).toEqual(nothing);
@@ -503,9 +530,11 @@ describe("gitCommonDir", () => {
     const linked = join(dir, "wt");
     git(repo, "worktree", "add", "-q", linked);
     mkdirSync(join(repo, "sub"));
+
     for (const path of [repo, join(repo, "sub"), linked]) {
       expect(await gitCommonDir(path)).toBe(join(repo, ".git"));
     }
+
     expect(await gitCommonDir(dir)).toBeNull();
   });
 });
@@ -516,6 +545,7 @@ function fakeSsh(name: string, then = "exit 1"): { called: () => string } {
   const log = `${path}.log`;
   writeFileSync(path, `#!/bin/sh\necho "$0 $* prompt=$GIT_TERMINAL_PROMPT" > "${log}"\n${then}\n`);
   chmodSync(path, 0o755);
+
   return { called: () => readFileSync(log, "utf8") };
 }
 
@@ -533,10 +563,12 @@ describe("fetchOrigin", () => {
     const { refUpdates } = await fetchOrigin(linked, { nonInteractive: true, timeoutMs: 30_000 });
 
     expect(git(clone, "rev-parse", "origin/main")).toBe(head);
+
     expect(refUpdates).toEqual([
       expect.stringMatching(/^\S.*main\s+-> origin\/main$/),
       expect.stringMatching(/^\* \[new branch\]\s+new\s+-> origin\/new$/),
     ]);
+
     expect(Math.abs(((await lastFetchAt(linked)) ?? 0) - Date.now())).toBeLessThan(MINUTE);
     expect(await getWorktreeGitInfo(linked, "origin/main")).toMatchObject({ behind: 1 });
     expect((await fetchOrigin(linked)).refUpdates).toEqual([]);
@@ -555,10 +587,12 @@ describe("fetchOrigin", () => {
     await expect(fetchOrigin(repo, { nonInteractive: true })).rejects.toThrow(
       /^git fetch origin failed: fatal: 'origin' does not appear to be/
     );
+
     fakeSsh("ssh", "exec sleep 20");
     git(repo, "remote", "add", "origin", "ssh://host/app.git");
     git(repo, "config", "core.sshCommand", join(dir, "ssh"));
     const failure = await fetchOrigin(repo, { nonInteractive: true, timeoutMs: 300 }).catch((error: unknown) => error);
+
     expect(failure).toMatchObject({
       cause: { killed: true },
       message: expect.stringMatching(/^git fetch origin failed: Command failed: git /),
@@ -650,9 +684,11 @@ describe("lastFetchAt", () => {
     git(linked, "fetch", "-q");
     git(clone, "fetch", "-q");
     const heads = [join(clone, ".git/FETCH_HEAD"), join(clone, ".git/worktrees/wt/FETCH_HEAD")];
+
     for (const [newer, older] of [heads, heads.toReversed()]) {
       utimesSync(older, 1000, 1000);
       utimesSync(newer, 2000, 2000.5);
+
       for (const path of [clone, linked]) {
         clearGitCaches();
         expect(await lastFetchAt(path)).toBe(2_000_500);
@@ -666,14 +702,17 @@ describe("invalidateRepoStateCaches", () => {
     const { clone } = cloneOf("main");
     const other = join(dir, "other");
     git(dir, "clone", "-q", clone, other);
+
     const read = async (path: string) => {
       asked.length = 0;
       await defaultBranchRef(path);
       await getWorktreeGitInfo(path, "origin/main");
       await lastFetchAt(path);
       await originRemoteUrl(path);
+
       return asked.map(([first, second]) => (first.startsWith("--") ? second : first)).toSorted();
     };
+
     expect(await read(clone)).toHaveLength(6);
     await lastFetchAt(other);
     expect(await read(clone)).toEqual([]);

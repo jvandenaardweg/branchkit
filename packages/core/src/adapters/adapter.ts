@@ -100,7 +100,9 @@ export function isMissingRelationError(error: unknown): boolean {
   if (!(error && typeof error === "object" && "code" in error)) {
     return false;
   }
+
   const code = (error as { code?: string }).code;
+
   return code === "42P01" || code === "3F000";
 }
 
@@ -132,12 +134,15 @@ export async function readDirEntries(path: string): Promise<DirEntry[]> {
  */
 export function memoizeListDirEntries(list: ListDirEntries): (path: string) => Promise<DirEntry[]> {
   const results = new Map<string, Promise<DirEntry[]>>();
+
   return (path: string) => {
     let result = results.get(path);
+
     if (!result) {
       result = Promise.resolve(list(path));
       results.set(path, result);
     }
+
     return result;
   };
 }
@@ -165,17 +170,21 @@ export async function findRepoDir(
   const [maxDepth, maxDirs] = isListed ? [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY] : [SEARCH_MAX_DEPTH, SEARCH_MAX_DIRS];
   let level = [{ name: "", rel: "" }];
   let left = maxDirs;
+
   for (let depth = 0; level.length > 0 && depth <= maxDepth; depth++) {
     const dirs = level.slice(0, left);
     left -= dirs.length;
     level = [];
     // The folders of a level together: one by one, those of a large repo take several times as long.
     const listed = await Promise.all(dirs.map(({ rel }) => list(rel ? join(repoDir, rel) : repoDir)));
+
     for (const [index, { name, rel }] of dirs.entries()) {
       const entries = listed[index];
+
       if (rel && (await isMatch(name, entries, (child) => list(join(repoDir, rel, child))))) {
         return rel;
       }
+
       for (const entry of entries) {
         if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
           level.push({ name: entry.name, rel: rel ? `${rel}/${entry.name}` : entry.name });
@@ -183,5 +192,6 @@ export async function findRepoDir(
       }
     }
   }
+
   return null;
 }

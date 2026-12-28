@@ -22,6 +22,7 @@ suite("loading what changed", () => {
 
   beforeAll(async () => {
     server = await startServer();
+
     db = await MergeDatabases.create(
       server.url,
       `changes_${process.pid}`,
@@ -32,6 +33,7 @@ suite("loading what changed", () => {
   }, 120_000);
 
   let since: string;
+
   beforeEach(async () => {
     [{ since }] = (await db.run("branch", "SELECT pg_current_xact_id()::xid::text AS since")) as { since: string }[];
   });
@@ -47,6 +49,7 @@ suite("loading what changed", () => {
 
   const inserted = async (client: Client, rows: string): Promise<number> => {
     const { rows: found } = await client.query("SELECT pg_stat_get_xact_tuples_inserted(to_regclass($1))::int AS count", [rows]);
+
     return found[0].count ?? 0;
   };
 
@@ -59,8 +62,10 @@ suite("loading what changed", () => {
       await target.query("BEGIN");
       const found = await loadChange({ source, start, target }, change, isFresh);
       const read = [await inserted(target, change.before), await inserted(target, change.after)];
+
       const rowsOf = async (rows: string): Promise<string[]> =>
         found ? (await target.query<{ name: string }>(`SELECT name FROM ${rows} ORDER BY 1`)).rows.map((row) => row.name) : [];
+
       return { after: await rowsOf(change.after), before: await rowsOf(change.before), found, read };
     });
   }
@@ -84,6 +89,7 @@ suite("loading what changed", () => {
 
   it("finds the rows that were deleted without reading the others", async () => {
     await db.run("branch", "DELETE FROM thing WHERE id IN (5, 9000); UPDATE thing SET name = 'other' WHERE id = 7");
+
     expect(await load("thing", FRESH + since)).toEqual({
       after: ["other"],
       before: ["thing 5", "thing 7", "thing 9000"],
@@ -125,10 +131,12 @@ suite("loading what changed", () => {
       const { added, after, before, gone, merged, table } = change;
       const half = ROWS / 2;
       await createRows(client, table, [before, after]);
+
       // It changed the first half, and took as many rows out.
       await client.query(`INSERT INTO ${before} (id, name) SELECT id, name FROM public.thing WHERE id <= ${half};
         INSERT INTO ${after} (id, name) SELECT id, 'before' FROM public.thing WHERE id <= ${half};
         INSERT INTO ${after} (id, name) SELECT id + ${ROWS}, 'before' FROM public.thing WHERE id <= ${half}; ANALYZE ${before}; ANALYZE ${after}`);
+
       // As if there are many more rows than it has memory for.
       await client.query("SET work_mem = 64");
       await client.query("BEGIN");
@@ -136,10 +144,12 @@ suite("loading what changed", () => {
       await planRows(client, change);
       expect(await countRows(client, change)).toEqual({ deleted: 0, inserted: half, updated: half });
       expect(await replaceRows(client, table, [gone], added)).toEqual({ added: ROWS, gone: half });
+
       const { rows } = await client.query<{ read: number }>(
         "SELECT sum(pg_stat_get_xact_tuples_returned(name::regclass))::int AS read FROM unnest($1::text[]) name",
         [[added, after, before, gone, merged, "public.thing"]]
       );
+
       expect(rows[0].read).toBeLessThan(15 * ROWS);
       await client.query("ROLLBACK");
     });
@@ -171,6 +181,7 @@ suite("loading what changed", () => {
 
   it("compares the rows of a table without a key by how many there are of each", async () => {
     await db.run("branch", "INSERT INTO line VALUES ('line 5'), ('new'); DELETE FROM line WHERE name = 'line 7'");
+
     expect(await load("line", FRESH + since)).toEqual({
       after: ["line 5", "line 5", "new"],
       before: ["line 5", "line 7"],

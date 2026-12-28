@@ -22,10 +22,12 @@ describe("clipboardTools", () => {
 
 describe("copyToClipboard", () => {
   const dir = mkdtempSync(join(tmpdir(), "branchkit-clipboard-"));
+
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(dir, { force: true, recursive: true });
   });
+
   const none = (): never => expect.fail("nothing may go through the terminal");
 
   it("gives the text to the first tool that works, as it is", async () => {

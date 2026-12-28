@@ -10,11 +10,14 @@ import { Setup } from "./setup";
 
 describe("the next step at the end of the setup", () => {
   let tmp: string;
+
   const git = (...args: string[]): void => {
     execFileSync("git", ["-C", join(tmp, "repo"), "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdio: "ignore" });
   };
+
   const next = async (dir: string): Promise<string> => {
     const setup = await Setup.open({ json: false, worktree: join(tmp, dir), yes: false }, {});
+
     return nextStep(await setup.newTarget());
   };
 

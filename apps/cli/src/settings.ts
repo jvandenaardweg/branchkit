@@ -66,6 +66,7 @@ export interface ProjectSettings {
  */
 export function shownSettingsPath(path: string, mainWorktreeRoot: string, inPrimary: boolean): string {
   const inside = relative(mainWorktreeRoot, path);
+
   return !inPrimary || inside.startsWith("..") || isAbsolute(inside) ? path : inside;
 }
 
@@ -79,9 +80,11 @@ export const notInRepoError = (dir: string): RefusalError =>
 
 export async function settingsPath(repoDir: string): Promise<string> {
   const commonDir = await gitCommonDir(repoDir);
+
   if (commonDir === null) {
     throw notInRepoError(repoDir);
   }
+
   return settingsIn(commonDir);
 }
 
@@ -90,6 +93,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 /** Versions up to 0.5.0 also saved `refs`, for a flag that is gone: those do nothing. */
 function mergeSettings(saved: Partial<MergeSettings> | undefined): MergeSettings | undefined {
   const skip = Array.isArray(saved?.skip) ? saved.skip.filter(isText) : [];
+
   return skip.length > 0 ? { skip } : undefined;
 }
 
@@ -108,25 +112,33 @@ export function readSettings(path: string): SavedSettings | null {
   if (!existsSync(path)) {
     return null;
   }
+
   const invalid = (reason: string): RefusalError =>
     new RefusalError(`the saved setup in ${path} is not valid (${reason}) — run \`branchkit init\` again, or delete the file`, {
       code: "BAD_SETUP",
     });
+
   let parsed: Partial<SavedFile>;
+
   try {
     parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SavedFile>;
   } catch {
     throw invalid("not JSON");
   }
+
   const url = connectionStringSchema.safeParse(parsed?.url);
+
   if (!(url.success && url.data)) {
     throw invalid(url.success ? "no connection string" : url.error.issues[0].message);
   }
+
   const injection = injectionSchema.safeParse(parsed.injection);
+
   // Only file injection is ever saved here: command mode would run a shell string from this file.
   if (!injection.success || injection.data.mode !== "file") {
     throw invalid(injection.success ? "unsupported env settings" : injection.error.issues[0].message);
   }
+
   return {
     allowRemote: parsed.allowRemote === true ? true : undefined,
     autoPrune: typeof parsed.autoPrune === "boolean" ? parsed.autoPrune : undefined,
@@ -142,6 +154,7 @@ export function readSettings(path: string): SavedSettings | null {
 /** Write `content` to `path`, all of it or nothing. */
 function writeJson(path: string, content: object, mode: number): void {
   const staging = `${path}.${process.pid}.tmp`;
+
   try {
     writeFileSync(staging, `${JSON.stringify(content, null, 2)}\n`, { mode });
     chmodSync(staging, mode);
@@ -160,9 +173,11 @@ export function writeSettings(path: string, { envFile, envKey, ...rest }: SavedS
 /** Saves `change` in the settings, which keep the rest. False when nothing was saved to change. */
 export function changeSettings(path: string, change: Partial<SavedSettings>): boolean {
   const saved = readSettings(path);
+
   if (saved !== null) {
     writeSettings(path, { ...saved, ...change });
   }
+
   return saved !== null;
 }
 
@@ -187,7 +202,9 @@ export function injectionProblem(file: string | null, key: string): string | nul
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
     return `"${key}" is not a valid variable name`;
   }
+
   const result = injectionSchema.safeParse(injectionFor(file, key));
+
   return result.success ? null : result.error.issues[0].message;
 }
 
@@ -208,6 +225,7 @@ function envKeyProblem(value: unknown): string | null {
   if (!isPlainText(value) || injectionProblem(null, value) !== null) {
     return "is not a valid variable name";
   }
+
   // The words of DATABASE_URL and of databaseUrl.
   return value.split(/_|(?<=[a-z\d])(?=[A-Z])/).some((word) => SAYS_CONNECTION.test(word))
     ? null
@@ -220,6 +238,7 @@ const PROJECT_SETTINGS: Record<keyof ProjectSettings, (value: unknown) => string
   envKey: envKeyProblem,
   merge: (value) => {
     const { skip = [] } = isObject(value) ? value : { skip: null };
+
     return Array.isArray(skip) && skip.every(isPlainText) ? null : 'is not like { "skip": ["audit"] }';
   },
   migrations: pathProblem,
@@ -238,29 +257,37 @@ export interface ProjectFile {
 /** The project's file from its `text`. One with a value that can't be used is refused, never half-used. `name`: what to call it. */
 export function parseProjectFile(text: string, name: string): ProjectFile {
   let content: unknown;
+
   try {
     content = JSON.parse(text);
   } catch {
     throw new RefusalError(`${name} is not valid JSON`, { code: "BAD_PROJECT_FILE" });
   }
+
   if (!isObject(content)) {
     throw new RefusalError(`${name} has no settings: it has to be an object, such as { "envKey": "POSTGRES_URL" }`, {
       code: "BAD_PROJECT_FILE",
     });
   }
+
   const warnings: string[] = [];
+
   for (const [key, value] of Object.entries(content)) {
     const problem = Object.hasOwn(PROJECT_SETTINGS, key) ? PROJECT_SETTINGS[key as keyof ProjectSettings](value) : null;
+
     if (problem !== null) {
       throw new RefusalError(`${key} in ${name} ${problem}`, { code: "BAD_PROJECT_FILE" });
     }
+
     if (OWN_SETTINGS.has(key)) {
       warnings.push(`${key} in ${name} does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``);
     } else if (!Object.hasOwn(PROJECT_SETTINGS, key)) {
       warnings.push(`"${escaped(key)}" in ${name} does nothing: this version of Branchkit does not know it`);
     }
   }
+
   const { envFile, envKey, merge, migrations } = content as ProjectSettings;
+
   return {
     content,
     settings: {

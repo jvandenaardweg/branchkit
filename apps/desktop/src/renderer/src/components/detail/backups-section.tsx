@@ -31,10 +31,13 @@ export function BackupsSection({
   // restore op itself re-warns in the activity log, so an unresolved fetch loses nothing.
   useEffect(() => {
     setBehindMain(null);
+
     if (confirm?.mode !== "restore") {
       return;
     }
+
     let cancelled = false;
+
     window.api.backupBehindMain(projectId, confirm.name).then(
       (behind) => {
         if (!cancelled) {
@@ -43,6 +46,7 @@ export function BackupsSection({
       },
       () => {} // unknown stays hidden — the hint is advisory only
     );
+
     return () => {
       cancelled = true;
     };
@@ -107,6 +111,7 @@ export function BackupsSection({
           if (confirm) {
             onAction({ dbName: confirm.name, kind: confirm.mode === "restore" ? "restoreBackup" : "dropBackup" });
           }
+
           setConfirm(null);
         }}
         onOpenChange={(next) => !next && setConfirm(null)}

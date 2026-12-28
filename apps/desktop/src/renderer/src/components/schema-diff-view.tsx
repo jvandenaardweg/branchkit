@@ -61,6 +61,7 @@ export function SchemaDiffView({ projectId, worktree }: { projectId: string; wor
     let cancelled = false;
     setLoading(true);
     setError(null);
+
     window.api.migrationDiff(projectId, worktree.path).then(
       (result) => {
         if (!cancelled) {
@@ -75,6 +76,7 @@ export function SchemaDiffView({ projectId, worktree }: { projectId: string; wor
         }
       }
     );
+
     return () => {
       cancelled = true;
     };
@@ -111,6 +113,7 @@ function DiffBody({
   if (loading) {
     return <DiffLoading />;
   }
+
   if (error) {
     return (
       <Notice className="flex flex-col items-start gap-2" tone="red">
@@ -121,9 +124,11 @@ function DiffBody({
       </Notice>
     );
   }
+
   if (!diff || diff.migrations.length === 0) {
     return <EmptyState description="This worktree is in sync — nothing ahead, pending, or behind." title="No schema changes" />;
   }
+
   return (
     <div className="flex flex-col gap-6">
       {SECTIONS.map((section) => (
@@ -185,6 +190,7 @@ function DiffSection({
   if (migrations.length === 0) {
     return null;
   }
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2 text-xs">
@@ -209,9 +215,11 @@ function worstSeverity(counts: MigrationSqlSummary["counts"]): SqlSeverity {
   if (counts.destructive > 0) {
     return "destructive";
   }
+
   if (counts.warn > 0) {
     return "warn";
   }
+
   return "info";
 }
 
@@ -233,6 +241,7 @@ export const MigrationRow = memo(function MigrationRow({ migration }: { migratio
   // Behind-origin migrations exist only on origin's ref — no local file to read, so
   // "unreadable" would wrongly suggest a broken migration.
   const onOriginOnly = relation === "behind_origin";
+
   const meta = onOriginOnly
     ? "on origin only"
     : unreadable
@@ -240,6 +249,7 @@ export const MigrationRow = memo(function MigrationRow({ migration }: { migratio
       : statements.length === 0
         ? "no changes"
         : `${statements.length} statement${plural(statements.length)}`;
+
   return (
     <div className={cn("border-l-2 py-1.5 pl-3", RAIL[worstSeverity(counts)])}>
       <Collapsible
@@ -273,36 +283,45 @@ function collapseSpaces(text: string): string {
   let out = "";
   let quote: string | null = null;
   let prevSpace = false;
+
   for (const char of text) {
     if (quote) {
       out += char;
+
       if (char === quote) {
         quote = null;
       }
+
       continue;
     }
+
     if (char === "'" || char === '"') {
       quote = char;
       out += char;
       prevSpace = false;
       continue;
     }
+
     if (char === " " || char === "\t") {
       if (!prevSpace) {
         out += " ";
       }
+
       prevSpace = true;
       continue;
     }
+
     out += char;
     prevSpace = false;
   }
+
   return out;
 }
 
 function normalizeSqlLine(line: string): string {
   const body = line.trimStart();
   const indent = line.slice(0, line.length - body.length);
+
   return `${indent}${collapseSpaces(body)}`.trimEnd();
 }
 
@@ -314,14 +333,18 @@ function normalizeSqlLine(line: string): string {
 function buildBlock(statements: SqlStatement[]): { code: string; severities: SqlSeverity[] } {
   const severities: SqlSeverity[] = [];
   const chunks: string[] = [];
+
   for (const statement of statements) {
     const normalized = statement.sql.split("\n").map(normalizeSqlLine).join("\n");
     const withSemicolon = normalized.endsWith(";") ? normalized : `${normalized};`;
+
     for (let i = 0; i < withSemicolon.split("\n").length; i += 1) {
       severities.push(statement.severity);
     }
+
     chunks.push(withSemicolon);
   }
+
   return { code: chunks.join("\n"), severities };
 }
 
@@ -340,10 +363,12 @@ function SqlBlock({ statements }: { statements: SqlStatement[] }) {
   // scan must not re-run on unrelated parent re-renders.
   const { code, severities } = useMemo(() => buildBlock(statements), [statements]);
   const toast = useToast();
+
   const copy = async () => {
     const ok = await copyText(code);
     toast(ok ? { title: "SQL copied" } : { description: "Could not copy the SQL to the clipboard.", title: "Copy failed", type: "error" });
   };
+
   return (
     <div className="relative">
       <Button aria-label="Copy SQL" className="absolute top-1 right-1 z-10" onClick={copy} size="icon-xs" variant="ghost">

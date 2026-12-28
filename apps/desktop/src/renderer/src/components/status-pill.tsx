@@ -83,6 +83,7 @@ const MIGRATION_STATE_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement
  */
 export function StatusToneIcon({ className, state, tone }: { className?: string; state?: string; tone: StatusTone }) {
   const Icon = (state && MIGRATION_STATE_ICONS[state]) || STATUS_TONE_ICONS[tone];
+
   return <Icon aria-hidden className={cn("size-3.5 shrink-0", STATUS_GLYPH_TONES[tone], className)} />;
 }
 
@@ -124,11 +125,13 @@ export function worktreeStatus({ dbExists }: { dbExists: boolean }): {
   if (!dbExists) {
     return { status: "no database", tone: "muted" };
   }
+
   return { status: "up", tone: "green" };
 }
 
 export function WorktreeStatusDot({ dbExists }: { dbExists: boolean }) {
   const { status, tone } = worktreeStatus({ dbExists });
+
   return <StatusDot title={status} tone={tone} />;
 }
 
@@ -145,6 +148,7 @@ export function connectionsActiveLabel(count: number): string {
  */
 export function NodeMetaLine({ children, connections, sizeLabel }: { children?: ReactNode; connections: number; sizeLabel: string }) {
   const status = connections > 0 ? "running" : "idle";
+
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs tabular-nums">
       <StatusDot title={status} tone="green" />
@@ -163,9 +167,11 @@ export function NodeMetaLine({ children, connections, sizeLabel }: { children?: 
 export function PromoteCount({ dbExists, migrations }: { dbExists: boolean; migrations: MigrationStatus }) {
   const safety = promoteSafety(migrations, dbExists);
   const count = blockingMigrationCount(migrations);
+
   if (safety.safe || count === 0) {
     return null;
   }
+
   // The visible content is a bare number, so the accessible name carries the meaning;
   // focusable so the same explanation opens on keyboard focus.
   return (

@@ -7,6 +7,7 @@ describe("freshSql", () => {
   it("compares 32-bit transaction ids, also after they wrapped around", () => {
     expect(freshSql("t.xmin", 700n, 900n)).toBe("t.xmin::text::bigint BETWEEN 700 AND 900");
     expect(freshSql("t.xmin", 2n ** 32n + 700n, 2n ** 32n + 900n)).toBe("t.xmin::text::bigint BETWEEN 700 AND 900");
+
     expect(freshSql("t.xmin", 2n ** 32n - 5n, 2n ** 32n + 900n)).toBe(
       "(t.xmin::text::bigint >= 4294967291 OR t.xmin::text::bigint <= 900)"
     );

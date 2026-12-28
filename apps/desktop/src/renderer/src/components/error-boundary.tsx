@@ -56,11 +56,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     const { error } = this.state;
+
     if (!error) {
       return this.props.children;
     }
+
     const details = `${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ""}`;
     const panel = (this.props.variant ?? "screen") === "panel";
+
     return (
       <div
         className={

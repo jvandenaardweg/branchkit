@@ -12,10 +12,12 @@ const NAMING: NamingConfig = { backupInfix: "_bak_", baseDbName: "app_dev", devD
 /** A server with these databases, all made by Branchkit. */
 function serverWith(dbs: Record<string, DbMeta>): FakePg {
   const pg = new FakePg();
+
   for (const [name, meta] of Object.entries(dbs)) {
     pg.dbs.add(name);
     pg.comments.set(name, { clonedFrom: "app_snap", ...meta });
   }
+
   return pg;
 }
 
@@ -71,6 +73,7 @@ describe("worktreeDataDiff", () => {
       listWorktrees: () =>
         Promise.resolve([WORKTREES[0], { branch: null, head: "bbb", isMain: false, path: "/repo/wt-detached" }] as WorktreeInfo[]),
     });
+
     const payload = await worktreeDataDiff(d, "/repo/wt-detached");
     expect(payload.summary.tables).toEqual([]);
     expect(payload.fromCache).toBe(false);
@@ -107,12 +110,15 @@ describe("worktreeDataDiff", () => {
   it("dedupes concurrent computes and fans progress out to every waiter", async () => {
     let resolveCompute!: (result: DataDiffResult) => void;
     let engineProgress!: (progress: { phase: "fingerprint"; tablesDone: number; tablesTotal: number }) => void;
+
     const compute = vi.fn().mockImplementation((_c, _b, _w, opts) => {
       engineProgress = opts.onProgress;
+
       return new Promise<DataDiffResult>((resolve) => {
         resolveCompute = resolve;
       });
     });
+
     const d = deps({ compute });
     const seenA: string[] = [];
     const seenB: string[] = [];
@@ -143,6 +149,7 @@ describe("worktreeDataDiff", () => {
           opts.signal.addEventListener("abort", () => reject(new Error("data diff cancelled")), { once: true });
         })
     );
+
     invalidateDataDiffCache();
     const running = worktreeDataDiff(deps({ compute }), "/repo/wt-feature");
     await vi.waitFor(() => expect(compute).toHaveBeenCalled());
@@ -169,6 +176,7 @@ describe("worktreeDataDiff", () => {
           })
       )
       .mockResolvedValue({ detail: DETAIL, summary: SUMMARY });
+
     const d = deps({ compute });
     const controller = new AbortController();
     const doomed = worktreeDataDiff(d, "/repo/wt-feature", { signal: controller.signal });
@@ -190,6 +198,7 @@ describe("worktreeDataDiff", () => {
 
   it("a compute that outlives an invalidation does not repopulate the cache", async () => {
     let resolveCompute!: (result: DataDiffResult) => void;
+
     const compute = vi
       .fn()
       .mockImplementationOnce(
@@ -199,6 +208,7 @@ describe("worktreeDataDiff", () => {
           })
       )
       .mockResolvedValue({ detail: DETAIL, summary: SUMMARY });
+
     const d = deps({ compute });
     const stale = worktreeDataDiff(d, "/repo/wt-feature");
     await vi.waitFor(() => expect(compute).toHaveBeenCalledTimes(1));
@@ -215,14 +225,17 @@ describe("worktreeDataDiff", () => {
   it("the caller's signal aborts the shared compute only when the last waiter leaves", async () => {
     let engineAborted = false;
     let resolveCompute!: (result: DataDiffResult) => void;
+
     const compute = vi.fn().mockImplementation((_c, _b, _w, opts) => {
       opts.signal.addEventListener("abort", () => {
         engineAborted = true;
       });
+
       return new Promise<DataDiffResult>((resolve) => {
         resolveCompute = resolve;
       });
     });
+
     const d = deps({ compute });
     const controllerA = new AbortController();
     const controllerB = new AbortController();
@@ -250,15 +263,19 @@ describe("worktreeDataDiffRows", () => {
   it("validates bucket and page bounds", async () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
+
     await expect(
       worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "nope" as never, offset: 0, limit: 50 })
     ).rejects.toThrow(/invalid row-diff bucket/);
+
     await expect(
       worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: -1, limit: 50 })
     ).rejects.toThrow(/invalid row-diff page/);
+
     await expect(
       worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 0, limit: 0 })
     ).rejects.toThrow(/invalid row-diff page/);
+
     await expect(
       worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 0.5 as never, limit: 50 })
     ).rejects.toThrow(/invalid row-diff page/);
@@ -267,6 +284,7 @@ describe("worktreeDataDiffRows", () => {
   it("errors for a table without row detail", async () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
+
     await expect(
       worktreeDataDiffRows(d, {
         worktreePath: "/repo/wt-feature",
@@ -282,6 +300,7 @@ describe("worktreeDataDiffRows", () => {
     const d = deps();
     await worktreeDataDiff(d, "/repo/wt-feature");
     await worktreeDataDiffRows(d, { worktreePath: "/repo/wt-feature", ref: REF, bucket: "added", offset: 1, limit: 2 });
+
     expect(d.fetchRows).toHaveBeenCalledWith(CONNECTOR, "app_dev", "app_dev_wt_feature", {
       bucket: "added",
       newColumns: ["avatar_id"],

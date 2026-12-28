@@ -28,16 +28,20 @@ afterEach(() => releases.close());
 /** Run the CLI; `answer` is what the user says to a question, and without one there is nobody to ask. */
 async function cli(argv: string[], answer?: boolean): Promise<{ asked: string[]; code: number; err: string; out: string }> {
   const asked: string[] = [];
+
   const result = await invoke(argv, {
     confirm(prompt) {
       asked.push(prompt);
+
       return answer === undefined ? Promise.reject(new RefusalError("no terminal", { code: "NEEDS_YES" })) : Promise.resolve(answer);
     },
   });
+
   return { asked, ...result };
 }
 
 const installed = (): string => readFileSync(releases.installed, "utf8");
+
 describe("branchkit update", () => {
   it("installs the newest version, and shows what changed since this one, also in the version it skips", async () => {
     releases.publish("0.3.0", [FEATURE, FIX, OLD].join("\n\n"));
@@ -56,6 +60,7 @@ Features:
 Bug Fixes:
 - a fix in the version that is skipped`,
     });
+
     expect(installed()).toBe(cliFile("0.3.0"));
   });
 
@@ -63,10 +68,12 @@ Bug Fixes:
     releases.publish("0.3.0", [FEATURE, FIX, OLD].join("\n\n"));
 
     const { code, out } = await cli(["update", "--json"]);
+
     expect({ code, result: JSON.parse(out) }).toEqual({
       code: 0,
       result: { from: "0.2.0", to: "0.3.0", updated: true, changes: [feature, fix], notes: [] },
     });
+
     expect(installed()).toBe(cliFile("0.3.0"));
   });
 
@@ -76,10 +83,13 @@ Bug Fixes:
 
     const human = await cli(["update", "--check"]);
     expect(human).toMatchObject({ asked: [], code: 0, err: "" });
+
     expect(human.out).toMatch(
       /^branchkit 0\.4\.0 is available, this is 0\.2\.0\n\nBreaking changes:\n- `ls` is now `list`\n\n0\.4\.0 \(2026-12-26\)\nFeatures:\n/
     );
+
     expect((await invoke(["update", "--check"], { color: true })).out).toBe(human.out.replace(/^.*/, "\u001B[32m$&\u001B[39m"));
+
     expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toEqual({
       from: "0.2.0",
       to: "0.4.0",
@@ -87,6 +97,7 @@ Bug Fixes:
       changes: [breaking, feature],
       notes: [],
     });
+
     expect(installed()).toBe(cliFile("0.2.0"));
     expect(new Set(releases.requests)).toEqual(new Set(["/latest/download/latest.json"]));
   });
@@ -95,6 +106,7 @@ Bug Fixes:
     releases.publish("0.2.0", OLD);
 
     expect(await cli(["update"])).toEqual({ asked: [], code: 0, err: "", out: "branchkit 0.2.0 is the newest version" });
+
     expect(JSON.parse((await cli(["update", "--json"])).out)).toEqual({
       from: "0.2.0",
       to: "0.2.0",
@@ -102,6 +114,7 @@ Bug Fixes:
       changes: [],
       notes: [],
     });
+
     expect(releases.requests).not.toContain("/download/v0.2.0/branchkit.cjs");
   });
 
@@ -128,10 +141,12 @@ Bug Fixes:
     releases.addProgram("#!/bin/sh\nexit 1\n");
 
     const { code, out } = await cli(["update", "--json"]);
+
     expect({ code, result: JSON.parse(out) }).toEqual({
       code: 0,
       result: { from: "0.2.0", to: "0.2.0", updated: false, changes: [], notes: [expect.stringContaining("does not start here")] },
     });
+
     expect(installed()).toBe(cliFile("0.2.0"));
     expect((await cli(["update"])).out).toBe("branchkit 0.2.0 is the newest version");
   });
@@ -167,17 +182,20 @@ describe("branchkit update to a version that breaks something", () => {
   it("refuses when there is nobody to ask, and says what breaks", async () => {
     const human = await cli(["update"]);
     expect({ code: human.code, out: human.out }).toEqual({ code: 2, out: "" });
+
     expect(human.err).toBe(`branchkit 0.4.0 has 1 breaking change:
 - \`ls\` is now \`list\`
 error: branchkit 0.4.0 has 1 breaking change: show the user what changes, and pass --yes once they agree`);
 
     // --json never asks, also on a terminal.
     const json = await cli(["update", "--json"], true);
+
     expect({ asked: json.asked, code: json.code, result: JSON.parse(json.out) }).toEqual({
       asked: [],
       code: 2,
       result: { from: "0.2.0", to: "0.4.0", updated: false, changes: [breaking, feature], notes: [] },
     });
+
     expect(installed()).toBe(cliFile("0.2.0"));
   });
 

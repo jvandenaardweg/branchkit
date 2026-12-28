@@ -22,6 +22,7 @@ export function devDbFor(branch: string): string {
 export async function querySql(url: string, sql: string): Promise<Record<string, unknown>[]> {
   const client = new Client({ connectionString: url });
   await client.connect();
+
   try {
     return (await client.query(sql)).rows as Record<string, unknown>[];
   } finally {
@@ -39,6 +40,7 @@ export async function setupBareBase(server: E2eServer, tmp: string): Promise<Git
   assertNotHostRepo(repo.root);
   await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
   await server.run(BASE_DB, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1),(2),(3);");
+
   return repo;
 }
 
@@ -48,5 +50,6 @@ export async function setupBase(server: E2eServer, tmp: string, fx: AdapterFixtu
   await fx.writeMigrations(repo.root, names);
   repo.commitAll("feat: migrations");
   await fx.seedLedger(server.run, BASE_DB, names);
+
   return repo;
 }

@@ -39,6 +39,7 @@ describe("runEnsure", () => {
     const { deps, pg } = fakeDeps({
       entry: entry({ provisioning: { autoDrop: false, autoEnsure: false, notifyOnSuccess: true, shadowDb: true } }),
     });
+
     seedServer(pg);
     const wt = await tmpWorktree();
 
@@ -94,6 +95,7 @@ describe("runEnsure", () => {
     await runEnsure({ worktree: wt, json: false }, deps, () => {});
 
     expect(pg.dbs.has("app_wt_feature_renamed")).toBe(false);
+
     expect(pg.comments.get("app_wt_feature_foo")).toMatchObject({
       worktreeBranch: "feature/renamed",
       worktreePath: wt,
@@ -108,6 +110,7 @@ describe("runEnsure", () => {
 
   it("resolves the branch from the single porcelain listing (no per-target lookup)", async () => {
     const wt = await tmpWorktree();
+
     // The porcelain names a DIFFERENT branch than the fake branch resolver —
     // the listing must win, proving no second git process resolved the branch.
     const { deps, pg } = fakeDeps({
@@ -116,6 +119,7 @@ describe("runEnsure", () => {
         "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${wt}\nbranch refs/heads/from-porcelain\n\n`,
       },
     });
+
     seedServer(pg);
 
     await runEnsure({ worktree: wt, json: false }, deps, () => {});
@@ -125,9 +129,11 @@ describe("runEnsure", () => {
 
   it("refuses a worktree the porcelain lists as detached", async () => {
     const wt = await tmpWorktree();
+
     const { deps } = fakeDeps({
       gitResults: { "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${wt}\nHEAD abc\n\n` },
     });
+
     await expect(runEnsure({ worktree: wt, json: false }, deps, () => {})).rejects.toThrow(/detached HEAD/);
   });
 
@@ -162,6 +168,7 @@ describe("runRemoved", () => {
       link: { liveTokens: ["wt_aaaaaaaaaaaa"], token: "wt_aaaaaaaaaaaa" },
       paths: ["/wt"],
     });
+
     pg.dbs.add("app_wt_jordy_abc");
     pg.comments.set("app_wt_jordy_abc", { clonedAt: "2026-01-01T00:00:00.000Z", worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" });
 
@@ -198,6 +205,7 @@ describe("runRemoved", () => {
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: true } }),
     });
+
     seedWorktreeDb(pg);
     pg.dbs.add("app_wt_feature_foo_shadow");
     pg.comments.set("app_wt_feature_foo_shadow", { shadowOf: "app_wt_feature_foo" });
@@ -213,6 +221,7 @@ describe("runRemoved", () => {
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
     });
+
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
 
@@ -227,6 +236,7 @@ describe("runRemoved", () => {
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
     });
+
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", leftBehind: "2" });
 
@@ -241,6 +251,7 @@ describe("runRemoved", () => {
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
     });
+
     pg.dbs.add("app_wt_feature_foo"); // user-made: no comment
 
     await runRemoved({ worktree: "/wt" }, deps);
@@ -271,13 +282,17 @@ describe("runRemoved", () => {
       gitResults: { "worktree list": "worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree /wt2\nHEAD b\ndetached\n" },
       paths: ["/wt", "/wt2"],
     });
+
     deps.getRebasingBranch = (path) => Promise.resolve(path === "/wt2" ? "feature/foo" : null);
+
     deps.linkState = (path) =>
       Promise.resolve({
         context: { liveWorktrees: new Map([[MINE, "other"]]) },
         identity: { branch: "other", path, token: MINE },
       });
+
     pg.dbs.add("app_wt_feature_foo");
+
     pg.comments.set("app_wt_feature_foo", {
       clonedAt: "x",
       worktreeBranch: "feature/foo",
@@ -293,8 +308,10 @@ describe("runRemoved", () => {
 
   it("reads the branch of a rebase without writing anything in that worktree", async () => {
     const root = await realpath(await tmpWorktree());
+
     const git = (...args: string[]): string =>
       execFileSync("git", ["-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" });
+
     git("init", "-q", "-b", "main");
     git("commit", "-q", "--allow-empty", "-m", "one");
     const wt = join(root, "wt");
@@ -312,6 +329,7 @@ describe("runRemoved", () => {
 
   it("does not pick one when the worktree has several databases and none is of its branch", async () => {
     const { deps, pg } = fakeDeps({ branch: "third", entry: AUTO_DROP, link: { liveTokens: [MINE], token: MINE }, paths: ["/wt"] });
+
     for (const branch of ["one", "two"]) {
       pg.dbs.add(`app_wt_${branch}`);
       pg.comments.set(`app_wt_${branch}`, { clonedAt: "x", worktreeBranch: branch, worktreePath: "/wt", worktreeToken: MINE });
@@ -333,6 +351,7 @@ describe("runRemoved", () => {
           "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt2\nbranch refs/heads/feature-foo\n\n",
       },
     });
+
     seedWorktreeDb(pg);
 
     await runRemoved({ worktree: "/wt" }, deps);
@@ -344,6 +363,7 @@ describe("runRemoved", () => {
   it("drops what an older version made for a long branch only when no other one can have it", async () => {
     const [csv, pdf] = ["csv", "pdf"].map((end) => `feature/${"checkout-".repeat(8)}${end}`);
     const name = cutDbNameFor(csv, "app_wt_");
+
     for (const worktreeBranch of [undefined, pdf, csv]) {
       const { deps, pg } = fakeDeps({
         branch: csv,
@@ -353,6 +373,7 @@ describe("runRemoved", () => {
         },
         paths: ["/wt"],
       });
+
       pg.dbs.add(name);
       pg.comments.set(name, { clonedAt: "x", clonedFrom: "app_snap", ...(worktreeBranch ? { worktreeBranch } : {}) });
       await runRemoved({ worktree: "/wt" }, deps);
@@ -365,15 +386,20 @@ describe("runRemoved", () => {
       paths: ["/wt"],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
     });
+
     const { linkState } = deps;
+
     const localBranches = new Map([
       ["feature/foo", NO_RECORD],
       ["feature/login", { ...NO_RECORD, ids: ["br_aaaaaaaaaaaa"] }],
     ]);
+
     deps.linkState = async (path) => {
       const state = await linkState(path);
+
       return { ...state, context: { ...state.context, localBranches } };
     };
+
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", worktreeBranch: "feature/foo", worktreeBranchId: "br_aaaaaaaaaaaa" });
 
@@ -385,6 +411,7 @@ describe("runRemoved", () => {
 
   it("leaves the database of a branch alone that is checked out elsewhere, but not one that only used to be called that", async () => {
     const id = "br_aaaaaaaaaaaa";
+
     const cases = [
       // /wt switched away, and the branch is in another worktree, in the primary checkout, or nowhere.
       { branch: "other", carrier: "foo", kept: true, main: "main", second: "foo" },
@@ -393,8 +420,10 @@ describe("runRemoved", () => {
       // Renamed in /wt, and a new branch has the old name.
       { branch: "renamed", carrier: "renamed", kept: false, main: "main", second: "foo" },
     ];
+
     for (const { branch, carrier, kept, main, second } of cases) {
       const own = branch === null ? "detached" : `branch refs/heads/${branch}`;
+
       const { deps, pg } = fakeDeps({
         branch,
         entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
@@ -404,14 +433,19 @@ describe("runRemoved", () => {
         link: { liveTokens: ["wt_aaaaaaaaaaaa"], token: "wt_aaaaaaaaaaaa" },
         paths: ["/wt"],
       });
+
       const { linkState } = deps;
+
       const localBranches = new Map(
         ["main", "foo", "bar", "other", "renamed"].map((name) => [name, { ...NO_RECORD, ids: name === carrier ? [id] : [] }])
       );
+
       deps.linkState = async (path) => {
         const state = await linkState(path);
+
         return { ...state, context: { ...state.context, localBranches } };
       };
+
       pg.dbs.add("app_wt_foo");
       const meta = { clonedAt: "x", worktreeBranch: "foo", worktreeBranchId: id, worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" };
       pg.comments.set("app_wt_foo", meta);
@@ -421,6 +455,7 @@ describe("runRemoved", () => {
 
       expect(pg.dbs.has("app_wt_foo")).toBe(kept);
       expect(JSON.parse(lines[0])).toMatchObject({ action: kept ? "kept" : "dropped", dbName: "app_wt_foo" });
+
       if (kept) {
         expect(pg.comments.get("app_wt_foo")).toEqual(meta);
       }
@@ -440,6 +475,7 @@ describe("runRemoved", () => {
         },
         paths: [],
       });
+
       pg.dbs.add("app_wt_foo");
       pg.comments.set("app_wt_foo", { clonedAt: "x", worktreeBranch: "foo", worktreePath: "/wt", worktreeToken: "wt_aaaaaaaaaaaa" });
 
@@ -458,6 +494,7 @@ describe("runRemoved", () => {
       link: { token: "wt_aaaaaaaaaaaa" },
       paths: ["/wt/src"],
     });
+
     const { linkState } = deps;
     // git gives the root of the worktree.
     deps.linkState = () => linkState("/wt");
@@ -476,7 +513,9 @@ describe("runRemoved", () => {
         entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
         link: { token: "wt_aaaaaaaaaaaa" },
       });
+
       pg.dbs.add("app_wt_feature_foo");
+
       // By its name, and by its link.
       for (const worktreeToken of [undefined, "wt_aaaaaaaaaaaa"]) {
         const link: Record<string, string> = worktreeToken === undefined ? {} : { worktreeToken };
@@ -497,16 +536,20 @@ describe("runRemoved", () => {
     git("repo", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
     const wt = join(dir, "wt");
     git("repo", "worktree", "add", "-q", "-b", "one", wt);
+
     const { deps, pg } = fakeDeps({
       branch: "renamed",
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
       paths: [wt],
     });
+
     deps.linkState = worktreeLinkState;
+
     const link = async (name: string): Promise<void> => {
       pg.dbs.add(name);
       pg.comments.set(name, { ...(await worktreeLinkAt(wt, [], name)), clonedAt: "x" } as Record<string, string>);
     };
+
     // One worktree that had a database on each of two branches.
     git("wt", "switch", "-q", "-c", "two");
     await link("app_wt_two");
@@ -527,6 +570,7 @@ describe("runRemoved", () => {
     const real = await realpath(await tmpWorktree());
     const link = join(await tmpWorktree(), "link");
     await symlink(real, link);
+
     const { deps, pg } = fakeDeps({
       paths: [link],
       entry: entry({ provisioning: { autoDrop: true, autoEnsure: false, notifyOnSuccess: true, shadowDb: false } }),
@@ -534,6 +578,7 @@ describe("runRemoved", () => {
         "worktree list --porcelain": `worktree /repo\nbranch refs/heads/main\n\nworktree ${real}\nbranch refs/heads/feature/foo\n\n`,
       },
     });
+
     seedWorktreeDb(pg);
 
     await runRemoved({ worktree: link }, deps);
@@ -548,6 +593,7 @@ describe("runRemoved", () => {
         "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\n",
       },
     });
+
     seedWorktreeDb(pg);
 
     await runRemoved({ worktree: "/wt", repo: "/repo" }, deps);
@@ -567,6 +613,7 @@ describe("runRemoved", () => {
       paths: [],
       gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\n" },
     });
+
     seedWorktreeDb(pg);
 
     await runRemoved({ worktree: "/wt", repo: "/repo" }, deps);
@@ -637,6 +684,7 @@ describe("status --data / promote data line", () => {
    */
   function withDataDiffTables(context: CliContext): CliContext {
     const inner = context.ctx.connector;
+
     const FP: Record<string, Record<string, { fp: string; n: string }>> = {
       app_dev: {
         legacy: { n: "3", fp: "0" },
@@ -653,30 +701,38 @@ describe("status --data / promote data line", () => {
         users: { n: "4", fp: "b" },
       },
     };
+
     const ROW_HASHES: Record<string, Array<{ h: string; k0: string }>> = {
       app_dev: [{ k0: "1", h: "hash-base" }],
       app_wt_feature_foo: [{ k0: "1", h: "hash-worktree" }],
     };
+
     const schemaOf = (table: string): string => (table === "audit_log" ? "audit" : "public");
+
     const tableIn = (sql: string, values?: unknown[]): string =>
       sql.match(/"\w+"\."(\w+)"/)?.[1] ?? String(values?.[0] ?? "").match(/"\w+"\."(\w+)"/)?.[1] ?? "";
+
     const connector: PgConnector = {
       withClient: (database, fn) =>
         fn({
           query: async <R extends Record<string, unknown>>(text: string, values?: unknown[]) => {
             const answer = (rows: unknown[]): { rows: R[] } => ({ rows: rows as R[] });
+
             if (text.startsWith("SET ")) {
               return answer([]);
             }
+
             // Batched metadata (all tables per side): PK key-columns or columns.
             if (text.includes("relname AS tbl")) {
               const tables = Object.keys(FP[database] ?? {});
               const pkQuery = text.includes("indisprimary");
+
               return answer(
                 tables.flatMap((table) => {
                   if (pkQuery) {
                     return table === "users" ? [] : [{ name: "id", schema: schemaOf(table), tbl: table }];
                   }
+
                   return [
                     { name: "id", schema: schemaOf(table), tbl: table },
                     { name: "email", schema: schemaOf(table), tbl: table },
@@ -684,19 +740,24 @@ describe("status --data / promote data line", () => {
                 })
               );
             }
+
             if (text.includes("nspname AS schema")) {
               return answer(Object.keys(FP[database] ?? {}).map((name) => ({ schema: schemaOf(name), name })));
             }
+
             if (text.startsWith("SELECT count(")) {
               return answer([FP[database]?.[tableIn(text)] ?? { n: "0", fp: "0" }]);
             }
+
             if (text.includes("md5(")) {
               return answer(ROW_HASHES[database] ?? []);
             }
+
             return inner.withClient(database, (client) => client.query<R>(text, values));
           },
         }),
     };
+
     return { ...context, ctx: { ...context.ctx, connector } };
   }
 
@@ -706,6 +767,7 @@ describe("status --data / promote data line", () => {
     seedWorktreeDb(pg);
     const context = withDataDiffTables(await deps.buildCliContext("/seed"));
     deps.buildCliContext = () => Promise.resolve(context);
+
     return { calls, deps, pg };
   }
 
@@ -716,6 +778,7 @@ describe("status --data / promote data line", () => {
     await runStatus({ worktree: "/wt", json: true, data: true }, deps, print);
 
     const payload = JSON.parse(lines[0]);
+
     expect(payload.dataDiff.tables.map((t: { ref: { table: string }; status: string }) => [t.ref.table, t.status])).toEqual([
       ["audit_log", "new"],
       ["events", "new"],
@@ -893,6 +956,7 @@ describe("runPromote", () => {
 
   it("a [branch] override is guarded against THAT branch's checkout, not the cwd worktree", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"], "/wt-other": ["m1", "m2"] }, { app_wt_other: ["m1"] });
+
     const { deps, pg } = fakeDeps({
       adapter,
       gitResults: {
@@ -900,6 +964,7 @@ describe("runPromote", () => {
           "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nbranch refs/heads/feature/foo\n\nworktree /wt-other\nbranch refs/heads/other\n\n",
       },
     });
+
     seedServer(pg);
     pg.dbs.add("app_wt_other");
     pg.comments.set("app_wt_other", { clonedFrom: "app_snap" });
@@ -912,10 +977,12 @@ describe("runPromote", () => {
 
   it("judges a [branch] override on a DETACHED target worktree against that worktree", async () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_snap_next: ["m1"], app_wt_detached_work: ["m1"] });
+
     const { deps, pg } = fakeDeps({
       adapter,
       gitResults: { "worktree list --porcelain": "worktree /repo\nbranch refs/heads/main\n\nworktree /wt\nHEAD abc\n\n" },
     });
+
     seedServer(pg);
     pg.dbs.add("app_wt_detached_work");
     pg.comments.set("app_wt_detached_work", { clonedFrom: "app_snap" });
@@ -928,6 +995,7 @@ describe("runPromote", () => {
   it("refuses a [branch] override no worktree has checked out", async () => {
     const { deps, pg } = fakeDeps();
     seedServer(pg);
+
     await expect(runPromote({ branch: "nowhere", json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toSatisfy(
       (e: unknown) => isRefusalError(e) && /no worktree has it checked out/.test(String(e))
     );
@@ -954,6 +1022,7 @@ describe("runPromote", () => {
     await expect(runPromote({ fetch: true, json: false, worktree: "/wt", yes: true }, deps, () => {})).rejects.toThrow(
       /git fetch origin failed: auth/
     );
+
     expect(calls.some(([call]) => call === "confirm")).toBe(false);
     expect(pg.dumps).toEqual([]);
   });
@@ -992,6 +1061,7 @@ describe("runPromote", () => {
 /** Minimal guarded adapter: applied comes from FakePg-style maps, on-disk from a record. */
 function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<string, string[] | null>) {
   const journalDirsByDb: Record<string, readonly string[] | undefined> = {};
+
   return {
     guardsPromote: true,
     migrateCommand: null,
@@ -999,6 +1069,7 @@ function guardedAdapter(onDisk: Record<string, string[]>, appliedByDb: Record<st
     journalDirsByDb,
     listAppliedMigrations: (_c: PgConnector, db: string, journalDirs?: readonly string[]) => {
       journalDirsByDb[db] = journalDirs;
+
       return Promise.resolve(db in appliedByDb ? appliedByDb[db] : null);
     },
     listMigrationsOnRef: () => Promise.resolve([]),
@@ -1119,11 +1190,13 @@ describe("runStatus", () => {
     const adapter = guardedAdapter({ "/repo": ["m1"], "/wt": ["m1"] }, { app_wt_feature_foo: ["m1"] });
     const { deps, pg } = fakeDeps({ adapter });
     seedWorktreeDb(pg);
+
     pg.comments.set("app_wt_feature_foo", {
       clonedAt: "x",
       lastPromotedAt: "2026-02-01T00:00:00.000Z",
       protectedAt: "2026-01-05T00:00:00.000Z",
     });
+
     const { print, lines } = collectPrint();
 
     await runStatus({ json: false, worktree: "/wt" }, deps, print);
@@ -1153,9 +1226,11 @@ describe("worktree default resolution", () => {
     const folder = join(nested, "packages", "db");
     await mkdir(folder, { recursive: true });
     const record = (path: string, branch: string): string => `worktree ${path}\nHEAD a\nbranch refs/heads/${branch}\n`;
+
     const { deps, pg } = fakeDeps({
       gitResults: { "worktree list": [record(worktree, "outer"), record(nested, "feature/foo")].join("\n") },
     });
+
     seedServer(pg);
 
     await runEnsure({ json: false, worktree: folder }, deps, () => {});

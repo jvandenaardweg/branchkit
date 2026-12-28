@@ -15,6 +15,7 @@ export interface PgConnectionParams {
 
 export function pgConnectionParams(connectionString: string): PgConnectionParams {
   const url = new URL(connectionString);
+
   return {
     host: decodeURIComponent(url.hostname).replace(/^\[(.+)\]$/, "$1") || "localhost",
     password: decodeURIComponent(url.password),

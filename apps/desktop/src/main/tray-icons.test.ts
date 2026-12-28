@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // tray-icons resolves the tray asset dir via the `app` API and loads the baked
 // glyph through nativeImage. Mock both; capture the path createFromPath receives.
 const createFromPath = vi.hoisted(() => vi.fn());
+
 vi.mock("electron", () => ({
   app: { isPackaged: false, getAppPath: () => "/app" },
   nativeImage: { createFromPath },

@@ -46,9 +46,11 @@ function dropKey(dbName: string): string {
 
 function eligible(state: AttemptState, key: string, maxAttempts: number, nowMs: number): boolean {
   const record = state[key];
+
   if (!record) {
     return true;
   }
+
   return record.attempts < maxAttempts && nowMs - record.lastAt >= COOLDOWN_MS;
 }
 
@@ -79,8 +81,10 @@ export function planAutoProvision(
       if (wt.dbExists || !wt.branch || wt.slugCollisionBranches.length > 0) {
         continue;
       }
+
       const key = ensureKey(wt.path);
       stillPending.add(key);
+
       if (eligible(state, key, MAX_ATTEMPTS, nowMs)) {
         ensures.push(wt.path);
         nextState[key] = { attempts: (state[key]?.attempts ?? 0) + 1, lastAt: nowMs };
@@ -97,13 +101,17 @@ export function planAutoProvision(
     const droppable = graph.orphans.filter(
       (orphan) => !orphan.meta.protectedAt && orphan.meta.clonedAt && orphan.meta.leftBehind === undefined
     );
+
     const droppableNames = new Set(droppable.map((o) => o.name));
+
     for (const orphan of droppable) {
       if (orphan.meta.shadowOf !== undefined && droppableNames.has(orphan.meta.shadowOf)) {
         continue;
       }
+
       const key = dropKey(orphan.name);
       stillPending.add(key);
+
       if (eligible(state, key, MAX_DROP_ATTEMPTS, nowMs)) {
         drops.push(orphan.name);
         nextState[key] = { attempts: (state[key]?.attempts ?? 0) + 1, lastAt: nowMs };
@@ -136,10 +144,12 @@ export function ensureNotification(
   branchLabel: string
 ): (result: ActionResult) => NotificationSpec | null {
   const target = injection.mode === "file" && injection.targetFile ? injection.targetFile : null;
+
   return (result) => {
     if (result.code === 0) {
       return settings.notifyOnSuccess ? { title: "Database ready", body: `${branchLabel}${target ? ` — ${target} updated` : ""}.` } : null;
     }
+
     return { title: "Auto-provision failed", body: `${branchLabel}: ${result.error ?? "unknown error"}` };
   };
 }

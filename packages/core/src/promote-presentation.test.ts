@@ -109,10 +109,12 @@ describe("migrationPillLabel", () => {
     expect(migrationPillLabel(status({ state: "pending", pending: ["a"] }))).toMatchObject({ glyph: "⚠", text: "1 pending" });
     expect(migrationPillLabel(status({ state: "behind", behind: ["a"] }))).toMatchObject({ glyph: "▼", text: "1 missing" });
     expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"] }))).toMatchObject({ glyph: "▲", text: "1 not on main" });
+
     expect(migrationPillLabel(status({ state: "behind_origin", behindOrigin: ["a"] }))).toMatchObject({
       glyph: "▼",
       text: "1 behind origin",
     });
+
     expect(migrationPillLabel(status({ state: "ahead", ahead: ["a"], aheadMergedUpstream: ["a"] }))).toMatchObject({
       glyph: "▲",
       text: "1 merged upstream",
@@ -131,6 +133,7 @@ describe("severityTone", () => {
 describe("migrationSqlSummary", () => {
   it("is muted + unknown for null counts", () => {
     expect(migrationSqlSummary(null)).toMatchObject({ known: false, tone: "muted" });
+
     for (const counts of [
       { destructive: 0, total: 3, warn: 0 },
       { destructive: 0, total: 4, warn: 1 },
@@ -167,6 +170,7 @@ describe("migrationSummaryLine", () => {
       text: "migrations not tracked",
       tone: "muted",
     });
+
     expect(migrationSummaryLine(status({ state: "unknown" }))).toMatchObject({ text: "migration status unknown", tone: "muted" });
   });
 
@@ -190,6 +194,7 @@ describe("migrationSummaryLine", () => {
       text: "2 behind origin · 1 pending",
       tone: "red",
     });
+
     expect(migrationSummaryLine(status({ state: "ahead", ahead: ["a"], aheadMergedUpstream: ["a"] }))).toEqual({
       text: "1 merged upstream",
       tone: "red",
@@ -208,6 +213,7 @@ describe("snapshotDriftStatus", () => {
       summary: "base has newer data (~42 rows written since the snapshot)",
       tone: "amber",
     };
+
     expect(snapshotDriftStatus({ ahead: 0, behind: 0 }, stale)).toEqual(expected);
     expect(snapshotDriftStatus(null, stale)).toEqual(expected);
   });
@@ -232,6 +238,7 @@ describe("snapshotDriftStatus", () => {
     expect(snapshotDriftStatus({ ahead: 2, behind: 1 }).short).toBe("diverged");
     expect(snapshotDriftStatus({ ahead: 0, behind: 3 }).short).toBe("3 behind base");
     expect(snapshotDriftStatus({ ahead: 2, behind: 0 }).short).toBe("2 ahead · stale");
+
     for (const drift of [
       { ahead: 2, behind: 1 },
       { ahead: 0, behind: 3 },
@@ -342,23 +349,27 @@ describe("worktreeVerdict", () => {
 
   it("row 3 (merged upstream) — advises a pull when origin already has every ahead migration", () => {
     const verdict = worktreeVerdict(input({ migrations: status({ state: "ahead", ahead: ["m1"], aheadMergedUpstream: ["m1"] }) }));
+
     expect(verdict).toMatchObject({
       headline: "1 migration merged upstream",
       migrations: ["m1"],
       tone: "red",
       promoteAllowed: false,
     });
+
     expect(verdict.explanation).toContain("pull the main checkout");
   });
 
   it("row 4b — behind origin is red, lists the origin migrations, blocks promote", () => {
     const verdict = worktreeVerdict(input({ migrations: status({ state: "behind_origin", behindOrigin: ["m9"] }) }));
+
     expect(verdict).toMatchObject({
       headline: "1 migration behind origin",
       migrations: ["m9"],
       tone: "red",
       promoteAllowed: false,
     });
+
     expect(verdict.explanation).toContain("pull main");
   });
 
@@ -486,6 +497,7 @@ describe("mainCheckoutDriftStatus", () => {
       pullNeeded: false,
       tone: "muted",
     });
+
     expect(mainCheckoutDriftStatus({ localOnly: [], originOnly: [] })).toMatchObject({
       label: "main checkout matches origin",
       tone: "green",

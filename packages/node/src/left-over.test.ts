@@ -20,6 +20,7 @@ const git = (cwd: string, ...args: string[]): string => execFileSync("git", ["-C
 async function worktreeDb(from: string, branch: string): Promise<DbWithMeta> {
   const path = join(dir, branch);
   git(from, "worktree", "add", "-q", "-b", branch, path);
+
   return { meta: (await worktreeLinkAt(path, [], `shop_dev_${branch}`)) ?? {}, name: `shop_dev_${branch}` };
 }
 
@@ -37,12 +38,14 @@ afterEach(() => {
 it("tells a database whose worktree is gone from another clone's, and leaves out the ones in use here", async () => {
   const clone = join(dir, "clone");
   git(dir, "clone", "-q", repo, clone);
+
   const [live, gone, pinned, theirs] = [
     await worktreeDb(repo, "live"),
     await worktreeDb(repo, "gone"),
     await worktreeDb(repo, "pinned"),
     await worktreeDb(clone, "theirs"),
   ];
+
   pinned.meta.protectedAt = "2026-12-01T00:00:00.000Z";
   git(repo, "worktree", "remove", join(dir, "gone"));
   git(repo, "worktree", "remove", join(dir, "pinned"));
@@ -79,6 +82,7 @@ it("keeps what the folder of a worktree says, though git has no record of it her
   const found = await leftOverDbs(repo, naming, dbs);
 
   const nothing = { message: "nothing records which worktree it was made for", reason: "unlinked" };
+
   expect(Object.fromEntries(found)).toEqual({
     shop_dev_cut: { message: `git can't read what is in the folder of its worktree: ${join(dir, "cut")}`, reason: "unreadable" },
     shop_dev_emptied: null,
@@ -109,6 +113,7 @@ it("does not take one for left over that somebody has open", async () => {
     orphans: [],
     skipped: [{ reason: "in-use" }],
   });
+
   expect(await judgeBranchDbs(repo, naming, [gone], new Set(["shop_dev_other"]))).toMatchObject({ orphans: [gone], skipped: [] });
 });
 

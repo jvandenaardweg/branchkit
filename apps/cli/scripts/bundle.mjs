@@ -41,6 +41,7 @@ const outfile = join(files, "branchkit.cjs");
 rmSync(dist, { force: true, recursive: true });
 
 const installer = readFileSync(join(root, "install.sh"), "utf8");
+
 if (!installer.includes(`:-${RELEASES_URL}}`)) {
   throw new Error(`install.sh does not download from ${RELEASES_URL}`);
 }
@@ -81,30 +82,38 @@ const { metafile } = await build({
   // skill.ts and changelog.ts read their file via import.meta only when it is not baked in — never here.
   logOverride: { "empty-import-meta": "silent" },
 });
+
 appendFileSync(outfile, `/*!\nPackages in this file:\n\n${bundledLicenses(metafile.inputs).replaceAll("*/", "* /")}\n*/\n`);
 chmodSync(outfile, 0o755);
 const checksum = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 const sha256 = checksum(outfile);
 const programs = {};
+
 for (const target of TARGETS.filter((name) => existsSync(join(root, "out", archiveName(name))))) {
   const archive = join(files, archiveName(target));
   copyFileSync(join(root, "out", archiveName(target)), archive);
   const licenses = execFileSync("tar", ["-xzOf", archive, "LICENSES.txt"], { encoding: "utf8" });
+
   if (!licenses.startsWith(`Branchkit ${pkg.version} `)) {
     throw new Error(`out/${archiveName(target)} is of another version: make it again with one-file.mjs, or remove it`);
   }
+
   programs[target] = checksum(archive);
 }
+
 const notes = process.env.BRANCHKIT_NOTES_FILE ? readFileSync(process.env.BRANCHKIT_NOTES_FILE, "utf8").trim() : "";
 mkdirSync(latest, { recursive: true });
 writeFileSync(join(latest, "latest.json"), `${JSON.stringify({ version: pkg.version, sha256, programs, notes, changelog }, null, 2)}\n`);
 const checksums = [...Object.entries(programs).map(([target, sum]) => `${sum}  ${archiveName(target)}`), `${sha256}  branchkit.cjs`];
+
 const stamped = installer
   .replace('VERSION="__VERSION__"', `VERSION="${pkg.version}"`)
   .replace('CHECKSUMS="__CHECKSUMS__"', `CHECKSUMS="\n${checksums.join("\n")}\n"`);
+
 if (!(stamped.includes(`VERSION="${pkg.version}"`) && stamped.includes(`${sha256}  branchkit.cjs`))) {
   throw new Error("install.sh has no place for the version and the checksums");
 }
+
 writeFileSync(join(latest, "install.sh"), stamped);
 
 // Smoke, from a copy in an empty directory so nothing resolves from this workspace's
@@ -112,35 +121,44 @@ writeFileSync(join(latest, "install.sh"), stamped);
 // lazily-imported command graph (commands -> context -> pg) and must end in a guard
 // refusal (exit 2), not a module-load error. No database is contacted.
 const scratch = mkdtempSync(join(tmpdir(), "branchkit-smoke-"));
+
 try {
   const copy = join(scratch, "branchkit.cjs");
   copyFileSync(outfile, copy);
   // Or the Branchkit you use would take this one for its own update.
   const env = { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" };
   const run = (...args) => execFileSync(process.execPath, [copy, ...args], { encoding: "utf8", env });
+
   if (run("--version").trim() !== pkg.version) {
     throw new Error("smoke: --version did not print the package version");
   }
+
   if (!run("skill").startsWith("---\nname: branchkit\n")) {
     throw new Error("smoke: the skill is not embedded");
   }
+
   if (JSON.parse(run("changelog", "--json")).changes[0]?.version !== pkg.version) {
     throw new Error("smoke: CHANGELOG.md does not start with this version");
   }
+
   const refused = spawnSync(process.execPath, [copy, "ls", "--worktree", root, "--url", "postgres://db.invalid:5432/app"], {
     encoding: "utf8",
     env,
   });
+
   if (refused.status !== 2 || !refused.stderr.includes("remote host")) {
     throw new Error(`smoke: expected a guard refusal (exit 2), got ${refused.status}: ${refused.stderr}`);
   }
+
   const oldNode = join(scratch, "old-node.cjs");
   writeFileSync(oldNode, 'Object.defineProperty(process, "versions", { value: { ...process.versions, node: "18.20.8" } });');
   const old = spawnSync(process.execPath, ["--require", oldNode, copy, "--version"], { encoding: "utf8" });
+
   if (old.status !== 2 || !old.stderr.includes("needs Node.js 22")) {
     throw new Error(`smoke: expected an old Node to be refused (exit 2), got ${old.status}: ${old.stderr}`);
   }
 } finally {
   rmSync(scratch, { force: true, recursive: true });
 }
+
 console.log(`smoke ok: ${outfile}\nin ${latest}/install.sh:\n${checksums.join("\n")}`);

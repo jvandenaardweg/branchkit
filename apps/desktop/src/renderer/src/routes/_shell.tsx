@@ -59,11 +59,13 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
   const rawSel = useSearch({ strict: false, select: (search) => (search as { sel?: unknown }).sel });
   const selectedPath = selectionWorktreePath(parseSelectionParam(rawSel) ?? null);
   const worktreeItems = useMemo(() => (graph ? sidebarWorktreeItems(graph, { isMac }) : null), [graph]);
+
   const onSelectWorktree = useCallback(
     (path: string) => {
       if (!topologyProjectId) {
         return;
       }
+
       void navigate({
         to: "/projects/$projectId",
         params: { projectId: topologyProjectId },
@@ -73,12 +75,14 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
     },
     [navigate, topologyProjectId]
   );
+
   useWorktreeHotkeys(worktreeItems ?? NO_HOTKEY_ROWS, onSelectWorktree);
 
   const [sidebarWidth, setSidebarWidth] = usePersistedNumber("branchkit:sidebarWidth", SIDEBAR_DEFAULT, {
     min: SIDEBAR_MIN,
     max: SIDEBAR_MAX,
   });
+
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   // The seam sits on the sidebar's border with a few px of grab area either side, so the
@@ -92,6 +96,7 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--branchkit-sidebar-width", `${sidebarWidth}px`);
+
     return () => {
       root.style.removeProperty("--branchkit-sidebar-width");
     };
@@ -106,16 +111,21 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
     if (!dragging) {
       return;
     }
+
     const rect = shellRef.current?.getBoundingClientRect();
+
     if (!rect) {
       return;
     }
+
     const width = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, event.clientX - grabOffsetRef.current - rect.left));
     liveSidebarWidthRef.current = width;
     const sidebar = shellRef.current?.firstElementChild as HTMLElement | null;
+
     if (sidebar) {
       sidebar.style.width = `${width}px`;
     }
+
     event.currentTarget.style.left = `${width}px`;
     document.documentElement.style.setProperty("--branchkit-sidebar-width", `${width}px`);
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(width)));

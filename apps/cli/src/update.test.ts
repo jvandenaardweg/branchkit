@@ -25,14 +25,19 @@ vi.mock("./version", () => ({ VERSION: "0.3.1" }));
 const cpuModel = vi.hoisted(() => ({ name: "" }));
 /** The one file in /lib and /lib64, where Linux has its loaders; null for what this machine has. */
 const loader = vi.hoisted(() => ({ file: null as string | null }));
+
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
+
   const exists: typeof fs.existsSync = (path) =>
     loader.file !== null && String(path).startsWith("/lib") ? path === loader.file : fs.existsSync(path);
+
   return { ...fs, existsSync: exists };
 });
+
 vi.mock("node:os", async (importOriginal) => {
   const os = await importOriginal<typeof import("node:os")>();
+
   return { ...os, cpus: () => (cpuModel.name === "" ? os.cpus() : [{ model: cpuModel.name }]) };
 });
 
@@ -94,6 +99,7 @@ afterEach(() => releases.close());
 
 it("looks for no release by itself without an address, in CI and when asked not to", () => {
   expect(mayCheck()).toBe(true);
+
   for (const [name, value] of [
     ["CI", "true"],
     ["BRANCHKIT_NO_UPDATE_CHECK", "1"],
@@ -127,14 +133,18 @@ describe("installRelease", () => {
     await expect(installRelease({ ...release, version: "0.5.0" })).rejects.toThrow("answered 404");
 
     releases.publish("0.4.0", "", 'throw new Error("needs a newer Node")');
+
     await expect(installRelease(await fetchLatest())).rejects.toThrow(
       /does not start with Node v\S+ \(Node.js v\S+\) — nothing was changed$/
     );
+
     // It runs, and is another version than the release says.
     releases.publish("0.4.0", "", cliFile("0.3.9"));
+
     await expect(installRelease(await fetchLatest())).rejects.toThrow(
       `branchkit 0.4.0 does not start with Node ${process.version} (it does not say its version) — nothing was changed`
     );
+
     releases.publish("0.4.0", "");
     const [good, node] = [await fetchLatest(), process.execPath];
     process.execPath = join(releases.home, "gone");
@@ -160,14 +170,18 @@ describe("installRelease", () => {
   it("removes what a killed install or update left, once it is a day old, and nothing else", async () => {
     const folder = dirname(releases.installed);
     const DAY = 24 * 60 * 60_000;
+
     const leave = (name: string, inside: string[], age: number): void => {
       mkdirSync(join(folder, name));
+
       for (const file of inside) {
         writeFileSync(join(folder, name, file), "");
       }
+
       const then = new Date(Date.now() - age);
       utimesSync(join(folder, name), then, then);
     };
+
     leave("new-aB3dE6", ["branchkit-darwin-arm64.tar.gz", "branchkit", "LICENSES.txt"], 2 * DAY);
     leave("new.aB3dE6", ["branchkit.cjs"], 2 * DAY);
     leave("new-bUsy00", ["branchkit"], DAY / 2);
@@ -180,6 +194,7 @@ describe("installRelease", () => {
 
     await installRelease(await fetchLatest());
     chmodSync(join(folder, "new-closed"), 0o755);
+
     expect(files().filter((name) => name.startsWith("new"))).toEqual([
       "new-a_file",
       "new-bUsy00",
@@ -202,6 +217,7 @@ describe("installRelease", () => {
     rmSync(mark);
     installSkill(releases.home, {});
     vi.stubEnv("MARK", join(releases.home, "no", "folder"));
+
     expect((await installRelease(await fetchLatest())).notes).toEqual([
       "the agent skill could not be updated — run `branchkit skill install`",
     ]);
@@ -247,6 +263,7 @@ describe("installRelease, with a program for this system", () => {
 
   it("stays on Node where the program does not start, and says why", async () => {
     releases.addProgram("#!/bin/sh\necho 'GLIBC_2.17 not found' >&2\nexit 1\n");
+
     expect(await installRelease(await fetchLatest())).toEqual({
       notes: [expect.stringMatching(/does not start here \(GLIBC_2\.17 not found\)/)],
       updated: true,
@@ -291,10 +308,13 @@ describe("installRelease, with a program for this system", () => {
 
   it("leaves no download behind when it is stopped", async () => {
     const release = await fetchLatest();
+
     const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
       process.listeners("exit").at(-1)?.call(process, 0);
+
       throw new Error(`exit ${code}`);
     });
+
     const before = process.listeners("SIGINT");
     releases.hang(true);
     void installRelease(release).catch(() => {});
@@ -309,6 +329,7 @@ describe("installRelease, with a program for this system", () => {
   it("is the one for ARM on a Mac that has it, also from a Node for Intel", () => {
     const { arch } = process;
     const restore = pretendPlatform("darwin");
+
     try {
       Object.defineProperty(process, "arch", { value: "x64" });
       // What a Mac calls its processor in Rosetta.
@@ -332,6 +353,7 @@ describe("installRelease, with a program for this system", () => {
     const release = await fetchLatest();
     const own = process.arch;
     const restore = pretendPlatform("linux");
+
     try {
       Object.defineProperty(process, "arch", { value: arch });
       loader.file = "/lib/ld-musl.so.1";
@@ -390,8 +412,10 @@ it("a released build knows its version, its skill, its changelog and where new o
   const released = async (...argv: string[]): Promise<string> => {
     vi.resetModules();
     const { invoke } = await import("./testing/documented-cli");
+
     return (await invoke(argv)).out;
   };
+
   vi.doUnmock("./version");
   // As scripts/bundle.mjs puts them in.
   vi.stubGlobal("__BRANCHKIT_CHANGELOG__", "## 0.3.1\n\n### Bug Fixes\n\n* what the bundle says");
@@ -399,6 +423,7 @@ it("a released build knows its version, its skill, its changelog and where new o
   vi.stubGlobal("__BRANCHKIT_SKILL__", "the skill in the bundle");
   vi.stubGlobal("__BRANCHKIT_VERSION__", "0.3.1");
   vi.stubEnv("BRANCHKIT_INSTALL_URL", undefined);
+
   try {
     expect(await released("--version")).toBe("0.3.1");
     expect(await released("skill")).toBe("the skill in the bundle");

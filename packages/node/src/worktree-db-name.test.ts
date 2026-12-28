@@ -11,6 +11,7 @@ describe("resolveWorktreeBranch", () => {
 
   it("refuses a detached HEAD with the shared error message", async () => {
     const getBranch = vi.fn().mockResolvedValue(null);
+
     await expect(resolveWorktreeBranch("/repo/wt", getBranch)).rejects.toThrow(
       "worktree at /repo/wt is in detached HEAD state — cannot derive a database name"
     );

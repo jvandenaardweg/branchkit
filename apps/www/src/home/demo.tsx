@@ -11,12 +11,14 @@ const at = (seconds: number) => ({ "--at": `${seconds.toFixed(2)}s` }) as CSSPro
 /** Gives every line its moment. `takes` is how long the step is shown before the next one starts. */
 function play(lines: Line[]) {
   let now = 0;
+
   const terminal = lines.map((line, i) => {
     if ("type" in line) {
       now += i ? (line.wait ?? TIME.next) : 0;
       const start = now;
       const typing = line.type.length * TIME.letter;
       now += TIME.before + typing + TIME.after;
+
       return (
         <p key={line.type} className="cmd" style={at(start)}>
           <span className="sigil">$ </span>
@@ -29,9 +31,12 @@ function play(lines: Line[]) {
         </p>
       );
     }
+
     const start = now;
+
     if ("ask" in line) {
       now += TIME.answer + TIME.after;
+
       return (
         <p key={line.ask} className="out" style={at(start)}>
           {line.ask}{" "}
@@ -41,13 +46,16 @@ function play(lines: Line[]) {
         </p>
       );
     }
+
     now += TIME.line;
+
     return (
       <p key={start} className="out" style={at(start)}>
         {line.print}
       </p>
     );
   });
+
   return { terminal, takes: now + TIME.read };
 }
 
@@ -65,6 +73,7 @@ const CHANGED: Line[] = [
     ),
   },
 ];
+
 const CONTINUE: Line = { ask: "Continue? [y/N]" };
 
 /**
@@ -153,6 +162,7 @@ const STEPS: { title: string; text: string; branch: string; lines: Line[] }[] = 
     ],
   },
 ];
+
 const PLAYED = STEPS.map((step) => ({ ...step, ...play(step.lines) }));
 
 /** The steps on the right pick what the terminal shows. start.ts plays all of them once. */

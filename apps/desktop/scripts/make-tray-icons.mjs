@@ -20,21 +20,27 @@ const outDir = join(dirname(fileURLToPath(import.meta.url)), "..", "resources", 
 
 const crcTable = (() => {
   const table = new Uint32Array(256);
+
   for (let n = 0; n < 256; n++) {
     let c = n;
+
     for (let k = 0; k < 8; k++) {
       c = c & 1 ? 0xed_b8_83_20 ^ (c >>> 1) : c >>> 1;
     }
+
     table[n] = c >>> 0;
   }
+
   return table;
 })();
 
 function crc32(buf) {
   let c = 0xff_ff_ff_ff;
+
   for (const byte of buf) {
     c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
   }
+
   return (c ^ 0xff_ff_ff_ff) >>> 0;
 }
 
@@ -44,6 +50,7 @@ function chunk(type, data) {
   const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
   const crc = Buffer.alloc(4);
   crc.writeUInt32BE(crc32(body), 0);
+
   return Buffer.concat([len, body, crc]);
 }
 
@@ -56,9 +63,11 @@ function pngRGBA(size, rgba) {
   ihdr[9] = 6; // colour type: RGBA
   const stride = size * 4;
   const raw = Buffer.alloc((stride + 1) * size);
+
   for (let y = 0; y < size; y++) {
     rgba.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
   }
+
   return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
@@ -84,6 +93,7 @@ function distToSegment(px, py, ax, ay, bx, by) {
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
   const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
@@ -113,17 +123,21 @@ function drawIcon(size, glyph, dot) {
 
       // glyph stroke coverage = distance to the nearest segment
       let minDist = Number.POSITIVE_INFINITY;
+
       for (const [ax, ay, bx, by] of segs) {
         const d = distToSegment(px, py, ax, ay, bx, by);
+
         if (d < minDist) {
           minDist = d;
         }
       }
+
       let [r, g, b] = glyph;
       let a = clamp01(strokeHalf - minDist + 0.5) * 255;
 
       // status dot in the corner (knocks a small transparent halo out of the glyph)
       const dd = Math.hypot(px - cx, py - cy);
+
       if (dd <= dotR + halo) {
         [r, g, b] = dot;
         a = clamp01(dotR - dd + 0.5) * 255;
@@ -136,12 +150,14 @@ function drawIcon(size, glyph, dot) {
       buf[i + 3] = Math.round(a);
     }
   }
+
   return buf;
 }
 
 // --- palette + output ----------------------------------------------------------
 
 const GLYPH = { light: [17, 24, 39], dark: [249, 250, 251] };
+
 const DOT = {
   green: [48, 209, 88],
   amber: [255, 159, 10],
@@ -150,6 +166,7 @@ const DOT = {
 };
 
 mkdirSync(outDir, { recursive: true });
+
 for (const theme of ["light", "dark"]) {
   for (const tone of ["green", "amber", "red", "muted"]) {
     const glyph = GLYPH[theme];
@@ -158,4 +175,5 @@ for (const theme of ["light", "dark"]) {
     writeFileSync(join(outDir, `stack-${tone}-${theme}@2x.png`), pngRGBA(32, drawIcon(32, glyph, dot)));
   }
 }
+
 console.log("wrote tray icons to", outDir);

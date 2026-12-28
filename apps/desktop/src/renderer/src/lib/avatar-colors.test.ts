@@ -14,6 +14,7 @@ describe("avatarTileClasses", () => {
   it("wraps to reuse instead of probing forever once the palette is exhausted", () => {
     const map = avatarTileClasses(projects(...Array.from({ length: 14 }, (_, i) => `p${i}`)));
     expect(map.size).toBe(14);
+
     for (const classes of map.values()) {
       expect(classes).toMatch(/^bg-\w+-500 text-white$/);
     }
@@ -23,6 +24,7 @@ describe("avatarTileClasses", () => {
     const base = projects("Shopyard", "Chartstack", "Billport");
     const before = avatarTileClasses(base);
     const after = avatarTileClasses([...base, { id: "id-new", name: "Helpdeck" }]);
+
     for (const [id, classes] of before) {
       expect(after.get(id)).toBe(classes);
     }

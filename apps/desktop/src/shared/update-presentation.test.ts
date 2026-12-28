@@ -15,6 +15,7 @@ describe("updatePresentation", () => {
 
   it("maps an available update to a download action with both surface labels", () => {
     const p = updatePresentation({ state: "available", version: "1.2.3", releaseNotes: "notes" });
+
     expect(p).toMatchObject({
       visible: true,
       tone: "info",
@@ -29,6 +30,7 @@ describe("updatePresentation", () => {
 
   it("maps a downloading update to a percent-only hint", () => {
     const p = updatePresentation({ state: "downloading", percent: 42 });
+
     expect(p).toMatchObject({
       visible: true,
       action: null,
@@ -40,6 +42,7 @@ describe("updatePresentation", () => {
 
   it("maps a downloaded update to the install action (the tray's only clickable row)", () => {
     const p = updatePresentation({ state: "downloaded", version: "2.0.0", releaseNotes: null });
+
     expect(p).toMatchObject({
       visible: true,
       tone: "success",

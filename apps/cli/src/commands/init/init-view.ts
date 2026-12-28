@@ -65,9 +65,11 @@ function printable<T>(value: T): T {
   if (typeof value === "string") {
     return escaped(value) as T;
   }
+
   if (Array.isArray(value)) {
     return value.map(printable) as T;
   }
+
   return value !== null && typeof value === "object"
     ? (Object.fromEntries(Object.entries(value).map(([key, item]) => [key, printable(item)])) as T)
     : value;
@@ -79,43 +81,54 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
   const paint = painter(color);
   const { base } = summary;
   const rows: Array<[label: string, value: string, note: string]> = [];
+
   const problem = (text: string): Array<[string, string, string]> =>
     wrap(text, width - 20).map((line) => ["", paint("red", line), ""] as [string, string, string]);
+
   if (base === null) {
     rows.push(["Base database", paint("red", "not found"), ""]);
   } else {
     const size = base.sizeBytes === null ? "" : `, ${formatSize(base.sizeBytes)}`;
+
     rows.push([
       "Base database",
       paint("bold", base.name),
       `${base.server}${size}, ${base.file === undefined ? SOURCE_LABELS[base.source] : `from ${base.file}`}`,
     ]);
+
     if (base.problem !== null) {
       rows.push(...problem(`✗ ${base.problem}`));
     } else if (base.serverMajor !== null) {
       const tools = summary.toolsIssue
         ? paint("yellow", `! needs pg_dump ${summary.toolsIssue.serverMajor}, fixed in the next step`)
         : `${paint("green", "✓")} matching pg_dump found`;
+
       rows.push(["Server", `PostgreSQL ${base.serverMajor}`, tools]);
     }
   }
+
   const { fromProject } = summary;
   const from = `from ${SETTINGS_FILENAME}`;
   const folder = [summary.migrations?.path ?? fromProject.migrations, fromProject.migrations && from].filter(Boolean).join(", ");
   rows.push(["Migrations", summary.migrations?.tool ?? "none found", folder]);
   const place = summary.envFileAuto ? "detected in each worktree" : fromProject.envFile ? from : "in each worktree";
   rows.push(["Env file", summary.envFile, [place, summary.envFileNote].filter(Boolean).join(", ")]);
+
   if (summary.envFileProblem !== null) {
     rows.push(...problem(`✗ ${summary.envFileProblem}`));
   }
+
   rows.push(["Variable", summary.envKey, fromProject.envKey ? from : ""]);
+
   if (summary.alsoRedirected) {
     const { files, keys } = summary.alsoRedirected;
     rows.push(["", `+ ${keys.join(", ")}`, `also lead to the base, in ${files.join(", ")}`]);
   }
+
   const valueWidth = Math.max(...rows.filter((row) => row[2] !== "").map((row) => textWidth(row[1])), 0);
   const keys = (...pairs: Array<[string, string]>): string => keyLine(color, ...pairs);
   const usable = base !== null && base.problem === null;
+
   const question = usable
     ? summary.envFileProblem === null
       ? `${paint("green", "?")} ${summary.currentIn === undefined ? "Use" : "Keep"} this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`
@@ -123,15 +136,18 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
     : base === null
       ? `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`
       : `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
+
   const intro = [
     "Branchkit gives any git branch or worktree its own copy of your dev database.",
     "It gets its copy when you run `branchkit new` there. This setup only prepares a snapshot to copy from.",
   ].flatMap((text, index) => wrap(text, Math.max(20, width - 3)).map((line) => `  ${index === 0 ? line : paint("dim", line)}`));
+
   const heading = summary.firstTime
     ? "first-time setup"
     : summary.currentIn === undefined
       ? "this is what I found"
       : `current setup, saved in ${summary.currentIn}`;
+
   return [
     "",
     `${paint("bold", summary.project)}  ${paint("dim", heading)}`,
@@ -145,6 +161,7 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
         const room = width - 21 - Math.max(valueWidth, textWidth(row[1]));
         // A painted note is left whole: cutting it would cut its colour codes apart.
         const whole = textWidth(row[2]) <= room || cut === -1 || stripVTControlCharacters(row[2]) !== row[2];
+
         return whole || Math.max(textWidth(head), textWidth(rest)) > room
           ? [row]
           : [
@@ -180,6 +197,7 @@ export function choiceLines<T>(title: string, notes: string[], given: Array<Choi
   const choices = given.map(({ label, note }) => ({ label: escaped(label), note: note && escaped(note) }));
   const top = Math.max(0, Math.min(selected - Math.floor(CHOICES_SHOWN / 2), choices.length - CHOICES_SHOWN));
   const width = Math.max(...choices.filter((choice) => choice.note).map((choice) => textWidth(choice.label)), 0);
+
   return [
     "",
     paint("bold", escaped(title)),
@@ -188,6 +206,7 @@ export function choiceLines<T>(title: string, notes: string[], given: Array<Choi
     ...choices.slice(top, top + CHOICES_SHOWN).map((choice, index) => {
       const here = top + index === selected;
       const label = choice.note ? padEnd(choice.label, width) : choice.label;
+
       return `${here ? paint("cyan", "❯") : " "} ${here ? paint("bold", label) : label}${choice.note ? `  ${paint("dim", choice.note)}` : ""}`;
     }),
     ...(choices.length > CHOICES_SHOWN ? [paint("dim", `  (${selected + 1}/${choices.length})`)] : []),
@@ -205,6 +224,7 @@ export function inputLines(
   cursor = value.length
 ): string[] {
   const paint = painter(color);
+
   return [
     "",
     `${paint("green", "?")} ${paint("bold", title)}`,
@@ -241,12 +261,14 @@ export interface MovedLine {
 export function movedText(lines: MovedLine[]): { from: string; to: string } {
   const name = (spots: Array<{ file: string; key: string }>): string =>
     `${spots[0].key} in ${new Set(spots.map((spot) => spot.file)).size === 1 ? spots[0].file : "their env file"}`;
+
   return { from: name(lines.map((line) => line.from)), to: name(lines.map((line) => line.to)) };
 }
 
 /** "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"; null when there is nothing. */
 export function leftBehindText(left: LeftBehind): string | null {
   const count = (n: number, noun: string): string[] => (n === 0 ? [] : [plural(n, noun)]);
+
   const parts = [
     ...(left.snapshot ? [left.snapshot] : []),
     ...count(left.branches, "branch database"),
@@ -254,9 +276,12 @@ export function leftBehindText(left: LeftBehind): string | null {
     ...count(left.backups, "backup"),
     ...count(left.startCopies, "kept snapshot"),
   ];
+
   if (parts.length === 0) {
     return null;
   }
+
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+
   return `${list} (${formatSize(left.bytes)})`;
 }

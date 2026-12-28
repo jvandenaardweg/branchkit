@@ -53,9 +53,12 @@ interface WorktreeGitLocation {
 async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
   const ask = async (...what: string[]): Promise<string[]> => {
     const { stdout } = await execGit(["-C", worktreePath, "rev-parse", "--path-format=absolute", ...what]);
+
     return stdout.trim().split("\n");
   };
+
   const dirs = ["--git-dir", "--git-common-dir"];
+
   // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
   const [[gitDir = "", commonDir = "", root = gitDir], head] = await Promise.all([
     ask(...dirs, "--show-toplevel").catch(() => ask(...dirs)),
@@ -64,9 +67,11 @@ async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
       () => null
     ),
   ]);
+
   // The HEAD of a bare repository names a branch too, but none is checked out there.
   const named = root === gitDir ? null : head === null ? await rebasingBranch(gitDir) : branchOfRef(head);
   const branch = named === null ? null : await storedBranch(worktreePath, named);
+
   return { branch, commonDir, gitDir, root };
 }
 
@@ -76,15 +81,19 @@ async function gitLocation(worktreePath: string): Promise<WorktreeGitLocation> {
  */
 async function storedBranch(repoDir: string, branch: string): Promise<string> {
   const ref = `refs/heads/${branch}`;
+
   try {
     const list = ["for-each-ref", "--ignore-case", "--format=%(refname:lstrip=2)", ref];
     const { stdout } = await execGit(["-C", repoDir, ...list]);
     const names = stdout.split("\n").filter((name) => name.toLowerCase() === branch.toLowerCase());
+
     if (names.length !== 1 || names[0] === branch) {
       return branch;
     }
+
     // Fails where capitals count: then HEAD names a branch without commits, and the one that is listed is another.
     await execGit(["-C", repoDir, "rev-parse", "--verify", "--quiet", ref]);
+
     return names[0];
   } catch {
     return branch;
@@ -103,12 +112,14 @@ export async function rebasingBranch(gitDir: string): Promise<string | null> {
       // Not this kind of rebase, or none.
     }
   }
+
   return null;
 }
 
 async function readId(file: string, isId: (value: string) => boolean): Promise<string | null> {
   try {
     const value = (await readFile(file, "utf8")).trim();
+
     return isId(value) ? value : null;
   } catch {
     return null;
@@ -123,6 +134,7 @@ const readToken = (file: string): Promise<string | null> => readId(file, isWorkt
  */
 export async function readRepoId(commonDir: string): Promise<string | null> {
   const id = await readId(join(commonDir, REPO_ID_FILE), isRepoId);
+
   return id === null ? null : `${id}@${await realpath(commonDir)}`;
 }
 
@@ -150,6 +162,7 @@ export async function readWorktreeIdentity(worktreePath: string): Promise<Worktr
   const isPrimary = location.gitDir === location.commonDir;
   const records = isPrimary ? await readBranchRecords(location.root, location.commonDir) : new Map<string, BranchRecord>();
   const own = location.branch === null ? null : ownInPrimary(records, location.branch);
+
   return {
     branch: location.branch,
     branchDb: own?.dbName ?? null,
@@ -179,6 +192,7 @@ export async function forgetBaseChoice(worktreePath: string): Promise<void> {
 /** 12 random base32 characters. */
 function randomId(): string {
   const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+
   return [...randomBytes(12)].map((byte) => alphabet[byte % 32]).join("");
 }
 
@@ -191,6 +205,7 @@ async function ensureId(file: string, fresh: string, isId: (value: string) => bo
     await mkdir(dirname(file), { recursive: true });
     // `wx`: two hooks firing at once must not each write a different one.
     await writeFile(file, `${fresh}\n`, { flag: "wx" });
+
     return fresh;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -198,14 +213,18 @@ async function ensureId(file: string, fresh: string, isId: (value: string) => bo
       return null;
     }
   }
+
   // The process that made the file may still have to write to it.
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const id = await readId(file, isId);
+
     if (id !== null) {
       return id;
     }
+
     await sleep(10);
   }
+
   return null;
 }
 
@@ -217,12 +236,16 @@ export async function ensureWorktreeToken(identity: WorktreeIdentityInfo): Promi
   if (identity.token === null ? identity.worksOnBase : identity.repo) {
     return identity;
   }
+
   const { commonDir, tokenFile } = identity;
   const token = identity.token ?? (await ensureId(tokenFile, newWorktreeToken(), isWorktreeToken));
+
   if (identity.repo) {
     return { ...identity, token };
   }
+
   await ensureId(join(commonDir, REPO_ID_FILE), `repo_${randomId()}`, isRepoId);
+
   return { ...identity, repo: await readRepoId(commonDir), token };
 }
 
@@ -243,6 +266,7 @@ async function branchOfHead(head: string, adminDir: string, root: string): Promi
       () => null
     );
   }
+
   return head.startsWith("ref: ") ? branchOfRef(head.slice("ref: ".length)) : await rebasingBranch(adminDir);
 }
 
@@ -253,23 +277,28 @@ async function branchOfHead(head: string, adminDir: string, root: string): Promi
  */
 async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
   let commonDir: string;
+
   try {
     commonDir = (await gitLocation(repoDir)).commonDir;
   } catch {
     return [];
   }
+
   const adminRoot = join(commonDir, "worktrees");
   let entries: string[];
+
   try {
     entries = await readdir(adminRoot);
   } catch {
     return [];
   }
+
   const found = await Promise.all(
     entries.map(async (entry): Promise<LiveWorktree | null> => {
       const adminDir = join(adminRoot, entry);
       let gitdirFile: string;
       let head: string;
+
       try {
         // `<worktree root>/.git` — the worktree's own pointer back to this admin dir
         // (relative to the admin dir under `worktree.useRelativePaths`).
@@ -278,11 +307,15 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
       } catch {
         return null;
       }
+
       const gitdir = isAbsolute(gitdirFile) ? gitdirFile : resolve(adminDir, gitdirFile);
+
       if (!existsSync(gitdir)) {
         return null;
       }
+
       const root = dirname(gitdir);
+
       return {
         branch: await branchOfHead(head, adminDir, root),
         choseBase: existsSync(join(adminDir, BASE_CHOICE_FILE)),
@@ -291,12 +324,14 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
       };
     })
   );
+
   return found.filter((worktree): worktree is LiveWorktree => worktree !== null);
 }
 
 /** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
 async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
   const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
+
   const [commonDir, stdout] = await Promise.all([
     knownCommonDir ?? readCommonDir(repoDir),
     execGit(["-C", repoDir, "config", "--local", "--null", "--get-regexp", keys]).then(
@@ -306,17 +341,21 @@ async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): P
         if (error.code === 1) {
           return "";
         }
+
         throw error;
       }
     ),
   ]);
+
   const clone = await realpath(commonDir);
   const records = new Map<string, BranchRecord>();
+
   for (const entry of stdout.split("\0").slice(0, -1)) {
     const [key = "", value = ""] = entry.split("\n");
     const variable = key.slice(key.lastIndexOf(".") + 1);
     const branch = key.slice("branch.".length, -`.${variable}`.length);
     const record = records.get(branch) ?? NO_RECORD;
+
     if (variable === BRANCH_DB_KEY) {
       const [dbName = null, recordedAs = null] = value.split(" ");
       records.set(branch, { ...record, dbName, recordedAs });
@@ -324,6 +363,7 @@ async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): P
       records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
     }
   }
+
   return records;
 }
 
@@ -336,12 +376,14 @@ function ownInPrimary(records: LocalBranches, branch: string): { dbName: string;
   const { dbName, ids } = records.get(branch) ?? NO_RECORD;
   // The last one, as git reads a variable that is there twice: after `git branch -M` over another branch.
   const token = ids.at(-1);
+
   return dbName === null || token === undefined || !holdersOf(dbName, records).includes(branch) ? null : { dbName, token };
 }
 
 /** The databases recorded with {@link recordBranchDb}, by branch. Two have the same one after `git branch -c`, which copies the record. */
 export async function recordedBranchDbs(repoDir: string): Promise<Map<string, string>> {
   const records = await readBranchRecords(repoDir);
+
   return new Map([...records].flatMap(([branch, { dbName }]) => (dbName === null ? [] : [[branch, dbName] as const])));
 }
 
@@ -351,7 +393,9 @@ export async function readBranches(repoDir: string): Promise<{ localBranches: Lo
     execGit(["-C", repoDir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]),
     readAllBranchRecords(repoDir),
   ]);
+
   const names = stdout.split("\n").filter((line) => line !== "");
+
   return { localBranches: new Map(names.map((name) => [name, records.get(name) ?? NO_RECORD])), records };
 }
 
@@ -369,18 +413,22 @@ const CONFIG_WAIT_MS = 1000;
 /** Change the clone's git config with these arguments of `git config --local`. False when it can't be written (a sandboxed agent). */
 export async function writeConfig(repoDir: string, args: string[]): Promise<boolean> {
   const deadline = Date.now() + CONFIG_WAIT_MS;
+
   while (Date.now() < deadline) {
     try {
       await execGit(["-C", repoDir, "config", "--local", ...args], { changes: true, env: { ...process.env, LC_ALL: "C" } });
+
       return true;
     } catch (error) {
       if (!String((error as { stderr?: unknown }).stderr).includes("File exists")) {
         return false;
       }
+
       // Each `new` that runs now needs the lock for a moment. Older versions of git don't wait for it, newer ones do for a second.
       await sleep(10 + Math.random() * 40);
     }
   }
+
   return false;
 }
 
@@ -397,17 +445,22 @@ export async function ensureBranchId(
 ): Promise<string | undefined> {
   const branches = await readBranchRecords(repoDir);
   const own = ownBranchId(branch, branches, dbs, dbName);
+
   if (own !== undefined) {
     return own;
   }
+
   const copied = branches.get(branch)?.ids ?? [];
+
   if (dbs.some(({ meta }) => copied.includes(meta.worktreeBranchId ?? "") && branchById(meta, branches) === undefined)) {
     // The branch of that database was renamed, and this can be the one: without the id nobody could tell any more.
     return undefined;
   }
+
   // Only the copied ids are replaced: of two processes at once both new ones stay, so what each recorded is right.
   const old = copied.length === 0 ? "^$" : `^(${copied.map((id) => id.split("@")[0]).join("|")})$`;
   const isWritten = await writeConfig(repoDir, ["--replace-all", `branch.${branch}.${BRANCH_ID_KEY}`, `br_${randomId()}`, old]);
+
   return isWritten ? ownBranchId(branch, await readBranchRecords(repoDir), dbs, dbName) : undefined;
 }
 
@@ -420,6 +473,7 @@ const writeBranchDb = (repoDir: string, branch: string, dbName: string): Promise
  */
 export async function recordBranchDb(repoDir: string, branch: string, dbs: readonly DbWithMeta[], dbName: string): Promise<void> {
   const isWritten = (await ensureBranchId(repoDir, branch, dbs, dbName)) !== undefined && (await writeBranchDb(repoDir, branch, dbName));
+
   if (!isWritten) {
     throw new CodedError(`could not record the database of ${branch} in the git config of ${repoDir}`, { code: "GIT_CONFIG" });
   }
@@ -445,9 +499,11 @@ export async function releaseBranchDb(repoDir: string, dbName: string, owner?: s
  */
 export async function settleBranchDb({ path, records }: WorktreeIdentityInfo, branch: string, dbName: string): Promise<void> {
   const own = records.get(branch);
+
   if (own?.dbName !== dbName || own.recordedAs !== branch) {
     await writeBranchDb(path, branch, dbName);
   }
+
   if ([...records].some(([other, record]) => record.dbName === dbName && other !== branch)) {
     await releaseBranchDb(path, dbName, branch);
   }
@@ -456,6 +512,7 @@ export async function settleBranchDb({ path, records }: WorktreeIdentityInfo, br
 /** The {@link LinkContext} of the repo at `repoDir`: its live worktrees' tokens and branches, and its local branches. */
 export async function linkContextAt(repoDir: string): Promise<LinkContext> {
   const [live, localBranches] = await Promise.all([scanLiveWorktrees(repoDir), listLocalBranches(repoDir)]);
+
   return linkContextOf(
     live.map((worktree) => ({ ...worktree, isMain: false, path: worktree.root })),
     localBranches
@@ -474,10 +531,12 @@ export async function listWorktreesWithTokens(repoDir: string): Promise<LinkedWo
   const byRoot = new Map(live.map((worktree) => [worktree.root, worktree] as const));
   const main = worktrees.find((worktree) => worktree.isMain);
   const primary = main && (await readWorktreeIdentity(main.path).catch(() => undefined));
+
   // Mid-rebase git lists a worktree as detached: it keeps its branch here, as in readWorktreeIdentity.
   return worktrees.map((worktree) => {
     const found = worktree.isMain ? primary : byRoot.get(worktree.path);
     const branch = (worktree.isMain ? found?.branch : null) ?? worktree.branch ?? found?.branch ?? null;
+
     return { ...worktree, branch, choseBase: found?.choseBase ?? false, token: found?.token ?? null };
   });
 }
@@ -489,9 +548,12 @@ export async function listWorktreesWithTokens(repoDir: string): Promise<LinkedWo
 export async function worktreeLinkAt(worktreePath: string, dbs: readonly DbWithMeta[], dbName: string): Promise<WorktreeLink | null> {
   const identity = await ensureWorktreeToken(await readWorktreeIdentity(worktreePath));
   const { branch, path, token } = identity;
+
   if (token === null) {
     return null;
   }
+
   const branchId = identity.isPrimary || branch === null ? undefined : await ensureBranchId(path, branch, dbs, dbName);
+
   return worktreeLinkFor({ ...identity, token }, branchId);
 }

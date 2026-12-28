@@ -21,7 +21,9 @@ export async function startServer(major = Number(process.env.TEST_POSTGRES ?? 18
   if (OWN_SERVER) {
     return { stop: () => Promise.resolve(), url: OWN_SERVER };
   }
+
   const container = await startPostgres(major);
+
   return { stop: () => container.stop(), url: container.getConnectionUri() };
 }
 
@@ -31,6 +33,7 @@ export async function connect(url: string, database: string): Promise<Client> {
   const client = new Client({ connectionString: at.toString() });
   client.on("error", () => {});
   await client.connect();
+
   return client;
 }
 
@@ -38,13 +41,17 @@ export async function connect(url: string, database: string): Promise<Client> {
 export async function killedAt(at: RegExp, nth: number, fn: () => Promise<unknown>): Promise<boolean> {
   const query = Client.prototype.query;
   let left = nth;
+
   const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function kill(this: Client, ...args: unknown[]) {
     left -= left > 0 && at.test(String(args[0])) ? 1 : 0;
+
     if (left === 0) {
       throw new Error("killed");
     }
+
     return Reflect.apply(query, this, args);
   } as never);
+
   try {
     await fn();
   } catch (error) {
@@ -54,6 +61,7 @@ export async function killedAt(at: RegExp, nth: number, fn: () => Promise<unknow
   } finally {
     spy.mockRestore();
   }
+
   return left === 0;
 }
 
@@ -101,6 +109,7 @@ export class MergeDatabases {
     await databases.admin(`CREATE DATABASE ${databases.original}`);
     await databases.query(databases.original, schema);
     await databases.reset();
+
     return databases;
   }
 
@@ -109,6 +118,7 @@ export class MergeDatabases {
     const { base } = this.names;
     await this.dropAll([base]);
     await this.admin(`CREATE DATABASE ${base} TEMPLATE ${this.original}`);
+
     for (const databases of [this, ...this.siblings]) {
       await databases.makeBranch();
     }
@@ -118,11 +128,14 @@ export class MergeDatabases {
   async sibling(): Promise<MergeDatabases> {
     const { base } = this.names;
     const sibling = new MergeDatabases(this.url, `${base}_${this.siblings.length + 2}`, this.isShared, { base, original: this.original });
+
     for (const one of [this, ...this.siblings]) {
       sibling.siblings.push(one);
       one.siblings.push(sibling);
     }
+
     await sibling.makeBranch();
+
     return sibling;
   }
 
@@ -132,13 +145,17 @@ export class MergeDatabases {
     const [{ database, xid }] = await this.run("base", POINT_SQL);
     await this.admin(`CREATE DATABASE ${start} TEMPLATE ${this.original}`);
     await this.admin(`CREATE DATABASE ${branch} TEMPLATE ${this.original}`);
+
     if (this.isShared) {
       const reason = await shareCounters(this.url, base, branch);
+
       if (reason !== null) {
         throw new Error(reason);
       }
     }
+
     await this.admin(`COMMENT ON DATABASE ${start} IS '${JSON.stringify({ startId: "s", syncPoint: `${database}/${xid}/schema` })}'`);
+
     await this.admin(
       `COMMENT ON DATABASE ${branch} IS '${JSON.stringify({ start: "s", startPoint: `${String(database).split("/")[0]}/${xid}` })}'`
     );
@@ -159,12 +176,14 @@ export class MergeDatabases {
     const [{ comment }] = await this.admin(
       `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${this.names[which]}'`
     );
+
     return parseDbMeta(comment as string | null);
   }
 
   /** What core's privateStart says. */
   async start(): Promise<MergeRequest["start"]> {
     const [branch, start] = [await this.meta("branch"), await this.meta("start")];
+
     return { basePoint: start.syncPoint, branchPoint: branch.startPoint, dbName: this.names.start };
   }
 
@@ -192,11 +211,14 @@ export class MergeDatabases {
   async lostChanges(clients: Record<Which, Client>, tables: string[]): Promise<string[]> {
     const { basePoint, branchPoint } = await this.start();
     const lost: string[] = [];
+
     // The point is about another database when base was replaced since.
     const { rows } = await clients.base.query<{ oid: string }>(
       "SELECT oid::text AS oid FROM pg_database WHERE datname = current_database()"
     );
+
     const isKnown = basePoint?.split("/")[1] === rows[0].oid;
+
     for (const [side, xid] of [
       ["base", isKnown ? basePoint?.split("/")[2] : undefined],
       ["branch", branchPoint?.split("/")[1]],
@@ -205,18 +227,22 @@ export class MergeDatabases {
         const old = await clients[side].query<{ row: string }>(`SELECT t::text AS row FROM ${table} t WHERE xmin::text::bigint < ${xid}`);
         const start = await clients.start.query<{ row: string }>(`SELECT t::text AS row FROM ${table} t`);
         const left = new Map<string, number>();
+
         for (const { row } of start.rows) {
           left.set(row, (left.get(row) ?? 0) + 1);
         }
+
         for (const { row } of old.rows) {
           const times = left.get(row) ?? 0;
           left.set(row, times - 1);
+
           if (times === 0) {
             lost.push(`${side} ${table} ${row}`);
           }
         }
       }
     }
+
     return lost;
   }
 
@@ -232,15 +258,19 @@ export class MergeDatabases {
   async run(which: Which | "all", sql: string): Promise<Row[]> {
     if (which === "all") {
       await Promise.all(Object.values(this.names).map((name) => this.query(name, sql)));
+
       return [];
     }
+
     return this.query(this.names[which], sql);
   }
 
   private async query(database: string, sql: string): Promise<Row[]> {
     const client = await connect(this.url, database);
+
     try {
       const result = await client.query<Row>(sql);
+
       return [result].flat().at(-1)?.rows ?? [];
     } finally {
       await client.end();
@@ -266,9 +296,11 @@ export class MergeDatabases {
   /** Plans and writes, as the command does. */
   async merge(from: MergeSide, options: MergeOptions = {}): Promise<MergePlan & { merged: boolean }> {
     const { meanwhile, isExact = meanwhile === undefined, take: side = takeNothing } = options;
+
     return withMerge(await this.request(from, options), async (merge) => {
       const [shown] = await merge.plan(side);
       await meanwhile?.();
+
       return merge.write(side, shown, isExact);
     });
   }
@@ -292,6 +324,7 @@ export class MergeDatabases {
   async undo(into: MergeSide, mergedAt?: string): Promise<TablePlan[]> {
     const { branch, start } = this.names;
     const last = mergedAt ?? String((await this.meta(into)).mergedAt);
+
     return undoMerge({
       branch,
       connectionString: this.url,

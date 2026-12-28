@@ -42,6 +42,7 @@ const DOC_PAGES: { href: string; icon: keyof typeof ICONS; name: string; text: s
   { href: `${GUIDES}/merge.md`, icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
   { href: DOCS, icon: "page", name: "Every command", text: "All commands, flags and settings." },
 ];
+
 const Docs = () =>
   DOC_PAGES.map(({ href, icon, name, text }) => (
     <External href={href} key={name}>
@@ -64,6 +65,7 @@ function Blog({ path, open, phone }: { path: string; open: boolean; phone: boole
       <Sign />
     </a>
   );
+
   return (
     <>
       {phone && all}
@@ -89,6 +91,7 @@ function Blog({ path, open, phone }: { path: string; open: boolean; phone: boole
 function usePlace(home: boolean) {
   const [scrolled, setScrolled] = useState(false);
   const [away, setAway] = useState(!home);
+
   useEffect(() => {
     const read = () => {
       setScrolled(scrollY > 8);
@@ -96,12 +99,15 @@ function usePlace(home: boolean) {
       const middle = large ? large.top + large.height / 2 : 0;
       setAway(middle < 64 || middle > innerHeight);
     };
+
     read();
     const controller = new AbortController();
     addEventListener("scroll", read, { passive: true, signal: controller.signal });
     addEventListener("resize", read, { signal: controller.signal });
+
     return () => controller.abort();
   }, []);
+
   return { scrolled, away };
 }
 
@@ -127,10 +133,12 @@ export function TopBar({ path }: { path: string }) {
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
   const timer = useRef(0);
+
   const wait = (ms: number, then: () => void) => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(then, ms);
   };
+
   const place = home ? "header" : "blog-header";
 
   const show = (next: Shown, opener: HTMLButtonElement) => {
@@ -140,6 +148,7 @@ export function TopBar({ path }: { path: string }) {
     setShown({ ...next, moved: open });
     setOpen(true);
   };
+
   const isOpen = (name: string) => open && word === name;
 
   const menu = (name: string, layout: string, children: ReactNode, look?: string) => (

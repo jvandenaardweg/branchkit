@@ -38,9 +38,11 @@ const commandOf = (program: Command, verb: string | undefined): Command | undefi
 /** For an option of a verb that was typed as a word, which then is taken for the name of a branch; null when it is none. */
 function meantOption(program: Command): string | null {
   const [verb, word] = program.args;
+
   const option = commandOf(program, verb)?.options.find(
     ({ hidden, long, optional, required }) => long === `--${word}` && !(hidden || optional || required)
   );
+
   return option === undefined ? null : `As an option it is \`branchkit ${verb} ${option.long}\``;
 }
 
@@ -50,6 +52,7 @@ function unknownVerbText(program: Command, typed: string[]): string {
   const meant = instead === null ? nearestVerb(typed[0], verbs) : null;
   const guess = meant === null ? "" : ` — did you mean \`${meant}\`?`;
   const error = `error: unknown command '${typed[0]}'${guess} (\`branchkit help\` lists the commands)`;
+
   return instead === null ? error : `${error}\n${instead}`;
 }
 
@@ -59,22 +62,28 @@ const ACTS_HERE = new Set(["env", "use-base"]);
 /** Commander's `error`, with what to do instead for a word that is no verb here, and for a branch after a verb that takes none. */
 function withAdvice(program: Command, error: string): string {
   const [typed] = program.args;
+
   if (typed === undefined || typed.startsWith("-")) {
     return error;
   }
+
   // Of `checkout -b x` commander only says that there is no `-b`.
   if (error.startsWith("error: unknown option") && commandOf(program, typed) === undefined) {
     return unknownVerbText(program, program.args);
   }
+
   if (typed === "config" && /^error: (?:too many arguments|missing required argument)/.test(error)) {
     return `${error}\`branchkit config set auto-prune on\` changes a setting, and the other one is shared-ids. \`branchkit config\` shows them all`;
   }
+
   if (typed === "checkpoint" && error.startsWith("error: unknown command")) {
     return `${error}${insteadOfCheckpoint(program.args[1])}`;
   }
+
   if (!error.startsWith("error: too many arguments") || !ACTS_HERE.has(typed)) {
     return error;
   }
+
   return `${error}It acts on the worktree it runs in. For another branch: \`branchkit ${typed} --worktree <branch>\``;
 }
 
@@ -87,6 +96,7 @@ const refuseToAsk = (prompt: string, _question?: string, flags?: string): Promis
 export function defaultIo(): Io {
   const color = process.stdout.isTTY && !process.env.NO_COLOR;
   const moving = movingLine(process.stderr, color);
+
   return {
     async choose(title, notes, choices, initial) {
       return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
@@ -97,16 +107,21 @@ export function defaultIo(): Io {
       if (!process.stdin.isTTY) {
         return refuseToAsk(prompt, question, flags);
       }
+
       const rl = createInterface({ input: process.stdin, output: process.stderr });
+
       try {
         const answer = (await rl.question(`${prompt} ${question ?? "Continue?"} ${enterIsYes ? "[Y/n]" : "[y/N]"} `)).trim();
+
         return /^y(es)?$/i.test(answer) || (enterIsYes && answer === "");
       } catch (error) {
         if ((error as Error).name !== "AbortError") {
           throw error;
         }
+
         // Left with ctrl+c or ctrl+d. The code is what a shell gives for the first.
         process.stderr.write("\n");
+
         throw new ExitWithError(130);
       } finally {
         rl.close();
@@ -127,12 +142,15 @@ async function savedNote(globals: Globals): Promise<string> {
     import("./settings"),
     import("./context"),
   ]);
+
   const { inPrimary, mainWorktreeRoot, settingsFile } = await locateRepo(folderOf(globals));
+
   return `✓ setup saved in ${tilde(shownSettingsPath(settingsFile, mainWorktreeRoot, inPrimary), homedir())}`;
 }
 
 export function buildProgram(io: Io): Command {
   const program = new Command();
+
   // Every action imports its command when it runs: `--help` must not pay for the pg driver and core's ops.
   // Commander calls an action with (...positionals, options, command). One that resolves to a number exits with that.
   const run =
@@ -141,6 +159,7 @@ export function buildProgram(io: Io): Command {
       const typed = (args.at(-1) as Command).optsWithGlobals<Globals>();
       const globals = typed.worktree === undefined ? typed : await (await import("./named-branch")).withFolder(typed, typed.worktree);
       const code = await body(globals, ...(args.slice(0, -1) as A));
+
       if (typeof code === "number" && code !== 0) {
         throw new ExitWithError(code);
       }
@@ -169,6 +188,7 @@ export function buildProgram(io: Io): Command {
     .on("option:version", () => {
       // Only the number for a script. `update` of every release compares that too, before it installs the next one.
       io.out(io.columns === undefined ? VERSION : `${VERSION} (${systemName()})`);
+
       throw new ExitWithError(0);
     });
 
@@ -223,9 +243,11 @@ export function buildProgram(io: Io): Command {
     .description("ask Postgres which database the apps running on a branch really use; fails unless it is the one chosen for that branch")
     .option("--wait <seconds>", "wait this long for an app to connect", (value) => {
       const seconds = Number(value);
+
       if (!(seconds > 0)) {
         throw new InvalidArgumentError("give a number of seconds, e.g. 30");
       }
+
       return seconds;
     })
     .action(
@@ -254,6 +276,7 @@ export function buildProgram(io: Io): Command {
   const collect = (value: string, all: string[] = []): string[] => [...all, value];
   const onOff = (flags: string): Option => new Option(flags).choices(["on", "off"]).hideHelp();
   const showConfig = run<[ConfigChanges]>(async (globals, opts) => (await import("./commands/config")).runConfig(globals, io, opts));
+
   const config = program
     .command("config")
     .description("show the setup every command uses, and where each value comes from")
@@ -262,14 +285,18 @@ export function buildProgram(io: Io): Command {
     .addOption(onOff("--shared-ids <on|off>"))
     .addOption(new Option("--share").hideHelp())
     .action(showConfig);
+
   // Commander takes those also after `set` and `share`, which know nothing of them.
   config.hook("preSubcommand", () => {
     const old = config.options.find((option) => config.getOptionValue(option.attributeName()) !== undefined);
+
     if (old !== undefined) {
       program.error(`error: \`config\` takes one change at a time: leave ${old.long} out`, { exitCode: 2 });
     }
   });
+
   config.command("show").description("the same as `branchkit config`").action(showConfig);
+
   config
     .command("set <setting> <value>")
     .description(
@@ -281,6 +308,7 @@ export function buildProgram(io: Io): Command {
         await runConfig(globals, io, changeOf(setting, value));
       })
     );
+
   config
     .command("share")
     .description(
@@ -328,6 +356,7 @@ export function buildProgram(io: Io): Command {
       .action(
         run<[string | undefined, MergeOptions]>(async (globals, name, opts) => {
           const { runMerge, runSync } = await import("./commands/merge");
+
           return (verb === "sync" ? runSync : runMerge)(globals, io, name, opts);
         })
       );
@@ -372,18 +401,22 @@ export function buildProgram(io: Io): Command {
     );
 
   const checkpoint = program.command("checkpoint").description("save points of this worktree's database: save, roll back in place");
+
   checkpoint
     .command("save <name>")
     .description("save a checkpoint (briefly disconnects the database's clients)")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointSave(globals, io, name)));
+
   checkpoint
     .command("restore <name>")
     .description("roll the database back to a checkpoint, in place (destructive)")
     .action(run<[string]>(async (globals, name) => (await import("./commands/checkpoint")).runCheckpointRestore(globals, io, name)));
+
   checkpoint
     .command("ls")
     .description("list this database's checkpoints")
     .action(run(async (globals) => (await import("./commands/checkpoint")).runCheckpointLs(globals, io)));
+
   checkpoint
     .command("rm <name>")
     .description("drop a checkpoint (destructive)")
@@ -406,18 +439,22 @@ export function buildProgram(io: Io): Command {
   const hook = program
     .command("hook")
     .description("have git point the env file to the right database when you switch branches in the primary checkout");
+
   const changeHook = (change: "installHook" | "removeHook") =>
     run(async (globals) => {
       const said = await (await import("./git-hook"))[change](folderOf(globals));
       print(globals, io, { message: said }, said);
     });
+
   hook.command("install").description("add the git hook to this repository").action(changeHook("installHook"));
   hook.command("remove").description("take it out again").action(changeHook("removeHook"));
+
   hook
     .command("post-checkout <previous> <next> <is-branch-switch>", { hidden: true })
     .description("what the git hook runs")
     .action(async (_previous: string, _next: string, isBranchSwitch: string, _opts: unknown, command: Command) => {
       const dir = folderOf(command.optsWithGlobals<Globals>());
+
       // The switch itself is done: that the env file can't follow is no reason for git to fail.
       await (await import("./commands/follow")).followSwitch(io, dir, isBranchSwitch === "1").catch((error: unknown) => {
         io.err(`branchkit: could not point the env file to this branch's database: ${messageOf(error)}`);
@@ -428,16 +465,19 @@ export function buildProgram(io: Io): Command {
     .command("skill")
     .description("print the agent skill (SKILL.md) that teaches a coding agent this CLI")
     .action(async () => io.out((await import("./skill")).skillMarkdown().trimEnd()));
+
   skill
     .command("install")
     .description("install the skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot")
     .action(async (_opts: unknown, command: Command) => {
       const result = (await import("./skill")).installSkill();
+
       const lines = [
         `installed ${result.path}`,
         ...result.linked.map((l) => `linked ${l}`),
         ...result.skipped.map((l) => `skipped ${l} (not a link)`),
       ];
+
       io.out(command.optsWithGlobals<Globals>().json ? JSON.stringify(result) : lines.join("\n"));
     });
 
@@ -452,9 +492,11 @@ export function buildProgram(io: Io): Command {
     .description("show what the last update of Branchkit brought, or what changed in every version after the one you name")
     .argument("[version]", "a version you had before, e.g. 0.1.1", (value) => {
       const [, version] = /^v?(\d+\.\d+\.\d+)$/.exec(value) ?? [];
+
       if (version === undefined) {
         throw new InvalidArgumentError("give a version, e.g. 0.1.1");
       }
+
       return version;
     })
     .action(
@@ -483,6 +525,7 @@ export function buildProgram(io: Io): Command {
     .description("show help, for one command when it is named")
     .action((name?: string) => {
       const verb = name === undefined ? program : commandOf(program, sameVerb(name));
+
       return verb ? verb.help() : unknownVerb(name as string);
     });
 
@@ -494,10 +537,12 @@ export function buildProgram(io: Io): Command {
       if (program.args.length > 0) {
         unknownVerb(...program.args);
       }
+
       if (io.interactive) {
         // The first time in a repo, offer the setup; skipping it goes on with what can be detected.
         const init = await import("./commands/init/init");
         const outcome = (await init.needsInit(globals)) ? await init.runInit(globals, io, { firstRun: true }) : null;
+
         if (outcome !== "interrupted") {
           const { runInteractive } = await import("./view/view");
           await runInteractive(globals, io, undefined, outcome === "saved" ? await savedNote(globals) : undefined);
@@ -523,18 +568,22 @@ function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<v
   // `color` is about stdout, and the notice goes to stderr: something moves there only when both are a terminal.
   const color = io.color && io.loading !== undefined;
   let looking = Promise.resolve();
+
   program.hook("preAction", async () => {
     const { startOfCommand } = await import("./update-notice");
     const [verb] = program.args;
     // `help` ends before there is an answer. Nothing about an update may change how the command itself ends, here and below.
     looking = startOfCommand({ interactive, quiet: verb === "help" || WITHOUT_NOTICE.has(verb) }).catch(() => undefined);
   });
+
   return async (failed) => {
     if (WITHOUT_NOTICE.has(program.args[0])) {
       return;
     }
+
     try {
       const notice = await (await import("./update-notice")).endOfCommand({ color, failed, interactive, looking });
+
       if (notice !== null) {
         io.err(`\n${notice}`);
       }
@@ -547,6 +596,7 @@ function noticeUpdates(program: Command, io: Io): (failed: boolean) => Promise<v
 /** Whether `argv` asks for JSON, also when the rest of it makes no sense. What comes after `--` is for the command that `run` starts. */
 function wantsJson(argv: string[]): boolean {
   const dashes = argv.indexOf("--");
+
   return argv.slice(0, dashes === -1 ? undefined : dashes).includes("--json");
 }
 
@@ -557,6 +607,7 @@ function wantsJson(argv: string[]): boolean {
 export async function runCli(typed: string[], given: Io = defaultIo()): Promise<number> {
   const { argv, note } = understood(typed);
   let hasResult = false;
+
   const io: Io = {
     ...given,
     // The reader of JSON is a program, also when that runs in a terminal: nothing moves there, and nobody is asked.
@@ -566,13 +617,16 @@ export async function runCli(typed: string[], given: Io = defaultIo()): Promise<
       given.out(line);
     },
   };
+
   /** Says why there is no result, and gives the code to exit with. */
   const fail = (message: string, code: ErrorCode, refused: boolean): number => {
     if (wantsJson(argv) && !hasResult) {
       io.out(JSON.stringify({ error: message, code, refused }));
     }
+
     return refused ? 2 : 1;
   };
+
   /** Prints what went wrong, and gives the code to exit with. */
   const explain = async (error: unknown): Promise<number> => {
     if (error instanceof CommanderError) {
@@ -580,7 +634,9 @@ export async function runCli(typed: string[], given: Io = defaultIo()): Promise<
       if (error.exitCode === 0) {
         return 0;
       }
+
       const message = error.code === "commander.help" ? "that command is not complete: see its --help" : `${error.message}\n`;
+
       return fail(
         withAdvice(program, message)
           .trim()
@@ -589,32 +645,41 @@ export async function runCli(typed: string[], given: Io = defaultIo()): Promise<
         true
       );
     }
+
     if (error instanceof ExitWithError) {
       return error.code;
     }
+
     // It can quote what is in a database, which must not steer the terminal.
     const { escapedLines } = await import("./output/text");
     const option = isRefusalError(error) && ["NO_DATABASE", "NOT_FOUND"].includes(codeOf(error)) ? meantOption(program) : null;
     const message = escapedLines([messageOf(error), ...(option === null ? [] : [option])].join("\n"));
     io.err(`error: ${message}`);
+
     return fail(message, codeOf(error), isRefusalError(error));
   };
+
   const program = buildProgram(io);
   const noticeAtTheEnd = noticeUpdates(program, io);
+
   try {
     if (note !== null) {
       io.err(note);
     }
+
     await program.parseAsync(argv, { from: "user" });
     await noticeAtTheEnd(false);
+
     return 0;
   } catch (error) {
     // The step that failed never says that it is done.
     io.loading?.(null);
     const code = await explain(error);
+
     if (code !== 0) {
       await noticeAtTheEnd(true);
     }
+
     return code;
   }
 }

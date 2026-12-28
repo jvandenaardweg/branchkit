@@ -22,16 +22,21 @@ export function useWorktreeHotkeys(rows: Array<{ path: string }>, onSelect: (pat
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const index = hotkeyIndex(event, isMac);
+
       if (index === null || isEditableTarget(event.target) || hasOpenDialog(document)) {
         return;
       }
+
       const row = rowsRef.current[index];
+
       if (row) {
         event.preventDefault();
         onSelectRef.current(row.path);
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
+
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 }

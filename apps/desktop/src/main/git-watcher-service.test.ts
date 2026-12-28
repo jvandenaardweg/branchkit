@@ -12,6 +12,7 @@ import {
 // Every port is injected below; mock the default instance's collaborators so the module
 // can load without an installed Electron binary (./store pulls in electron-store).
 vi.mock("./store", () => ({ getConfigStore: () => ({}) }));
+
 vi.mock("./topology-service", () => ({
   getActiveProjectId: () => null,
   refreshNow: () => {},
@@ -34,8 +35,10 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     /** Interleaved "invalidate:<repoDir>" / "refresh" entries, for ordering asserts. */
     log: [] as string[],
   };
+
   let activeId: string | null = "p1";
   let subscriber: ((id: string | null) => void) | null = null;
+
   const ports: GitWatcherPorts = {
     getActiveProjectId: () => activeId,
     getRepoDir: (id) => `/repo-${id}`,
@@ -45,12 +48,14 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     schedule: (fn, ms) => {
       const timer: FakeTimer = { cancelled: false, fired: false, fn, ms };
       state.timers.push(timer);
+
       return () => {
         timer.cancelled = true;
       };
     },
     subscribeActiveProject: (fn) => {
       subscriber = fn;
+
       return () => {
         subscriber = null;
       };
@@ -58,6 +63,7 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     watch: (dir, onEvent, onError) => {
       const w = { closed: false, dir, onError, onEvent };
       state.watches.push(w);
+
       return {
         close: () => {
           w.closed = true;
@@ -66,7 +72,9 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     },
     ...overrides,
   };
+
   const svc = createGitWatcherService(ports);
+
   return {
     svc,
     state,
@@ -235,11 +243,13 @@ describe("git-watcher-service", () => {
 
   it("catches a throwing watch port and degrades to poll-only", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
     const h = makeService({
       watch: () => {
         throw new Error("EMFILE");
       },
     });
+
     h.svc.start();
     await flushMicro();
     expect(errorSpy).toHaveBeenCalledWith("git watcher unavailable:", "EMFILE");
@@ -266,9 +276,11 @@ describe("git-watcher-service", () => {
 
   it("abandons a superseded in-flight rearm (generation guard)", async () => {
     const resolvers: Array<(dir: string | null) => void> = [];
+
     const h = makeService({
       resolveCommonDir: () => new Promise((resolve) => resolvers.push(resolve)),
     });
+
     h.svc.start();
     const first = h.svc.rearm(); // note: start() already queued one resolve
     const second = h.svc.rearm();

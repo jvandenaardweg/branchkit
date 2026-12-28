@@ -22,6 +22,7 @@ export const Route = createFileRoute("/_shell/gallery")({
 
 function Gallery() {
   const navigate = useNavigate();
+
   return (
     <Suspense fallback={null}>
       <GalleryScreen onClose={() => navigate({ to: "/" })} />

@@ -50,6 +50,7 @@ it("draws what is missing in red, with a dashed line", async () => {
       </svg>
     </>
   );
+
   expect($$("path.r.dash").map((path) => getComputedStyle(path).strokeDasharray !== "none")).toEqual([true, true]);
   // A line without a moment of its own starts right away.
   expect($$("path.r.d")).toHaveLength(1);

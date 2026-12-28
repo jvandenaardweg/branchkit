@@ -21,6 +21,7 @@ const NAMING: NamingConfig = {
 function makeCtx(pg: FakePg): { ctx: WorktreeOpsContext; events: WorktreeOpEvent[] } {
   const events: WorktreeOpEvent[] = [];
   const onEvent: OnEvent = (e) => events.push(e);
+
   return { ctx: { connector: pg, tools: pg, naming: NAMING, migrations: new PrismaMigrationAdapter(), onEvent }, events };
 }
 
@@ -66,11 +67,13 @@ describe("provisionWorktreeDb", () => {
     const outcome = await provisionWorktreeDb(ctx, "app_dev_wt_x", request(dir));
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+
     expect(outcome).toMatchObject({
       dbName: "app_dev_wt_x",
       connectionString: "postgres://localhost/app_dev_wt_x",
       wroteFile: join(dir, ".env.local"),
     });
+
     expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://localhost/app_dev_wt_x\n");
   });
 

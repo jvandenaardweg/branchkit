@@ -9,9 +9,11 @@ const io = { color: true, confirm: () => Promise.resolve(false), err: () => unde
 const EVENTS = ["exit", "SIGHUP", "SIGINT", "SIGTERM"] as const;
 
 let tty: FakeTty;
+
 beforeEach(() => {
   tty = fakeTty({ columns: 100, rows: 30 });
 });
+
 afterEach(() => {
   tty.restore();
   vi.unstubAllEnvs();
@@ -48,9 +50,11 @@ describe("the terminal of the view and of init", () => {
     tty.resize(60, 10);
     expect([terminal.columns(), terminal.rows()]).toEqual([60, 10]);
     const rest = [];
+
     for (let left = 5; left > 0; left -= 1) {
       rest.push(await terminal.readKey());
     }
+
     expect(names(rest)).toEqual(["return", "ctrl+c", "?", "é", "resize"]);
     terminal.leave();
   });
@@ -67,20 +71,26 @@ describe("the terminal of the view and of init", () => {
     ["SIGINT", 130],
   ] as const)("gives the screen back when the process is ended by %s, with exit code %i", (signal, code) => {
     const known = EVENTS.map((event) => new Set<unknown>(process.listeners(event as "exit")));
+
     const added = (event: (typeof EVENTS)[number]): Array<(arg: unknown) => void> =>
       (process.listeners(event as "exit") as Array<(arg: unknown) => void>).filter((found) => !known[EVENTS.indexOf(event)].has(found));
+
     // As node does it: `process.exit` runs what waits for the exit. The signal itself would end the tests.
     const exit = vi.spyOn(process, "exit").mockImplementation((given) => {
       for (const listener of added("exit")) {
         listener(given);
       }
+
       return undefined as never;
     });
+
     const terminal = processTerminal(io);
     terminal.enter();
+
     for (const listener of added(signal)) {
       listener(signal);
     }
+
     expect(exit).toHaveBeenCalledExactlyOnceWith(code);
     expect(tty.written()).toMatch(/\[\?25h.\[\?1049l$/);
     terminal.leave();
@@ -93,6 +103,7 @@ describe("the terminal of the view and of init", () => {
     // As a promote does it while it replaces the base.
     const hold = vi.fn();
     process.once("SIGINT", hold);
+
     try {
       process.emit("SIGINT", "SIGINT");
       expect([hold.mock.calls.length, exit.mock.calls]).toEqual([1, []]);
@@ -107,6 +118,7 @@ describe("the terminal of the view and of init", () => {
     const restore = pretendPlatform("linux");
     vi.stubEnv("DISPLAY", undefined);
     vi.stubEnv("WAYLAND_DISPLAY", undefined);
+
     try {
       expect(await processTerminal(io).copy("postgres://localhost/shop")).toBe("terminal");
       expect(tty.written()).toBe(osc52("postgres://localhost/shop"));

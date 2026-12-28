@@ -23,18 +23,23 @@ export async function judgeBranchDbs(
     readLocalBranches(repoDir),
     seenFromClone(listed, repoDir),
   ]);
+
   const tokens = new Set(worktrees.map((worktree) => worktree.token));
   const folders = new Map<string, "clone" | "unreadable">();
+
   for (const { meta, name } of dbs) {
     const { worktreePath, worktreeRepo, worktreeToken } = meta;
+
     // One of another clone is left alone whatever is there.
     if (worktreePath !== undefined && worktreeToken !== undefined && worktreeRepo === repo && !tokens.has(worktreeToken)) {
       const still = await worktreeStillAt(worktreePath, worktreeToken);
+
       if (still !== null) {
         folders.set(name, still);
       }
     }
   }
+
   return { localBranches, ...judgeOrphans({ connected, dbs, folders, localBranches, naming, repo, worktrees }) };
 }
 
@@ -53,16 +58,19 @@ export async function leftOverDbs(
     const names = new Set(dbs.map((db) => db.name));
     // A shadow goes with its parent. One whose parent is gone holds nothing of its own.
     const shadows = dbs.filter(({ meta }) => meta.shadowOf !== undefined && !names.has(meta.shadowOf));
+
     return new Map([
       ...[...orphans, ...shadows].map(({ name }) => [name, null] as const),
       ...skipped.map(({ db, detail, reason }) => {
         // Judged after all that can say that its worktree is not gone.
         const certain = reason === "pinned" || reason === "in-use";
+
         return [db.name, certain ? null : { message: skipMessage(reason, detail === null ? null : show(detail)), reason }] as const;
       }),
     ]);
   } catch (error) {
     const doubt: Doubt = { message: `git can't say which worktrees there are: ${messageOf(error)}`, reason: "unknown" };
+
     return new Map(dbs.map(({ name }) => [name, doubt]));
   }
 }

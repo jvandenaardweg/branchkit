@@ -49,6 +49,7 @@ model Customer {
 /** `prisma migrate dev` wants somebody at a terminal. */
 async function inTerminal(computer: Computer, path: string, line: string): Promise<void> {
   const { code, out } = await computer.sit(path, line, "120x40").ended;
+
   if (code !== 0) {
     throw new Error(`${line} ended with ${code}:\n${out}`);
   }
@@ -119,9 +120,11 @@ export default definePrismaConfig({
   async settle(computer, path) {
     computer.git(path, "checkout", "--ours", ".");
     await computer.ok(path, "npx prisma contract emit");
+
     const [other] = computer
       .git(path, "diff", "--name-only", "--diff-filter=A", "HEAD", "--", "migrations/app/*/migration.json")
       .split("\n");
+
     await computer.ok(path, "npx prisma migration plan --name with_main");
     await computer.ok(path, `npx prisma migration plan --name for_main --from ${other.replace("/migration.json", "")}`);
   },
@@ -134,6 +137,7 @@ interface Journal {
 const drizzle: OrmTool = {
   async check(computer, path, prefix = "") {
     const said = await computer.ok(path, `${prefix}npx drizzle-kit push --verbose`);
+
     if (!said.includes("No changes detected")) {
       throw new Error(`the database was not what the code says:\n${said}`);
     }

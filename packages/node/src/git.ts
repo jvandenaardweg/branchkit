@@ -45,6 +45,7 @@ function repoArgs(repoDir: string): string[] {
 /** What git prints for `args` in `repoDir`, trimmed; null when it fails, which is also how it says that there is none. */
 export async function askGit(repoDir: string, ...args: string[]): Promise<string | null> {
   const run = execGit([...repoArgs(repoDir), ...args]);
+
   return (await run.catch(() => null))?.stdout.trim() ?? null;
 }
 
@@ -100,6 +101,7 @@ const lastFetchAtCache = new Map<string, CacheEntry<number | null>>();
 // invalidated per repoDir by the callers instead.
 /** What a fetch can stale-date: the default-branch ref and ahead/behind counts. */
 const FETCH_STALED_CACHES: ReadonlyArray<{ clear(): void }> = [defaultBranchRefCache, aheadBehindCache];
+
 /** What any external git op (fetch, checkout, commit, branch move, worktree add/remove) can stale-date. */
 const REPO_STATE_CACHES: ReadonlyArray<{ clear(): void }> = [
   ...FETCH_STALED_CACHES,
@@ -107,6 +109,7 @@ const REPO_STATE_CACHES: ReadonlyArray<{ clear(): void }> = [
   dirtyCountCache,
   lastCommitCache,
 ];
+
 /** Every cache in this module (test hook). */
 const ALL_GIT_CACHES: ReadonlyArray<{ clear(): void }> = [
   ...REPO_STATE_CACHES,
@@ -124,9 +127,11 @@ function clearAll(caches: ReadonlyArray<{ clear(): void }>): void {
 
 function cacheGet<T>(map: Map<string, CacheEntry<T>>, key: string, ttlMs: number = GIT_CACHE_TTL_MS): CacheEntry<T> | undefined {
   const entry = map.get(key);
+
   if (entry && Date.now() - entry.at < ttlMs) {
     return entry;
   }
+
   map.delete(key);
 }
 
@@ -183,9 +188,11 @@ const inflightFetches = new Map<string, Promise<FetchOriginResult>>();
  */
 export function buildFetchEnv(base: NodeJS.ProcessEnv, userSshCommandConfigured: boolean): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0" };
+
   if (!(userSshCommandConfigured || base.GIT_SSH_COMMAND || base.GIT_SSH)) {
     env.GIT_SSH_COMMAND = "ssh -oBatchMode=yes";
   }
+
   return env;
 }
 
@@ -201,37 +208,49 @@ export function buildFetchEnv(base: NodeJS.ProcessEnv, userSshCommandConfigured:
  */
 export function fetchOrigin(repoDir: string, opts: FetchOriginOptions = {}): Promise<FetchOriginResult> {
   const inflight = inflightFetches.get(repoDir);
+
   if (inflight) {
     return inflight;
   }
+
   const run = runFetchOrigin(repoDir, opts).finally(() => {
     inflightFetches.delete(repoDir);
   });
+
   inflightFetches.set(repoDir, run);
+
   return run;
 }
 
 async function runFetchOrigin(repoDir: string, opts: FetchOriginOptions): Promise<FetchOriginResult> {
   const args = [...repoArgs(repoDir)];
   const options: NonNullable<Parameters<typeof execGit>[1]> = { changes: true };
+
   if (opts.nonInteractive) {
     args.push("-c", "credential.interactive=false");
     options.env = buildFetchEnv(process.env, Boolean(await askGit(repoDir, "config", "--get", "core.sshCommand")));
   }
+
   args.push("fetch", "origin");
+
   if (opts.timeoutMs !== undefined) {
     options.timeout = opts.timeoutMs;
   }
+
   let fetchOutput: string;
+
   try {
     fetchOutput = (await execGit(args, options)).stderr;
   } catch (error) {
     // Git says nothing when the timeout ended it.
     const detail = (error as { stderr: string }).stderr.trim() || messageOf(error);
+
     throw new Error(`git fetch origin failed: ${detail}`, { cause: error });
   }
+
   lastFetchAtCache.delete(repoDir);
   clearAll(FETCH_STALED_CACHES);
+
   // Git reports the fetch summary on stderr: a "From <url>" header plus one
   // "<old>..<new>  <from> -> <to>" line per moved ref — keep only the ref lines.
   return {
@@ -256,6 +275,7 @@ export async function gitCommonDir(repoDir: string): Promise<string | null> {
 /** {@link gitCommonDir}, which throws when `repoDir` isn't in a repo. */
 export async function readCommonDir(repoDir: string): Promise<string> {
   const { stdout } = await execGit([...repoArgs(repoDir), "rev-parse", "--git-common-dir"]);
+
   return resolve(repoDir, stdout.trim());
 }
 
@@ -266,32 +286,41 @@ export async function readCommonDir(repoDir: string): Promise<string> {
  */
 export async function lastFetchAt(repoDir: string): Promise<number | null> {
   const cached = cacheGet(lastFetchAtCache, repoDir, WORKTREE_INFO_TTL_MS);
+
   if (cached) {
     return cached.value;
   }
+
   let value: number | null = null;
   const commonDir = await gitCommonDir(repoDir);
+
   if (commonDir !== null) {
     // The refs are shared, but a fetch in a linked worktree writes the FETCH_HEAD of that one.
     const linked = join(commonDir, "worktrees");
     const names = await readdir(linked).catch(() => []);
+
     for (const gitDir of [commonDir, ...names.map((name) => join(linked, name))]) {
       const fetched = await stat(join(gitDir, "FETCH_HEAD")).catch(() => null);
       value = fetched === null ? value : Math.max(value ?? 0, Math.floor(fetched.mtimeMs));
     }
   }
+
   lastFetchAtCache.set(repoDir, { at: Date.now(), value });
+
   return value;
 }
 
 /** The repo's `origin` remote URL, if configured; cached (it rarely changes). */
 export async function originRemoteUrl(repoDir: string): Promise<string | null> {
   const cached = cacheGet(originRemoteUrlCache, repoDir);
+
   if (cached) {
     return cached.value;
   }
+
   const value = await askGit(repoDir, "remote", "get-url", "origin");
   originRemoteUrlCache.set(repoDir, { at: Date.now(), value });
+
   return value;
 }
 
@@ -304,16 +333,21 @@ export async function originRemoteUrl(repoDir: string): Promise<string | null> {
 export function toExternalGitUrl(remoteUrl: string): string {
   const url = remoteUrl.trim();
   const scp = url.match(/^[^@\s]+@([^:/\s]+):(.+)$/);
+
   if (scp) {
     return `https://${scp[1]}/${scp[2].replace(/\.git$/, "")}`;
   }
+
   const ssh = url.match(/^(?:ssh|git):\/\/(?:[^@/]+@)?([^/]+)\/(.+)$/);
+
   if (ssh) {
     return `https://${ssh[1]}/${ssh[2].replace(/\.git$/, "")}`;
   }
+
   if (/^https?:\/\//i.test(url)) {
     return url.replace(/\.git$/, "");
   }
+
   return url;
 }
 
@@ -326,24 +360,28 @@ export function toExternalGitUrl(remoteUrl: string): string {
 export function parseGithubOwner(remoteUrl: string): string | null {
   const match = remoteUrl.trim().match(/github\.com[/:]([^/]+)\/[^/]+?(?:\.git)?\/?$/i);
   const owner = match?.[1];
+
   return owner && /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(owner) ? owner : null;
 }
 
 /** Convenience: the GitHub owner for a repo's origin remote, or null. */
 export async function githubOwner(repoDir: string): Promise<string | null> {
   const url = await originRemoteUrl(repoDir);
+
   return url ? parseGithubOwner(url) : null;
 }
 
 /** The folder of the primary worktree that git lists as `path`. For a submodule that is its git dir, which knows the folder; a bare repository has none. */
 async function primaryFolder(path: string): Promise<string> {
   const isGitDir = existsSync(join(path, "HEAD"));
+
   return (isGitDir ? await askGit(path, "rev-parse", "--show-toplevel") : null) ?? path;
 }
 
 /** Absolute path of the primary worktree of the managed repository. */
 export async function getMainWorktreeRoot(repoDir: string): Promise<string> {
   const [primary] = await readPorcelainWorktrees(repoDir);
+
   return primary.path;
 }
 
@@ -366,11 +404,13 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
     if (current) {
       records.push(current);
     }
+
     current = null;
   };
 
   for (const rawLine of stdout.split("\n")) {
     const line = rawLine.trim();
+
     if (line.startsWith("worktree ")) {
       current = { branch: null, head: "", path: line.slice("worktree ".length), prunable: false, reason: "" };
     } else if (line.startsWith("HEAD ") && current) {
@@ -384,7 +424,9 @@ export function parsePorcelainWorktrees(stdout: string): PorcelainWorktree[] {
       flush();
     }
   }
+
   flush();
+
   return records;
 }
 
@@ -395,12 +437,14 @@ export async function readPorcelainWorktrees(repoDir: string): Promise<Porcelain
   // There is always a primary one: outside a repository git fails.
   const [primary] = records;
   primary.path = await primaryFolder(primary.path);
+
   return records;
 }
 
 /** Parse `git worktree list --porcelain` into structured entries (prunable ones skipped). */
 export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
   const records = await readPorcelainWorktrees(repoDir);
+
   return records
     .filter((record) => record.path && !record.prunable)
     .map((record, i) => ({ branch: record.branch, head: record.head, isMain: i === 0, path: record.path }));
@@ -408,10 +452,13 @@ export async function listWorktrees(repoDir: string): Promise<WorktreeInfo[]> {
 
 async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">> {
   const cached = cacheGet(lastCommitCache, worktreePath, WORKTREE_INFO_TTL_MS);
+
   if (cached) {
     return cached.value;
   }
+
   let value: Pick<WorktreeGitInfo, "lastCommitAt" | "lastCommitSubject">;
+
   try {
     const { stdout } = await execGit(["-C", worktreePath, "show", "-s", "--format=%ct%x00%s", "HEAD"]);
     const [timestamp, subject] = stdout.trim().split("\0");
@@ -419,7 +466,9 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
   } catch {
     value = { lastCommitAt: null, lastCommitSubject: null };
   }
+
   lastCommitCache.set(worktreePath, { at: Date.now(), value });
+
   return value;
 }
 
@@ -430,12 +479,15 @@ async function lastCommit(worktreePath: string): Promise<Pick<WorktreeGitInfo, "
  */
 export async function defaultBranchRef(worktreePath: string): Promise<string | null> {
   const cached = cacheGet(defaultBranchRefCache, worktreePath);
+
   if (cached) {
     return cached.value;
   }
+
   const ref = await askGit(worktreePath, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD");
   const value = ref && ref.replace("refs/remotes/", "");
   defaultBranchRefCache.set(worktreePath, { at: Date.now(), value });
+
   return value;
 }
 
@@ -446,22 +498,28 @@ export async function defaultBranchRef(worktreePath: string): Promise<string | n
 export async function findMainBranch(repoDir: string): Promise<{ name: string; ref: string } | null> {
   const isThere = async (ref: string): Promise<boolean> => (await resolveRefSha(repoDir, ref)) !== null;
   const origin = await defaultBranchRef(repoDir);
+
   if (origin !== null) {
     const name = origin.replace(/^origin\//, "");
     const ref = `refs/heads/${name}`;
+
     return { name, ref: (await isThere(ref)) ? ref : origin };
   }
+
   const [isBare, head, configured] = await Promise.all([
     askGit(repoDir, "rev-parse", "--is-bare-repository"),
     getBranchForPath(repoDir).catch(() => null),
     askGit(repoDir, "config", "init.defaultBranch"),
   ]);
+
   for (const name of [isBare === "true" ? head : null, configured, "main", "master"]) {
     const ref = `refs/heads/${name}`;
+
     if (name && (await isThere(ref))) {
       return { name, ref };
     }
   }
+
   return null;
 }
 
@@ -489,20 +547,26 @@ export async function listTreeDirectories(repoDir: string, ref: string, treePath
   const sha = await resolveRefSha(repoDir, ref);
   const key = `${repoDir}\0${treePath}`;
   const cached = treeDirectoriesCache.get(key);
+
   if (cached?.sha === sha) {
     return cached.value;
   }
+
   try {
     const path = treePath.endsWith("/") ? treePath : `${treePath}/`;
     const { stdout } = await execGit([...repoArgs(repoDir), "ls-tree", "-z", "--name-only", "-d", ref, "--", path]);
+
     const entries = stdout
       .split("\0")
       .filter(Boolean)
       .map((entry) => basename(entry));
+
     treeDirectoriesCache.set(key, { sha, value: entries });
+
     return entries;
   } catch (error) {
     console.error(`git ls-tree failed for ${ref}:${treePath}:`, messageOf(error));
+
     return [];
   }
 }
@@ -519,23 +583,29 @@ export async function readTreeFile(repoDir: string, ref: string, filePath: strin
   const sha = await resolveRefSha(repoDir, ref);
   const key = `${repoDir}\0${filePath}`;
   const cached = treeFileCache.get(key);
+
   if (cached?.sha === sha) {
     return cached.value;
   }
+
   let value: string | null;
+
   try {
     const { stdout } = await execGit([...repoArgs(repoDir), "show", `${ref}:${filePath}`]);
     value = stdout;
   } catch {
     value = null;
   }
+
   treeFileCache.set(key, { sha, value });
+
   return value;
 }
 
 async function revListCounts(worktreePath: string, base: string): Promise<Pick<WorktreeGitInfo, "ahead" | "behind">> {
   const { stdout } = await execGit(["-C", worktreePath, "rev-list", "--left-right", "--count", `${base}...HEAD`]);
   const [behind, ahead] = stdout.split("\t").map(Number);
+
   return { ahead, behind };
 }
 
@@ -546,11 +616,14 @@ async function aheadBehind(worktreePath: string, baseRef: string | null): Promis
   // and it moves in step with lastCommit which shares the same TTL.
   const cacheKey = `${worktreePath}\0${baseRef ?? ""}`;
   const cached = cacheGet(aheadBehindCache, cacheKey, WORKTREE_INFO_TTL_MS);
+
   if (cached) {
     return cached.value;
   }
+
   const counts = await computeAheadBehind(worktreePath, baseRef, cacheKey);
   aheadBehindCache.set(cacheKey, { at: Date.now(), value: counts });
+
   return counts;
 }
 
@@ -563,6 +636,7 @@ async function computeAheadBehind(
   // to tick). If the cached winner starts failing (ref deleted), fall through to the
   // full loop.
   const winner = cacheGet(aheadBehindWinnerCache, cacheKey);
+
   if (winner) {
     try {
       return await revListCounts(worktreePath, winner.value);
@@ -570,27 +644,34 @@ async function computeAheadBehind(
       aheadBehindWinnerCache.delete(cacheKey);
     }
   }
+
   // Prefer the repo's actual default branch so non-main/master mainlines (develop,
   // trunk, …) still get a divergence count; fall back to the common names.
   const candidates = [...new Set([baseRef, "main", "origin/main", "master", "origin/master"].filter(Boolean) as string[])];
+
   for (const base of candidates) {
     try {
       const counts = await revListCounts(worktreePath, base);
       aheadBehindWinnerCache.set(cacheKey, { at: Date.now(), value: base });
+
       return counts;
     } catch {
       // try next base ref
     }
   }
+
   return { ahead: null, behind: null };
 }
 
 async function dirtyCount(worktreePath: string): Promise<number> {
   const cached = cacheGet(dirtyCountCache, worktreePath, WORKTREE_INFO_TTL_MS);
+
   if (cached) {
     return cached.value;
   }
+
   let value: number;
+
   try {
     // --no-optional-locks: the 8s poll must not write .git/index.lock (or contend with
     // the user's own git commands). Git-level flag, so it must precede the subcommand.
@@ -599,7 +680,9 @@ async function dirtyCount(worktreePath: string): Promise<number> {
   } catch {
     value = 0;
   }
+
   dirtyCountCache.set(worktreePath, { at: Date.now(), value });
+
   return value;
 }
 
@@ -614,6 +697,7 @@ export async function getWorktreeGitInfo(worktreePath: string, baseRef: string |
     aheadBehind(worktreePath, baseRef),
     dirtyCount(worktreePath),
   ]);
+
   return { ...commit, ...divergence, dirtyCount: dirty };
 }
 
@@ -621,12 +705,14 @@ export async function getWorktreeGitInfo(worktreePath: string, baseRef: string |
 export async function getBranchForPath(worktreePath: string): Promise<string | null> {
   // Not `rev-parse --abbrev-ref`: that prints `heads/<name>` when a tag has the same name, and fails on a branch without commits.
   const { stdout } = await execGit(["-C", worktreePath, "branch", "--show-current"]);
+
   return stdout.trim() || null;
 }
 
 /** Prune git's records for worktrees whose directory no longer exists. */
 export async function pruneWorktrees(repoDir: string): Promise<string[]> {
   const { stderr, stdout } = await execGit([...repoArgs(repoDir), "worktree", "prune", "--verbose"], { changes: true });
+
   // Newer versions of git say it on stderr, older ones on stdout.
   return `${stdout}${stderr}`
     .split("\n")
@@ -643,5 +729,6 @@ export async function pruneWorktrees(repoDir: string): Promise<string[]> {
  */
 export async function listStaleWorktrees(repoDir: string): Promise<StaleWorktree[]> {
   const records = await readPorcelainWorktrees(repoDir);
+
   return records.filter((record) => record.prunable).map(({ branch, path, reason }) => ({ branch, path, reason }));
 }

@@ -16,6 +16,7 @@ async function invoke(argv: string[], options: FakeOptions = {}) {
   const { deps, pg, calls } = fakeDeps(options);
   const { io, out, err } = fakeIo();
   const code = await runCli(argv, deps, io);
+
   return { calls, code, err, out, pg };
 }
 
@@ -236,10 +237,12 @@ describe("hook-facing commands through the program", () => {
 
   it("routes codex-setup: provisions the payload's cwd and keeps stdout EMPTY (it becomes model context)", async () => {
     const wt = await tmpWorktree();
+
     const { deps, pg } = fakeDeps({
       stdin: JSON.stringify({ session_id: "s1", cwd: wt, source: "startup" }),
       gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
     });
+
     seedServer(pg);
     const { io, out } = fakeIo();
 

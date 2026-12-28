@@ -66,9 +66,11 @@ type Place = Pick<WorktreeIdentityInfo, "branch" | "path">;
  */
 export async function assertStillOn({ ctx }: CliContext, path: string, expected: string): Promise<Place> {
   const checkout = await settleCheckout(ctx, path);
+
   if (checkout.state !== "own" || checkout.dbName !== expected) {
     throw new RefusalError(`${tilde(path, homedir())} does not use ${expected} any more — nothing done`, { code: "CHANGED_MEANWHILE" });
   }
+
   return checkout.identity;
 }
 
@@ -84,12 +86,15 @@ const madeAlready = (dbName: string): string => `${dbName} is there, but no env 
 /** Refuses when the checkout is not on its branch any more, which a database is for: a copy takes a while, and there can be a `git switch` meanwhile. */
 async function assertNotSwitched({ branch, path }: Place, instead: string): Promise<WorktreeIdentityInfo> {
   const now = await readWorktreeIdentity(path);
+
   if (now.branch !== branch) {
     const [from, to] = [branch, now.branch].map((name) => name ?? "a detached HEAD");
+
     throw new RefusalError(`${tilde(path, homedir())} was switched from ${from} to ${to} meanwhile — ${instead}`, {
       code: "CHANGED_MEANWHILE",
     });
   }
+
   return now;
 }
 
@@ -101,6 +106,7 @@ async function claimDb(context: CliContext, dbName: string, place: Place): Promi
   const dbs = await listBranchDbs(context.ctx.connector, context.naming, place.path);
   const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
   await readCheckout(context.ctx, place.path);
+
   return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
 }
 
@@ -111,6 +117,7 @@ async function claimDb(context: CliContext, dbName: string, place: Place): Promi
 async function provisionAt(context: CliContext, dbName: string, place: Place, destructive: boolean): Promise<Provisioned> {
   const { path } = place;
   const { isPrimary, link } = await claimDb(context, dbName, place);
+
   const { connectionString: url } = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
     destructive,
@@ -119,11 +126,14 @@ async function provisionAt(context: CliContext, dbName: string, place: Place, de
     shadowDb: false,
     worktreePath: path,
   });
+
   await assertNotSwitched(place, madeAlready(dbName));
   const pointed = await pointWorktreeAt(context, dbName, path);
+
   if (!isPrimary) {
     await forgetBaseChoice(path);
   }
+
   return { database: dbName, url, ...pointed };
 }
 
@@ -135,22 +145,27 @@ async function provisionAt(context: CliContext, dbName: string, place: Place, de
 async function clonedSnapshot({ ctx, naming }: CliContext, startedAt: number): Promise<SnapshotDataFreshness | null> {
   const freshness = await readSnapshotDataFreshness(ctx.connector, naming).catch(() => null);
   const updated = freshness?.snapshotAt && Date.parse(freshness.snapshotAt) >= startedAt;
+
   return updated ? { ...freshness, changedRows: null, state: "fresh" } : freshness;
 }
 
 /** Save the setup that this command works with, unless there is one already. `why`: what goes wrong without. */
 export async function saveSetup(context: CliContext, why: string): Promise<void> {
   const { allowRemote, ctx, naming, settingsFile } = context;
+
   if (readSettings(settingsFile) !== null) {
     return;
   }
+
   // What is saved goes before the env files: a typo would stay when it is corrected there.
   await assertBaseExists(ctx);
+
   writeSettings(settingsFile, {
     allowRemote: allowRemote || undefined,
     envKey: DEFAULT_ENV_KEY,
     url: context.connectionStringForDb(naming.baseDbName),
   });
+
   ctx.onEvent({ data: `note: saved the setup in ${shownSettings(context)}: ${why}`, type: "log" });
 }
 
@@ -162,20 +177,24 @@ async function claimBranch(context: CliContext): Promise<string> {
   const { ctx, mainWorktreeRoot, naming } = context;
   const { branch } = await readWorktreeIdentity(mainWorktreeRoot);
   const main = await mainBranch(context);
+
   if (branch === null || branch === main) {
     throw worksOnBaseError(context, branch, OTHER_BRANCH);
   }
+
   if (main === null) {
     throw new RefusalError(
       `git doesn't say which branch is the main one, and that one keeps the base database ${naming.baseDbName}\nTell it once: \`git config init.defaultBranch <branch>\``,
       { code: "NO_MAIN_BRANCH" }
     );
   }
+
   assertEnvWritable(context, mainWorktreeRoot);
   // The env file that changes now can be the only one that names the base.
   await saveSetup(context, "the env file here goes with the branch from now on");
   const dbs = await listBranchDbs(ctx.connector, naming, mainWorktreeRoot);
   await recordBranchDb(mainWorktreeRoot, branch, dbs, dbNameOfBranch(branch, dbs, naming));
+
   return branch;
 }
 
@@ -198,22 +217,29 @@ export async function createBranchDb(
   opts: { fresh?: boolean; from?: string } = {}
 ): Promise<Created> {
   const { path } = checkout.identity;
+
   if ("refusal" in checkout) {
     throw checkout.refusal;
   }
+
   if (checkout.state !== "primary") {
     return { ...(await makeDb(context, checkout.dbName, checkout.identity, opts)), needsHook: false };
   }
+
   const branch = await claimBranch(context);
+
   try {
     const { dbName } = await settleCheckout(context.ctx, path);
+
     if (dbName === null) {
       throw worksOnBaseError(context, branch, "It was switched to another branch meanwhile");
     }
+
     // A hook that can't be read is no reason to undo what was made.
     return { ...(await makeDb(context, dbName, { branch, path }, opts)), needsHook: !(await hasHook(path).catch(() => false)) };
   } catch (error) {
     await forgetBranchDb(path, branch);
+
     throw error;
   }
 }
@@ -227,6 +253,7 @@ async function makeDb(
   const { ctx } = context;
   assertEnvWritable(context, place.path);
   const existing = from === undefined ? (await readDbMetas(ctx.connector, [dbName])).get(dbName) : undefined;
+
   if (from !== undefined) {
     await forkWorktreeDb(ctx, from, dbName, (await claimDb(context, dbName, place)).link);
     await assertNotSwitched(place, madeAlready(dbName));
@@ -236,10 +263,13 @@ async function makeDb(
         code: "ALREADY_EXISTS",
       });
     }
+
     await refreshSnapshot(ctx);
   }
+
   const startedAt = Date.now();
   const made = await provisionAt(context, dbName, place, false);
+
   return {
     ...made,
     existing: existing ? { clonedAt: existing.clonedAt ?? null } : null,
@@ -256,11 +286,14 @@ export async function resetBranchDb(
 ): Promise<Provisioned & { snapshot: SnapshotDataFreshness | null }> {
   const place = await assertStillOn(context, path, dbName);
   assertEnvWritable(context, path);
+
   if (fresh) {
     await refreshSnapshot(context.ctx);
   }
+
   const startedAt = Date.now();
   const made = await provisionAt(context, dbName, place, true);
+
   return { ...made, snapshot: await clonedSnapshot(context, startedAt) };
 }
 
@@ -272,9 +305,11 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
   const checkpoints = await dropCheckpointsOf(ctx, dbName);
   const { branchDb } = await readWorktreeIdentity(mainWorktreeRoot);
   await releaseBranchDb(mainWorktreeRoot, dbName);
+
   if (branchDb === dbName) {
     await redirectWorktree(context, naming.baseDbName, mainWorktreeRoot, await familyAt(context, dbName, mainWorktreeRoot));
   }
+
   return checkpoints;
 }
 
@@ -285,11 +320,13 @@ export const onBaseAnyhow = (identity: WorktreeIdentityInfo): WorktreeIdentityIn
 export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult> {
   const { branch, isPrimary, path } = checkout.identity;
   const { baseDbName } = context.naming;
+
   if (checkout.state === "own") {
     throw new RefusalError(`this worktree has its own database, ${checkout.dbName} — \`branchkit rm\` drops it first`, {
       code: "HAS_OWN_DATABASE",
     });
   }
+
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.
   if (isPrimary) {
     if (branch !== null) {
@@ -298,5 +335,6 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   } else {
     await recordBaseChoice(path);
   }
+
   return redirectWorktree(context, baseDbName, path);
 }

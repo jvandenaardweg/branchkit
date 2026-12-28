@@ -24,29 +24,36 @@ const EXPECTED = ["0000_init", "0001_add_gadget"];
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
+
 if (hasDocker() && !tools) {
   console.warn("[e2e toolchain.drizzle] Docker present but pg tools unavailable — suite skipped");
 }
 
 suite("Drizzle toolchain conformance (real drizzle-kit migrate)", () => {
   const activeTools = tools;
+
   if (!activeTools) {
     return;
   }
+
   let server: E2eServer;
+
   beforeAll(async () => {
     server = await startServer(containerMajorFor(activeTools));
   }, 180_000);
+
   afterAll(async () => {
     await server?.stop();
   });
 
   let tmp: string;
+
   beforeEach(async () => {
     await server.dropAllE2e();
     tmp = makeTmpParent();
     stubE2eEnv({ toolsRoot: activeTools.rootDir, configPath: join(tmp, "no-config.json") });
   });
+
   afterEach(() => {
     resetE2e();
     rmTmp(tmp);
