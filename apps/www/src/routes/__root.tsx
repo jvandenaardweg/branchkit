@@ -12,7 +12,8 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // Without `viewport-fit`, Safari on iOS 26 cuts the page off above its bar, and fills the space around the bar with a solid color.
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "Branchkit" },
       { name: "theme-color", content: "#0f0f0e" },
     ],
