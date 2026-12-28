@@ -7,8 +7,9 @@ import { External, Footer, Install } from "../home/parts";
 import { $, startAll } from "../home/stage";
 import { startPictures } from "../home/start";
 import { TopBar } from "../home/top-bar";
-import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
+import largePhoto from "./author-large.jpg";
 import photo from "./author.jpg";
 import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
@@ -74,6 +75,9 @@ const Card = ({ article, big, next }: CardProps) => (
   </a>
 );
 
+/** One, two or four articles fill the page best as large cards. */
+const fitsLarge = (count: number) => [1, 2, 4].includes(count);
+
 /** With fewer articles there is nothing to filter. */
 const FILTER_FROM = 6;
 
@@ -81,8 +85,7 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
   const [subject, setSubject] = useState<Subject>();
   const filter = articles.length >= FILTER_FROM;
   const list = inOrder(articles).filter((article) => !subject || article.subject === subject);
-  // One, two or four articles fill the page best as large cards.
-  const all = [1, 2, 4].includes(list.length);
+  const all = fitsLarge(list.length);
   const isBig = ({ first }: Article) => all || (first && !subject);
   const [big, others] = [list.filter(isBig), list.filter((article) => !isBig(article))];
   const count = subject
@@ -266,17 +269,33 @@ const PROFILES = [
     logo: "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z",
   },
 ];
+const ProfileLogo = ({ logo }: { logo: string }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d={logo} />
+  </svg>
+);
 const Profiles = () => (
   <span className="profiles">
     {PROFILES.map(({ site, url, logo }) => (
       <External href={url} key={site}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d={logo} />
-        </svg>
+        <ProfileLogo logo={logo} />
         <span className="sr">Jordy on {site}</span>
       </External>
     ))}
   </span>
+);
+
+const AuthorLink = () => (
+  <a href={AUTHOR_PATH} rel="author">
+    {AUTHOR.name}
+  </a>
+);
+const Story = () => (
+  <>
+    {AUTHOR.story[0]}
+    <External href={AUTHOR.company.url}>{AUTHOR.company.name}</External>
+    {AUTHOR.story[1]}
+  </>
 );
 
 /** Who wrote it, in a box at the end of every article. */
@@ -285,19 +304,55 @@ const WrittenBy = () => (
     <div className="by">
       <Photo size={44} />
       <p>
-        <b>{AUTHOR.name}</b>
+        <b>
+          <AuthorLink />
+        </b>
         <br />
-        Creator of Branchkit
+        {AUTHOR.role}
       </p>
       <Profiles />
     </div>
     <p>
-      {AUTHOR.story[0]}
-      <External href={AUTHOR.company.url}>{AUTHOR.company.name}</External>
-      {AUTHOR.story[1]}
+      <Story />
     </p>
   </section>
 );
+
+/** Who the author is, with every article, newest first. */
+export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
+  const large = fitsLarge(articles.length);
+  return (
+    <BlogLayout path={AUTHOR_PATH}>
+      <div className="about">
+        <GreenSquares />
+        <div className="cell view" />
+        <div className="cell person">
+          <div>
+            <img className="author" src={largePhoto} width={136} height={136} alt={AUTHOR.name} />
+            <h1>{AUTHOR.name}</h1>
+            <p>{AUTHOR.role}</p>
+            <div className="links">
+              {PROFILES.map(({ site, url, logo }) => (
+                <External className="btn line" href={url} key={site}>
+                  <ProfileLogo logo={logo} />
+                  {site}
+                </External>
+              ))}
+            </div>
+          </div>
+          <p className="tale">
+            <Story />
+          </p>
+        </div>
+      </div>
+      <div className={large ? "grid two" : "grid three"}>
+        {articles.map((article) => (
+          <Card article={article} big={large} key={article.slug} />
+        ))}
+      </div>
+    </BlogLayout>
+  );
+}
 
 interface ArticlePageProps {
   article: Article;
@@ -327,11 +382,13 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
             <Photo size={48} />
             <div className="meta">
               <p className="name">
-                <b>{AUTHOR.name}</b>
+                <b>
+                  <AuthorLink />
+                </b>
                 <Profiles />
               </p>
               <p>
-                Creator of Branchkit{" "}
+                {AUTHOR.role}{" "}
                 <span className="whole">
                   <i>· </i>
                   Published on <Day date={article.published} />

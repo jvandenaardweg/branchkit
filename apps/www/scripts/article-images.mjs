@@ -1,7 +1,7 @@
-// Makes the image that link previews show for each article, public/og/<slug>.png, and for the overview,
-// public/og/blog.png, from their texts in src/blog/articles.ts. Run `pnpm article-images` after adding an article or
-// changing a title or the overview's description, look at the new image and commit it. Needs Google Chrome. With
-// --check, the build fails when an image is missing or has another text.
+// Makes the image that link previews show for each article, public/og/<slug>.png, for the overview, public/og/blog.png,
+// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts. Run `pnpm article-images`
+// after adding an article or changing a title or the overview's description, look at the new image and commit it. Needs
+// Google Chrome. With --check, the build fails when an image is missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -31,8 +31,16 @@ const STYLE = `
   .overview .text { width: 690px; gap: 24px; }
   .overview h1 { line-height: 1; letter-spacing: -0.04em; }
   .overview p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
-  .overview .author, body:not(.overview) p { display: none; }
+  .overview .author, .article p { display: none; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
+  /* The author's page has a scene and a large photo. */
+  .profile { background: url(data:image/webp;base64,${base64(join(import.meta.dirname, "scenes/road.webp"))}); }
+  .profile canvas { display: none; }
+  .profile .text { width: 560px; gap: 20px; }
+  .profile .author { order: -1; margin-bottom: 10px; font-size: 0; }
+  .profile .author img { width: 112px; height: 112px; }
+  .profile h1 { line-height: 1.04; }
+  .profile p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
 `;
 const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height="630"></canvas>
   <div class="brand">
@@ -91,15 +99,15 @@ function drawPixels() {
   }
 }
 
-/** Runs in the page. Makes the title smaller until it fits, and says whether it did. The overview has a description and no author. */
-async function setText({ title, description = "" }) {
-  document.body.classList.toggle("overview", description !== "");
+/** Runs in the page. Makes the title smaller until it fits, and says whether it did. An article has no description. */
+async function setText({ look = "article", title, description = "" }) {
+  document.body.className = look;
   document.querySelector("p").textContent = description;
   const heading = document.querySelector("h1");
   // A line doesn't end on a small word.
-  heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on) /gi, "$1\u00A0");
+  heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
-  for (let size = description ? 108 : 68; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
       return true;
@@ -119,7 +127,11 @@ function textChunk({ title, description }) {
   return chunk;
 }
 
-const images = [{ name: "blog", ...BLOG }, ...ALL.map(({ slug, title }) => ({ name: slug, title }))];
+const images = [
+  { name: "blog", look: "overview", ...BLOG },
+  { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
+  ...ALL.map(({ slug, title }) => ({ name: slug, title })),
+];
 const pathOf = (name) => join(FOLDER, `${name}.png`);
 
 if (process.argv.includes("--check")) {
@@ -134,7 +146,7 @@ if (process.argv.includes("--check")) {
       throw new Error(`public/og/${name}.png has another text than its page. Run \`pnpm article-images\` and commit the new image.`);
     }
   }
-  console.log("The overview and every article have an image with their text for link previews");
+  console.log("The overview, the author and every article have an image with their text for link previews");
 } else {
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });

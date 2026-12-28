@@ -130,6 +130,59 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
   return squares;
 }
 
+/** How they come off a photo: to the right, a little up, and fewer and smaller further away. The stylesheet picks one with `--pile`. */
+const AROUND = {
+  photo: { step: 14, reach: 390, rise: 45, share: 0.88, seed: 3 },
+  "photo-small": { step: 12, reach: 290, rise: 34, share: 0.98, seed: 44 },
+};
+export type AroundPile = keyof typeof AROUND;
+interface AroundPlace {
+  pile: AroundPile;
+  width: number;
+  /** The photo is round. */
+  photo: Box;
+  /** The top of the line that the photo lies on, which is one pixel high. No square is on it. */
+  line: number;
+}
+
+/** The squares at the top of the author's page. The photo decides where they are, so they are the same on every wider screen. */
+export function squaresAround({ pile, width, photo, line }: AroundPlace): Square[] {
+  const { step, reach, rise, share, seed } = AROUND[pile];
+  const random = numbers(seed);
+  const radius = (photo.right - photo.left) / 2;
+  const middle = { x: photo.left + radius, y: photo.top + radius };
+  const start = Math.round(middle.x + radius * 0.4);
+  const end = Math.min(reach, width - start - 10);
+  const squares: Square[] = [];
+  for (let row = -16; row < 9; row++) {
+    const y = line + (row < 0 ? 0 : 1) + (row + 0.5) * step;
+    for (let column = 0; column < Math.floor(reach / step); column++) {
+      const [chance, extra, bright, green] = [random(), random(), random(), random()];
+      const right = (column + 0.5) * step;
+      const far = right / end;
+      const off = Math.abs(y - middle.y + rise * far ** 1.25) / (radius * (1.06 + 0.25 * far));
+      if (far < 1 && off < 1 && y < photo.bottom - 12) {
+        const near = (1 - far) ** 1.25 * (1 - off ** 4);
+        // An even number of pixels around a whole one, so its edges are sharp.
+        const size = Math.max(4, Math.min(step - 2, 2 * Math.round(((1.5 + near * 11 + extra * 2) * step) / 28)));
+        const space = Math.hypot(Math.max(0, start + right - middle.x - size / 2), Math.max(0, Math.abs(y - middle.y) - size / 2)) - radius;
+        if (space >= 10 && chance < share * near ** 0.95) {
+          squares.push({
+            x: start + right,
+            y,
+            size,
+            color: bright < 0.08 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
+            alpha: 0.3 + 0.65 * near,
+            // From the photo to the right.
+            at: far * 0.8 + extra * 0.2,
+          });
+        }
+      }
+    }
+  }
+  return squares;
+}
+
 /** `time` goes from 0, nothing, to 1, all of them. */
 export function paint(context: CanvasRenderingContext2D, squares: Square[], time: number) {
   for (const { x, y, size, color, alpha, at } of squares) {

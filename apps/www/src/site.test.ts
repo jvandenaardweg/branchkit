@@ -28,6 +28,13 @@ function structured(html: string): Record<string, unknown>[] {
   return JSON.parse(data)["@graph"];
 }
 
+/** The author, as every page names them. All of them mean the same person. */
+const author = {
+  "@id": `${SITE}/#author`,
+  name: "Jordy van den Aardweg",
+  url: `${SITE}/blog/author`,
+  sameAs: ["https://github.com/jvandenaardweg", "https://www.linkedin.com/in/jvandenaardweg/"],
+};
 const publisher = { "@type": "Organization", name: "Branchkit", logo: `${SITE}/apple-touch-icon.png` };
 
 afterEach(() => {
@@ -44,7 +51,7 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="og:image" content="${SITE}/og.png"/>`);
     expect(structured(html)).toMatchObject([
       { "@type": "WebSite", publisher },
-      { "@type": "SoftwareApplication", offers: { price: 0 }, author: { name: AUTHOR.name } },
+      { "@type": "SoftwareApplication", offers: { price: 0 }, author },
     ]);
   });
 
@@ -100,7 +107,9 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="og:image:alt" content="${title}, by Jordy van den Aardweg"/>`);
     expect(html).toContain(`<meta property="article:published_time" content="${published}"/>`);
     expect(html).toContain(`<meta property="article:modified_time" content="${updated}"/>`);
-    const author = { name: "Jordy van den Aardweg" };
+    // The name is a link to the author's page: below the title and at the end.
+    expect(html).toContain(`<meta property="article:author" content="${author.url}"/>`);
+    expect(html.split(`<a href="/blog/author" rel="author">${author.name}</a>`)).toHaveLength(3);
     expect(structured(html)).toMatchObject([
       { "@type": "BlogPosting", headline: title, datePublished: published, dateModified: updated, image, author, publisher },
       { "@type": "BreadcrumbList" },
@@ -127,6 +136,33 @@ describe("a page", () => {
     expect(text.replaceAll("<!-- -->", "").trim()).toMatch(/^<h2 id="takeaways".*?<\/h2>\s*<ul>/s);
   });
 
+  it("says who the author is, for people and for search engines, with every article", async () => {
+    const html = await render("/blog/author");
+    expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe("Jordy van den Aardweg, creator of Branchkit");
+    expect(html).toContain(`<link rel="canonical" href="${author.url}"/>`);
+    expect(html).toContain('<meta property="og:type" content="profile"/>');
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og/author.png"/>`);
+    expect(html).toContain(`<h1>${author.name}</h1><p>Creator of Branchkit</p>`);
+    const [page, path] = structured(html);
+    expect(page).toMatchObject({
+      "@type": "ProfilePage",
+      mainEntity: { "@type": "Person", ...author, alternateName: "jvandenaardweg", description: "Creator of Branchkit" },
+      hasPart: ALL.map(({ slug, title, published }) => ({
+        "@type": "BlogPosting",
+        headline: title,
+        url: `${SITE}/blog/${slug}`,
+        datePublished: published,
+        author: { "@id": author["@id"] },
+      })),
+    });
+    // Google wants the whole address of the photo that is on the page.
+    const { image } = page.mainEntity as { image: string };
+    expect(image).toMatch(/^https:\/\/branchkit\.dev\/.+\.jpg$/);
+    expect(html).toContain(`<img class="author" src="${image.slice(SITE.length)}" width="136" height="136" alt="${author.name}"/>`);
+    expect(path).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ item: `${SITE}/blog` }, { name: author.name }] });
+    expect([...html.matchAll(/ a-card[^>]*href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(ALL.map(({ slug }) => slug));
+  });
+
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {
     const html = await render("/nowhere");
     expect(html).toContain("This page doesn’t exist.");
@@ -151,13 +187,15 @@ async function fileAt(path: string, type: string): Promise<string> {
   return answer.text();
 }
 
-it("has every page in the sitemap, and says when an article last changed", async () => {
+it("has every page in the sitemap, and says when an article last changed and when the lists got their newest one", async () => {
   const found = [
     ...(await fileAt("/sitemap.xml", "application/xml")).matchAll(/<url><loc>(.*?)<\/loc>(?:<lastmod>(.*?)<\/lastmod>)?<\/url>/g),
   ];
+  const newest = ALL.map(({ published }) => published).toSorted((a, b) => Date.parse(b) - Date.parse(a))[0];
   expect(found.map(([, address, changed]) => [address, changed])).toEqual([
     [`${SITE}/`, undefined],
-    [`${SITE}/blog`, undefined],
+    [`${SITE}/blog`, newest],
+    [`${SITE}/blog/author`, newest],
     ...ALL.map(({ slug, updated }) => [`${SITE}/blog/${slug}`, updated]),
   ]);
 });
@@ -180,19 +218,28 @@ describe("a page under /blog in markdown", () => {
   const unmarked = (markdown: string) => markdown.replaceAll(/\]\([^)]+\)|[`\\[]/g, "").replaceAll(/\s+/g, " ");
 
   it("is linked from the page and its head", async () => {
-    for (const path of ["/blog", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+    for (const path of ["/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       const html = await render(path);
       expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
       expect(html).toContain(`<a href="${path}.md">Markdown</a>`);
     }
   });
 
-  it("lists every article", async () => {
-    const markdown = await markdownOf("/blog.md");
+  it.each(["/blog.md", "/blog/author.md"])("lists every article in %s", async (path) => {
+    const markdown = await markdownOf(path);
     for (const { slug, title, summary } of ALL) {
       expect(markdown).toContain(`## [${title}](${SITE}/blog/${slug}.md)`);
       expect(markdown).toContain(summary);
     }
+  });
+
+  it("says who the author is, and links to that from an article", async () => {
+    const markdown = await markdownOf("/blog/author.md");
+    expect(markdown).toMatch(/^# Jordy van den Aardweg\n\nCreator of Branchkit · \[GitHub\]\(.*?\) · \[LinkedIn\]\(.*?\)\n/);
+    const [, story] = (await render("/blog/author")).match(/<p class="tale">(.*?)<\/p>/) ?? [];
+    expect(story.length).toBeGreaterThan(100);
+    expect(unmarked(markdown)).toContain(wordsOf(story));
+    expect(await markdownOf(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
   });
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {

@@ -1,12 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ALL, articlePath } from "../blog/articles";
+import { ALL, articlePath, AUTHOR_PATH } from "../blog/articles";
 import { SITE } from "../home/commands";
 
-/** Only an article has a date. The other pages would need one that is kept by hand, and search engines ignore a date that is wrong. */
+/** The pages that list all articles change when there is a new one, and not when only the text of an article does. */
+const listed = ALL[0].published;
+/** The homepage has no date: it would be kept by hand, and search engines ignore a date that is wrong. */
 const PAGES: { path: string; updated?: string }[] = [
   { path: "/" },
-  { path: "/blog" },
+  { path: "/blog", updated: listed },
+  { path: AUTHOR_PATH, updated: listed },
   ...ALL.map(({ slug, updated }) => ({ path: articlePath(slug), updated })),
 ];
 

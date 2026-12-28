@@ -56,7 +56,10 @@ on its card and at the top of its page, which never moves. It is data: things, t
 number of each thing. No article has one now. Without it, both places have green squares in the corner, as in the
 image for link previews. They come from the article's slug, so there is nothing to draw (`green-squares.tsx`).
 
-Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
+`/blog/author` says who writes the articles and lists all of them, newest first. The author's name in every article links
+to it. Its text is `AUTHOR` in `articles.ts`, and its green squares come off the photo.
+
+Every page under `/blog` is also there in plain markdown, at its own address with `.md` behind it. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button
 “Copy page” copies. It ends with the same articles under “Read next” as the page, and a link to `/blog.md`. A new
 component needs its own lines in `markdown.ts`: the tests fail when the markdown misses some of the text.
@@ -65,10 +68,14 @@ To add an article, write the file, add it at the top of `articles.ts`, give it t
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
 every article by itself. Then make its image. Run every command before you publish it.
 
+After a real change to the text of an article, set its `updated` in `articles.ts`. The sitemap has that date for
+the article. `/blog` and `/blog/author` get a new date when there is a new article.
+
 ### The image of an article
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
-The overview has `public/og/blog.png`, with its description and without the author. `pnpm article-images` makes them all
+The overview has `public/og/blog.png`, with its description and without the author. The author's page has
+`public/og/author.png`, with the drawing in `scripts/scenes`. `pnpm article-images` makes them all
 (it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
 new image and commit it. The build fails when an image is missing or has another text. The design is in
 `scripts/article-images.mjs`.
