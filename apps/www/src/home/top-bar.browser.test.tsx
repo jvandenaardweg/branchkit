@@ -367,6 +367,21 @@ describe("on a phone", () => {
     expect(opened()).toEqual([]);
   });
 
+  it("leaves no dark layer over the page when the phone is turned", async () => {
+    await open(<HomePage />, PHONE);
+    const layer = () => getComputedStyle($(".top"), "::after").content;
+    await userEvent.click(toggle());
+    await page.viewport(PHONE.height, PHONE.width);
+    expect([opened(), layer()]).toEqual([[], "none"]);
+    await userEvent.click(word("Docs"));
+    expect(opened()).toEqual(["Docs"]);
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(word("Docs"));
+    expect([opened(), layer()]).toEqual([["Docs"], '""']);
+    await page.viewport(PHONE.width, PHONE.height);
+    expect(layer()).toBe("none");
+  });
+
   it("closes with Escape and with a link", async () => {
     await open(<HomePage />, PHONE);
     await userEvent.click(toggle());
