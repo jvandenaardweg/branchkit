@@ -11,9 +11,12 @@ function bucket(ms: number, intervalMs: number): number {
  */
 export function useNow(intervalMs = 60_000): number {
   const [now, setNow] = useState(() => bucket(Date.now(), intervalMs));
+
   useEffect(() => {
     const timer = setInterval(() => setNow(bucket(Date.now(), intervalMs)), intervalMs);
+
     return () => clearInterval(timer);
   }, [intervalMs]);
+
   return now;
 }

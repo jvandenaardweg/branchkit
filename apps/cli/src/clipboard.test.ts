@@ -22,10 +22,12 @@ describe("clipboardTools", () => {
 
 describe("copyToClipboard", () => {
   const dir = mkdtempSync(join(tmpdir(), "branchkit-clipboard-"));
+
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(dir, { force: true, recursive: true });
   });
+
   const none = (): never => expect.fail("nothing may go through the terminal");
 
   it("gives the text to the first tool that works, as it is", async () => {
@@ -42,6 +44,7 @@ describe("copyToClipboard", () => {
     const written: string[] = [];
     // More than a pipe holds.
     const text = "x".repeat(1_000_000);
+
     expect(await copyToClipboard(text, (sequence) => written.push(sequence), "linux", { DISPLAY: ":0" })).toBe("terminal");
     expect(written).toEqual([osc52(text)]);
   });

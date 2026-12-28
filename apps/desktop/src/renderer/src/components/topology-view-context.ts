@@ -29,9 +29,11 @@ export const TopologyViewContext = createContext<TopologyViewContextValue | null
 /** The live topology + action-runner state the diff sub-route and panes share. */
 export function useTopologyView(): TopologyViewContextValue {
   const ctx = useContext(TopologyViewContext);
+
   if (!ctx) {
     throw new Error("useTopologyView must be used within a TopologyView");
   }
+
   return ctx;
 }
 

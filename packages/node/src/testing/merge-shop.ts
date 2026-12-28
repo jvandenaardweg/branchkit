@@ -44,6 +44,7 @@ export function useShops(): Shops {
   return {
     async admin(sql) {
       const client = await connect(server.url, "postgres");
+
       try {
         return (await client.query<Row>(sql)).rows;
       } finally {
@@ -53,7 +54,9 @@ export function useShops(): Shops {
     server,
     async shop(schema = "") {
       const databases = await MergeDatabases.create(server.url, `merge_${process.pid}_${made.length}`, SHOP + schema);
+
       made.push(databases);
+
       return databases;
     },
   };

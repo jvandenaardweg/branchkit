@@ -4,5 +4,6 @@ export async function putOnServer(query: (sql: string) => Promise<unknown>, name
     .trim()
     .split("\n")
     .map((line) => `('${line}')`);
+
   await query(`COPY (VALUES ${rows.join(", ")}) TO PROGRAM 'cat > ${name} && chmod 600 ${name}'`);
 }

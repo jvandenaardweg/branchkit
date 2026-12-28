@@ -34,6 +34,7 @@ export interface StartMigrations {
 function withApp<T>(connectionString: string, database: string, fn: (client: Client) => Promise<T>): Promise<T> {
   return withClients(connectionString, [database], async (client) => {
     await client.query("RESET ALL");
+
     return fn(client);
   });
 }
@@ -63,6 +64,7 @@ async function noteMigrated(client: Client, before: Before, several: boolean): P
   const { columns } = before;
   const tables = new Set(columns.map(({ table }) => table));
   const known = new Set(columns.map(({ number, table }) => `${table}/${number}`));
+
   for (const { number, table } of await queryRows<ColumnId>(client, COLUMNS_SQL)) {
     if (tables.has(table) && !known.has(`${table}/${number}`)) {
       await client.query(`INSERT INTO ${S}.added_columns VALUES ($1, $2)`, [table, number]);
@@ -86,28 +88,35 @@ async function runMigration(client: Client, { schema }: MigrationAdapter, name: 
   if (schema !== undefined) {
     await client.query("SELECT set_config('search_path', $1, false)", [quoteIdent(schema)]);
   }
+
   const before = await readBefore(client);
   // Without CONCURRENTLY, which can't be in a transaction: nobody else uses this copy.
   const script = sql.replace(/\bINDEX\s+CONCURRENTLY\b/gi, "INDEX");
   const hasOwnTransactions = splitSqlStatements(script).some((statement) => /^(BEGIN|START\s+TRANSACTION|COMMIT|END)\b/i.test(statement));
   let isOpen = !hasOwnTransactions;
+
   try {
     await client.query(isOpen ? `BEGIN;\n${script}` : script);
   } catch (error) {
     if (hasOwnTransactions) {
       throw error;
     }
+
     await client.query("ROLLBACK");
     await writeSequences(client, before.sequences);
+
     if (!NEEDS_NO_TRANSACTION.has(String((error as { code?: unknown }).code))) {
       throw error;
     }
+
     await client.query(script);
     isOpen = false;
   }
+
   if (!isOpen) {
     await client.query("BEGIN");
   }
+
   await client.query("RESET ROLE");
   await noteMigrated(client, before, false);
   await client.query(`INSERT INTO ${S}.migrations VALUES ($1)`, [name]);
@@ -119,20 +128,26 @@ async function readScripts({ adapter, dirs }: StartMigrations, migrations: strin
   if (adapter.migrationsDir(dirs[0]) === null) {
     return null;
   }
+
   const scripts: { name: string; sql: string }[] = [];
+
   for (const name of migrations) {
     let sql: string | null = null;
+
     for (const dir of dirs) {
       sql ??= await adapter.readMigrationSql(dir, name);
     }
+
     if (sql === null) {
       throw new RefusalError(
         `the migration ${name} was run since the branch began, but its SQL is not in ${dirs.join(" or ")}. A merge needs it`,
         { code: "MIGRATIONS_UNREADABLE" }
       );
     }
+
     scripts.push({ name, sql });
   }
+
   return scripts;
 }
 
@@ -143,38 +158,51 @@ export async function migrateStart(
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
   const { adapter, connectionString, connector, dirs, onEvent } = migrations;
+
   const listApplied = async (database: string): Promise<string[]> => {
     const applied = await adapter.listAppliedMigrations(connector, database, dirs);
+
     if (applied === null) {
       throw new CodedError(`could not read which migrations were run on ${database}`, { code: "MIGRATIONS_UNREADABLE" });
     }
+
     return applied;
   };
+
   const applied = adapter.guardsPromote ? await listApplied(databases.branch) : [];
   const listMissing = async (): Promise<string[]> => missingFrom(await listApplied(start.dbName), applied);
 
   const migrated = await withApp(connectionString, start.dbName, async (client) => {
     // Not something for an event trigger of the project to see. The migrations are.
     await client.query(`SET session_replication_role = replica; ${CREATE_STATE_SQL} RESET session_replication_role`);
+
     if (applied.length === 0) {
       return start;
     }
+
     const [halfway] = await queryRows<{ before: Before }>(client, `SELECT before FROM ${S}.halfway`);
+
     if (halfway) {
       await noteCommand(client, halfway.before, true);
     }
+
     const known = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
+
     const missing = missingFrom(
       known.map(({ name }) => name),
       await listMissing()
     );
+
     if (missing.length === 0) {
       return start;
     }
+
     return step({ onEvent }, "migrate-start", `run ${missing.join(", ")} on the data the branch began with`, async () => {
       const scripts = await readScripts(migrations, missing);
+
       if (scripts === null) {
         const ahead = missingFrom(applied, await adapter.listOnDiskMigrations(dirs[0]));
+
         if (ahead.length > 0) {
           throw new RefusalError(
             `${databases.branch} lacks ${ahead.join(", ")}, which is in ${dirs[0]}, so \`${adapter.migrateCommand}\` would do more to the data the branch began with than was done to ${databases.branch}. Run \`branchkit run -- ${adapter.migrateCommand}\` in its checkout first`,
@@ -182,30 +210,38 @@ export async function migrateStart(
           );
         }
       }
+
       await withClients(connectionString, [start.dbName, databases.base, databases.branch], (inStart, ...others) =>
         followNumbers(inStart, others)
       );
+
       // Its rows are of before this migration.
       await client.query(`DROP SCHEMA IF EXISTS ${UNDO_SCHEMA} CASCADE`);
       // A migration can give old rows other values than it gave them there, so from now on only comparing all rows tells what changed.
       await writePoints(client, { branch: databases.branch, start: start.dbName }, { base: null, branch: null });
       await keepOldRows(client);
+
       try {
         if (scripts !== null) {
           for (const { name, sql } of scripts) {
             // Each on its own connection: what one sets there is not for the next.
             await withApp(connectionString, start.dbName, (own) => runMigration(own, adapter, name, sql));
           }
+
           return { dbName: start.dbName };
         }
+
         const before = await readBefore(client);
+
         await client.query(`INSERT INTO ${S}.halfway VALUES ($1)`, [JSON.stringify(before)]);
+
         await runMigrateCommand({
           command: adapter.migrateCommand as string,
           connectionString: connectionStringForDb(connectionString, start.dbName),
           cwd: dirs[0],
           onEvent,
         });
+
         await noteCommand(client, before, missing.length > 1);
       } catch (error) {
         throw new RefusalError(
@@ -213,21 +249,26 @@ export async function migrateStart(
           { cause: error, code: "MIGRATIONS_FAILED" }
         );
       }
+
       const left = await listMissing();
+
       if (left.length > 0) {
         throw new RefusalError(
           `${adapter.migrateCommand} did not run ${left.join(", ")} on the data the branch began with, and a merge needs that`,
           { code: "MIGRATIONS_FAILED" }
         );
       }
+
       return { dbName: start.dbName };
     });
   });
+
   await withClients(connectionString, [start.dbName, databases.base, databases.branch], async (inStart, inBase, inBranch) => {
     await keepQuiet(inStart);
     await findOwnColumns(inStart, inBase, inBranch);
     await sortOutRows(inStart, inBase, inBranch, await readOwnColumns(inStart));
   });
+
   return migrated;
 }
 
@@ -240,16 +281,22 @@ const SAMPLE = Array.from({ length: 100 }, (_, group) => String(group));
  */
 async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client): Promise<void> {
   const added = (await readAddedColumns(inStart)).filter(({ own }) => own === null);
+
   if (added.length === 0) {
     return;
   }
+
   const [{ tables }, ...others] = [await readCatalog(inStart), await readCatalog(inBase), await readCatalog(inBranch)];
+
   for (const { column, number, table: name, tableId } of added) {
     const table = tables.get(name);
+
     if (table === undefined || !others.every((other) => other.tables.get(name)?.types.has(column))) {
       continue; // Somebody changed the tables by hand, and can change them back. Until then a merge is refused.
     }
+
     const own = table.key.length > 0 && !keyColumns(table).includes(column) && (await isOwn(table, column));
+
     await inStart.query(`UPDATE ${S}.added_columns SET own = $1 WHERE table_id = $2 AND number = $3`, [own, tableId, number]);
   }
 
@@ -258,15 +305,19 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
     const isSampled = inGroups(groupSql(keyColumns(table), rows), SAMPLE);
     const read = { ...table, columns: [...keyColumns(table), column], generated: [] };
     const copies = ["pg_temp.in_base", "pg_temp.in_branch"];
+
     await createRows(inStart, read, copies);
+
     for (const [copy, database] of [
       [copies[0], inBase],
       [copies[1], inBranch],
     ] as const) {
       await copyRows(database, `SELECT ${columnList(read.columns)} FROM ${table.from} t WHERE ${isSampled}`, inStart, copy);
     }
+
     const differ = (one: string, other: string): string =>
       `count(*) FILTER (WHERE NOT (${sameValue(`${one}.${column}`, `${other}.${column}`)}))::float8`;
+
     // Without the rows that the migration left empty: what is in those now, people put there.
     const counts = await queryRow<{ base: number; both: number; branch: number; rows: number }>(
       inStart,
@@ -274,7 +325,9 @@ async function findOwnColumns(inStart: Client, inBase: Client, inBranch: Client)
           FROM ${table.from} t JOIN ${copies[0]} a ON ${sameKey("a", "t", table.key)} JOIN ${copies[1]} b ON ${sameKey("b", "t", table.key)}
           WHERE t.${column} IS NOT NULL`
     );
+
     await inStart.query(`DROP TABLE ${copies.join(", ")}`);
+
     return counts.rows >= FEW_ROWS && [counts.base, counts.branch, counts.both].every((different) => different * 2 > counts.rows);
   }
 }

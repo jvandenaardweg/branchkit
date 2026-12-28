@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
-import { ALL, articlePath, shortDayOf } from "../blog/articles";
 import { REPO } from "./commands";
 import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
@@ -18,8 +17,19 @@ const Out = () => (
   </svg>
 );
 
-/** What a link in a menu does, at the end of its line: a chevron for a page of this site, an arrow for another one. Only on a phone: on a large screen the mouse shows what is a link. */
-const Sign = ({ away }: { away?: boolean }) => <span className="sign">{away ? <Out /> : <Glyph name="next" />}</span>;
+/** For a link to a page of this site, at the end of its line in the menu of a phone. On a large screen the mouse shows what is a link. */
+const Sign = () => (
+  <span className="sign">
+    <Glyph name="next" />
+  </span>
+);
+
+/** For a link that also has a menu, which is only there where something can hover. */
+const More = () => (
+  <span className="opens">
+    <Glyph name="chevron" />
+  </span>
+);
 
 /** The parts of the homepage. Their pictures are only there while the menu is open, so no page has to load them with its text. */
 const Product = ({ home, open }: { home: boolean; open: boolean }) =>
@@ -42,45 +52,15 @@ const DOC_PAGES: { href: string; icon: keyof typeof ICONS; name: string; text: s
   { href: `${GUIDES}/merge.md`, icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
   { href: DOCS, icon: "page", name: "Every command", text: "All commands, flags and settings." },
 ];
+
 const Docs = () =>
   DOC_PAGES.map(({ href, icon, name, text }) => (
     <External href={href} key={name}>
       <Glyph name={icon} />
       <b>{name}</b>
       <small>{text}</small>
-      <Sign away />
     </External>
   ));
-
-/**
- * The two newest articles and the way to all of them, which comes first in the menu of a phone. A new article gets here by itself.
- * Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about.
- */
-function Blog({ path, open, phone }: { path: string; open: boolean; phone: boolean }) {
-  const all = (
-    <a className="all" href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
-      <b>All articles</b>
-      {!phone && <small>Guides about git branches, migrations and coding agents.</small>}
-      <Sign />
-    </a>
-  );
-  return (
-    <>
-      {phone && all}
-      {phone && <p className="newest">Newest</p>}
-      {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
-        <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
-          <small>
-            {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
-          </small>
-          <b>{title}</b>
-          <Sign />
-        </a>
-      ))}
-      {!phone && all}
-    </>
-  );
-}
 
 /**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
@@ -89,19 +69,25 @@ function Blog({ path, open, phone }: { path: string; open: boolean; phone: boole
 function usePlace(home: boolean) {
   const [scrolled, setScrolled] = useState(false);
   const [away, setAway] = useState(!home);
+
   useEffect(() => {
     const read = () => {
       setScrolled(scrollY > 8);
       const large = document.querySelector(".hero .duo")?.getBoundingClientRect();
       const middle = large ? large.top + large.height / 2 : 0;
+
       setAway(middle < 64 || middle > innerHeight);
     };
+
     read();
     const controller = new AbortController();
+
     addEventListener("scroll", read, { passive: true, signal: controller.signal });
     addEventListener("resize", read, { signal: controller.signal });
+
     return () => controller.abort();
   }, []);
+
   return { scrolled, away };
 }
 
@@ -111,7 +97,7 @@ const REST = { open: 120, close: 220 };
 interface Shown {
   /** The word whose menu is open. */
   name?: string;
-  /** On a phone: the whole menu is open, in which every word can open too. */
+  /** On a phone: the menu with all words is open, in which Product can open too. */
   all?: boolean;
   /** Somebody asked for it with a click or a key, so it doesn't close when the mouse leaves. */
   stays?: boolean;
@@ -119,28 +105,50 @@ interface Shown {
   moved?: boolean;
 }
 
-/** The bar on top of every page. Every word opens a menu, and so does the button to install. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on. */
+/**
+ * The bar on top of every page. Product and the button to install open a menu. The other words are links. Docs has a menu too, only for a mouse
+ * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
+ */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
-  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
+  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement, HTMLElement>();
   const [shown, setShown] = useState<Shown>({});
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
   const timer = useRef(0);
+
   const wait = (ms: number, then: () => void) => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(then, ms);
   };
+
   const place = home ? "header" : "blog-header";
 
-  const show = (next: Shown, opener: HTMLButtonElement) => {
+  const show = (next: Shown, opener: HTMLElement) => {
     clearTimeout(timer.current);
     // Escape gives the focus back to it.
     button.current = opener;
     setShown({ ...next, moved: open });
     setOpen(true);
   };
+
   const isOpen = (name: string) => open && word === name;
+
+  const hover = (name: string) => ({
+    "aria-controls": `menu-${name}`,
+    onPointerEnter: ({ pointerType, currentTarget }: PointerEvent<HTMLElement>) => {
+      if (pointerType === "mouse" && !(open && all) && !isOpen(name)) {
+        wait(REST.open, () => show({ name }, currentTarget));
+      }
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+  });
+
+  const drop = (name: string, layout: string, children: ReactNode) => (
+    <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
+      <div className={layout}>{children}</div>
+    </div>
+  );
 
   const menu = (name: string, layout: string, children: ReactNode, look?: string) => (
     <>
@@ -148,14 +156,7 @@ export function TopBar({ path }: { path: string }) {
         type="button"
         className={look}
         aria-expanded={isOpen(name)}
-        aria-controls={`menu-${name}`}
-        aria-current={name === "Blog" && !home ? "true" : undefined}
-        onPointerEnter={({ pointerType, currentTarget }) => {
-          if (pointerType === "mouse" && !(open && all) && !isOpen(name)) {
-            wait(REST.open, () => show({ name }, currentTarget));
-          }
-        }}
-        onPointerLeave={() => clearTimeout(timer.current)}
+        {...hover(name)}
         onClick={({ currentTarget }) => {
           if (open && all && !look) {
             setShown({ all, name: isOpen(name) ? undefined : name });
@@ -169,9 +170,7 @@ export function TopBar({ path }: { path: string }) {
         {name}
         <Glyph name="chevron" />
       </button>
-      <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
-        <div className={layout}>{children}</div>
-      </div>
+      {drop(name, layout, children)}
     </>
   );
 
@@ -185,7 +184,12 @@ export function TopBar({ path }: { path: string }) {
         data-moved={moved}
         // The empty part of the bar closes it too. Not with the click: selecting text in a menu and letting go in the bar ends in one as well.
         onPointerDown={({ target, currentTarget }) => target === currentTarget && setOpen(false)}
-        onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
+        onClick={({ target }) => {
+          if ((target as Element).closest("a")) {
+            clearTimeout(timer.current);
+            setOpen(false);
+          }
+        }}
         onPointerEnter={() => clearTimeout(timer.current)}
         onPointerLeave={({ pointerType }) => {
           if (pointerType === "mouse" && open && !all && !stays) {
@@ -213,8 +217,31 @@ export function TopBar({ path }: { path: string }) {
         <nav id="menu" aria-label="Main">
           <ul>
             <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
-            <li>{menu("Docs", "quarters", <Docs />)}</li>
-            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} phone={open && Boolean(all)} />)}</li>
+            <li>
+              <External
+                href={DOCS}
+                {...hover("Docs")}
+                // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
+                aria-expanded={isOpen("Docs") || undefined}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" && !(open && all)) {
+                    event.preventDefault();
+                    show({ name: "Docs", stays: true }, event.currentTarget);
+                  }
+                }}
+              >
+                Docs
+                <More />
+                <Out />
+              </External>
+              {drop("Docs", "quarters", <Docs />)}
+            </li>
+            <li>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : home ? undefined : "true"}>
+                Blog
+                <Sign />
+              </a>
+            </li>
             <li>
               <External href={REPO}>
                 GitHub

@@ -9,12 +9,14 @@ const third: VersionChanges = {
   breaking: ["`new --json` gives `database` in place of `name`."],
   sections: { Features: ["add merge", "change the license, see the text"], "Bug Fixes": ["stop on ctrl+c"] },
 };
+
 const second: VersionChanges = {
   version: "0.2.0",
   date: "2026-12-24",
   breaking: [],
   sections: { "Bug Fixes": ["keep a renamed branch"] },
 };
+
 const first: VersionChanges = {
   version: "0.1.0",
   date: null,

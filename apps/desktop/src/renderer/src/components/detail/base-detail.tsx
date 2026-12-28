@@ -32,11 +32,13 @@ const NO_BACKUPS: BackupNode[] = [];
 /** The pane header's ⋯ menu for a base-like DB: copy the connection string or database name. */
 export function BaseLikeHeaderActions({ node }: { node: BaseLikeNode }) {
   const toast = useToast();
+
   const copy = async (label: string, value: string) => {
     if (await copyText(value)) {
       toast({ title: `Copied ${label}` });
     }
   };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -79,6 +81,7 @@ export function BaseLikeDetail({
   variant: "base" | "snapshot";
 }) {
   const now = useNow();
+
   // Provenance disclosure (promote/restore lineage), styled like the other detail-pane
   // collapsibles — bare, not Card-wrapped. On base it's grouped with Backups at the bottom;
   // on snapshot it stays near the top.
@@ -93,6 +96,7 @@ export function BaseLikeDetail({
         ) : null}
       </Collapsible>
     ) : null;
+
   return (
     <div className="flex flex-col gap-4">
       <RoleBadge
@@ -166,7 +170,9 @@ function OriginFreshnessSection({
   if (!status) {
     return null;
   }
+
   const { drift, fetchAge } = originFreshness(status);
+
   return (
     <div className="flex flex-col gap-2">
       {drift.pullNeeded ? (
@@ -218,6 +224,7 @@ function CollationRepairSection({
   onAction: (request: ActionRequest) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+
   return (
     <div className="flex flex-col gap-2">
       <Notice tone="amber">
@@ -261,9 +268,11 @@ function BaseBackupActions({ busy, onAction }: { busy: ActionKind | null; onActi
  */
 function SnapshotDriftStatus({ node }: { node: BaseLikeNode }) {
   const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
+
   if (!drift.known) {
     return null;
   }
+
   return drift.inSync ? (
     <InlineStatus tone="green">{drift.summary}</InlineStatus>
   ) : (
@@ -285,13 +294,17 @@ function BaseMigrationSection({
 }) {
   const [confirm, setConfirm] = useState(false);
   const count = status.pending.length;
+
   if (count === 0) {
     return <InlineStatus tone="green">migrations up to date</InlineStatus>;
   }
+
   const label = `${count} migration${count === 1 ? "" : "s"} committed on the default branch but not applied`;
+
   if (!status.canMigrate) {
     return <Notice tone="amber">{label}. Configure a migration strategy in project settings to run them from here.</Notice>;
   }
+
   if (!status.defaultBranchWorktreePath) {
     return (
       <div className="flex flex-col gap-2">
@@ -301,6 +314,7 @@ function BaseMigrationSection({
       </div>
     );
   }
+
   return (
     <div className="flex flex-col gap-2">
       <Notice tone="amber">{label}.</Notice>
@@ -315,6 +329,7 @@ function BaseMigrationSection({
           if (status.defaultBranchWorktreePath) {
             onAction({ kind: "migrateBase", worktreePath: status.defaultBranchWorktreePath });
           }
+
           setConfirm(false);
         }}
         onOpenChange={setConfirm}
@@ -338,6 +353,7 @@ function SnapshotDriftActions({
   rebuilding: boolean;
 }) {
   const drift = snapshotDriftStatus(node.drift, node.dataFreshness);
+
   return (
     <div className="flex flex-col gap-2">
       <Button disabled={busy !== null || rebuilding} loading={busy === "refresh"} onClick={() => onAction({ kind: "refresh" })}>

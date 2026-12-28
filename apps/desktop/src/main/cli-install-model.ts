@@ -56,9 +56,11 @@ export function describeInstallState({ bundledCliPath, shimContent }: InstallSta
   if (bundledCliPath === null) {
     return "unavailable";
   }
+
   if (shimContent === null) {
     return "not-installed";
   }
+
   // A foreign file at the target (no baked path) is treated as stale: reinstalling
   // overwrites it with a valid shim, which the confirm copy makes clear.
   return parseShimCliPath(shimContent) === bundledCliPath ? "installed" : "stale";

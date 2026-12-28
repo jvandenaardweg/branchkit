@@ -10,6 +10,7 @@ export const Route = createFileRoute("/add")({
 function AddProject() {
   const navigate = useNavigate();
   const openProject = useOpenProjectNavigation();
+
   // Cancel closes to `/`, which redirects back to the still-active project's topology.
   return <SetupWizard onCancel={() => navigate({ to: "/" })} onDone={openProject} title="Create project" />;
 }

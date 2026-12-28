@@ -41,6 +41,7 @@ export function NodeShell({
   width = 260,
 }: NodeShellProps) {
   const borderClass = promoteHighlight ? "border-amber-bright" : selected ? SELECTED_BORDER[selectedTone] : "border-border";
+
   return (
     <div
       className={cn(

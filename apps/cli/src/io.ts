@@ -57,8 +57,10 @@ export const silent: OnEvent = () => undefined;
  */
 export function progress(io: Io): OnEvent {
   const activity = startActivity("", 0);
+
   return (event) => {
     applyEvent(activity, event);
+
     if (event.type === "step:start") {
       io.err(`→ ${event.data}`);
       io.loading?.(() => howFar(activity));
@@ -75,7 +77,9 @@ export async function confirmed(globals: Globals, io: Io, prompt: string, flags?
   if (globals.yes || (await io.confirm(prompt, undefined, flags))) {
     return true;
   }
+
   io.err("aborted");
+
   return false;
 }
 

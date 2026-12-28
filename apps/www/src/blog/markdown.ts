@@ -30,7 +30,9 @@ const inline = (content: Content, url: string): string =>
       if (typeof part !== "object") {
         return part?.replaceAll(/[\\`*_<[\]]/g, String.raw`\$&`).replaceAll(/\s+/g, " ");
       }
+
       const { type, props } = part;
+
       switch (type) {
         case "code": {
           return `\`${plain(props.children)}\``;
@@ -48,6 +50,7 @@ const inline = (content: Content, url: string): string =>
 function table({ caption, head, rows }: Element["props"], url: string) {
   const row = (cells: Content[]) => `| ${cells.map((cell) => inline(cell, url).replaceAll("|", String.raw`\|`)).join(" | ")} |`;
   const titles = [caption, ...head];
+
   return [row(titles), row(titles.map(() => "---")), ...rows.map(row)].join("\n");
 }
 
@@ -55,12 +58,16 @@ function table({ caption, head, rows }: Element["props"], url: string) {
 function list({ type, props }: Element, url: string) {
   const items = elements(props.children).map(({ props: { children } }) => {
     const inside = blocks(children, url);
+
     return inside.length > 0 ? inside : [inline(children, url)];
   });
+
   const gap = items.some(({ length }) => length > 1) ? "\n\n" : "\n";
+
   return items
     .map((parts, i) => {
       const mark = type === "ol" ? `${i + 1}. ` : "- ";
+
       return mark + parts.join("\n\n").replaceAll(/\n(?=[^\n])/g, `\n${" ".repeat(mark.length)}`);
     })
     .join(gap);
@@ -71,6 +78,7 @@ function blocks(content: Content, url: string): string[] {
   return elements(content).flatMap((element) => {
     const { type, props } = element;
     const text = () => inline(props.children, url);
+
     switch (type) {
       case "H2": {
         return `## ${text()}`;
@@ -103,6 +111,7 @@ function blocks(content: Content, url: string): string[] {
       }
       case "Ways": {
         const { byHand, branchkit } = props;
+
         return [byHand, { ...branchkit, to: "#branchkit" }]
           .map((way) => `- [${inline(way.title, url)}](${new URL(way.to, url)}): ${inline(way.text, url)}`)
           .join("\n");
@@ -119,6 +128,7 @@ const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
 
 /** The address of the markdown of an article. */
 const addressOf = ({ slug }: Article) => SITE + markdownPath(articlePath(slug));
+
 /** What the card of an article says. */
 const card = (article: Article) =>
   [`## [${article.title}](${addressOf(article)})`, `${article.subject}, ${dayOf(article.published)}`, article.summary].join("\n\n");
@@ -129,6 +139,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   // Not drawn by React: only what it would draw. The names in COMPONENTS are not components, so their type is wrong.
   const content = (text.default as unknown as (props: object) => Content)({ components: COMPONENTS });
   const changed = wasUpdated(article) ? ` · Updated on ${dayOf(updated)}` : "";
+
   return join([
     `# ${title}`,
     description,

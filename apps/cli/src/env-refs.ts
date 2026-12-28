@@ -49,6 +49,7 @@ export interface LookedAt extends Family {
 
 export function familyOf(connectionString: string, naming: NamingConfig): Family {
   const { host, port } = pgConnectionParams(connectionString);
+
   return { host: normalHost(host), naming, port };
 }
 
@@ -71,6 +72,7 @@ const NAME_KEY = /^(.*?)(?:PGDATABASE|(?:PG_|POSTGRES_)?(?:DATABASE|DB)_NAME|DB_
 /** Whether a URL says in full which database it leads to: no variable or parameter decides the server or the name. */
 function namesDatabase(value: string): boolean {
   const match = value.match(PG_URL);
+
   return match !== null && !`${match[2]}${match[3]}`.includes("$") && !HOST_PARAMETER.test(value);
 }
 
@@ -85,13 +87,16 @@ function safeDecode(text: string): string {
 /** The project database a URL leads to, or null. */
 function urlDatabase(value: string, family: Family): string | null {
   const match = value.match(PG_URL);
+
   // Host/port/dbname parameters override the URL itself, differently per client: not ours to judge.
   if (!match || HOST_PARAMETER.test(value)) {
     return null;
   }
+
   const at = match[2].match(/^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/);
   const database = safeDecode(match[3]);
   const sameServer = at !== null && normalHost(safeDecode(at[1])) === family.host && (Number(at[2]) || 5432) === family.port;
+
   return sameServer && isFamilyDb(family, database) ? database : null;
 }
 
@@ -102,15 +107,19 @@ function urlDatabase(value: string, family: Family): string | null {
 export function databaseOf(key: string, value: string, siblings: ReadonlyMap<string, string>, family: Family): string | null {
   const fromUrl = urlDatabase(value, family);
   const prefix = key.match(NAME_KEY)?.[1].toUpperCase();
+
   if (fromUrl !== null || prefix === undefined || !isFamilyDb(family, value)) {
     return fromUrl;
   }
+
   for (const [name, sibling] of siblings) {
     const part = name.toUpperCase().match(/^(.*?)(?:PG|POSTGRES_|PG_|DB_|DATABASE_)(HOST|PORT)$/);
+
     if (part?.[1] === prefix && (part[2] === "HOST" ? normalHost(sibling) !== family.host : Number(sibling) !== family.port)) {
       return null;
     }
   }
+
   return value;
 }
 
@@ -123,16 +132,20 @@ export function redirected(value: string, database: string): string {
 
 function parseEntries(text: string): Entry[] {
   const entries: Entry[] = [];
+
   for (const [line, content] of text.split("\n").entries()) {
     const head = content.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*=[ \t]*/);
+
     if (head) {
       const rest = content.slice(head[0].length);
       const quoted = rest.match(/^(["'`])(.*?)\1/);
       const value = quoted ? quoted[2] : rest.replace(/\s+#.*$/s, "").trimEnd();
       const start = head[0].length + (quoted ? 1 : 0);
+
       entries.push({ end: start + value.length, key: head[1], line, start, value });
     }
   }
+
   return entries;
 }
 
@@ -152,15 +165,19 @@ const MAX_DEPTH = 4;
 export async function envFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   let level = [root];
+
   for (let depth = 0; depth <= MAX_DEPTH && level.length > 0; depth++) {
     // One by one, the thousands of folders of a large repo take longer than all the rest of a command.
     const listed = await Promise.all(level.map(readDirEntries));
     const next: string[] = [];
+
     for (const [index, dir] of level.entries()) {
       const entries = listed[index].toSorted((a, b) => a.name.localeCompare(b.name));
+
       if (dir !== root && entries.some((entry) => entry.name === ".git")) {
         continue;
       }
+
       for (const entry of entries) {
         if (entry.isDirectory) {
           if (!(entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name))) {
@@ -175,8 +192,10 @@ export async function envFiles(root: string): Promise<string[]> {
         }
       }
     }
+
     level = next;
   }
+
   return files;
 }
 
@@ -207,10 +226,13 @@ interface FileScan {
 function scanText(file: string, text: string, family: Family): FileScan {
   const entries = parseEntries(text);
   const keys = new Map(entries.map((entry) => [entry.key, entry.value]));
+
   const refs = entries.flatMap((entry) => {
     const database = databaseOf(entry.key, entry.value, keys, family);
+
     return database === null ? [] : [{ ...entry, database, file }];
   });
+
   return { keys, refs };
 }
 
@@ -223,6 +245,7 @@ export function scanEnvFiles(root: string, family: LookedAt): Map<string, FileSc
 export function spotDatabase(root: string, spot: EnvSpot, family: Family): string | null {
   const { keys } = scanText(spot.file, readText(join(root, spot.file)), family);
   const value = keys.get(spot.key);
+
   return value === undefined ? null : databaseOf(spot.key, value, keys, family);
 }
 
@@ -237,21 +260,26 @@ export const findEnvRefs = (root: string, family: LookedAt): EnvRef[] =>
 export function onlyForTests(settings: ReadonlyArray<{ database: string; file?: string; key: string }>, spot: EnvSpot): Set<string> {
   const isForTests = ({ file = "", key }: { file?: string; key: string }): boolean =>
     !(file === spot.file && key === spot.key) && (/^\.env\.test(?:\.|$)/.test(basename(file)) || /(?:^|_)TEST(?:_|$)/i.test(key));
+
   const forApps = new Set(settings.filter((setting) => !isForTests(setting)).map(({ database }) => database));
+
   return new Set(settings.flatMap(({ database }) => (forApps.has(database) ? [] : [database])));
 }
 
 /** The setting of the variable of `spot` that `holds`: the one in its file, else in another env file beside that. */
 export function findBeside(root: string, spot: EnvSpot, family: LookedAt, holds: (ref: EnvRef) => boolean): EnvRef | undefined {
   const beside = findEnvRefs(root, family).filter((ref) => ref.key === spot.key && dirname(ref.file) === dirname(spot.file) && holds(ref));
+
   return beside.find((ref) => ref.file === spot.file) ?? beside.at(0);
 }
 
 /** The variables of an environment that lead to one of the project's databases. */
 export function findVariables(environment: Record<string, string | undefined>, family: Family): Array<Pick<EnvRef, "database" | "key">> {
   const current = new Map(Object.entries(environment).filter((entry): entry is [string, string] => Boolean(entry[1])));
+
   return [...current].flatMap(([key, value]) => {
     const database = databaseOf(key, value, current, family);
+
     return database === null ? [] : [{ database, key }];
   });
 }
@@ -273,8 +301,10 @@ const OVER_DOTENV = [".envrc", ".env.development.local", ".env.local", ".env.dev
  */
 export function detectEnvFile(root: string, mainWorktreeRoot: string, key: string, isSafe = isSafeFile): string {
   const has = (dir: string, file: string): boolean => readEnvValue(join(dir, file), key) !== null;
+
   const isInDotenv =
     has(mainWorktreeRoot, ".env") && !OVER_DOTENV.some((file) => has(mainWorktreeRoot, file) || has(root, file)) && isSafe(root, ".env");
+
   return isInDotenv ? ".env" : detectInjectionTarget(root).targetFile;
 }
 
@@ -285,6 +315,7 @@ function overrideFile(root: string, dir: string, injection: EnvSettings): { form
       ? detectInjectionTarget(root)
       : { format: injection.format ?? "dotenv", targetFile: injection.targetFile };
   }
+
   return { format: "dotenv", targetFile: join(dir, ".env.local") };
 }
 
@@ -311,7 +342,9 @@ function isSameFile(root: string, a: string, b: string): boolean {
   if (join(root, a) === join(root, b)) {
     return true;
   }
+
   const [one, other] = [a, b].map((file) => statSync(join(root, file), { throwIfNoEntry: false }));
+
   return one !== undefined && other !== undefined && one.ino === other.ino && one.dev === other.dev;
 }
 
@@ -327,6 +360,7 @@ const leadsToProject = (root: string, spot: EnvSpot, family: Family): boolean =>
  */
 export function isLeftover(opts: { family: LookedAt; from: EnvSpot; mainWorktreeRoot: string; root: string; to: EnvSpot }): boolean {
   const { family, from, mainWorktreeRoot, root, to } = opts;
+
   if (
     (from.key === to.key && isSameFile(root, from.file, to.file)) ||
     !leadsToProject(root, from, family) ||
@@ -334,6 +368,7 @@ export function isLeftover(opts: { family: LookedAt; from: EnvSpot; mainWorktree
   ) {
     return false;
   }
+
   return (
     from.key === to.key ||
     !(
@@ -352,22 +387,27 @@ export function removeLeftover(root: string, spot: EnvSpot, keep: EnvSpot, famil
   if (!leadsToProject(root, keep, family)) {
     return false;
   }
+
   const path = join(root, spot.file);
   const text = readText(path);
   const gone = new Set(scanText(spot.file, text, family).refs.flatMap((ref) => (ref.key === spot.key ? [ref.line] : [])));
+
   if (gone.size === 0) {
     return false;
   }
+
   const rest = text
     .split("\n")
     .filter((_line, index) => !gone.has(index))
     .join("\n");
+
   // A file that held nothing else goes with its line: left empty, it would still be picked as the worktree's env file.
   if (rest.trim() === "" && !lstatSync(path).isSymbolicLink()) {
     rmSync(path);
   } else {
     writeFileSync(path, rest);
   }
+
   return true;
 }
 
@@ -403,17 +443,21 @@ export function redirectEnvFiles(opts: {
   for (const [file, { refs }] of scans) {
     const wrong = refs.filter((ref) => ref.database !== database);
     const problem = wrong.length === 0 ? null : envFileProblem(root, file);
+
     if (problem !== null) {
       overrides.push(...wrong.filter((ref) => !isOtherMode(ref.file)).map((ref) => ({ dir: dirname(file), reason: problem, ref })));
     } else if (wrong.length > 0) {
       const path = join(root, file);
       const text = readText(path);
       const lines = text.split("\n");
+
       for (const ref of scanText(file, text, family).refs.filter((entry) => entry.database !== database)) {
         const line = lines[ref.line];
+
         lines[ref.line] = line.slice(0, ref.start) + redirected(ref.value, database) + line.slice(ref.end);
         note(file, ref.key);
       }
+
       writeFileSync(path, lines.join("\n"));
     }
   }
@@ -422,6 +466,7 @@ export function redirectEnvFiles(opts: {
     for (const ref of findEnvRefs(mainWorktreeRoot, family)) {
       const dir = dirname(ref.file);
       const known = [...scans].some(([file, scan]) => dirname(file) === dir && scan.keys.has(ref.key));
+
       if (!(known || isOtherMode(ref.file)) && existsSync(join(root, dir))) {
         overrides.push({ dir, reason: null, ref });
       }
@@ -433,17 +478,22 @@ export function redirectEnvFiles(opts: {
     const isInDotenv = dir !== "." && reason === null && basename(ref.file) === ".env" && isSafeFile(root, ref.file);
     const { format, targetFile } = isInDotenv ? { format: "dotenv" as const, targetFile: ref.file } : overrideFile(root, dir, injection);
     const there = spotDatabase(root, { file: targetFile, key: ref.key }, family);
+
     if (there === null && readEnvValue(join(root, targetFile), ref.key) !== null) {
       // Overridden already, by the user and with a database that is not the project's: theirs to keep.
       continue;
     }
+
     const writable =
       isInDotenv || (envFileProblem(root, targetFile) === null && ((dir === "." && !opts.fromProject) || isIgnored(root, targetFile)));
+
     const done = there === database;
+
     if (writable && !done) {
       setEnvKey(join(root, targetFile), ref.key, redirected(ref.value, database), format);
       note(targetFile, ref.key);
     }
+
     if (reason !== null || !(writable || done)) {
       left.push({
         file: ref.file,
@@ -453,6 +503,7 @@ export function redirectEnvFiles(opts: {
       });
     }
   }
+
   return { changed: [...changed].map(([file, keys]) => ({ file, keys: [...keys] })), left };
 }
 
@@ -460,14 +511,20 @@ export function redirectEnvFiles(opts: {
 function filesFrom(root: string, cwd: string, files: string[]): string[] {
   const rank = (file: string): number => {
     const index = [".envrc", ".env.development.local", ".env.local", ".env.development", ".env"].indexOf(basename(file));
+
     return index === -1 ? 9 : index;
   };
+
   const from = relative(root, cwd);
+
   const above = files.filter((file) => {
     const dir = dirname(file);
+
     return dir === "." || from === dir || from.startsWith(dir + sep);
   });
+
   const depth = (file: string): number => file.split(sep).length;
+
   return above.filter((file) => !isOtherMode(file)).toSorted((a, b) => depth(b) - depth(a) || rank(a) - rank(b));
 }
 
@@ -483,6 +540,7 @@ export interface RunEnv {
 /** What a URL says, in the variables that Postgres' own programs and most drivers go by for what they are not told. */
 function libpqVariables(url: string): Record<string, string> {
   const { hostname, password, pathname, port, username } = new URL(url);
+
   const said = {
     PGDATABASE: pathname.slice(1),
     PGHOST: hostname.replaceAll(/^\[|\]$/g, ""),
@@ -490,6 +548,7 @@ function libpqVariables(url: string): Record<string, string> {
     PGPORT: port,
     PGUSER: username,
   };
+
   return Object.fromEntries(Object.entries(said).flatMap(([key, value]) => (value === "" ? [] : [[key, safeDecode(value)]])));
 }
 
@@ -507,6 +566,7 @@ const TLS_PARAMS: Record<string, string[]> = {
 /** Whether a setting leaves something about encryption to the variables that `ours` says. An empty one says nothing. */
 function leavesTlsOpen(ours: Record<string, string>, value: string): boolean {
   const params = new URLSearchParams(value.split("?")[1]);
+
   return Object.entries(TLS_PARAMS).some(([name, said]) => ours[name] && !said.some((param) => params.get(param)));
 }
 
@@ -518,12 +578,15 @@ function wouldMove(ours: Record<string, string>, key: string, value: string): bo
   if (key in ours) {
     return key === "PGHOST" ? normalHost(value) !== normalHost(ours[key]) : value !== ours[key];
   }
+
   if (/^postgres(?:ql)?(?:\+\w+)?:\/\//i.test(value)) {
     const said = URL.canParse(value) ? libpqVariables(value) : {};
     // A URL without a port means 5432 anyway.
     const open = ([name, own]: [string, string]): boolean => !(name in said || name in TLS_PARAMS || (name === "PGPORT" && own === "5432"));
+
     return leavesTlsOpen(ours, value) || Object.entries(ours).some(open);
   }
+
   return key === "PGSERVICE" || key === "PGHOSTADDR";
 }
 
@@ -549,32 +612,42 @@ export function envFor(opts: {
   const { database, family, worktreePath: root } = opts;
   // The worktree's own files, plus what the primary checkout's would have set: git ignores those, and `new` only writes what leads to the project.
   const scans = scanEnvFiles(root, family);
+
   for (const [file, { keys, refs }] of opts.mainWorktreeRoot === root ? [] : scanEnvFiles(opts.mainWorktreeRoot, family)) {
     const own = scans.get(file);
+
     scans.set(file, {
       keys: new Map([...keys, ...(own?.keys ?? [])]),
       refs: [...(own?.refs ?? []), ...refs.filter((ref) => !own?.keys.has(ref.key))],
     });
   }
+
   // Of several lines that set a variable the last one counts, in every loader.
   for (const [file, { keys, refs }] of scans) {
     scans.set(file, { keys, refs: refs.filter((ref) => ref.value === keys.get(ref.key)) });
   }
+
   // An env file may leave the credentials to variables (`${PGUSER}`), which nothing expands in a real one: ours are known.
   const [credentials] = opts.url.match(/\/\/([^/?#]*@)?/) as RegExpMatchArray;
+
   const leadTo = (value: string): string => {
     const url = redirected(value, database);
+
     return PG_URL.test(value) ? url.replace(/\/\/[^/?#]*\$\{[^/?#]*@/, () => credentials) : url;
   };
+
   const env = new Map<string, string>();
   const near = filesFrom(root, opts.cwd, [...scans.keys()]);
   const decided = new Set<string>();
   const overridden: RunEnv["overridden"] = [];
   let kept: RunEnv["kept"] = null;
+
   for (const file of near) {
     const { keys, refs } = scans.get(file) as FileScan;
+
     for (const [key, value] of keys) {
       const ref = refs.find((entry) => entry.key === key);
+
       if (!decided.has(key) && ref) {
         env.set(key, leadTo(ref.value));
       } else if (!(decided.has(key) || ref) && key === opts.key && PG_URL.test(value)) {
@@ -585,19 +658,25 @@ export function envFor(opts: {
           overridden.push({ file, key });
         }
       }
+
       decided.add(key);
     }
   }
+
   // Deeper packages, for a command at the root that starts them all.
   const deeper = [...scans].filter(([file]) => !(near.includes(file) || isOtherMode(file)));
+
   for (const ref of deeper.flatMap(([, scan]) => scan.refs)) {
     const unanimous = deeper.every(([, scan]) => !scan.keys.has(ref.key) || scan.refs.some((entry) => entry.key === ref.key));
+
     if (unanimous && !decided.has(ref.key)) {
       env.set(ref.key, leadTo(ref.value));
     }
   }
+
   // What is already in the environment wins over env files in every loader, so it decides.
   const leading = new Set(findVariables(opts.environment, family).map(({ key }) => key));
+
   for (const [key, value] of Object.entries(opts.environment)) {
     if (value && leading.has(key)) {
       env.set(key, redirected(value, database));
@@ -605,11 +684,13 @@ export function envFor(opts: {
       env.delete(key);
     }
   }
+
   // Already in the environment, it beats the package's file whatever this does: then it leads to the branch.
   if (kept !== null && env.has(opts.key)) {
     overridden.push(kept);
     kept = null;
   }
+
   if (kept === null) {
     env.set(opts.key, env.get(opts.key) ?? opts.url);
     const tool = isLibpqTool(opts.command);
@@ -618,9 +699,11 @@ export function envFor(opts: {
     const optional = ["allow", "prefer"].includes(tls.PGSSLMODE);
     const ours = { ...libpqVariables(opts.url), ...(optional && !tool ? {} : tls) };
     const environment = Object.entries(opts.environment).map(([key, value]) => ({ key, leads: leading.has(key), value }));
+
     const inFiles = [...scans.values()].flatMap(({ keys, refs }) =>
       [...keys].map(([key, value]) => ({ key, leads: refs.some((ref) => ref.key === key), value }))
     );
+
     // These read no other setting, so nothing else can be led elsewhere.
     if (
       tool ||
@@ -633,6 +716,7 @@ export function envFor(opts: {
       }
     }
   }
+
   for (const [file, scan] of scans) {
     for (const [key, value] of scan.keys) {
       if (env.has(key) && isOtherMode(file) && PG_URL.test(value) && !scan.refs.some((ref) => ref.key === key)) {
@@ -640,5 +724,6 @@ export function envFor(opts: {
       }
     }
   }
+
   return { env: Object.fromEntries(env), kept, overridden };
 }

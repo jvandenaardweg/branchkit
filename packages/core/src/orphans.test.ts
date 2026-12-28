@@ -11,6 +11,7 @@ const REPO = "repo_aaaaaaaaaaaa";
 const token = (letter: string): string => `wt_${letter.repeat(12)}`;
 
 const main: WorktreeRecord = { branch: "main", folder: "there", isMain: true, path: "/code/shop", token: null };
+
 const worktree = (branch: string | null, fields: Partial<WorktreeRecord> = {}): WorktreeRecord => ({
   branch,
   folder: "there",
@@ -19,6 +20,7 @@ const worktree = (branch: string | null, fields: Partial<WorktreeRecord> = {}): 
   token: null,
   ...fields,
 });
+
 /** A database made by `new` in a worktree on `branch`. */
 const db = (branch: string, letter: string, meta: DbMeta = {}): DbWithMeta => ({
   meta: {
@@ -45,6 +47,7 @@ function judge(dbs: Array<DbWithMeta & Partial<SeenDb>>, input: Partial<OrphanIn
     worktrees: [main],
     ...input,
   });
+
   return {
     orphans: orphans.map(({ name }) => name),
     skipped: skipped.map((skip) => `${skip.db.name} ${skip.reason}${skip.detail === null ? "" : ` ${skip.detail}`}`),
@@ -60,34 +63,43 @@ describe("judgeOrphans", () => {
       orphans: [old.name],
       skipped: [],
     });
+
     expect(judge([old, fork])).toEqual({ orphans: [old.name, fork.name], skipped: [] });
   });
 
   it("does not mention a database that a worktree has: by its link after a rename or a switch, else by name", () => {
     const linked = [db("a", "a"), db("b", "a")];
+
     expect(judge(linked, { worktrees: [main, worktree("renamed", { token: token("a") })] })).toEqual({ orphans: [], skipped: [] });
     // A new worktree on the branch, where nothing has run yet.
     expect(judge([db("a", "a")], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: [] });
     // Detached, so its name comes from the folder.
     const detached = { ...db("x", "a"), name: "shop_dev_wt_feat" };
+
     expect(judge([detached], { worktrees: [main, worktree(null, { path: "/code/feat" })] })).toEqual({ orphans: [], skipped: [] });
   });
 
   it("drops what a deleted branch left, also when a branch makes its name, but not while its worktree is there on another branch", () => {
     const left = { ...db("a", "a"), branchDeleted: true };
     const next = worktree("next", { token: token("a") });
+
     expect(judge([left], { worktrees: [main, worktree("A")] })).toEqual({ orphans: [left.name], skipped: [] });
+
     for (const worktrees of [[next], [next, worktree("A")]]) {
       expect(judge([left], { worktrees: [main, ...worktrees] })).toEqual({ orphans: [], skipped: ["shop_dev_a switched /code/next"] });
     }
+
     // What nothing may drop is said first.
     const inUse = { connected: new Set([left.name]), worktrees: [main, next] };
+
     expect(judge([left], inUse).skipped).toEqual(["shop_dev_a in-use"]);
     // Not while the branch was made again, nor on no branch, which goes on with it: also when it has more of them.
     const none = { orphans: [], skipped: [] };
+
     expect(judge([left], { worktrees: [main, worktree("a", { token: token("a") })] })).toEqual(none);
     expect(judge([left], { worktrees: [main, worktree("a")] })).toEqual(none);
     const detached = worktree(null, { path: "/code/x", token: token("a") });
+
     expect(judge([left, { ...db("b", "a"), branchDeleted: true }], { worktrees: [main, detached] })).toEqual(none);
     // A worktree whose folder can't be seen now: nobody knows.
     expect(judge([left], { worktrees: [main, { ...next, folder: "absent" }] }).skipped).toEqual(["shop_dev_a absent /code/next"]);
@@ -98,15 +110,18 @@ describe("judgeOrphans", () => {
     const made = { ...db(branch, "a"), name: cutDbNameFor(branch, naming.devDbPrefix) };
     const none = { orphans: [], skipped: [] };
     const unlinked = { meta: { clonedAt: "x", clonedFrom: "shop_snapshot" }, name: made.name };
+
     for (const left of [made, unlinked, { ...made, meta: { ...made.meta, worktreeBranch: "renamed" } }]) {
       expect(judge([left], { worktrees: [main, worktree(branch)] })).toEqual(none);
     }
+
     expect(judge([made], { worktrees: [main, worktree("renamed", { token: token("a") })] })).toEqual(none);
     expect(judge([made])).toEqual({ orphans: [made.name], skipped: [] });
   });
 
   it("mentions one that another clone uses, also when a branch here makes its name", () => {
     const theirs = { ...db("a", "a", { worktreeRepo: "repo_bbbbbbbbbbbb" }), usedElsewhere: true };
+
     expect(judge([theirs], { worktrees: [main, worktree("a")] })).toEqual({ orphans: [], skipped: ["shop_dev_a clone /code/a"] });
   });
 
@@ -114,12 +129,14 @@ describe("judgeOrphans", () => {
     // With this base, the names of its backups start with the prefix of its branches.
     const own = defaultNamingForBase("shop_dev");
     const names = ["shop_dev", own.snapshotDbName, "shop_dev_bak_20260101000000"];
+
     expect(
       judge(
         names.map((name) => ({ ...db("x", "a"), name })),
         { naming: own }
       )
     ).toEqual({ orphans: [], skipped: [] });
+
     expect(judge([{ meta: { clonedAt: "x", shadowOf: "shop_dev_old" }, name: "shop_dev_old_shadow" }])).toEqual({
       orphans: [],
       skipped: [],
@@ -150,6 +167,7 @@ describe("judgeOrphans", () => {
     expect(judge([{ meta: {}, name: "shop_dev_test" }])).toEqual({ orphans: [], skipped: ["shop_dev_test unlinked"] });
     expect(judge([db("old", "a", { worktreeToken: undefined })]).skipped).toEqual(["shop_dev_old unlinked"]);
     expect(judge([db("old", "a", { worktreePath: undefined })]).skipped).toEqual(["shop_dev_old unlinked"]);
+
     // A name no base can have does not get in the way.
     expect(judge([{ meta: {}, name: "shop_dev_my-app" }, db("fork", "b", { clonedFrom: "shop_dev_old" })]).orphans).toEqual([
       "shop_dev_fork",
@@ -164,16 +182,20 @@ describe("judgeOrphans", () => {
       "shop_dev_tools unlinked",
       "shop_dev_tools_dev_x project shop_dev_tools",
     ]);
+
     // Also when only its snapshot is left.
     expect(judge([snapshot, tools])).toEqual({
       orphans: [],
       skipped: ["shop_dev_tools_snapshot unlinked", "shop_dev_tools_dev_x project shop_dev_tools"],
     });
+
     // Its snapshot does not say what its base is, and a snapshot is no base itself.
     const { snapshotAt } = snapshot.meta;
+
     expect(judge([{ ...snapshot, meta: { snapshotAt }, name: "shop_dev_tools" }, tools]).orphans).toEqual(["shop_dev_tools_dev_x"]);
     // A branch of this project that is called tools/dev/x.
     const ours = { ...tools, meta: { ...tools.meta, clonedFrom: "shop_snapshot" } };
+
     expect(judge([{ meta: {}, name: "shop_dev_tools" }, ours]).orphans).toEqual(["shop_dev_tools_dev_x"]);
   });
 
@@ -182,18 +204,22 @@ describe("judgeOrphans", () => {
       { meta: {}, name: naming.baseDbName },
       { meta: { clonedFrom: naming.baseDbName, snapshotAt: "2026-12-01T00:00:00.000Z" }, name: naming.snapshotDbName },
     ];
+
     // Forks: they come from a branch and not from the snapshot, so their names have to tell.
     expect(judge([...own, db("fork", "b", { clonedFrom: "shop_dev_old" })]).orphans).toEqual(["shop_dev_fork"]);
     const branch = db("tools", "a");
     const fork = { ...db("x", "b", { clonedFrom: "shop_dev_old" }), name: "shop_dev_tools_dev_x" };
+
     expect(judge([...own, branch, fork]).orphans).toEqual(["shop_dev_tools", "shop_dev_tools_dev_x"]);
   });
 
   it("names the worktree that git has on record for it: the linked one first, else the one on its branch", () => {
     const old = db("old", "a");
     const moved = worktree("else", { folder: "gone", path: "/code/moved", token: token("a") });
+
     expect(judge([old], { worktrees: [{ ...main, branch: "old" }, moved] }).skipped).toEqual(["shop_dev_old unpruned /code/moved"]);
     const onStick = worktree("old", { folder: "absent", path: "/Volumes/stick/old" });
+
     expect(judge([old], { worktrees: [main, onStick] }).skipped).toEqual(["shop_dev_old absent /Volumes/stick/old"]);
   });
 
@@ -206,6 +232,7 @@ describe("judgeOrphans", () => {
 
   it("leaves the database of a renamed branch to the worktree or the primary checkout that is on it", () => {
     const old = db("old", "a", { worktreeBranchId: "br_aaaaaaaaaaaa" });
+
     const localBranches = new Map([
       ["login", { ...NO_RECORD, ids: ["br_aaaaaaaaaaaa"] }],
       ["main", NO_RECORD],
@@ -232,6 +259,7 @@ describe("judgeOrphans", () => {
     expect(judge([made], { localBranches: branches("copy", "copy-2") })).toEqual({ orphans: [], skipped: [] });
     // Last used in a worktree that was removed: it is still what the branch has in the primary checkout.
     const used = db("search", "a", { worktreeBranchId: id });
+
     expect(judge([used], { localBranches: branches("main", "search") })).toEqual({ orphans: [], skipped: [] });
   });
 
@@ -248,8 +276,10 @@ describe("skipMessage", () => {
     for (const reason of ["absent", "clone", "primary", "project", "switched", "unpruned", "unreadable"] as const) {
       expect(skipMessage(reason, "/code/old"), reason).toMatch(/\/code\/old\b/);
     }
+
     expect(skipMessage("clone", null)).toBe("another clone of the repo may use it too");
     expect(skipMessage("unpruned", "/code/old")).toContain("run `git worktree prune` first");
+
     for (const reason of ["older", "pinned", "unlinked"] as const) {
       expect(skipMessage(reason, null), reason).not.toContain("null");
     }

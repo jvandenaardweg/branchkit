@@ -42,6 +42,7 @@ export function updatePresentation(status: UpdateStatus | null): UpdatePresentat
   if (!status) {
     return HIDDEN;
   }
+
   switch (status.state) {
     // Transient/quiet states never surface a persistent banner or menu row.
     case "checking":

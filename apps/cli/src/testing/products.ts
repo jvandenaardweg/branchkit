@@ -24,6 +24,7 @@ export async function makeProducts({ git }: Computer, { sql }: Server, path: str
   git(path, "commit", "-q", "-m", "init");
   await sql("postgres", `CREATE DATABASE ${base}`);
   await sql(base, "CREATE TABLE product (id serial PRIMARY KEY, name text); INSERT INTO product (name) VALUES ('lamp'), ('chair')");
+
   return {
     dbNames: async () =>
       (await sql("postgres", `SELECT datname FROM pg_database WHERE datname LIKE '%${base}%' ORDER BY datname`)).map(({ datname }) =>

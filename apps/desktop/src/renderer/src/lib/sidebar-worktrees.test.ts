@@ -76,10 +76,13 @@ describe("sidebarWorktreeItems", () => {
     const g = graph({
       worktrees: [wt({ branch: "old", lastCommitAt: 100, path: "/w/old" }), wt({ branch: "new", lastCommitAt: 200, path: "/w/new" })],
     });
+
     const mac = sidebarWorktreeItems(g, { isMac: true });
+
     expect(mac.map((item) => item.title)).toEqual(["new", "old"]);
     expect(mac.map((item) => item.shortcutHint)).toEqual(["⌘1", "⌘2"]);
     const other = sidebarWorktreeItems(g, { isMac: false });
+
     expect(other.map((item) => item.shortcutHint)).toEqual(["Ctrl+1", "Ctrl+2"]);
   });
 
@@ -87,7 +90,9 @@ describe("sidebarWorktreeItems", () => {
     const g = graph({
       worktrees: Array.from({ length: 11 }, (_, i) => wt({ branch: `b${i}`, lastCommitAt: 1000 - i, path: `/w/b${i}` })),
     });
+
     const items = sidebarWorktreeItems(g, { isMac: true });
+
     expect(items[8]?.shortcutHint).toBe("⌘9");
     expect(items[9]?.shortcutHint).toBeNull();
     expect(items[10]?.shortcutHint).toBeNull();
@@ -115,7 +120,9 @@ describe("sidebarWorktreeItems", () => {
         wt({ branch: "no-db", dbExists: false, lastCommitAt: 100, path: "/w/no-db" }),
       ],
     });
+
     const tones = sidebarWorktreeItems(g, { isMac: true }).map((item) => item.dot.tone);
+
     expect(tones).toEqual(["green", "red", "muted"]);
   });
 
@@ -124,7 +131,9 @@ describe("sidebarWorktreeItems", () => {
       reachable: false,
       worktrees: [wt({ branch: null, lastCommitAt: 100, path: "/w/detached" })],
     });
+
     const [item] = sidebarWorktreeItems(g, { isMac: true });
+
     expect(item?.dot.tone).toBe("muted");
     expect(item?.dot.title).toBe("Postgres unreachable");
     expect(item?.title).toBe("(detached)");

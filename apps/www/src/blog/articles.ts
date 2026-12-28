@@ -81,6 +81,7 @@ const firstWhere = (articles: Article[], isFirst: (article: Article) => unknown)
   ...articles.filter(isFirst),
   ...articles.filter((article) => !isFirst(article)),
 ];
+
 /** The ones to begin with come first. */
 export const inOrder = (articles: Article[]) => firstWhere(articles, ({ first }) => first);
 /** What to read after an article: at most three others, first the ones about the same subject. */
@@ -93,6 +94,7 @@ export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
 /** The day as it is written, so that no time zone turns it into the day before or after. */
 const format = (date: string, dateStyle: "long" | "medium") =>
   new Date(date.slice(0, 10)).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
+
 export const dayOf = (date: string) => format(date, "long");
 /** With a short month, for where there is little room. */
 export const shortDayOf = (date: string) => format(date, "medium");

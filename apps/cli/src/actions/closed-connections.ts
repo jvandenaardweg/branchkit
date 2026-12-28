@@ -15,7 +15,9 @@ export async function countingClosed<T>(
   // Only for what it says afterwards: nothing is left undone because this can't be seen.
   const open = (await listBackends(connector).catch(() => [])).filter((backend) => backend.database === dbName && isApp(backend)).length;
   const result = await fn();
+
   const closed =
     open === 0 ? null : `closed ${plural(open, "open connection")} to ${dbName}: restart an app that does not connect again by itself`;
+
   return { closed, result };
 }

@@ -56,9 +56,11 @@ function parsePayload<T>(stdin: string): T {
 export function worktreeDirFor(basePath: string, isolationName: string): string {
   const parent = join(dirname(resolve(basePath)), `${basename(resolve(basePath))}-worktrees`);
   const dir = resolve(parent, isolationName.replace(/\//g, "-"));
+
   if (dirname(dir) !== parent || dir === parent) {
     throw new Error(`invalid isolation name "${isolationName}" — resolves outside the worktrees directory`);
   }
+
   return dir;
 }
 
@@ -73,17 +75,21 @@ export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT
   const payload = parsePayload<WorktreeCreatePayload>(stdin);
   const basePath = payload.worktree_request?.base_path;
   const name = payload.worktree_request?.isolation_name;
+
   if (!basePath || !name) {
     throw new Error("WorktreeCreate payload is missing worktree_request.base_path / isolation_name");
   }
 
   const dir = worktreeDirFor(basePath, name);
+
   const branchExists = await deps
     .git(["-C", basePath, "rev-parse", "--verify", "--quiet", `refs/heads/${name}`])
     .then(() => true)
     .catch(() => false);
+
   const addArgs = branchExists ? ["worktree", "add", "--", dir, name] : ["worktree", "add", "-b", name, "--", dir];
   const gitOutput = await deps.git(["-C", basePath, ...addArgs]);
+
   if (gitOutput.trim()) {
     note(gitOutput.trim());
   }
@@ -102,10 +108,13 @@ export async function runClaudeCreate(stdin: string, deps: CommandDeps = DEFAULT
 export async function runClaudeRemove(stdin: string, deps: CommandDeps = DEFAULT_DEPS): Promise<void> {
   try {
     const payload = parsePayload<WorktreeRemovePayload>(stdin);
+
     if (!payload.worktree_path) {
       note("WorktreeRemove payload has no worktree_path — nothing to do");
+
       return;
     }
+
     await runRemoved({ worktree: payload.worktree_path }, deps);
   } catch (error) {
     note(`warning: ${errorMessage(error)}`);
@@ -124,6 +133,7 @@ interface CodexSessionStartPayload {
 function parseCodexPayload(stdin: string): CodexSessionStartPayload {
   try {
     const parsed: unknown = JSON.parse(stdin);
+
     return typeof parsed === "object" && parsed !== null ? (parsed as CodexSessionStartPayload) : {};
   } catch {
     return {};
@@ -150,10 +160,12 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   const cwd = resolve(typeof payload.cwd === "string" && payload.cwd !== "" ? payload.cwd : process.cwd());
 
   let worktree: string;
+
   try {
     worktree = resolve((await deps.git(["-C", cwd, "rev-parse", "--show-toplevel"])).trim());
   } catch {
     note(`${cwd} is not inside a git worktree — skipping database provisioning`);
+
     return;
   }
 
@@ -161,37 +173,48 @@ export async function runCodexSetup(stdin: string, deps: CommandDeps = DEFAULT_D
   // first block — never give the primary a worktree DB, it runs on base) and
   // this worktree's branch (worktree is a root, so its record is present).
   let records: WorktreeRecord[];
+
   try {
     records = await worktreeRecords(deps, worktree);
+
     if (records.length === 0) {
       throw new Error("empty worktree list");
     }
   } catch {
     note(`could not resolve the primary checkout for ${worktree} — skipping database provisioning`);
+
     return;
   }
+
   const mainRoot = records[0].path;
+
   if (safeRealpath(worktree) === safeRealpath(mainRoot)) {
     note("this is the primary checkout — leaving the base database alone");
+
     return;
   }
+
   // Attached worktrees carry their branch in the listing; only a detached (or
   // unlisted) one falls back to asking git directly.
   const branch =
     records.find((r) => safeRealpath(r.path) === safeRealpath(worktree))?.branch ??
     (await deps.getBranchForPath(worktree).catch(() => null));
+
   if (branch === null) {
     note(
       `${worktree} is in detached HEAD state — no branch to derive a database name from; skipping (run "branchkit-desktop ensure --worktree" after checking out a branch to provision manually)`
     );
+
     return;
   }
 
   let cli: CliContext;
+
   try {
     cli = await contextFor(deps, worktree, mainRoot);
   } catch (error) {
     note(`not a branchkit-managed project (${errorMessage(error)}) — skipping database provisioning`);
+
     return;
   }
 
@@ -231,5 +254,6 @@ export function hookSnippet(tool: string): string {
   if (!isHookTool(tool)) {
     throw new RefusalError(`unknown tool "${tool}" — expected ${HOOK_TOOLS_LABEL}`, { code: "USAGE" });
   }
+
   return HOOK_SNIPPETS[tool]();
 }

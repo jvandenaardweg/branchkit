@@ -38,13 +38,17 @@ export async function planFor(
     const { diff, notes, question } = await planPromote(context, db.name, worktreeOf(db), { signal });
     const lost = diff === null ? [] : [lostDataLine(diff, color)];
     const body = diff === null ? [] : overviewLines(diff, color, lineWidth(width) - 1);
+
     return { input: "", view: { body, notes: [...lost, ...notes], prompt: { kind: "confirm", question } } };
   }
+
   if (action === "sync") {
     await assertNotElsewhere(context, db.name);
     await assertNotProtectedDb(context.ctx.connector, db.name);
   }
+
   const place = placeOf(action, db);
+
   return openMerge(context, place, { signal, takes: [settleNone] }, async ({ merge, notes: said, plans: [plan] }) => {
     const result = { ...resultOf(context, plan, place, false), plan: null };
     const { conflicts, from, into } = result;
@@ -54,11 +58,15 @@ export async function planFor(
     // The body is cut to the screen, and nobody may miss these.
     const body = mergeLines(title, { ...result, warnings: [] }, fromBranch, color);
     const notes = [...said.map((note) => `note: ${note}`), ...result.warnings.map((warning) => escaped(`warning: ${warning}`))];
+
     if (isNothing(result) || conflicts.length > 0) {
       const settle = conflicts.length === 0 ? [] : [`Only the command can settle a conflict: \`${command(action, db)} --take …\``];
+
       return { input: "", view: { body, notes: [...notes, ...settle], prompt: ANY_KEY } };
     }
+
     const question = `This writes these changes to ${into}. \`${command(`${action} --undo`, db)}\` takes them back. Continue?`;
+
     return { input: plan.digest, view: { body, notes, prompt: { kind: "confirm", question } } };
   });
 }
@@ -68,14 +76,19 @@ export async function writePlanned(action: "merge" | "sync", db: TreeDb, context
   if (db.path !== null) {
     await assertStillOn(context, db.path, db.name);
   }
+
   const place = placeOf(action, db);
+
   return openMerge(context, place, { takes: [settleNone] }, async ({ merge, plans: [shown] }) => {
     const written = shown.digest === digest ? await writeMerge(context, place, merge, { isExact: true, shown, take: settleNone }) : null;
+
     if (!written?.merged) {
       throw new RefusalError(`what a ${action} does changed since it was shown — nothing done`, { code: "CHANGED_MEANWHILE" });
     }
+
     const result = resultOf(context, written, place, true);
     const done = `${DONE[action]} ${result.from} into ${result.into}${cameOver(result)}`;
+
     return `${done} — \`${command(`${action} --undo`, db)}\` takes it back`;
   });
 }

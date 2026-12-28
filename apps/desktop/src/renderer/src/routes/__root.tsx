@@ -19,6 +19,7 @@ export const Route = createRootRoute({
  */
 function RootRouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
+
   return (
     <div className="flex h-screen items-center justify-center bg-background p-6 text-foreground" role="alert">
       <Card className="w-full max-w-lg">

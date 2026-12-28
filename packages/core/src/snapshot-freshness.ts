@@ -37,6 +37,7 @@ export async function readDbWriteCount(connector: PgConnector, dbName: string): 
       "SELECT (tup_inserted + tup_updated + tup_deleted)::text AS writes FROM pg_stat_database WHERE datname = $1",
       [dbName]
     );
+
     return rows[0]?.writes ?? null;
   });
 }
@@ -45,6 +46,7 @@ function parseCount(value: string | null | undefined): bigint | null {
   if (value === null || value === undefined || !/^\d+$/.test(value)) {
     return null;
   }
+
   return BigInt(value);
 }
 
@@ -53,12 +55,15 @@ export function snapshotDataFreshness(snapshotMeta: DbMeta, baseWrites: string |
   const snapshotAt = snapshotMeta.snapshotAt ?? null;
   const then = parseCount(snapshotMeta.baseWrites);
   const now = parseCount(baseWrites);
+
   if (then === null || now === null || now < then) {
     return { changedRows: null, snapshotAt, state: "unknown" };
   }
+
   if (now === then) {
     return { changedRows: null, snapshotAt, state: "fresh" };
   }
+
   return { changedRows: Number(now - then), snapshotAt, state: "stale" };
 }
 
@@ -68,6 +73,8 @@ export async function readSnapshotDataFreshness(connector: PgConnector, naming: 
     readDbMetas(connector, [naming.snapshotDbName]),
     readDbWriteCount(connector, naming.baseDbName),
   ]);
+
   const meta = metas.get(naming.snapshotDbName);
+
   return meta === undefined ? null : snapshotDataFreshness(meta, baseWrites);
 }

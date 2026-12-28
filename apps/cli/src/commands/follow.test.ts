@@ -24,8 +24,10 @@ const env = (file = ".env.local"): string => readFileSync(join(repo, file), "utf
 /** What the hook says after a switch to `branch`. */
 async function follow(branch: string, ...options: string[]): Promise<string[]> {
   const said: string[] = [];
+
   git(repo, "switch", "-q", ...options, branch);
   await followSwitch({ err: (line: string) => said.push(line) } as unknown as Io, repo, true);
+
   return said;
 }
 
@@ -50,11 +52,15 @@ describe("branchkit run on the base, without the server", () => {
   async function run(): Promise<{ said: string[]; values: Array<string | null> }> {
     const said: string[] = [];
     const file = join(dir, "values");
+
     const script = `const { DATABASE_URL: a = null, TOOLS_URL: b = null } = process.env;
       require("node:fs").writeFileSync(${JSON.stringify(file)}, JSON.stringify([a, b]))`;
+
     clearGitCaches();
     const io = { err: (line: string) => said.push(line) } as unknown as Io;
+
     expect(await runCli(["--worktree", repo, "run", "--", process.execPath, "-e", script], io)).toBe(0);
+
     return { said, values: JSON.parse(readFileSync(file, "utf8")) as Array<string | null> };
   }
 
@@ -79,6 +85,7 @@ describe("branchkit run on the base, without the server", () => {
     vi.stubEnv("TOOLS_URL", url("shop_dev_tools"));
     writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url(DB)}\n`);
     const inFile = await run();
+
     expect(inFile.values).toEqual([url("shop_development"), url("shop_dev_tools")]);
     expect(inFile.said[0]).toContain(`warning: DATABASE_URL in .env.local leads to ${DB}, not to shop_development.`);
 
@@ -86,6 +93,7 @@ describe("branchkit run on the base, without the server", () => {
     vi.stubEnv("DATABASE_URL", url(DB));
     writeFileSync(join(repo, ".env.local"), `DATABASE_URL=${url("shop_development")}\n`);
     const inShell = await run();
+
     expect(inShell.values).toEqual([url("shop_development"), url("shop_dev_tools")]);
     expect(inShell.said[0]).toBe(`warning: DATABASE_URL in this shell leads to ${DB}, not to shop_development`);
   });
@@ -103,6 +111,7 @@ describe("following a git switch", () => {
     writeFileSync(join(repo, "api", ".env.shared"), `API_DATABASE_URL=${url("shop_development")}\n`);
     git(repo, "add", "-f", "api/.env.shared");
     const said = (await follow("feature/a")).join("\n");
+
     expect(said).toContain("API_DATABASE_URL in api/.env.shared");
     expect(said).not.toContain("Restart your app");
     expect(env()).toBe(`DATABASE_URL=${url(DB)}\n`);
@@ -110,12 +119,14 @@ describe("following a git switch", () => {
 
   it("points the env files to the branch's database and gives them back as they were, without the server", async () => {
     const mine = `# local\nexport DATABASE_URL="${url("shop_development")}?schema=public" # base\nTOOLS=${url("shop_dev_tools")}\n`;
+
     writeFileSync(join(repo, ".env.local"), mine);
 
     expect(await follow("feature/a")).toEqual([
       `.env.local: DATABASE_URL → ${DB}`,
       `branchkit: feature/a uses ${DB}. Restart your app, unless you started it with \`branchkit run\`: that does it for you`,
     ]);
+
     expect(env()).toBe(mine.replace("shop_development", DB));
     expect((await follow("main"))[0]).toBe(".env.local: DATABASE_URL → shop_development");
     expect(env()).toBe(mine);
@@ -154,10 +165,13 @@ describe("following a git switch", () => {
 
     await follow("main");
     const staging = "DATABASE_URL=postgres://staging.example.com/shop\n";
+
     writeFileSync(join(repo, ".env.local"), staging);
+
     expect(await follow("feature/a")).toEqual([
       expect.stringMatching(/^warning: DATABASE_URL in \.env\.local still leads to another database .+ start the app with `branchkit run/),
     ]);
+
     expect(env()).toBe(staging);
   });
 
@@ -169,9 +183,11 @@ describe("following a git switch", () => {
 
   it("does nothing on a detached HEAD, in a worktree, for a checkout of files, or without a saved setup", async () => {
     const text = `DATABASE_URL=${url("shop_development")}\n`;
+
     writeFileSync(join(repo, ".env.local"), text);
     const io = { err: () => expect.unreachable() } as unknown as Io;
     const worktree = join(dir, "wt");
+
     git(repo, "worktree", "add", "-q", worktree, "feature/a");
     writeFileSync(join(worktree, ".env.local"), text);
     await followSwitch(io, worktree, true);

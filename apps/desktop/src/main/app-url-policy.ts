@@ -21,9 +21,11 @@ export interface AppUrlPolicy {
 export function isAppRendererUrl(url: string, policy: AppUrlPolicy): boolean {
   try {
     const parsed = new URL(url);
+
     if (policy.rendererDevUrl) {
       return parsed.origin === new URL(policy.rendererDevUrl).origin;
     }
+
     return parsed.protocol === "file:" && parsed.pathname === pathToFileURL(policy.packagedIndexPath).pathname;
   } catch {
     return false;

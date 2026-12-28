@@ -151,21 +151,27 @@ export function kindOf(meta: DbMeta): DbKind | undefined {
   if (meta.kind !== undefined) {
     return meta.kind;
   }
+
   if (meta.checkpointOf !== undefined) {
     return "checkpoint";
   }
+
   if (meta.shadowOf !== undefined) {
     return "shadow";
   }
+
   if (meta.snapshotAt !== undefined) {
     return "snapshot";
   }
+
   // Of the two that can be restored, only a branch goes back to a checkpoint. That can be all a comment from then says: when
   // its database was dropped before the restore.
   const isRolledBack = meta.restoredFrom?.startsWith(CHECKPOINT_DB_PREFIX) ?? false;
+
   if (meta.clonedFrom !== undefined || meta.worktreeToken !== undefined || meta.start !== undefined || isRolledBack) {
     return "branch";
   }
+
   return meta.promotedFrom === undefined && meta.restoredFrom === undefined && meta.mergedFrom === undefined ? undefined : "base";
 }
 
@@ -184,10 +190,13 @@ const ORIGIN = ["clonedAt", "clonedFrom", "restoredFrom", "start"] as const;
  */
 function withoutForeignLink(meta: DbMeta): DbMeta {
   const kind = kindOf(meta);
+
   if ((kind !== undefined && kind !== "branch") || ORIGIN.some((key) => meta[key] !== undefined)) {
     return meta;
   }
+
   const isLink = (key: string): boolean => key === "kind" || key === "lastPromotedAt" || key.startsWith("worktree");
+
   return Object.fromEntries(Object.entries(meta).filter(([key]) => !isLink(key)));
 }
 
@@ -197,12 +206,15 @@ function withoutForeignLink(meta: DbMeta): DbMeta {
 function sanitizeDbMeta(parsed: Record<string, unknown>): DbMeta {
   const kind = isKind(parsed.kind) ? parsed.kind : undefined;
   const meta: DbMeta = kind === undefined ? {} : { kind };
+
   for (const key of kind === undefined ? Object.values(FIELDS).flat() : FIELDS[kind]) {
     const value = parsed[key];
+
     if (typeof value === "string") {
       meta[key] = value;
     }
   }
+
   return meta;
 }
 
@@ -216,8 +228,10 @@ export function parseDbMeta(comment: string | null): DbMeta {
   if (!comment) {
     return {};
   }
+
   try {
     const parsed = JSON.parse(comment);
+
     return typeof parsed === "object" && parsed !== null ? withoutForeignLink(sanitizeDbMeta(parsed as Record<string, unknown>)) : {};
   } catch {
     return {};
@@ -241,6 +255,7 @@ export async function setDbComment<K extends DbKind>(
 /** The statement behind {@link setDbComment}, for worktree-ops to run together with others. Without a `kind`, it says none. */
 export function dbCommentSql<K extends DbKind>(dbName: string, kind: K | undefined, meta: MetaOf<K>): string {
   assertSafeIdentifier("database name", dbName);
+
   return `COMMENT ON DATABASE "${dbName}" IS ${quoteLiteral(JSON.stringify({ version: VERSION, ...sanitizeDbMeta({ ...meta, kind }) }))};`;
 }
 
@@ -256,6 +271,7 @@ export async function readDbMeta(connector: PgConnector, dbName: string): Promis
       "SELECT pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = $1",
       [dbName]
     );
+
     return parseDbMeta(rows[0]?.comment ?? null);
   });
 }
@@ -265,11 +281,13 @@ export async function readDbMetas(connector: PgConnector, dbNames: string[]): Pr
   if (dbNames.length === 0) {
     return new Map();
   }
+
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string }>(
       "SELECT d.datname AS name, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d WHERE d.datname = ANY($1)",
       [dbNames]
     );
+
     return new Map(rows.map((row) => [row.name, parseDbMeta(row.comment)]));
   });
 }

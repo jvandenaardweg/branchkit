@@ -65,6 +65,7 @@ describe("parseChangelog", () => {
         "Bug Fixes": ["stop on ctrl+c"],
       },
     });
+
     expect(second).toEqual({
       version: "0.2.0",
       date: "2026-12-24",

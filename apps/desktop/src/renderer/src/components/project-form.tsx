@@ -89,6 +89,7 @@ const migrationFormValuesSchema = z
 
 /** {@link projectInputSchema} with its migration field replaced by the flat form shape above. */
 const projectFormSchema = projectInputSchema.extend({ migration: migrationFormValuesSchema });
+
 type ProjectFormValues = z.infer<typeof projectFormSchema>;
 
 const INJECTION_OPTIONS: ReadonlyArray<{ label: string; value: InjectionMode }> = [
@@ -112,6 +113,7 @@ const AUTO_FETCH_OPTIONS: ReadonlyArray<{ label: string; value: string }> = AUTO
 const KNOWN_TARGET_FILES = [".env.local", ".env", ".env.development.local", ".env.development", ".envrc"] as const;
 const TARGET_AUTO = "auto";
 const TARGET_CUSTOM = "custom";
+
 const TARGET_OPTIONS: ReadonlyArray<{ label: string; value: string }> = [
   { label: "Auto-detect (recommended)", value: TARGET_AUTO },
   ...KNOWN_TARGET_FILES.map((file) => ({ label: file === ".envrc" ? ".envrc (direnv)" : file, value: file })),
@@ -137,6 +139,7 @@ function fromSummary(initial: ProjectSummary): ProjectFormValues {
             migrationsPath: initial.migration.migrationsPath ?? DRIZZLE_MIGRATION_DEFAULTS.migrationsPath,
           }
         : { type: "none", ...PRISMA_MIGRATION_DEFAULTS };
+
   return {
     name: initial.name,
     repoDir: initial.repoDir,
@@ -168,6 +171,7 @@ function normalizeInjection(injection: ProjectInput["injection"]): ProjectInput[
   if (injection.mode === "command") {
     return { mode: "command", command: injection.command, key: injection.key || undefined };
   }
+
   if (injection.mode === "file") {
     return {
       mode: "file",
@@ -177,6 +181,7 @@ function normalizeInjection(injection: ProjectInput["injection"]): ProjectInput[
       format: injection.autoDetect ? undefined : (injection.format ?? "dotenv"),
     };
   }
+
   return { mode: "display" };
 }
 
@@ -187,6 +192,7 @@ function normalizeInjection(injection: ProjectInput["injection"]): ProjectInput[
  */
 function InjectionPreviewCallout({ preview, envKey }: { preview: InjectionPreview | null; envKey: string }) {
   const key = envKey.trim() || "DATABASE_URL";
+
   return (
     <div className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs">
       {preview ? (
@@ -225,6 +231,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // the name the main process previously derived.
   const connection = watch("baseConnectionString");
   const derivedBaseDb = watch("naming.baseDbName");
+
   useEffect(() => {
     setValue("naming.baseDbName", dbNameFromConnectionString(connection ?? "") ?? initial.naming.baseDbName);
   }, [connection, setValue, initial.naming.baseDbName]);
@@ -256,11 +263,14 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // user actually switches adapter (not on the initial mount, where they already hold
   // fromSummary's values).
   const previousMigrationType = useRef(migrationType);
+
   useEffect(() => {
     if (previousMigrationType.current === migrationType) {
       return;
     }
+
     previousMigrationType.current = migrationType;
+
     if (migrationType === "prisma") {
       setValue("migration.migrateStrategy", PRISMA_MIGRATION_DEFAULTS.migrateStrategy);
       setValue("migration.migrationsPath", PRISMA_MIGRATION_DEFAULTS.migrationsPath);
@@ -269,6 +279,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
       setValue("migration.migrationsPath", DRIZZLE_MIGRATION_DEFAULTS.migrationsPath);
     }
   }, [migrationType, setValue]);
+
   const injectionMode = watch("injection.mode");
   const injectionKey = watch("injection.key");
   const injectionAutoDetect = watch("injection.autoDetect");
@@ -280,6 +291,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // in main over IPC (the renderer can't scan the worktree).
   const [injectionPreview, setInjectionPreview] = useState<InjectionPreview | null>(null);
   const previewActive = injectionMode === "file" && injectionAutoDetect;
+
   useIpcResult(
     () => (previewActive ? window.api.projects.previewInjection(initial.id) : Promise.resolve(null)),
     setInjectionPreview,
@@ -320,10 +332,13 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
         provisioning: values.provisioning,
         autoFetchIntervalMinutes: values.autoFetchIntervalMinutes ?? 0,
       };
+
       if (savedResetTimer.current) {
         clearTimeout(savedResetTimer.current);
       }
+
       setSaveState("saving");
+
       try {
         await onSubmit(input);
         setSaveState("saved");
@@ -336,13 +351,16 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     // Invalid: surface nothing new here — the field/nav errors already show why.
     () => setSaveState("idle")
   );
+
   const commitRef = useRef(commit);
+
   commitRef.current = commit;
 
   const scheduleSave = useCallback(() => {
     if (saveTimer.current) {
       clearTimeout(saveTimer.current);
     }
+
     saveTimer.current = setTimeout(() => {
       void commitRef.current();
     }, 500);
@@ -355,8 +373,10 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
       if (!name || name === "baseConnectionString" || name === "naming.baseDbName") {
         return;
       }
+
       scheduleSave();
     });
+
     return () => sub.unsubscribe();
   }, [watch, scheduleSave]);
 
@@ -365,6 +385,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
       if (saveTimer.current) {
         clearTimeout(saveTimer.current);
       }
+
       if (savedResetTimer.current) {
         clearTimeout(savedResetTimer.current);
       }
@@ -376,6 +397,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   // sticky so choosing it keeps the text input open even while the typed path happens
   // to match a known file name.
   const [customTarget, setCustomTarget] = useState(false);
+
   const targetChoice = injectionAutoDetect
     ? TARGET_AUTO
     : customTarget || !KNOWN_TARGET_FILES.includes(injectionTargetFile as (typeof KNOWN_TARGET_FILES)[number])
@@ -386,13 +408,18 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     if (value === TARGET_AUTO) {
       setValue("injection.autoDetect", true);
       setCustomTarget(false);
+
       return;
     }
+
     setValue("injection.autoDetect", false);
+
     if (value === TARGET_CUSTOM) {
       setCustomTarget(true);
+
       return;
     }
+
     setCustomTarget(false);
     setValue("injection.targetFile", value);
     // Auto-pick the format that matches the file (.envrc is a shell script); still
@@ -402,6 +429,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
 
   const browseRepoDir = async () => {
     const picked = await window.api.pickDirectory({ defaultPath: getValues("repoDir") });
+
     if (picked) {
       setValue("repoDir", picked, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
     }
@@ -413,13 +441,17 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   const browseMigrationsPath = async () => {
     const repoDir = getValues("repoDir");
     const picked = await window.api.pickDirectory({ defaultPath: repoDir, relativeTo: repoDir });
+
     if (picked === null) {
       return;
     }
+
     if (!picked || picked.startsWith("..")) {
       setError("migration.migrationsPath", { message: "choose a folder inside the repository" });
+
       return;
     }
+
     setValue("migration.migrationsPath", picked, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
   };
 
@@ -427,8 +459,10 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     if (!connection) {
       return;
     }
+
     setTesting(true);
     setTestResult(null);
+
     try {
       setTestResult(await window.api.projects.testConnection(connection));
     } finally {
@@ -437,6 +471,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
   };
 
   const errors = formState.errors;
+
   const sectionError: Record<ProjectSection, boolean> = {
     project: Boolean(errors.name),
     git: Boolean(errors.repoDir),
@@ -446,6 +481,7 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
     provisioning: Boolean(errors.provisioning),
     integrations: false,
   };
+
   const sectionMeta: { value: ProjectSection; label: string; description: string; icon: SettingsNavItem["icon"] }[] = [
     {
       value: "project",
@@ -490,12 +526,14 @@ export function ProjectForm({ initial, section, onClose, onSectionChange, onSubm
       description: "Backstop automation for worktrees created outside a hook.",
     },
   ];
+
   const nav: SettingsNavItem[] = sectionMeta.map((meta) => ({
     value: meta.value,
     label: meta.label,
     icon: meta.icon,
     error: sectionError[meta.value],
   }));
+
   const activeMeta = sectionMeta.find((meta) => meta.value === section) ?? sectionMeta[0];
 
   return (
@@ -785,6 +823,7 @@ function ConnectionTestResult({ result }: { result: TestConnectionResult }) {
       </Notice>
     );
   }
+
   return (
     <span className="flex flex-col gap-1.5 text-xs">
       <span className="text-green">

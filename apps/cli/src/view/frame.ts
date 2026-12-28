@@ -14,6 +14,7 @@ import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 /** The status line for installed pg tools that can't serve the server, with the install key when there is a fix. */
 export function toolsIssueText(issue: ToolsIssue): string {
   const fix = issue.install ? `press i to install them with Homebrew` : "install them, or set BRANCHKIT_PG_DIR";
+
   return `Postgres ${issue.serverMajor} client tools missing (${issue.found}) — backup and promote can't run. ${fix[0].toUpperCase()}${fix.slice(1)}.`;
 }
 
@@ -28,9 +29,11 @@ export function emptyHint(dbs: TreeDb[], { branchWithoutDb }: Pick<Scope, "branc
   if (dbs.some((db) => db.role === "branch")) {
     return [];
   }
+
   if (branchWithoutDb !== null) {
     return ["No branch databases yet.", `Press enter to give ${branchWithoutDb} its own, or run \`branchkit new\`.`];
   }
+
   return dbs.some((db) => db.role === "worktree")
     ? ["No branch databases yet.", "Select a worktree and press enter, or run `branchkit new` in it."]
     : [
@@ -46,6 +49,7 @@ const cutTo = (lines: string[], room: number): string[] => (lines.length > room 
 /** A page in place of the tree: `body`, cut to the height, over a `footer` that always stays in view. */
 function pageLines(body: string[], footer: string[], width: number, height: number): string[] {
   const lines = [...cutTo(body, Math.max(1, height - footer.length - 1)), "", ...footer];
+
   return lines.slice(-height).map((line) => clip(` ${line}`, lineWidth(width)));
 }
 
@@ -69,6 +73,7 @@ export function planLines(view: PlanView, color: boolean, width: number, height:
   const notes = view.notes.flatMap((line) => wrap(line, room));
   // The notes leave room for the prompt, a line of the body and the blank under it.
   const footer = [...cutTo(notes, Math.max(1, height - prompt.length - 2)), ...prompt];
+
   // The lines of the comparison are columns: cut, not folded.
   return pageLines(view.body, footer, width, height);
 }
@@ -85,6 +90,7 @@ export function updateLines(
   const room = Math.max(20, lineWidth(width) - 2);
   const title = paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`);
   const question = `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`;
+
   return pageLines([title, "", ...release.notes.flatMap((line) => wrap(line, room))], [question], width, height);
 }
 
@@ -128,6 +134,7 @@ const MOVE_HELP: KeyHelp[] = [
 /** The view's help, in place of the tree until a key is pressed. */
 export function helpLines(color: boolean, width: number): string[] {
   const paint = painter(color);
+
   const keys: KeyHelp[] = [
     ["↑↓  j k", "select a row"],
     ["enter", "what you can do with it"],
@@ -139,12 +146,15 @@ export function helpLines(color: boolean, width: number): string[] {
     ["?", "this help"],
     ["q", "quit (ctrl+c also while an action runs)"],
   ];
+
   const notes = [
     "What loses data asks first: y confirms, any other key cancels.",
     "While you type a name: Enter saves it, Esc cancels, ctrl+u clears it.",
     "⌂ marks the worktree you are in.",
   ];
+
   const room = Math.max(20, lineWidth(width) - 2);
+
   return [
     ` ${paint("bold", "Keys")}`,
     "",
@@ -161,15 +171,19 @@ export function helpLines(color: boolean, width: number): string[] {
 export function actionLines(title: string, actions: Action[], at: number, color: boolean, width: number, height: number): string[] {
   const paint = painter(color);
   const labelWidth = Math.max(...actions.map(({ label }) => label.length));
+
   const rows = actions.map(({ about, label, locked }, index) => {
     const text = `${label.padEnd(labelWidth)}  `;
     const said = locked ? "waits for what is running" : about;
+
     return `${index === at ? paint("cyan", "❯") : " "} ${locked ? paint("dim", text) : text}${paint("dim", said)}`;
   });
+
   // The title and the keys take four lines. On a short terminal, the list goes along with the cursor.
   const room = Math.max(1, height - 4);
   const top = Math.max(0, Math.min(at - Math.floor(room / 2), rows.length - room));
   const keys = keyLine(color, ["↑↓", "select"], ["enter", "do it"], ["esc", "back"]);
+
   return pageLines([paint("bold", title), "", ...rows.slice(top, top + room)], [keys], width, height);
 }
 
@@ -184,10 +198,13 @@ function fitHeader(facts: string[], width: number, paint: Parameters<typeof head
   if (textWidth(facts.join("  ·  ")) <= width) {
     return headerLine(facts, paint);
   }
+
   let count = facts.length;
+
   while (count > 1 && textWidth(facts.slice(0, count).join(" · ")) > width) {
     count -= 1;
   }
+
   return count > 1 || textWidth(facts[0]) <= width ? headerLine(facts.slice(0, count), paint, " · ") : paint("bold", cut(facts[0], width));
 }
 
@@ -205,11 +222,13 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   // made again after every command.
   const offers = frame.offers ?? [];
   let moves = [...MOVE_HELP, ...offers];
+
   for (const dropped of ["ctrl+r", "/", "↑↓", ...offers.map(([key]) => key).toReversed(), "enter"]) {
     if (textWidth(keyLine(false, ...moves)) >= width) {
       moves = moves.filter(([key]) => key !== dropped);
     }
   }
+
   // header, blank, columns, …rows…, rule, …panel…, rule, keys, blank, …status…
   // The status spot holds a line per running action, then the prompt or last outcome: it
   // grows upward while actions run in parallel and shrinks back when they finish.
@@ -217,24 +236,30 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     ...frame.busy.flatMap((line) => fold(line).map((part) => paint("cyan", part))),
     ...(frame.prompt ? promptLines(frame.prompt, paint, width) : []),
   ];
+
   if (status.length === 0) {
     status.push("");
   }
+
   const fixed = 7 + status.length;
   // On a short terminal the tree comes first: the panel keeps only its title.
   const panelHeight = height - fixed - DETAIL_HEIGHT < MIN_TREE_ROWS ? 1 : DETAIL_HEIGHT;
   const room = Math.max(1, height - fixed - panelHeight);
   let top = Math.min(frame.top, Math.max(0, frame.rows.length - room));
+
   if (frame.selected < top) {
     top = frame.selected;
   } else if (frame.selected >= top + room) {
     top = frame.selected - room + 1;
   }
+
   const visible = frame.rows.slice(top, top + room).map((row, index) => {
     const selected = top + index === frame.selected;
+
     // Two gutter columns that never share a meaning: the cursor, then where you are.
     return `${selected ? paint("cyan", "❯") : " "} ${top + index === frame.here ? paint("green", "⌂") : " "} ${row}`;
   });
+
   // Under the row gutter, like the names above it.
   const hint = (frame.empty ?? []).flatMap((line) => (textWidth(line) <= width - 4 ? [line] : wrap(line, Math.max(8, width - 4))));
   // Never at the cost of a row, nor of the panel: only into room the tree leaves free.
@@ -245,15 +270,18 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   const labelWidth = Math.max(0, ...frame.details.map((detail) => detail.label.length));
   // A long URL or path loses its middle: its start and its end are what tell it apart.
   const valueWidth = Math.max(8, width - labelWidth - 3);
+
   const panel = [
     ...frame.details.map(({ label, value }) => {
       const shown = shorten(value, valueWidth);
+
       return label === ""
         ? ` ${paint("bold", value)}`
         : ` ${paint("dim", label.padEnd(labelWidth))}  ${shown === NO_VALUE ? paint("dim", shown) : shown}`;
     }),
     ...Array.from({ length: Math.max(0, DETAIL_HEIGHT - frame.details.length) }, () => ""),
   ].slice(0, panelHeight);
+
   const lines = [
     // The position is cut last: it is the only sign that rows are out of view.
     fitHeader(frame.header, width - position.length, paint) + paint("dim", position),
@@ -268,6 +296,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
     "",
     ...status,
   ];
+
   // Too many only when a single row and the panel's title are left. What goes, first to last: the blank lines, the rules,
   // the names of the columns, the title, the header and the view's own keys.
   const below = 3 + visible.length + empty.length;
@@ -275,6 +304,7 @@ export function layoutFrame(frame: Frame, height: number): { lines: string[]; to
   const spare = [moveAt + 1, 1, below, below + 1 + panel.length, 2, below + 1, 0, moveAt];
   const gone = new Set(spare.slice(0, Math.max(0, lines.length - height)));
   const shown = lines.filter((_, index) => !gone.has(index)).slice(-height);
+
   return { lines: shown.map((line) => clip(line, width)), top };
 }
 
@@ -288,6 +318,7 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
     case "confirm": {
       const lines = wrap(`${prompt.question} [y/N]`, width);
       const last = (lines.pop() as string).slice(0, -"[y/N]".length);
+
       return [...lines.map((line) => paint("yellow", line)), `${paint("yellow", last)}${paint("bold", "[y/N]")}`];
     }
     case "input": {
@@ -295,6 +326,7 @@ function promptLines(prompt: Prompt, paint: Paint, width: number): string[] {
       const room = Math.max(1, width - textWidth(prompt.label) - 3);
       const typed = `${prompt.label}: ${fieldText(prompt.value, prompt.cursor ?? prompt.value.length, room + 1, paint)}`;
       const fits = textWidth(prompt.label) + 2 + Math.min(textWidth(prompt.value), room) + 3 + help.length <= width;
+
       return fits ? [`${typed}  ${paint("dim", help)}`] : [typed, paint("dim", help)];
     }
     default: {

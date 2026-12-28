@@ -39,6 +39,7 @@ export function appDataRoot(
   if (platform === "darwin") {
     return join(home, "Library", "Application Support");
   }
+
   return env.XDG_CONFIG_HOME || join(home, ".config");
 }
 
@@ -49,6 +50,7 @@ export function appDataRoot(
  */
 export function cliProjectsPath(): string | null {
   const path = process.env.BRANCHKIT_CONFIG || join(appDataRoot(), "Branchkit", "cli-projects.json");
+
   return existsSync(path) ? path : null;
 }
 
@@ -62,8 +64,10 @@ export function readCliProjects(path: string | null = cliProjectsPath()): CliPro
   if (path === null) {
     return [];
   }
+
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as CliProjectsFile;
+
     return Array.isArray(parsed.projects) ? parsed.projects : [];
   } catch {
     return [];
@@ -82,6 +86,7 @@ export function safeRealpath(path: string): string {
 /** The app-exported entry for this repo, matched by canonicalized path. */
 export function resolveProjectEntry(entries: CliProjectEntry[], mainWorktreeRoot: string): CliProjectEntry | null {
   const root = safeRealpath(mainWorktreeRoot);
+
   return entries.find((entry) => safeRealpath(entry.repoDir) === root) ?? null;
 }
 
@@ -90,46 +95,57 @@ export function readEnvLine(filePath: string, key: string): string | null {
   if (!existsSync(filePath)) {
     return null;
   }
+
   for (const line of readFileSync(filePath, "utf8").split("\n")) {
     const match = line.match(new RegExp(`^\\s*${key}\\s*=\\s*(.+)\\s*$`));
+
     if (match) {
       // Tolerate quoted values (dotenv style).
       return match[1].replace(/^["']|["']$/g, "");
     }
   }
+
   return null;
 }
 
 /** Resolve the connection string per the secret-resolution order above. */
 export function resolveConnectionString(mainWorktreeRoot: string, urlFlag?: string): string {
   const url = urlFlag || process.env.DATABASE_URL || readEnvLine(join(mainWorktreeRoot, ".env"), "DATABASE_URL");
+
   if (!url) {
     throw new RefusalError(
       `no connection string found — pass --url, set DATABASE_URL, or add a DATABASE_URL line to ${join(mainWorktreeRoot, ".env")}`,
       { code: "NO_CONNECTION_STRING" }
     );
   }
+
   if (!dbNameFromConnectionString(url)) {
     throw new RefusalError("connection string must be a postgres:// URL that includes a database name (used as the base database)", {
       code: "BAD_CONNECTION_STRING",
     });
   }
+
   return url;
 }
 
 /** App-free defaults when no cli-projects.json entry covers this repo. */
 export async function fallbackEntry(repoDir: string, connectionString: string): Promise<CliProjectEntry> {
   const baseDbName = dbNameFromConnectionString(connectionString);
+
   if (!baseDbName) {
     throw new Error("connection string has no database name");
   }
+
   // One memoized lister across both adapter walks, so each directory is readdir'd once.
   const memo = memoizeListDirEntries(readDirEntries);
+
   const [prismaMigrationsPath, drizzleMigrationsPath] = await Promise.all([
     findPrismaMigrationsPath(repoDir, memo),
     findDrizzleMigrationsPath(repoDir, memo),
   ]);
+
   let migration: CliProjectEntry["migration"];
+
   if (prismaMigrationsPath) {
     migration = { type: "prisma", migrationsPath: prismaMigrationsPath };
   } else if (drizzleMigrationsPath) {
@@ -137,6 +153,7 @@ export async function fallbackEntry(repoDir: string, connectionString: string): 
   } else {
     migration = { type: "none" };
   }
+
   return {
     repoDir,
     naming: defaultNamingForBase(baseDbName),

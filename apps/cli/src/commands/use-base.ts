@@ -10,13 +10,16 @@ import { holderOf, rememberUrl, reportRedirect, sameBranch, withTarget } from ".
 /** `use-base` — keep this worktree on the shared base database, and remember that so nothing asks again. */
 export async function runUseBase(globals: Globals, io: Io): Promise<void> {
   const place = await locateRepo(folderOf(globals));
+
   await withTarget({ ...globals, place: { ...place, identity: onBaseAnyhow(place.identity) } }, io, async (target) => {
     const { checkout, naming } = target;
     const { baseDbName } = naming;
     const refusal = "refusal" in checkout ? checkout.refusal : null;
     const redirect = await chooseBase(target, checkout);
+
     reportRedirect(redirect, baseDbName, io);
     await rememberUrl(target, globals);
+
     print(
       globals,
       io,

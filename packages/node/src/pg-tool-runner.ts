@@ -26,7 +26,9 @@ export function pgPlatformArchDir(platform: NodeJS.Platform = process.platform, 
     // misleading "pg binaries are missing for linux-x64" on e.g. win32.
     throw new CodedError(`unsupported platform ${platform} — bundled pg tools ship for darwin and linux only`, { code: "NO_PG_TOOLS" });
   }
+
   const a = arch === "arm64" ? "arm64" : "x64";
+
   return `${platform}-${a}`;
 }
 
@@ -43,7 +45,9 @@ export function loaderEnv(
   if (!libDir) {
     return {};
   }
+
   const key = platform === "darwin" ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH";
+
   return { [key]: [libDir, base[key]].filter(Boolean).join(":") };
 }
 
@@ -52,6 +56,7 @@ export function availablePgMajorsAt(pgRootDir: string): number[] {
   if (!existsSync(pgRootDir)) {
     return [];
   }
+
   return readdirSync(pgRootDir)
     .filter((name) => /^\d+$/.test(name))
     .map(Number)
@@ -65,12 +70,14 @@ export function pgBinDirAt(pgRootDir: string, major: number): string {
 
 function toolPath(pgRootDir: string, tool: PgTool, major: number): string {
   const candidate = join(pgBinDirAt(pgRootDir, major), tool);
+
   if (!existsSync(candidate)) {
     throw new CodedError(
       `bundled ${tool} not found at ${candidate} — pg binaries are missing for ${pgPlatformArchDir()}. Run \`pnpm vendor:pg\` on a matching host.`,
       { code: "NO_PG_TOOLS" }
     );
   }
+
   return candidate;
 }
 
@@ -97,16 +104,20 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1000) {
     return `${bytes} B`;
   }
+
   const units = ["kB", "MB", "GB", "TB"];
   let value = bytes;
   let unit = "";
+
   for (const next of units) {
     value /= 1000;
     unit = next;
+
     if (value < 1000) {
       break;
     }
   }
+
   return `${value.toFixed(1)} ${unit}`;
 }
 
@@ -119,7 +130,9 @@ export function formatProgress(bytes: number, totalBytes: number | null): string
   if (!totalBytes || totalBytes <= 0) {
     return `${formatBytes(bytes)} copied`;
   }
+
   const percent = Math.min(99, Math.round((bytes / totalBytes) * 100));
+
   return `${formatBytes(bytes)} / ~${formatBytes(totalBytes)} (${percent}%)`;
 }
 
@@ -152,15 +165,18 @@ export interface NodePgToolRunner extends PgToolRunner {
 export function createPgToolRunnerAt(pgRootDir: string, connectionString: string, options: PgToolRunnerOptions = {}): NodePgToolRunner {
   const { serverMajor = null, signal } = options;
   const major = pickPgMajor(availablePgMajorsAt(pgRootDir), serverMajor);
+
   if (major === null) {
     throw new RefusalError(`no bundled pg tools found under ${pgRootDir} — run \`pnpm vendor:pg\` on a ${pgPlatformArchDir()} host.`, {
       code: "NO_PG_TOOLS",
     });
   }
+
   const params = pgConnectionParams(connectionString);
   // A password that is missing is an error: nobody sees the question for it.
   const server = ["-h", params.host, "-p", String(params.port), "-U", params.user, "--no-password"];
   const libDir = join(pgRootDir, String(major), "lib");
+
   const env = {
     ...process.env,
     // That is the name of an app, when `branchkit run` started this. The tools have their own.
@@ -176,6 +192,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
   return {
     dumpSchema(db: string): Promise<string> {
       const args = [...server, "--schema-only", "--no-owner", "--no-privileges", "--lock-wait-timeout=1000", db];
+
       return new Promise((resolve, reject) => {
         execFile(toolPath(pgRootDir, "pg_dump", major), args, { env, maxBuffer: 1 << 28, signal }, (error, stdout, stderr) => {
           if (error) {
@@ -192,18 +209,23 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
       onEvent({ type: "log", data: `using bundled pg tools v${major}${serverMajor === null ? "" : ` for server v${serverMajor}`}` });
       // Resolved lazily off the hot path; a failed size probe must never fail the copy.
       let totalBytes: number | null = null;
+
       const sizeProbe = options.sourceSizeBytes?.(fromDb).then(
         (size) => {
           totalBytes = size;
         },
         () => {}
       );
+
       void sizeProbe;
+
       return new Promise<void>((resolve, reject) => {
         if (signal?.aborted) {
           reject(new Error("action cancelled"));
+
           return;
         }
+
         // --compress=0: gzip-6 dominates dump CPU and buys nothing on a local loopback pipe.
         const dumpArgs = [...server, "-Fc", "--compress=0", fromDb];
         const restoreArgs = [...server, "--no-owner", "--no-privileges", "-d", toDb];
@@ -211,6 +233,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         const restore = spawn(toolPath(pgRootDir, "pg_restore", major), restoreArgs, { env, stdio: ["pipe", "pipe", "pipe"] });
 
         let settled = false;
+
         const settle = (fn: () => void) => {
           if (!settled) {
             settled = true;
@@ -218,6 +241,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
             fn();
           }
         };
+
         const fail = (error: Error) => settle(() => reject(error));
 
         const onAbort = () => {
@@ -225,6 +249,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
           restore.kill("SIGTERM");
           fail(new Error("action cancelled"));
         };
+
         signal?.addEventListener("abort", onAbort, { once: true });
 
         dump.on("error", fail);
@@ -238,6 +263,7 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         restore.stdin.on("error", fail);
         dump.stderr.on("data", (chunk: Buffer) => streamStderr(onEvent, chunk));
         let restoreErrors = "";
+
         restore.stderr.on("data", (chunk: Buffer) => {
           restoreErrors += chunk.toString();
           streamStderr(onEvent, chunk);
@@ -248,31 +274,40 @@ export function createPgToolRunnerAt(pgRootDir: string, connectionString: string
         // Throttled so a fast local copy doesn't flood the event stream.
         let bytes = 0;
         let lastEmit = 0;
+
         dump.stdout.on("data", (chunk: Buffer) => {
           bytes += chunk.length;
           const now = Date.now();
+
           if (now - lastEmit >= progressIntervalMs) {
             lastEmit = now;
             onEvent({ type: "progress", step: "dump-restore", bytes, totalBytes, data: formatProgress(bytes, totalBytes) });
           }
         });
+
         dump.stdout.pipe(restore.stdin);
 
         // A failed dump must not read as success because pg_restore exits 0 on truncated
         // input, whichever of the two ends first: it takes a 0 of both.
         const running = new Set<PgTool>(["pg_dump", "pg_restore"]);
+
         const ended = (tool: PgTool, other: ChildProcess) => (code: number | null) => {
           const isComplete = code === 0 || (tool === "pg_restore" && code === 1 && onlyTimeoutRefused(restoreErrors));
+
           if (!isComplete) {
             other.kill();
             fail(new CodedError(`${tool} exited with code ${code}`, { code: "PG_TOOLS_FAILED" }));
+
             return;
           }
+
           running.delete(tool);
+
           if (running.size === 0) {
             settle(resolve);
           }
         };
+
         dump.on("close", ended("pg_dump", restore));
         restore.on("close", ended("pg_restore", dump));
       });

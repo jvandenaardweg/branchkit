@@ -63,9 +63,11 @@ const COMMANDS: Killed[] = [
     async before({ branchkit, rows, sql }, nth) {
       await branchkit("rm --yes");
       const [{ name }] = await sql("base", "SELECT current_database() || '_snapshot' AS name");
+
       await sql("base", `DROP DATABASE IF EXISTS "${String(name)}"`);
       await sql("base", change(nth));
       const { base } = await rows();
+
       return { base, branch: base };
     },
     line: "new",
@@ -76,6 +78,7 @@ const COMMANDS: Killed[] = [
       await branchkit("rm --yes");
       await sql("base", change(nth));
       const { base } = await rows();
+
       return { base, branch: base };
     },
     line: "new",
@@ -85,6 +88,7 @@ const COMMANDS: Killed[] = [
       await sql("base", change(nth));
       await sql("branch", "UPDATE product SET name = 'mine'");
       const { base } = await rows();
+
       return { base, branch: base };
     },
     line: "reset --yes",
@@ -94,8 +98,11 @@ const COMMANDS: Killed[] = [
       if (nth === 1) {
         await branchkit("checkpoint save lamps");
       }
+
       const saved = await rows();
+
       await sql("branch", change(nth));
+
       return saved;
     },
     line: "checkpoint restore lamps --yes",
@@ -105,6 +112,7 @@ const COMMANDS: Killed[] = [
       await sql("branch", change(nth));
       await sql("base", "INSERT INTO product (name) VALUES ('only here')");
       const { branch } = await rows();
+
       return { base: String(branch), branch };
     },
     keepsBase: true,
@@ -115,6 +123,7 @@ const COMMANDS: Killed[] = [
       await sql("branch", change(nth));
       await sql("base", `UPDATE product SET name = 'chair ${nth}' WHERE id = 2`);
       const { branch } = await rows();
+
       return { base: String(branch).replace("2 chair", `2 chair ${nth}`), branch };
     },
     line: "merge add-sale --yes",
@@ -125,7 +134,9 @@ const COMMANDS: Killed[] = [
       await sql("branch", change(nth));
       await sql("base", `UPDATE product SET name = 'chair ${nth}' WHERE id = 2`);
       const old = await rows();
+
       await branchkit("merge add-sale --yes", "main");
+
       return old;
     },
     line: "merge --undo --yes",
@@ -138,17 +149,24 @@ const COMMANDS: Killed[] = [
 async function killAt(command: ChildProcess, nth: number, door: Door): Promise<{ at: string | null; ran: Ran }> {
   let at: string | null = null;
   let left = nth;
+
   door.lets = (text) => {
     left -= LASTS.test(text) ? 1 : 0;
+
     if (left > 0 || at !== null) {
       return true; // The Postgres tools that it started go on for a moment.
     }
+
     command.kill("SIGKILL");
     at = text;
+
     return false;
   };
+
   const ran = await ended(command);
+
   door.lets = () => true;
+
   return { at, ran };
 }
 
@@ -160,6 +178,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
   beforeAll(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-killed-")));
   });
+
   afterAll(() => {
     rmSync(tmp, { force: true, recursive: true });
   });
@@ -175,6 +194,7 @@ describe.skipIf(major === null)("a command that is killed", () => {
       const computer = computerIn(dir);
       const { git, json, ok, run, start } = computer;
       const products = await makeProducts(computer, server, main, base, door.url);
+
       git(main, "worktree", "add", "-q", "-b", "add-sale", worktree);
 
       const between: Between = {
@@ -185,33 +205,45 @@ describe.skipIf(major === null)("a command that is killed", () => {
         }),
         sql: (on, text) => sql(on === "base" ? base : branch, text),
       };
+
       await between.branchkit("new");
 
       let nth = 0;
       let isKilled = true;
+
       while (isKilled) {
         nth += 1;
         const after = await before(between, nth);
         const old = await between.rows();
         const { at, ran } = await killAt(start(folder, `exec branchkit ${line}`), nth, door);
+
         isKilled = at !== null;
         const when = `killed at ${JSON.stringify(at)}`;
+
         expect(ran.code, `${when}: ${ran.err}`).toBe(isKilled ? -1 : 0);
         const now = await between.rows();
+
         expect([old, after], when).toContainEqual(now);
+
         if (isKilled) {
           const again = await run(folder, `branchkit ${line}`);
+
           expect(again.code, `${when}: ${again.err}`).toBeOneOf(refusesTwice && isDeepStrictEqual(now, after) ? [0, 2] : [0]);
         }
+
         expect(await between.rows(), when).toEqual(after);
         const all = await products.dbNames();
+
         if (keepsBase) {
           expect(await Promise.all(all.filter((name) => name.includes("_bak_")).map(products.rows)), when).toContain(old.base);
         }
+
         const { databases, startCopies } = (await json(worktree, "tree")) as Record<string, { name: string }[]>;
         const listed = [...databases, ...startCopies].map(({ name }) => name);
+
         expect(all.toSorted(), when).toEqual(listed.toSorted());
       }
+
       expect(nth).toBeGreaterThan(3);
     },
     // The slowest one took five minutes on an Intel Mac of GitHub.

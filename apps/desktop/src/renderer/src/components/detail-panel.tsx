@@ -98,12 +98,14 @@ export const DetailPanel = memo(function DetailPanel({
       reachable,
       slugCollisionBranches: wt.slugCollisionBranches,
     });
+
     // A deep link can name the data tab for a worktree whose trigger is disabled
     // (no DB / unreachable) — coerce to Overview instead of rendering a dead diff.
     const dataTabEnabled = wt.dbExists && reachable;
     // Another database closes an open question: what was asked was about the one before.
     const dialogKey = `${wt.path}:${wt.dbName}`;
     const activeTab = tab === "data" && !dataTabEnabled ? "overview" : tab;
+
     return (
       <section className="flex min-h-0 flex-1 flex-col bg-card">
         <PaneHeader
@@ -178,9 +180,11 @@ export const DetailPanel = memo(function DetailPanel({
   let body: ReactNode = null;
   let title: ReactNode = null;
   let actions: ReactNode = null;
+
   if (selectedId === "base" && graph.base) {
     title = <HeaderName name={graph.base.name} />;
     actions = <BaseLikeHeaderActions node={graph.base} />;
+
     body = (
       <BaseLikeDetail
         backups={graph.backups}
@@ -200,6 +204,7 @@ export const DetailPanel = memo(function DetailPanel({
   } else if (selectedId === "snapshot" && graph.snapshot) {
     title = <HeaderName name={graph.snapshot.name} />;
     actions = <BaseLikeHeaderActions node={graph.snapshot} />;
+
     body = (
       <BaseLikeDetail
         busy={busy}
@@ -212,6 +217,7 @@ export const DetailPanel = memo(function DetailPanel({
     );
   } else if (selectedId === "orphans" || selectedId?.startsWith("orphan:")) {
     title = <span className="font-medium text-foreground text-sm">Orphaned databases</span>;
+
     body = (
       <OrphansDetail
         busy={busy}

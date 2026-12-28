@@ -28,6 +28,7 @@ import { initUpdater } from "./updater";
 process.on("uncaughtException", (error) => {
   console.error("uncaughtException:", error);
 });
+
 process.on("unhandledRejection", (reason) => {
   console.error("unhandledRejection:", reason);
 });
@@ -41,6 +42,7 @@ let startHidden = shouldStartHidden({
   env: process.env,
   wasOpenedAtLogin: wasOpenedAtLoginLaunch(),
 });
+
 if (startHidden && process.platform === "darwin") {
   try {
     app.setActivationPolicy("accessory");
@@ -51,6 +53,7 @@ if (startHidden && process.platform === "darwin") {
     startHidden = false;
   }
 }
+
 // setActivationPolicy is macOS-only, so the reveal-time flip back must be too.
 let dockHidden = startHidden && process.platform === "darwin";
 
@@ -83,6 +86,7 @@ function createWindow(): BrowserWindow {
   // AppImages carry the icon themselves). Guarded: a missing generated asset must not
   // take down dev startup for a cosmetic touch.
   const devLinuxIcon = join(import.meta.dirname, "../../build/icon.png");
+
   if (rendererDevUrl && process.platform === "linux" && existsSync(devLinuxIcon)) {
     win.setIcon(devLinuxIcon);
   }
@@ -102,6 +106,7 @@ function createWindow(): BrowserWindow {
         console.error("RENDERER_ERROR:", message);
       }
     });
+
     win.webContents.on("render-process-gone", (_event, details) => {
       console.error("RENDERER_GONE:", details.reason);
     });
@@ -109,6 +114,7 @@ function createWindow(): BrowserWindow {
 
   win.on("ready-to-show", () => {
     win.show();
+
     // Smoke mode: launched by the validation script. Give React a beat to mount +
     // make its first IPC round-trip, then assert the app actually rendered and the
     // window.api bridge is present before exiting deterministically.
@@ -118,13 +124,16 @@ function createWindow(): BrowserWindow {
           const seen = await win.webContents.executeJavaScript(
             "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
           );
+
           console.log("BRANCHKIT_SMOKE_REPORT", seen);
           const parsed = JSON.parse(seen);
+
           console.log(parsed.rootChildren > 0 && parsed.hasApi ? "BRANCHKIT_SMOKE_OK" : "BRANCHKIT_SMOKE_FAIL");
           // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
           const majors = availablePgMajors();
           // `[].every()` is vacuously true — an empty bundle must read as a failure.
           const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
+
           console.log("BRANCHKIT_PGBIN", JSON.stringify({ majors, pgDump }));
           // The live provision + catalog-read path is covered by pg-client.integration.test.ts
           // (testcontainers Postgres), so the in-app smoke run stays a pure render/IPC check.
@@ -134,6 +143,7 @@ function createWindow(): BrowserWindow {
           app.exit(0);
         }
       };
+
       setTimeout(() => void report(), 700);
     }
   });
@@ -151,12 +161,14 @@ function createWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const { protocol } = new URL(url);
+
       if (protocol === "http:" || protocol === "https:") {
         void shell.openExternal(url);
       }
     } catch {
       // malformed URL — ignore
     }
+
     return { action: "deny" };
   });
 
@@ -186,24 +198,30 @@ function showMainWindow(): void {
   // can't wedge every future reveal — a window without focus beats no window.
   if (dockHidden) {
     dockHidden = false;
+
     try {
       app.setActivationPolicy("regular");
     } catch (error) {
       console.error("setActivationPolicy(regular) failed:", error);
     }
   }
+
   const existing = BrowserWindow.getAllWindows()[0];
+
   if (existing) {
     if (existing.isMinimized()) {
       existing.restore();
     }
+
     existing.show();
     existing.focus();
     // Belt-and-suspenders for the reuse path: show()/restore() on an already-visible
     // window may not fire the visibility events, so sync foreground explicitly.
     syncForeground();
+
     return;
   }
+
   createWindow();
 }
 
@@ -241,6 +259,7 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
     if (!startHidden) {
       createWindow();
     }
+
     initUpdater();
 
     // The tray keeps status glanceable when the window is closed and owns nothing the
@@ -256,11 +275,13 @@ if (process.env.BRANCHKIT_SMOKE !== "1" && !app.requestSingleInstanceLock()) {
       gitWatcherService.start();
       // A login-hidden launch has no window on screen → start in the background cadence.
       topologyService.setForeground(!startHidden);
+
       // Pause polling and watching while the machine sleeps; poll immediately on wake.
       powerMonitor.on("suspend", () => {
         topologyService.setSuspended(true);
         gitWatcherService.setSuspended(true);
       });
+
       powerMonitor.on("resume", () => {
         topologyService.setSuspended(false);
         gitWatcherService.setSuspended(false);

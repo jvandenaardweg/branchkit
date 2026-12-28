@@ -20,8 +20,10 @@ const smooth = (value: number) => clamp(value) ** 2 * (3 - 2 * clamp(value));
 /** The same numbers every time for the same seed. */
 function numbers(seed: number) {
   let last = seed;
+
   return () => {
     last = (last * 16_807) % 2_147_483_647;
+
     return last / 2_147_483_647;
   };
 }
@@ -55,6 +57,7 @@ const opening = (high: number, wide: number, shape: Pick<Shape, "step" | "deep" 
       (1 - high * smooth((x / width - 1 + wide) / wide) ** 1.3 - 0.054 * Math.sin(x / 95 + wave) - 0.032 * Math.sin(x / 41 + wave + 1)) +
     10,
 });
+
 const cardRise = (x: number, width: number) => smooth((x / width - 0.08) / 0.92);
 
 /** The stylesheet picks one of these with `--pile`, because it depends on the place and the size of the screen. */
@@ -86,6 +89,7 @@ const SHAPES = {
   opening: opening(0.62, 0.36, { step: 14, deep: 190, loose: 34 }),
   "opening-small": opening(0.26, 0.62, { step: 12, deep: 95, loose: 26 }),
 } satisfies Record<string, Shape>;
+
 export type Pile = keyof typeof SHAPES;
 
 interface Place {
@@ -106,19 +110,23 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
   const columns = Array.from({ length: Math.ceil(width / step) }, (_, i) => width - step / 2 - i * step);
   const rows = Array.from({ length: Math.floor(height / step) }, (_, i) => height - step / 2 - i * step);
   const squares: Square[] = [];
+
   if (gray) {
     // Some rows and columns have more of them than others.
     const [inColumn, inRow] = [columns.map(random), rows.map(random)];
+
     for (const [i, y] of rows.entries()) {
       for (const [j, x] of columns.entries()) {
         const [chance, extra] = [random(), random()];
         const alpha = 0.21 * smooth((x / width - 0.55) / 0.4) * (0.25 + extra * 0.75);
+
         if (alpha > 0 && chance < 0.1 + inColumn[j] * inRow[i] * 0.5 && gap(texts, x, y) > 7) {
           squares.push({ x, y, size: (4.5 * step) / 14, color: GRAY, alpha, at: extra * 0.6 });
         }
       }
     }
   }
+
   for (const y of rows) {
     for (const x of columns) {
       const [chance, extra, bright, green] = [random(), random(), random(), random()];
@@ -126,6 +134,7 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
       const depth = clamp(below / deep + 0.12);
       const space = gap(texts, x, y);
       const share = below < 0 ? Math.exp(below / loose) * 0.55 : 0.55 + depth * 0.45;
+
       if (space >= 12 * near && chance < share * smooth((space - 6 * near) / (46 * near))) {
         squares.push({
           x,
@@ -139,6 +148,7 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
       }
     }
   }
+
   return squares;
 }
 
@@ -147,6 +157,7 @@ const AROUND = {
   photo: { step: 14, reach: 390, rise: 45, share: 0.88, seed: 3 },
   "photo-small": { step: 12, reach: 290, rise: 34, share: 0.98, seed: 44 },
 };
+
 export type AroundPile = keyof typeof AROUND;
 interface AroundPlace {
   pile: AroundPile;
@@ -166,18 +177,22 @@ export function squaresAround({ pile, width, photo, line }: AroundPlace): Square
   const start = Math.round(middle.x + radius * 0.4);
   const end = Math.min(reach, width - start - 10);
   const squares: Square[] = [];
+
   for (let row = -16; row < 9; row++) {
     const y = line + (row < 0 ? 0 : 1) + (row + 0.5) * step;
+
     for (let column = 0; column < Math.floor(reach / step); column++) {
       const [chance, extra, bright, green] = [random(), random(), random(), random()];
       const right = (column + 0.5) * step;
       const far = right / end;
       const off = Math.abs(y - middle.y + rise * far ** 1.25) / (radius * (1.06 + 0.25 * far));
+
       if (far < 1 && off < 1 && y < photo.bottom - 12) {
         const near = (1 - far) ** 1.25 * (1 - off ** 4);
         // An even number of pixels around a whole one, so its edges are sharp.
         const size = Math.max(4, Math.min(step - 2, 2 * Math.round(((1.5 + near * 11 + extra * 2) * step) / 28)));
         const space = Math.hypot(Math.max(0, start + right - middle.x - size / 2), Math.max(0, Math.abs(y - middle.y) - size / 2)) - radius;
+
         if (space >= 10 && chance < share * near ** 0.95) {
           squares.push({
             x: start + right,
@@ -192,6 +207,7 @@ export function squaresAround({ pile, width, photo, line }: AroundPlace): Square
       }
     }
   }
+
   return squares;
 }
 
@@ -199,6 +215,7 @@ export function squaresAround({ pile, width, photo, line }: AroundPlace): Square
 export function paint(context: CanvasRenderingContext2D, squares: Square[], time: number) {
   for (const { x, y, size, color, alpha, at } of squares) {
     const now = size * smooth((time * 1.35 - at) / 0.35);
+
     context.globalAlpha = alpha;
     context.fillStyle = color;
     context.fillRect(x - now / 2, y - now / 2, now, now);

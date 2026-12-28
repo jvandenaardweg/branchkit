@@ -19,9 +19,11 @@ import { z } from "zod";
  */
 export function namingForConnection(connection: string): ReturnType<typeof defaultNamingForBase> | null {
   const baseDb = dbNameFromConnectionString(connection);
+
   if (!baseDb) {
     return null;
   }
+
   try {
     return defaultNamingForBase(baseDb);
   } catch {

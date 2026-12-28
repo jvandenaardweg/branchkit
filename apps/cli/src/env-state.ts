@@ -29,15 +29,20 @@ export function envState(
   found?: string
 ): EnvState {
   let spot = envSpot(worktreePath, injection);
+
   // A value in the usual file counts, also when it is not one of this project: the app goes by it.
   if (found !== undefined && readEnvValue(join(worktreePath, spot.file), spot.key) === null) {
     spot = { file: found, key: spot.key };
   }
+
   const value = readEnvValue(join(worktreePath, spot.file), spot.key);
+
   if (value === null) {
     return { ...spot, state: "unset" };
   }
+
   // A URL that names its host in a parameter is judged by nothing but being the same.
   const here = value === url || spotDatabase(worktreePath, spot, familyOf(url, naming)) === database;
+
   return { ...spot, state: here ? "here" : "elsewhere" };
 }

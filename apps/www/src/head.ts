@@ -30,9 +30,11 @@ interface PageHead extends Record<"path" | "title" | "description" | "type", str
   /** More properties for link previews. */
   more?: { property: string; content: string }[];
 }
+
 /** What a page tells search engines and link previews about itself. `markdown` is its address in plain markdown. */
 export function pageHead({ path, title, description, type, image, about, markdown, more = [] }: PageHead) {
   const url = `${SITE}${path}`;
+
   return {
     meta: [
       { title },

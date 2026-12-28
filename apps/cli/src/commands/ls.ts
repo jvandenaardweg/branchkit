@@ -21,10 +21,12 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
   return withContext(globals, progress(io), async (context) => {
     const { databases, project, server, startCopies, works, worktrees } = await loadTree(context);
     const words = wordsOf(typed.join(" "));
+
     const found =
       words.length === 0
         ? undefined
         : findRows(databases.filter(isListed), await searchTexts(context.mainWorktreeRoot, databases, works), words);
+
     const human = renderList(databases, {
       color: io.color,
       columns: io.columns,
@@ -36,28 +38,36 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
       server,
       startCopies,
     });
+
     const here = databases.find((db) => db.current);
     const { baseDbName } = context.naming;
     const missing = here?.role === "worktree";
     const refusal = missing && !here.usesBase && (await refusalAt(context.ctx, await readWorktreeIdentity(context.worktreePath)));
     const keep = `\`branchkit use-base\` keeps the shared ${baseDbName}.`;
+
     const own = here?.usesBase
       ? `This worktree uses the shared ${baseDbName}. \`branchkit new\` gives it a database of its own.`
       : `This worktree has no database of its own — ${refusal ? `${keep} It can't get its own: ${escaped(refusal.message)}` : `\`branchkit new\` creates one, ${keep}`}`;
+
     const none =
       databases.every((db) => db.role !== "branch") && "No branch has a database of its own yet: `branchkit new` on one makes it.";
+
     const nothing = found?.size === 0 && `Nothing here has "${escaped(words.join(" "))}" in its name, its description or its work.`;
     const note = found === undefined ? (missing ? own : none) : nothing;
+
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases
       .filter((db) => db.role !== "worktree" && (found === undefined || found.has(db.name)))
       .map(({ gone: _, hadBranch: __, idle: ___, leftBehind: ____, usesBase: _____, ...db }) =>
         found === undefined ? db : { ...db, found: found.get(db.name) }
       );
+
     const uses = worktrees.flatMap((use) => {
       const row = databases.find(({ name }) => name === (use.database ?? worktreeRowName(use.path)));
+
       return row === undefined || (found !== undefined && !found.has(row.name)) ? [] : [{ ...use, about: row.about }];
     });
+
     print(globals, io, { databases: listed, startCopies, worktrees: uses }, note ? `${human}\n\n${note}` : human);
   });
 }

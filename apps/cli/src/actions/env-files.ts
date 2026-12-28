@@ -48,12 +48,16 @@ export async function othersOf(
   if (names.length === 0) {
     return new Set();
   }
+
   const [metas, recorded] = await Promise.all([ctx && readDbMetas(ctx.connector, names), recordedBranchDbs(mainWorktreeRoot)]);
   const known = new Set(recorded.values());
+
   const isOther = (name: string): boolean => {
     const meta = metas?.get(name);
+
     return !known.has(name) && (metas === undefined || (meta === undefined ? tests.has(name) : !isDerivedDb(meta)));
   };
+
   return new Set(names.filter(isOther));
 }
 
@@ -66,11 +70,13 @@ export async function familyAt(context: EnvContext, uses?: string, worktreePath 
   const files = await lookForEnvFiles(worktreePath, mainWorktreeRoot);
   const family = { ...familyOf(context.connectionStringForDb(naming.baseDbName), naming), files };
   const found = [...new Set([worktreePath, mainWorktreeRoot])].flatMap((root) => strays(root, family));
+
   const others = await othersOf(
     context,
     found.flatMap(({ database }) => (database === uses ? [] : [database])),
     onlyForTests(found, envSpot(worktreePath, injectionAt(context, worktreePath)))
   );
+
   return { ...family, others };
 }
 
@@ -101,10 +107,13 @@ export async function redirectWorktree(
 export async function envFileFor(context: EnvContext): Promise<string> {
   const { mainWorktreeRoot, worktreePath } = context;
   const spot = envSpot(worktreePath, injectionAt(context, worktreePath));
+
   if (worktreePath !== mainWorktreeRoot) {
     return spot.file;
   }
+
   const canChange = ({ file }: { file: string }): boolean => envFileProblem(worktreePath, file) === null;
+
   return findBeside(worktreePath, spot, await familyAt(context), canChange)?.file ?? spot.file;
 }
 
@@ -113,11 +122,14 @@ export function assertEnvWritable({ settings }: EnvContext, worktreePath: string
   const { envFile, injection } = settings.at(worktreePath);
   const { file } = envSpot(worktreePath, injection);
   const problem = envSpotProblem(worktreePath, file);
+
   if (problem !== null) {
     const fix =
       envFile.source === "project" ? `the project's ${SETTINGS_FILENAME} names that file` : "`branchkit init` picks another env file";
+
     throw new RefusalError(`refusing to write the connection string: ${problem} — ${fix}`, { code: "BAD_ENV_FILE" });
   }
+
   // Nobody here chose that file, and a commit would take the password along. Whoever did can have git ignore it for everyone.
   if (envFile.source === "project" && !isIgnored(worktreePath, file)) {
     throw new RefusalError(
@@ -134,26 +146,32 @@ export async function pointWorktreeAt(
   worktreePath: string
 ): Promise<RedirectResult & { envFile: string }> {
   assertEnvWritable(context, worktreePath);
+
   if (worktreePath === context.mainWorktreeRoot) {
     return pointPrimaryAt(context, dbName);
   }
+
   // Read before the URL is replaced: that can be all that tells a dropped branch database in `.env.test` from a test database.
   const family = await familyAt(context, dbName, worktreePath);
   const { envFile, injection } = context.settings.at(worktreePath);
   const spot = envSpot(worktreePath, injection);
   const there = join(worktreePath, spot.file);
   const own = envFile.value === null && spot.file === ".env" ? readEnvValue(there, spot.key) : null;
+
   if (own !== null && spotDatabase(worktreePath, spot, family) !== null) {
     // The user's own line, such as in a copy of the primary checkout's file: only the database in it changes.
     return { envFile: there, ...(await redirectWorktree(context, dbName, worktreePath, family)) };
   }
+
   // One for something else stays, and is overridden in a file that core looks for: that refuses one that git tracks. Not this database on another server: that is from before the server moved.
   const isTheirs = own !== null && dbNameFromConnectionString(own) !== dbName;
+
   const { wroteFile } = await injectConnection(
     isTheirs ? injectionFor(null, spot.key) : injection,
     worktreePath,
     context.connectionStringForDb(dbName)
   );
+
   return {
     envFile: wroteFile as string,
     ...(await redirectWorktree(context, dbName, worktreePath, await lookedAgain(family, worktreePath))),
@@ -173,6 +191,7 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
   const spot = envSpot(mainWorktreeRoot, injection);
   const { file, key } = spot;
   const there = findBeside(mainWorktreeRoot, spot, await lookedAgain(family, mainWorktreeRoot), ({ database }) => database === dbName);
+
   if (readEnvValue(join(mainWorktreeRoot, file), key) && there?.file !== file) {
     redirect.left.push({ file, key, overriddenIn: null, reason: "it is not one of this project" });
   } else if (there === undefined) {
@@ -180,5 +199,6 @@ export async function pointPrimaryAt(context: EnvContext, dbName: string): Promi
     await injectConnection(injection, mainWorktreeRoot, context.connectionStringForDb(dbName));
     redirect.changed.push({ file, keys: [key] });
   }
+
   return { envFile: join(mainWorktreeRoot, there?.file ?? file), ...redirect };
 }
