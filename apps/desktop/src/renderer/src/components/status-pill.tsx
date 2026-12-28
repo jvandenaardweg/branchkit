@@ -118,7 +118,7 @@ export function RoleBadge({ info, label, tone }: { info: string; label: string; 
 }
 
 /** Worktree liveness: muted when there's no DB yet, green when the DB exists. */
-export function worktreeStatus({ dbExists }: { dbExists: boolean }): {
+function worktreeStatus({ dbExists }: { dbExists: boolean }): {
   status: string;
   tone: StatusTone;
 } {

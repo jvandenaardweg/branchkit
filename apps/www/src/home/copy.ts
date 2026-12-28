@@ -266,10 +266,12 @@ export function startCopy({ reduced, signal }: Stage) {
 
       const button = at.closest<HTMLElement>("[data-copy]");
 
-      if (button) {
-        count(button.dataset);
-        void copy(button, placeFor(button));
+      if (!button) {
+        return;
       }
+
+      count(button.dataset);
+      void copy(button, placeFor(button));
     },
     { signal }
   );

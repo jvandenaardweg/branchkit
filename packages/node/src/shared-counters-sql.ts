@@ -4,7 +4,7 @@ import { quoteLiteral } from "@branchkit/core/db-meta";
 
 export const ROLE = "branchkit_counter";
 /** A trigger fires in the order of its name, and this has to be the first. */
-export const TRIGGER = " branchkit";
+const TRIGGER = " branchkit";
 
 /** A column that a sequence fills. */
 export interface CounterRow {

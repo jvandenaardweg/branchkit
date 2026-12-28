@@ -118,34 +118,36 @@ function createWindow(): BrowserWindow {
     // Smoke mode: launched by the validation script. Give React a beat to mount +
     // make its first IPC round-trip, then assert the app actually rendered and the
     // window.api bridge is present before exiting deterministically.
-    if (process.env.BRANCHKIT_SMOKE === "1") {
-      const report = async () => {
-        try {
-          const seen = await win.webContents.executeJavaScript(
-            "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
-          );
-
-          console.log("BRANCHKIT_SMOKE_REPORT", seen);
-          const parsed = JSON.parse(seen);
-
-          console.log(parsed.rootChildren > 0 && parsed.hasApi ? "BRANCHKIT_SMOKE_OK" : "BRANCHKIT_SMOKE_FAIL");
-          // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
-          const majors = availablePgMajors();
-          // `[].every()` is vacuously true — an empty bundle must read as a failure.
-          const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
-
-          console.log("BRANCHKIT_PGBIN", JSON.stringify({ majors, pgDump }));
-          // The live provision + catalog-read path is covered by pg-client.integration.test.ts
-          // (testcontainers Postgres), so the in-app smoke run stays a pure render/IPC check.
-        } catch (error) {
-          console.error("BRANCHKIT_SMOKE_FAIL", error instanceof Error ? error.message : error);
-        } finally {
-          app.exit(0);
-        }
-      };
-
-      setTimeout(() => void report(), 700);
+    if (process.env.BRANCHKIT_SMOKE !== "1") {
+      return;
     }
+
+    const report = async () => {
+      try {
+        const seen = await win.webContents.executeJavaScript(
+          "JSON.stringify({ rootChildren: document.getElementById('root')?.childElementCount ?? 0, hasApi: typeof window.api === 'object', text: (document.body.innerText||'').slice(0,60) })"
+        );
+
+        console.log("BRANCHKIT_SMOKE_REPORT", seen);
+        const parsed = JSON.parse(seen);
+
+        console.log(parsed.rootChildren > 0 && parsed.hasApi ? "BRANCHKIT_SMOKE_OK" : "BRANCHKIT_SMOKE_FAIL");
+        // Validate the bundled-binary resolver (packaged: resourcesPath, dev: repo).
+        const majors = availablePgMajors();
+        // `[].every()` is vacuously true — an empty bundle must read as a failure.
+        const pgDump = majors.length > 0 && majors.every((m) => existsSync(join(pgBinDir(m), "pg_dump")));
+
+        console.log("BRANCHKIT_PGBIN", JSON.stringify({ majors, pgDump }));
+        // The live provision + catalog-read path is covered by pg-client.integration.test.ts
+        // (testcontainers Postgres), so the in-app smoke run stays a pure render/IPC check.
+      } catch (error) {
+        console.error("BRANCHKIT_SMOKE_FAIL", error instanceof Error ? error.message : error);
+      } finally {
+        app.exit(0);
+      }
+    };
+
+    setTimeout(() => void report(), 700);
   });
 
   // The window may only navigate to the app's own renderer entry (keeps dev-server

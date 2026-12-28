@@ -45,7 +45,7 @@ const SIGNATURE_QUERY = `SELECT core_hash FROM "prisma"."signatures" WHERE space
 const LEDGER_QUERY = `SELECT migration_name, origin_core_hash, destination_core_hash FROM "prisma"."ledger" WHERE space = 'app' ORDER BY id;`;
 
 /** Prisma 8 migration folders are `<yyyymmdd>T<hhmm>_<name>`; Prisma 7's never match, so names of both can share a list. */
-export const PRISMA_8_MIGRATION_DIR_PATTERN = /^\d{8}T\d{4}_/;
+const PRISMA_8_MIGRATION_DIR_PATTERN = /^\d{8}T\d{4}_/;
 
 /** A `migrations` directory whose `app` directory (the application's own migrations) holds at least one. */
 async function isPrisma8MigrationsDir(

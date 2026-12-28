@@ -15,8 +15,12 @@ const ONE_LINERS = ["singleline-const", "singleline-let"];
 export default defineConfig({
   options: { typeAware: true, reportUnusedDisableDirectives: "error" },
   extends: [core, react],
-  // For blank lines between statements: the formatter keeps them, but adds none.
-  jsPlugins: [{ name: "stylistic", specifier: "@stylistic/eslint-plugin" }],
+  jsPlugins: [
+    // For blank lines between statements: the formatter keeps them, but adds none.
+    { name: "stylistic", specifier: "@stylistic/eslint-plugin" },
+    // For what oxlint's own `unicorn` rules don't have. That name is taken, so this one has another.
+    { name: "unicorn-js", specifier: "eslint-plugin-unicorn" },
+  ],
   ignorePatterns: ["**/node_modules", "**/dist", "**/out", "**/.turbo", "**/coverage", "**/resources", "**/routeTree.gen.ts"],
   // The overrides below carry over the repo's Biome-era rule philosophy: correctness
   // rules stay on, opinionated style/complexity/a11y rules the codebase never followed
@@ -44,7 +48,8 @@ export default defineConfig({
     "no-eq-null": "off",
     "no-empty-function": "off",
     "no-inline-comments": "off",
-    "no-nested-ternary": "off",
+    // Off for the desktop app and the website below: in JSX it is the usual way to write three states.
+    "no-nested-ternary": "error",
     "no-plusplus": "off",
     "no-promise-executor-return": "off",
     "no-use-before-define": "off",
@@ -127,6 +132,7 @@ export default defineConfig({
     "unicorn/prefer-type-error": "off",
     "unicorn/switch-case-braces": "off",
     "unicorn/text-encoding-identifier-case": "off",
+    "unicorn-js/prefer-early-return": "error",
     // ── promise / node ─────────────────────────────────────────────────
     "promise/always-return": "off",
     "promise/avoid-new": "off",
@@ -178,6 +184,7 @@ export default defineConfig({
       },
     },
     { files: ["**/*.test.{ts,tsx}"], rules: { "typescript/no-misused-promises": "off" } },
+    { files: ["apps/desktop/**", "apps/www/**"], rules: { "no-nested-ternary": "off" } },
     noImports(["packages/core/**"], NO_ELECTRON, {
       group: ["pg", "@branchkit/node/*"],
       allowTypeImports: true,

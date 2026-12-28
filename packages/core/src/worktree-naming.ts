@@ -28,10 +28,12 @@ export interface NamingConfig {
   snapshotDbName: string;
 }
 
-export const BACKUP_INFIX = "_bak_";
+const BACKUP_INFIX = "_bak_";
+
 export const MAX_IDENTIFIER_LENGTH = 63;
 /** Fixed width of the `YYYYMMDDHHMMSS` stamp appended to a backup db name. */
-export const BACKUP_TIMESTAMP_LENGTH = 14;
+const BACKUP_TIMESTAMP_LENGTH = 14;
+
 /** Max devDbPrefix length enforced by assertNamingSafe (worktree-ops). */
 export const MAX_DEV_DB_PREFIX_LENGTH = 40;
 
@@ -120,13 +122,8 @@ export function dbNameFromConnectionString(connectionString: string): string | n
 export function defaultNamingForBase(baseDbName: string): NamingConfig {
   assertSafeIdentifier("baseDbName", baseDbName);
 
-  const stripped = baseDbName.endsWith("_development")
-    ? baseDbName.slice(0, -"_development".length)
-    : baseDbName.endsWith("_dev")
-      ? baseDbName.slice(0, -"_dev".length)
-      : baseDbName;
-
-  const stem = stripped || baseDbName;
+  const suffix = ["_development", "_dev"].find((end) => baseDbName.endsWith(end)) ?? "";
+  const stem = baseDbName.slice(0, baseDbName.length - suffix.length) || baseDbName;
   const snapshotDbName = `${stem.slice(0, MAX_IDENTIFIER_LENGTH - "_snapshot".length)}_snapshot`;
   const room = MAX_DEV_DB_PREFIX_LENGTH - "_dev_".length;
   let devDbPrefix = `${stem.slice(0, room)}_dev_`;
@@ -359,7 +356,7 @@ export function findOrphanDbNames(dbNames: string[], liveBranches: string[], cfg
 }
 
 /** Link provenance for {@link findOrphanDbNames}: each database's meta and the tokens of live worktrees. */
-export interface OrphanLinkInfo {
+interface OrphanLinkInfo {
   liveTokens: ReadonlySet<string>;
   /** With their ids, so that a live branch claims the database it had under an earlier name. */
   localBranches?: LocalBranches;

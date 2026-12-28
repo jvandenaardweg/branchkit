@@ -205,18 +205,20 @@ export function initUpdater(): void {
     return getConfigStore().getAutoUpdateEnabled();
   });
 
-  if (app.isPackaged) {
-    const check = () => {
-      // The banner + tray are the notification now, so a plain checkForUpdates (which
-      // honours autoDownload) replaces checkForUpdatesAndNotify's native OS notification.
-      getUpdater()
-        .then((autoUpdater) => autoUpdater.checkForUpdates())
-        .catch(() => {
-          // best-effort; errors are surfaced via the "error" event
-        });
-    };
-
-    setTimeout(check, LAUNCH_CHECK_DELAY_MS);
-    setInterval(check, PERIODIC_CHECK_MS);
+  if (!app.isPackaged) {
+    return;
   }
+
+  const check = () => {
+    // The banner + tray are the notification now, so a plain checkForUpdates (which
+    // honours autoDownload) replaces checkForUpdatesAndNotify's native OS notification.
+    getUpdater()
+      .then((autoUpdater) => autoUpdater.checkForUpdates())
+      .catch(() => {
+        // best-effort; errors are surfaced via the "error" event
+      });
+  };
+
+  setTimeout(check, LAUNCH_CHECK_DELAY_MS);
+  setInterval(check, PERIODIC_CHECK_MS);
 }

@@ -30,7 +30,7 @@ export interface Computer {
 }
 
 /** Somebody at a terminal where a command runs. */
-export interface Seat {
+interface Seat {
   /** Everything it showed, with what steers the terminal. */
   ended: Promise<Ran>;
   /** Wait until the screen, as drawn since the last key, has `text`: returns its lines. */

@@ -84,10 +84,12 @@ export function DeleteProjectSection({ baseDbName, onDelete, projectId }: Delete
         onOpenChange={(next) => {
           setOpen(next);
 
-          if (!next) {
-            reset({ dropDbs: false });
-            runner.clear();
+          if (next) {
+            return;
           }
+
+          reset({ dropDbs: false });
+          runner.clear();
         }}
         open={open}
         title="Delete project?"

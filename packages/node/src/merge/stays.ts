@@ -89,7 +89,7 @@ const isThere = (table: Table): string =>
   `EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)} AND ${rowText("t", table)} = ${rowText("a", table)})`;
 
 /** Per `table.column` that takes its numbers from the base's counter, the last one from before the branch began: see ../shared-counters. */
-export type SharedFrom = Map<string, string>;
+type SharedFrom = Map<string, string>;
 
 /**
  * Marks the new rows whose number is another row in the target. Past `sharedFrom` where its counter is says nothing: the number

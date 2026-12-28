@@ -45,11 +45,13 @@ suite("a branch's database, when something changes meanwhile", () => {
     let done = false;
 
     return async (statement) => {
-      if (!done && statement.includes(text)) {
-        done = true;
-        await change();
-        clearGitCaches();
+      if (done || !statement.includes(text)) {
+        return;
       }
+
+      done = true;
+      await change();
+      clearGitCaches();
     };
   };
 

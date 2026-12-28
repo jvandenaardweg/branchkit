@@ -73,11 +73,13 @@ export function ActivityLog({
   const jumpToLatest = () => {
     const el = scrollRef.current;
 
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-      stickToEndRef.current = true;
-      setAtBottom(true);
+    if (!el) {
+      return;
     }
+
+    el.scrollTop = el.scrollHeight;
+    stickToEndRef.current = true;
+    setAtBottom(true);
   };
 
   useEffect(() => {

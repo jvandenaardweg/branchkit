@@ -70,21 +70,28 @@ function branchOf(meta: DbWithMeta["meta"], branches: LocalBranches): Pick<Orpha
 }
 
 /** `isThere`: its worktree is, on another branch. */
-function branchFact({ branch, branchExists, renamedFrom, worktreePath }: Orphan, isThere: boolean): string | null {
+function branchState({ branchExists, worktreePath }: Orphan, isThere: boolean): string {
+  if (branchExists === null) {
+    return "was deleted or renamed";
+  }
+
+  if (branchExists) {
+    return "still exists";
+  }
+
+  return worktreePath === null || isThere ? "is gone" : "is gone too";
+}
+
+function branchFact(orphan: Orphan, isThere: boolean): string | null {
+  const { branch, renamedFrom } = orphan;
+
   if (branch === null) {
     return null;
   }
 
-  const state =
-    branchExists === null
-      ? "was deleted or renamed"
-      : branchExists
-        ? "still exists"
-        : worktreePath === null || isThere
-          ? "is gone"
-          : "is gone too";
+  const oldName = renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`;
 
-  return `branch ${escaped(branch)} ${state}${renamedFrom === null ? "" : ` (it was called ${escaped(renamedFrom)})`}`;
+  return `branch ${escaped(branch)} ${branchState(orphan, isThere)}${oldName}`;
 }
 
 const describeOrphans = (orphans: Orphan[], { switched }: Found, base: string, home: string, now: number): string[] =>

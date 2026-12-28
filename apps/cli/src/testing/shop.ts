@@ -16,7 +16,7 @@ import { runCli } from "./documented-cli";
 import type { Ran } from "./project";
 import { type Server, useServer } from "./server";
 
-export interface Shop {
+interface Shop {
   /** Run the CLI; without `confirm` there is no terminal to ask on. What it asks is in `err` too. */
   cli(argv: string[], io?: Partial<Io>): Promise<Ran>;
   git(cwd: string, ...args: string[]): string;

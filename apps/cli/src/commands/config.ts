@@ -73,6 +73,18 @@ const TOOLS_NOTES = {
   saved: "with the folder saved by init",
 };
 
+function toolsSource(savedDir: string | undefined, url: string | null): keyof typeof TOOLS_NOTES {
+  if (process.env.BRANCHKIT_PG_DIR) {
+    return "env";
+  }
+
+  if (savedDir) {
+    return "saved";
+  }
+
+  return hasOwnTools(url) ? "own" : "found";
+}
+
 export interface Config {
   allowRemote: Value<boolean, keyof typeof REMOTE_NOTES>;
   /** Whether `new` drops the databases that have been left over for a while. */
@@ -207,9 +219,11 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
     value: value === true,
   });
 
+  const savedRemote = allowSaved ? "saved" : "default";
+
   return {
     allowRemote: {
-      source: globals.allowRemote ? "flag" : allowSaved ? "saved" : "default",
+      source: globals.allowRemote ? "flag" : savedRemote,
       value: Boolean(globals.allowRemote || allowSaved),
     },
     autoPrune: choice(saved?.autoPrune),
@@ -230,7 +244,7 @@ export async function readConfig(globals: Globals, place?: RepoPlace): Promise<C
             value: migrationToolName(migration),
           },
     pgTools: {
-      source: process.env.BRANCHKIT_PG_DIR ? "env" : saved?.pgBinDir ? "saved" : hasOwnTools(url) ? "own" : "found",
+      source: toolsSource(saved?.pgBinDir, url),
       value: installedToolMajors({ dir: saved?.pgBinDir, serverMajor: version, url }),
     },
     problem,
@@ -250,6 +264,7 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   // The line above the table already says where the saved setup is.
   const from = (source: ConnectionCandidate["source"]): string => (source === "saved" ? "saved" : SOURCE_LABELS[source]);
   const { base, server } = config;
+  const notReached = config.refused ? "not contacted" : "not reachable right now";
 
   const rows: Array<[label: string, value: string, note: string]> = [
     base
@@ -257,11 +272,11 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
       : ["Base database", paint("red", "not found"), "run `branchkit init`"],
     ...(server
       ? [
-          [
-            "Server",
-            escaped(server.value),
-            server.version === null ? (config.refused ? "not contacted" : "not reachable right now") : `PostgreSQL ${server.version}`,
-          ] as [string, string, string],
+          ["Server", escaped(server.value), server.version === null ? notReached : `PostgreSQL ${server.version}`] as [
+            string,
+            string,
+            string,
+          ],
         ]
       : []),
     ["Env file", escaped(config.envFile.value), FILE_NOTES[config.envFile.source]],
@@ -287,11 +302,11 @@ export function configLines(config: Config, color: boolean, home: string, inPrim
   const shared = mergeFlags(config.projectMerge);
   const flags = (heading: string, all: string[]): string[] => (all.length > 0 ? [heading, ...all.map((flag) => `  ${flag}`), ""] : []);
 
-  const setup = config.problem
-    ? paint("red", "the setup can't be read")
-    : config.saved
-      ? `setup saved in ${escaped(tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home))}`
-      : "no setup saved: this is what the commands detect";
+  const savedIn = config.saved
+    ? `setup saved in ${escaped(tilde(shownSettingsPath(config.file, config.checkout, inPrimary), home))}`
+    : "no setup saved: this is what the commands detect";
+
+  const setup = config.problem ? paint("red", "the setup can't be read") : savedIn;
 
   return [
     `${paint("bold", escaped(config.project))}  ${paint("dim", setup)}`,

@@ -187,7 +187,7 @@ export type AssertContractKeysAreIpcChannels = Expect<
 
 /** Selectable foreground poll cadences for the topology refresh (Settings → General). */
 export const REFRESH_INTERVAL_OPTIONS_MS = [5000, 8000, 15_000, 30_000, 60_000] as const;
-export type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS_MS)[number];
+type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS_MS)[number];
 export const DEFAULT_REFRESH_INTERVAL_MS: RefreshIntervalMs = 8000;
 
 /** Coerce a persisted/IPC value onto an allowed option; anything else falls back to the default. */

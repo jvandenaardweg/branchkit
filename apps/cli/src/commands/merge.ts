@@ -40,7 +40,7 @@ export interface MergeOptions {
 }
 
 /** What `--take` says: which side wins everywhere, in a table (`orders`) or in a row (`orders:1`). The closest one counts. */
-export interface Choices {
+interface Choices {
   all: MergeSide | null;
   named: Map<string, MergeSide>;
 }

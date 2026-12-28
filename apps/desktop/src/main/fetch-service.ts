@@ -41,7 +41,7 @@ export interface FetchServicePorts {
   schedule(fn: () => void, ms: number): () => void;
 }
 
-export interface FetchService {
+interface FetchService {
   /** Fetch one project now (the manual Fetch now action): records the attempt, resolves with the outcome, rethrows failures. */
   fetchOriginForProject(projectId: string, repoDir: string): Promise<FetchOriginResult>;
   /** Run a cycle immediately (coalescing concurrent triggers), e.g. when the toggle flips on. */
@@ -114,10 +114,12 @@ export function createFetchService(ports: FetchServicePorts): FetchService {
   }
 
   function clearTimer(): void {
-    if (cancelTimer) {
-      cancelTimer();
-      cancelTimer = null;
+    if (!cancelTimer) {
+      return;
     }
+
+    cancelTimer();
+    cancelTimer = null;
   }
 
   function scheduleNext(): void {

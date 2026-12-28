@@ -86,7 +86,7 @@ interface LeftOut {
 
 const idOf = ({ id, table, version }: KnownRow): string => JSON.stringify([table, id, version]);
 
-export interface PlanOptions {
+interface PlanOptions {
   /** The rows of the source that the target could not take before. While they stay the same, that is no question any more. */
   known: KnownRow[];
   /** Per table for which the source is another database than the one that the target was merged into: the rows that the target deleted before that. */
@@ -94,7 +94,7 @@ export interface PlanOptions {
   take: Take;
 }
 
-export interface Planned {
+interface Planned {
   conflicts: Conflict[];
   /** What the source changed, as a hash per table. */
   hashes: string[];

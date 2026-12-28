@@ -20,10 +20,12 @@ export function useServer(major: number): Server {
   let url = process.env.BRANCHKIT_TEST_URL ?? "";
 
   beforeAll(async () => {
-    if (url === "") {
-      container = await startPostgres(major);
-      url = container.getConnectionUri();
+    if (url !== "") {
+      return;
     }
+
+    container = await startPostgres(major);
+    url = container.getConnectionUri();
   }, 180_000);
 
   afterAll(async () => {

@@ -18,7 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # With the first parent of the merge commit, which is `main`: Fallow compares with it.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: pnpm/action-setup@v6
 
@@ -45,6 +48,11 @@ jobs:
 
       - name: Format check
         run: pnpm exec oxfmt -c oxfmt.config.mjs --check .
+
+      # Only what the pull request adds: functions that are hard to follow, and files and exports that nothing uses.
+      - name: Fallow
+        if: github.event_name == 'pull_request'
+        run: pnpm exec fallow audit --base HEAD^1
 
       # type-check depends on ^build, so core/ui dists are built first.
       - name: Type-check

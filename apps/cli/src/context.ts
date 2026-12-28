@@ -186,7 +186,7 @@ export async function savedEnvContext(place: RepoPlace): Promise<EnvContext | nu
 }
 
 /** The migration tool of a repo, with the folder that gave it away. */
-export type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
+type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
 /** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
 const DATABASE_OF: Record<string, RegExp> = {

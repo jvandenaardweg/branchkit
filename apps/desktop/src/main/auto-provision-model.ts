@@ -15,7 +15,7 @@
 import type { ActionResult, InjectionSettings, ProvisioningSettings, TopologyGraph } from "../shared/domain";
 import type { NotificationSpec } from "./notifications";
 
-export interface AttemptRecord {
+interface AttemptRecord {
   attempts: number;
   lastAt: number;
 }
@@ -23,7 +23,7 @@ export interface AttemptRecord {
 /** Keyed `ensure:<worktreePath>` / `drop:<dbName>`. */
 export type AttemptState = Record<string, AttemptRecord>;
 
-export interface AutoProvisionPlan {
+interface AutoProvisionPlan {
   /** Orphan database names to drop (provenance-gated, pins respected). */
   drops: string[];
   /** Worktree paths to ensure. */
@@ -54,6 +54,34 @@ function eligible(state: AttemptState, key: string, maxAttempts: number, nowMs: 
   return record.attempts < maxAttempts && nowMs - record.lastAt >= COOLDOWN_MS;
 }
 
+/** The worktrees that need a database. */
+function pathsToEnsure({ snapshot, worktrees }: TopologyGraph, { autoEnsure }: ProvisioningSettings): string[] {
+  if (!autoEnsure || !snapshot?.exists) {
+    return [];
+  }
+
+  // Never auto-write over a slug collision: two live branches share this DB
+  // name, and which one "owns" it is a human decision.
+  return worktrees.filter((wt) => !wt.dbExists && wt.branch && wt.slugCollisionBranches.length === 0).map((wt) => wt.path);
+}
+
+/** The orphaned databases that may go. */
+function namesToDrop({ orphans }: TopologyGraph, { autoDrop }: ProvisioningSettings): string[] {
+  if (!autoDrop) {
+    return [];
+  }
+
+  // Provenance-gated: only databases this tool cloned (meta.clonedAt), never
+  // pinned ones, nor ones with rows that a merge left only there.
+  const droppable = orphans.filter(({ meta }) => !meta.protectedAt && meta.clonedAt && meta.leftBehind === undefined);
+  const names = new Set(droppable.map(({ name }) => name));
+
+  // dropWorktreeDb drops a parent's shadow alongside it, so a shadow whose
+  // parent is also being dropped is excluded to avoid a doomed second drop
+  // against an already-gone database.
+  return droppable.filter(({ meta }) => meta.shadowOf === undefined || !names.has(meta.shadowOf)).map(({ name }) => name);
+}
+
 export function planAutoProvision(
   graph: TopologyGraph,
   settings: ProvisioningSettings,
@@ -66,67 +94,23 @@ export function planAutoProvision(
     return { ensures: [], drops: [], nextState: state };
   }
 
-  const ensures: string[] = [];
-  const drops: string[] = [];
   const nextState: AttemptState = {};
 
-  // Carry forward only records whose subject is still unresolved; success (DB now
-  // exists / orphan gone) prunes automatically.
-  const stillPending = new Set<string>();
+  /** Whether to try `key` now. Records are only kept for what is still unresolved. */
+  const isDue = (key: string, maxAttempts: number): boolean => {
+    const isEligible = eligible(state, key, maxAttempts, nowMs);
 
-  if (settings.autoEnsure && graph.snapshot?.exists) {
-    for (const wt of graph.worktrees) {
-      // Never auto-write over a slug collision: two live branches share this DB
-      // name, and which one "owns" it is a human decision.
-      if (wt.dbExists || !wt.branch || wt.slugCollisionBranches.length > 0) {
-        continue;
-      }
-
-      const key = ensureKey(wt.path);
-
-      stillPending.add(key);
-
-      if (eligible(state, key, MAX_ATTEMPTS, nowMs)) {
-        ensures.push(wt.path);
-        nextState[key] = { attempts: (state[key]?.attempts ?? 0) + 1, lastAt: nowMs };
-      }
+    if (isEligible) {
+      nextState[key] = { attempts: (state[key]?.attempts ?? 0) + 1, lastAt: nowMs };
+    } else {
+      nextState[key] = state[key];
     }
-  }
 
-  if (settings.autoDrop) {
-    // Provenance-gated: only databases this tool cloned (meta.clonedAt), never
-    // pinned ones, nor ones with rows that a merge left only there.
-    // dropWorktreeDb drops a parent's shadow alongside it, so a shadow whose
-    // parent is also being dropped is excluded to avoid a doomed second drop
-    // against an already-gone database.
-    const droppable = graph.orphans.filter(
-      (orphan) => !orphan.meta.protectedAt && orphan.meta.clonedAt && orphan.meta.leftBehind === undefined
-    );
+    return isEligible;
+  };
 
-    const droppableNames = new Set(droppable.map((o) => o.name));
-
-    for (const orphan of droppable) {
-      if (orphan.meta.shadowOf !== undefined && droppableNames.has(orphan.meta.shadowOf)) {
-        continue;
-      }
-
-      const key = dropKey(orphan.name);
-
-      stillPending.add(key);
-
-      if (eligible(state, key, MAX_DROP_ATTEMPTS, nowMs)) {
-        drops.push(orphan.name);
-        nextState[key] = { attempts: (state[key]?.attempts ?? 0) + 1, lastAt: nowMs };
-      }
-    }
-  }
-
-  // Keep parked/cooling records for subjects still pending (not re-planned this round).
-  for (const [key, record] of Object.entries(state)) {
-    if (stillPending.has(key) && !(key in nextState)) {
-      nextState[key] = record;
-    }
-  }
+  const ensures = pathsToEnsure(graph, settings).filter((path) => isDue(ensureKey(path), MAX_ATTEMPTS));
+  const drops = namesToDrop(graph, settings).filter((name) => isDue(dropKey(name), MAX_DROP_ATTEMPTS));
 
   return { ensures, drops, nextState };
 }

@@ -53,7 +53,8 @@ export function runLs(globals: Globals, io: Io, typed: string[] = []): Promise<v
       databases.every((db) => db.role !== "branch") && "No branch has a database of its own yet: `branchkit new` on one makes it.";
 
     const nothing = found?.size === 0 && `Nothing here has "${escaped(words.join(" "))}" in its name, its description or its work.`;
-    const note = found === undefined ? (missing ? own : none) : nothing;
+    const missingNote = missing ? own : none;
+    const note = found === undefined ? missingNote : nothing;
 
     // `databases` stays what it says: worktrees without one are listed beside it.
     const listed = databases
