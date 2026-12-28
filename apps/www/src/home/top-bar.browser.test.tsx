@@ -99,7 +99,7 @@ describe("a menu", () => {
   it("doesn't open for a mouse that only passes by", async () => {
     await open(<HomePage />);
     await userEvent.hover(word("Docs"));
-    await userEvent.hover($(".top .out"));
+    await userEvent.hover($(".top li > a .out"));
     await rest(300);
     expect(opened()).toEqual([]);
     // Nor for a finger, which has its tap for that.
@@ -369,6 +369,28 @@ describe("on a phone", () => {
     await userEvent.click(toggle());
     await userEvent.click(toggle());
     expect(opened()).toEqual([]);
+  });
+
+  it("has the way to all articles first, and a sign on every link that goes somewhere", async () => {
+    const links = (name: string) => $$(`#menu-${name} a`);
+    const signs = (name: string) => links(name).map((link) => $(".sign", link).checkVisibility());
+    await open(<ArticlePage article={ALL[0]} text={text} />, PHONE);
+    await userEvent.click(toggle());
+    await userEvent.click(word("Blog"));
+    expect(links("Blog").map((link) => link.getAttribute("href"))).toEqual([
+      "/blog",
+      ...ALL.slice(0, 2).map(({ slug }) => articlePath(slug)),
+    ]);
+    expect(isSeen(".newest")).toBe(true);
+    // Not on the article that this is.
+    expect(signs("Blog")).toEqual([true, false, true]);
+    for (const name of ["Product", "Docs"]) {
+      await userEvent.click(word(name));
+      expect(new Set(signs(name))).toEqual(new Set([true]));
+    }
+    // On a large screen a mouse shows it.
+    await page.viewport(1280, 800);
+    expect(new Set(signs("Docs"))).toEqual(new Set([false]));
   });
 
   it("leaves no dark layer over the page when the phone is turned", async () => {
