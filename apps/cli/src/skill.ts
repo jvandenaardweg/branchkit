@@ -26,7 +26,7 @@ export function skillInstalled(home: string = homedir()): boolean {
   return existsSync(path) && readFileSync(path, "utf8") === skillMarkdown();
 }
 
-export interface SkillInstall {
+interface SkillInstall {
   /** The shared and other agents' skill directories now linked to {@link path}'s directory. */
   linked: string[];
   /** The installed SKILL.md (Claude Code's skill directory is the single source of truth). */

@@ -20,7 +20,7 @@ import {
 } from "./catalog";
 import { type Change, changeOf, createRows } from "./changes";
 import { brokenChecks, brokenReferences, duplicates } from "./checks";
-import { compareVersions, countRows, dataConflicts, planRows } from "./classify";
+import { compareVersions, countRows, dataConflicts, type Found, planRows } from "./classify";
 import { reasonOf, type TablePlan } from "./plan";
 import { contentCounts, hashOf, hasRow, queryRows, rowHash, sameKey, sameValue, withClients } from "./session";
 import { CREATE_STATE_SQL, type MergeSide, pointsOf, writePoints } from "./state";
@@ -197,6 +197,15 @@ async function takeBack(target: Client, catalog: Catalog, changes: Map<string, C
   return undone;
 }
 
+/** What happened to a row since the merge, in a word or by the columns that changed. */
+function howChanged({ kind, values }: Found["conflict"]): string {
+  if (kind === "changed-deleted") {
+    return "deleted";
+  }
+
+  return kind === "both-added" ? "added" : values.map(({ column }) => column).join(", ");
+}
+
 /** What the merge of `change` wrote and somebody changed since, by row. */
 async function changedAgain(target: Client, change: Change): Promise<string[]> {
   const { after, before, table } = change;
@@ -214,11 +223,7 @@ async function changedAgain(target: Client, change: Change): Promise<string[]> {
     return rows.map(({ content }) => `${table.label} ${content}`);
   }
 
-  return (await dataConflicts(target, change)).map(({ conflict: { key, kind, values } }) => {
-    const how = kind === "changed-deleted" ? "deleted" : kind === "both-added" ? "added" : values.map(({ column }) => column).join(", ");
-
-    return `${table.label} ${key.join("/")} (${how})`;
-  });
+  return (await dataConflicts(target, change)).map(({ conflict }) => `${table.label} ${conflict.key.join("/")} (${howChanged(conflict)})`);
 }
 
 /** How many rows a refusal names. */

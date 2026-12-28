@@ -38,7 +38,7 @@ export function isOurCommand(command: string): boolean {
   return /branchkit(-desktop)?["']?\s+(claude-create|claude-remove|codex-setup|ensure|removed)\b/.test(command);
 }
 
-export interface IntegrationTemplate {
+interface IntegrationTemplate {
   description: string;
   docsUrl: string;
   label: string;

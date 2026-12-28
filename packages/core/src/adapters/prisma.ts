@@ -89,7 +89,7 @@ export async function detectPrismaMigrations(connector: PgConnector, dbName: str
   }
 }
 
-export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
+const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
   "migrate-deploy": "npx prisma migrate deploy",
   "migrate-dev": "npx prisma migrate dev",
   "db-push": "npx prisma db push",
@@ -100,7 +100,7 @@ export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
  * `migrationsRelativePath` is the migrations dir relative to a worktree root (e.g.
  * `"prisma/migrations"`) — the desktop app points this at any repo's migrations dir.
  */
-export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
+async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
   return (await readDirEntries(join(worktreePath, migrationsRelativePath)))
     .filter((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
     .map((entry) => entry.name)

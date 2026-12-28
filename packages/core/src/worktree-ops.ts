@@ -105,13 +105,15 @@ export interface WorktreeOpsContext {
  * either would destroy the source of truth this tool exists to protect.
  */
 function assertNotReservedDb(naming: NamingConfig, dbName: string): void {
-  if (dbName === naming.baseDbName || dbName === naming.snapshotDbName) {
-    const role = dbName === naming.baseDbName ? "base" : "snapshot";
-
-    throw new RefusalError(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`, {
-      code: "NOT_A_BRANCH_DATABASE",
-    });
+  if (dbName !== naming.baseDbName && dbName !== naming.snapshotDbName) {
+    return;
   }
+
+  const role = dbName === naming.baseDbName ? "base" : "snapshot";
+
+  throw new RefusalError(`refusing to operate on "${dbName}": it is the ${role} database, not a worktree clone`, {
+    code: "NOT_A_BRANCH_DATABASE",
+  });
 }
 
 function log(ctx: WorktreeOpsContext, message: string): void {
@@ -1408,14 +1410,16 @@ async function replaceBaseAndSnapshot(
     await step(ctx, "replace-base", `replace ${baseDbName} with ${source}${keep} (rename)`, async () => {
       await swapInBase(ctx, next.base, backup, opts);
 
-      if (backup !== null) {
-        // Once more: until the swap, a branch could ask the old base for a number.
-        await ctx.keepCounters?.(backup, baseDbName).catch((error) => {
-          warn(ctx, `${baseDbName} can give out ids again that a branch took in the last moment: ${messageOf(error)}`);
-        });
-
-        await dropReplicationSlots(ctx, backup);
+      if (backup === null) {
+        return;
       }
+
+      // Once more: until the swap, a branch could ask the old base for a number.
+      await ctx.keepCounters?.(backup, baseDbName).catch((error) => {
+        warn(ctx, `${baseDbName} can give out ids again that a branch took in the last moment: ${messageOf(error)}`);
+      });
+
+      await dropReplicationSlots(ctx, backup);
     });
   } catch (error) {
     // Best-effort: the next refresh or promote drops them too.

@@ -166,10 +166,12 @@ function ShellBody({ topologyProjectId }: { topologyProjectId: string | null }) 
         className="group absolute inset-y-0 z-10 flex w-2 -translate-x-1/2 cursor-col-resize items-stretch justify-center outline-none"
         onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
         onKeyDown={(event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            setSidebarWidth(sidebarWidth + (event.key === "ArrowLeft" ? -10 : 10));
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+            return;
           }
+
+          event.preventDefault();
+          setSidebarWidth(sidebarWidth + (event.key === "ArrowLeft" ? -10 : 10));
         }}
         onPointerDown={(event) => {
           const sidebar = shellRef.current?.firstElementChild;

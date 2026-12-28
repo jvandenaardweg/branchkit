@@ -39,7 +39,9 @@ const column = (name: string, base: string | null, branch: string | null): Colum
     return text === null ? null : { default: value, notNull: notNull !== undefined, type };
   };
 
-  return { base: side(base), branch: side(branch), change: base === null ? "added" : branch === null ? "removed" : "changed", name };
+  const kept = branch === null ? "removed" : "changed";
+
+  return { base: side(base), branch: side(branch), change: base === null ? "added" : kept, name };
 };
 
 const diffOf = (tables: TableDataDiff[], schema: Partial<SchemaDiff> = {}, migrations: BranchDiff["migrations"] = null): BranchDiff => ({

@@ -1,7 +1,7 @@
 import type { MigrationAdapter } from "./adapters/adapter";
 import type { PgConnector } from "./pg-ports";
 
-export type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
+type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
 
 export interface MigrationAssessment {
   /** Applied in the worktree DB but missing from the main checkout on disk — blocks promote. */
@@ -73,7 +73,7 @@ export function missingFrom(target: string[], expected: string[]): string[] {
 }
 
 /** A promote-blocking migration state, in the order {@link firstPromoteBlocker} checks them. */
-export type PromoteBlockerReason = "ahead" | "behind" | "behind_origin" | "pending";
+type PromoteBlockerReason = "ahead" | "behind" | "behind_origin" | "pending";
 
 /**
  * The first reason a promote is blocked, checked ahead → behind → behind-origin →

@@ -11,7 +11,7 @@ import { asksForTls } from "@branchkit/node/pg-tls";
 import { normalHost } from "./env-refs";
 import { inToolsCache, putInPlace } from "./tools-cache";
 
-export interface OwnTools {
+interface OwnTools {
   /** Another one for other tools, so an update never replaces those that a running Branchkit uses. */
   id: string;
   pg_dump: string;

@@ -32,7 +32,7 @@ export const MAX_WAIT_MS = 2000;
 export const ERROR_REARM_DELAY_MS = 1000;
 
 /** The one thing the service needs from a live native watcher. */
-export interface WatchHandle {
+interface WatchHandle {
   close(): void;
 }
 
@@ -56,7 +56,7 @@ export interface GitWatcherPorts {
   watch(dir: string, onEvent: (filename: string | null) => void, onError: (error: Error) => void): WatchHandle;
 }
 
-export interface GitWatcherService {
+interface GitWatcherService {
   /** Re-resolve the active project's gitdir and (re)attach; a no-op when the resolved root is unchanged. */
   rearm(): Promise<void>;
   /** Machine suspended → stop watching (avoids a resume burst); resumed → re-arm. */

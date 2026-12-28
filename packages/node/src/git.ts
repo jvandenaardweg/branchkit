@@ -153,7 +153,7 @@ export function invalidateRepoStateCaches(repoDir: string): void {
   lastFetchAtCache.delete(repoDir);
 }
 
-export interface FetchOriginOptions {
+interface FetchOriginOptions {
   /**
    * Suppress every credential prompt (app/background use): `GIT_TERMINAL_PROMPT=0`,
    * `credential.interactive=false`, and ssh BatchMode when the user configured no ssh

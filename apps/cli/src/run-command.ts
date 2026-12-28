@@ -142,26 +142,30 @@ export async function runInPrimary(
   const look = async (): Promise<void> => {
     const { branch, branchDb } = await readWorktreeIdentity(dir);
 
-    if (started && !started.stop.signal.aborted && branch !== null && branchDb !== started.branchDb) {
-      say(`branchkit: ${branch} uses another database, so ${command[0]} is started again`);
-
-      for (const name of SIGNALS) {
-        process.on(name, end);
-      }
-
-      started.stop.abort();
+    if (!started || started.stop.signal.aborted || branch === null || branchDb === started.branchDb) {
+      return;
     }
+
+    say(`branchkit: ${branch} uses another database, so ${command[0]} is started again`);
+
+    for (const name of SIGNALS) {
+      process.on(name, end);
+    }
+
+    started.stop.abort();
   };
 
   let watcher: FSWatcher | undefined;
 
   try {
     watcher = watch(identity.commonDir, (_event, name) => {
-      if (name === "HEAD") {
-        clearTimeout(timer);
-        // Halfway a git command it can't be read: the next change of HEAD looks again.
-        timer = setTimeout(() => void look().catch(() => undefined), SETTLE_MS);
+      if (name !== "HEAD") {
+        return;
       }
+
+      clearTimeout(timer);
+      // Halfway a git command it can't be read: the next change of HEAD looks again.
+      timer = setTimeout(() => void look().catch(() => undefined), SETTLE_MS);
     });
 
     watcher.on("error", () => undefined);

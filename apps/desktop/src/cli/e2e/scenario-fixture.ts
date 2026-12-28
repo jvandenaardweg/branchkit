@@ -4,8 +4,6 @@
  * don't reach into (or churn) that file. cli-matrix keeps its private copies on
  * purpose: it predates this module and is left untouched.
  */
-import { Client } from "pg";
-
 import type { AdapterFixture } from "./adapter-fixtures";
 import { createRepo, type GitRepo } from "./git-fixture";
 import { assertNotHostRepo, type E2eServer } from "./harness";
@@ -16,19 +14,6 @@ export const SNAPSHOT_DB = "e2e_base_snapshot";
 /** Mirrors defaultNamingForBase("e2e_base") → prefix "e2e_base_dev_", slug of the branch. */
 export function devDbFor(branch: string): string {
   return `e2e_base_dev_${branch.replace(/[^a-z0-9]+/gi, "_")}`;
-}
-
-/** Query an arbitrary connection string (proves an env-file URL is genuinely connectable). */
-export async function querySql(url: string, sql: string): Promise<Record<string, unknown>[]> {
-  const client = new Client({ connectionString: url });
-
-  await client.connect();
-
-  try {
-    return (await client.query(sql)).rows as Record<string, unknown>[];
-  } finally {
-    await client.end();
-  }
 }
 
 /**

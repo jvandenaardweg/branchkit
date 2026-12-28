@@ -1,0 +1,5 @@
+# Commits that `git blame` skips, as they only change the layout of the code. GitHub reads this file by itself.
+# For git on your own machine: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: add blank lines between the steps inside functions (#217)
+d3f8ac66bc988e906f271c92835a25f6e0d018bc

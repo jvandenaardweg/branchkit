@@ -26,7 +26,7 @@ const BRAND_ICONS: Record<IntegrationStatus["tool"], ReactNode> = {
 };
 
 /** Rounded tile holding the tool's brand mark — Claude's spark in orange, Codex/Cursor mono. */
-export function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
+function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
   return <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">{BRAND_ICONS[tool]}</span>;
 }
 
@@ -82,7 +82,7 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
 }
 
 /** The merge-preview inset pane (scrollable mono block of the file we'd write). */
-export function IntegrationPreviewPane({ after }: { after: string }) {
+function IntegrationPreviewPane({ after }: { after: string }) {
   return (
     <Card padding="none" variant="inset">
       <pre className="max-h-64 overflow-auto p-3 font-mono text-foreground text-xs">{after}</pre>
@@ -218,7 +218,7 @@ export function HookToolRow({
  * manual state: the config file can't be merged safely (hand-managed/unparseable, or
  * Cursor's script-path form). Points the user at the terminal snippet with a copy button.
  */
-export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
+function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
   const snippet = `branchkit-desktop hook ${tool}`;
   const { copied, copy } = useCopiedFlash();
 

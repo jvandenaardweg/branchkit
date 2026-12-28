@@ -7,7 +7,7 @@ import type { Client } from "pg";
 
 import type { Side } from "../merge/classify";
 
-export interface OracleTable {
+interface OracleTable {
   /** What has to hold for every row. */
   checks?: ((values: Record<string, string | null>) => boolean)[];
   columns: string[];
@@ -79,7 +79,7 @@ export interface States {
 }
 
 /** What earlier merges have to say. */
-export interface Memory {
+interface Memory {
   /** The rows that the branch deleted and base lost with them, by `rawName`. */
   deleted: Set<string>;
   /** What the source had in the rows that the target could not take, by `rawName`. */
@@ -89,7 +89,7 @@ export interface Memory {
 }
 
 /** A row by the text of its key, as it is remembered: `Bug` is another one than `bug` here. */
-export const rawName = (table: OracleTable, values: Values): string =>
+const rawName = (table: OracleTable, values: Values): string =>
   `${nameOf(table)} ${JSON.stringify((table.key.length > 0 ? table.key : table.columns).map((column) => values[column]))}`;
 
 /**
@@ -184,7 +184,8 @@ export function mergeStates(
           continue;
         }
 
-        const count = have === old ? wanted : wanted > old ? Math.max(wanted, have) : Math.min(wanted, have);
+        const furthest = wanted > old ? Math.max(wanted, have) : Math.min(wanted, have);
+        const count = have === old ? wanted : furthest;
 
         if (count !== have) {
           remove(key);

@@ -17,7 +17,7 @@ import { escaped, plural } from "../output/text";
 import { decidedDb, holderOf, onBranch, pointBack, sameBranch } from "./target";
 
 /** Every connection to the server, as both ends of it see them now. */
-export interface Connections {
+interface Connections {
   backends: Backend[];
   sockets: ClientSocket[];
 }

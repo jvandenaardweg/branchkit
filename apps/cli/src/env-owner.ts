@@ -19,7 +19,7 @@ export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> 
   branch: string | null;
 }
 
-export interface OtherSettings {
+interface OtherSettings {
   /** The branch this worktree is on, read only when a setting can be another branch's. */
   here: string | null;
   /** Those of `settings` that can lead an app to the base: `new` can change them, or no file beside them sets the same variable to something else. */

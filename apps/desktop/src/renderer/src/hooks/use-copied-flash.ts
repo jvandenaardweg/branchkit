@@ -10,10 +10,12 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => Pro
   const [copied, setCopied] = useState(false);
 
   const copy = async (text: string) => {
-    if (await copyText(text)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+    if (!(await copyText(text))) {
+      return;
     }
+
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   return { copied, copy };

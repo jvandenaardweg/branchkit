@@ -25,7 +25,7 @@ const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
 const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
 
-export const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
+const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
   migrate: "npx drizzle-kit migrate",
   // `drizzle-kit push` diffs the schema straight onto the DB and records nothing in
   // `__drizzle_migrations` — same accepted "untracked but allowed" semantics as

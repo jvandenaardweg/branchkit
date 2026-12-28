@@ -70,14 +70,16 @@ function Bar({ parts, at }: NavProps) {
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open && box.current && list.current) {
-      // At the top of an article the bar is halfway down the screen. Right below the menu there is room for the list.
-      scrollBy(0, box.current.getBoundingClientRect().top - $(".top").offsetHeight);
-      // The part the reader is in is in the middle of a long list.
-      const now = list.current.querySelector<HTMLElement>("[aria-current]");
-
-      list.current.scrollTop = now ? now.offsetTop - (list.current.clientHeight - now.offsetHeight) / 2 : 0;
+    if (!open || !box.current || !list.current) {
+      return;
     }
+
+    // At the top of an article the bar is halfway down the screen. Right below the menu there is room for the list.
+    scrollBy(0, box.current.getBoundingClientRect().top - $(".top").offsetHeight);
+    // The part the reader is in is in the middle of a long list.
+    const now = list.current.querySelector<HTMLElement>("[aria-current]");
+
+    list.current.scrollTop = now ? now.offsetTop - (list.current.clientHeight - now.offsetHeight) / 2 : 0;
   }, [open, box]);
 
   return (

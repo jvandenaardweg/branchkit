@@ -36,7 +36,7 @@ export interface ConstraintDiff {
 }
 
 /** An index that backs no constraint, matched by definition like a constraint. */
-export interface IndexDiff {
+interface IndexDiff {
   change: "added" | "removed";
   /** What follows `USING`, e.g. `btree (coupon_id)`. */
   definition: string;
@@ -52,7 +52,7 @@ export interface TableSchemaDiff {
   ref: DataDiffTableRef;
 }
 
-export interface EnumDiff {
+interface EnumDiff {
   change: SchemaChange;
   name: string;
   schema: string;
@@ -211,8 +211,13 @@ function diffByKey<T>(base: T[], branch: T[], key: (item: T) => string): Array<T
   ];
 }
 
-const changeOf = (base: unknown, branch: unknown): SchemaChange =>
-  base === undefined ? "added" : branch === undefined ? "removed" : "changed";
+function changeOf(base: unknown, branch: unknown): SchemaChange {
+  if (base === undefined) {
+    return "added";
+  }
+
+  return branch === undefined ? "removed" : "changed";
+}
 
 /** The union of both sides' keys, sorted as the catalog queries sort: by schema, then name. */
 const unionKeys = (base: Map<string, unknown>, branch: Map<string, unknown>): string[] =>

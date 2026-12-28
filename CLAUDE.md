@@ -29,6 +29,7 @@ code says otherwise, go by the code and correct the file in the same change.
 pnpm type-check
 pnpm lint                  # also fixes what it can
 pnpm format
+pnpm exec fallow audit --base origin/main   # new functions that are hard to follow, new exports that nothing uses
 pnpm test:coverage         # with the coverage limits of CI
 pnpm turbo run test:e2e    # when the CLI is affected
 ```

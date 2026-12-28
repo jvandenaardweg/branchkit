@@ -48,7 +48,7 @@ function act(io: CliIo, body: (renderer: EventRenderer) => Promise<void>): () =>
   };
 }
 
-export function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Command {
+function buildProgram(deps?: CommandDeps, io: CliIo = defaultIo()): Command {
   const program = new Command();
   const print = (line: string): void => io.writeOut(line);
   // Injected deps (tests) win; otherwise DEFAULT_DEPS comes from the lazily

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_INJECTION } from "./injection-settings";
 import {
   DEFAULT_PROVISIONING,
   injectionSchema,
@@ -28,6 +29,12 @@ function firstError(input: unknown): string | null {
 }
 
 describe("projectInputSchema", () => {
+  it("accepts the settings a new project starts with, as they are", () => {
+    const input = { ...VALID, injection: DEFAULT_INJECTION, provisioning: DEFAULT_PROVISIONING };
+
+    expect(projectInputSchema.parse(input)).toEqual(input);
+  });
+
   it("accepts a fully-valid input", () => {
     expect(projectInputSchema.safeParse(VALID).success).toBe(true);
   });

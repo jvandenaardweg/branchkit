@@ -169,7 +169,7 @@ function alwaysSkipped(context: CliContext, folder: string): { notes: string[]; 
 }
 
 /** A merge that was looked up, and can still be done. */
-export interface OpenMerge<Takes extends Take[]> {
+interface OpenMerge<Takes extends Take[]> {
   merge: Merge;
   /** What to say about the tables that every merge leaves alone. */
   notes: string[];

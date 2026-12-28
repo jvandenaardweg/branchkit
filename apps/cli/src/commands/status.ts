@@ -53,7 +53,7 @@ const SHOWN = 3;
 const few = (texts: string[]): string =>
   texts.length > SHOWN ? `${texts.slice(0, SHOWN).join(", ")} and ${texts.length - SHOWN} more` : texts.join(", ");
 
-export interface StatusOptions {
+interface StatusOptions {
   /** How many branch databases the project has. */
   branchDbs: number;
   color: boolean;
@@ -84,20 +84,22 @@ export function statusLines(
   const { apps, base, checkpoints, clonedAt, from, migrations, state } = status;
   const paint = painter(color);
   const uses = status.database ?? base;
-  const holder = named === undefined ? (inPrimary ? "This branch" : "This worktree") : escaped(named);
+  const here = inPrimary ? "This branch" : "This worktree";
+  const holder = named === undefined ? here : escaped(named);
   const command = (verb: string): string => sameBranch(verb, { named });
   const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
+
+  const onMain =
+    branchDbs > 0
+      ? "See them all: branchkit ls"
+      : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it";
 
   const [title, next] = {
     base: [`${holder} uses the shared database: ${paint("bold", base)}`, orWhyNot(`Give it its own database: ${command("new")}`)],
     own: [`${holder} has its own database: ${paint("bold", uses)}${lock(pinned)}`, `See what changed: ${command("diff")}`],
     primary: [
       `${named === undefined ? "This is" : `${holder} is in`} the primary checkout, which works on the base database: ${paint("bold", base)}`,
-      status.branch !== null && !isMainBranch
-        ? orWhyNot(`Give this branch its own database: ${command("new")}`)
-        : branchDbs > 0
-          ? "See them all: branchkit ls"
-          : "Give a branch its own database: git switch -c <branch>, or git worktree add <path> -b <branch>, then branchkit new on it",
+      status.branch !== null && !isMainBranch ? orWhyNot(`Give this branch its own database: ${command("new")}`) : onMain,
     ],
     undecided: [
       `${holder} has no database of its own yet`,
@@ -179,7 +181,8 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const checkout = alone === null ? (placed ?? (await orUseBase(readCheckout(ctx, worktreePath), inPrimary, { named }))) : null;
     const state = checkout?.state ?? "own";
     // Alone and named by its own name, a database does not say whose it is.
-    const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
+    const namedBranch = named === alone ? null : (named as string);
+    const branch = checkout === null ? namedBranch : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
     const judged = own ?? (state === "base" || state === "primary" ? baseOf(databases) : undefined);

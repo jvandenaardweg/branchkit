@@ -28,7 +28,7 @@ import {
   isOurCommand,
 } from "./integration-templates";
 
-export type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
+type IntegrationState = "configured" | "manual" | "not-configured" | "stale";
 
 type Json = Record<string, unknown>;
 
@@ -369,7 +369,7 @@ export function mergeCodex(content: string | null): string {
  * paths go too) and prunes the now-empty entries/arrays/`hooks` key it leaves
  * behind; everything foreign stays verbatim. Throws only for unparseable JSON.
  */
-export function removeCodex(content: string | null): string {
+function removeCodex(content: string | null): string {
   const config = parseForEdit(content, ".codex/hooks.json");
 
   pruneOurCommands(config, [CODEX_EVENT]);

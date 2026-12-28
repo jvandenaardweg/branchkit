@@ -73,6 +73,7 @@ Add a test that fails without your change. Then run what CI runs:
 pnpm type-check
 pnpm lint                  # also fixes what it can
 pnpm format
+pnpm exec fallow audit --base origin/main   # new functions that are hard to follow, new exports that nothing uses
 pnpm test:coverage         # fails when coverage drops below the limit
 pnpm turbo run test:e2e    # when the CLI is affected
 ```

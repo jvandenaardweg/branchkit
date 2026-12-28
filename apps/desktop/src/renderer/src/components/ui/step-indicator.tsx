@@ -3,7 +3,7 @@ import { Fragment } from "react";
 
 import { CheckIcon } from "../icons";
 
-export interface Step {
+interface Step {
   id: string;
   label: string;
 }

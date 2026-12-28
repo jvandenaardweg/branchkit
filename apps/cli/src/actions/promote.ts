@@ -21,7 +21,7 @@ import { escapedLines, formatAge } from "../output/text";
 import { assertStillOn } from "./branch-db";
 
 /** A promote the guard allows, and what to show before asking for it. */
-export interface PromotePlan {
+interface PromotePlan {
   /** Null when the comparison failed; `notes` then says so. */
   diff: BranchDiff | null;
   /** What the user has to know beyond the comparison. */

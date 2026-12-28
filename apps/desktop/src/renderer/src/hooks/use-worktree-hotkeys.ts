@@ -29,10 +29,12 @@ export function useWorktreeHotkeys(rows: Array<{ path: string }>, onSelect: (pat
 
       const row = rowsRef.current[index];
 
-      if (row) {
-        event.preventDefault();
-        onSelectRef.current(row.path);
+      if (!row) {
+        return;
       }
+
+      event.preventDefault();
+      onSelectRef.current(row.path);
     };
 
     window.addEventListener("keydown", onKeyDown);

@@ -65,16 +65,20 @@ export function SchemaDiffView({ projectId, worktree }: { projectId: string; wor
 
     window.api.migrationDiff(projectId, worktree.path).then(
       (result) => {
-        if (!cancelled) {
-          setDiff(result);
-          setLoading(false);
+        if (cancelled) {
+          return;
         }
+
+        setDiff(result);
+        setLoading(false);
       },
       (err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Could not load schema changes.");
-          setLoading(false);
+        if (cancelled) {
+          return;
         }
+
+        setError(err instanceof Error ? err.message : "Could not load schema changes.");
+        setLoading(false);
       }
     );
 

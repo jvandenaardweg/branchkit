@@ -34,7 +34,7 @@ interface Point {
   xid: bigint;
 }
 
-export interface Table {
+interface Table {
   /** It, its columns or its schema were altered since the point: it can have other rows now, by a rename too, without a new `xmin`. */
   altered: boolean;
   /** Quoted. Generated columns are left out: they can't be written. */

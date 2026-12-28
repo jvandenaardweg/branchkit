@@ -83,10 +83,12 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 
   const views = new IntersectionObserver(
     (entries) => {
-      if (entries.some(({ isIntersecting }) => isIntersecting)) {
-        views.disconnect();
-        play(performance.now());
+      if (!entries.some(({ isIntersecting }) => isIntersecting)) {
+        return;
       }
+
+      views.disconnect();
+      play(performance.now());
     },
     { threshold: 0.2 }
   );

@@ -187,10 +187,12 @@ export function SetupProjectStep({
     // still holds our previous auto-fill (untouched) — never clobber what the user typed by hand.
     const detected = pick.detectedConnection ?? "";
 
-    if (connection === "" || connection === autoFilledConnection.current) {
-      autoFilledConnection.current = detected;
-      setValue("connection", detected, { shouldValidate: true });
+    if (connection !== "" && connection !== autoFilledConnection.current) {
+      return;
     }
+
+    autoFilledConnection.current = detected;
+    setValue("connection", detected, { shouldValidate: true });
   };
 
   const create = async (values: SetupProjectValues) => {

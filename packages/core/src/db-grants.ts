@@ -189,11 +189,13 @@ async function settle(client: SqlClient, wanted: Owned[], read: () => Promise<Ma
 const SHOWN = 3;
 
 function report(fromDb: string, lost: string[], warn: (message: string) => void): void {
-  if (lost.length > 0) {
-    const more = lost.length > SHOWN ? `, and ${lost.length - SHOWN} more` : "";
-
-    warn(`could not keep all owners and permissions of ${fromDb}: ${lost.slice(0, SHOWN).join(", ")}${more}. A superuser can set them`);
+  if (lost.length === 0) {
+    return;
   }
+
+  const more = lost.length > SHOWN ? `, and ${lost.length - SHOWN} more` : "";
+
+  warn(`could not keep all owners and permissions of ${fromDb}: ${lost.slice(0, SHOWN).join(", ")}${more}. A superuser can set them`);
 }
 
 /**
