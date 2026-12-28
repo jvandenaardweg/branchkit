@@ -83,7 +83,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .drop b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; } .drop small { display: block; margin-top: 4px; font-size: 15px; color: var(--quiet); text-wrap: pretty; }
 .drop small:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .drop a > svg:not(.pic) { width: 24px; height: 24px; margin-bottom: 12px; color: var(--quiet); }
-.drop .pic { --text: 16px; width: calc(100% + 52px); height: 170px; margin: -24px -26px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.drop .pic { --wire: #6b6a63; width: calc(100% + 52px); height: 152px; margin: -24px -26px 20px; border-bottom: 1px solid var(--line); background: var(--panel); stroke-width: 1.35; }
 .drop a { transition: background-color .15s; } .drop a:focus-visible { outline-offset: -4px; }
 @media (hover: hover) { .drop a:hover { background: var(--panel); } .drop a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
 .ways-in > div { display: flex; flex-direction: column; align-items: flex-start; } .ways-in p { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; } .ways-in p svg { width: 22px; height: 22px; color: var(--quiet); }

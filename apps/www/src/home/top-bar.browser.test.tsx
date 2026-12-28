@@ -164,7 +164,7 @@ describe("a menu", () => {
     expect(motion("Blog")).toBe(0);
   });
 
-  it("has finished pictures of the homepage, which are only there while it is open", async () => {
+  it("has pictures that don’t move, which are only there while it is open", async () => {
     await open(<HomePage />);
     const pictures = () => $$(".top .pic");
     expect(pictures()).toEqual([]);

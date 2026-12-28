@@ -245,9 +245,9 @@ export function InitPicture() {
   );
 }
 
-export function NewPicture({ still }: { still?: boolean }) {
+export function NewPicture() {
   return (
-    <Picture size={[412, 206]} still={still}>
+    <Picture size={[412, 206]}>
       <Dash d="M206 0V50M206 162V206" />
       <Wire d="M0 92H412" ink="g" takes={412 / PACE} />
       <DatabaseTile x={206} y={92} size={84} ink="g" at={0.5} />
@@ -316,9 +316,9 @@ const TableName = ({ x, y }: { x: number; y: number }) => (
 );
 
 /** A table in the branch's database. A new price is on the same row as the old one, which is crossed out, the way a shop shows a sale. */
-export function DiffPicture({ still }: { still?: boolean }) {
+export function DiffPicture() {
   return (
-    <Picture size={[412, 250]} still={still}>
+    <Picture size={[412, 250]}>
       <Dash d="M0 125H36M376 125H412M206 0V20" />
       <rect className="g tile" x={36} y={20} width={340} height={182} rx={8} />
       <path className="q" d="M37 54h338M37 91h338M37 128h338M37 165h338" />
@@ -475,8 +475,8 @@ const Agent = ({ y }: { y: number }) => (
   </>
 );
 
-export const SideBySidePicture = ({ still }: { still?: boolean }) => (
-  <Picture size={[412, 280]} still={still}>
+export const SideBySidePicture = () => (
+  <Picture size={[412, 280]}>
     <Answer
       own={TASKS.map(({ name, y }) => (
         <g key={name}>
@@ -625,4 +625,37 @@ export const SkillPicture = () => (
     <SkillLines className="wide" size={[826, 356]} x={200} to={516} tile={96} />
     <SkillLines className="narrow" size={[358, 336]} x={58} to={190} tile={72} />
   </>
+);
+
+/* ---------- In the menu Product of the top bar: quiet outlines without words or motion. Only what belongs to a branch is green. ---------- */
+
+const MENU: [number, number] = [236, 152];
+
+export const CopyOutline = () => (
+  <Picture size={MENU} still>
+    <path className="q" d="M85 76H151" />
+    <Database x={59} y={76} width={52} ink="q" />
+    <Database x={177} y={76} width={52} ink="g" />
+  </Picture>
+);
+
+export const AgentsOutline = () => (
+  <Picture size={MENU} still>
+    {[32, 118, 204].map((x) => (
+      <g key={x}>
+        <Icon name="bot" x={x} y={47} size={44} ink="q" />
+        <path className="q" d={`M${x} 73V94`} />
+        <Database x={x} y={110} width={32} ink="g" />
+      </g>
+    ))}
+  </Picture>
+);
+
+/** A table in which a branch changed one row. */
+export const ChangeOutline = () => (
+  <Picture size={MENU} still>
+    <rect className="q" x={28} y={24} width={180} height={104} rx={8} />
+    <path className="q" d="M28 50H208M44 37h34M164 37h28M44 63h58M168 63h24M44 115h52M170 115h22" />
+    <path className="g" d="M28 76H208V102H28zM44 89h46M164 89h28" />
+  </Picture>
 );
