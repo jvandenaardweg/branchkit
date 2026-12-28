@@ -3,7 +3,7 @@
  * program's argument help, the snippet table, and the unknown-tool error. A leaf
  * module so program.ts can read it without loading the hook commands eagerly.
  */
-export const HOOK_TOOLS = ["claude", "codex", "cursor", "conductor"] as const;
+const HOOK_TOOLS = ["claude", "codex", "cursor", "conductor"] as const;
 
 export type HookTool = (typeof HOOK_TOOLS)[number];
 

@@ -133,7 +133,8 @@ export function otherProjectOf(db: DbWithMeta, dbs: readonly DbWithMeta[], namin
 
   for (const { meta, name } of dbs) {
     // A base was not cloned from anything; a snapshot names its base, also when that is gone.
-    const base = meta.snapshotAt === undefined ? (meta.clonedFrom === undefined ? name : null) : (meta.clonedFrom ?? null);
+    const ownName = meta.clonedFrom === undefined ? name : null;
+    const base = meta.snapshotAt === undefined ? ownName : (meta.clonedFrom ?? null);
     const prefix = base === null ? null : devPrefixOf(base);
 
     if (prefix !== null && prefix.length > naming.devDbPrefix.length && db.name.startsWith(prefix)) {
@@ -185,7 +186,9 @@ export function judgeOrphans(input: OrphanInput): { orphans: DbWithMeta[]; skipp
     const holder = holderOf(db);
 
     if (holder !== undefined) {
-      return { detail: holder.path, reason: holder.isMain ? "primary" : holder.folder === "absent" ? "absent" : "unpruned" };
+      const linked = holder.folder === "absent" ? "absent" : "unpruned";
+
+      return { detail: holder.path, reason: holder.isMain ? "primary" : linked };
     }
 
     const folder = folders.get(db.name);

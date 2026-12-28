@@ -16,7 +16,7 @@ import type { MigrationAssessment } from "./worktree-migrations";
 
 export type SqlSeverity = "destructive" | "info" | "warn";
 
-export type SqlStatementKind =
+type SqlStatementKind =
   | "add_column_not_null"
   | "alter_column_type"
   | "drop_column"

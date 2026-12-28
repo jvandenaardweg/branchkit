@@ -24,7 +24,7 @@ export interface Ran {
   out: string;
 }
 
-export interface Project extends Server {
+interface Project extends Server {
   /** What a database says of itself, with `fields` changed in it: undefined takes one out. */
   editMeta(name: string, fields?: Record<string, string | undefined>): Promise<Record<string, string>>;
   /** Run the CLI as someone at a terminal reads it, who gives `answer` to every question. */

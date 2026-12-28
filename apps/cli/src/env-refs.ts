@@ -200,7 +200,7 @@ export async function envFiles(root: string): Promise<string[]> {
 }
 
 /** The env files that checkouts have, by their root. As they were when this was made: look again after one can have been added. */
-export type EnvFiles = ReadonlyMap<string, string[]>;
+type EnvFiles = ReadonlyMap<string, string[]>;
 
 export const lookForEnvFiles = async (...roots: string[]): Promise<EnvFiles> =>
   new Map(await Promise.all([...new Set(roots)].map(async (root) => [root, await envFiles(root)] as const)));
@@ -320,7 +320,7 @@ function overrideFile(root: string, dir: string, injection: EnvSettings): { form
 }
 
 /** A place the configured variable is written: an env file, relative to the worktree, and the variable in it. */
-export interface EnvSpot {
+interface EnvSpot {
   file: string;
   key: string;
 }
@@ -528,7 +528,7 @@ function filesFrom(root: string, cwd: string, files: string[]): string[] {
   return above.filter((file) => !isOtherMode(file)).toSorted((a, b) => depth(b) - depth(a) || rank(a) - rank(b));
 }
 
-export interface RunEnv {
+interface RunEnv {
   /** Variables to set, so that they lead to the branch database. */
   env: Record<string, string>;
   /** The setting of the configured variable that is left alone: the package the command runs in has its own, for another database. */

@@ -6,7 +6,7 @@
  */
 import type { UpdateStatus } from "./api";
 
-export interface UpdatePresentation {
+interface UpdatePresentation {
   /** Primary action; null while downloading / in a quiet state (nothing to press). */
   action: "download" | "install" | "retry" | null;
   /** Button label for the banner's action; null when there's no action. */

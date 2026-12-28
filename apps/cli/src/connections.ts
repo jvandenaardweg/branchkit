@@ -207,7 +207,7 @@ export function checkoutOf(cwd: string, checkouts: readonly string[]): string | 
 }
 
 /** A process of this worktree that holds connections. */
-export interface Client {
+interface Client {
   command: string;
   connections: number;
   /** What it has open; null when the server's side of the connection could not be matched. */

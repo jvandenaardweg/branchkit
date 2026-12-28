@@ -155,52 +155,56 @@ function toRead({ row, rows, table, values }: DiffView): string | null {
   return table?.data === undefined || rows.has(tableKey(table.ref)) ? null : "read the rows";
 }
 
-/** What the open step lists, in at most `columns`; `reading` in place of what is still being read. */
-function sectionsOf(view: DiffView, reading: string | null, color: boolean, columns: number): Section[] {
-  const paint = painter(color);
-  const { diff, row, table, values } = view;
-  // The view opens any branch, so the commands it names say which.
-  const branchArg = [diff.branch ?? diff.database];
+/** What a step needs to draw itself. */
+interface Drawing {
+  /** The view opens any branch, so the commands it names say which. */
+  branchArg: string[];
+  color: boolean;
+  columns: number;
+  loading: Section;
+  text: (note: string, style?: "dim" | "red", stands?: number) => Section;
+}
 
-  const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
-    entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
-  });
+/** The first step: the tables that differ. */
+function tableSections(diff: DiffView["diff"], { color, columns, text }: Drawing): Section[] {
+  const items = tableItems(diff);
+  const others = otherLines(diff, color);
 
-  const loading: Section = { entries: [{ lines: [`  ${paint("cyan", String(reading))}`] }] };
+  return [
+    ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
+    ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
+    ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
+  ];
+}
 
-  if (table === null) {
-    const items = tableItems(diff);
-    const others = otherLines(diff, color);
+/** The second step: the rows of one table. */
+function rowSections(
+  table: TableItem,
+  rows: ReturnType<DiffView["rows"]["get"]>,
+  { branchArg, color, columns, loading, text }: Drawing
+): Section[] {
+  const schema = schemaBlock(table, color, columns);
+  const above = schema === null ? [] : [listed(schema)];
 
-    return [
-      ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
-      ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
-      ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
-    ];
+  if (rows === undefined || typeof rows === "string") {
+    return [...above, rows === undefined ? loading : text(rows, "red")];
   }
 
-  if (row === null) {
-    const schema = schemaBlock(table, color, columns);
-    const rows = table.data === undefined ? [] : view.rows.get(tableKey(table.ref));
-    const above = schema === null ? [] : [listed(schema)];
-
-    if (rows === undefined || typeof rows === "string") {
-      return [...above, rows === undefined ? loading : text(rows, "red")];
-    }
-
-    if (rows.length === 0) {
-      return [...above, text(noRowsNote(table, branchArg))];
-    }
-
-    const more = unlisted(table, rows);
-
-    return [
-      ...above,
-      listed(rowsBlock(rows, color, columns, Math.max(16, columns - 36)), (index) => ({ row: rows[index] })),
-      ...(more > 0 ? [text(`… ${more.toLocaleString("en-US")} more, not listed here`, "dim", more)] : []),
-    ];
+  if (rows.length === 0) {
+    return [...above, text(noRowsNote(table, branchArg))];
   }
 
+  const more = unlisted(table, rows);
+
+  return [
+    ...above,
+    listed(rowsBlock(rows, color, columns, Math.max(16, columns - 36)), (index) => ({ row: rows[index] })),
+    ...(more > 0 ? [text(`… ${more.toLocaleString("en-US")} more, not listed here`, "dim", more)] : []),
+  ];
+}
+
+/** The last step: the values of one row. */
+function valueSections(table: TableItem, values: DiffView["values"], { branchArg, color, columns, loading, text }: Drawing): Section[] {
   if (values === null || typeof values === "string") {
     return [values === null ? loading : text(values, "red")];
   }
@@ -211,6 +215,32 @@ function sectionsOf(view: DiffView, reading: string | null, color: boolean, colu
     ...(block === null ? [] : [listed(block)]),
     ...(notes.length > 0 ? [{ entries: notes.flatMap((note) => text(note, "dim").entries) }] : []),
   ];
+}
+
+/** What the open step lists, in at most `columns`; `reading` in place of what is still being read. */
+function sectionsOf(view: DiffView, reading: string | null, color: boolean, columns: number): Section[] {
+  const paint = painter(color);
+  const { diff, row, table, values } = view;
+
+  const drawing: Drawing = {
+    branchArg: [diff.branch ?? diff.database],
+    color,
+    columns,
+    loading: { entries: [{ lines: [`  ${paint("cyan", String(reading))}`] }] },
+    text: (note, style, stands) => ({
+      entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
+    }),
+  };
+
+  if (table === null) {
+    return tableSections(diff, drawing);
+  }
+
+  if (row === null) {
+    return rowSections(table, table.data === undefined ? [] : view.rows.get(tableKey(table.ref)), drawing);
+  }
+
+  return valueSections(table, values, drawing);
 }
 
 /** Where the page is, e.g. `shop › feature/coupons › orders`: from the end when it does not all fit. */

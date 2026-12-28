@@ -60,10 +60,12 @@ export function UpdateBanner() {
   const Icon = TONE_ICON[model.tone];
 
   const dismiss = () => {
-    if (model.version) {
-      localStorage.setItem(DISMISS_KEY, model.version);
-      setDismissedVersion(model.version);
+    if (!model.version) {
+      return;
     }
+
+    localStorage.setItem(DISMISS_KEY, model.version);
+    setDismissedVersion(model.version);
   };
 
   const runAction = async () => {

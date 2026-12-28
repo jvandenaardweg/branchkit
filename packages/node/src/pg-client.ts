@@ -112,13 +112,13 @@ export function connectionStringForDb(connectionString: string, database: string
   return url.toString();
 }
 
-export interface ConnectorOptions {
+interface ConnectorOptions {
   /** Per-query timeout in ms; omit for unbounded (clone/restore SQL). */
   queryTimeoutMs?: number;
 }
 
 /** {@link createPooledConnector}'s options: the per-call ones plus the maintenance-pool tuning. */
-export interface PooledConnectorOptions extends ConnectorOptions {
+interface PooledConnectorOptions extends ConnectorOptions {
   /**
    * Let the process exit while the maintenance connection idles — for the CLI,
    * whose invocation must not be held open by a parked connection.

@@ -87,7 +87,7 @@ export function isLocalConnectionString(url: string): boolean {
  * undefined when there are none or more than one distinct — we only prefill when it's unambiguous.
  * Remote/cloud URLs are dropped before the ambiguity check, so they never block a local prefill.
  */
-export function detectConnectionString(contents: string[]): string | undefined {
+function detectConnectionString(contents: string[]): string | undefined {
   const found = new Set<string>();
 
   for (const content of contents) {

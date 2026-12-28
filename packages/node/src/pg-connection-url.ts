@@ -5,7 +5,7 @@ import { userInfo } from "node:os";
  * the role in `$PGUSER` or else the one named after the user of this computer) — shared by the
  * node-postgres connectors and the pg_dump/pg_restore runner so both reach the same server as the same role.
  */
-export interface PgConnectionParams {
+interface PgConnectionParams {
   /** A name, an address (an IPv6 one without the brackets that a URL has around it) or the folder of a socket. */
   host: string;
   password: string;

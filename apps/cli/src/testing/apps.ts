@@ -7,7 +7,7 @@ import { afterEach } from "vitest";
 
 import type { Server } from "./server";
 
-export interface Apps {
+interface Apps {
   /** Start one in `cwd` that has `db` open. */
   app(cwd: string, db: string): Promise<void>;
   started: ChildProcess[];

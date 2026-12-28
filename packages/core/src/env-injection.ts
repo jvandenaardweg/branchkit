@@ -18,8 +18,8 @@ import type { InjectionFormat, InjectionSettings } from "./injection-settings";
 import { killProcessGroup } from "./process-tree";
 
 // The settings contract lives in the dependency-free injection-settings module
-// (renderer-safe); re-exported here so injector callers keep one import.
-export { DEFAULT_INJECTION, type InjectionFormat, type InjectionMode, type InjectionSettings } from "./injection-settings";
+// (renderer-safe); its type is re-exported here so injector callers keep one import.
+export type { InjectionSettings } from "./injection-settings";
 
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -101,7 +101,7 @@ const DETECTION_ORDER: ReadonlyArray<{ targetFile: string; format: InjectionForm
 ];
 
 /** The file+format `autoDetect` falls back to when the worktree has no known env file. */
-export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
+const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat } = { targetFile: ".env.local", format: "dotenv" };
 
 /**
  * The repos that the file at `path` is in, the innermost first: a submodule has its own files, which the repo around it doesn't

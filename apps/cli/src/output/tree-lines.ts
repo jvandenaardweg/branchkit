@@ -2,6 +2,7 @@
  * `branchkit ls` as text: the databases as a tree, each with its state.
  */
 import { formatSize } from "@branchkit/core/format-size";
+import type { Doubt } from "@branchkit/core/orphans";
 import { migrationPillLabel, type MigrationPillLabel, type MigrationStatus, type StatusTone } from "@branchkit/core/promote-presentation";
 import type { NamingConfig } from "@branchkit/core/worktree-naming";
 
@@ -68,7 +69,11 @@ function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: numb
   const textWith = (folder: string | null): string => escaped(parts(folder)[db.role].filter(Boolean).join(" · "));
   const full = textWith(path);
 
-  return db.about === null ? shorten(full, width) : textWidth(full) <= width ? full : cut(textWith(null), width);
+  if (db.about === null) {
+    return shorten(full, width);
+  }
+
+  return textWidth(full) <= width ? full : cut(textWith(null), width);
 }
 
 /** Core's label, in words that can't be about the rows, which `sync` brings over. */
@@ -82,6 +87,9 @@ function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
 export const migrationsOf = ({ migrations, role }: Pick<TreeDb, "migrations" | "role">): MigrationPillLabel | null =>
   migrations === null || (role === "base" && migrations.state === "in_sync") ? null : migrationLabel(migrations);
 
+/** What the reasons of a doubt are called; the others are "unclear". */
+const DOUBTS: Partial<Record<Doubt["reason"], string>> = { clone: "other clone", switched: "left over" };
+
 export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.role === "worktree") {
     return db.usesBase ? { style: "yellow", text: "uses base" } : { style: "dim", text: "not chosen yet" };
@@ -92,7 +100,7 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   }
 
   if (db.doubt) {
-    return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : db.doubt.reason === "switched" ? "left over" : "unclear" };
+    return { style: "dim", text: DOUBTS[db.doubt.reason] ?? "unclear" };
   }
 
   const label = migrationsOf(db);

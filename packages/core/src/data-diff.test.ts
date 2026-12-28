@@ -194,10 +194,11 @@ class FakeDataPg implements PgConnector {
         .map((row) => ({
           ...Object.fromEntries(pkOf(table, row).map((value, i) => [`k${i}`, value])),
           ...Object.fromEntries(
-            valueColumns.map(([read, column], i) => [
-              `v${i}`,
-              read.startsWith("CASE") ? (this.isOwnValue(row, read) ? "own" : null) : (row[column] ?? null),
-            ])
+            valueColumns.map(([read, column], i) => {
+              const own = this.isOwnValue(row, read) ? "own" : null;
+
+              return [`v${i}`, read.startsWith("CASE") ? own : (row[column] ?? null)];
+            })
           ),
         }));
 

@@ -9,13 +9,13 @@
  */
 import type { OriginFetchAttempt } from "../shared/domain";
 
-export interface OriginFetchRegistry {
+interface OriginFetchRegistry {
   clear(): void;
   get(projectId: string): OriginFetchAttempt | null;
   record(projectId: string, attempt: OriginFetchAttempt): void;
 }
 
-export function createOriginFetchRegistry(): OriginFetchRegistry {
+function createOriginFetchRegistry(): OriginFetchRegistry {
   const attempts = new Map<string, OriginFetchAttempt>();
 
   return {

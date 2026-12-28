@@ -17,10 +17,12 @@ export function useDisclosure<T extends HTMLElement, B extends HTMLElement = HTM
     const { signal } = controller;
 
     const onKey = ({ key }: KeyboardEvent) => {
-      if (key === "Escape") {
-        setOpen(false);
-        button.current?.focus({ preventScroll: true });
+      if (key !== "Escape") {
+        return;
       }
+
+      setOpen(false);
+      button.current?.focus({ preventScroll: true });
     };
 
     const onOther = ({ target }: Event) => {

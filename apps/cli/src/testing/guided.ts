@@ -9,7 +9,7 @@ export const type = (text: string): Key[] => [...text].map((sequence) => ({ name
 /** Empties the line that is typed in. */
 export const clear: Key = { ctrl: true, name: "u" };
 
-export interface Guided {
+interface Guided {
   err: string[];
   frames: string[];
   out: string[];

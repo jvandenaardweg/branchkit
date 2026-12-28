@@ -39,7 +39,8 @@ function tlsSettings(connectionString: string): TlsSettings | null {
   const cert = param("sslcert");
   const key = param("sslkey");
   const ownRootCert = param("sslrootcert");
-  const implied = ownRootCert === "system" ? "verify-full" : ownRootCert || key ? "require" : null;
+  const fromFiles = ownRootCert || key ? "require" : null;
+  const implied = ownRootCert === "system" ? "verify-full" : fromFiles;
   const said = param("sslmode") ?? param("ssl") ?? implied;
 
   if (said === null) {

@@ -14,7 +14,7 @@ export const SHOP = `
 /** What `merge` sends before it moves the counters, for what an earlier one left, and right after that. */
 export const SETTLES = /DELETE FROM branchkit_merge\.reserving/;
 
-export interface Shops {
+interface Shops {
   /** Run `sql` in the server's own database. */
   admin(sql: string): Promise<Row[]>;
   server: { url: string };

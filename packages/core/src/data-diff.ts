@@ -20,17 +20,18 @@ import type { PgConnector, SqlClient } from "./pg-ports";
 import { assertSafeIdentifier } from "./worktree-naming";
 
 /** Keyset page size for the row-hash scan (a progress/abort checkpoint per page). */
-export const KEYSET_BATCH_SIZE = 20_000;
+const KEYSET_BATCH_SIZE = 20_000;
+
 /** Above this many rows on either side, skip the row diff (`mode: "too-large"`). */
 export const ROW_DIFF_CAP = 500_000;
 /** Max PKs kept per bucket for the drill-down (`truncated` marks the overflow). */
-export const PK_LIST_CAP = 5000;
+const PK_LIST_CAP = 5000;
 /**
  * Migration bookkeeping tables (named by their adapters), excluded in any schema: their drift is the schema
  * diff's story (and promote is already guarded on it), so their rows would only
  * pollute the "base rows will be lost" headline.
  */
-export const EXCLUDED_TABLE_NAMES = new Set([PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
+const EXCLUDED_TABLE_NAMES = new Set([PRISMA_MIGRATIONS_TABLE, DRIZZLE_MIGRATIONS_TABLE]);
 
 /** Whether a table is a migration tool's own: one of {@link EXCLUDED_TABLE_NAMES}, or Prisma 8's, which are told by their schema. */
 export const isBookkeepingTable = ({ schema, table }: DataDiffTableRef): boolean =>
@@ -43,13 +44,13 @@ export interface DataDiffTableRef {
   table: string;
 }
 
-export type TableDiffStatus = "identical" | "differs" | "new" | "dropped";
+type TableDiffStatus = "identical" | "differs" | "new" | "dropped";
 /**
  * "rows": exact per-row buckets were computed. "counts-only": no usable primary
  * key (or none shared between the two shapes), so only counts are known.
  * "too-large": row diff skipped because a side exceeds {@link ROW_DIFF_CAP}.
  */
-export type TableDiffMode = "rows" | "counts-only" | "too-large";
+type TableDiffMode = "rows" | "counts-only" | "too-large";
 
 export interface TableRowCounts {
   /** Rows only in the worktree (gained by promote). */
@@ -77,7 +78,7 @@ export interface TableDataDiff {
   truncated: boolean;
 }
 
-export interface DataDiffTotals {
+interface DataDiffTotals {
   addedRows: number;
   /** Rows that exist in base but not in the worktree — discarded by a promote. */
   baseRowsLost: number;
@@ -102,7 +103,7 @@ export interface DataDiffProgress {
 }
 
 /** Drill-down backing for one table: which PK tuples landed in each bucket (capped). */
-export interface TableDiffDetail {
+interface TableDiffDetail {
   added: string[][];
   changed: string[][];
   /** The columns only the worktree has, by name: SQL for whether a row has a value of its own in it (see {@link listNewColumns}). */
@@ -121,7 +122,7 @@ export interface DataDiffResult {
   summary: DataDiff;
 }
 
-export interface DataDiffOptions {
+interface DataDiffOptions {
   /** Keyset page size override (tests exercise multi-batch pagination with a tiny value). */
   batchSize?: number;
   /** Compare this table only; the others are left out of the result. */
@@ -153,7 +154,7 @@ export interface DataDiffRowPage {
   rows: RowDiff[];
 }
 
-export interface RowPageRequest {
+interface RowPageRequest {
   bucket: RowDiffBucket;
   /** Columns only the worktree has. */
   newColumns: string[];
@@ -256,7 +257,7 @@ export function rowPageSql(
 }
 
 /** Bucket two PK→hash maps into added / changed / removed PK keys (insertion = PK order). */
-export function bucketRowHashes(
+function bucketRowHashes(
   base: Map<string, string>,
   worktree: Map<string, string>
 ): { added: string[]; changed: string[]; removed: string[] } {

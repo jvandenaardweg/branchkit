@@ -8,7 +8,7 @@ import { cut, painter, textWidth } from "./text-width";
 import { glyph, headerFacts, type RenderOptions, status, treeLines } from "./tree-lines";
 
 /** The interactive view's tree: fixed columns under a header row, what each is about last so it is the one cut short. */
-export interface TableView {
+interface TableView {
   /** The column titles, aligned with the rows. */
   columns: string;
   /** The header's facts, unstyled: the project first. */
@@ -21,9 +21,15 @@ const shortAge = (iso: string, now: number): string => formatAge(iso, now).repla
 
 /** What the ABOUT column says of a row, and whether that is about the work on it. */
 function aboutOf(db: ListedRow): { isWork: boolean; text: string } {
-  const other = db.role === "base" ? "the base" : db.idle ? NO_WORK : "–";
+  if (db.about !== null) {
+    return { isWork: true, text: escaped(db.about.text) };
+  }
 
-  return { isWork: db.about !== null, text: db.about === null ? other : escaped(db.about.text) };
+  if (db.role === "base") {
+    return { isWork: false, text: "the base" };
+  }
+
+  return { isWork: false, text: db.idle ? NO_WORK : "–" };
 }
 
 interface Cell {

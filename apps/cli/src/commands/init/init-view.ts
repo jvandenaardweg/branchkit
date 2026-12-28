@@ -112,7 +112,8 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
   const folder = [summary.migrations?.path ?? fromProject.migrations, fromProject.migrations && from].filter(Boolean).join(", ");
 
   rows.push(["Migrations", summary.migrations?.tool ?? "none found", folder]);
-  const place = summary.envFileAuto ? "detected in each worktree" : fromProject.envFile ? from : "in each worktree";
+  const chosen = fromProject.envFile ? from : "in each worktree";
+  const place = summary.envFileAuto ? "detected in each worktree" : chosen;
 
   rows.push(["Env file", summary.envFile, [place, summary.envFileNote].filter(Boolean).join(", ")]);
 
@@ -132,24 +133,31 @@ export function summaryLines(given: Summary, color: boolean, width: number): str
   const keys = (...pairs: Array<[string, string]>): string => keyLine(color, ...pairs);
   const usable = base !== null && base.problem === null;
 
-  const question = usable
-    ? summary.envFileProblem === null
-      ? `${paint("green", "?")} ${summary.currentIn === undefined ? "Use" : "Keep"} this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`
-      : `${paint("yellow", "!")} The env file needs another choice.  ${keys(["Enter", "choose"], ["e", "change something"], ["q", summary.leave])}`
-    : base === null
-      ? `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`
-      : `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
+  const questionText = (): string => {
+    if (base === null) {
+      return `${paint("yellow", "!")} Which database do branches start from?  ${keys(["Enter", "choose"], ["q", summary.leave])}`;
+    }
+
+    if (!usable) {
+      return `${paint("yellow", "!")} The base database can't be used yet.  ${keys(["Enter", "try again"], ["e", "change"], ["q", summary.leave])}`;
+    }
+
+    if (summary.envFileProblem !== null) {
+      return `${paint("yellow", "!")} The env file needs another choice.  ${keys(["Enter", "choose"], ["e", "change something"], ["q", summary.leave])}`;
+    }
+
+    return `${paint("green", "?")} ${summary.currentIn === undefined ? "Use" : "Keep"} this setup?  ${keys(["Enter", "yes"], ["e", "change something"], ["q", summary.leave])}`;
+  };
+
+  const question = questionText();
 
   const intro = [
     "Branchkit gives any git branch or worktree its own copy of your dev database.",
     "It gets its copy when you run `branchkit new` there. This setup only prepares a snapshot to copy from.",
   ].flatMap((text, index) => wrap(text, Math.max(20, width - 3)).map((line) => `  ${index === 0 ? line : paint("dim", line)}`));
 
-  const heading = summary.firstTime
-    ? "first-time setup"
-    : summary.currentIn === undefined
-      ? "this is what I found"
-      : `current setup, saved in ${summary.currentIn}`;
+  const found = summary.currentIn === undefined ? "this is what I found" : `current setup, saved in ${summary.currentIn}`;
+  const heading = summary.firstTime ? "first-time setup" : found;
 
   return [
     "",

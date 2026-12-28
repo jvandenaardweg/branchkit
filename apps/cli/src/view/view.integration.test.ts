@@ -522,10 +522,12 @@ suite("the interactive view against a real Postgres", () => {
       change: (context) =>
         interrupted(context, () => {
           // Written last: what comes after it only looks.
-          if (existsSync(join(project.hotfix, ".env"))) {
-            project.git("worktree", "remove", "--force", project.hotfix);
-            clearGitCaches();
+          if (!existsSync(join(project.hotfix, ".env"))) {
+            return;
           }
+
+          project.git("worktree", "remove", "--force", project.hotfix);
+          clearGitCaches();
         }),
     });
 

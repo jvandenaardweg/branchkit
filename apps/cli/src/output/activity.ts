@@ -77,7 +77,7 @@ export function progressBar(bytes: number, totalBytes: number): string {
 }
 
 /** At most this many running actions get a busy line each; the rest are counted on the last. */
-export const MAX_BUSY_LINES = 4;
+const MAX_BUSY_LINES = 4;
 
 /** How far the current step of an action is, as far as that is known: `████░░ 12 MB / ~40 MB (30%)`, `table 12 of 64: orders`. */
 export function howFar({ progress }: Activity): string {

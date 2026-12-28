@@ -10,7 +10,7 @@
  */
 import type { SnapshotRebuildKind, SnapshotRunState } from "../shared/domain";
 
-export interface SnapshotRunRegistry {
+interface SnapshotRunRegistry {
   /** Record a failure — ignored unless the current state is a rebuild with the same runId. */
   fail(projectId: string, runId: string, error: string): void;
   get(projectId: string): SnapshotRunState | null;

@@ -1,8 +1,7 @@
 /**
  * The injection SETTINGS contract, split from the injector itself so it has no
  * dependencies — like worktree-naming, this is safe to import from the app's
- * sandboxed renderer, the Electron main process, and the CLI alike. The fs-using
- * injector (env-injection.ts) re-exports everything here for its callers.
+ * sandboxed renderer, the Electron main process, and the CLI alike.
  */
 
 export type InjectionMode = "display" | "file" | "command";

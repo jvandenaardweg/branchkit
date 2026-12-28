@@ -237,16 +237,24 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
 
     if (!goes.has(name)) {
       swept.leftOver.push({ dropsAt: null, name });
-    } else if (since !== null) {
-      if (since + MS_KEPT > now) {
-        swept.leftOver.push({ dropsAt: new Date(since + MS_KEPT).toISOString(), name });
-      } else {
-        const { dropped, failed } = await dropLeftOver(context, found, db);
-
-        swept.dropped.push(...(dropped === null ? [] : [dropped]));
-        swept.failed.push(...failed);
-      }
+      continue;
     }
+
+    if (since === null) {
+      continue;
+    }
+
+    const dropsAt = since + MS_KEPT;
+
+    if (dropsAt > now) {
+      swept.leftOver.push({ dropsAt: new Date(dropsAt).toISOString(), name });
+      continue;
+    }
+
+    const { dropped, failed } = await dropLeftOver(context, found, db);
+
+    swept.dropped.push(...(dropped === null ? [] : [dropped]));
+    swept.failed.push(...failed);
   }
 
   return autoPrune ? { ...swept, unpruned: found.skipped.filter(({ reason }) => reason === "unpruned") } : swept;

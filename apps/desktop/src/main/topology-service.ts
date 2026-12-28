@@ -54,7 +54,7 @@ export interface TopologyServicePorts {
   schedule(fn: () => void, ms: number): () => void;
 }
 
-export interface TopologyService {
+interface TopologyService {
   /** The project's graph (cached when warm) — and repoints the single poll at it, so it stays watched. */
   getAndWatch(projectId: string): Promise<TopologyGraph>;
   getActiveProjectId(): string | null;
@@ -211,10 +211,12 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   }
 
   function clearTimer(): void {
-    if (cancelTimer) {
-      cancelTimer();
-      cancelTimer = null;
+    if (!cancelTimer) {
+      return;
     }
+
+    cancelTimer();
+    cancelTimer = null;
   }
 
   function scheduleNext(): void {

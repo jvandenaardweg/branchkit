@@ -18,7 +18,7 @@ function fixturesRoot(): string {
   return resolve(import.meta.dirname, "..", "..", "..", "..", "..", "tests", "fixtures");
 }
 
-export interface ToolchainRepo {
+interface ToolchainRepo {
   repo: GitRepo;
   /** Run `<node_modules/.bin/bin> <args>` in the repo with DATABASE_URL set (the real toolchain). */
   runToolchain(bin: string, args: string[], databaseUrl: string): void;
