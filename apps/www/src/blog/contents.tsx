@@ -28,6 +28,11 @@ function useReader(parts: Part[]) {
       for (const nav of $$(".where, .graph", box.current as HTMLDivElement)) {
         nav.style.setProperty("--read", String(total));
       }
+      // For the bar on small screens, see blog.css: if it sticks, and where it ends. Never higher than when it is right below the menu.
+      const bar = $(".where", box.current as HTMLDivElement);
+      const { bottom } = bar.getBoundingClientRect();
+      bar.classList.toggle("sticks", bottom < innerHeight / 2);
+      bar.style.setProperty("--under", `${Math.max(120, bottom)}px`);
       setAt(shares.findLastIndex((share) => share > 0));
     };
     read();
