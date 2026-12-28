@@ -61,6 +61,7 @@ const PROBE_FAILED_STATUS: IntegrationsStatus = {
   cli: { installed: false, onPath: false, state: "not-installed", target: "" },
   tools: [],
 };
+
 const PROBE_FAILED_PLAN: WizardPlan = { steps: ["project", "done"], tools: [] };
 
 export function SetupWizard({
@@ -96,13 +97,16 @@ export function SetupWizard({
       buildKickedFor.current = connection;
       window.api.runAction(projectId, { kind: "refresh" }, () => {}).done.catch(() => {});
     }
+
     const integrations = await window.api.integrations.status(projectId).catch(() => null);
+
     setCreated({
       projectId,
       projectName,
       plan: integrations ? planWizardSteps(integrations) : PROBE_FAILED_PLAN,
       integrations: integrations ?? PROBE_FAILED_STATUS,
     });
+
     setIndex(1);
   }, []);
 
@@ -124,6 +128,7 @@ export function SetupWizard({
   const refreshIntegrations = useCallback(
     async (projectId: string) => {
       const next = await window.api.integrations.status(projectId).catch(() => null);
+
       if (next) {
         updateIntegrations(next);
       }
@@ -141,8 +146,10 @@ export function SetupWizard({
         .map((toolName) => created.integrations.tools.find((t) => t.tool === toolName))
         .filter((t): t is IntegrationStatus => Boolean(t))
     : [];
+
   const cliActionable =
     created != null && step === "cli" && (created.integrations.cli.state === "not-installed" || created.integrations.cli.state === "stale");
+
   // Drives the hooks step's single advance button: "Skip for now" reads honestly only
   // while nothing is configured; once a tool is set up, moving on is a plain Continue.
   const anyToolConfigured = orderedTools.some((tool) => tool.state === "configured");
@@ -156,7 +163,9 @@ export function SetupWizard({
     if (!created) {
       return;
     }
+
     setDiscarding(true);
+
     try {
       await window.api.projects.remove(created.projectId);
     } finally {
@@ -170,14 +179,19 @@ export function SetupWizard({
     if (!created) {
       return;
     }
+
     setCliBusy(true);
     setCliError(null);
+
     try {
       const result = await window.api.cli.install();
+
       if (result.state !== "installed") {
         setCliError(result.error ?? "The command-line tool could not be installed.");
+
         return;
       }
+
       await refreshIntegrations(created.projectId);
       advance();
     } catch (err) {
@@ -300,6 +314,7 @@ function CliStep({ cli }: { cli: CliInstallStatus }) {
       </div>
     );
   }
+
   // installed | stale | not-installed — same pitch for all three; only the closing line differs.
   return (
     <div>

@@ -39,11 +39,13 @@ export function parseChangelog(markdown: string): VersionChanges[] {
   let heading = NO_HEADING;
   /** The list that the next line belongs to the last item of; null when it starts one of its own. */
   let open: string[] | null = null;
+
   for (const line of plain(markdown)
     .split("\n")
     .map((text) => text.trim())) {
     const [, version, date = null] = /^## (\d+\.\d+\.\d+)(?: \((.+)\))?$/.exec(line) ?? [];
     const current = versions.at(-1);
+
     if (version !== undefined) {
       versions.push({ version, date, breaking: [], sections: {} });
       heading = NO_HEADING;
@@ -60,6 +62,7 @@ export function parseChangelog(markdown: string): VersionChanges[] {
       open.push(line.replace(/^[*-] /, ""));
     }
   }
+
   return versions;
 }
 

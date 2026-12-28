@@ -16,6 +16,7 @@ const start = () => startAll({ pictures: startPictures, copy: startCopy });
 export function Layout({ children, path }: { children: ReactNode; path: string }) {
   useEffect(start, []);
   const section = sectionOf(path);
+
   return (
     <div className={`page ${section}`}>
       <a className="skip" href="#main">

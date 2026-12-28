@@ -39,9 +39,11 @@ const cacheFile = (): string => join(process.env.XDG_CACHE_HOME || join(homedir(
 function readSeen(): Seen {
   try {
     const seen = { ...NOTHING, ...(JSON.parse(readFileSync(cacheFile(), "utf8")) as Partial<Seen>) };
+
     if (!(Array.isArray(seen.ran) && seen.told)) {
       return NOTHING;
     }
+
     return { ...seen, release: seen.release && parseRelease(JSON.stringify(seen.release)) };
   } catch {
     return NOTHING;
@@ -52,10 +54,12 @@ function readSeen(): Seen {
 function remember(news: Partial<Seen>): boolean {
   const file = cacheFile();
   const next = `${file}.${process.pid}`;
+
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(next, JSON.stringify({ ...readSeen(), ...news }));
     renameSync(next, file);
+
     return true;
   } catch {
     return false;
@@ -73,8 +77,10 @@ async function look({ lookAt }: Seen): Promise<void> {
   const now = Date.now();
   // More than a day ahead: the clock was put back.
   const isDue = lookAt <= now || lookAt > now + DAY_MS;
+
   if (isDue && remember({ lookAt: now + HOUR_MS })) {
     const release = await fetchLatest().catch(() => null);
+
     if (release) {
       remember({ lookAt: now + DAY_MS, release });
     }
@@ -90,13 +96,16 @@ export async function availableUpdate(): Promise<Release | null> {
   if (!mayCheck()) {
     return null;
   }
+
   await look(readSeen());
+
   return newerRelease(readSeen());
 }
 
 /** The version before the last update; null when that is not known. */
 export function updatedFrom(): string | null {
   const before = readSeen().ran.findLast(({ version }) => version !== VERSION);
+
   return before && isNewer(VERSION, before.version) ? before.version : null;
 }
 
@@ -122,17 +131,22 @@ export const AGENT_VARIABLES = [
 /** The session of the agent that runs this command, or what tells most about it; undefined when it is not an agent. */
 function agentSession(): string | undefined {
   const name = AGENT_VARIABLES.find((variable) => process.env[variable]);
+
   return name && `${name}=${process.env[name]}`;
 }
 
 /** Keep which version runs. Returns what is remembered. */
 function noteVersion(): Seen {
   const seen = readSeen();
+
   if (seen.ran.at(-1)?.version === VERSION) {
     return seen;
   }
+
   const ran = [...seen.ran.slice(-9), { since: Date.now(), version: VERSION }];
+
   remember({ ran });
+
   return { ...seen, ran };
 }
 
@@ -141,7 +155,9 @@ export async function startOfCommand({ interactive, quiet }: { interactive: bool
   if (!mayCheck()) {
     return;
   }
+
   const seen = noteVersion();
+
   if (!quiet && (interactive || agentSession() !== undefined)) {
     await look(seen);
   }
@@ -151,10 +167,13 @@ export async function startOfCommand({ interactive, quiet }: { interactive: bool
 function brokenByUpdate({ ran }: Seen, now: number): string | null {
   // The version of a day ago, and not the one before this: a second update must not hide what the first one broke.
   const from = (ran.findLast(({ since }) => !isToday(since, now)) ?? ran[0])?.version ?? VERSION;
+
   if (from === VERSION) {
     return null;
   }
+
   const breaking = changesSince(ownChangelog(), from).flatMap((version) => version.breaking).length;
+
   return breaking === 0
     ? null
     : `Branchkit was updated from ${from} to ${VERSION}, with ${plural(breaking, "breaking change")}. Changes: branchkit changelog ${from} --json`;
@@ -163,16 +182,21 @@ function brokenByUpdate({ ran }: Seen, now: number): string | null {
 /** Facts and no instructions: agents take a line that tells them what to do for one that doesn't come from their user. */
 function available(seen: Seen, isAgent: boolean, color: boolean): string | null {
   const release = newerRelease(seen);
+
   if (release === null) {
     // Versions up to 0.2.0 can only install the file for Node.
     const text = `Branchkit ${VERSION} is also a program that needs no Node, with pg_dump and pg_restore in it: \`branchkit update\` installs that.`;
+
     return seen.release && canBecomeProgram(seen.release) ? painter(color && !isAgent)("green", text) : null;
   }
+
   const summary = summaryOf(changesIn(release));
   const what = summary === "" ? "." : `: ${summary}.`;
+
   if (isAgent) {
     return `Branchkit ${release.version} is available (this is ${VERSION})${what} Changes: branchkit update --check --json`;
   }
+
   return [
     painter(color)("green", `Branchkit ${release.version} is available (you have ${VERSION})${what}`),
     "See what changed: branchkit update --check",
@@ -193,26 +217,33 @@ export async function endOfCommand({
   looking: Promise<void>;
 }): Promise<string | null> {
   const session = agentSession();
+
   if (!mayCheck() || !(interactive || session !== undefined)) {
     return null;
   }
+
   if (!failed) {
     await Promise.race([looking, sleep(PATIENCE_MS, undefined, { ref: false })]);
   }
+
   const seen = readSeen();
   const now = Date.now();
   const told = Object.fromEntries(Object.entries(seen.told).filter(([, at]) => isToday(at, now)));
   const isAgent = session !== undefined;
+
   const lines: Array<[key: string, textOf: () => string | null]> = [
     // Every session has read the skill by itself.
     [`${VERSION} ${session}`, () => (isAgent ? brokenByUpdate(seen, now) : null)],
     [isAgent ? "agent" : "person", () => (failed ? null : available(seen, isAgent, color))],
   ];
+
   for (const [key, textOf] of lines) {
     const text = key in told ? null : textOf();
+
     if (text !== null) {
       return remember({ told: { ...told, [key]: now } }) ? text : null;
     }
   }
+
   return null;
 }

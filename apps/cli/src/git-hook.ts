@@ -29,6 +29,7 @@ const shellQuoted = (text: string): string => `'${text.replaceAll("'", String.ra
  * one-file build this is the folder of that file.
  */
 const ownCommand = (): string => commandWith(shellQuoted(`:${dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin`));
+
 /** Whether `text` is a hook file that `installHook` wrote, for any Node. */
 const isOwnFile = (text: string): boolean =>
   /^#!\/bin\/sh\n\[ "\$3" = 0 \] \|\| PATH=.* branchkit hook post-checkout "\$@" \|\| true\n$/.test(text);
@@ -44,15 +45,18 @@ async function hooksDir(repoDir: string): Promise<{ dir: string; isSet: boolean 
     askGit(repoDir, "rev-parse", "--path-format=absolute", "--git-path", "hooks"),
     askGit(repoDir, "config", "core.hooksPath"),
   ]);
+
   if (dir === null) {
     throw new RefusalError(`${repoDir} is not inside a git repository`, { code: "NO_REPOSITORY" });
   }
+
   return { dir, isSet: configured !== null };
 }
 
 /** Whether git runs hooks from its config: since 2.54. */
 export function hasConfigHooks(version: string | null): boolean {
   const [major = 0, minor = 0] = (version?.match(/\d+/g) ?? []).map(Number);
+
   return major > 2 || (major === 2 && minor >= 54);
 }
 
@@ -61,7 +65,9 @@ export async function hasHook(repoDir: string): Promise<boolean> {
   if ((await askGit(repoDir, "config", `${NAME}.command`)) !== null) {
     return true;
   }
+
   const { dir } = await hooksDir(repoDir);
+
   return [dir, dirname(dir)].some((folder) => readText(join(folder, "post-checkout")).includes(MARK));
 }
 
@@ -69,33 +75,43 @@ export async function hasHook(repoDir: string): Promise<boolean> {
 export async function installHook(repoDir: string): Promise<string> {
   const command = ownCommand();
   const configured = await askGit(repoDir, "config", `${NAME}.command`);
+
   if (configured !== null && configured !== command) {
     if (!(await writeConfig(repoDir, ["--replace-all", `${NAME}.command`, command]))) {
       throw new CodedError(`could not write to the git config of ${repoDir}`, { code: "GIT_CONFIG" });
     }
+
     return "renewed the git hook";
   }
+
   if (await hasHook(repoDir)) {
     return "the git hook is there already";
   }
+
   if (hasConfigHooks(await askGit(repoDir, "version"))) {
     const isAdded =
       (await writeConfig(repoDir, [`${NAME}.command`, command])) && (await writeConfig(repoDir, [`${NAME}.event`, "post-checkout"]));
+
     if (!isAdded) {
       throw new CodedError(`could not write to the git config of ${repoDir}`, { code: "GIT_CONFIG" });
     }
+
     return "added a git hook to the config of this repository: when you switch branches, the env file leads to the right database";
   }
+
   const { dir, isSet } = await hooksDir(repoDir);
   const file = join(dir, "post-checkout");
+
   if (isSet || existsSync(file)) {
     throw new RefusalError(
       `this repository has its own git hooks in ${dir}, and before git 2.54 Branchkit can't add one beside them. Add this line to its post-checkout hook (with Husky the file .husky/post-checkout):\n  ${SHARED_COMMAND}`,
       { code: "GIT_HOOK" }
     );
   }
+
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
+
   return `added a git hook, ${file}: when you switch branches, the env file leads to the right database`;
 }
 
@@ -104,11 +120,14 @@ export async function removeHook(repoDir: string): Promise<string> {
   const isInConfig = await writeConfig(repoDir, ["--remove-section", NAME]);
   const file = join((await hooksDir(repoDir)).dir, "post-checkout");
   const isFile = isOwnFile(readText(file));
+
   if (isFile) {
     rmSync(file);
   }
+
   if (await hasHook(repoDir)) {
     throw new RefusalError(`the line with \`${MARK}\` was added to a hook file by hand: take it out there`, { code: "GIT_HOOK" });
   }
+
   return isInConfig || isFile ? "removed the git hook" : "there is no git hook to remove";
 }

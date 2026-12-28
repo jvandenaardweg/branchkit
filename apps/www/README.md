@@ -17,10 +17,10 @@ copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller vers
 `layout.tsx` is what is around every other page: the bar at the top, how to install Branchkit and the footer. Its
 styles, `layout.css`, also have the title at the top of those pages.
 
-`top-bar.tsx` is the bar on top of every page. Each word in it opens a menu, and so does the button to install. On a
-phone that button stays in the bar, and the words are in one menu that fills the screen. The menu “Blog” has the two
-newest articles by itself, and on a phone the link to all of them comes first. The texts and links of the others are
-in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
+`top-bar.tsx` is the bar on top of every page. Product and the button to install open a menu. The other
+words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
+a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
+are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.

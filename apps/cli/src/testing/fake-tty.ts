@@ -5,6 +5,7 @@
 import { PassThrough, Writable } from "node:stream";
 
 const NAMES = ["stdin", "stdout", "stderr"] as const;
+
 type Name = (typeof NAMES)[number];
 
 export interface FakeTty {
@@ -20,6 +21,7 @@ export interface FakeTty {
 /** `terminals`: which of the three are one; the others are a pipe or a file. */
 export function fakeTty({ columns = 80, rows = 24, terminals = NAMES as readonly Name[] } = {}): FakeTty {
   let [isRaw, written] = [false, ""];
+
   const screen = () =>
     new Writable({
       write(chunk: Buffer, _encoding, done) {
@@ -27,17 +29,23 @@ export function fakeTty({ columns = 80, rows = 24, terminals = NAMES as readonly
         done();
       },
     });
+
   const streams = { stderr: screen(), stdin: new PassThrough(), stdout: screen() };
+
   const setRawMode = (on: boolean): void => {
     isRaw = on;
   };
+
   for (const name of terminals) {
     Object.assign(streams[name], { isTTY: true }, name === "stdin" ? { setRawMode } : { columns, rows });
   }
+
   const own = NAMES.map((name) => [name, Object.getOwnPropertyDescriptor(process, name) as PropertyDescriptor] as const);
+
   for (const name of NAMES) {
     Object.defineProperty(process, name, { configurable: true, value: streams[name] });
   }
+
   return {
     isRaw: () => isRaw,
     resize(width, height) {

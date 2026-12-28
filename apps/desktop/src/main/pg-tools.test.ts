@@ -12,6 +12,7 @@ const runner = vi.hoisted(() => ({
   pgPlatformArchDir: vi.fn(),
   pgBinDirAt: vi.fn(),
 }));
+
 vi.mock("@branchkit/node/pg-tool-runner", () => runner);
 
 import { app } from "electron";

@@ -9,6 +9,7 @@ import { inspectRepoDir, isLocalConnectionString, type PathExists, type ReadText
 
 function fakeExists(paths: string[]): PathExists {
   const set = new Set(paths);
+
   return (path) => set.has(path);
 }
 
@@ -28,6 +29,7 @@ const file = (name: string): DirEntry => ({ isDirectory: false, name });
 describe("inspectRepoDir", () => {
   it("detects a git repo and finds the real migrations path", async () => {
     const exists = fakeExists(["/repo/.git"]);
+
     const list = fakeList({
       "/repo": [dir("packages")],
       "/repo/packages": [dir("database")],
@@ -35,6 +37,7 @@ describe("inspectRepoDir", () => {
       "/repo/packages/database/prisma": [dir("migrations")],
       "/repo/packages/database/prisma/migrations": [file("migration_lock.toml")],
     });
+
     expect(await inspectRepoDir("/repo", exists, list, fakeReadText({}))).toEqual({
       path: "/repo",
       defaultName: "repo",
@@ -46,6 +49,7 @@ describe("inspectRepoDir", () => {
 
   it("flags a plain directory as not a git repo", async () => {
     const pick = await inspectRepoDir("/plain", fakeExists([]), fakeList({}), fakeReadText({}));
+
     expect(pick.isGitRepo).toBe(false);
     expect(pick.prismaMigrationsPath).toBeNull();
   });
@@ -56,12 +60,15 @@ describe("inspectRepoDir", () => {
 
   it("finds the drizzle migrations path via meta/_journal.json", async () => {
     const exists = fakeExists(["/repo/.git"]);
+
     const list = fakeList({
       "/repo": [dir("drizzle")],
       "/repo/drizzle": [dir("meta"), file("0000_init.sql")],
       "/repo/drizzle/meta": [file("_journal.json")],
     });
+
     const pick = await inspectRepoDir("/repo", exists, list, fakeReadText({}));
+
     expect(pick.drizzleMigrationsPath).toBe("drizzle");
     expect(pick.prismaMigrationsPath).toBeNull();
   });
@@ -74,18 +81,21 @@ describe("inspectRepoDir", () => {
       "/repo/drizzle": [dir("meta")],
       "/repo/drizzle/meta": [file("_journal.json")],
     };
+
     const list = vi.fn<(path: string) => DirEntry[]>((path) => tree[path] ?? []);
 
     const pick = await inspectRepoDir("/repo", fakeExists([]), list, fakeReadText({}));
 
     expect(pick.drizzleMigrationsPath).toBe("drizzle");
     const listedPaths = list.mock.calls.map(([path]) => path);
+
     expect(new Set(listedPaths).size).toBe(listedPaths.length);
   });
 });
 
 describe("inspectRepoDir connection detection", () => {
   const local = "postgres://user:pass@localhost:5432/myapp_development";
+
   const detect = async (files: Record<string, string>) =>
     (await inspectRepoDir("/repo", fakeExists([]), fakeList({}), fakeReadText(files))).detectedConnection;
 
@@ -99,11 +109,13 @@ describe("inspectRepoDir connection detection", () => {
 
   it("does not prefill when two different local URLs are found", async () => {
     const shadow = "postgres://user:pass@localhost:5432/myapp_shadow";
+
     expect(await detect({ "/repo/.env": `DATABASE_URL=${local}\nSHADOW_DATABASE_URL=${shadow}\n` })).toBeUndefined();
   });
 
   it("ignores remote URLs and prefills the sole local one", async () => {
     const remote = "postgres://user:pass@db.example.com:5432/prod";
+
     expect(await detect({ "/repo/.env": `DATABASE_URL=${local}\nDIRECT_URL=${remote}\n` })).toBe(local);
   });
 
@@ -124,6 +136,7 @@ describe("inspectRepoDir connection detection", () => {
 
   it("strips surrounding quotes and keeps query params", async () => {
     const url = "postgres://user:pass@localhost:5432/db?schema=public";
+
     expect(await detect({ "/repo/.env": `DATABASE_URL="${url}"\n` })).toBe(url);
   });
 
@@ -133,6 +146,7 @@ describe("inspectRepoDir connection detection", () => {
 
   it("detects the postgresql:// scheme", async () => {
     const url = "postgresql://user:pass@localhost:5432/db";
+
     expect(await detect({ "/repo/.env.local": `DATABASE_URL=${url}\n` })).toBe(url);
   });
 
@@ -142,17 +156,20 @@ describe("inspectRepoDir connection detection", () => {
       "/repo/apps": [dir("api"), dir("worker")],
       "/repo/packages": [dir("db")],
     });
+
     const files = fakeReadText({
       "/repo/apps/api/.env": `DATABASE_URL=${local}\n`,
       "/repo/apps/worker/.env": `DATABASE_URL=${local}\n`,
       "/repo/packages/db/.env": `DATABASE_URL=${local}\n`,
     });
+
     expect((await inspectRepoDir("/repo", fakeExists([]), tree, files)).detectedConnection).toBe(local);
   });
 
   it("does not descend into node_modules", async () => {
     const tree = fakeList({ "/repo": [dir("node_modules")], "/repo/node_modules": [dir("pkg")] });
     const files = fakeReadText({ "/repo/node_modules/pkg/.env": `DATABASE_URL=${local}\n` });
+
     expect((await inspectRepoDir("/repo", fakeExists([]), tree, files)).detectedConnection).toBeUndefined();
   });
 
@@ -194,6 +211,7 @@ describe("inspectRepoDir with the real filesystem (no injected fakes)", () => {
     mkdirSync(join(repoDir, "prisma", "migrations"), { recursive: true });
     mkdirSync(join(repoDir, "drizzle", "meta"), { recursive: true });
     const local = "postgres://user:pass@localhost:5432/myapp_development";
+
     writeFileSync(join(repoDir, ".env"), `DATABASE_URL=${local}\n`);
     writeFileSync(join(repoDir, "prisma", "migrations", "migration_lock.toml"), "");
     writeFileSync(join(repoDir, "drizzle", "meta", "_journal.json"), "{}");

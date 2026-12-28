@@ -17,12 +17,14 @@ describe("runClaudeCreate", () => {
 
   it("creates the worktree (new branch), provisions, and echoes ONLY the path on stdout", async () => {
     const { deps, pg, calls } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no such ref") } });
+
     seedServer(pg);
     const { print, lines } = collectPrint();
 
     await runClaudeCreate(payload, deps, print);
 
     const dir = worktreeDirFor("/repo", "fix-bug");
+
     expect(calls).toContainEqual(["git", `-C /repo worktree add -b fix-bug -- ${dir}`]);
     // The DB derives from the branch the hook just created — no git lookup.
     expect(pg.dbs.has("app_wt_fix_bug")).toBe(true);
@@ -32,9 +34,11 @@ describe("runClaudeCreate", () => {
 
   it("reuses an existing branch without -b", async () => {
     const { deps, pg, calls } = fakeDeps({ gitResults: { "rev-parse --verify": "abc123\n" } });
+
     seedServer(pg);
     await runClaudeCreate(payload, deps, () => {});
     const dir = worktreeDirFor("/repo", "fix-bug");
+
     expect(calls).toContainEqual(["git", `-C /repo worktree add -- ${dir} fix-bug`]);
   });
 
@@ -42,6 +46,7 @@ describe("runClaudeCreate", () => {
     const { deps, pg } = fakeDeps({
       gitResults: { "rev-parse --verify": new Error("no such ref"), "worktree add": "Preparing worktree (new branch)\n" },
     });
+
     seedServer(pg);
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { print, lines } = collectPrint();
@@ -65,6 +70,7 @@ describe("runClaudeCreate", () => {
 
   it("fails (blocking creation) when git worktree add itself fails or the payload is bad", async () => {
     const { deps } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no ref"), "worktree add": new Error("boom") } });
+
     await expect(runClaudeCreate(payload, deps, () => {})).rejects.toThrow(/boom/);
     await expect(runClaudeCreate("not json", deps, () => {})).rejects.toThrow(/JSON payload/);
     await expect(runClaudeCreate("{}", deps, () => {})).rejects.toThrow(/missing worktree_request/);
@@ -74,6 +80,7 @@ describe("runClaudeCreate", () => {
     for (const name of ["..", ".", ""]) {
       expect(() => worktreeDirFor("/Users/x/repo", name)).toThrow(/invalid isolation name/);
     }
+
     // Slash-flattening neutralizes path-shaped names — they stay INSIDE the parent.
     expect(worktreeDirFor("/Users/x/repo", "../evil")).toBe("/Users/x/repo-worktrees/..-evil");
     expect(worktreeDirFor("/Users/x/repo", "/etc/passwd")).toBe("/Users/x/repo-worktrees/-etc-passwd");
@@ -82,6 +89,7 @@ describe("runClaudeCreate", () => {
   it("blocks claude-create on a traversal isolation name before any git command runs", async () => {
     const { deps, calls } = fakeDeps();
     const traversal = JSON.stringify({ worktree_request: { isolation_name: "..", base_path: "/repo" } });
+
     await expect(runClaudeCreate(traversal, deps, () => {})).rejects.toThrow(/invalid isolation name/);
     expect(calls.some(([name]) => name === "git")).toBe(false);
   });
@@ -90,12 +98,14 @@ describe("runClaudeCreate", () => {
 describe("runClaudeRemove", () => {
   it("never throws, even on garbage input", async () => {
     const { deps } = fakeDeps();
+
     await expect(runClaudeRemove("not json", deps)).resolves.toBeUndefined();
     await expect(runClaudeRemove("{}", deps)).resolves.toBeUndefined();
   });
 
   it("routes to the removed flow", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+
     seedWorktreeDb(pg);
     await runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps);
     expect(pg.comments.get("app_wt_feature_foo")?.worktreeRemovedAt).toBeTruthy();
@@ -112,6 +122,7 @@ describe("runCodexSetup", () => {
   it("provisions the payload's cwd like ensure (env file included)", async () => {
     const wt = await tmpWorktree();
     const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ session_id: "s1", cwd: wt, hook_event_name: "SessionStart", source: "startup" }), deps);
@@ -123,8 +134,10 @@ describe("runCodexSetup", () => {
   it("normalizes a subdirectory cwd to the worktree root, so the env file lands at the root", async () => {
     const wt = await tmpWorktree();
     const sub = join(wt, "packages", "api");
+
     await mkdir(sub, { recursive: true });
     const { deps, pg } = fakeDeps({ gitResults: gitFor(wt) });
+
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: sub }), deps);
@@ -135,6 +148,7 @@ describe("runCodexSetup", () => {
 
   it("skips a subdirectory of the primary checkout (the guard compares toplevels)", async () => {
     const { deps, pg, calls } = fakeDeps({ gitResults: gitFor("/repo", "/repo") });
+
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/repo/src/nested" }), deps);
@@ -147,8 +161,10 @@ describe("runCodexSetup", () => {
     // Scripting the toplevel as process.cwd()'s primary makes the fallback observable:
     // the git call targets cwd, the primary guard skips, nothing is provisioned.
     const cwd = resolve(process.cwd());
+
     for (const stdin of ["", "not json", "null", JSON.stringify({ cwd: 42 })]) {
       const { deps, pg, calls } = fakeDeps({ gitResults: gitFor(cwd, cwd) });
+
       seedServer(pg);
 
       await runCodexSetup(stdin, deps);
@@ -160,6 +176,7 @@ describe("runCodexSetup", () => {
 
   it("skips a detached HEAD worktree before even building a context", async () => {
     const { deps, pg, calls } = fakeDeps({ branch: null, gitResults: gitFor("/wt") });
+
     seedServer(pg);
 
     await runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps);
@@ -170,6 +187,7 @@ describe("runCodexSetup", () => {
 
   it("skips quietly when the target is not inside a git worktree", async () => {
     const { deps, pg, calls } = fakeDeps({ gitResults: { "--show-toplevel": new Error("fatal: not a git repository") } });
+
     seedServer(pg);
 
     await expect(runCodexSetup(JSON.stringify({ cwd: "/elsewhere" }), deps)).resolves.toBeUndefined();
@@ -180,6 +198,7 @@ describe("runCodexSetup", () => {
 
   it("skips quietly when the primary checkout cannot be resolved", async () => {
     const { deps, pg } = fakeDeps({ gitResults: { "--show-toplevel": "/wt\n", "worktree list": new Error("boom") } });
+
     seedServer(pg);
 
     await expect(runCodexSetup(JSON.stringify({ cwd: "/wt" }), deps)).resolves.toBeUndefined();
@@ -189,6 +208,7 @@ describe("runCodexSetup", () => {
 
   it("skips quietly when no branchkit context resolves (unmanaged repo)", async () => {
     const { deps, pg } = fakeDeps({ gitResults: gitFor("/wt") });
+
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection exercises the String(error) arm of the note
     deps.buildCliContext = () => Promise.reject("no connection string found — pass --url");
     seedServer(pg);
@@ -217,6 +237,7 @@ describe("hookSnippet", () => {
     for (const tool of ["claude", "codex", "cursor", "conductor"]) {
       expect(hookSnippet(tool)).toContain("$HOME/.local/bin/branchkit-desktop");
     }
+
     expect(hookSnippet("claude")).toContain("WorktreeCreate");
     expect(hookSnippet("codex")).toContain("SessionStart");
     expect(hookSnippet("cursor")).toContain("setup-worktree");
@@ -235,10 +256,12 @@ describe("non-Error failure paths in the hook wrappers", () => {
 
   it("claude-create relays a non-Error provisioning failure as a warning and still delivers the worktree", async () => {
     const { deps } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no ref") } });
+
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("weird string failure");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { print, lines } = collectPrint();
+
     try {
       await runClaudeCreate(payload, deps, print);
       expect(lines).toEqual([worktreeDirFor("/repo", "fix-bug")]);
@@ -250,9 +273,11 @@ describe("non-Error failure paths in the hook wrappers", () => {
 
   it("claude-remove swallows a non-Error failure as a warning", async () => {
     const { deps } = fakeDeps({ paths: ["/wt"] });
+
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("boom string");
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
     try {
       await expect(runClaudeRemove(JSON.stringify({ worktree_path: "/wt" }), deps)).resolves.toBeUndefined();
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining("boom string"));

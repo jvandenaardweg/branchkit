@@ -38,12 +38,15 @@ const EMPTY_DIFF: MigrationDiff = { counts: { destructive: 0, total: 0, warn: 0 
 export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePath: string): Promise<MigrationDiff> {
   const worktrees = await deps.listWorktrees();
   const target = requireLinkedWorktree(worktrees, worktreePath, "schema diff");
+
   // Detached HEAD claims no database, so there is no applied history to diff against.
   if (!target.branch) {
     return EMPTY_DIFF;
   }
+
   // None yet, or its name is another worktree's or clone's: nothing to compare (as in the data diff).
   const dbName = await listedWorktreeDb(deps.connector, deps.naming, worktrees, target);
+
   if (dbName === null) {
     return EMPTY_DIFF;
   }
@@ -52,12 +55,14 @@ export async function worktreeMigrationDiff(deps: MigrationDiffDeps, worktreePat
   const mainDir = mainWorktree ? mainWorktree.path : await deps.getMainWorktreeRoot().catch(() => null);
 
   const origin = mainDir ? await (deps.getOriginMigrations ?? resolveOriginMigrations)(deps.adapter, mainDir) : null;
+
   // Empty when the applied migrations can't be read (DB missing/unreachable, or no adapter) → an empty diff.
   const assessment = await readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbName, target.path, {
     mainBranch: origin?.mainBranch,
     mainWorktreePath: mainDir,
     originMigrations: origin?.migrations,
   });
+
   return buildMigrationDiff({
     assessment,
     mainDir: mainDir ?? null,

@@ -19,6 +19,7 @@ export function useProjectAvatar(projectId: string): string | null {
         ? Promise.resolve(cache.get(projectId) ?? null)
         : window.api.projects.avatar(projectId).then((uri) => {
             cache.set(projectId, uri);
+
             return uri;
           }),
     setAvatar,

@@ -14,14 +14,18 @@ import { pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 
 export function pgRootDirForCli(selfPath: string = process.argv[1] ?? ""): string {
   const override = process.env.BRANCHKIT_PG_DIR;
+
   if (override) {
     return override;
   }
+
   const selfDir = dirname(resolve(selfPath));
   const packaged = resolve(selfDir, "..", "pg", pgPlatformArchDir());
+
   if (existsSync(packaged)) {
     return packaged;
   }
+
   // Dev: src/cli/index.ts → apps/desktop/resources/pg/<platform>-<arch>.
   return resolve(selfDir, "..", "..", "resources", "pg", pgPlatformArchDir());
 }

@@ -22,6 +22,7 @@ export const skillPath = (home: string): string => join(home, ".claude", "skills
 /** Whether the installed skill is this CLI's own version of it. */
 export function skillInstalled(home: string = homedir()): boolean {
   const path = skillPath(home);
+
   return existsSync(path) && readFileSync(path, "utf8") === skillMarkdown();
 }
 
@@ -44,32 +45,40 @@ export interface SkillInstall {
 export function installSkill(home: string = homedir(), env: Record<string, string | undefined> = process.env): SkillInstall {
   const path = skillPath(home);
   const skillDir = dirname(path);
+
   if (!existsSync(skillDir) && lstatSync(skillDir, { throwIfNoEntry: false })) {
     // A link to a folder that is gone, such as one into a removed ~/.agents: nothing can be made there.
     unlinkSync(skillDir);
   }
+
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(path, skillMarkdown());
 
   const linked: string[] = [];
   const skipped: string[] = [];
   const agentHomes = [env.CODEX_HOME || join(home, ".codex"), join(home, ".config", "opencode")].filter((dir) => existsSync(dir));
+
   for (const agentHome of [join(home, ".agents"), ...agentHomes]) {
     const link = join(agentHome, "skills", "branchkit");
+
     if (existsSync(link) && realpathSync(link) === realpathSync(skillDir)) {
       // Already the same directory, whichever of the two is the link: replacing it could link it to itself.
       linked.push(link);
       continue;
     }
+
     const existing = lstatSync(link, { throwIfNoEntry: false });
+
     if (existing && !existing.isSymbolicLink()) {
       skipped.push(link);
       continue;
     }
+
     mkdirSync(dirname(link), { recursive: true });
     rmSync(link, { force: true });
     symlinkSync(skillDir, link);
     linked.push(link);
   }
+
   return { linked, path, skipped };
 }

@@ -27,7 +27,9 @@ import { installDownloadedUpdate, onUpdaterStatus } from "./updater";
 const MOUSE_ENTER_STALE_MS = 5000;
 
 let tray: Tray | null = null;
+
 let showMainWindow: () => void = () => {};
+
 /** The action kind currently running (from the tray), shown as a transient menu row. */
 let runningKind: ActionKind | null = null;
 let runCounter = 0;
@@ -36,6 +38,7 @@ let updateStatus: UpdateStatus | null = null;
 
 export function initTray(deps: { showMainWindow: () => void }): void {
   showMainWindow = deps.showMainWindow;
+
   // Tray creation can throw on Linux desktops without a working status-area
   // (no StatusNotifier/AppIndicator host). The tray is a complement to the window,
   // so degrade to window-only instead of crashing startup.
@@ -43,18 +46,23 @@ export function initTray(deps: { showMainWindow: () => void }): void {
     tray = new Tray(trayStatusIcon("muted", nativeTheme.shouldUseDarkColors));
   } catch (error) {
     console.error("tray unavailable:", error);
+
     return;
   }
+
   tray.setToolTip("Branchkit");
   topologyService.subscribe((update) => renderFromUpdate(update));
+
   // Reflect update availability in the menu (module-level state + re-render, like runningKind).
   onUpdaterStatus((status) => {
     updateStatus = status;
     renderFromLatest();
   });
+
   // The icon is a non-template (coloured-dot) image, so re-render on appearance changes
   // to keep the glyph legible against a light/dark menu bar.
   nativeTheme.on("updated", () => renderFromLatest());
+
   // A native menu is static once set; refresh it when the user reaches for it. The
   // re-render from cache is free (no git/pg work) and hover is exactly when the user
   // reads "Updated Xs ago", so it runs unconditionally; a real poll is kicked only
@@ -65,10 +73,12 @@ export function initTray(deps: { showMainWindow: () => void }): void {
   tray.on("mouse-enter", () => {
     renderFromLatest();
     const latest = topologyService.getLatest();
+
     if (!latest || Date.now() - latest.builtAt >= MOUSE_ENTER_STALE_MS) {
       topologyService.refreshNow();
     }
   });
+
   renderFromLatest();
 }
 
@@ -77,6 +87,7 @@ function renderFromUpdate(update: TopologyUpdate): void {
     getConfigStore()
       .list()
       .find((p) => p.id === update.projectId) ?? null;
+
   render(buildTrayModel(update.graph, project, update.builtAt), update.projectId);
 }
 
@@ -86,11 +97,13 @@ function renderFromLatest(): void {
   const activeId = topologyService.getActiveProjectId();
   const latest = topologyService.getLatest();
   const graph = latest && latest.projectId === activeId ? latest.graph : null;
+
   const project = activeId
     ? (getConfigStore()
         .list()
         .find((p) => p.id === activeId) ?? null)
     : null;
+
   render(buildTrayModel(graph, project, latest?.builtAt ?? null), activeId);
 }
 
@@ -98,15 +111,19 @@ function render(model: TrayModel, activeProjectId: string | null): void {
   if (!tray) {
     return;
   }
+
   tray.setImage(trayStatusIcon(model.overallTone, nativeTheme.shouldUseDarkColors));
+
   // The attention count rides the tooltip on every platform (setTitle is mac-only);
   // the red icon already carries the at-a-glance signal.
   tray.setToolTip(
     model.attention.count > 0 ? `Branchkit — ${model.attention.count} need${model.attention.count === 1 ? "s" : ""} attention` : "Branchkit"
   );
+
   if (process.platform === "darwin") {
     tray.setTitle(model.attention.count > 0 ? String(model.attention.count) : "", { fontType: "monospacedDigit" });
   }
+
   tray.setContextMenu(Menu.buildFromTemplate(buildMenu(model, activeProjectId)));
 }
 
@@ -116,9 +133,11 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   const items: MenuItemConstructorOptions[] = [];
 
   items.push({ label: model.headerLabel, enabled: false });
+
   if (runningKind) {
     items.push({ label: `Running ${runningKind}…`, enabled: false });
   }
+
   items.push({ type: "separator" });
 
   if (model.mainCheckout) {
@@ -128,10 +147,13 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
 
   if (activeProjectId && model.base && model.base.pending > 0) {
     const projectId = activeProjectId;
+
     items.push({ label: `Base: ${model.base.pending} pending migration${model.base.pending === 1 ? "" : "s"}`, enabled: false });
+
     if (model.base.canMigrate && model.base.defaultBranchWorktreePath) {
       const worktreePath = model.base.defaultBranchWorktreePath;
       const { pending } = model.base;
+
       items.push({
         label: "Run base migrations…",
         enabled: !busy,
@@ -144,6 +166,7 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
           ),
       });
     }
+
     items.push({ type: "separator" });
   }
 
@@ -166,8 +189,10 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   // Informational — orphans never tint the icon or count toward attention.
   if (activeProjectId && model.orphans.count > 0) {
     const projectId = activeProjectId;
+
     items.push({ type: "separator" });
     items.push({ label: `${model.orphans.count} orphaned database${model.orphans.count === 1 ? "" : "s"}`, enabled: false });
+
     if (model.orphans.sweepable > 0) {
       items.push({
         label: "Sweep orphaned databases…",
@@ -184,17 +209,21 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
   }
 
   items.push({ type: "separator" });
+
   if (projects.length > 1) {
     items.push({ label: "Project", submenu: projectSwitcher(projects, activeProjectId) });
   }
+
   items.push({ label: "Open Branchkit", click: () => showMainWindow() });
   items.push({ label: `Updated ${relativeTime(model.builtAt)}`, enabled: false });
 
   // Same canonical presentation the window's banner uses (shared model) — the menu row is
   // clickable only for a downloaded update (install); every other visible state is a hint.
   const update = updatePresentation(updateStatus);
+
   if (update.visible) {
     items.push({ type: "separator" });
+
     items.push(
       update.action === "install"
         ? { label: update.menuLabel, click: () => void runUpdateInstall() }
@@ -204,12 +233,14 @@ function buildMenu(model: TrayModel, activeProjectId: string | null): MenuItemCo
 
   items.push({ type: "separator" });
   items.push({ role: "quit" });
+
   return items;
 }
 
 /** Install a downloaded update (shares the DB-action busy-guard); tell the user if it's deferred. */
 async function runUpdateInstall(): Promise<void> {
   const result = await installDownloadedUpdate();
+
   if (!result.ok && result.reason === "busy") {
     dialog.showMessageBoxSync({
       type: "info",
@@ -228,11 +259,15 @@ function revealDirectory(path: string): void {
 
 function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean): MenuItemConstructorOptions[] {
   const sub: MenuItemConstructorOptions[] = [];
+
   sub.push({ label: "Reveal folder", click: () => revealDirectory(wt.path) });
+
   if (wt.dbExists) {
     sub.push({ label: "Copy connection URL", click: () => copyConnectionUrl(projectId, wt.dbName) });
   }
+
   sub.push({ type: "separator" });
+
   if (wt.dbExists) {
     sub.push({
       label: "Re-clone from snapshot…",
@@ -245,6 +280,7 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
           `Re-clone "${wt.branch}" from the snapshot? This drops the branch's current database.`
         ),
     });
+
     sub.push({
       label: "Drop database…",
       enabled: !busy,
@@ -265,6 +301,7 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
       click: () => void runTrayAction(projectId, { kind: "ensure", worktreePath: wt.path }),
     });
   }
+
   sub.push({
     label: "Promote to base…",
     enabled: !busy && wt.promote.safe,
@@ -276,6 +313,7 @@ function worktreeSubmenu(projectId: string, wt: TrayWorktreeRow, busy: boolean):
         `Replace base with "${wt.branch}"? This overwrites the base and snapshot databases.`
       ),
   });
+
   return sub;
 }
 
@@ -297,6 +335,7 @@ function switchActiveProject(id: string): void {
 
 function copyConnectionUrl(projectId: string, dbName: string): void {
   const project = getConfigStore().get(projectId);
+
   if (project?.baseConnectionString) {
     void clipboard.writeText(connectionStringForDb(project.baseConnectionString, dbName));
   }
@@ -310,6 +349,7 @@ function confirmThenRun(projectId: string, request: ActionRequest, confirmLabel:
     cancelId: 0,
     message,
   });
+
   if (choice === 1) {
     void runTrayAction(projectId, request);
   }
@@ -322,10 +362,12 @@ async function runTrayAction(projectId: string | null, request: ActionRequest): 
   if (!projectId || runningKind || actionService.isBusy()) {
     return;
   }
+
   runningKind = request.kind;
   renderFromLatest();
   runCounter += 1;
   const runId = `tray_${runCounter}`;
+
   try {
     await actionService.runProjectAction({ projectId, runId, request, onEvent: () => {} });
   } finally {

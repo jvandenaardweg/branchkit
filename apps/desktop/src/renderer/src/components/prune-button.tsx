@@ -26,6 +26,7 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
     setPreview(null);
     setPreviewError(null);
     setOpen(true);
+
     // Advisory preview — prune re-checks prunability at run time regardless.
     window.api.staleWorktrees(projectId).then(setPreview, (err: unknown) => {
       setPreviewError(err instanceof Error ? err.message : "could not list stale worktrees");
@@ -35,8 +36,10 @@ export function PruneButton({ projectId, onPruned }: { projectId: string; onPrun
   const confirm = async () => {
     setPruning(true);
     setPreviewError(null);
+
     try {
       const pruned = await window.api.prune(projectId);
+
       toast({ title: pruned.length > 0 ? `Pruned ${pruned.length} stale worktree${plural(pruned.length)}` : "Nothing to prune" });
       onPruned();
       setOpen(false);

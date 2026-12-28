@@ -15,6 +15,7 @@ export interface Apps {
 
 export function useApps({ uriFor }: Pick<Server, "uriFor">): Apps {
   const started: ChildProcess[] = [];
+
   afterEach(async () => {
     // One whose connection was closed has ended by itself.
     for (const child of started.splice(0).filter(({ exitCode }) => exitCode === null)) {
@@ -22,14 +23,17 @@ export function useApps({ uriFor }: Pick<Server, "uriFor">): Apps {
       await once(child, "close");
     }
   });
+
   return {
     async app(cwd, db) {
       const script = `const { Client } = require("pg"); const c = new Client({ connectionString: process.env.DATABASE_URL }); c.on("error", () => {}); c.connect().then(() => console.log("up"));`;
+
       const child = spawn(process.execPath, ["-e", script], {
         cwd,
         env: { ...process.env, DATABASE_URL: uriFor(db), NODE_PATH: join(import.meta.dirname, "..", "..", "node_modules") },
         stdio: ["ignore", "pipe", "inherit"],
       });
+
       started.push(child);
       await once(child.stdout as NodeJS.ReadableStream, "data");
     },

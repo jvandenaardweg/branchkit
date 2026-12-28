@@ -21,6 +21,7 @@ const NAMING: NamingConfig = {
 function makeCtx(pg: FakePg): { ctx: WorktreeOpsContext; events: WorktreeOpEvent[] } {
   const events: WorktreeOpEvent[] = [];
   const onEvent: OnEvent = (e) => events.push(e);
+
   return { ctx: { connector: pg, tools: pg, naming: NAMING, migrations: new PrismaMigrationAdapter(), onEvent }, events };
 }
 
@@ -49,16 +50,19 @@ function request(worktreePath: string, overrides: Partial<ProvisionRequest> = {}
 describe("provisionWorktreeDb", () => {
   it("makes nothing when the name of the shadow is taken by a branch", async () => {
     const pg = new FakePg();
+
     seed(pg);
     pg.dbs.add("app_dev_wt_x_shadow");
     pg.comments.set("app_dev_wt_x_shadow", { clonedFrom: "app_snap", worktreeBranch: "x-shadow" });
     const { ctx } = makeCtx(pg);
+
     await expect(provisionWorktreeDb(ctx, "app_dev_wt_x", request(await tmp(), { shadowDb: true }))).rejects.toThrow(/it is not one/);
     expect(pg.dbs.has("app_dev_wt_x")).toBe(false);
   });
 
   it("clones when missing and writes the env file", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const dir = await tmp();
     const { ctx } = makeCtx(pg);
@@ -66,19 +70,23 @@ describe("provisionWorktreeDb", () => {
     const outcome = await provisionWorktreeDb(ctx, "app_dev_wt_x", request(dir));
 
     expect(pg.dbs.has("app_dev_wt_x")).toBe(true);
+
     expect(outcome).toMatchObject({
       dbName: "app_dev_wt_x",
       connectionString: "postgres://localhost/app_dev_wt_x",
       wroteFile: join(dir, ".env.local"),
     });
+
     expect(await readFile(join(dir, ".env.local"), "utf8")).toBe("DATABASE_URL=postgres://localhost/app_dev_wt_x\n");
   });
 
   it("writes the env file even when the database already exists (repair path)", async () => {
     const pg = new FakePg();
+
     seed(pg);
     pg.dbs.add("app_dev_wt_x");
     const dir = await tmp();
+
     // A copy-files convention propagated an env pointing at base.
     await writeFile(join(dir, ".env.local"), "DATABASE_URL=postgres://localhost/app_dev\n");
     const { ctx } = makeCtx(pg);
@@ -91,6 +99,7 @@ describe("provisionWorktreeDb", () => {
 
   it("destructive: true re-clones an existing database", async () => {
     const pg = new FakePg();
+
     seed(pg);
     pg.dbs.add("app_dev_wt_x");
     const dir = await tmp();
@@ -103,6 +112,7 @@ describe("provisionWorktreeDb", () => {
 
   it("provisions the shadow and injects SHADOW_DATABASE_URL only when enabled", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const dir = await tmp();
     const { ctx, events } = makeCtx(pg);
@@ -112,6 +122,7 @@ describe("provisionWorktreeDb", () => {
     expect(pg.dbs.has("app_dev_wt_x_shadow")).toBe(true);
     expect(outcome.shadowConnectionString).toBe("postgres://localhost/app_dev_wt_x_shadow");
     const content = await readFile(join(dir, ".env.local"), "utf8");
+
     expect(content).toContain("DATABASE_URL=postgres://localhost/app_dev_wt_x");
     expect(content).toContain("SHADOW_DATABASE_URL=postgres://localhost/app_dev_wt_x_shadow");
     expect(events.map((e) => e.data).join("\n")).toMatch(/wrote DATABASE_URL, SHADOW_DATABASE_URL to/);
@@ -119,6 +130,7 @@ describe("provisionWorktreeDb", () => {
 
   it("skips the shadow when disabled", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const dir = await tmp();
     const { ctx } = makeCtx(pg);
@@ -132,6 +144,7 @@ describe("provisionWorktreeDb", () => {
 
   it("display mode provisions without touching disk", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const { ctx } = makeCtx(pg);
 
@@ -143,6 +156,7 @@ describe("provisionWorktreeDb", () => {
 
   it("command mode reports the command it ran instead of a file", async () => {
     const pg = new FakePg();
+
     seed(pg);
     const dir = await tmp();
     const { ctx, events } = makeCtx(pg);

@@ -59,6 +59,7 @@ export function SetupProjectStep({
     defaultValues: { name: "", repo: null, connection: "", orm: null },
     mode: "onTouched",
   });
+
   const name = watch("name");
   const repo = watch("repo");
   const connection = watch("connection");
@@ -72,12 +73,15 @@ export function SetupProjectStep({
   // would derive the same database names and stomp the first. Editing (existingProjectId) skips
   // its own row. Compare paths with a trailing slash normalised away.
   const { projects } = useProjectsContext();
+
   const duplicateProject = useMemo(() => {
     if (!repo) {
       return null;
     }
+
     const normalize = (p: string) => p.replace(/\/+$/, "");
     const target = normalize(repo.path);
+
     return projects.find((p) => p.id !== existingProjectId && normalize(p.repoDir) === target) ?? null;
   }, [projects, repo, existingProjectId]);
 
@@ -99,19 +103,25 @@ export function SetupProjectStep({
   const [connectionCheck, setConnectionCheck] = useState<TestConnectionResult | null>(null);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const testSeq = useRef(0);
+
   const runTest = useCallback(async (): Promise<TestConnectionResult | null> => {
     if (!dbNameFromConnectionString(connection)) {
       return null;
     }
+
     const seq = ++testSeq.current;
+
     setCheckingConnection(true);
     const result = await window.api.projects.testConnection(connection);
+
     if (seq !== testSeq.current) {
       // The connection string changed while probing — a newer run owns the state now.
       return null;
     }
+
     setConnectionCheck(result);
     setCheckingConnection(false);
+
     return result;
   }, [connection]);
 
@@ -122,10 +132,13 @@ export function SetupProjectStep({
     setConnectionCheck(null);
     setCheckingConnection(false);
     testSeq.current++;
+
     if (!dbNameFromConnectionString(connection)) {
       return;
     }
+
     const timer = setTimeout(() => void runTest(), 500);
+
     return () => clearTimeout(timer);
   }, [connection, runTest]);
 
@@ -138,6 +151,7 @@ export function SetupProjectStep({
       : repo?.drizzleMigrationsPath || connectionCheck?.detectedMigration === "drizzle"
         ? "drizzle"
         : null;
+
   // Falling back to "Other" only makes sense once both signals are in — before a repo is picked
   // and the probe has settled, "nothing detected" means "not looked yet", so the picker stays
   // blank rather than claiming this project has no ORM.
@@ -145,6 +159,7 @@ export function SetupProjectStep({
     if (ormPicked.current) {
       return;
     }
+
     if (detectedOrm) {
       setValue("orm", detectedOrm, { shouldValidate: true });
     } else if (repo && connectionCheck && !checkingConnection) {
@@ -154,19 +169,24 @@ export function SetupProjectStep({
 
   const browse = async () => {
     const pick = await window.api.pickRepoDir();
+
     if (!pick) {
       return;
     }
+
     setValue("repo", pick, { shouldValidate: true });
+
     // Update the name to the new repo's basename when it's empty or still the previous auto-fill —
     // never clobber a name the user typed.
     if (name === "" || name === autoFilledName.current) {
       autoFilledName.current = pick.defaultName;
       setValue("name", pick.defaultName, { shouldValidate: true });
     }
+
     // Re-run the env-file lookup for the newly chosen repo. Replace the field when it's empty or
     // still holds our previous auto-fill (untouched) — never clobber what the user typed by hand.
     const detected = pick.detectedConnection ?? "";
+
     if (connection === "" || connection === autoFilledConnection.current) {
       autoFilledConnection.current = detected;
       setValue("connection", detected, { shouldValidate: true });
@@ -178,19 +198,25 @@ export function SetupProjectStep({
     if (!(values.repo && naming && values.orm)) {
       return;
     }
+
     // Enter can submit even while the button is disabled — re-block a duplicate directory here.
     if (duplicateProject) {
       return;
     }
+
     clearErrors("root");
     const test = await window.api.projects.testConnection(values.connection);
+
     if (!test.ok) {
       // Typed "connection" so the error notice offers Check again — nothing else re-runs
       // this probe when the database comes back (the auto-test only fires on string changes).
       setError("root", { type: "connection", message: test.error ?? "connection failed" });
+
       return;
     }
+
     const trimmedName = values.name.trim();
+
     const input: ProjectInput = {
       name: trimmedName,
       repoDir: values.repo.path,
@@ -208,18 +234,22 @@ export function SetupProjectStep({
       provisioning: DEFAULT_PROVISIONING,
       autoFetchIntervalMinutes: 0,
     };
+
     try {
       let projectId: string;
+
       if (existingProjectId) {
         // Stepping Back and continuing again: update the same project, never a duplicate.
         await window.api.projects.update(existingProjectId, input);
         projectId = existingProjectId;
       } else {
         const project = await window.api.projects.add(input);
+
         projectId = project.id;
         // Point the tray + topology poll at the new project (add only; on update it's already active).
         await window.api.projects.setActive(projectId).catch(() => {});
       }
+
       await onCreated(projectId, trimmedName, values.connection);
     } catch (err) {
       setError("root", { message: err instanceof Error ? err.message : "failed to save project" });
@@ -230,9 +260,11 @@ export function SetupProjectStep({
   // so restarting the database doesn't leave a stale failure on screen.
   const retryConnection = async () => {
     const result = await runTest();
+
     if (!result) {
       return;
     }
+
     if (result.ok) {
       clearErrors("root");
       // setError forced isValid to false and clearErrors doesn't recompute it — re-validate

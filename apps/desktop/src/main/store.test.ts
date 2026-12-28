@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const fakeStore = { marker: "fake-config-store" };
+
   return { fakeStore, createConfigStore: vi.fn(() => fakeStore) };
 });
+
 vi.mock("./config-store-electron", () => ({ createConfigStore: mocks.createConfigStore }));
 
 beforeEach(() => {

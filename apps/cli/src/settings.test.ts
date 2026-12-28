@@ -24,6 +24,7 @@ describe("saved settings", () => {
   it("live in the shared git directory, the same file from every worktree", async () => {
     const repo = join(tmp(), "repo");
     const worktree = join(repo, "..", "feature");
+
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"]);
     execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", "feature", worktree]);
@@ -35,8 +36,10 @@ describe("saved settings", () => {
 
   it("round-trip, readable by the user alone", () => {
     const path = join(tmp(), "branchkit.json");
+
     expect(readSettings(path)).toBeNull();
     const settings = { envFile: "apps/web/.env.local", envKey: "POSTGRES_URL", pgBinDir: "/opt/pg/bin", url: URL };
+
     writeFileSync(path, "{}", { mode: 0o644 });
     writeSettings(path, settings);
 
@@ -46,6 +49,7 @@ describe("saved settings", () => {
 
   it("keep the format that every version reads and writes", () => {
     const path = join(tmp(), "branchkit.json");
+
     // As 0.5.0 wrote them: `init`, and `init --env-path apps/web/.envrc --env-key PG_URL` with every other setting.
     const files = [
       { injection: { mode: "file", key: "DATABASE_URL", targetFile: ".env.local", format: "dotenv", autoDetect: true }, url: URL },
@@ -59,16 +63,19 @@ describe("saved settings", () => {
         url: URL,
       },
     ];
+
     for (const file of files) {
       writeFileSync(path, JSON.stringify(file));
       expect(changeSettings(path, {})).toBe(true);
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(file);
     }
+
     expect(readSettings(path)).toMatchObject({ envFile: "apps/web/.envrc", envKey: "PG_URL" });
   });
 
   it("are shown by their path in the main checkout where that leads to them, else by the whole one", () => {
     const path = "/code/shop/.git/branchkit.json";
+
     expect(shownSettingsPath(path, "/code/shop", true)).toBe(".git/branchkit.json");
     expect(shownSettingsPath(path, "/code/shop", false)).toBe(path);
     expect(shownSettingsPath("/repos/shop.git/branchkit.json", "/code/shop", true)).toBe("/repos/shop.git/branchkit.json");
@@ -76,6 +83,7 @@ describe("saved settings", () => {
 
   it("go on without a folder of tools that is no text", () => {
     const path = join(tmp(), "branchkit.json");
+
     writeFileSync(path, JSON.stringify({ injection: injectionFor(null, "DATABASE_URL"), pgBinDir: 16, url: URL }));
     expect(readSettings(path)?.pgBinDir).toBeUndefined();
   });
@@ -83,10 +91,13 @@ describe("saved settings", () => {
   it("leave out what is no table's name in the choices for a merge", () => {
     const path = join(tmp(), "branchkit.json");
     const saved = { injection: injectionFor(null, "DATABASE_URL"), url: URL };
+
     const mergeIn = (merge: unknown): unknown => {
       writeFileSync(path, JSON.stringify({ ...saved, merge }));
+
       return readSettings(path)?.merge;
     };
+
     expect(mergeIn({ skip: ["log", null] })).toEqual({ skip: ["log"] });
     expect(mergeIn({ skip: "log" })).toBeUndefined();
     // As 0.5.0 saved what `--ref` said, which is gone.
@@ -104,6 +115,7 @@ describe("saved settings", () => {
     ["a shell command", JSON.stringify({ injection: { command: "touch pwned", mode: "command" }, url: URL }), /unsupported/],
   ])("refuses %s, pointing at init", (_case, content, reason) => {
     const path = join(tmp(), "branchkit.json");
+
     writeFileSync(path, content);
     expect(() => readSettings(path)).toThrow(reason);
     expect(() => readSettings(path)).toThrow(/branchkit init/);
@@ -134,6 +146,7 @@ describe("the project's file", () => {
       merge: { skip: ["audit"] },
       migrations: "packages/db/prisma/migrations",
     };
+
     expect(parse(all)).toEqual({ content: all, settings: all, warnings: [] });
     expect(parse({})).toEqual({ content: {}, settings: {}, warnings: [] });
     expect(parse({ merge: {} }).settings.merge).toBeUndefined();
@@ -147,8 +160,11 @@ describe("the project's file", () => {
       pgBinDir: "/tmp",
       sharedIds: true,
     };
+
     const { settings, warnings } = parse({ ...own, constructor: 1, envKey: "POSTGRES_URL", "seed\u001B[2J": "x", url: URL });
+
     expect(settings).toEqual({ envKey: "POSTGRES_URL" });
+
     expect(warnings).toEqual([
       ...Object.keys(own).map(
         (key) => `${key} in branchkit.json does nothing: everyone sets that for themselves, with \`branchkit init\` or \`branchkit config\``
@@ -157,6 +173,7 @@ describe("the project's file", () => {
       String.raw`"seed\x1b[2J" in branchkit.json does nothing: this version of Branchkit does not know it`,
       "url in branchkit.json does nothing: everyone sets that for themselves, with `branchkit init` or `branchkit config`",
     ]);
+
     expect(warnings.join("")).not.toContain("secret");
   });
 
@@ -195,6 +212,7 @@ describe("the project's file", () => {
 
   it("is written with the rest of what it had, for everyone to read", () => {
     const path = join(tmp(), "branchkit.json");
+
     writeProjectFile(path, { envKey: "OLD", later: [1] }, { envKey: "NEW", merge: { skip: ["audit"] } });
     expect(readFileSync(path, "utf8")).toBe(`${JSON.stringify({ envKey: "NEW", later: [1], merge: { skip: ["audit"] } }, null, 2)}\n`);
     writeProjectFile(path, { merge: { later: 1, skip: ["old"] } }, { merge: { skip: ["old", "audit"] } });

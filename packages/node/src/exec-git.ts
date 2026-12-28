@@ -29,14 +29,19 @@ export async function execGit(args: string[], options?: { changes: true; env?: N
   const { env, timeout } = options ?? {};
   const run = (): Answer => execFileAsync(gitProgram(env), args, { env: gitEnv(env), maxBuffer: MAX_ANSWER, timeout });
   const known = answers.getStore();
+
   if (known === undefined) {
     return run();
   }
+
   if (options?.changes) {
     return run().finally(() => known.clear());
   }
+
   const question = args.join("\0");
   const answer = known.get(question) ?? run();
+
   known.set(question, answer);
+
   return answer;
 }

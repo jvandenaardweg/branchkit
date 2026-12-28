@@ -19,15 +19,19 @@ afterEach(() => {
 it("writes all of a long result to a pipe that is read slowly, and then exits with the command's code", async () => {
   const args = ["--import", import.meta.resolve("tsx"), join(import.meta.dirname, "index.ts"), LONG, "--json"];
   const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "ignore"] });
+
   const code = new Promise((resolve) => {
     child.on("close", resolve);
   });
+
   await sleep(1500);
   let out = "";
+
   for await (const chunk of child.stdout.setEncoding("utf8")) {
     out += chunk;
     await sleep(5);
   }
+
   expect(JSON.parse(out).error).toContain(LONG);
   expect(await code).toBe(2);
 }, 20_000);
@@ -36,12 +40,16 @@ it("exits only once what it wrote is out, also when nobody reads it any more", a
   const [argv, tty] = [process.argv, fakeTty({ terminals: [] })];
   const exit = vi.spyOn(process, "exit").mockReturnValue(undefined as never);
   const written: Array<() => void> = [];
+
   try {
     process.argv = [argv[0], "branchkit", "--version"];
+
     vi.spyOn(process.stdout, "write").mockImplementation(((text: string, done?: () => void) => {
       written.push(done ?? (() => undefined));
+
       return true;
     }) as typeof process.stdout.write);
+
     await import("./index");
     await vi.waitFor(() => expect(written).toHaveLength(2));
     expect(exit).not.toHaveBeenCalled();

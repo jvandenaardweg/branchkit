@@ -21,7 +21,9 @@ export function devDbFor(branch: string): string {
 /** Query an arbitrary connection string (proves an env-file URL is genuinely connectable). */
 export async function querySql(url: string, sql: string): Promise<Record<string, unknown>[]> {
   const client = new Client({ connectionString: url });
+
   await client.connect();
+
   try {
     return (await client.query(sql)).rows as Record<string, unknown>[];
   } finally {
@@ -36,17 +38,21 @@ export async function querySql(url: string, sql: string): Promise<Record<string,
  */
 export async function setupBareBase(server: E2eServer, tmp: string): Promise<GitRepo> {
   const repo = createRepo(tmp);
+
   assertNotHostRepo(repo.root);
   await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
   await server.run(BASE_DB, "CREATE TABLE widget (id int); INSERT INTO widget VALUES (1),(2),(3);");
+
   return repo;
 }
 
 /** Repo with `names` committed on main + `e2e_base` (widget table + seeded ledger). */
 export async function setupBase(server: E2eServer, tmp: string, fx: AdapterFixture, names: readonly string[]): Promise<GitRepo> {
   const repo = await setupBareBase(server, tmp);
+
   await fx.writeMigrations(repo.root, names);
   repo.commitAll("feat: migrations");
   await fx.seedLedger(server.run, BASE_DB, names);
+
   return repo;
 }

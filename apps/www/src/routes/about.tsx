@@ -7,6 +7,7 @@ import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 
 const TITLE = "About Branchkit: why it was built, and who makes it";
+
 const DESCRIPTION =
   "AI agents shared one dev database, and one agent’s migration could break the others’ work. Read why Branchkit was built, what it does and who makes it.";
 

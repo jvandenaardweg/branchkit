@@ -57,10 +57,13 @@ function EditProject() {
  */
 function ProjectNotFound() {
   const navigate = useNavigate();
+
   useEffect(() => {
     const timer = setTimeout(() => void navigate({ replace: true, to: "/" }), 3000);
+
     return () => clearTimeout(timer);
   }, [navigate]);
+
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3">
       <EmptyState description="It may have been removed. Taking you back…" title="Project not found" tone="red" />

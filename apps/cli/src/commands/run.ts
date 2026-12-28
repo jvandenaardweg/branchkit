@@ -25,6 +25,7 @@ async function branchEnv(
 ): Promise<Record<string, string>> {
   const { worktreePath } = target;
   const cwd = process.cwd();
+
   const { env, kept, overridden } = envFor({
     command: known.command,
     cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
@@ -36,12 +37,15 @@ async function branchEnv(
     url: target.connectionStringForDb(dbName),
     worktreePath,
   });
+
   for (const { file, key } of overridden) {
     io.err(escaped(`warning: ${key} in ${file} names another database, but this command gets ${dbName}`));
   }
+
   if (kept !== null) {
     io.err(escaped(`warning: ${kept.key} is left as ${kept.file} sets it: that names another database, not ${dbName}`));
   }
+
   return env;
 }
 
@@ -62,21 +66,28 @@ async function leftBehind(
   command?: string
 ): Promise<{ base: string; env: Record<string, string>; warning: string } | null> {
   const saved = await savedEnvContext(globals.place);
+
   if (saved === null) {
     return null;
   }
+
   const { baseDbName } = saved.naming;
   const files = await lookForEnvFiles(saved.worktreePath);
+
   if (strays(saved.worktreePath, { ...familyOf(saved.connectionStringForDb(baseDbName), saved.naming), files }).length === 0) {
     return null;
   }
+
   // What starts Postgres has to start without it.
   const family = await withContext(globals, progress(io), (context) => familyAt(context)).catch(() => familyAt(saved));
   const left = strays(saved.worktreePath, family).at(0);
+
   if (left === undefined) {
     return null;
   }
+
   const leads = `leads to ${left.database}, not to ${baseDbName}`;
+
   return {
     base: baseDbName,
     env: await branchEnv(saved, baseDbName, io, { command, family }),
@@ -93,6 +104,7 @@ function commandEnv(env: Record<string, string>, dbName: string, command: string
   const named = process.env.PGAPPNAME && !process.env.PGAPPNAME.startsWith("branchkit:");
   // libpq goes by these first, and would take the credentials in `env` to another server.
   const first = "PGDATABASE" in env && isLibpqTool(command) ? { PGHOSTADDR: undefined, PGSERVICE: undefined } : {};
+
   return { ...process.env, ...env, ...first, ...(named ? {} : { PGAPPNAME: runTag(dbName) }) };
 }
 
@@ -102,24 +114,31 @@ function commandEnv(env: Record<string, string>, dbName: string, command: string
  */
 async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command]: string[]): Promise<NodeJS.ProcessEnv> {
   const left = await leftBehind(globals, io, command);
+
   if (left !== null) {
     io.err(escaped(`warning: ${left.warning}`));
     io.err(`${command} runs with ${databaseKeys(left.env)} set to the base`);
+
     return commandEnv(left.env, left.base, command);
   }
+
   if (!isLibpqTool(command) || process.env.PGDATABASE || process.env.PGSERVICE) {
     return process.env;
   }
+
   try {
     return await withContext(globals, progress(io), async (context) => {
       const { baseDbName } = context.naming;
       const env = await branchEnv(context, baseDbName, io, { command });
+
       io.err(`${command} runs on ${baseDbName} (${databaseKeys(env)})`);
+
       return commandEnv(env, baseDbName, command);
     });
   } catch (error) {
     // A script that a team shares also runs where there is no base, and what starts Postgres runs before there is a server.
     io.err(escaped(`${command} runs with its own settings: ${messageOf(error)}`));
+
     return process.env;
   }
 }
@@ -135,15 +154,18 @@ async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command
 export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
   const dir = folderOf(globals);
   const place = await locateRepo(dir);
+
   if (!place.inPrimary) {
     return runCommand(command, await ownEnv({ ...globals, place }, io, command));
   }
+
   return runInPrimary(
     dir,
     command,
     (line) => io.err(line),
     async (identity) => {
       const now = await placeOf(identity);
+
       return (now.identity.worksOnBase ? baseEnv : ownEnv)({ ...globals, place: now }, io, command);
     }
   );
@@ -157,6 +179,7 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
     const { baseDbName } = naming;
     let dbName: string;
     let family: LookedAt | undefined;
+
     if (checkout.state === "undecided" && io.interactive && io.choose) {
       // Enter on the first frame must settle nothing: the cursor starts on the answer that is asked again.
       const answer = await io.choose<"base" | "later" | "own">(
@@ -169,12 +192,16 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
         ],
         2
       );
+
       if (answer === null) {
         throw new RefusalError("no database chosen — nothing was run", { code: "UNDECIDED" });
       }
+
       dbName = baseDbName;
+
       if (answer === "own") {
         const made = await createBranchDb(target, checkout);
+
         reportMade(target, made, io);
         dbName = made.database;
       } else if (answer === "base") {
@@ -185,13 +212,17 @@ function ownEnv(globals: Globals, io: Io, command: string[]): Promise<NodeJS.Pro
       dbName = await decidedDb(target, io);
       family = await familyAt(target, dbName);
       const { here, onBase, settings } = await otherSettings(target, dbName, family);
+
       for (const line of [...otherBranchLines(here, settings), ...onBaseLines(onBase)]) {
         io.err(escaped(`warning: ${line}. Apps started without \`branchkit run\` can use that one: ${pointBack(dbName, baseDbName)}`));
       }
     }
+
     const own = await branchEnv(target, dbName, io, { command: command[0], family });
     const keys = databaseKeys(own);
+
     io.err(keys === "" ? `${command[0]} runs with its own settings` : `${command[0]} runs on ${dbName} (${keys})`);
+
     return commandEnv(own, dbName, command[0]);
   });
 }
@@ -202,15 +233,21 @@ export async function runEnv(globals: Globals, io: Io): Promise<void> {
   const show = (database: string | null, env: Record<string, string>): void => {
     const settable = Object.entries(env).filter(([key]) => !key.includes("."));
     const lines = settable.map(([key, value]) => `export ${key}='${value.replaceAll("'", String.raw`'\''`)}'`);
+
     print(globals, io, { database, env }, lines.join("\n"));
   };
+
   const place = await locateRepo(folderOf(globals));
+
   if (place.identity.worksOnBase) {
     show(null, (await leftBehind({ ...globals, place }, io))?.env ?? {});
+
     return;
   }
+
   await withTarget({ ...globals, place }, io, async (target) => {
     const dbName = await decidedDb(target, io);
+
     show(dbName, await branchEnv(target, dbName, io));
   });
 }

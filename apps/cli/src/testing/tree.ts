@@ -9,5 +9,6 @@ export function treeOf(input: Omit<TreeInput, "holders">): TreeDb[] {
   const { catalog, localBranches, naming, worktrees } = input;
   const listed = worktrees.map((worktree) => ({ ...worktree, token: worktree.token ?? null }));
   const seen = catalog.map((db) => ({ ...db, branchDeleted: false, usedElsewhere: false }));
+
   return buildTree({ ...input, holders: assignWorktreeDbs(listed, seen, naming, localBranches) });
 }

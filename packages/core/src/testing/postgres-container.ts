@@ -16,6 +16,7 @@ import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 export function startPostgres(major: number): Promise<StartedPostgreSqlContainer> {
   // From 18 on, the image has its volume one directory up.
   const volume = major >= 18 ? "/var/lib/postgresql" : "/var/lib/postgresql/data";
+
   return new PostgreSqlContainer(`postgres:${major}`)
     .withCommand(["postgres", "-c", "fsync=off"])
     .withTmpFs({ [volume]: "rw" })
@@ -29,8 +30,10 @@ export function hasDocker(): boolean {
   if (process.env.CI) {
     return true;
   }
+
   try {
     execFileSync("docker", ["info"], { stdio: "ignore", timeout: 8000 });
+
     return true;
   } catch {
     return false;
@@ -48,20 +51,27 @@ export function serverIn(
 } {
   const user = role?.name ?? container.getUsername();
   const pass = role?.password ?? container.getPassword();
+
   const uriFor = (db: string): string => {
     const url = new URL(container.getConnectionUri());
+
     url.pathname = `/${db}`;
     url.username = user;
     url.password = pass;
+
     return url.toString();
   };
+
   return {
     connector: {
       async withClient(database, fn) {
         const client = new Client({ connectionString: uriFor(database) });
+
         await client.connect();
+
         try {
           const sql: SqlClient = { query: (text, values) => client.query(text, values) as unknown as Promise<{ rows: never[] }> };
+
           return await fn(sql);
         } finally {
           await client.end();
@@ -76,6 +86,7 @@ export function serverIn(
         const dump = `PGPASSWORD=${pass} pg_dump -h 127.0.0.1 -U ${user} -Fc -d ${fromDb}`;
         const restore = `PGPASSWORD=${pass} pg_restore -h 127.0.0.1 -U ${user} --no-owner --no-privileges -d ${toDb}`;
         const result = await container.exec(["bash", "-c", `set -o pipefail; ${dump} | ${restore}`]);
+
         if (result.exitCode !== 0) {
           throw new Error(`dumpRestore(${fromDb} -> ${toDb}) failed (exit ${result.exitCode}): ${result.output}`);
         }

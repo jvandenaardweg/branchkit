@@ -25,6 +25,7 @@ export function useTopology(projectId: string | null): TopologyState {
   // setState only inside the changed branch) so no frame ever pairs project B with
   // project A's graph: the graph drives destructive actions.
   const [lastProjectId, setLastProjectId] = useState(projectId);
+
   if (projectId !== lastProjectId) {
     setLastProjectId(projectId);
     setGraph(null);
@@ -36,6 +37,7 @@ export function useTopology(projectId: string | null): TopologyState {
     if (!projectId) {
       return;
     }
+
     await window.api.topology.refresh().catch(() => {
       // a failed poll surfaces as an unreachable graph on the next push
     });
@@ -51,16 +53,19 @@ export function useTopology(projectId: string | null): TopologyState {
       setGraph(null);
       setError(null);
       setLoading(false);
+
       return;
     }
 
     setLoading(true);
+
     window.api.topology
       .get(projectId)
       .then((next) => {
         if (cancelled) {
           return;
         }
+
         setGraph(next);
         setError(null);
         setLoading(false);
@@ -69,6 +74,7 @@ export function useTopology(projectId: string | null): TopologyState {
         if (cancelled) {
           return;
         }
+
         setGraph(null);
         setError(err instanceof Error ? err.message : "failed to load topology");
         setLoading(false);
@@ -78,6 +84,7 @@ export function useTopology(projectId: string | null): TopologyState {
       if (cancelled || update.projectId !== projectId) {
         return;
       }
+
       setGraph(update.graph);
       setError(null);
       setLoading(false);

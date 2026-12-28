@@ -196,10 +196,13 @@ export const plain = (quoted: string): string => quoted.slice(1, -1).replaceAll(
 
 const group = <T extends { schema: string; tbl: string }>(rows: T[]): Map<string, T[]> => {
   const groups = new Map<string, T[]>();
+
   for (const row of rows) {
     const name = qualified(row.schema, row.tbl);
+
     groups.set(name, [...(groups.get(name) ?? []), row]);
   }
+
   return groups;
 };
 
@@ -213,6 +216,7 @@ const countersOf = (columns: ColumnRow[]): Counted[] =>
  */
 function countedColumn(columns: ColumnRow[], key: KeyColumn[], uniques: KeyColumn[][], references: Set<string>): Counted | null {
   const found = countersOf(columns.filter(({ name, whole }) => whole && !references.has(name)));
+
   return (
     found.find(({ column }) => key.some(({ name }) => name === column)) ??
     found.find(({ column }) => uniques.some((unique) => unique.length === 1 && unique[0].name === column)) ??
@@ -228,17 +232,21 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
   const checks = group(await queryRows<CheckRule & { schema: string; tbl: string }>(client, CHECKS_SQL));
   const foreignKeyRows = await queryRows<ForeignKeyRow>(client, FOREIGN_KEYS_SQL);
   const tables = new Map<string, Table>();
+
   for (const { name: table, obstacle, partitioned, schema } of tableRows) {
     const name = qualified(schema, table);
     const all = columns.get(name);
+
     // Without columns there is nothing in it to merge.
     if (all === undefined || isBookkeepingTable({ schema, table })) {
       continue;
     }
+
     const writable = all.filter(({ generated }) => !generated);
     const rules = uniqueRows.get(name) ?? [];
     // Rows are told apart by a rule that always holds: a NULL is not unique, and a generated value can't be written.
     const keyRule = rules.find((rule) => rule.columns.every(({ generated, notNull }) => notNull && !generated));
+
     // Where nothing is empty that rule is about nothing, and Postgres can't join by it.
     const quoted = (rule: UniqueRow): KeyColumn[] =>
       rule.columns.map(({ equals, name: column, notNull, nullsEqual }) => ({
@@ -246,9 +254,11 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
         name: quoteIdent(column),
         nullsEqual: nullsEqual && !notNull,
       }));
+
     const key = keyRule ? quoted(keyRule) : [];
     const uniques = rules.filter((rule) => rule !== keyRule).map(quoted);
     const references = foreignKeyRows.filter((row) => qualified(row.child_schema, row.child) === name).flatMap((row) => row.columns);
+
     tables.set(name, {
       checks: (checks.get(name) ?? []).map(({ columns: about, name: rule, sql }) => ({ columns: about, name: rule, sql })),
       columns: writable.map((column) => quoteIdent(column.name)),
@@ -269,6 +279,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       uniques,
     });
   }
+
   const foreignKeys = foreignKeyRows
     .map((row) => ({
       child: qualified(row.child_schema, row.child),
@@ -281,6 +292,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
       parentEquals: row.columns.map(({ parentEquals }) => parentEquals),
     }))
     .filter(({ child, parent }) => tables.has(child) && tables.has(parent));
+
   return { foreignKeys, tables };
 }
 
@@ -288,6 +300,7 @@ export async function readCatalog(client: Client, own = new Map<string, string[]
 export function isSameCatalog(one: Catalog, other: Catalog): boolean {
   const all = ({ foreignKeys, tables }: Catalog): string =>
     JSON.stringify([foreignKeys, [...tables.values()].map((table) => ({ ...table, types: [...table.types] }))]);
+
   return all(one) === all(other);
 }
 
@@ -296,35 +309,42 @@ export function catalogDifferences(one: { catalog: Catalog; name: string }, othe
   const differences: string[] = [];
   const onlyIn = (what: string, database: string): number => differences.push(`${what} is only in ${database}`);
   const keyOf = ({ key }: Table): string => key.map(({ name }) => plain(name)).join(", ");
+
   for (const [here, there] of [
     [one, other],
     [other, one],
   ]) {
     for (const [name, table] of here.catalog.tables) {
       const match = there.catalog.tables.get(name);
+
       if (match === undefined) {
         onlyIn(`table ${table.label}`, here.name);
         continue;
       }
+
       for (const [column, type] of table.types) {
         const typeThere = match.types.get(column);
+
         if (typeThere === undefined) {
           onlyIn(`${table.label}.${plain(column)}`, here.name);
         } else if (typeThere !== type && here === one) {
           differences.push(`${table.label}.${plain(column)} is ${type} in ${one.name}, and ${typeThere} in ${other.name}`);
         }
       }
+
       if (here === one && keyOf(table) !== keyOf(match)) {
         differences.push(`the key of ${table.label} is (${keyOf(table)}) in ${one.name}, and (${keyOf(match)}) in ${other.name}`);
       }
     }
   }
+
   return differences;
 }
 
 /** The table a user means by `typed`: with or without its schema. */
 export function findTable({ tables }: Catalog, typed: string): Table {
   const named = (pick: (table: Table) => string): Table | undefined => [...tables.values()].find((table) => pick(table) === typed);
+
   const found =
     named(({ label }) => label) ??
     named(({ name }) =>
@@ -333,8 +353,10 @@ export function findTable({ tables }: Catalog, typed: string): Table {
         .map(plain)
         .join(".")
     );
+
   if (found === undefined) {
     throw new RefusalError(`there is no table ${typed} to merge`, { code: "NOT_FOUND" });
   }
+
   return found;
 }

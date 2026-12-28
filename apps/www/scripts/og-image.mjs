@@ -24,16 +24,21 @@ const STYLE = `
 
 // Chrome's software renderer gives the same picture on every computer.
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
+
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
   const errors = [];
+
   page.on("pageerror", (error) => errors.push(error.message));
+
   // Serve the build under the site's own address. Nothing comes from the network.
   await page.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     const path = join(ASSETS, pathname === "/" ? "index.html" : pathname);
+
     return origin === SITE && existsSync(path) ? route.fulfill({ path }) : route.fulfill({ status: 404 });
   });
+
   await page.goto(SITE);
   await page.addStyleTag({ content: STYLE });
   await page.evaluate(() => document.fonts.ready.then(() => null));
@@ -42,6 +47,7 @@ try {
   if (errors.length) {
     throw new Error(`The page has errors, so og.png was not made: ${errors.join(" ")}`);
   }
+
   await page.screenshot({ path: join(import.meta.dirname, "../public/og.png") });
   console.log("Made public/og.png from the page");
 } finally {

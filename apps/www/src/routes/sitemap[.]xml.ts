@@ -6,6 +6,7 @@ import { SITE } from "../home/commands";
 
 /** The pages that list all articles change when there is a new one, and not when only the text of an article does. */
 const listed = ALL[0].published;
+
 /** The homepage and the one about Branchkit have no date: it would be kept by hand, and search engines ignore a date that is wrong. */
 const PAGES: { path: string; updated?: string }[] = [
   { path: "/" },

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 import { INSTALL, INSTALLS, REPO, WAYS_TO_INSTALL } from "./commands";
 import type { CopyKind } from "./commands";
@@ -21,11 +21,10 @@ export function CopyButton({ kind, place, className }: CopyButtonProps) {
   );
 }
 
-export function External({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+export function External({ children, ...link }: ComponentProps<"a">) {
   return (
     // The referrer stays on: GitHub shows the repo's owner where visitors came from.
-    // oxlint-disable-next-line react/jsx-no-target-blank
-    <a className={className} target="_blank" rel="noopener" href={href}>
+    <a target="_blank" rel="noopener" {...link}>
       {children}
     </a>
   );
@@ -45,6 +44,7 @@ export function Logo() {
 export function Command() {
   const [program, flag, address, ...rest] = INSTALL.split(" ");
   const file = address.lastIndexOf("/") + 1;
+
   return (
     <>
       <span className="program">{program}</span> <span className="stay flag">{flag}</span> {address.slice(0, file)}

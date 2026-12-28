@@ -12,6 +12,7 @@ import {
 // Every port is injected below; mock the default instance's collaborators so the module
 // can load without an installed Electron binary (./store pulls in electron-store).
 vi.mock("./store", () => ({ getConfigStore: () => ({}) }));
+
 vi.mock("./topology-service", () => ({
   getActiveProjectId: () => null,
   refreshNow: () => {},
@@ -34,8 +35,10 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     /** Interleaved "invalidate:<repoDir>" / "refresh" entries, for ordering asserts. */
     log: [] as string[],
   };
+
   let activeId: string | null = "p1";
   let subscriber: ((id: string | null) => void) | null = null;
+
   const ports: GitWatcherPorts = {
     getActiveProjectId: () => activeId,
     getRepoDir: (id) => `/repo-${id}`,
@@ -44,20 +47,25 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     resolveCommonDir: (repoDir) => Promise.resolve(`${repoDir}/.git`),
     schedule: (fn, ms) => {
       const timer: FakeTimer = { cancelled: false, fired: false, fn, ms };
+
       state.timers.push(timer);
+
       return () => {
         timer.cancelled = true;
       };
     },
     subscribeActiveProject: (fn) => {
       subscriber = fn;
+
       return () => {
         subscriber = null;
       };
     },
     watch: (dir, onEvent, onError) => {
       const w = { closed: false, dir, onError, onEvent };
+
       state.watches.push(w);
+
       return {
         close: () => {
           w.closed = true;
@@ -66,7 +74,9 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     },
     ...overrides,
   };
+
   const svc = createGitWatcherService(ports);
+
   return {
     svc,
     state,
@@ -74,6 +84,7 @@ function makeService(overrides: Partial<GitWatcherPorts> = {}) {
     // Fire the single live timer with this delay (asserting there is exactly one).
     fire: (ms: number) => {
       const live = state.timers.filter((t) => !t.cancelled && !t.fired && t.ms === ms);
+
       expect(live).toHaveLength(1);
       live[0].fired = true;
       live[0].fn();
@@ -130,6 +141,7 @@ describe("isRelevantGitEvent", () => {
 describe("git-watcher-service", () => {
   it("arms a watch on the active project's common dir at start", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -139,6 +151,7 @@ describe("git-watcher-service", () => {
 
   it("arms nothing when there is no active project", async () => {
     const h = makeService({ getActiveProjectId: () => null });
+
     h.svc.start();
     await flushMicro();
 
@@ -147,6 +160,7 @@ describe("git-watcher-service", () => {
 
   it("coalesces an event burst into one invalidate-then-refresh flush", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -164,6 +178,7 @@ describe("git-watcher-service", () => {
 
   it("max-wait fires the flush under a sustained burst, and a later event re-arms it", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -178,6 +193,7 @@ describe("git-watcher-service", () => {
 
   it("irrelevant events arm no timers", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -188,6 +204,7 @@ describe("git-watcher-service", () => {
 
   it("re-arms onto the new repo on project switch, closing the old watch and its pending timers", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
     h.lastWatch().onEvent("HEAD"); // pending flush that must not fire against p2
@@ -201,6 +218,7 @@ describe("git-watcher-service", () => {
 
   it("detaches when the active project becomes null", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -212,6 +230,7 @@ describe("git-watcher-service", () => {
 
   it("keeps the live watcher when a rearm resolves the same gitdir", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -224,6 +243,7 @@ describe("git-watcher-service", () => {
   it("stays poll-only when repoDir is not a repo, and recovers on a later rearm", async () => {
     let dir: string | null = null;
     const h = makeService({ resolveCommonDir: () => Promise.resolve(dir) });
+
     h.svc.start();
     await flushMicro();
     expect(h.state.watches).toHaveLength(0);
@@ -235,11 +255,13 @@ describe("git-watcher-service", () => {
 
   it("catches a throwing watch port and degrades to poll-only", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
     const h = makeService({
       watch: () => {
         throw new Error("EMFILE");
       },
     });
+
     h.svc.start();
     await flushMicro();
     expect(errorSpy).toHaveBeenCalledWith("git watcher unavailable:", "EMFILE");
@@ -250,6 +272,7 @@ describe("git-watcher-service", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     let dir: string | null = "/repo-p1/.git";
     const h = makeService({ resolveCommonDir: () => Promise.resolve(dir) });
+
     h.svc.start();
     await flushMicro();
 
@@ -266,9 +289,11 @@ describe("git-watcher-service", () => {
 
   it("abandons a superseded in-flight rearm (generation guard)", async () => {
     const resolvers: Array<(dir: string | null) => void> = [];
+
     const h = makeService({
       resolveCommonDir: () => new Promise((resolve) => resolvers.push(resolve)),
     });
+
     h.svc.start();
     const first = h.svc.rearm(); // note: start() already queued one resolve
     const second = h.svc.rearm();
@@ -288,6 +313,7 @@ describe("git-watcher-service", () => {
 
   it("suspend detaches (idempotently), resume re-arms", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
 
@@ -304,6 +330,7 @@ describe("git-watcher-service", () => {
 
   it("stop closes the watch, cancels timers, unsubscribes, and makes rearm a no-op", async () => {
     const h = makeService();
+
     h.svc.start();
     await flushMicro();
     h.lastWatch().onEvent("HEAD");

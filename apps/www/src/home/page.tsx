@@ -297,6 +297,7 @@ function Skill() {
 /** The markup under the top bar is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
 export function HomePage() {
   useEffect(startHome, []);
+
   return (
     <>
       <a className="skip" href="#main">

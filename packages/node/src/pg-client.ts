@@ -62,6 +62,7 @@ const BLOCKED_CODES = new Set(["EPERM", "EACCES"]);
 
 function isUnreachableError(error: unknown): boolean {
   const { code, syscall } = { ...(error as { code?: unknown; syscall?: unknown } | null) };
+
   // Without a server there is no file for its socket. A file that is missing elsewhere says nothing about the server.
   return UNREACHABLE_CODES.has(String(code)) || (code === "ENOENT" && syscall === "connect");
 }
@@ -69,6 +70,7 @@ function isUnreachableError(error: unknown): boolean {
 function isBlockedError(error: unknown): boolean {
   // Node tries every address of a host, and then has an error for each. Only from connecting: a file can be off limits too.
   const { code, syscall } = ((error instanceof AggregateError ? error.errors[0] : error) ?? {}) as { code?: unknown; syscall?: unknown };
+
   return syscall === "connect" && BLOCKED_CODES.has(String(code));
 }
 
@@ -76,6 +78,7 @@ function blockedMessage(address: string, inCodex: boolean): string {
   const fix = inCodex
     ? "Run this command outside Codex's sandbox, or give the sandbox network access: `network_access = true` under `[sandbox_workspace_write]` in ~/.codex/config.toml"
     : "Run this command outside the sandbox, or let the sandbox connect to that address";
+
   return `Not allowed to connect to Postgres at ${address}: a sandbox or a firewall blocks it. ${fix}`;
 }
 
@@ -84,6 +87,7 @@ export const APPLICATION_NAME = "branchkit";
 
 export function clientConfigFor(connectionString: string, database: string, queryTimeoutMs?: number): ClientConfig {
   const { host, password, port, user } = pgConnectionParams(connectionString);
+
   return {
     host,
     port,
@@ -102,7 +106,9 @@ export function clientConfigFor(connectionString: string, database: string, quer
 /** Full postgres URL for a given database, derived from the base connection string. */
 export function connectionStringForDb(connectionString: string, database: string): string {
   const url = new URL(connectionString);
+
   url.pathname = `/${database}`;
+
   return url.toString();
 }
 
@@ -130,6 +136,7 @@ async function connected<T>(connecting: Promise<T>, connectionString: string): P
     if (NO_ANSWER.test(messageOf(error))) {
       throw unreachable(connectionString);
     }
+
     throw error;
   }
 }
@@ -144,12 +151,15 @@ function rethrowFriendlyUnreachable(error: unknown, connectionString: string): n
   const address = serverAddressOf(pgConnectionParams(connectionString));
   // Codex says when it does not allow connections. A host name can't be looked up then either, which looks like a wrong one.
   const inCodex = process.env.CODEX_SANDBOX_NETWORK_DISABLED !== undefined;
+
   if (isBlockedError(error) || (inCodex && isUnreachableError(error))) {
     throw new CodedError(blockedMessage(address, inCodex), { code: "UNREACHABLE_SERVER" });
   }
+
   if (isUnreachableError(error)) {
     throw unreachable(connectionString);
   }
+
   throw error;
 }
 
@@ -165,6 +175,7 @@ async function prepareMaintenance(client: ClientBase, ownFunctions: boolean): Pr
   if (ownFunctions) {
     await client.query("SET search_path = pg_catalog");
   }
+
   await client.query(`SELECT pg_catalog.set_config(name, '0', false) FROM pg_settings
     WHERE name IN ('statement_timeout', 'lock_timeout', 'idle_session_timeout', 'transaction_timeout')`);
 }
@@ -181,14 +192,18 @@ export function createConnector(connectionString: string, options: ConnectorOpti
   return {
     async withClient<T>(database: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
       const client = new Client(clientConfigFor(connectionString, database, options.queryTimeoutMs));
+
       // A forced drop of this database can end the connection between two queries: the next query
       // then fails, but without a listener the event itself would end the process.
       client.on("error", () => {});
+
       try {
         await connected(client.connect(), connectionString);
+
         if (database === "postgres") {
           await prepareMaintenance(client, isOnlyMaintenance(connectionString));
         }
+
         return await fn(client as unknown as SqlClient);
       } catch (error) {
         rethrowFriendlyUnreachable(error, connectionString);
@@ -207,13 +222,16 @@ export function createConnector(connectionString: string, options: ConnectorOpti
 export function createDbLock(connectionString: string): DbLock {
   return async (key, fn, onWait) => {
     const client = new Client({ ...clientConfigFor(connectionString, "postgres"), keepAlive: true });
+
     // Losing this idle connection must not crash the process; `fn` then finishes unlocked.
     client.on("error", () => {});
+
     try {
       try {
         await connected(client.connect(), connectionString);
         await prepareMaintenance(client, true);
         const { rows } = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked", [key]);
+
         if (!rows[0].locked) {
           onWait();
           await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [key]);
@@ -221,6 +239,7 @@ export function createDbLock(connectionString: string): DbLock {
       } catch (error) {
         rethrowFriendlyUnreachable(error, connectionString);
       }
+
       return await fn();
     } finally {
       await client.end();
@@ -241,10 +260,13 @@ export function isConnectionDropped(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
   }
+
   const code = "code" in error ? String((error as { code?: unknown }).code) : "";
+
   if (code === "57P01" || code === "ECONNRESET" || code === "EPIPE") {
     return true;
   }
+
   return error instanceof Error && error.message.includes("Connection terminated unexpectedly");
 }
 
@@ -269,6 +291,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
     // oxlint-disable-next-line typescript/no-misused-promises
     onConnect: (client) => prepareMaintenance(client, isOnlyMaintenance(connectionString)),
   });
+
   // Idle-time errors (e.g. the server restarting while the connection is parked) must
   // not crash the process; the next withClient just opens a fresh connection.
   pool.on("error", () => {});
@@ -279,10 +302,12 @@ export function createPooledConnector(connectionString: string, options: PooledC
   async function runOnPool<T>(fn: (client: SqlClient) => Promise<T>): Promise<T> {
     const client = await connected(pool.connect(), connectionString);
     let destroy = false;
+
     try {
       return await fn(client as unknown as SqlClient);
     } catch (error) {
       destroy = true; // the connection's state is unknown — don't park it again
+
       throw error;
     } finally {
       client.release(destroy);
@@ -294,12 +319,14 @@ export function createPooledConnector(connectionString: string, options: PooledC
       if (database !== "postgres") {
         return fallback.withClient(database, fn);
       }
+
       try {
         return await runOnPool(fn);
       } catch (error) {
         if (isConnectionDropped(error)) {
           return await runOnPool(fn).catch((retryError) => rethrowFriendlyUnreachable(retryError, connectionString));
         }
+
         rethrowFriendlyUnreachable(error, connectionString);
       }
     },
@@ -310,6 +337,7 @@ export function createPooledConnector(connectionString: string, options: PooledC
 /** The server's `server_version_num` (e.g. 160002). */
 async function queryServerVersionNum(client: SqlClient): Promise<number> {
   const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num;");
+
   return Number(rows[0].server_version_num);
 }
 
@@ -334,6 +362,7 @@ export async function databaseSizeBytes(connector: PgConnector, dbName: string):
   try {
     return await connector.withClient("postgres", async (client) => {
       const { rows } = await client.query<{ size: string }>("SELECT pg_catalog.pg_database_size($1) AS size;", [dbName]);
+
       return rows[0] ? Number(rows[0].size) : null;
     });
   } catch {
@@ -365,15 +394,18 @@ export async function listDatabases(
   naming: NamingConfig,
   opts: { sizes: false }
 ): Promise<Array<Omit<CatalogDb, "sizeBytes">>>;
+
 export async function listDatabases(
   connector: PgConnector,
   naming?: NamingConfig,
   { sizes = true } = {}
 ): Promise<Array<Omit<CatalogDb, "sizeBytes"> & { sizeBytes?: number }>> {
   const filter = naming ? `AND (d.datname = $1 OR d.datname = $2 OR d.datname LIKE $3 ESCAPE '\\' OR d.datname LIKE $4 ESCAPE '\\')` : "";
+
   const values = naming
     ? [naming.baseDbName, naming.snapshotDbName, `${escapeLikePrefix(naming.devDbPrefix)}%`, `${escapeLikePrefix(backupDbPrefix(naming))}%`]
     : undefined;
+
   return connector.withClient("postgres", async (client) => {
     // datcollversion / pg_database_collation_actual_version() exist only on PG 15+.
     // The parser rejects an unknown column/function outright (a CASE can't hide it),
@@ -381,14 +413,17 @@ export async function listDatabases(
     // poll on PG 13/14 and read as "unreachable".
     const cached = serverVersionNumCache.get(connector);
     let versionNum = cached && Date.now() - cached.at < SERVER_VERSION_TTL_MS ? cached.value : null;
+
     if (versionNum === null) {
       versionNum = await queryServerVersionNum(client);
       serverVersionNumCache.set(connector, { at: Date.now(), value: versionNum });
     }
+
     const collationColumns =
       versionNum >= 150_000
         ? "d.datcollversion AS recorded_collversion,\n         pg_catalog.pg_database_collation_actual_version(d.oid) AS actual_collversion,"
         : "NULL AS recorded_collversion,\n         NULL AS actual_collversion,";
+
     const { rows } = await client.query<{
       actual_collversion: string | null;
       comment: string | null;
@@ -410,6 +445,7 @@ export async function listDatabases(
        ORDER BY d.datname;`,
       values
     );
+
     return rows.map((row) => ({
       actualCollversion: row.actual_collversion ?? null,
       comment: row.comment,
@@ -433,19 +469,23 @@ export async function listDatabases(
 export async function testConnection(connectionString: string, availableToolMajors: number[] = []): Promise<TestConnectionResult> {
   const connector = createConnector(connectionString, { queryTimeoutMs: 6000 });
   const dbName = dbNameFromConnectionString(connectionString);
+
   try {
     return await connector.withClient("postgres", async (client) => {
       const version = await client.query<{ server_version: string }>("SHOW server_version;");
       const versionNum = await queryServerVersionNum(client);
+
       const role = await client.query<{ rolcreatedb: boolean; rolsuper: boolean }>(
         "SELECT rolcreatedb, rolsuper FROM pg_roles WHERE rolname = current_user;"
       );
+
       const dbExists = dbName ? (await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [dbName])).rows.length > 0 : false;
       const canCreateDatabase = Boolean(role.rows[0]?.rolcreatedb || role.rows[0]?.rolsuper);
       const isSuperuser = Boolean(role.rows[0]?.rolsuper);
       const serverVersion = version.rows[0]?.server_version;
       const serverMajor = majorFromVersionNum(versionNum);
       let error: string | undefined;
+
       if (!dbName) {
         error = "the connection string has no database name — it becomes the base database";
       } else if (!dbExists) {
@@ -453,9 +493,11 @@ export async function testConnection(connectionString: string, availableToolMajo
       } else if (!canCreateDatabase) {
         error = "role cannot CREATE DATABASE — grant it or use a superuser role";
       }
+
       // Best-effort migration-tool detection in the base DB; must never turn a
       // good connection test into a failure, so any probe error leaves it absent.
       let detectedMigration: MigrationType | undefined;
+
       if (!error && dbName) {
         try {
           if (await detectPrismaMigrations(connector, dbName)) {
@@ -469,6 +511,7 @@ export async function testConnection(connectionString: string, availableToolMajo
           // leave undefined — the UI shows "—" and falls back to the repo-side signal
         }
       }
+
       return {
         ok: !error,
         serverVersion,

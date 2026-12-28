@@ -47,6 +47,7 @@ export function AppSettings({
   section: AppSection;
 }) {
   const activeMeta = SECTIONS.find((s) => s.value === section) ?? SECTIONS[0];
+
   return (
     <SettingsLayout
       active={section}
@@ -68,8 +69,10 @@ export function AppSettings({
 function useSettingWrite<A, T>(write: (arg: A) => Promise<T>, apply: (value: T) => void, logLabel: string, failure: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const run = async (arg: A) => {
     setBusy(true);
+
     try {
       apply(await write(arg));
       setError(null);
@@ -80,6 +83,7 @@ function useSettingWrite<A, T>(write: (arg: A) => Promise<T>, apply: (value: T) 
       setBusy(false);
     }
   };
+
   return { busy, error, run, setError };
 }
 
@@ -95,6 +99,7 @@ function GeneralSection() {
     "loginItem.set",
     "Couldn't update the launch-at-login setting."
   );
+
   const {
     busy: autoUpdateBusy,
     error: autoUpdateError,
@@ -105,6 +110,7 @@ function GeneralSection() {
     "update.setAutoUpdate",
     "Couldn't update the automatic-updates setting."
   );
+
   const {
     busy: refreshIntervalBusy,
     error: refreshIntervalError,
@@ -115,6 +121,7 @@ function GeneralSection() {
     "settings.setRefreshInterval",
     "Couldn't update the refresh interval."
   );
+
   // The pending-approval / error copy live in the row's description; id them so the Switch can
   // point aria-describedby at whichever is currently shown.
   const helperId = useId();
@@ -127,7 +134,9 @@ function GeneralSection() {
     "login-item",
     async () => {
       const next = await window.api.loginItem.get();
+
       setError(null);
+
       return next;
     },
     (err) => {
@@ -241,10 +250,14 @@ function CliToolSection() {
   const run = async (action: "install" | "uninstall") => {
     // The verb depends on the pre-action state: "install" repairs an existing shim (Reinstall).
     const verb = action === "uninstall" ? "uninstalled" : status?.state === "installed" ? "reinstalled" : "installed";
+
     setPending(action);
+
     try {
       const next = await window.api.cli[action]();
+
       setStatus(next);
+
       // A returned `error` (e.g. no permission, foreign file) already renders inline; only the clean path toasts.
       if (!next.error) {
         toast({ title: `Command-line tool ${verb}` });

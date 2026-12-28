@@ -16,6 +16,7 @@ export const FIELD_CONTROL_CLASSES =
  */
 function Input({ className, mono = false, type, ...props }: React.ComponentProps<"input"> & { mono?: boolean }) {
   const fieldAria = useFieldControl();
+
   return (
     <InputPrimitive
       {...fieldAria}

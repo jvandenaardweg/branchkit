@@ -24,6 +24,7 @@ import { pretendPlatform, programsIn } from "./testing/on-path";
 const WORKTREE = "/code/shop-feature";
 const backend = (database: string, port: number | null): Backend => ({ application: "", database, port });
 const socket = (port: number, cwd: string | null = WORKTREE, pid = 1): ClientSocket => ({ command: "node", cwd, pid, port });
+
 const verdict = (backends: Backend[], sockets: ClientSocket[]) =>
   judge({
     backends,
@@ -41,6 +42,7 @@ describe("judging a worktree's connections", () => {
       state: "ok",
       wrong: [],
     });
+
     expect(verdict([backend("shop", 10)], [socket(10, `${WORKTREE}/apps/web`)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
   });
 
@@ -60,6 +62,7 @@ describe("judging a worktree's connections", () => {
     expect(verdict([backend("shop_dev_feature", 10), backend("shop_dev_feature", 11)], [socket(10), socket(11)]).clients).toEqual([
       { command: "node", connections: 2, databases: ["shop_dev_feature"], pid: 1 },
     ]);
+
     // One that can't be told leaves the process undecided, whatever comes after it; a client on a socket has no port at all.
     expect(verdict([backend("shop", 11), backend("shop_test", null)], [socket(10), socket(11), socket(11)]).clients).toMatchObject([
       { connections: 3, databases: null },
@@ -76,12 +79,15 @@ describe("judging a worktree's connections", () => {
 
   it.each(["branchkit", "pg_dump", "pg_isready", "pg_restore"])("%s is no app, whatever it has open", (application) => {
     const [onBase, elsewhere] = ["shop", "postgres"].map((database) => ({ ...backend(database, 99), application }));
+
     for (const other of [onBase, elsewhere]) {
       expect(verdict([backend("shop_dev_feature", 90), other], [socket(10)]).state).toBe("ok");
       expect(verdict([backend("shop", 90), other], [socket(10)])).toMatchObject({ state: "wrong", wrong: ["shop"] });
     }
+
     // Neither when it runs in this worktree, where somebody else has the base open.
     const here = { ...socket(99, WORKTREE, 2), command: application };
+
     expect(verdict([onBase], [here])).toEqual({ clients: [], state: "none", wrong: [] });
     expect(verdict([backend("shop", 90), { ...elsewhere, port: 91 }], [here]).state).toBe("none");
     // An app can have any other name.
@@ -90,10 +96,12 @@ describe("judging a worktree's connections", () => {
 
   it("with ports hidden, the name `run` gave says which connections are this worktree's, unless some lack it", () => {
     const named = (database: string, port: number): Backend => ({ ...backend(database, port), application: runTag("shop_dev_feature") });
+
     expect(verdict([named("shop_dev_feature", 90), backend("shop", 91)], [socket(10)])).toMatchObject({
       clients: [{ databases: ["shop_dev_feature"] }],
       state: "ok",
     });
+
     expect(verdict([named("shop", 90), backend("shop_dev_feature", 91)], [socket(10)]).state).toBe("wrong");
     expect(verdict([named("shop_dev_feature", 90), backend("shop", 91)], [socket(10), socket(11, WORKTREE, 2)]).state).toBe("unknown");
   });
@@ -101,6 +109,7 @@ describe("judging a worktree's connections", () => {
   it("that name fits in the 63 bytes Postgres keeps of it, and ends as the database does", () => {
     expect(runTag("shop_dev_feature")).toBe("branchkit:shop_dev_feature");
     const long = `shop_dev_${"a".repeat(40)}_${"b".repeat(13)}`;
+
     expect(runTag(long)).toBe(`branchkit:${long.slice(10)}`);
     expect(runTag(long)).toHaveLength(63);
   });
@@ -108,6 +117,7 @@ describe("judging a worktree's connections", () => {
   it("says nothing of the worktree while one of its processes can't be told", () => {
     const [told, hidden] = [socket(10), socket(12, WORKTREE, 2)];
     const backends = [backend("shop_dev_feature", 10), backend("shop", null)];
+
     expect(verdict(backends, [told, hidden]).state).toBe("unknown");
     expect(verdict(backends, [told]).state).toBe("ok");
   });
@@ -119,6 +129,7 @@ describe("judging a worktree's connections", () => {
   it("a worktree inside the primary checkout is its own checkout", () => {
     const main = tmpdir();
     const inner = join(main, ".claude", "worktrees", "a");
+
     expect(checkoutOf(join(inner, "src"), [main, inner])).toBe(inner);
     expect(checkoutOf("/elsewhere", [main, inner])).toBeNull();
   });
@@ -140,6 +151,7 @@ describe("parseLsof", () => {
 
 const table = (...rows: string[]): string =>
   ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", ...rows].join("\n");
+
 const row = (local: string, remote: string, state: string, inode: number): string =>
   `   0: ${local} ${remote} ${state} 00000000:00000000 00:00000000 00000000  1000        0 ${inode} 1 0000000000000000 20 4 30 10 -1`;
 
@@ -151,6 +163,7 @@ describe("parseProcNetTcp", () => {
       row("0100007F:1538", "00000000:0000", "0A", 13), // listening
       row("0100007F:CF33", "0100007F:1538", "06", 0) // closed
     );
+
     expect([...parseProcNetTcp(tcp, 5432, true)]).toEqual([["socket:[11]", 53_042]]);
   });
 
@@ -160,6 +173,7 @@ describe("parseProcNetTcp", () => {
       row("00000000000000000000000001000000:0002", "00000000000000000000000001000000:1538", "01", 22), // ::1
       row("0000000000000000FFFF00000100007F:0003", "0000000000000000FFFF00000100007F:1538", "01", 23) // ::ffff:127.0.0.1
     );
+
     expect([...parseProcNetTcp(tcp, 5432, true).keys()]).toEqual(["socket:[22]", "socket:[23]"]);
     expect([...parseProcNetTcp(tcp, 5432, false).keys()]).toEqual(["socket:[21]", "socket:[22]", "socket:[23]"]);
   });
@@ -168,15 +182,19 @@ describe("parseProcNetTcp", () => {
 describe("listClientSockets", () => {
   it("sees a process whose name the kernel cuts inside a bracket, as Next.js 16's", async () => {
     const server = createServer().listen(0, "127.0.0.1");
+
     await once(server, "listening");
     const { port } = server.address() as AddressInfo;
+
     const app = spawn(
       process.execPath,
       ["-e", `process.title = "next-server (v16.5.3)"; require("node:net").connect(${port}, "127.0.0.1")`],
       { cwd: tmpdir() }
     );
+
     try {
       const [connection] = await once(server, "connection");
+
       expect(await listClientSockets(port, true)).toMatchObject([
         { cwd: realpathSync(tmpdir()), pid: app.pid, port: connection.remotePort },
       ]);
@@ -189,9 +207,11 @@ describe("listClientSockets", () => {
   describe("on either system", () => {
     let dir: string;
     let restore: () => void;
+
     beforeEach(() => {
       dir = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-connections-")));
     });
+
     afterEach(() => {
       restore?.();
       vi.unstubAllEnvs();
@@ -201,6 +221,7 @@ describe("listClientSockets", () => {
     it("asks lsof on a Mac: connections to this server only, each with the folder it runs in", async () => {
       restore = pretendPlatform("darwin");
       const calls = join(dir, "calls");
+
       // As lsof on macOS wrote it, with the server's own end, another server and this process among them.
       const connections = [
         "p501\ncpostgres\nf9\nn127.0.0.1:5432->127.0.0.1:53042",
@@ -208,21 +229,27 @@ describe("listClientSockets", () => {
         "p503\ncpsql\nf3\nn127.0.0.1:53045->127.0.0.1:5432",
         `p${process.pid}\ncnode\nf4\nn127.0.0.1:53046->127.0.0.1:5432`,
       ].join("\n");
+
       writeFileSync(join(dir, "connections"), `${connections}\n`);
       // 503 ended in the meantime: lsof leaves it out, and exits 1 for that.
       const lsof = `echo "$*" >> "${calls}"\ncase "$*" in *cwd*) printf 'p502\\nfcwd\\nn/code/shop\\n'; exit 1;; *) cat "${dir}/connections";; esac`;
+
       vi.stubEnv("PATH", `${programsIn(join(dir, "bin"), { lsof })}:/usr/bin:/bin`);
 
       const shop = { command: "node", cwd: "/code/shop", pid: 502 };
       const psql = { command: "psql", cwd: null, pid: 503, port: 53_045 };
+
       expect(await listClientSockets(5432, true)).toEqual([{ ...shop, port: 53_042 }, { ...shop, port: 53_043 }, psql]);
+
       expect(await listClientSockets(5432, false)).toEqual([
         { ...shop, port: 53_042 },
         { ...shop, port: 53_043 },
         { ...shop, port: 53_044 },
         psql,
       ]);
+
       const [first, second] = readFileSync(calls, "utf8").split("\n");
+
       expect(first).toBe("-nP -w -b -iTCP:5432 -sTCP:ESTABLISHED -Fpcn");
       expect(second).toBe("-nP -w -a -p 502,503 -d cwd -Fpn");
 
@@ -233,10 +260,12 @@ describe("listClientSockets", () => {
     it("needs lsof on a Mac, and says so; Linux does without", async () => {
       vi.stubEnv("PATH", programsIn(join(dir, "bin"), {}));
       restore = pretendPlatform("darwin");
+
       await expect(listClientSockets(1, true)).rejects.toMatchObject({
         code: "NO_PROGRAM",
         message: expect.stringContaining("`check` needs `lsof` to see which process holds a connection"),
       });
+
       restore();
       restore = pretendPlatform("linux");
       expect(await listClientSockets(1, true)).toEqual([]);
@@ -247,12 +276,15 @@ describe("listClientSockets", () => {
         mkdirSync(join(dir, path, ".."), { recursive: true });
         writeFileSync(join(dir, path), text);
       };
+
       const link = (path: string, target: string): void => {
         mkdirSync(join(dir, path, ".."), { recursive: true });
         symlinkSync(target, join(dir, path));
       };
+
       // No tcp6: a kernel without IPv6.
       const rows = [11, 12, 13, 14, 15, 16].map((inode) => row(`0100007F:CF${inode + 21}`, "0100007F:1538", "01", inode));
+
       file("net/tcp", table(...rows));
       file("502/comm", "next-server (v1\n");
       link("502/cwd", "/code/shop");
@@ -260,6 +292,7 @@ describe("listClientSockets", () => {
       link("502/fd/20", "socket:[11]");
       link("502/fd/21", "socket:[12]");
       link("503/fd/3", "socket:[13]"); // it ended after its links were read
+
       for (const [pid, inode] of [
         [505, 15],
         [506, 16],
@@ -267,6 +300,7 @@ describe("listClientSockets", () => {
         file(`${pid}/comm`, "MainThread\n");
         link(`${pid}/fd/3`, `socket:[${inode}]`);
       }
+
       link("505/exe", "/usr/local/bin/node");
       link(`${process.pid}/fd/4`, "socket:[14]");
       mkdirSync(join(dir, "504")); // another user's: no `fd` to read
@@ -279,6 +313,7 @@ describe("listClientSockets", () => {
         { command: "node", cwd: null, pid: 505, port: 0xcf_36 },
         { command: "MainThread", cwd: null, pid: 506, port: 0xcf_37 },
       ]);
+
       expect(linuxClientSockets(5433, true, dir)).toEqual([]);
     });
   });
@@ -286,6 +321,7 @@ describe("listClientSockets", () => {
 
 it("listBackends: a unix socket has no port, however the server says so", async () => {
   const psql = { application: "psql", database: "shop" };
+
   const connector = {
     withClient: (_database: string, run: (client: unknown) => unknown) =>
       Promise.resolve(
@@ -301,5 +337,6 @@ it("listBackends: a unix socket has no port, however the server says so", async 
         })
       ),
   };
+
   expect((await listBackends(connector as Parameters<typeof listBackends>[0])).map(({ port }) => port)).toEqual([53_042, null, null]);
 });

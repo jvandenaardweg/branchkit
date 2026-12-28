@@ -8,14 +8,30 @@ const NO_ELECTRON = { group: ["electron"], message: "this package is bundled int
 /** One block per folder: a later block for the same file replaces an earlier one, it doesn't add to it. */
 const noImports = (files, ...patterns) => ({ files, rules: { "typescript/no-restricted-imports": ["error", { patterns }] } });
 
+/** Statements that get a blank line on both sides: a block, such as an `if`, and what takes more than one line. */
+const SPACED = ["block-like", "multiline-const", "multiline-let", "multiline-expression"];
+const ONE_LINERS = ["singleline-const", "singleline-let"];
+
 export default defineConfig({
   options: { typeAware: true, reportUnusedDisableDirectives: "error" },
   extends: [core, react],
+  // For blank lines between statements: the formatter keeps them, but adds none.
+  jsPlugins: [{ name: "stylistic", specifier: "@stylistic/eslint-plugin" }],
   ignorePatterns: ["**/node_modules", "**/dist", "**/out", "**/.turbo", "**/coverage", "**/resources", "**/routeTree.gen.ts"],
   // The overrides below carry over the repo's Biome-era rule philosophy: correctness
   // rules stay on, opinionated style/complexity/a11y rules the codebase never followed
   // stay off (this app is a local-only Electron UI; see the old biome.json history).
   rules: {
+    // ── stylistic ──────────────────────────────────────────────────────
+    // The last entry that matches two statements counts.
+    "stylistic/padding-line-between-statements": [
+      "error",
+      { blankLine: "always", prev: "*", next: ["return", "throw", ...SPACED] },
+      { blankLine: "always", prev: [...SPACED, "const", "let"], next: "*" },
+      { blankLine: "any", prev: ONE_LINERS, next: ONE_LINERS },
+      { blankLine: "any", prev: ["case", "default"], next: "*" },
+      { blankLine: "any", prev: "*", next: ["case", "default"] },
+    ],
     // ── eslint ─────────────────────────────────────────────────────────
     complexity: "off",
     "class-methods-use-this": "off",

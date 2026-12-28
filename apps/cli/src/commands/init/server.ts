@@ -24,26 +24,31 @@ export interface Server {
 
 export async function readServer(url: string): Promise<Server> {
   const connector = createConnector(url, { queryTimeoutMs: 10_000 });
+
   const databases = await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; name: string; size: string | null }>(
       `SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment,
               CASE WHEN has_database_privilege(oid, 'CONNECT') THEN pg_database_size(oid) END AS size
          FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname`
     );
+
     return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name, sizeBytes: row.size === null ? null : Number(row.size) }));
   });
+
   return { databases, major: await serverMajorVersion(connector) };
 }
 
 /** Whether `name` is a backup by Branchkit up to 0.6.0 of one of `databases`: it cut a long name without the hash that tells whose it is. */
 function isOldBackup(name: string, databases: ServerDb[]): boolean {
   const cut = /^(.{44})_bak_\d{14}$/.exec(name)?.[1];
+
   return cut !== undefined && databases.some((db) => db.name !== name && db.name.startsWith(cut));
 }
 
 /** The databases to choose a base from: not Postgres' own, nor any copy Branchkit made. */
 export function baseChoices(databases: ServerDb[]): ServerDb[] {
   const namings = databases.flatMap((db) => namingFor(db.name) ?? []);
+
   return databases.filter(
     (db) =>
       db.name !== "postgres" &&
@@ -60,6 +65,7 @@ async function countTables(url: string, dbName: string): Promise<number | null> 
         `SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'`
       );
+
       return rows[0].count;
     });
   } catch {
@@ -74,6 +80,7 @@ export async function listBases({ server, url }: FoundServer): Promise<CountedDb
   const choices = baseChoices(server.databases);
   const candidates = server.databases.filter((db) => db.name === "postgres" || choices.includes(db));
   const counted = await Promise.all(candidates.map(async (db) => ({ ...db, tables: await countTables(url, db.name) })));
+
   return counted.filter((db) => db.name !== "postgres" || Boolean(db.tables));
 }
 
@@ -81,6 +88,7 @@ export async function listBases({ server, url }: FoundServer): Promise<CountedDb
 export function serverOnlyUrl(url: string): string | null {
   try {
     const probe = connectionStringForDb(url, "postgres");
+
     return dbNameFromConnectionString(url) === null && dbNameFromConnectionString(probe) !== null ? probe : null;
   } catch {
     return null;
@@ -116,10 +124,12 @@ export async function checkBase({ file, source, url }: BaseSource, allowRemote: 
     source,
     url,
   };
+
   try {
     base.name = assertBaseUrl(url, allowRemote);
     base.server = await readServer(url);
     const db = base.server.databases.find((candidate) => candidate.name === base.name);
+
     if (!db) {
       base.code = "NO_BASE";
       base.problem = `There is no database "${base.name}" on this server.`;
@@ -138,6 +148,7 @@ export async function checkBase({ file, source, url }: BaseSource, allowRemote: 
     base.code = codeOf(error);
     base.problem = messageOf(error);
   }
+
   return base;
 }
 
@@ -148,20 +159,25 @@ export async function checkBase({ file, source, url }: BaseSource, allowRemote: 
  */
 export async function findBase(candidates: ConnectionCandidate[], allowRemote: (source: Base["source"]) => boolean): Promise<Base | null> {
   let first: Base | null = null;
+
   for (const [index, candidate] of candidates.entries()) {
     const { source } = candidate;
     const base = await checkBase(candidate, allowRemote(source));
     const next = candidates.at(index + 1);
+
     const dropped =
       source === "env" &&
       next !== undefined &&
       base.server?.databases.some((db) => db.name === base.name) === false &&
       isBranchNameOf(base.name, next.url);
+
     if (!(base.derived || dropped) || source === "flag") {
       return base;
     }
+
     first ??= base;
   }
+
   return first;
 }
 
@@ -169,12 +185,14 @@ export async function findBase(candidates: ConnectionCandidate[], allowRemote: (
 export async function findLocalServer(): Promise<{ server: Server; url: string } | null> {
   for (const user of [userInfo().username, "postgres"]) {
     const url = `postgres://${encodeURIComponent(user)}@localhost:5432/postgres`;
+
     try {
       return { server: await readServer(url), url };
     } catch {
       // Not running, or it wants a password: try the next, then ask for a URL.
     }
   }
+
   return null;
 }
 

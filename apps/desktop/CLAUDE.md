@@ -25,5 +25,5 @@ The desktop app, a beta: one window and a tray icon for the databases of several
 - **The CLI takes a project's names and settings from `cli-projects.json`**, so that it uses the same databases as the app. Defaults are
   only for a project that isn't in there.
 
-How to start the app, run its CLI from source and package it is in `CONTRIBUTING.md`. On anything but a Mac with Apple silicon, a refresh,
+How to start the app and run its CLI from source is in `CONTRIBUTING.md`, and how to package it in its `README.md`. On anything but a Mac with Apple silicon, a refresh,
 backup or promote needs Postgres tools that you add first: see `resources/pg/README.md`.

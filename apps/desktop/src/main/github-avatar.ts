@@ -35,35 +35,46 @@ async function readDiskCache(owner: string): Promise<string | null> {
 
 async function fetchAndCache(owner: string): Promise<string | null> {
   let response: Response;
+
   try {
     response = await fetch(`https://github.com/${owner}.png?size=${AVATAR_SIZE}`);
   } catch {
     return null;
   }
+
   if (!response.ok) {
     return null;
   }
+
   const bytes = Buffer.from(await response.arrayBuffer());
+
   try {
     await mkdir(avatarDir(), { recursive: true });
     await writeFile(join(avatarDir(), `${owner}.png`), bytes);
   } catch {
     // Disk cache is best-effort; still serve the in-memory data URI this session.
   }
+
   return toDataUri(bytes);
 }
 
 /** The GitHub avatar for a project's repo as a `data:` URI, or null (→ monogram fallback). */
 export async function getProjectAvatar(repoDir: string): Promise<string | null> {
   const owner = await githubOwner(repoDir);
+
   if (!owner) {
     return null;
   }
+
   const cached = memoryCache.get(owner);
+
   if (cached !== undefined) {
     return cached;
   }
+
   const result = (await readDiskCache(owner)) ?? (await fetchAndCache(owner));
+
   memoryCache.set(owner, result);
+
   return result;
 }

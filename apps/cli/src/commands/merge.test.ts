@@ -6,6 +6,7 @@ import { parseTake } from "./merge";
 describe("--take", () => {
   const read = (...typed: string[]): unknown => {
     const { all, named } = parseTake(typed);
+
     return { all, named: Object.fromEntries(named) };
   };
 
@@ -25,8 +26,10 @@ describe("--take", () => {
   it("reads what it is told to give for a row, whatever is in its key", () => {
     for (const key of [["x,base,y"], ["a", "b,branch"], ["/about"], ["it's = 1,base"]]) {
       const name = takeName({ key, table: "prices" });
+
       expect(read(`base,${name}=branch,orders=base`)).toEqual({ all: "base", named: { [name]: "branch", orders: "base" } });
     }
+
     expect(takeName({ key: ["/about"], table: "pages" })).toBe("pages:/about");
     // Two rows never share a name.
     expect(takeName({ key: ["a/b", "c"], table: "prices" })).not.toBe(takeName({ key: ["a", "b/c"], table: "prices" }));

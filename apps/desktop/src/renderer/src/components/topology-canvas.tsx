@@ -75,12 +75,16 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   // Reduced-motion: the dashed promote edges use React Flow's JS-driven dashdraw (not a CSS
   // animation the global stylesheet can suppress), so gate it here and fall back to a static edge.
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     const onChange = () => setReducedMotion(mq.matches);
+
     mq.addEventListener("change", onChange);
+
     return () => mq.removeEventListener("change", onChange);
   }, []);
+
   // The last node-count we animated a fit for. Idempotent by design: a
   // one-shot "skip first" boolean is unsafe because StrictMode double-invokes the
   // mount effect — the first run would consume the skip and the second would fire an
@@ -98,6 +102,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     const selectedWorktree = selectedId?.startsWith("wt:") ? graph.worktrees.find((wt) => `wt:${wt.path}` === selectedId) : undefined;
     const promoteFlowActive = Boolean(selectedWorktree?.dbExists);
+
     // Same verdict as the detail panel + tray — always from core's promote-presentation.
     const promotable =
       promoteFlowActive && selectedWorktree ? promoteSafety(selectedWorktree.migrations, selectedWorktree.dbExists).safe : false;
@@ -148,6 +153,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     if (showSnapshotNode) {
       const snapshotSubtitleDrift = snapshotDriftStatus(graph.snapshot?.drift ?? null, graph.snapshot?.dataFreshness ?? null);
+
       flowNodes.push({
         id: "snapshot",
         type: "base",
@@ -182,6 +188,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
                     : "clone source",
         },
       } satisfies FlowNode);
+
       // No label: the snapshot's subtitle already carries freshness/drift, and
       // "refresh" (the action name) read as a UI verb rather than a relationship.
       // The snapshot is part of the promote flow (it's rebuilt from the promoted
@@ -220,6 +227,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
 
     if (slotWorktree) {
       const id = `wt:${slotWorktree.path}`;
+
       flowNodes.push({
         id,
         type: "worktree",
@@ -248,9 +256,11 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
       // three-node lineage. Not selectable/clickable (also skipped in the handlers).
       const dbWorktrees = graph.worktrees.filter((wt) => wt.dbExists);
       const tally: SummaryNodeData["tally"] = { amber: 0, green: 0, muted: 0, red: 0 };
+
       for (const wt of dbWorktrees) {
         tally[migrationPillLabel(wt.migrations).tone] += 1;
       }
+
       flowNodes.push({
         id: "summary",
         type: "summary",
@@ -309,9 +319,12 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     if (nodes.length === 0) {
       return;
     }
+
     const signature = `${nodes.length}`;
     const previous = lastFitSignature.current;
+
     lastFitSignature.current = signature;
+
     // The first framing with nodes present is left to the instant `fitView` prop, so
     // the graph never slides in from the top-left on load. Only reframe with an
     // animation once the signature actually changes (a worktree appearing/disappearing).
@@ -326,20 +339,27 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   // The first observation fires on mount, which the initial fitView already covers.
   useEffect(() => {
     const container = containerRef.current;
+
     if (!container) {
       return;
     }
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     let skipInitial = true;
+
     const observer = new ResizeObserver(() => {
       if (skipInitial) {
         skipInitial = false;
+
         return;
       }
+
       clearTimeout(timer);
       timer = setTimeout(() => void reactFlow.fitView({ padding: 0.2, maxZoom: 1 }), 120);
     });
+
     observer.observe(container);
+
     return () => {
       clearTimeout(timer);
       observer.disconnect();
@@ -350,6 +370,7 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
     if (node.type === "summary") {
       return;
     }
+
     onSelect(node.id);
   };
 
@@ -359,17 +380,22 @@ function TopologyCanvasInner({ baseName, graph, onRefresh, onSelect, selectedId,
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
       onSelect(null);
+
       return;
     }
+
     if (event.key !== "Enter" && event.key !== " ") {
       return;
     }
+
     const nodeEl = (document.activeElement as HTMLElement | null)?.closest(".react-flow__node") as HTMLElement | null;
     const id = nodeEl?.dataset.id;
     const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
+
     if (!node || node.type === "summary") {
       return;
     }
+
     event.preventDefault();
     onSelect(node.id);
   };

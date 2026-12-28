@@ -40,6 +40,7 @@ const WIDE: View = {
   ],
   floor: { left: -11, right: 11, near: -5, far: 9 },
 };
+
 /** For a phone, from the side, with one copy less. */
 const NARROW: View = {
   size: [390, 304],
@@ -68,12 +69,15 @@ function look({ camera: { from, to, zoom }, middle }: View) {
   const ahead = unit(minus(to, from));
   const right = unit(cross([0, 1, 0], ahead));
   const up = cross(ahead, right);
+
   return (...point: Point): Flat => {
     const way = minus(point, from);
     const scale = zoom / dot(way, ahead);
+
     return [middle[0] + dot(way, right) * scale, middle[1] - dot(way, up) * scale];
   };
 }
+
 type See = ReturnType<typeof look>;
 
 const line = (points: Flat[]) => `M${points.map(([x, y]) => `${round(x)} ${round(y)}`).join("L")}`;
@@ -82,8 +86,10 @@ const area = (points: Flat[]) => `${line(points)}Z`;
 /** The same numbers every time, so the squares are the same in every browser. */
 function numbers() {
   let last = 11;
+
   return () => {
     last = (last * 16_807) % 2_147_483_647;
+
     return last / 2_147_483_647;
   };
 }
@@ -93,6 +99,7 @@ const beside = ([x, z]: Spot, [ax, az]: Spot, [bx, bz]: Spot): Spot => [
   Math.max(Math.min(ax, bx) - x, x - Math.max(ax, bx)),
   Math.max(Math.min(az, bz) - z, z - Math.max(az, bz)),
 ];
+
 const fromPlate = (spot: Spot, [x, z]: Spot, plate: number) => Math.max(...beside(spot, [x - plate, z - plate], [x + plate, z + plate]));
 const fromLine = (spot: Spot, a: Spot, b: Spot) => Math.hypot(...beside(spot, a, b).map((far) => Math.max(0, far)));
 
@@ -112,6 +119,7 @@ function squares({ size: [width, height], main, copies, floor }: View, see: See)
   const random = numbers();
   const lines = copies.map((copy) => wayTo(main, copy));
   const shapes = new Map<string, { at: number; color: string; alpha: number; d: string }>();
+
   for (let z = floor.near; z < floor.far; z += STEP) {
     for (let x = floor.left; x < floor.right; x += STEP) {
       const [chance, tint, large] = [random(), random(), random()];
@@ -119,29 +127,36 @@ function squares({ size: [width, height], main, copies, floor }: View, see: See)
       const toMain = fromPlate(spot, main, MAIN.plate);
       const toCopy = Math.min(...copies.map((copy) => fromPlate(spot, copy.spot, COPY.plate)));
       const toLine = Math.min(...lines.flatMap(([a, b, c]) => [fromLine(spot, a, b), fromLine(spot, b, c)]));
+
       // The chance of a square here: almost always right next to something, and less and less farther away.
       const share = Math.max(
         toMain < STEP * 1.4 ? 0.97 : 0.7 * Math.exp((STEP - toMain) / 0.42),
         toLine < STEP * 0.75 ? 0.92 : 0.5 * Math.exp(-toLine / 0.24),
         toCopy < STEP ? 0.62 : 0.34 * Math.exp(-toCopy / 0.3)
       );
+
       if (Math.min(toMain, toCopy) < 0.02 || share < 0.035 || chance > share) {
         continue;
       }
+
       const half = (STEP / 2) * (0.62 + 0.26 * large);
       const [left, right, near, far] = [spot[0] - half, spot[0] + half, spot[1] - half, spot[1] + half];
       const corners = [see(left, 0, near), see(right, 0, near), see(right, 0, far), see(left, 0, far)];
+
       // The edge of the picture would cut it off.
       if (corners.some((corner) => corner[0] < 0 || corner[0] > width || corner[1] > height)) {
         continue;
       }
+
       const at = round(secondsTo(spot, main));
       const color = tint < 0.05 ? BRIGHT : GREENS[Math.floor(tint * GREENS.length)];
       const alpha = Math.ceil(Math.min(1, 0.3 + share * 0.75) * 4) / 4;
       const key = `${at} ${color} ${alpha}`;
+
       shapes.set(key, { at, color, alpha, d: (shapes.get(key)?.d ?? "") + area(corners) });
     }
   }
+
   return [...shapes];
 }
 
@@ -171,6 +186,7 @@ function Database({
   const end = Math.sign(fromX - x);
   const side = Math.abs(fromX - x) > plate ? area([corner(end, -1, low), corner(end, 1, low), corner(end, 1, 0), corner(end, -1, 0)]) : "";
   const body = area([...front(low), ...front(low + height).toReversed()]);
+
   // Each shape is see-through, so the color of the lines is in it too. The patch hides what is behind it.
   return (
     <>
@@ -194,6 +210,7 @@ function Drawing({ view, className }: { view: View; className: string }) {
   const from = (start: number, end: number) => Array.from({ length: end - start + 1 }, (_, i) => start + i);
   const grid = [...from(floor.near, floor.far).map(across), ...from(floor.left, floor.right).map(along)];
   const below = see(main[0], 0, main[1] - MAIN.plate);
+
   return (
     <Picture size={view.size} className={className} first>
       {/* The floor has no edge. */}
@@ -220,6 +237,7 @@ function Drawing({ view, className }: { view: View; className: string }) {
           const [x, z] = copy.spot;
           // Its name is above it, because something in front can cover what is below.
           const above = see(x, COPY.low + COPY.height, z + COPY.radius);
+
           return (
             <Lit ink="g" at={round(secondsTo(copy.spot, main))} key={copy.name}>
               <Database spot={copy.spot} shape={COPY} view={view} see={see} />

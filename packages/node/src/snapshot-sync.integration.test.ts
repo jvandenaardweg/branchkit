@@ -40,18 +40,23 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   const uriFor = (db: string): string => {
     const url = new URL(container.getConnectionUri());
+
     url.pathname = `/${db}`;
+
     return url.toString();
   };
 
   async function connect(db: string): Promise<Client> {
     const client = new Client({ connectionString: uriFor(db) });
+
     await client.connect();
+
     return client;
   }
 
   async function run(db: string, sql: string): Promise<Record<string, unknown>[]> {
     const client = await connect(db);
+
     try {
       return (await client.query(sql)).rows;
     } finally {
@@ -61,13 +66,16 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   async function shell(command: string): Promise<string> {
     const { exitCode, stderr, stdout } = await container.exec(["bash", "-c", `set -o pipefail; ${command}`]);
+
     if (exitCode !== 0) {
       throw new Error(stderr);
     }
+
     return stdout;
   }
 
   const user = (): string => `-U ${container.getUsername()}`;
+
   const sync = (connectionString = uriFor(BASE)): ReturnType<typeof createSnapshotSync> =>
     createSnapshotSync(connectionString, (db) => shell(`pg_dump ${user()} -s --no-owner --no-privileges --lock-wait-timeout=1000 ${db}`));
 
@@ -78,22 +86,28 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     if (!isDeepStrictEqual(await contents(BASE), await contents(SNAPSHOT))) {
       expect(await check()).toBeNull();
     }
+
     point = await sync().update(BASE, SNAPSHOT, point);
   };
 
   /** Every row of every table, and where every sequence is. */
   async function contents(db: string): Promise<Record<string, unknown>> {
     const client = await connect(db);
+
     try {
       const { rows: relations } = await client.query<{ kind: string; name: string }>(
         "SELECT format('%I.%I', n.nspname, c.relname) AS name, c.relkind AS kind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'm', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
       );
+
       const all: Record<string, unknown> = {};
+
       for (const { kind, name } of relations) {
         const columns = kind === "S" ? "last_value || ' ' || is_called" : "t::text";
         const { rows } = await client.query({ rowMode: "array", text: `SELECT ${columns} FROM ${name} t ORDER BY 1` });
+
         all[name] = rows.flat();
       }
+
       return all;
     } finally {
       await client.end();
@@ -119,6 +133,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
       await run("postgres", `DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
       await run("postgres", `CREATE DATABASE ${db}`);
     }
+
     // Settings of base alone, which must not change how values travel.
     await run("postgres", `ALTER DATABASE ${BASE} SET datestyle = 'German'`);
     await run("postgres", `ALTER DATABASE ${BASE} SET timezone = 'Asia/Tokyo'`);
@@ -139,6 +154,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
        DELETE FROM always_id WHERE id = 4;
        INSERT INTO no_key VALUES (1, NULL);`
     );
+
     await update();
     await expectSame();
 
@@ -147,31 +163,40 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
       BASE,
       "UPDATE users SET email = 'x' WHERE id = 1; UPDATE users SET email = 'u1' WHERE id = 2; UPDATE users SET email = 'u2' WHERE id = 1"
     );
+
     await update();
     await expectSame();
   }, 60_000);
 
   it("does nothing when nothing changed", async () => {
     const [before] = await run(SNAPSHOT, "SELECT array_agg(relfilenode ORDER BY oid) AS files FROM pg_class WHERE relkind IN ('r', 'm')");
+
     await update();
+
     expect(await run(SNAPSHOT, "SELECT array_agg(relfilenode ORDER BY oid) AS files FROM pg_class WHERE relkind IN ('r', 'm')")).toEqual([
       before,
     ]);
+
     await expectSame();
   }, 60_000);
 
   it("fails, and changes nothing, when the server ends its connections while they are idle", async () => {
     await run(BASE, "UPDATE users SET status = 'b' WHERE id = 3");
     const before = await contents(SNAPSHOT);
+
     const ended = createSnapshotSync(uriFor(BASE), async (db) => {
       const pids = `SELECT pid FROM pg_stat_activity WHERE datname IN ('${BASE}', '${SNAPSHOT}') AND backend_type = 'client backend'`;
+
       await run("postgres", `SELECT pg_terminate_backend(pid) FROM (${pids}) l`);
+
       // Without anybody to hear it, that ends the process here.
       await new Promise((resolve) => {
         setTimeout(resolve, 200);
       });
+
       return shell(`pg_dump ${user()} -s --no-owner --no-privileges ${db}`);
     });
+
     await expect(ended.update(BASE, SNAPSHOT, point)).rejects.toThrow(/connection|not queryable/i);
     expect(await contents(SNAPSHOT)).toEqual(before);
     await update();
@@ -185,6 +210,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     await update();
     const before = await contents(SNAPSHOT);
     const next = await check();
+
     expect(next).toMatch(/^\d+\/\d+\/\d+\/[0-9a-f]{32}$/);
     point = next as string;
     await run(BASE, "UPDATE users SET status = 'b' WHERE id = 3");
@@ -199,16 +225,20 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("reads where the server stands, so that rows written later can be told", async () => {
     const [server, xid] = (await sync().readStartPoint()).split("/");
+
     expect(point.startsWith(`${server}/`)).toBe(true);
     const later = "xmin::text::bigint >= $1::bigint";
+
     await run(BASE, "INSERT INTO always_id (note) VALUES ('new')");
     const client = await connect(BASE);
+
     expect((await client.query(`SELECT note FROM always_id WHERE ${later}`, [xid])).rows).toEqual([{ note: "new" }]);
     await client.end();
   }, 60_000);
 
   it("brings over what a transaction wrote before the last sync and committed after it", async () => {
     const open = await connect(BASE);
+
     await open.query("BEGIN");
     await open.query("INSERT INTO users (email) VALUES ('slow')");
     await run(BASE, "INSERT INTO always_id (note) VALUES ('later')");
@@ -232,6 +262,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
       BASE,
       "ALTER TABLE always_id DROP COLUMN note; ALTER TABLE always_id ADD COLUMN note text DEFAULT 'reset'; ALTER TABLE always_id ALTER note DROP DEFAULT"
     );
+
     await update();
     await expectSame();
   }, 60_000);
@@ -277,6 +308,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
       SNAPSHOT,
       `DELETE FROM always_id WHERE id < 10; DELETE FROM "Order ""Items" WHERE order_id = 1; INSERT INTO users (id, email) VALUES (9999, 'mine')`
     );
+
     await run(BASE, `INSERT INTO always_id (note) VALUES ('new')`);
     // The trigger of the manual insert.
     await run(SNAPSHOT, "TRUNCATE audit");
@@ -293,17 +325,22 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("gives the error when rows can't be written, and leaves both connections usable", async () => {
     const [source, target] = [await connect(BASE), await connect(SNAPSHOT)];
+
     try {
       await source.query("BEGIN");
       await target.query("CREATE TEMP TABLE few (n int CHECK (n < 5), note text)");
       // More than fits in what the two have waiting on the way.
       const rows = "SELECT g, repeat('x', 1000) FROM generate_series(1, 20000) g";
+
       await expect(copyRows(source, rows, target, "few")).rejects.toThrow("few_n_check");
+
       for (const client of [source, target]) {
         expect((await client.query("SELECT 1 AS one")).rows).toEqual([{ one: 1 }]);
       }
+
       // The other way round: what the source can't read is the error, and not that the target got no more.
       const broken = "SELECT 1, (1 / (g - 20000))::text FROM generate_series(1, 20000) g";
+
       await expect(copyRows(source, broken, target, "few")).rejects.toThrow("division by zero");
       await source.query("ROLLBACK");
       expect((await target.query("SELECT count(*)::int AS rows FROM few")).rows).toEqual([{ rows: 0 }]);
@@ -314,9 +351,11 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("waits for a lock on base", async () => {
     const migration = await connect(BASE);
+
     await migration.query("BEGIN");
     await migration.query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE");
     const updating = sync().update(BASE, SNAPSHOT, point);
+
     await new Promise((resolve) => setTimeout(resolve, 2500));
     await migration.query("COMMIT");
     await migration.end();
@@ -326,15 +365,19 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("refuses when a table was made while it waited", async () => {
     const app = await connect(BASE);
+
     await app.query("BEGIN; LOCK TABLE users IN ACCESS EXCLUSIVE MODE; CREATE TABLE extra AS SELECT 1 AS n");
     const refused = expect(sync().update(BASE, SNAPSHOT, point)).rejects.toThrow("base's schema changed");
+
     await vi.waitFor(
       async () => {
         const waits = `SELECT FROM pg_stat_activity WHERE datname = '${BASE}' AND wait_event_type = 'Lock'`;
+
         expect(await run("postgres", waits)).toHaveLength(1);
       },
       { interval: 50, timeout: 10_000 }
     );
+
     await app.query("COMMIT");
     await refused;
     await app.end();
@@ -350,11 +393,14 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
     async (reason, sql) => {
       await run(BASE, "CREATE TABLE empty ()");
       await run(SNAPSHOT, "CREATE TABLE empty ()");
+
       if (sql.includes("ALWAYS")) {
         await run(BASE, "ALTER TABLE users ENABLE ALWAYS TRIGGER audited");
       }
+
       point = await sync().readPoint(BASE);
       const before = await contents(SNAPSHOT);
+
       await run(BASE, sql);
       await expect(update()).rejects.toThrow(reason);
       expect(await contents(SNAPSHOT)).toEqual(before);
@@ -379,6 +425,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("refuses for a role that can't silence triggers", async () => {
     const url = new URL(uriFor(BASE));
+
     url.username = "plain";
     url.password = "plain";
     await expect(sync(url.toString()).update(BASE, SNAPSHOT, point)).rejects.toThrow("needs a superuser");
@@ -386,6 +433,7 @@ suite("snapshot-sync against a real Postgres (testcontainers)", () => {
 
   it("gives up on a lock that stays, and works in a database without tables", async () => {
     const migration = await connect(BASE);
+
     await migration.query("BEGIN");
     await migration.query("LOCK TABLE users IN ACCESS EXCLUSIVE MODE");
     await expect(sync().update(BASE, SNAPSHOT, point)).rejects.toThrow(/lock timeout/);

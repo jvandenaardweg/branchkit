@@ -19,6 +19,7 @@ describe("pgRootDirForCli", () => {
 
   it("resolves the packaged layout: pg/<platform>-<arch> as a sibling of the cli directory", async () => {
     const resources = await mkdtemp(join(tmpdir(), "branchkit-pg-root-"));
+
     await mkdir(join(resources, "cli"));
     await mkdir(join(resources, "pg", pgPlatformArchDir()), { recursive: true });
     await writeFile(join(resources, "cli", "branchkit.cjs"), "");
@@ -28,6 +29,7 @@ describe("pgRootDirForCli", () => {
 
   it("falls back to the dev checkout's resources/pg/<platform>-<arch> when no sibling exists", () => {
     const selfPath = "/repo/apps/desktop/src/cli/index.ts";
+
     expect(pgRootDirForCli(selfPath)).toBe(resolve("/repo/apps/desktop/resources/pg", pgPlatformArchDir()));
   });
 });

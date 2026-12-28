@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const gitMocks = vi.hoisted(() => ({ fetchOrigin: vi.fn(async (_repoDir: string, _opts?: unknown) => ({ refUpdates: [] as string[] })) }));
+
 vi.mock("@branchkit/node/git", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@branchkit/node/git")>()),
   fetchOrigin: gitMocks.fetchOrigin,
@@ -48,6 +49,7 @@ describe("DEFAULT_DEPS process boundaries", () => {
       yield "hello ";
       yield Buffer.from("world");
     }
+
     await expect(readStream(chunks())).resolves.toBe("hello world");
   });
 });

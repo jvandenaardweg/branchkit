@@ -14,6 +14,7 @@ export function useIpcResult<T>(
 ): void {
   useEffect(() => {
     let cancelled = false;
+
     void load().then(
       (value) => {
         if (!cancelled) {
@@ -27,6 +28,7 @@ export function useIpcResult<T>(
           }
         })
     );
+
     return () => {
       cancelled = true;
     };
