@@ -137,6 +137,18 @@ describe("the copy buttons", () => {
     expect(document.querySelector("textarea")).toBeNull();
   });
 
+  it.each([true, false])("keeps the focus where it was after that, with the focus on the button: %s", async (focused) => {
+    await open();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+    if (focused) {
+      button("hero").focus();
+    }
+    // Like a click in Safari, this doesn't give the button the focus.
+    button("hero").click();
+    await expect.poll(() => button("hero").textContent).toBe("Copied");
+    expect(document.activeElement === button("hero")).toBe(focused);
+  });
+
   it.each([
     ["does nothing", () => false],
     [

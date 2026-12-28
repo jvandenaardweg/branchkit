@@ -138,13 +138,17 @@ export function startCopy({ reduced, signal }: Stage) {
   const copy = async (button: HTMLElement, host: HTMLElement | null) => {
     const kind = button.dataset.copy as CopyKind;
     const { text } = INSTALLS[kind];
+    const focused = button === document.activeElement;
     const ok = await copyText(text);
     if (signal.aborted) {
       return;
     }
     const [start, more, most] = ok ? COPIED[kind] : FAILED;
     say(`${start}${more}${most}.`);
-    button.focus({ preventScroll: true });
+    // Copying can take the focus away. Safari doesn't give it to a button on a click, and would show the outline for the keyboard here.
+    if (focused) {
+      button.focus({ preventScroll: true });
+    }
 
     const label = labels.get(button) ?? { text: button.textContent, timer: 0 };
     clearTimeout(label.timer);
