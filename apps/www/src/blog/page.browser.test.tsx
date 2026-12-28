@@ -327,7 +327,7 @@ describe("the contents of an article", () => {
     expect(isInView(links.at(-1) as HTMLElement)).toBe(true);
     // A tap next to the list closes it, and does nothing to what is behind it.
     const behind = document.elementFromPoint(20, innerHeight - 4);
-    expect(behind).toBe(bar);
+    expect(behind).toBe($(".with-side"));
     behind?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await expect.poll(() => list.hidden).toBe(true);
     // Next time it opens at the part the reader is in.
@@ -336,6 +336,31 @@ describe("the contents of an article", () => {
     await userEvent.click($(".where button"));
     expect(isInView(links.at(-2) as HTMLElement)).toBe(true);
     location.hash = "";
+  });
+
+  // Otherwise Safari on an iPhone stops showing the page behind its own bar, also after the list closes.
+  it("keep what sticks off the bottom of the screen", async () => {
+    await page.viewport(390, 700);
+    const [bar, list] = [$(".where"), $(".where .list")];
+    const position = () => getComputedStyle(bar).position;
+    // The bar itself, halfway over the bottom edge.
+    scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
+    expect(position()).toBe("relative");
+    scrollTo({ top: 0, behavior: "instant" });
+    // While the bar moves up, the list has only the room below it.
+    const seen: number[] = [];
+    const look = () => seen.push(list.getBoundingClientRect().bottom);
+    addEventListener("scroll", look);
+    await userEvent.click($(".where button"));
+    look();
+    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
+    removeEventListener("scroll", look);
+    expect(position()).toBe("sticky");
+    expect(Math.max(...seen)).toBeLessThan(innerHeight);
+    expect(list.clientHeight).toBeGreaterThan(400);
+    // The layer over the page does reach the bottom, and is not in the bar.
+    expect(getComputedStyle(bar, "::before").content).toBe("none");
+    expect(document.elementFromPoint(20, innerHeight - 4)).toBe($(".with-side"));
   });
 
   it("close with Escape and with a tap on something else", async () => {
