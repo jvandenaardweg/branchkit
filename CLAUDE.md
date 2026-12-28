@@ -94,9 +94,10 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
   Drive, and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,
   an issue or a pull request, and give the score only in your reply. If you can't open it, say so and stop.
   Don't guess the rules.
-- **Keep research out of the repo.** Research notes, reports and their results go in that same `Branchkit` folder, one
-  Google Doc per topic. Don't commit them, even if a skill says to save a Markdown file here, and don't paste them into
-  issues or pull requests. If you can't reach that folder, give the result in your reply.
+- **Keep research out of the repo.** Research notes, reports, audits and plans are Markdown files in the maintainer's private
+  project files, in the `reports` folder, whose `README.md` says how to add one. Don't commit them, even if a skill says to
+  save a Markdown file here, and don't paste them into issues or pull requests. Don't make a Google Doc of them either.
+  If you can't reach that folder, give the result in your reply.
 - **Tests on the live website say who they are.** Anything you run against branchkit.dev, such as a page check, a speed test or
   an install test, has `branchkit-test` in its user agent (`curl -A branchkit-test …`), so that it can be left out of the
   visitor numbers. A browser that can't change its user agent is for a quick look only. How to set it: `apps/www/README.md`.
