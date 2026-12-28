@@ -11,6 +11,16 @@ import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 
 const GUIDES = `${REPO}/blob/main/docs`;
 
+/** An arrow, for a link that opens in a new tab. */
+const Out = () => (
+  <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 16 16 8M9.500 8H16v6.500" />
+  </svg>
+);
+
+/** What a link in a menu does, at the end of its line: a chevron for a page of this site, an arrow for another one. Only on a phone: on a large screen the mouse shows what is a link. */
+const Sign = ({ away }: { away?: boolean }) => <span className="sign">{away ? <Out /> : <Glyph name="next" />}</span>;
+
 /** The parts of the homepage. Their pictures are only there while the menu is open, so no page has to load them with its text. */
 const Product = ({ home, open }: { home: boolean; open: boolean }) =>
   [
@@ -22,6 +32,7 @@ const Product = ({ home, open }: { home: boolean; open: boolean }) =>
       {open && picture}
       <b>{name}</b>
       <small>{text}</small>
+      <Sign />
     </a>
   ));
 
@@ -37,33 +48,39 @@ const Docs = () =>
       <Glyph name={icon} />
       <b>{name}</b>
       <small>{text}</small>
+      <Sign away />
     </External>
   ));
 
-/** The two newest articles. A new one gets here by itself. Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about. */
-const Blog = ({ path, open }: { path: string; open: boolean }) => (
-  <>
-    {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
-      <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
-        <small>
-          {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
-        </small>
-        <b>{title}</b>
-      </a>
-    ))}
-    <a href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
+/**
+ * The two newest articles and the way to all of them, which comes first in the menu of a phone. A new article gets here by itself.
+ * Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about.
+ */
+function Blog({ path, open, phone }: { path: string; open: boolean; phone: boolean }) {
+  const all = (
+    <a className="all" href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
       <b>All articles</b>
-      <small>Guides about git branches, migrations and coding agents.</small>
+      {!phone && <small>Guides about git branches, migrations and coding agents.</small>}
+      <Sign />
     </a>
-  </>
-);
-
-/** An arrow, for a link that opens in a new tab. */
-const Out = () => (
-  <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M8 16 16 8M9.500 8H16v6.500" />
-  </svg>
-);
+  );
+  return (
+    <>
+      {phone && all}
+      {phone && <p className="newest">Newest</p>}
+      {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
+        <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
+          <small>
+            {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
+          </small>
+          <b>{title}</b>
+          <Sign />
+        </a>
+      ))}
+      {!phone && all}
+    </>
+  );
+}
 
 /**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
@@ -197,7 +214,7 @@ export function TopBar({ path }: { path: string }) {
           <ul>
             <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
             <li>{menu("Docs", "quarters", <Docs />)}</li>
-            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}</li>
+            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} phone={open && Boolean(all)} />)}</li>
             <li>
               <External href={REPO}>
                 GitHub
