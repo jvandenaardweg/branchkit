@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { ALL, articlePath, shortDayOf } from "../blog/articles";
 import { REPO } from "./commands";
@@ -18,8 +18,19 @@ const Out = () => (
   </svg>
 );
 
-/** What a link in a menu does, at the end of its line: a chevron for a page of this site, an arrow for another one. Only on a phone: on a large screen the mouse shows what is a link. */
-const Sign = ({ away }: { away?: boolean }) => <span className="sign">{away ? <Out /> : <Glyph name="next" />}</span>;
+/** For a link to a page of this site, at the end of its line in the menu of a phone. On a large screen the mouse shows what is a link. */
+const Sign = () => (
+  <span className="sign">
+    <Glyph name="next" />
+  </span>
+);
+
+/** For a link that also has a menu, which is only there where something can hover. */
+const More = () => (
+  <span className="opens">
+    <Glyph name="chevron" />
+  </span>
+);
 
 /** The parts of the homepage. Their pictures are only there while the menu is open, so no page has to load them with its text. */
 const Product = ({ home, open }: { home: boolean; open: boolean }) =>
@@ -48,39 +59,29 @@ const Docs = () =>
       <Glyph name={icon} />
       <b>{name}</b>
       <small>{text}</small>
-      <Sign away />
     </External>
   ));
 
 /**
- * The two newest articles and the way to all of them, which comes first in the menu of a phone. A new article gets here by itself.
+ * The two newest articles and the way to all of them. A new article gets here by itself.
  * Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about.
  */
-function Blog({ path, open, phone }: { path: string; open: boolean; phone: boolean }) {
-  const all = (
-    <a className="all" href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
+const Blog = ({ path, open }: { path: string; open: boolean }) => (
+  <>
+    {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
+      <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
+        <small>
+          {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
+        </small>
+        <b>{title}</b>
+      </a>
+    ))}
+    <a href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
       <b>All articles</b>
-      {!phone && <small>Guides about git branches, migrations and coding agents.</small>}
-      <Sign />
+      <small>Guides about git branches, migrations and coding agents.</small>
     </a>
-  );
-  return (
-    <>
-      {phone && all}
-      {phone && <p className="newest">Newest</p>}
-      {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
-        <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
-          <small>
-            {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
-          </small>
-          <b>{title}</b>
-          <Sign />
-        </a>
-      ))}
-      {!phone && all}
-    </>
-  );
-}
+  </>
+);
 
 /**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
@@ -119,10 +120,13 @@ interface Shown {
   moved?: boolean;
 }
 
-/** The bar on top of every page. Every word opens a menu, and so does the button to install. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on. */
+/**
+ * The bar on top of every page. Product and the button to install open a menu. Docs and Blog are links, and only show their menu to a mouse that
+ * rests on them, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
+ */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
-  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
+  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement, HTMLElement>();
   const [shown, setShown] = useState<Shown>({});
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
@@ -133,7 +137,7 @@ export function TopBar({ path }: { path: string }) {
   };
   const place = home ? "header" : "blog-header";
 
-  const show = (next: Shown, opener: HTMLButtonElement) => {
+  const show = (next: Shown, opener: HTMLElement) => {
     clearTimeout(timer.current);
     // Escape gives the focus back to it.
     button.current = opener;
@@ -142,20 +146,38 @@ export function TopBar({ path }: { path: string }) {
   };
   const isOpen = (name: string) => open && word === name;
 
+  const hover = (name: string) => ({
+    "aria-controls": `menu-${name}`,
+    onPointerEnter: ({ pointerType, currentTarget }: PointerEvent<HTMLElement>) => {
+      if (pointerType === "mouse" && !(open && all) && !isOpen(name)) {
+        wait(REST.open, () => show({ name }, currentTarget));
+      }
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+  });
+  const link = (name: string) => ({
+    ...hover(name),
+    // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
+    "aria-expanded": isOpen(name) || undefined,
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === "ArrowDown" && !(open && all)) {
+        event.preventDefault();
+        show({ name, stays: true }, event.currentTarget);
+      }
+    },
+  });
+  const drop = (name: string, layout: string, children: ReactNode) => (
+    <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
+      <div className={layout}>{children}</div>
+    </div>
+  );
   const menu = (name: string, layout: string, children: ReactNode, look?: string) => (
     <>
       <button
         type="button"
         className={look}
         aria-expanded={isOpen(name)}
-        aria-controls={`menu-${name}`}
-        aria-current={name === "Blog" && !home ? "true" : undefined}
-        onPointerEnter={({ pointerType, currentTarget }) => {
-          if (pointerType === "mouse" && !(open && all) && !isOpen(name)) {
-            wait(REST.open, () => show({ name }, currentTarget));
-          }
-        }}
-        onPointerLeave={() => clearTimeout(timer.current)}
+        {...hover(name)}
         onClick={({ currentTarget }) => {
           if (open && all && !look) {
             setShown({ all, name: isOpen(name) ? undefined : name });
@@ -169,9 +191,7 @@ export function TopBar({ path }: { path: string }) {
         {name}
         <Glyph name="chevron" />
       </button>
-      <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
-        <div className={layout}>{children}</div>
-      </div>
+      {drop(name, layout, children)}
     </>
   );
 
@@ -185,7 +205,12 @@ export function TopBar({ path }: { path: string }) {
         data-moved={moved}
         // The empty part of the bar closes it too. Not with the click: selecting text in a menu and letting go in the bar ends in one as well.
         onPointerDown={({ target, currentTarget }) => target === currentTarget && setOpen(false)}
-        onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
+        onClick={({ target }) => {
+          if ((target as Element).closest("a")) {
+            clearTimeout(timer.current);
+            setOpen(false);
+          }
+        }}
         onPointerEnter={() => clearTimeout(timer.current)}
         onPointerLeave={({ pointerType }) => {
           if (pointerType === "mouse" && open && !all && !stays) {
@@ -213,8 +238,22 @@ export function TopBar({ path }: { path: string }) {
         <nav id="menu" aria-label="Main">
           <ul>
             <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
-            <li>{menu("Docs", "quarters", <Docs />)}</li>
-            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} phone={open && Boolean(all)} />)}</li>
+            <li>
+              <External href={DOCS} {...link("Docs")}>
+                Docs
+                <More />
+                <Out />
+              </External>
+              {drop("Docs", "quarters", <Docs />)}
+            </li>
+            <li>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : home ? undefined : "true"} {...link("Blog")}>
+                Blog
+                <More />
+                <Sign />
+              </a>
+              {drop("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}
+            </li>
             <li>
               <External href={REPO}>
                 GitHub
