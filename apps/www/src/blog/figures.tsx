@@ -350,16 +350,20 @@ function NewWorktree({ size }: { size: Size }) {
   const { wide, row } = size;
   const [width, gap, top] = wide ? [262, 84, 38] : [158, 12, 32];
   const [left, right] = [size.width / 2 - gap / 2 - width, size.width / 2 + gap / 2];
+
   const code: Row[] = [
     { name: "server.js", ink: "w" },
     { name: "package.json", ink: "w" },
   ];
+
   const ignored = [".env", "node_modules"];
+
   const folder = (name: string) => (
     <>
       <tspan className="w">{name}</tspan> folder
     </>
   );
+
   return (
     <>
       <List
@@ -382,6 +386,7 @@ function NewWorktree({ size }: { size: Size }) {
       >
         {ignored.map((name, i) => {
           const at = 1 + i * 0.4;
+
           return (
             <Appear at={at} key={name}>
               <rect className="r dash" x={right + 6} y={top + row * (i + 3) + 5} width={width - 12} height={row - 10} rx={4} />
@@ -394,6 +399,7 @@ function NewWorktree({ size }: { size: Size }) {
       </List>
       {code.map(({ name }, i) => {
         const y = middleOf(size, top, i + 1);
+
         return (
           <g key={name}>
             <Wire d={`M${left + width} ${y}H${right}`} ink="w" at={0.3 + i * 0.2} takes={0.4} />
