@@ -66,7 +66,10 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .top li > :is(a, button) { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; padding: 0 14px; white-space: nowrap; }
 .top li > :is(a, button) { border: 0; background: none; color: var(--quiet); transition: color .15s; } .top li > button { padding-right: 8px; }
 .top li > :is([aria-current], [aria-expanded=true]) { color: var(--ink); } @media (hover: hover) { .top li > :is(a, button):hover { color: var(--ink); } }
-.top [aria-controls^=menu-] svg { width: 20px; height: 20px; transition: rotate .2s; } .top [aria-controls^=menu-][aria-expanded=true] svg { rotate: 180deg; }
+.top :is(button[aria-controls^=menu-], .opens) svg { width: 20px; height: 20px; transition: rotate .2s; } .top [aria-controls^=menu-][aria-expanded=true] svg { rotate: 180deg; }
+/* Docs is a link. Only where something can hover it has a menu too, and the chevron that says so. */
+.opens { display: none; } .opens svg { display: block; }
+@media (hover: hover) and (min-width: 761px) { .opens { display: block; } .opens ~ .out { display: none; } .top li > a[aria-controls] { padding-right: 8px; } }
 .top :is(li, .get, .toggle) svg:not(.pic) { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .top .out { width: 18px; height: 18px; margin-right: -5px; color: var(--faint); }
 .top .btn { flex: none; min-height: 44px; padding: 0 18px; transition: background-color .2s, color .2s, box-shadow .2s, opacity .2s, visibility .2s; } .top .get > .btn { gap: 3px; } .top .get > .btn svg { margin: 0 -6px 0 1px; }
@@ -84,9 +87,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); } .quarters { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ways-in { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .drop > div > * { padding: 24px 26px 26px; line-height: 1.45; } .drop > div > * + * { border-left: 1px solid var(--line); }
 .drop b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; } .drop small { display: block; margin-top: 4px; font-size: 15px; color: var(--quiet); text-wrap: pretty; }
-.drop small:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .drop a > svg:not(.pic) { width: 24px; height: 24px; margin-bottom: 12px; color: var(--quiet); }
-.sign, .newest { display: none; }
+.sign { display: none; }
 .drop .pic { --text: 13px; width: calc(100% + 52px); height: 184px; margin: -24px -26px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .drop a { transition: background-color .15s; } .drop a:focus-visible { outline-offset: -4px; }
 @media (hover: hover) { .drop a:hover { background: var(--panel); } .drop a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
@@ -382,9 +384,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
   .top nav ul { flex-direction: column; align-items: stretch; min-height: 100%; } .top li { border-bottom: 1px solid var(--line); }
   .top li > :is(a, button) { justify-content: space-between; width: 100%; min-height: 68px; padding: 0; font-size: 25px; letter-spacing: -.02em; color: var(--ink); } .top[data-open=all] li > * > svg { width: 26px; height: 26px; margin: 0; color: var(--quiet); }
   .top li .drop { position: static; max-height: none; padding: 0 0 6px; border: 0; background: none; box-shadow: none; } .top li .drop > div { grid-template-columns: minmax(0, 1fr); border: 0; } .top li .drop > div::after, .drop a > svg { display: none; }
-  .top li .drop > div > * { position: relative; padding: 13px 44px 14px 0; } .top li .drop > div > * + * { border: 0; } .top li .drop a + a { border-top: 1px solid var(--line); } .drop small:first-child { justify-content: flex-start; margin-bottom: 2px; }
-  .drop a:active { background: #181816; } .drop a > .sign { position: absolute; top: calc(50% - 13px); right: 0; display: block; } .top .sign svg { display: block; width: 26px; height: 26px; margin: 0; color: var(--quiet); }
-  .top li .drop > div > .all { padding-block: 11px 13px; border-bottom: 1px solid var(--line); } .drop > div > .all b { font-size: 19px; } .top li .drop > div > .newest { display: block; padding: 16px 0 0; font-size: 15px; color: var(--quiet); }
+  .top li .drop > div > * { position: relative; padding: 13px 44px 14px 0; } .top li .drop > div > * + * { border: 0; } .top li .drop a + a { border-top: 1px solid var(--line); }
+  .drop a:active { background: #181816; } .top li > a > .sign { display: block; } .drop a > .sign { position: absolute; top: calc(50% - 13px); right: 0; display: block; } .top .sign svg { display: block; width: 26px; height: 26px; margin: 0; color: var(--quiet); }
   .ways-in > div { padding: 20px 20px 22px; } .ways-in code { margin-bottom: 16px; } .ways-in .btn { width: 100%; }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: no-preference) { .top[data-open=all] li { animation: drop .25s cubic-bezier(.3, .7, .2, 1) backwards; } .top li:nth-child(2) { animation-delay: .03s; } .top li:nth-child(3) { animation-delay: .06s; } .top li:nth-child(4) { animation-delay: .09s; } }
