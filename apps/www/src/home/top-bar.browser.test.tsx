@@ -371,7 +371,7 @@ describe("on a phone", () => {
     expect(opened()).toEqual([]);
   });
 
-  it("has the way to all articles first, and a sign on every link that goes somewhere", async () => {
+  it("has the way to all articles first, and a sign on every link", async () => {
     const links = (name: string) => $$(`#menu-${name} a`);
     const signs = (name: string) => links(name).map((link) => $(".sign", link).checkVisibility());
     await open(<ArticlePage article={ALL[0]} text={text} />, PHONE);
@@ -382,9 +382,9 @@ describe("on a phone", () => {
       ...ALL.slice(0, 2).map(({ slug }) => articlePath(slug)),
     ]);
     expect(isSeen(".newest")).toBe(true);
-    // Not on the article that this is.
-    expect(signs("Blog")).toEqual([true, false, true]);
-    for (const name of ["Product", "Docs"]) {
+    // The article that this is looks like the others.
+    expect(new Set($$("#menu-Blog a b").map((title) => getComputedStyle(title).color)).size).toBe(1);
+    for (const name of ["Product", "Docs", "Blog"]) {
       await userEvent.click(word(name));
       expect(new Set(signs(name))).toEqual(new Set([true]));
     }
