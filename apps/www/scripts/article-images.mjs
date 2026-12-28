@@ -1,7 +1,8 @@
 // Makes the image that link previews show for each article, public/og/<slug>.png, for the overview, public/og/blog.png,
-// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts. Run `pnpm article-images`
-// after adding an article or changing a title or the overview's description, look at the new image and commit it. Needs
-// Google Chrome. With --check, the build fails when an image is missing or has another text.
+// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts. The page about Branchkit has
+// public/og/about.png, from src/about/about.ts. Run `pnpm article-images` after adding an article or changing a title or a
+// description, look at the new image and commit it. Needs Google Chrome. With --check, the build fails when an image is
+// missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -9,11 +10,13 @@ import { crc32 } from "node:zlib";
 
 import { chromium } from "playwright-core";
 
+import { ABOUT } from "../src/about/about.ts";
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
 
 const { resolve } = createRequire(import.meta.url);
 const FOLDER = join(import.meta.dirname, "../public/og");
 const base64 = (path) => readFileSync(path).toString("base64");
+const scene = (name) => `background: url(data:image/webp;base64,${base64(join(import.meta.dirname, `scenes/${name}.webp`))});`;
 const font = (name, path) =>
   `@font-face { font-family: ${name}; src: url(data:font/woff2;base64,${base64(resolve(path))}); font-weight: 100 900; }`;
 
@@ -34,13 +37,19 @@ const STYLE = `
   .overview .author, .article p { display: none; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
   /* The author's page has a scene and a large photo. */
-  .profile { background: url(data:image/webp;base64,${base64(join(import.meta.dirname, "scenes/road.webp"))}); }
+  .profile { ${scene("road")} }
   .profile canvas { display: none; }
   .profile .text { width: 560px; gap: 20px; }
   .profile .author { order: -1; margin-bottom: 10px; font-size: 0; }
   .profile .author img { width: 112px; height: 112px; }
   .profile h1 { line-height: 1.04; }
   .profile p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
+  /* The page about Branchkit has the drawing of that page. */
+  .about { ${scene("floor")} }
+  .about :is(canvas, .author) { display: none; }
+  .about .text { width: 440px; gap: 24px; }
+  .about h1 { line-height: 1.04; }
+  .about p { font: 400 30px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
 `;
 const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height="630"></canvas>
   <div class="brand">
@@ -107,7 +116,7 @@ async function setText({ look = "article", title, description = "" }) {
   // A line doesn't end on a small word.
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
-  for (let size = { article: 68, overview: 108, profile: 64 }[look]; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64, about: 64 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
       return true;
@@ -130,6 +139,7 @@ function textChunk({ title, description }) {
 const images = [
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
+  { name: "about", look: "about", title: ABOUT.title, description: ABOUT.what },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
 ];
 const pathOf = (name) => join(FOLDER, `${name}.png`);
@@ -146,7 +156,7 @@ if (process.argv.includes("--check")) {
       throw new Error(`public/og/${name}.png has another text than its page. Run \`pnpm article-images\` and commit the new image.`);
     }
   }
-  console.log("The overview, the author and every article have an image with their text for link previews");
+  console.log("The overview, the author, the page about Branchkit and every article have an image with their text for link previews");
 } else {
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });

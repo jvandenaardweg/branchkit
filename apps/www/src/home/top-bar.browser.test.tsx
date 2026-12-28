@@ -8,6 +8,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "./home.css";
 
+import { AboutPage } from "../about/page";
 import { ALL, ARTICLES, articlePath } from "../blog/articles";
 import { ArticlePage, BlogPage } from "../blog/page";
 import * as text from "../blog/postgres-database-per-git-worktree.mdx";
@@ -247,6 +248,9 @@ describe("the bar", () => {
     expect(here()).toEqual(["Blog", "/blog"]);
     await open(<ArticlePage article={ARTICLES.worktrees} text={text} />);
     expect(here()).toEqual(["Blog", articlePath(ARTICLES.worktrees.slug)]);
+    // The page about Branchkit is not in the bar.
+    await open(<AboutPage />);
+    expect(here()).toEqual([]);
   });
 
   it("has the two newest articles, with a date only while the menu is open", async () => {

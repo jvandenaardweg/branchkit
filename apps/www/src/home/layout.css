@@ -1,0 +1,30 @@
+/* Every page except the homepage, around what the page itself is about. After home.css, and before the styles of the page. */
+
+/* From the lines of the frame to the text. Everything on these pages starts at this distance. */
+.page { --in: 44px; }
+@media (max-width: 1099px) { .page { --in: 30px; } }
+@media (max-width: 640px) { .page { --in: 20px; } }
+@media (max-width: 480px) { .page { --in: 16px; } }
+
+.page .foot { padding-inline: var(--in); }
+
+/* ---------- The title and what the page is about ---------- */
+.a-head { padding: 56px var(--in) 48px; }
+/* The top corners are behind the bar, so only half of them would show. */
+.a-head::after { clip-path: inset(12px 0 0); }
+.a-head h1 { max-width: 15em; font-size: clamp(44px, 5vw, 64px); }
+.a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
+@media (max-width: 760px) { .a-head .sub { margin-top: 16px; font-size: 17px; } }
+
+/* Phones: these pages use the whole width of the screen, without lines on the sides. */
+@media (max-width: 640px) {
+  .page .body { padding-inline: 0; } .page .body::before, .page .cell::after { display: none; } .page .cell { border-inline: 0; }
+  .page .foot { margin-inline: 0; border-bottom: 0; }
+}
+
+/* ---------- On paper: black on white, and only what the page itself says ---------- */
+@media print {
+  :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
+  .page > :is(.top, .skip, .close, .foot) { display: none; }
+  .page .body { padding-inline: 0; } .page .body::before, .page .cell::after { display: none; } .page .cell { border: 0; }
+}

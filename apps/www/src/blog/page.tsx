@@ -1,13 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { startCopy } from "../home/copy";
 import { ICONS } from "../home/drawing";
-import { External, Footer, Install } from "../home/parts";
-import { $, startAll } from "../home/stage";
-import { startPictures } from "../home/start";
-import { TopBar } from "../home/top-bar";
-import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
+import { Layout } from "../home/layout";
+import { External } from "../home/parts";
+import { $ } from "../home/stage";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import largePhoto from "./author-large.jpg";
 import photo from "./author.jpg";
@@ -23,27 +21,6 @@ import { Opening, Ways } from "./ways";
 import "./blog.css";
 
 const Day = ({ date }: { date: string }) => <time dateTime={date}>{dayOf(date)}</time>;
-
-const startBlog = () => startAll({ pictures: startPictures, copy: startCopy });
-
-/** The bar at the top, the footer and the buttons of every page under /blog. */
-function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: string }) {
-  useEffect(startBlog, []);
-  return (
-    <div className="blog">
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <TopBar path={path} />
-      <main id="main">
-        <div className="body">{children}</div>
-      </main>
-      <Install place="blog" />
-      <Footer markdown={markdownPath(path)} />
-      <div className="sr" role="status" aria-live="polite" id="live" />
-    </div>
-  );
-}
 
 interface CardProps {
   article: Article;
@@ -92,7 +69,7 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
     ? `${list.length} ${list.length === 1 ? "article" : "articles"} about ${subject.toLowerCase()}`
     : `All ${articles.length} articles`;
   return (
-    <BlogLayout>
+    <Layout path="/blog">
       <div className="cell a-head">
         <h1>{BLOG.title}</h1>
         <p className="sub">{BLOG.description}</p>
@@ -133,7 +110,7 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
           ))}
         </div>
       )}
-    </BlogLayout>
+    </Layout>
   );
 }
 
@@ -322,7 +299,7 @@ const WrittenBy = () => (
 export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
   const large = fitsLarge(articles.length);
   return (
-    <BlogLayout path={AUTHOR_PATH}>
+    <Layout path={AUTHOR_PATH}>
       <div className="about">
         <GreenSquares />
         <div className="cell view" />
@@ -350,7 +327,7 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
           <Card article={article} big={large} key={article.slug} />
         ))}
       </div>
-    </BlogLayout>
+    </Layout>
   );
 }
 
@@ -364,7 +341,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
   const { default: Text, contents } = text;
   const next = nextAfter(article, articles);
   return (
-    <BlogLayout path={articlePath(article.slug)}>
+    <Layout path={articlePath(article.slug)}>
       <article>
         <div className={article.cover ? "cell a-head with-cover" : "cell a-head"}>
           {!article.cover && <GreenSquares slug={article.slug} />}
@@ -422,6 +399,6 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
           </div>
         </>
       )}
-    </BlogLayout>
+    </Layout>
   );
 }

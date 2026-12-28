@@ -1,23 +1,11 @@
-/* The pages under /blog. They come after home.css, which has the colors, the frame, the top bar and the footer. */
-
-/* From the lines of the frame to the text. Everything on these pages starts at this distance. */
-.blog { --in: 44px; --aside: 290px; }
-@media (max-width: 1099px) { .blog { --in: 30px; } }
-@media (max-width: 640px) { .blog { --in: 20px; } }
-@media (max-width: 480px) { .blog { --in: 16px; } }
+/* The pages under /blog. They come after home.css, which has the colors, the frame, the top bar and the footer, and after layout.css. */
+.blog { --aside: 290px; }
 
 /* The icons: lines, in the color of the text around them. */
 :is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- Footer ---------- */
-.blog .foot { padding-inline: var(--in); }
-
 /* ---------- Opening ---------- */
-.a-head { padding: 56px var(--in) 48px; }
-/* The top corners are behind the bar, so only half of them would show. */
-.a-head::after { clip-path: inset(12px 0 0); }
-.a-head h1 { max-width: 15em; font-size: clamp(44px, 5vw, 64px); } .a-head .over + h1 { margin-top: 18px; font-size: clamp(34px, 4.2vw, 56px); }
-.a-head .sub { margin-top: 22px; max-width: 34em; font-size: 19px; line-height: 1.55; color: var(--quiet); text-wrap: pretty; }
+.a-head .over + h1 { margin-top: 18px; font-size: clamp(34px, 4.2vw, 56px); }
 /* The green squares are behind the text, and in front of the background of the card or the page. */
 :is(.a-head, .a-card, .about) canvas { position: absolute; right: 0; bottom: 0; pointer-events: none; } :is(.a-head, .a-card) canvas + div { position: relative; }
 .a-head canvas { --pile: opening; width: 100%; height: 100%; }
@@ -252,15 +240,12 @@
   .three > :last-child:nth-child(odd) { grid-column: span 2; flex-direction: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
-  .a-head .sub { margin-top: 16px; font-size: 17px; } .a-head canvas { --pile: opening-small; }
+  .a-head canvas { --pile: opening-small; }
   .prose { padding-block: 30px 34px; } .prose h2 { margin-top: 60px; } .prose > .opening { margin-block: 64px 40px; padding-block: 40px 36px; }
   .code pre { padding: 16px; font-size: 13.5px; }
   .prose .install-box code { font-size: 13.5px; } .install-box > div { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 18px; } .install-box .btn { grid-area: auto; margin-top: 8px; } li > .install-box { margin-left: -22px; }
 }
-/* Phones: these pages use the whole width of the screen, without lines on the sides. */
 @media (max-width: 640px) {
-  .blog .body { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border-inline: 0; }
-  .blog .foot { margin-inline: 0; border-bottom: 0; }
   .a-head:not(.with-cover) { padding-bottom: 44px; }
   .filter > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-inline: calc(var(--in) - 14px); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); } .filter button { flex: none; padding: 0 14px; } .filter button:last-child { margin-right: 28px; }
   .two, .three { grid-template-columns: minmax(0, 1fr); }
@@ -285,9 +270,8 @@
 
 /* ---------- On paper: dark text on white, and only the article itself ---------- */
 @media print {
-  :root { color-scheme: light; --ground: #fff; --panel: #fff; --raised: #fff; --ink: #111; --quiet: #444; --faint: #555; --line: #ccc; --edge: #888; --wire: #777; --leaf: #007d48; --coral: #b93424; --amber: #8a5d00; }
-  .blog :is(.top, .skip, .a-head canvas, .about canvas, .view, .links, .copy-page, .where, .side, .copy, .to-here, .profiles, .next-head, .grid, .close, .foot, .filter, .ways) { display: none; }
-  .blog :is(.body, .prose, .a-head:has(.over), .with-cover > div, .strip) { padding-inline: 0; } .blog .body::before, .blog .cell::after { display: none; } .blog .cell { border: 0; }
+  .blog :is(.a-head canvas, .about canvas, .view, .links, .copy-page, .where, .side, .copy, .to-here, .profiles, .next-head, .grid, .filter, .ways) { display: none; }
+  .blog :is(.prose, .a-head:has(.over), .with-cover > div, .strip) { padding-inline: 0; }
   .with-side, .with-cover { display: block; } .with-cover .cover { max-width: 380px; margin: 20px 0 0; padding: 0; }
   .prose, .prose :is(p, li, th, td) { color: #222; } .prose { font-size: 11pt; } .blog .code :is(pre, pre *) { color: #111 !important; } .prose :not(pre) > code { background: #eee; }
   .person .author { margin-top: 0; border: 0; }

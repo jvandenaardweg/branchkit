@@ -119,9 +119,13 @@ interface Shown {
   moved?: boolean;
 }
 
+/** The first part of the address: "blog" for every page of the blog, and nothing for the homepage. */
+export const sectionOf = (path: string) => path.split("/")[1];
+
 /** The bar on top of every page. Every word opens a menu, and so does the button to install. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on. */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
+  const section = sectionOf(path);
   const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
   const [shown, setShown] = useState<Shown>({});
   const { name: word, all, stays, moved } = shown;
@@ -131,7 +135,7 @@ export function TopBar({ path }: { path: string }) {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(then, ms);
   };
-  const place = home ? "header" : "blog-header";
+  const place = home ? "header" : `${section}-header`;
 
   const show = (next: Shown, opener: HTMLButtonElement) => {
     clearTimeout(timer.current);
@@ -149,7 +153,7 @@ export function TopBar({ path }: { path: string }) {
         className={look}
         aria-expanded={isOpen(name)}
         aria-controls={`menu-${name}`}
-        aria-current={name === "Blog" && !home ? "true" : undefined}
+        aria-current={name.toLowerCase() === section ? "true" : undefined}
         onPointerEnter={({ pointerType, currentTarget }) => {
           if (pointerType === "mouse" && !(open && all) && !isOpen(name)) {
             wait(REST.open, () => show({ name }, currentTarget));

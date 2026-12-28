@@ -11,12 +11,15 @@ prerendered, so we can add dynamic routes later without changing the deploy mode
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
-who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
+who asked for less motion, they are simply finished. `parts.tsx` has what the other pages use too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
-`top-bar.tsx` is the bar on top of every page, also of the blog. Each word in it opens a menu, and so does the button to
-install. On a phone that button stays in the bar, and the words are in one menu that fills the screen. The menu “Blog” has the two newest
-articles by itself, and on a phone the link to all of them comes first. The texts and links of the others are
+`layout.tsx` is what is around every other page: the bar at the top, how to install Branchkit and the footer. Its
+styles, `layout.css`, also have the title at the top of those pages.
+
+`top-bar.tsx` is the bar on top of every page. Each word in it opens a menu, and so does the button to install. On a
+phone that button stays in the bar, and the words are in one menu that fills the screen. The menu “Blog” has the two
+newest articles by itself, and on a phone the link to all of them comes first. The texts and links of the others are
 in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
@@ -25,6 +28,19 @@ in that file: when a part of the homepage or a page in `docs/` gets another name
 The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
 run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
 in `scripts/og-image.mjs`. An article has [an image of its own](#the-image-of-an-article).
+
+## The page about Branchkit
+
+`/about` says what Branchkit is, who makes it and why it exists. The footer of every page links to it. It's in
+`src/about`: the title is in `about.ts`, the four facts are in `facts.ts` and the story is in `story.mdx`. The page and
+its markdown version, `/about.md`, both come from those. The drawing in `floor.tsx` is worked out from a camera and the
+places of the databases, in two sizes, for a phone and for a desktop.
+
+The newest version on the page is the one in `apps/cli/package.json` when the site is built. So after a release it's
+the old one until the next deploy.
+
+Its image for link previews is `public/og/about.png`. After changing the title or the first sentence, run
+`pnpm article-images`, as for [an article](#the-image-of-an-article).
 
 ## The blog
 
@@ -76,10 +92,10 @@ the article. `/blog` and `/blog/author` get a new date when there is a new artic
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. The author's page has
-`public/og/author.png`, with the drawing in `scripts/scenes`. `pnpm article-images` makes them all
-(it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
-new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`.
+`public/og/author.png`, and the page about Branchkit has `public/og/about.png`, each with its drawing in
+`scripts/scenes`. `pnpm article-images` makes them all (it needs Google Chrome). Run it after adding an article or
+changing a title or a description, look at the new image and commit it. The build fails when an image is missing or has
+another text. The design is in `scripts/article-images.mjs`.
 
 ## Fonts
 
@@ -114,6 +130,7 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
 | `article` | the text of an article |
 | `blog` | the end of the pages under `/blog` |
+| `about-header`, `about` | the page about Branchkit: its top bar with the menus, and its end |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
 Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
@@ -148,7 +165,7 @@ Or from this directory:
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
 pnpm og-image       # remake the link preview image from the page
-pnpm article-images # remake the link preview images of the blog
+pnpm article-images # remake the link preview images of the other pages
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
