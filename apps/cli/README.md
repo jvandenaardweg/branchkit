@@ -751,7 +751,7 @@ refused (exit 2) or failed (exit 1).
   `prune` does. `dropped` are the ones that it dropped now.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
 - `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
-  `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
+  `migrations` are those of `database`, null without a migration tool; `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
   `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `worktree` is null for a branch that no folder has checked out.
@@ -960,7 +960,8 @@ Branchkit never writes DDL, and it never runs your ORM's migrations for you. `di
 schemas differ, but the migration that brings them together is your ORM's.
 Prisma (7 and 8, also a project that is moving between them) and Drizzle are detected
 automatically: `branchkit ls` then shows for each branch database whether its migrations are in
-sync with your primary checkout, ahead of it, behind it, or not applied yet. Any other stack gets
+sync with your primary checkout, ahead of it, behind it, or not applied yet. For the base it only says so when a migration of your
+main branch was not run on it (`pending`), or when it has one that isn't on main. Any other stack gets
 branching without that status.
 
 On a shared database, one branch's migrations change the schema and the migration history for every

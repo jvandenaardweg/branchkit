@@ -319,7 +319,7 @@ describe("worktrees without a database of their own", () => {
 });
 
 describe("renderList", () => {
-  const full = (): TreeDb[] => {
+  const full = (onBase = ["1"]): TreeDb[] => {
     const dbs = treeOf({
       catalog: [
         db("shop_development", {}, 412),
@@ -351,6 +351,7 @@ describe("renderList", () => {
         };
       }
     };
+    migrated("shop_development", onBase);
     migrated("shop_dev_feature_add_sale", ["1"]);
     migrated("shop_dev_hotfix", ["1", "2"]);
     return dbs;
@@ -372,6 +373,13 @@ describe("renderList", () => {
         "Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges",
       ].join("\n")
     );
+  });
+
+  it("says of the base only what is wrong with its migrations", () => {
+    const base = (applied: string[]) => lineOf(renderList(full(applied), options), "shop_development ");
+    expect(base(["1"])).toMatch(/~\/shop$/);
+    expect(base([])).toMatch(/~\/shop +⚠ 1 pending$/);
+    expect(base(["1", "2"])).toMatch(/~\/shop +▲ 1 not on main$/);
   });
 
   it("counts the databases it doesn't list, and says below the list what they take", () => {

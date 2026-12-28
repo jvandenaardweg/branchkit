@@ -1,3 +1,4 @@
+import type { MigrationStatus } from "@branchkit/core/promote-presentation";
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
@@ -92,6 +93,16 @@ describe("statusLines", () => {
       "See what changed: branchkit diff",
     ]);
     expect(lines({ ...own, from: "shop_dev_api" }).join("\n")).toContain("Copied from  shop_dev_api, 2h ago");
+  });
+
+  it("says of the base only what is wrong with its migrations", () => {
+    const migrations = { ...(own.migrations as MigrationStatus), ahead: [], state: "in_sync" as const };
+    const primary: Status = { ...own, checkpoints: [], clonedAt: null, database: "shop_development", from: null, state: "primary" };
+    expect(lines({ ...own, migrations }).join("\n")).toContain("✓ same migrations");
+    expect(lines({ ...primary, migrations }).join("\n")).not.toContain("Migrations");
+    expect(lines({ ...primary, migrations: { ...migrations, pending: ["1"], state: "pending" } }).join("\n")).toMatch(
+      /Migrations +⚠ 1 pending/
+    );
   });
 
   it("says which migrations its verdict is not about", () => {

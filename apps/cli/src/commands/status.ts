@@ -15,8 +15,8 @@ import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
-import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
-import { assessBranches, checkpointsOf, placeTree, rowLabel } from "../project-tree";
+import { migrationsOf, TONE_STYLE } from "../output/tree-lines";
+import { assessMigrations, baseOf, checkpointsOf, placeTree, rowLabel } from "../project-tree";
 import { judgeApps, lookAtConnections } from "./check";
 import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
 
@@ -31,7 +31,7 @@ export interface Status {
   /** The one this worktree uses; null while that is undecided. */
   database: string | null;
   from: string | null;
-  /** Null without a database of its own, or a migration tool. */
+  /** Of the database it uses. Null while that is undecided, or without a migration tool. */
   migrations: MigrationStatus | null;
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
@@ -115,7 +115,7 @@ export function statusLines(
     }[apps.state];
   };
   const source = from === naming.snapshotDbName ? base : from;
-  const label = migrations && migrationLabel(migrations);
+  const label = migrationsOf({ migrations, role: state === "own" ? "branch" : "base" });
   const facts: Array<[string, string | false | null]> = [
     ["Branch", status.worktree !== null && escaped(status.branch ?? "(detached)")],
     ["Checked out", status.worktree === null && "in no folder"],
@@ -163,6 +163,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
+    const judged = own ?? (state === "base" || state === "primary" ? baseOf(databases) : undefined);
     const readApps = async (): Promise<Verdict | null> => {
       const seen = await connections;
       return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
@@ -173,7 +174,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
       own && checkout ? migrationFolders(context, worktreePath) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
-      own && assessBranches(context, [own]),
+      judged && assessMigrations(context, [judged]),
     ]);
     const status: Status = {
       apps,
@@ -183,7 +184,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       clonedAt: own?.at ?? null,
       database: state === "undecided" ? null : uses,
       from: own?.from ?? null,
-      migrations: own?.migrations ?? null,
+      migrations: judged?.migrations ?? null,
       settings,
       sharedIds,
       state,
