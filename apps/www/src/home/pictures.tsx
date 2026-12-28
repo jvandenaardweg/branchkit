@@ -245,9 +245,9 @@ export function InitPicture() {
   );
 }
 
-export function NewPicture() {
+export function NewPicture({ still }: { still?: boolean }) {
   return (
-    <Picture size={[412, 206]}>
+    <Picture size={[412, 206]} still={still}>
       <Dash d="M206 0V50M206 162V206" />
       <Wire d="M0 92H412" ink="g" takes={412 / PACE} />
       <DatabaseTile x={206} y={92} size={84} ink="g" at={0.5} />
@@ -316,9 +316,9 @@ const TableName = ({ x, y }: { x: number; y: number }) => (
 );
 
 /** A table in the branch's database. A new price is on the same row as the old one, which is crossed out, the way a shop shows a sale. */
-export function DiffPicture() {
+export function DiffPicture({ still }: { still?: boolean }) {
   return (
-    <Picture size={[412, 250]}>
+    <Picture size={[412, 250]} still={still}>
       <Dash d="M0 125H36M376 125H412M206 0V20" />
       <rect className="g tile" x={36} y={20} width={340} height={182} rx={8} />
       <path className="q" d="M37 54h338M37 91h338M37 128h338M37 165h338" />
@@ -475,8 +475,8 @@ const Agent = ({ y }: { y: number }) => (
   </>
 );
 
-export const SideBySidePicture = () => (
-  <Picture size={[412, 280]}>
+export const SideBySidePicture = ({ still }: { still?: boolean }) => (
+  <Picture size={[412, 280]} still={still}>
     <Answer
       own={TASKS.map(({ name, y }) => (
         <g key={name}>

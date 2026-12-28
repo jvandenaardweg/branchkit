@@ -129,13 +129,10 @@ it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out .copy")).toEqual([]);
 });
 
-it.each([
-  ["prompt", PROMPT],
-  ["install", INSTALL],
-])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
-  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
-  await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
-  expect(counted).toEqual([`/c/${kind}-blog`]);
+it("copies the command with the big button, and counts it for the blog", async () => {
+  await userEvent.click($("[data-place=blog]"));
+  await expect.poll(() => navigator.clipboard.readText()).toBe(INSTALL);
+  expect(counted).toEqual(["/c/install-blog"]);
 });
 
 it("names the column of every cell in the table, for phones", () => {

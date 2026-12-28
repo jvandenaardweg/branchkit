@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
-import { REPO } from "../home/commands";
 import { startCopy } from "../home/copy";
 import { ICONS } from "../home/drawing";
-import { CopyButton, External, Footer, Install, Logo } from "../home/parts";
+import { External, Footer, Install } from "../home/parts";
 import { $, startAll } from "../home/stage";
 import { startPictures } from "../home/start";
+import { TopBar } from "../home/top-bar";
 import { ALL, articlePath, AUTHOR, BLOG, dayOf, inOrder, markdownPath, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import photo from "./author.jpg";
@@ -33,19 +33,7 @@ function BlogLayout({ children, path = "/blog" }: { children: ReactNode; path?: 
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="top">
-        <a className="brand" href="/">
-          <Logo />
-          Branchkit
-        </a>
-        <a className="nav" href="/blog" aria-current={path === "/blog" ? "page" : "true"}>
-          Blog
-        </a>
-        <External className="gh" href={REPO}>
-          GitHub
-        </External>
-        <CopyButton kind="prompt" place="blog" />
-      </header>
+      <TopBar path={path} />
       <main id="main">
         <div className="body">{children}</div>
       </main>

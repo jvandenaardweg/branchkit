@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import { INSTALL, INSTALLS, REPO } from "./commands";
+import { INSTALL, INSTALLS, REPO, WAYS_TO_INSTALL } from "./commands";
 import type { CopyKind } from "./commands";
+import { Glyph } from "./drawing";
 
 export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 
@@ -52,6 +53,31 @@ export function Command() {
     </>
   );
 }
+
+/** A flag in the prompt stays in one piece. */
+const Prompt = ({ text }: { text: string }) =>
+  text.split(/(-fsSL)/).map((part, i) =>
+    i % 2 ? (
+      <span className="stay" key={part}>
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
+
+/** The prompt for a coding agent and the command, each with a button to copy it. */
+export const InstallWays = ({ place }: { place: string }) =>
+  WAYS_TO_INSTALL.map((kind) => (
+    <div key={kind}>
+      <p>
+        <Glyph name={kind === "prompt" ? "bot" : "prompt"} />
+        {INSTALLS[kind].name}
+      </p>
+      <code>{kind === "prompt" ? <Prompt text={INSTALLS.prompt.text} /> : <Command />}</code>
+      <CopyButton kind={kind} place={place} className={kind === "install" ? "line" : undefined} />
+    </div>
+  ));
 
 /** How to install it, near the end of every page. */
 export function Install({ place }: { place: string }) {

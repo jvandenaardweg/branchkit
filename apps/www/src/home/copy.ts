@@ -16,6 +16,8 @@ function copyOld(text: string) {
   area.value = text;
   area.readOnly = true;
   area.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  // A menu closes when the focus goes somewhere else, and this one comes right back.
+  area.addEventListener("focusin", (event) => event.stopPropagation());
   document.body.append(area);
   area.select();
   let done = false;
@@ -92,7 +94,13 @@ function breakable(text: string) {
   return parts;
 }
 
-/** Copy buttons, and the panel that shows what was copied under the button that copied it. In an article the text is already there. */
+/** What the panel goes into. In an article there is none: the text is already there. The same goes for the top bar's menu on a large screen. */
+function placeFor(button: HTMLElement) {
+  const text = button.closest(".drop")?.querySelector<HTMLElement>("code");
+  return text?.offsetParent ? null : button.closest<HTMLElement>(".duo, .install, .row, .top");
+}
+
+/** Copy buttons, and the panel that shows what was copied under the button that copied it. */
 export function startCopy({ reduced, signal }: Stage) {
   const labels = new WeakMap<HTMLElement, { text: string; timer: number }>();
   let panel: HTMLElement | null = null;
@@ -212,7 +220,7 @@ export function startCopy({ reduced, signal }: Stage) {
       const button = at.closest<HTMLElement>("[data-copy]");
       if (button) {
         count(button.dataset);
-        void copy(button, button.closest<HTMLElement>(".duo, .install, .row, .top"));
+        void copy(button, placeFor(button));
       }
     },
     { signal }

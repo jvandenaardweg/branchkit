@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
+import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import { $, $$ } from "../home/stage";
-import { useDisclosure } from "./disclosure";
 
 /** A part of an article. One that is `inside` belongs to the last part that isn't, and is one step in. */
 export interface Part {

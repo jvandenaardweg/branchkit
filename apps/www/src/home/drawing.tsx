@@ -16,20 +16,29 @@ const time = (at?: number, takes?: number) =>
 const lit = (at?: number) => at !== undefined && "lit";
 export const round = (value: number) => Math.round(value * 10) / 10;
 
-/** `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs. */
+/**
+ * `first` is for the first screen: it waits in gray from the first paint, where the others are finished until the script runs.
+ * A `still` never moves: it is finished and in color right away.
+ */
 export function Picture({
   size,
   className,
   first,
+  still,
   children,
 }: {
   size: [number, number];
   className?: string;
   first?: boolean;
+  still?: boolean;
   children: ReactNode;
 }) {
   return (
-    <svg className={names("pic", first && "in waits", className)} viewBox={`0 0 ${size[0]} ${size[1]}`} aria-hidden="true">
+    <svg
+      className={names("pic", first && "in waits", still && "still in", className)}
+      viewBox={`0 0 ${size[0]} ${size[1]}`}
+      aria-hidden="true"
+    >
       {children}
     </svg>
   );

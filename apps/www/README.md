@@ -14,6 +14,10 @@ drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a scrip
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles.
 
+`top-bar.tsx` is the bar on top of every page, also of the blog. Each word in it opens a menu, and on a phone they are
+all in one menu that fills the screen. The menu “Blog” has the two newest articles by itself. The texts and links of
+the others are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
+
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
@@ -92,12 +96,19 @@ Cloudflare's free plan. Past that, the homepage answers with an error until the 
 
 ## Counting clicks on the copy buttons
 
-Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
-`/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`, and on the pages under
-`/blog` `/c/prompt-blog` or `/c/install-blog`, or `/c/prompt-article` and `/c/install-article` in the text of an
-article. Cloudflare counts the requests to every
-address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan keeps those for
-about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Each click on a copy button also asks for a small file at an address of its own. It starts with `/c/prompt-` or
+`/c/install-`, for what was copied, and ends with where the button is:
+
+| Address ends with | Where the button is |
+|---|---|
+| `header` | the top bar of the homepage, and its menus |
+| `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
+| `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
+| `article` | the text of an article |
+| `blog` | the end of the pages under `/blog` |
+
+Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
+Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 
 ## Keeping our own tests out of the numbers
 
