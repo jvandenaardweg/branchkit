@@ -83,19 +83,50 @@ To run one test file while you work:
 pnpm --filter=@branchkit/core exec vitest run src/worktree-naming.test.ts
 ```
 
+## Write commit messages
+
+Every commit message and pull request title follows [Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+type(scope): description
+
+Why you made the change, when the description doesn't say it.
+```
+
+For example:
+
+```text
+fix(cli): keep the port of the base in the env file
+feat(cli): search branches by name in ls
+docs: explain how to undo a merge
+```
+
+- **Type:** one from the table below. It decides the next version, so pick it by what users of the CLI notice, not by which files you
+  changed.
+- **Scope:** the app or package you changed, such as `cli`, `core`, `node`, `desktop`, `www` or `ui`. Leave it out when the change is about
+  the whole repo.
+- **Description:** what the commit does, as an instruction ("add", not "added"). Use lowercase, no period at the end and about 72
+  characters at most for the whole line.
+
+| Type | Use for | In the changelog |
+|---|---|---|
+| `feat` | Something new for users | Yes |
+| `fix` | A bug that users could run into | Yes |
+| `perf` | Something that got faster | Yes |
+| `revert` | Undoing an earlier change | Yes |
+| `docs`, `style`, `refactor`, `test`, `build`, `ci`, `deps`, `chore` | Changes that users don't notice | No |
+
+A breaking change gets a `!` after the type, as in `feat(cli)!: …`, and a `BREAKING CHANGE:` footer that says what broke and what to do
+about it. Discuss it in an issue first.
+
+A git hook, which `pnpm install` sets up, refuses a commit message in another format. It doesn't see the title of your pull request, so
+check that one yourself.
+
 ## Open a pull request
 
 - Keep it to one change, and say what it changes and how you checked it.
-- Give it a [Conventional Commits](https://www.conventionalcommits.org/) title, such as `fix(cli): keep the port of the base`. It becomes a
-  line in the changelog and decides the next version, so pick the type by what users of the CLI notice:
-
-  | Type | Use for |
-  |---|---|
-  | `feat` | Something new |
-  | `fix`, `perf`, `revert` | Something that works better than before |
-  | `docs`, `refactor`, `test`, `chore` and the like | Changes that users don't notice. They release nothing. |
-  | `feat!`, or a `BREAKING CHANGE:` footer | Something that stops working the way it did. Discuss it in an issue first. |
-
+- Give it a title in the [format of a commit message](#write-commit-messages). It is squashed into one commit with that title, and
+  the changelog is made from those titles.
 - Don't change the version or `CHANGELOG.md`. Both are written during the release.
 - Your contribution is released under the project's license, [Apache-2.0](LICENSE).
 
