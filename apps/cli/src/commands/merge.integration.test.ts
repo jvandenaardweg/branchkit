@@ -589,7 +589,12 @@ suite("merge when something is off", () => {
         const first = await again(51, ["feature"]);
         expect(first).toContain(next(" feature"));
         expect(first).not.toMatch(/--plan|promote/);
-        expect(await again(52, [], project.feature)).toContain(next(""));
+        expect(await again(52, [], project.feature)).toContain(next(` ${own}`));
+        vi.spyOn(process, "cwd").mockReturnValue(project.feature);
+        await sql(own, "UPDATE products SET price = 56");
+        expect((await cli(["merge"], true)).err).toContain(next(""));
+        vi.restoreAllMocks();
+        expect((await cli(["rm", own, "--worktree", project.repo], false)).err).toContain(`This DROPS database "${own}"`);
 
         // Nothing was asked, as there is nothing to merge.
         expect((await merge(project.repo, ["feature"], true)).err).not.toContain("Done with");

@@ -287,7 +287,9 @@ async function bring(globals: Globals, io: Io, context: CliContext, place: Place
     // What an earlier merge brought to a base that was replaced since is in the branch only.
     const asked = !globals.yes && !isNothing(planned);
     if (asked && from === "branch" && !isLost && (await isAllOver(context, place, result, [...skip, ...settings.skip]))) {
-      io.err(`Done with this branch? \`${sameBranch("rm", place)}\` drops its database.`);
+      // With the folder of the branch as `--worktree`, a bare `rm` would be about the folder this runs in.
+      const named = place.named ?? (globals.worktree === undefined ? undefined : place.branchDb);
+      io.err(`Done with this branch? \`${sameBranch("rm", { named })}\` drops its database.`);
     }
     return 0;
   });
