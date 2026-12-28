@@ -6,7 +6,7 @@ import { REPO } from "./commands";
 import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
 import type { ICONS } from "./drawing";
-import { CopyButton, DOCS, External, InstallWays, Logo } from "./parts";
+import { DOCS, External, InstallWays, Logo } from "./parts";
 import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 
 const GUIDES = `${REPO}/blob/main/docs`;
@@ -67,7 +67,7 @@ const Out = () => (
 
 /**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
- * top of the homepage are out of sight. Next to those, the button in the bar is quiet, and on a phone it isn't there.
+ * top of the homepage are out of sight. Next to those, the button in the bar is quiet.
  */
 function usePlace(home: boolean) {
   const [scrolled, setScrolled] = useState(false);
@@ -102,10 +102,10 @@ interface Shown {
   moved?: boolean;
 }
 
-/** The bar on top of every page. Every word opens a menu. On a phone they are all in one menu, which fills the screen. `path` is the page it is on. */
+/** The bar on top of every page. Every word opens a menu, and so does the button to install. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on. */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
-  const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
+  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
   const [shown, setShown] = useState<Shown>({});
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
@@ -126,7 +126,7 @@ export function TopBar({ path }: { path: string }) {
   const isOpen = (name: string) => open && word === name;
 
   const menu = (name: string, layout: string, children: ReactNode, look?: string) => (
-    <li className={look && "get"}>
+    <>
       <button
         type="button"
         className={look}
@@ -140,7 +140,7 @@ export function TopBar({ path }: { path: string }) {
         }}
         onPointerLeave={() => clearTimeout(timer.current)}
         onClick={({ currentTarget }) => {
-          if (open && all) {
+          if (open && all && !look) {
             setShown({ all, name: isOpen(name) ? undefined : name });
           } else if (isOpen(name) && stays) {
             setOpen(false);
@@ -155,63 +155,67 @@ export function TopBar({ path }: { path: string }) {
       <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
         <div className={layout}>{children}</div>
       </div>
-    </li>
+    </>
   );
 
   return (
-    <header
-      className="top"
-      data-away={away}
-      data-scrolled={scrolled}
-      data-open={open ? (all ? "all" : "one") : undefined}
-      data-moved={moved}
-      onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
-      onPointerEnter={() => clearTimeout(timer.current)}
-      onPointerLeave={({ pointerType }) => {
-        if (pointerType === "mouse" && open && !all && !stays) {
-          wait(REST.close, () => setOpen(false));
-        }
-      }}
-      ref={box}
-    >
-      <a className="brand" href={home ? "#top" : "/"} aria-label={home ? "Branchkit, back to top" : "Branchkit, homepage"}>
-        <Logo />
-        Branchkit
-      </a>
-      <CopyButton kind="prompt" place={place} className="small" />
-      <button
-        className="toggle"
-        type="button"
-        aria-label="Menu"
-        aria-expanded={open && Boolean(all)}
-        aria-controls="menu"
-        onClick={({ currentTarget }) => (open && all ? setOpen(false) : show({ all: true }, currentTarget))}
+    <div className="top-box" ref={box}>
+      <header
+        className="top"
+        data-away={away}
+        data-scrolled={scrolled}
+        data-open={open ? (all ? "all" : word) : undefined}
+        data-moved={moved}
+        // The empty part of the bar closes it too. Not with the click: selecting text in a menu and letting go in the bar ends in one as well.
+        onPointerDown={({ target, currentTarget }) => target === currentTarget && setOpen(false)}
+        onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
+        onPointerEnter={() => clearTimeout(timer.current)}
+        onPointerLeave={({ pointerType }) => {
+          if (pointerType === "mouse" && open && !all && !stays) {
+            wait(REST.close, () => setOpen(false));
+          }
+        }}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3.500 8.500h17" />
-          <path d="M3.500 15.500h17" />
-        </svg>
-      </button>
-      <nav id="menu" aria-label="Main">
-        <ul>
-          {menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}
-          {menu("Docs", "quarters", <Docs />)}
-          {menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}
-          <li>
-            <External href={REPO}>
-              GitHub
-              <Out />
-            </External>
-          </li>
-          {menu("Install", "ways-in", <InstallWays place={place} />, "btn")}
-        </ul>
-      </nav>
-      {/* Without a script nothing opens. These links, the footer and the page itself still work. */}
-      <noscript>
-        <External href={DOCS}>Docs</External>
-        <a href="/blog">Blog</a>
-        <External href={REPO}>GitHub</External>
-      </noscript>
-    </header>
+        <a className="brand" href={home ? "#top" : "/"} aria-label={home ? "Branchkit, back to top" : "Branchkit, homepage"}>
+          <Logo />
+          Branchkit
+        </a>
+        <button
+          className="toggle"
+          type="button"
+          aria-label="Menu"
+          aria-expanded={open && Boolean(all)}
+          aria-controls="menu"
+          onClick={({ currentTarget }) => (open && all ? setOpen(false) : show({ all: true }, currentTarget))}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.500 8.500h17" />
+            <path d="M3.500 15.500h17" />
+          </svg>
+        </button>
+        <nav id="menu" aria-label="Main">
+          <ul>
+            <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
+            <li>{menu("Docs", "quarters", <Docs />)}</li>
+            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}</li>
+            <li>
+              <External href={REPO}>
+                GitHub
+                <Out />
+              </External>
+            </li>
+          </ul>
+        </nav>
+        <div className="get">{menu("Install", "ways-in", <InstallWays place={place} />, "btn")}</div>
+        {/* Without a script nothing opens. These links, the footer and the page itself still work. */}
+        <noscript>
+          <External href={DOCS}>Docs</External>
+          <a href="/blog">Blog</a>
+          <External href={REPO}>GitHub</External>
+        </noscript>
+      </header>
+      {/* The dark layer over the page. It closes the menu with the click and not before, or a tap on it would also be one on what is under it. */}
+      {open && !all && <div className="shade" onClick={() => setOpen(false)} />}
+    </div>
   );
 }

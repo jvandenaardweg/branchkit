@@ -33,14 +33,8 @@ const button = (place: string): HTMLElement => $(`[data-place=${place}]`);
 const panel = (): HTMLElement | null => document.querySelector(".said:not(.leaving)");
 const scrollTo = (query: string): void => $(query).scrollIntoView({ behavior: "instant", block: "center" });
 
-/** The one in the header is there on a phone, once the large ones are gone. */
-async function bringUp(place: string): Promise<void> {
-  if (place === "header") {
-    await page.viewport(390, 800);
-    scrollTo("#cli");
-    await expect.poll(() => getComputedStyle(button(place)).visibility).toBe("visible");
-  }
-}
+/** The ones on the page. Those in the top bar are next to the text they copy, so they don't open a panel. */
+const buttons = (): HTMLElement[] => $$("[data-copy]").filter((one) => !one.closest(".top"));
 
 /** Copies with the button in `place`, and gives the panel that shows what was copied. */
 async function copy(place = "hero"): Promise<HTMLElement> {
@@ -83,13 +77,11 @@ afterEach(async () => {
 
 describe("the copy buttons", () => {
   it.each([
-    ["header", PROMPT, "Prompt copied, ready to paste into your coding agent."],
     ["hero", PROMPT, "Prompt copied, ready to paste into your coding agent."],
     ["skill", PROMPT, "Prompt copied, ready to paste into your coding agent."],
     ["end", INSTALL, "Command copied, ready to run in your terminal."],
   ])("copies the text of the one in the %s, shows it, and says so", async (place, text, said) => {
     await open();
-    await bringUp(place);
     await userEvent.click(button(place));
     await expect.poll(panel).not.toBeNull();
     expect(await navigator.clipboard.readText()).toBe(text);
@@ -102,12 +94,12 @@ describe("the copy buttons", () => {
 
   it("has a place on the page for the panel of every button", async () => {
     await open({ reduced: true });
-    expect($$("[data-copy]")).toHaveLength(7);
-    for (const one of $$("[data-copy]")) {
+    expect(buttons()).toHaveLength(4);
+    for (const one of buttons()) {
       one.click();
       await expect.poll(() => panel()?.parentElement?.contains(one)).toBe(true);
     }
-    expect(counted).toHaveLength(7);
+    expect(counted).toHaveLength(4);
     expect($$(".said")).toHaveLength(1);
   });
 
@@ -169,9 +161,8 @@ describe("the copy buttons", () => {
     expect(document.querySelector("textarea")).toBeNull();
   });
 
-  it.each(["hero", "header", "skill", "end"])("draws the outline from the button in the %s, and leaves only the panel", async (place) => {
+  it.each(["hero", "skill", "end"])("draws the outline from the button in the %s, and leaves only the panel", async (place) => {
     await open();
-    await bringUp(place);
     const said = await copy(place);
     const [stub, ...sides] = said.querySelectorAll<SVGPathElement>(".trace path");
     const { x } = stub.getPointAtLength(0);
@@ -224,7 +215,7 @@ describe("the panel with what was copied", () => {
   it.each([280, 320, 360, 375, 390, 430, 768, 1280])("has its sentence on one line on a screen of %i px", async (width) => {
     await page.viewport(width, 800);
     await open({ reduced: true });
-    for (const one of $$("[data-copy]")) {
+    for (const one of buttons()) {
       $("#live").textContent = "";
       one.click();
       // Whatever is left out there, screen readers get the whole sentence.
