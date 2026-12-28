@@ -11,7 +11,7 @@ import "../home/home.css";
 import { INSTALL, PROMPT } from "../home/commands";
 import { FromBlog } from "../home/from-blog";
 import { $, $$ } from "../home/stage";
-import { ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
+import { ALL, ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
 import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
@@ -381,7 +381,8 @@ describe("the contents of an article", () => {
 
     // The bar itself, halfway over the bottom edge.
     scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
-    expect(position()).toBe("relative");
+    // The page hears of the scroll a moment later.
+    await expect.poll(position).toBe("relative");
     scrollTo({ top: 0, behavior: "instant" });
     // While the bar moves up, the list has only the room below it.
     const seen: number[] = [];
@@ -529,7 +530,8 @@ describe("the green squares", () => {
     await motion("reduce");
     await page.viewport(1440, 800);
     await show(null);
-    await show(<FromBlog />);
+    // Two cards: with three, the canvas gets narrower along with them.
+    await show(<FromBlog articles={ALL.slice(0, 2)} />);
     await document.fonts.ready;
     const canvas = $(".from-blog canvas") as HTMLCanvasElement;
 
