@@ -1,5 +1,6 @@
 import { ALL, articlePath, shortDayOf } from "../blog/articles";
 import type { Article } from "../blog/articles";
+import { GreenSquares } from "../blog/green-squares";
 
 /** One row on a desktop. The rest is on the blog. */
 const SHOWN = 3;
@@ -16,10 +17,11 @@ export function FromBlog({ articles = ALL }: { articles?: Article[] }) {
         {articles.slice(0, SHOWN).map(({ slug, title, subject, published }) => (
           <li className="cell" key={slug}>
             <a href={articlePath(slug)}>
-              <span>
+              <GreenSquares slug={slug} />
+              <p>
                 {subject} <time dateTime={published}>{shortDayOf(published)}</time>
-              </span>
-              <b>{title}</b>
+              </p>
+              <h3>{title}</h3>
             </a>
           </li>
         ))}

@@ -167,11 +167,13 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .from-blog h2 { font: 500 16px/1.4 var(--sans); letter-spacing: 0; }
 .from-blog div a { padding-block: 11px; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 .from-blog ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: -1px; padding-right: 1px; } .from-blog li { margin-right: -1px; }
-.from-blog li a { display: block; height: 100%; padding: 24px 30px 28px; text-decoration: none; transition: background-color .15s; } .from-blog li a:focus-visible { outline-offset: -4px; }
-.from-blog span { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 15px; color: var(--quiet); } .from-blog time { white-space: nowrap; }
-.from-blog b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+.from-blog li a { position: relative; display: block; height: 100%; padding: 24px 30px 28px; text-decoration: none; transition: background-color .15s; } .from-blog li a:focus-visible { outline-offset: -4px; }
+.from-blog p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 15px; color: var(--quiet); } .from-blog time { white-space: nowrap; }
+.from-blog h3 { font: 500 17px/1.4 var(--sans); letter-spacing: 0; text-wrap: pretty; }
+/* The green squares of the blog's cards, but smaller. They are behind the text. */
+.from-blog canvas { --pile: card-low; position: absolute; right: 0; bottom: 0; width: min(70%, 320px); height: 100%; pointer-events: none; } .from-blog :is(p, h3) { position: relative; }
 .from-blog li a:active { background: #181816; }
-@media (hover: hover) { .from-blog div a:hover { text-decoration-color: currentColor; } .from-blog li a:hover { background: var(--panel); } .from-blog li a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
+@media (hover: hover) { .from-blog div a:hover { text-decoration-color: currentColor; } .from-blog li a:hover { background: var(--panel); } .from-blog li a:hover h3 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
 
 /* ---------- Pictures: thin lines. drawing.tsx has the shapes. ---------- */
 .pic { display: block; width: 100%; height: auto; overflow: hidden; color: var(--quiet); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

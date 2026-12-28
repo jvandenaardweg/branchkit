@@ -533,17 +533,13 @@ describe("the pictures", () => {
 
   it("take nothing else down with them when one fails", async () => {
     vi.spyOn(console, "warn").mockReturnValue();
-    const Real = window.IntersectionObserver;
-    let made = 0;
-    vi.spyOn(window, "IntersectionObserver").mockImplementation(function observe(...args) {
-      made++;
-      if (made === 1) {
-        throw new Error("no such thing here");
-      }
-      return new Real(...args);
+    vi.spyOn(window, "IntersectionObserver").mockImplementation(function observe() {
+      throw new Error("no such thing here");
     });
     await open();
-    expect(console.warn).toHaveBeenCalledWith("Branchkit page: pictures skipped.", new Error("no such thing here"));
+    for (const part of ["pictures", "squares"]) {
+      expect(console.warn).toHaveBeenCalledWith(`Branchkit page: ${part} skipped.`, new Error("no such thing here"));
+    }
     await copy();
     expect(await navigator.clipboard.readText()).toBe(PROMPT);
   });

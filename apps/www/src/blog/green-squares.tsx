@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { $, $$ } from "../home/stage";
+import { $, $$, attempt } from "../home/stage";
 import { paint, squaresAround, squaresOf } from "./squares";
 import type { AroundPile, Box, Pile, Square } from "./squares";
 
@@ -66,9 +66,6 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
     };
     frame = requestAnimationFrame(next);
   };
-  const sizes = new ResizeObserver(measure);
-  sizes.observe(canvas);
-  void document.fonts.ready.then(measure);
   const views = new IntersectionObserver(
     (entries) => {
       if (entries.some(({ isIntersecting }) => isIntersecting)) {
@@ -78,6 +75,9 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
     },
     { threshold: 0.2 }
   );
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(canvas);
+  void document.fonts.ready.then(() => canvas.isConnected && measure());
   if (time === 0) {
     views.observe(canvas);
   }
@@ -89,11 +89,11 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 }
 
 /**
- * Green squares in the corner of a card and at the top of an article, behind the text. Every article has its own.
+ * Green squares in the corner of a card, here and on the homepage, and at the top of an article, behind the text. Every article has its own.
  * Without a slug they come off the photo of the author, on the author's page.
  */
 export function GreenSquares({ slug }: { slug?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => start(canvas.current as HTMLCanvasElement, slug), [slug]);
+  useEffect(() => attempt("squares", () => start(canvas.current as HTMLCanvasElement, slug)), [slug]);
   return <canvas ref={canvas} aria-hidden="true" />;
 }

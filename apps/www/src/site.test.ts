@@ -64,7 +64,7 @@ describe("a page", () => {
     const newest = ALL.slice(0, 3);
     expect([...block.matchAll(/href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(newest.map(({ slug }) => slug));
     for (const { title } of newest) {
-      expect(block).toContain(`<b>${title}</b>`);
+      expect(block).toContain(`<h3>${title}</h3>`);
     }
   });
 

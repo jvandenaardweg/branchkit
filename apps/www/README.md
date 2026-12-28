@@ -12,7 +12,7 @@ The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, a
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
-copy buttons, and `from-blog.tsx` shows the newest articles.
+copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.

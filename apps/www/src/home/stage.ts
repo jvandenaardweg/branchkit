@@ -15,9 +15,9 @@ export const $ = (query: string, el: ParentNode = document) => {
 export const $$ = (query: string, el: ParentNode = document) => [...el.querySelectorAll<HTMLElement>(query)];
 
 /** The pictures are decoration: one that fails must not take the copy buttons down with it. */
-function attempt(label: string, fn: () => void) {
+export function attempt<T>(label: string, fn: () => T): T | undefined {
   try {
-    fn();
+    return fn();
   } catch (error) {
     console.warn(`Branchkit page: ${label} skipped.`, error);
   }

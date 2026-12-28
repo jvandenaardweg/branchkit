@@ -39,6 +39,9 @@ interface Shape {
   deep: number;
   /** How far above the pile there are loose squares. */
   loose: number;
+  /** For a small place: how strong the colors are, and how much of the usual distance to the texts they keep. Both from 0 to 1. */
+  strength?: number;
+  near?: number;
   /** Also a few small gray squares behind it, up to the top. */
   gray?: boolean;
 }
@@ -70,6 +73,15 @@ const SHAPES = {
     loose: 45,
     top: (x, width, height, wave) => height * (0.6 - 0.5 * cardRise(x, width)) - 7 * Math.sin(x / 37 + wave),
   },
+  /** The low cards on the homepage: smaller squares, fewer and less bright. */
+  "card-low": {
+    step: 8,
+    deep: 100,
+    loose: 12,
+    strength: 0.65,
+    near: 0.75,
+    top: (x, width, height, wave) => height * (1.08 - 0.62 * cardRise(x, width) ** 1.5 - 0.06 * Math.sin(x / 31 + wave)),
+  },
   /** The top of an article. */
   opening: opening(0.62, 0.36, { step: 14, deep: 190, loose: 34 }),
   "opening-small": opening(0.26, 0.62, { step: 12, deep: 95, loose: 26 }),
@@ -87,7 +99,7 @@ interface Place {
 }
 
 export function squaresOf({ slug, pile, width, height, texts }: Place): Square[] {
-  const { step, top, deep, loose, gray }: Shape = SHAPES[pile];
+  const { step, top, deep, loose, gray, strength = 1, near = 1 }: Shape = SHAPES[pile];
   const seed = new TextEncoder().encode(slug).reduce((sum, byte) => (sum * 31 + byte) % 1_000_003, 7) + 11;
   const random = numbers(seed);
   // The grid starts in the corner, so the squares there are whole. At the top none is cut off either.
@@ -114,13 +126,13 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
       const depth = clamp(below / deep + 0.12);
       const space = gap(texts, x, y);
       const share = below < 0 ? Math.exp(below / loose) * 0.55 : 0.55 + depth * 0.45;
-      if (space >= 12 && chance < share * smooth((space - 6) / 46)) {
+      if (space >= 12 * near && chance < share * smooth((space - 6 * near) / (46 * near))) {
         squares.push({
           x,
           y,
           size: Math.min(step, ((3 + clamp(depth * 1.1 + extra * 0.25) * 8.5) * step) / 14),
           color: bright < 0.07 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
-          alpha: 0.35 + 0.55 * clamp(depth + 0.2),
+          alpha: (0.35 + 0.55 * clamp(depth + 0.2)) * strength,
           // From the corner to the left and up.
           at: clamp((1 - x / width) * 0.55 + (1 - y / height) * 0.6) * 0.8 + extra * 0.2,
         });
