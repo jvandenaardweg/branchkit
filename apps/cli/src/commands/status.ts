@@ -17,8 +17,8 @@ import { type Globals, type Io, print, progress } from "../io";
 import { migrationFolders } from "../migration-folders";
 import { escaped, formatAge, lock, plural } from "../output/text";
 import { painter, table } from "../output/text-width";
-import { migrationLabel, TONE_STYLE } from "../output/tree-lines";
-import { assessBranches, checkpointsOf, nameBranches, placeTree, rowLabel } from "../project-tree";
+import { migrationsOf, TONE_STYLE } from "../output/tree-lines";
+import { assessMigrations, baseOf, checkpointsOf, nameBranches, placeTree, rowLabel } from "../project-tree";
 import { judgeApps, lookAtConnections } from "./check";
 import { findNamed, leftOverLines, type NamedBranch, orUseBase, pointBack, sameBranch } from "./target";
 
@@ -35,7 +35,7 @@ export interface Status {
   /** The one this worktree uses; null while that is undecided. */
   database: string | null;
   from: string | null;
-  /** Null without a database of its own, or a migration tool. */
+  /** Of the database it uses. Null while that is undecided, without a migration tool, and for the base while the primary checkout is not on the main branch. */
   migrations: MigrationStatus | null;
   /** The settings in its env files that lead to another database than the one it uses. */
   settings: OtherSetting[];
@@ -119,7 +119,7 @@ export function statusLines(
     }[apps.state];
   };
   const source = from === naming.snapshotDbName ? base : from;
-  const label = migrations && migrationLabel(migrations);
+  const label = migrationsOf({ migrations, role: state === "own" ? "branch" : "base" });
   const facts: Array<[string, string | false | null]> = [
     ["Branch", status.worktree !== null && escaped(status.branch ?? "(detached)")],
     ["About", status.about && escaped(status.about.text)],
@@ -140,7 +140,9 @@ export function statusLines(
   const wrong = [...otherBranchLines(status.branch, status.settings, named), ...onBaseLines(onBase)].map((line) => `${line}${fix}`);
   const unchecked =
     status.uncheckedMigrations.length > 0
-      ? [`not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder, so promote refuses`]
+      ? [
+          `not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder${state === "own" ? ", so promote refuses" : ""}`,
+        ]
       : [];
   const alone =
     sharesIds && status.sharedIds === false
@@ -168,6 +170,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const branch = checkout === null ? (named === alone ? null : (named as string)) : checkout.identity.branch;
     const uses = alone ?? (checkout && usedDb(checkout, naming)) ?? naming.baseDbName;
     const own = state === "own" ? databases.find((db) => db.name === uses) : undefined;
+    const judged = own ?? (state === "base" || state === "primary" ? baseOf(databases) : undefined);
     // With the one that it is a copy of, whose migrations it has too.
     const known = own ? databases.filter((db) => db === own || (db.role === "branch" && db.name === own.from)) : [];
     const readApps = async (): Promise<Verdict | null> => {
@@ -178,10 +181,10 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       orNull(readApps()),
       checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
       own ? orNull(isSharing(connectionStringForDb(own.name), own.name)) : null,
-      own && checkout ? migrationFolders(context, worktreePath) : null,
+      judged && checkout ? migrationFolders(context, own ? worktreePath : mainWorktreeRoot) : null,
       checkout !== null && (state === "base" || state === "primary") ? refusalAt(ctx, checkout.identity) : null,
       own ? readBranchWork(mainWorktreeRoot) : null,
-      assessBranches(context, known),
+      assessMigrations(context, own || !judged ? known : [judged]),
     ]);
     nameBranches(context, known, { dbs, work });
     const status: Status = {
@@ -193,7 +196,7 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       clonedAt: own?.at ?? null,
       database: state === "undecided" ? null : uses,
       from: own?.from ?? null,
-      migrations: own?.migrations ?? null,
+      migrations: judged?.migrations ?? null,
       settings,
       sharedIds,
       state,

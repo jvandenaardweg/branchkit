@@ -10,7 +10,13 @@ import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
-import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
+import {
+  assessMigrationStatus,
+  type MigrationAssessment,
+  type MigrationReference,
+  readMigrationStatus,
+  snapshotDrift,
+} from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import { type CheckpointInfo, type DbMeta, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
 import { type BranchWork, readBranchWork } from "@branchkit/node/branch-work";
@@ -68,7 +74,7 @@ export interface TreeDb {
   leftBehind?: string;
   /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
   snapshotDrift: SnapshotDrift | null;
-  /** Null when there is nothing to compare: no worktree, or no migration tool. */
+  /** Null when there is nothing to compare: no worktree, or no migration tool. The base only has it while the primary checkout is on the main branch. */
   migrations: MigrationStatus | null;
   name: string;
   /** A branch database whose worktree or branch is gone for certain, as `prune` judges it. */
@@ -312,8 +318,31 @@ async function listedCheckout(worktreePath: string, catalog: CheckoutCatalog): P
   }
 }
 
-/** Fill in each worktree database's migration state, judged exactly as a promote judges it. */
-export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
+/**
+ * What the base lacks of the main branch's migrations, or has beyond them. Null while the primary checkout is on another branch:
+ * its files are not main's then, and Drizzle and Prisma 8 need those to tell which migration a database has run.
+ */
+async function assessBase(
+  context: CliContext,
+  { branch }: TreeDb,
+  { mainOnDisk = [], originMigrations }: MigrationReference
+): Promise<MigrationAssessment | null> {
+  if (branch === null || branch !== (await mainBranch(context))) {
+    return null;
+  }
+  const { ctx, mainWorktreeRoot, naming } = context;
+  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, naming.baseDbName, [mainWorktreeRoot]);
+  return assessMigrationStatus({
+    applied,
+    mainOnDisk,
+    // One that only origin has is for after a pull, unless a branch ran it here already.
+    originMigrations: originMigrations?.filter((name) => applied?.includes(name)),
+    worktreeOnDisk: mainOnDisk,
+  });
+}
+
+/** Fill in the migration state of each worktree database, judged exactly as a promote judges it, and of the base. */
+export async function assessMigrations(context: CliContext, dbs: TreeDb[]): Promise<void> {
   const { ctx, mainWorktreeRoot } = context;
   if (!ctx.migrations.guardsPromote) {
     return;
@@ -325,19 +354,21 @@ export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promis
   const reference: MigrationReference = { mainBranch: main, mainOnDisk, mainWorktreePath: mainWorktreeRoot, originMigrations };
   await Promise.all(
     dbs.map(async (db) => {
-      if (db.role !== "branch" || db.path === null) {
+      if (db.role !== "base" && (db.role !== "branch" || db.path === null)) {
         return;
       }
-      const assessment = await readMigrationStatus(ctx, db.name, db.path, reference);
+      const assessment = await (db.role === "base"
+        ? assessBase(context, db, reference)
+        : readMigrationStatus(ctx, db.name, worktreeOf(db), reference));
       // Unreadable history: say nothing rather than guess.
-      if (assessment.state !== "unknown") {
+      if (assessment !== null && assessment.state !== "unknown") {
         db.migrations = { ...assessment, guarded: true };
       }
     })
   );
 }
 
-/** Say what the rows are about. After {@link assessBranches}: a migration can be what says it. */
+/** Say what the rows are about. After {@link assessMigrations}: a migration can be what says it. */
 export const nameBranches = (
   { ctx, naming }: CliContext,
   rows: TreeDb[],
@@ -443,7 +474,7 @@ export const loadTree = askingGitOnce(async (context: CliContext): Promise<Loade
   };
   await Promise.all([
     ...databases.filter((db) => db.role === "checkpoint").map(measure),
-    assessBranches(context, databases),
+    assessMigrations(context, databases),
     assessSnapshot(context, databases),
   ]);
   const works = nameBranches(context, databases, { dbs, work });

@@ -6,7 +6,7 @@ import { formatSize } from "@branchkit/core/format-size";
 import { NO_WORK } from "../about";
 import type { EnvState } from "../env-state";
 import { escaped, formatAge, tilde } from "../output/text";
-import { migrationLabel } from "../output/tree-lines";
+import { migrationsOf } from "../output/tree-lines";
 import { baseOf, checkpointsOf, isListed, type ListedRow, rowLabel, type TreeDb } from "../project-tree";
 
 /** Rows whose connection string is offered: base and branch databases. The others are copies nobody should connect to. */
@@ -60,7 +60,7 @@ function aboutText({ about, idle }: TreeDb): string | false | undefined {
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
 export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
-  const migrations = db.migrations && migrationLabel(db.migrations);
+  const migrations = migrationsOf(db);
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     About: aboutText(db),

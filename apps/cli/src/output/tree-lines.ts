@@ -69,10 +69,14 @@ function detail(db: ListedRow, { home, naming, now }: RenderOptions, width: numb
 }
 
 /** Core's label, in words that can't be about the rows, which `sync` brings over. */
-export function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
+function migrationLabel(migrations: MigrationStatus): MigrationPillLabel {
   const label = migrationPillLabel(migrations);
   return migrations.state === "in_sync" ? { ...label, text: "same migrations" } : label;
 }
+
+/** What to say of the migrations of `db`. The base is what the others are compared with, so it says only what is wrong with it. */
+export const migrationsOf = ({ migrations, role }: Pick<TreeDb, "migrations" | "role">): MigrationPillLabel | null =>
+  migrations === null || (role === "base" && migrations.state === "in_sync") ? null : migrationLabel(migrations);
 
 export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.role === "worktree") {
@@ -84,11 +88,8 @@ export function status(db: TreeDb): { style: Style; text: string } | null {
   if (db.doubt) {
     return { style: "dim", text: db.doubt.reason === "clone" ? "other clone" : db.doubt.reason === "switched" ? "left over" : "unclear" };
   }
-  if (db.migrations === null) {
-    return null;
-  }
-  const label = migrationLabel(db.migrations);
-  return { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
+  const label = migrationsOf(db);
+  return label && { style: TONE_STYLE[label.tone], text: `${label.glyph} ${label.text}` };
 }
 
 /** What is under the base, in this order. Its checkpoints are of branches that were dropped. */

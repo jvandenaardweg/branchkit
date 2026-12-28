@@ -40,7 +40,8 @@ Not listed: shop_snapshot (7.8 MB), which Branchkit needs for new databases and 
 - `shop_snapshot` is an idle copy of it. New branch databases are made from this one, so your app can
   stay connected to your dev database.
 - With Prisma or Drizzle, the last column compares each database's migrations with your main branch.
-  Here, `fix-tax` has one that isn't on main yet.
+  Here, `fix-tax` has one that isn't on main yet. Your dev database says `1 pending` there when a
+  migration on main was not run on it yet.
 
 In a terminal you can walk through the list with the arrow keys. Press `enter` to choose what to do
 with the selected database. With a long list, press `/` and type a few letters of the name, or a word of what the branch is about.

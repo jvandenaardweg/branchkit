@@ -568,7 +568,7 @@ suite("standalone CLI against a real Postgres", () => {
       expect.objectContaining({ current: true, name: HOTFIX_DB, parent: FEATURE_DB, path: hotfix }),
     ]);
     const states = (result.json.databases as Array<{ migrations: { state: string } | null }>).map((db) => db.migrations?.state);
-    expect(states).toEqual([undefined, undefined, undefined, "in_sync", "pending"]);
+    expect(states).toEqual(["pending", undefined, undefined, "in_sync", "pending"]);
     // The primary checkout works on base, so that is the row marked as here.
     expect((primary.json.databases as Array<{ current: boolean; name: string }>).filter((db) => db.current)).toMatchObject([
       { name: "e2e_app" },
