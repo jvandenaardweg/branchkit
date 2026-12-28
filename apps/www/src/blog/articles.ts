@@ -23,8 +23,13 @@ export interface Article {
 
 export const AUTHOR = {
   name: "Jordy van den Aardweg",
+  handle: "jvandenaardweg",
   url: "https://github.com/jvandenaardweg",
   linkedin: "https://www.linkedin.com/in/jvandenaardweg/",
+  role: "Creator of Branchkit",
+  /** What search engines show about the page. */
+  description:
+    "Jordy van den Aardweg built Branchkit because AI agents shared one dev database, and one agent’s migration could break the others’ work.",
   job: "Founding engineer",
   company: { name: "Promptwatch", url: "https://promptwatch.com" },
   /** What comes before and after the name of the company, which is a link. */
@@ -33,6 +38,9 @@ export const AUTHOR = {
     ", where I’m the founding engineer, we run multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work. That’s why I built Branchkit. Since July 2026 it’s a project of its own, and I still use it at Promptwatch all the time.",
   ],
 };
+
+/** The page about the author. */
+export const AUTHOR_PATH = "/blog/author";
 
 /** What the overview says at the top. */
 export const BLOG = {
@@ -86,6 +94,7 @@ const firstWhere = (articles: Article[], isFirst: (article: Article) => unknown)
   ...articles.filter(isFirst),
   ...articles.filter((article) => !isFirst(article)),
 ];
+
 /** The ones to begin with come first. */
 export const inOrder = (articles: Article[]) => firstWhere(articles, ({ first }) => first);
 /** What to read after an article: at most three others, first the ones about the same subject. */
@@ -98,6 +107,7 @@ export const nextAfter = ({ slug, subject }: Article, articles: Article[]) =>
 /** The day as it is written, so that no time zone turns it into the day before or after. */
 const format = (date: string, dateStyle: "long" | "medium") =>
   new Date(date.slice(0, 10)).toLocaleDateString("en-GB", { dateStyle, timeZone: "UTC" });
+
 export const dayOf = (date: string) => format(date, "long");
 /** With a short month, for where there is little room. */
 export const shortDayOf = (date: string) => format(date, "medium");

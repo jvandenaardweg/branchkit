@@ -25,14 +25,17 @@ const TopologyDataContext = createContext<TopologyDataValue | null>(null);
 export function TopologyDataProvider({ children, projectId }: { children: ReactNode; projectId: string | null }) {
   const { error, graph, loading, refresh } = useTopology(projectId);
   const value = useMemo<TopologyDataValue>(() => ({ error, graph, loading, refresh }), [error, graph, loading, refresh]);
+
   return <TopologyDataContext.Provider value={value}>{children}</TopologyDataContext.Provider>;
 }
 
 /** The hoisted live graph; throws outside {@link TopologyDataProvider}. */
 export function useTopologyData(): TopologyDataValue {
   const ctx = useContext(TopologyDataContext);
+
   if (!ctx) {
     throw new Error("useTopologyData must be used within a TopologyDataProvider");
   }
+
   return ctx;
 }

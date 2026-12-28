@@ -24,13 +24,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@branchkit/node/git", () => ({ getMainWorktreeRoot: mocks.getMainWorktreeRoot }));
 vi.mock("@branchkit/node/migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
+
 vi.mock("@branchkit/node/pg-client", () => ({
   createDbLock: vi.fn(),
   connectionStringForDb: mocks.connectionStringForDb,
   createPooledConnector: mocks.createPooledConnector,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
+
 vi.mock("@branchkit/node/pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
+
 vi.mock("./config", () => ({
   cliProjectsPath: mocks.cliProjectsPath,
   fallbackEntry: mocks.fallbackEntry,
@@ -38,6 +41,7 @@ vi.mock("./config", () => ({
   resolveConnectionString: mocks.resolveConnectionString,
   resolveProjectEntry: mocks.resolveProjectEntry,
 }));
+
 vi.mock("./pg-root", () => ({ pgRootDirForCli: mocks.pgRootDirForCli }));
 
 import { buildCliContext, stderrEvents } from "./context";
@@ -85,6 +89,7 @@ afterEach(() => {
 describe("stderrEvents", () => {
   it("prefixes non-log events with [type] and writes bare data for log events", () => {
     const onEvent = stderrEvents();
+
     onEvent({ type: "error", data: "boom" });
     onEvent({ type: "start", data: "cloning" });
     onEvent({ type: "log", data: "plain line" });
@@ -98,6 +103,7 @@ describe("stderrEvents", () => {
 describe("buildCliContext", () => {
   it("uses the app-exported entry and wires the ops context without a divergence note", async () => {
     const onEvent: OnEvent = () => {};
+
     const result = await buildCliContext("/repo/wt", undefined, onEvent);
 
     expect(mocks.getMainWorktreeRoot).toHaveBeenCalledWith("/repo/wt");
@@ -139,6 +145,7 @@ describe("buildCliContext", () => {
 
     expect(stderrSpy).toHaveBeenCalledTimes(1);
     const note = stderrSpy.mock.calls[0][0] as string;
+
     expect(note).toContain("/repo is not in the app's exported settings");
     expect(note).toContain("/cfg/cli-projects.json");
   });
@@ -156,6 +163,7 @@ describe("buildCliContext", () => {
 
   it("defaults onEvent to stderrEvents, so ops progress lands on stderr", async () => {
     const result = await buildCliContext("/repo/wt");
+
     result.ctx.onEvent({ type: "log", data: "progress" });
     expect(stderrSpy).toHaveBeenCalledWith("progress\n");
   });
@@ -171,10 +179,12 @@ describe("lazy tool runner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith({ connector: true });
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
+
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
       serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
     });
+
     expect(mocks.runnerDumpRestore).toHaveBeenCalledTimes(1);
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
   });

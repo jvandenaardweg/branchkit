@@ -13,6 +13,7 @@ describe("agent setup", () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "branchkit-agents-"));
   });
+
   afterEach(() => rmSync(dir, { force: true, recursive: true }));
 
   it("allows only commands that keep data, and never `run`", () => {
@@ -24,16 +25,19 @@ describe("agent setup", () => {
 
   it("adds the rules to Claude Code's settings once, keeping the rest", () => {
     mkdirSync(join(dir, ".claude"));
+
     writeFileSync(
       join(dir, ".claude", "settings.json"),
       JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"], defaultMode: "plan" } })
     );
+
     expect(commandsAllowed(dir)).toBe(false);
 
     allowCommands(dir);
     allowCommands(dir);
 
     const settings = JSON.parse(read(".claude/settings.json"));
+
     expect(settings).toMatchObject({ model: "opus", permissions: { defaultMode: "plan" } });
     expect(settings.permissions.allow).toEqual(["Bash(ls)", ...ALLOWED_RULES]);
     expect(commandsAllowed(dir)).toBe(true);
@@ -49,6 +53,7 @@ describe("agent setup", () => {
 
   it("adds them to settings without permissions, or with something else in their place", () => {
     mkdirSync(join(dir, ".claude"));
+
     const cases: Array<[permissions: unknown, kept: string[]]> = [
       [undefined, []],
       [null, []],
@@ -56,6 +61,7 @@ describe("agent setup", () => {
       [{ allow: "all" }, []],
       [{ allow: [1, "Bash(ls)"] }, ["Bash(ls)"]],
     ];
+
     for (const [permissions, kept] of cases) {
       writeFileSync(join(dir, ".claude", "settings.json"), JSON.stringify({ permissions }));
       expect(commandsAllowed(dir)).toBe(false);
@@ -68,6 +74,7 @@ describe("agent setup", () => {
   it("leaves settings that it can't read as they are", () => {
     mkdirSync(join(dir, ".claude"));
     const allow = (): string => allowCommands(dir);
+
     for (const text of ["[]", "null", '"text"', "{ // mine\n}"]) {
       writeFileSync(join(dir, ".claude", "settings.json"), text);
       expect(commandsAllowed(dir)).toBe(false);
@@ -114,6 +121,7 @@ describe("agent setup", () => {
     expect(read("AGENTS.md")).toBe(`# Rules\n\n${AGENT_NOTE}\n`);
 
     const outside = mkdtempSync(join(tmpdir(), "branchkit-outside-"));
+
     writeFileSync(join(outside, "AGENTS.md"), "elsewhere\n");
     rmSync(join(dir, "CLAUDE.md"));
     rmSync(join(dir, "AGENTS.md"));

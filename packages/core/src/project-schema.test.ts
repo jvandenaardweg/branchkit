@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_INJECTION } from "./injection-settings";
 import {
   DEFAULT_PROVISIONING,
   injectionSchema,
@@ -23,10 +24,17 @@ const VALID: ProjectInput = {
 /** The single message main surfaces to the renderer (parity with `validate()`). */
 function firstError(input: unknown): string | null {
   const result = projectInputSchema.safeParse(input);
+
   return result.success ? null : result.error.issues[0].message;
 }
 
 describe("projectInputSchema", () => {
+  it("accepts the settings a new project starts with, as they are", () => {
+    const input = { ...VALID, injection: DEFAULT_INJECTION, provisioning: DEFAULT_PROVISIONING };
+
+    expect(projectInputSchema.parse(input)).toEqual(input);
+  });
+
   it("accepts a fully-valid input", () => {
     expect(projectInputSchema.safeParse(VALID).success).toBe(true);
   });
@@ -48,6 +56,7 @@ describe("projectInputSchema", () => {
 
     it("allows an absent connection", () => {
       const { baseConnectionString: _baseConnectionString, ...withoutConnection } = VALID;
+
       expect(projectInputSchema.safeParse(withoutConnection).success).toBe(true);
     });
 
@@ -139,7 +148,9 @@ describe("projectInputSchema", () => {
 
     it("strips stray legacy keys from a none migration", () => {
       const result = projectInputSchema.safeParse({ ...VALID, migration: { type: "none", migrateStrategy: "migrate-deploy" } });
+
       expect(result.success).toBe(true);
+
       if (result.success) {
         expect(result.data.migration).toEqual({ type: "none" });
       }
@@ -162,14 +173,17 @@ describe("projectInputSchema", () => {
     it("says which field is wrong, and does not take blanks for a value", () => {
       const problem = (injection: ProjectInput["injection"]) =>
         injectionSchema.safeParse(injection).error?.issues.map((issue) => issue.path);
+
       expect(problem({ command: " ", mode: "command" })).toEqual([["command"]]);
       expect(problem({ mode: "command" })).toEqual([["command"]]);
       expect(problem({ key: " ", mode: "file", targetFile: ".env" })).toEqual([["key"]]);
       expect(problem({ mode: "file", targetFile: ".env" })).toEqual([["key"]]);
       expect(problem({ key: "DATABASE_URL", mode: "file", targetFile: "  " })).toEqual([["targetFile"]]);
+
       for (const targetFile of ["\\server\\share", "\\x", " /etc/x", "D:/x", "a\\..\\..\\x", "a/.."]) {
         expect(problem({ key: "DATABASE_URL", mode: "file", targetFile }), targetFile).toEqual([["targetFile"]]);
       }
+
       // Not a drive, and not a way up.
       for (const targetFile of ["ab:/x", "a..b/.env", "x\\"]) {
         expect(problem({ key: "DATABASE_URL", mode: "file", targetFile }), targetFile).toBeUndefined();
@@ -229,11 +243,14 @@ describe("standalone schemas", () => {
   it("migrationSchema reports a blank migrationsPath at the migrationsPath path, for prisma and drizzle alike", () => {
     const prismaResult = migrationSchema.safeParse({ type: "prisma", migrationsPath: "  " });
     const drizzleResult = migrationSchema.safeParse({ type: "drizzle", migrationsPath: "  " });
+
     expect(prismaResult.success).toBe(false);
     expect(drizzleResult.success).toBe(false);
+
     if (!prismaResult.success) {
       expect(prismaResult.error.issues[0].path).toEqual(["migrationsPath"]);
     }
+
     if (!drizzleResult.success) {
       expect(drizzleResult.error.issues[0].path).toEqual(["migrationsPath"]);
     }

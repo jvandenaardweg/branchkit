@@ -48,6 +48,7 @@ export async function listBackends(connector: PgConnector): Promise<Backend[]> {
          FROM pg_stat_activity
         WHERE backend_type = 'client backend' AND datname IS NOT NULL AND pid <> pg_backend_pid()`
     );
+
     return rows.map((row) => ({ ...row, port: row.port === null || row.port < 0 ? null : row.port }));
   });
 }
@@ -76,8 +77,10 @@ export function parseLsof(output: string): Array<{ command: string; name: string
   const files: Array<{ command: string; name: string; pid: number }> = [];
   let pid = 0;
   let command = "";
+
   for (const line of output.split("\n")) {
     const text = line.slice(1);
+
     if (line.startsWith("p")) {
       pid = Number(text);
       command = "";
@@ -87,6 +90,7 @@ export function parseLsof(output: string): Array<{ command: string; name: string
       files.push({ command, name: unescapeLsof(text), pid });
     }
   }
+
   return files;
 }
 
@@ -96,19 +100,24 @@ const LOOPBACK_HEX = /^(?:(?:0{16}FFFF0000)?.{6}7F|0{24}01000000)$/;
 /** `/proc/net/tcp` and `tcp6`: the client's port of each established connection to the server, by its link in `/proc/<pid>/fd`. */
 export function parseProcNetTcp(table: string, serverPort: number, loopback: boolean): Map<string, number> {
   const ports = new Map<string, number>();
+
   for (const line of table.split("\n")) {
     // Each line: slot, local address, remote address, state (01 is established), five more, inode.
     const fields = line.trim().split(/\s+/);
     const [, local, remote, state] = fields;
+
     if (state !== "01") {
       continue;
     }
+
     const [address, port] = remote.split(":");
+
     // Another server can use the same port on another machine.
     if (Number.parseInt(port, 16) === serverPort && (!loopback || LOOPBACK_HEX.test(address))) {
       ports.set(`socket:[${fields[9]}]`, Number.parseInt(local.split(":")[1], 16));
     }
   }
+
   return ports;
 }
 
@@ -131,20 +140,27 @@ export const linuxPids = (proc = "/proc"): string[] => readdirSync(proc).filter(
 export function linuxClientSockets(serverPort: number, loopback: boolean, proc = "/proc"): ClientSocket[] {
   const tables = ["tcp", "tcp6"].map((name) => orElse("", () => readFileSync(`${proc}/net/${name}`, "utf8")));
   const ports = parseProcNetTcp(tables.join("\n"), serverPort, loopback);
+
   if (ports.size === 0) {
     return [];
   }
+
   const pids = linuxPids(proc).filter((pid) => Number(pid) !== process.pid);
+
   return pids.flatMap((pid) =>
     orElse<string[]>([], () => readdirSync(`${proc}/${pid}/fd`)).flatMap((fd) => {
       const port = ports.get(orElse("", () => readlinkSync(`${proc}/${pid}/fd/${fd}`)));
+
       if (port === undefined) {
         return [];
       }
+
       const title = orElse("", () => readFileSync(`${proc}/${pid}/comm`, "utf8").trimEnd());
+
       // Newer versions of Node call themselves MainThread. The other: without the half of a bracket that the cut leaves.
       const command =
         title === "MainThread" ? orElse(title, () => basename(readlinkSync(`${proc}/${pid}/exe`))) : title.replace(/ \([^)]*$/, "");
+
       return [{ command, cwd: orElse(null, () => readlinkSync(`${proc}/${pid}/cwd`)), pid: Number(pid), port }];
     })
   );
@@ -157,13 +173,17 @@ async function lsofClientSockets(serverPort: number, loopback: boolean): Promise
     const ends = name.match(/:(\d+)->(.*):(\d+)$/);
     // Another server can use the same port on another machine.
     const ours = ends !== null && Number(ends[3]) === serverPort && (!loopback || /^(?:127\.|\[::1\]|\[::ffff:127\.)/.test(ends[2]));
+
     return ours && pid !== process.pid ? [{ command, pid, port: Number(ends[1]) }] : [];
   });
+
   if (sockets.length === 0) {
     return [];
   }
+
   const pids = [...new Set(sockets.map((socket) => socket.pid))].join(",");
   const dirs = new Map(parseLsof(await lsof(["-a", "-p", pids, "-d", "cwd", "-Fpn"])).map((entry) => [entry.pid, entry.name]));
+
   return sockets.map((socket) => ({ ...socket, cwd: dirs.get(socket.pid) ?? null }));
 }
 
@@ -177,6 +197,7 @@ const real = (path: string): string => orElse(path, () => realpathSync(path));
 /** The checkout a directory is in: the deepest one, as worktrees can live inside the primary checkout. */
 export function checkoutOf(cwd: string, checkouts: readonly string[]): string | null {
   const dir = real(cwd);
+
   return (
     checkouts
       .filter((root) => dir === real(root) || dir.startsWith(real(root) + sep))
@@ -186,7 +207,7 @@ export function checkoutOf(cwd: string, checkouts: readonly string[]): string | 
 }
 
 /** A process of this worktree that holds connections. */
-export interface Client {
+interface Client {
   command: string;
   connections: number;
   /** What it has open; null when the server's side of the connection could not be matched. */
@@ -220,47 +241,64 @@ export function judge(opts: {
 }): Verdict {
   const { backends, expected, isProject } = opts;
   const byPort = new Map(backends.flatMap((backend) => (backend.port === null ? [] : [[backend.port, backend.database] as const])));
+
   const mine = opts.sockets.filter(
     ({ command, cwd }) => !NO_APPS.has(command) && cwd !== null && checkoutOf(cwd, opts.checkouts) === opts.worktree
   );
+
   const clients = new Map<number, Client>();
+
   for (const socket of mine) {
     const client = clients.get(socket.pid) ?? { command: socket.command, connections: 0, databases: [], pid: socket.pid };
     const database = byPort.get(socket.port);
+
     client.connections++;
+
     if (database === undefined) {
       client.databases = null;
     } else if (client.databases !== null && !client.databases.includes(database)) {
       client.databases.push(database);
     }
+
     clients.set(socket.pid, client);
   }
+
   const all = [...clients.values()];
   // Only when they account for every connection that has no match: another app may run untagged.
   const tagged = backends.filter((backend) => backend.application === runTag(expected));
+
   if (tagged.length > 0 && tagged.length >= mine.filter((socket) => !byPort.has(socket.port)).length) {
     for (const client of all) {
       client.databases ??= [...new Set(tagged.map((backend) => backend.database))];
     }
   }
+
   const result = (state: Verdict["state"], wrong: string[] = []): Verdict => ({ clients: all, state, wrong });
+
   if (all.length === 0) {
     return result("none");
   }
+
   const seen = all.flatMap((client) => client.databases ?? []);
   const wrong = [...new Set(seen.filter((database) => database !== expected && isProject(database)))];
+
   if (wrong.length > 0) {
     return result("wrong", wrong);
   }
+
   if (all.every((client) => client.databases !== null)) {
     return result(seen.includes(expected) ? "ok" : "none");
   }
+
   const open = [...new Set(backends.filter(isApp).map((backend) => backend.database))];
+
   if (open.length === 0) {
     return result("none");
   }
+
   if (open.every((database) => database === expected)) {
     return result("ok");
   }
+
   return open.includes(expected) || !open.every(isProject) ? result("unknown") : result("wrong", open);
 }

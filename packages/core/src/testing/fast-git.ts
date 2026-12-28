@@ -8,6 +8,7 @@ import { gitProgram } from "../git-program";
  */
 export function skipGitStarter(): void {
   const git = gitProgram();
+
   if (git !== "git") {
     process.env.PATH = process.env.PATH?.split(":")
       .flatMap((entry) => (entry === "/usr/bin" ? [dirname(git), entry] : [entry]))

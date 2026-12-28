@@ -40,9 +40,11 @@ const withBoth = <T>(
 ): Promise<T> => {
   assertSafeIdentifier("baseDbName", baseDb);
   assertSafeIdentifier("worktreeDbName", worktreeDb);
+
   return connector.withClient(baseDb, (base) =>
     connector.withClient(worktreeDb, async (worktree) => {
       await Promise.all([pinSession(base), pinSession(worktree)]);
+
       return fn(base, worktree);
     })
   );
@@ -51,10 +53,13 @@ const withBoth = <T>(
 /** The keys of the first `limit` rows of a table; none when it has no primary key to tell them by. */
 async function firstKeys(client: SqlClient, ref: DataDiffTableRef, limit: number): Promise<Array<Record<string, string>>> {
   const pkColumns = (await listShapes(client)).pkByTable.get(tableKey(ref)) ?? [];
+
   if (pkColumns.length === 0) {
     return [];
   }
+
   const { rows } = await client.query<Record<string, string>>(keysetPageSql(ref, pkColumns, [], false, limit));
+
   return rows.map((row) => Object.fromEntries(pkColumns.map((column, i) => [column, row[`k${i}`]])));
 }
 
@@ -71,33 +76,44 @@ export function listDifferingRows(
 ): Promise<DifferingRow[]> {
   return withBoth(connector, baseDb, worktreeDb, async (base, worktree) => {
     const keys = detail[tableKey(ref)];
+
     if (keys === undefined) {
       if (status !== "new" && status !== "dropped") {
         return [];
       }
+
       const pks = await firstKeys(status === "new" ? worktree : base, ref, limit);
+
       return pks.map((pk) => ({ change: status === "new" ? "added" : "removed", columns: [], pk }));
     }
+
     const { newColumns, pkColumns } = keys;
     const values = keys.sharedColumns.filter((column) => !pkColumns.includes(column));
     const columns = [...values, ...newColumns.keys()];
+
     // Enough to compare: a hash of a value, and of one in a new column only whether it is the row's own.
     const comparable = (column: string): string =>
       newColumns.has(column) ? `CASE WHEN ${newColumns.get(column)} THEN 'own' END` : `md5(${quoteIdent(column)}::text)`;
+
     const rows: DifferingRow[] = [];
     const changed = keys.changed.slice(0, limit);
+
     for (let from = 0; from < changed.length; from += PAGE_SIZE) {
       const page = changed.slice(from, from + PAGE_SIZE);
+
       const [before, after] = await Promise.all([
         rowsByKey(base, ref, pkColumns, values, page, comparable),
         rowsByKey(worktree, ref, pkColumns, columns, page, comparable),
       ]);
+
       for (const { base: old, pk, worktree: now } of pairRows(pkColumns, page, before, after)) {
         rows.push({ change: "changed", columns: columns.filter((column) => (old?.[column] ?? null) !== (now?.[column] ?? null)), pk });
       }
     }
+
     const oneSided = (change: "added" | "removed"): DifferingRow[] =>
       keys[change].slice(0, limit).map((pk) => ({ change, columns: [], pk: namedKey(pkColumns, pk) }));
+
     return [...rows, ...oneSided("added"), ...oneSided("removed")];
   });
 }
@@ -119,31 +135,42 @@ export function readRow(
   return withBoth(connector, baseDb, worktreeDb, async (base, worktree) => {
     const key = tableKey(ref);
     const shapes = await Promise.all([base, worktree].map(listShapes));
+
     // Of the sides that have the table: its key, when it is the same one.
     const [first = [], second = first] = shapes
       .filter(({ columnsByTable }) => columnsByTable.has(key))
       .map(({ pkByTable }) => pkByTable.get(key) ?? []);
+
     const pkColumns = sameKey(first, second) ? first : [];
+
     if (pkColumns.length === 0 || pkColumns.length !== pk.length) {
       return { pkColumns, row: null };
     }
+
     const [old, now] = await Promise.all(
       [base, worktree].map(async (client, side) => {
         const columns = shapes[side].columnsByTable.get(key);
+
         if (columns === undefined) {
           return;
         }
+
         const values = columns.filter((column) => !pkColumns.includes(column));
+
         const found = await rowsByKey(client, ref, pkColumns, values, [pk]).catch((error: unknown) => {
           if (isInvalidValue(error)) {
             return new Map<string, Record<string, string | null>>();
           }
+
           throw error;
         });
+
         return [...found][0];
       })
     );
+
     const found = now ?? old;
+
     return {
       pkColumns,
       // The key as Postgres writes it: `042` finds row 42.

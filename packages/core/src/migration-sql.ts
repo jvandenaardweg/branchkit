@@ -16,7 +16,7 @@ import type { MigrationAssessment } from "./worktree-migrations";
 
 export type SqlSeverity = "destructive" | "info" | "warn";
 
-export type SqlStatementKind =
+type SqlStatementKind =
   | "add_column_not_null"
   | "alter_column_type"
   | "drop_column"
@@ -87,9 +87,11 @@ export function isSafeMigrationName(name: string): boolean {
  */
 function matchDollarTag(sql: string, i: number): string | null {
   let j = i + 1;
+
   while (j < sql.length && /[A-Za-z0-9_]/.test(sql[j])) {
     j += 1;
   }
+
   return sql[j] === "$" ? sql.slice(i, j + 1) : null;
 }
 
@@ -99,8 +101,10 @@ function matchDollarTag(sql: string, i: number): string | null {
  */
 function quotedEnd(sql: string, i: number): number {
   const c = sql[i];
+
   if (c === "'" || c === '"') {
     let end = i + 1;
+
     while (end < sql.length) {
       if (sql[end] !== c) {
         end += 1;
@@ -110,13 +114,18 @@ function quotedEnd(sql: string, i: number): number {
         return end + 1;
       }
     }
+
     return end;
   }
+
   const tag = c === "$" ? matchDollarTag(sql, i) : null;
+
   if (tag === null) {
     return i;
   }
+
   const close = sql.indexOf(tag, i + tag.length);
+
   return close === -1 ? sql.length : close + tag.length;
 }
 
@@ -138,17 +147,21 @@ export function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
   let buf = "";
   let sawContent = false;
+
   const flush = () => {
     const trimmed = buf.trim();
+
     if (trimmed && sawContent) {
       statements.push(trimmed);
     }
+
     buf = "";
     sawContent = false;
   };
 
   let i = 0;
   const n = sql.length;
+
   while (i < n) {
     const c = sql[i];
     const next = sql[i + 1];
@@ -156,9 +169,11 @@ export function splitSqlStatements(sql: string): string[] {
     // Line comment: skip to end of line (the newline itself is kept as a separator).
     if (c === "-" && next === "-") {
       i += 2;
+
       while (i < n && sql[i] !== "\n") {
         i += 1;
       }
+
       continue;
     }
 
@@ -166,6 +181,7 @@ export function splitSqlStatements(sql: string): string[] {
     if (c === "/" && next === "*") {
       i += 2;
       let depth = 1;
+
       while (i < n && depth > 0) {
         if (sql[i] === "/" && sql[i + 1] === "*") {
           depth += 1;
@@ -177,12 +193,14 @@ export function splitSqlStatements(sql: string): string[] {
           i += 1;
         }
       }
+
       buf += " ";
       continue;
     }
 
     // A string, a quoted identifier or a dollar-quoted body: taken whole.
     const end = quotedEnd(sql, i);
+
     if (end > i) {
       buf += sql.slice(i, end);
       sawContent = true;
@@ -197,12 +215,16 @@ export function splitSqlStatements(sql: string): string[] {
     }
 
     buf += c;
+
     if (!isWhitespace(c)) {
       sawContent = true;
     }
+
     i += 1;
   }
+
   flush();
+
   return statements;
 }
 
@@ -214,11 +236,14 @@ export function splitSqlStatements(sql: string): string[] {
 function maskLiterals(sql: string): string {
   let out = "";
   let i = 0;
+
   while (i < sql.length) {
     const end = quotedEnd(sql, i);
+
     out += end > i ? " ".repeat(end - i) : sql[i];
     i = Math.max(end, i + 1);
   }
+
   return out;
 }
 
@@ -227,8 +252,10 @@ function splitClauses(masked: string): string[] {
   const clauses: string[] = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < masked.length; i += 1) {
     const c = masked[i];
+
     if (c === "(") {
       depth += 1;
     } else if (c === ")") {
@@ -238,7 +265,9 @@ function splitClauses(masked: string): string[] {
       start = i + 1;
     }
   }
+
   clauses.push(masked.slice(start));
+
   return clauses;
 }
 
@@ -248,28 +277,36 @@ function classifyClause(s: string): { kind: SqlStatementKind; severity: SqlSever
   if (/\bDROP\s+TABLE\b/.test(s)) {
     return { kind: "drop_table", severity: "destructive" };
   }
+
   if (/\bDROP\s+COLUMN\b/.test(s)) {
     return { kind: "drop_column", severity: "destructive" };
   }
+
   // A new NOT NULL column with no DEFAULT rejects existing rows; WITH a default it is safe.
   if (/\bADD\s+COLUMN\b/.test(s) && /\bNOT\s+NULL\b/.test(s) && !/\bDEFAULT\b/.test(s)) {
     return { kind: "add_column_not_null", severity: "destructive" };
   }
+
   if (/\bALTER\s+COLUMN\b[\s\S]*?\bSET\s+NOT\s+NULL\b/.test(s)) {
     return { kind: "set_not_null", severity: "destructive" };
   }
+
   if (/\bALTER\s+COLUMN\b[\s\S]*?\b(?:SET\s+DATA\s+)?TYPE\b/.test(s)) {
     return { kind: "alter_column_type", severity: "warn" };
   }
+
   if (/\bDROP\s+INDEX\b/.test(s)) {
     return { kind: "drop_index", severity: "warn" };
   }
+
   if (/\bDROP\s+CONSTRAINT\b/.test(s)) {
     return { kind: "drop_constraint", severity: "warn" };
   }
+
   if (/\bDROP\s+TYPE\b/.test(s)) {
     return { kind: "drop_type", severity: "warn" };
   }
+
   return { kind: "other", severity: "info" };
 }
 
@@ -281,18 +318,23 @@ function classifyClause(s: string): { kind: SqlStatementKind; severity: SqlSever
 function classifyStatement(sql: string): SqlStatement {
   const clauses = splitClauses(maskLiterals(sql).toUpperCase());
   let best: { kind: SqlStatementKind; severity: SqlSeverity } = { kind: "other", severity: "info" };
+
   for (const clause of clauses) {
     const candidate = classifyClause(clause);
+
     if (SEVERITY_RANK[candidate.severity] > SEVERITY_RANK[best.severity]) {
       best = candidate;
     }
   }
+
   return { kind: best.kind, severity: best.severity, sql };
 }
 
 function countStatements(statements: SqlStatement[]): MigrationDiffCounts {
   const counts = emptyCounts();
+
   counts.total = statements.length;
+
   for (const statement of statements) {
     if (statement.severity === "destructive") {
       counts.destructive += 1;
@@ -300,12 +342,14 @@ function countStatements(statements: SqlStatement[]): MigrationDiffCounts {
       counts.warn += 1;
     }
   }
+
   return counts;
 }
 
 /** Split + classify a migration's SQL into a {@link MigrationSqlScan}. */
 export function scanMigrationSql(sql: string): MigrationSqlScan {
   const statements = splitSqlStatements(sql).map(classifyStatement);
+
   return { counts: countStatements(statements), statements };
 }
 
@@ -314,6 +358,7 @@ export function scanMigration(sql: string | null): MigrationSqlScan {
   if (sql === null) {
     return { counts: emptyCounts(), statements: [], unreadable: true };
   }
+
   return scanMigrationSql(sql);
 }
 
@@ -347,6 +392,7 @@ export async function buildMigrationDiff({
 }): Promise<MigrationDiff> {
   const summarize = async (name: string, relation: MigrationRelation, dir: string | null): Promise<MigrationSqlSummary> => {
     const sql = dir === null ? null : await readMigrationSql(dir, name);
+
     return { ...scanMigration(sql), migration: name, relation };
   };
 
@@ -356,5 +402,6 @@ export async function buildMigrationDiff({
     ...assessment.behind.map((name) => summarize(name, "behind", mainDir)),
     ...(assessment.behindOrigin ?? []).map((name) => summarize(name, "behind_origin", null)),
   ]);
+
   return { counts: sumCounts(migrations.map((m) => m.counts)), migrations };
 }

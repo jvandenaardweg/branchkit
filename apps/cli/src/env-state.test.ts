@@ -20,9 +20,11 @@ describe("envState", () => {
     ["nothing", "", "unset"],
   ])("judges the env file by the database it leads to: %s", (_case, value, state) => {
     const dir = mkdtempSync(join(tmpdir(), "branchkit-env-state-"));
+
     try {
       writeFileSync(join(dir, ".env.local"), `DATABASE_URL=${value}\n`);
       const injection = { autoDetect: false, format: "dotenv", key: "DATABASE_URL", mode: "file", targetFile: ".env.local" } as const;
+
       expect(envState(injection, dir, branch, url, defaultNamingForBase("shop"))).toEqual({
         file: ".env.local",
         key: "DATABASE_URL",

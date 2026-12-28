@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // tray-icons resolves the tray asset dir via the `app` API and loads the baked
 // glyph through nativeImage. Mock both; capture the path createFromPath receives.
 const createFromPath = vi.hoisted(() => vi.fn());
+
 vi.mock("electron", () => ({
   app: { isPackaged: false, getAppPath: () => "/app" },
   nativeImage: { createFromPath },
@@ -38,6 +39,7 @@ describe("trayStatusIcon", () => {
 
   it("returns the loaded NativeImage", () => {
     const image = { isEmpty: () => false };
+
     createFromPath.mockReturnValue(image);
     expect(trayStatusIcon("amber", false)).toBe(image);
   });
@@ -51,9 +53,11 @@ describe("trayStatusIcon", () => {
 
   it("memoizes the image per tone and theme (tray renders on every push and mouse-enter)", () => {
     const image = { isEmpty: () => false };
+
     createFromPath.mockReturnValue(image);
     const first = trayStatusIcon("green", false);
     const second = trayStatusIcon("green", false);
+
     expect(first).toBe(second);
     expect(createFromPath).toHaveBeenCalledTimes(1);
   });

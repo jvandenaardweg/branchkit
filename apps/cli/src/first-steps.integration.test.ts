@@ -25,6 +25,7 @@ suite("the first commands in a project", () => {
   const { git, sql, uriFor } = shop;
   let repo = "";
   let settingsFile = "";
+
   beforeEach(() => {
     ({ repo } = shop);
     settingsFile = join(repo, ".git", "branchkit.json");
@@ -32,15 +33,20 @@ suite("the first commands in a project", () => {
 
   const at = (path: string, ...argv: string[]): Promise<Ran> => shop.cli([...argv, "--worktree", path]);
   const read = (...path: string[]): string => readFileSync(join(...path), "utf8");
+
   const write = (path: string, text: string): void => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   };
+
   const url = (db: string, name = "DATABASE_URL"): string => `${name}=${uriFor(db)}\n`;
+
   /** A worktree on the branch add-sale. */
   function worktree(): string {
     const path = join(shop.tmp, "add-sale");
+
     git(repo, "worktree", "add", "-q", "-b", "add-sale", path);
+
     return path;
   }
 
@@ -49,6 +55,7 @@ suite("the first commands in a project", () => {
       git(repo, "switch", "-q", "-c", "add-sale");
       write(join(repo, ".env"), url("shop_typo"));
       const wrong = await at(repo, "new");
+
       expect(wrong.code).toBe(1);
       expect(wrong.err).toMatch(/base database "shop_typo" does not exist.+\nThe connection string is from \.env$/);
       expect(existsSync(settingsFile)).toBe(false);
@@ -60,6 +67,7 @@ suite("the first commands in a project", () => {
 
     it("says how to change one that is saved, and names the file in the primary checkout from a worktree", async () => {
       const path = worktree();
+
       write(join(repo, ".env"), url("shop_typo"));
       expect((await at(path, "new")).err).toContain(`\nThe connection string is from ${join(repo, ".env")}`);
 
@@ -72,6 +80,7 @@ suite("the first commands in a project", () => {
 
     it("says so of a password that is refused, and of a $DATABASE_URL", async () => {
       vi.stubEnv("DATABASE_URL", uriFor("shop_development", { name: "nobody", password: "wrong" }));
+
       try {
         expect((await at(repo, "ls")).err).toMatch(/authentication failed.+\nThe connection string is from \$DATABASE_URL$/);
       } finally {
@@ -82,10 +91,13 @@ suite("the first commands in a project", () => {
 
   it("says what a user needs that may not create databases, and passes on what else is refused", async () => {
     await sql("CREATE ROLE limited LOGIN PASSWORD 'pw'");
+
     try {
       const path = worktree();
+
       write(join(repo, ".env"), `DATABASE_URL=${uriFor("shop_development", { name: "limited", password: "pw" })}\n`);
       const { code, err } = await at(path, "new");
+
       expect(code).toBe(2);
       expect(err).toContain('the Postgres user "limited" may not create databases');
       expect(err).toContain('ALTER ROLE "limited" CREATEDB');
@@ -95,12 +107,16 @@ suite("the first commands in a project", () => {
 
     write(join(repo, ".env"), url("shop_development"));
     const refused = Object.assign(new Error("must be owner"), { code: "42501" });
+
     const failing = (before: (context: Parameters<Parameters<typeof withContext>[2]>[0]) => void): Promise<never> =>
       withContext({ worktree: repo }, silent, (context) => {
         before(context);
+
         throw refused;
       });
+
     await expect(failing(() => undefined)).rejects.toBe(refused);
+
     // Also when the server doesn't say what the user may do.
     await expect(
       failing(({ ctx }) => {
@@ -112,13 +128,16 @@ suite("the first commands in a project", () => {
   describe("in a worktree", () => {
     const made = async (path: string): Promise<string> => {
       const { code, err, out } = await at(path, "new", "--json");
+
       expect(code, err).toBe(0);
+
       return (JSON.parse(out) as { envFile: string }).envFile.slice(path.length + 1);
     };
 
     it("writes .env where the project has its connection string there, with what else leads to the base", async () => {
       write(join(repo, ".env"), url("shop_development") + url("shop_development", "DIRECT_URL"));
       const path = worktree();
+
       expect(await made(path)).toBe(".env");
       expect(read(path, ".env")).toBe(url(SALE) + url(SALE, "DIRECT_URL"));
       expect(existsSync(join(path, ".env.local"))).toBe(false);
@@ -129,6 +148,7 @@ suite("the first commands in a project", () => {
     it("changes only the database in a .env that is there already", async () => {
       const path = worktree();
       const line = (db: string): string => `DATABASE_URL="${uriFor(db)}?application_name=app" # mine\nPORT=3001\n`;
+
       write(join(path, ".env"), line("shop_development"));
       expect(await made(path)).toBe(".env");
       expect(read(path, ".env")).toBe(line(SALE));
@@ -141,7 +161,9 @@ suite("the first commands in a project", () => {
 
     it("leaves a .env that names another database, and overrides it", async () => {
       const path = worktree();
+
       write(join(path, ".env"), url("shop_test"));
+
       for (let times = 0; times < 2; times++) {
         expect(await made(path)).toBe(".env.local");
         expect(read(path, ".env")).toBe(url("shop_test"));
@@ -151,6 +173,7 @@ suite("the first commands in a project", () => {
 
     it("writes no password to a .env.local that git tracks, to override that", async () => {
       const path = worktree();
+
       write(join(path, ".env"), url("shop_test"));
       write(join(path, ".env.local"), "PORT=1\n");
       git(path, "add", "-f", ".env.local");
@@ -174,6 +197,7 @@ suite("the first commands in a project", () => {
       "writes .env.local when %s",
       async (_why, prepare) => {
         const path = worktree();
+
         prepare(path);
         expect(await made(path)).toBe(".env.local");
         expect(read(path, ".env.local")).toBe(url(SALE));
@@ -199,10 +223,12 @@ suite("the first commands in a project", () => {
       write(join(repo, "apps", "jobs", ".env"), "DATABASE_URL=postgres://${HOST}/jobs\n");
       write(join(repo, "apps", "mail", ".env"), "DATABASE_URL=file:mail.db\n");
       const path = worktree();
+
       expect(await at(path, "new")).toMatchObject({ code: 0, out: expect.stringContaining(`created ${SALE}`) });
       expect(read(path, "apps", "web", ".env")).toBe(url(SALE));
 
       const { frames, saved } = await guided(key("return"), { worktree: repo }, { snapshot: false });
+
       expect(frames.join("")).toMatch(/Base database +shop_development .+from apps\/(?:api|web)\/\.env/);
       expect(saved).toBe(true);
     }, 60_000);
@@ -210,6 +236,7 @@ suite("the first commands in a project", () => {
     it("remembers a --url that the packages say something else than", async () => {
       await sql("CREATE DATABASE shop_jobs");
       const path = worktree();
+
       expect(await at(path, "use-base", "--url", uriFor("shop_typo"))).toMatchObject({ code: 1 });
       expect(await at(path, "new", "--url", uriFor("shop_development"))).toMatchObject({ code: 0 });
       // The package has the same one.
@@ -222,18 +249,23 @@ suite("the first commands in a project", () => {
       await sql("CREATE DATABASE shop_jobs");
       write(join(repo, "apps", "jobs", ".env"), url("shop_jobs"));
       const path = worktree();
+
       const several =
         /this project has several databases: shop_jobs in apps\/jobs\/\.env, shop_development in apps\/web\/\.env\. Choose the one/;
+
       for (const command of [["new"], ["init", "--yes"]]) {
         expect(await at(path, ...command)).toMatchObject({ code: 2, err: expect.stringMatching(several) });
       }
+
       expect(existsSync(settingsFile)).toBe(false);
 
       const back = await guided(key("return", "escape", "q"), { worktree: repo });
+
       expect(back.saved).toBe(false);
       expect(back.frames.join("")).toContain("The env files of this project name several.");
 
       const { saved } = await guided(key("return", "down", "return", "return"), { worktree: repo }, { snapshot: false });
+
       expect(saved).toBe(true);
       expect(JSON.parse(read(settingsFile))).toMatchObject({ url: uriFor("shop_development") });
     }, 60_000);

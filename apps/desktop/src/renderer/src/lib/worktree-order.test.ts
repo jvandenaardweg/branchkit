@@ -42,6 +42,7 @@ describe("orderWorktreesByRecency", () => {
       wt({ branch: "new", lastCommitAt: 300, path: "/w/new" }),
       wt({ branch: "mid", lastCommitAt: 200, path: "/w/mid" }),
     ]);
+
     expect(rows.map((row) => row.branch)).toEqual(["new", "mid", "old"]);
   });
 
@@ -51,6 +52,7 @@ describe("orderWorktreesByRecency", () => {
       wt({ branch: "real", lastCommitAt: 50, path: "/w/real" }),
       wt({ branch: "zero", lastCommitAt: 0, path: "/w/zero" }),
     ]);
+
     expect(rows[0]?.branch).toBe("real");
     // null and 0 are the same bucket; the tiebreak (branch name) orders them.
     expect(rows.slice(1).map((row) => row.branch)).toEqual(["none", "zero"]);
@@ -62,6 +64,7 @@ describe("orderWorktreesByRecency", () => {
       wt({ branch: null, lastCommitAt: 100, path: "/w/aaa-detached" }),
       wt({ branch: "alpha", lastCommitAt: 100, path: "/w/alpha" }),
     ]);
+
     expect(rows.map((row) => row.path)).toEqual(["/w/aaa-detached", "/w/alpha", "/w/beta"]);
   });
 
@@ -70,11 +73,13 @@ describe("orderWorktreesByRecency", () => {
       wt({ branch: "same", lastCommitAt: 100, path: "/w/two" }),
       wt({ branch: "same", lastCommitAt: 100, path: "/w/one" }),
     ]);
+
     expect(rows.map((row) => row.path)).toEqual(["/w/one", "/w/two"]);
   });
 
   it("does not mutate the input", () => {
     const input = [wt({ branch: "b", lastCommitAt: 1, path: "/w/b" }), wt({ branch: "a", lastCommitAt: 2, path: "/w/a" })];
+
     orderWorktreesByRecency(input);
     expect(input.map((row) => row.branch)).toEqual(["b", "a"]);
   });

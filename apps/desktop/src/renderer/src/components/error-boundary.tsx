@@ -26,20 +26,20 @@ interface State {
  * whole window mid-operation.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  override state: State = { error: null };
   private headingRef = createRef<HTMLHeadingElement>();
 
   static getDerivedStateFromError(error: Error): State {
     return { error };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: Error, info: ErrorInfo) {
     // Surface in devtools too — the card shows the message + stack, this keeps the
     // component stack (which the Error object doesn't carry) for debugging.
     console.error("Uncaught render error:", error, info.componentStack);
   }
 
-  componentDidUpdate(_prevProps: Props, prevState: State) {
+  override componentDidUpdate(_prevProps: Props, prevState: State) {
     // Move focus to the alert heading when the fallback first appears so a screen reader
     // (and keyboard) land on the error, not wherever focus was when the tree unmounted.
     if (!prevState.error && this.state.error) {
@@ -54,13 +54,16 @@ export class ErrorBoundary extends Component<Props, State> {
     this.setState({ error: null });
   };
 
-  render() {
+  override render() {
     const { error } = this.state;
+
     if (!error) {
       return this.props.children;
     }
+
     const details = `${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ""}`;
     const panel = (this.props.variant ?? "screen") === "panel";
+
     return (
       <div
         className={

@@ -55,12 +55,13 @@ export const CREATE_STATE_SQL = `CREATE SCHEMA IF NOT EXISTS ${S};
   CREATE TABLE IF NOT EXISTS ${S}.known_rows (what text, name text, id bigint, version bigint, PRIMARY KEY (what, name, id));`;
 
 /** Null: only comparing all rows tells what changed on that side. */
-export type Points = Record<MergeSide, Point | null>;
+type Points = Record<MergeSide, Point | null>;
 
 /** What the comments say. */
 export function pointsOf({ basePoint, branchPoint }: MergeStart): Points {
   const [server, oid, baseXid] = basePoint?.split("/") ?? [];
   const [branchServer, branchXid] = branchPoint?.split("/") ?? [];
+
   return {
     base: baseXid ? { database: `${server}/${oid}`, xid: BigInt(baseXid) } : null,
     branch: branchXid ? { database: branchServer, xid: BigInt(branchXid) } : null,
@@ -77,26 +78,33 @@ export async function writePoints(
   { base, branch }: Points
 ): Promise<void> {
   const text = (point: Point | null): string | undefined => (point === null ? undefined : `${point.database}/${point.xid}`);
+
   const comments = await queryRows<{ comment: string | null; name: string }>(
     client,
     "SELECT datname AS name, pg_catalog.shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = ANY ($1)",
     [[start, ...users]]
   );
+
   const statements = comments.map(({ comment, name }) => {
     const meta = parseDbMeta(comment);
+
     if (name === start) {
       return dbCommentSql(name, "snapshot", { ...meta, syncPoint: text(base) });
     }
+
     // A checkpoint of the branch began with it too.
     const kind = kindOf(meta) === "checkpoint" ? "checkpoint" : "branch";
+
     return dbCommentSql(name, kind, { ...meta, startPoint: name === branchDb ? text(branch) : undefined });
   });
+
   await client.query(statements.join("\n"));
 }
 
 /** The tables that the branch was merged into when base was another database than `base`. */
 export async function readReplaced(client: Client, base: string): Promise<Set<string>> {
   const rows = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.merged WHERE base <> $1`, [base]);
+
   return new Set(rows.map(({ name }) => name));
 }
 
@@ -171,7 +179,7 @@ export async function noteLeftOut(client: Client, side: MergeSide, tables: strin
 }
 
 /** A column that a migration added since the branch began. */
-export interface AddedColumn {
+interface AddedColumn {
   /** Quoted, like `table`. */
   column: string;
   /** With `tableId`, what it is noted by: those stay the same when it or its table gets another name. */
@@ -188,6 +196,7 @@ export async function readAddedColumns(client: Client): Promise<AddedColumn[]> {
       JOIN pg_attribute a ON a.attrelid = o.table_id AND a.attnum = o.number AND NOT a.attisdropped
       JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace`
   );
+
   return rows.map(({ column, name, number, own, schema, tableId }) => ({
     column: quoteIdent(column),
     number,
@@ -200,8 +209,10 @@ export async function readAddedColumns(client: Client): Promise<AddedColumn[]> {
 /** Per table, the columns in which every database has values of its own. */
 export async function readOwnColumns(client: Client): Promise<Map<string, string[]>> {
   const own = new Map<string, string[]>();
+
   for (const { column, table } of (await readAddedColumns(client)).filter((added) => added.own)) {
     own.set(table, [...(own.get(table) ?? []), column]);
   }
+
   return own;
 }

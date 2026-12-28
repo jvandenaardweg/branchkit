@@ -20,6 +20,7 @@ async function show(what: ReactNode): Promise<void> {
   // The tests of the homepage can leave it at less motion.
   await cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   const place = document.createElement("div");
+
   document.body.append(place);
   root = createRoot(place);
   await act(() => root.render(what));
@@ -34,6 +35,7 @@ it("shows every block, and plays them again when asked", async () => {
   await show(<LibraryPage />);
   expect($$(".card h2").map(({ textContent }) => textContent)).toContain("Twin");
   const first = $(".card .pic");
+
   await expect.poll(() => first.classList.contains("in")).toBe(true);
   await userEvent.click($(".btn"));
   expect(first.isConnected).toBe(false);
@@ -50,6 +52,7 @@ it("draws what is missing in red, with a dashed line", async () => {
       </svg>
     </>
   );
+
   expect($$("path.r.dash").map((path) => getComputedStyle(path).strokeDasharray !== "none")).toEqual([true, true]);
   // A line without a moment of its own starts right away.
   expect($$("path.r.d")).toHaveLength(1);

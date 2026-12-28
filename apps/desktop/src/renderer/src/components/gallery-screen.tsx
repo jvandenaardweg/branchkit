@@ -339,6 +339,7 @@ function BadgesSection() {
 }
 
 const STATUS_TONES: StatusTone[] = ["green", "amber", "red", "muted"];
+
 const MIGRATION_STATES: { label: string; state: string; tone: StatusTone }[] = [
   { label: "in_sync", state: "in_sync", tone: "green" },
   { label: "pending", state: "pending", tone: "amber" },
@@ -428,6 +429,7 @@ function StepIndicatorSection() {
 
 function SetupStepIconSection() {
   const steps = ["project", "cli", "hooks", "done"] as const;
+
   return (
     <Card>
       <SectionTitle>SetupStepIcon</SectionTitle>
@@ -539,6 +541,7 @@ function BrandIconsSection() {
 
 function FormSection() {
   const [value, setValue] = useState("");
+
   return (
     <Card>
       <SectionTitle>Input + Field</SectionTitle>
@@ -581,6 +584,7 @@ function FormRhfSection() {
     defaultValues: { name: "", adapter: "prisma" as "none" | "prisma", auto: false, show: "db" as "all" | "db" },
     mode: "onTouched",
   });
+
   return (
     <Card>
       <SectionTitle>Form adapters (react-hook-form)</SectionTitle>
@@ -634,6 +638,7 @@ function FormRhfSection() {
 
 function SelectSection() {
   const [adapter, setAdapter] = useState<"none" | "prisma">("prisma");
+
   return (
     <Card>
       <SectionTitle>Select</SectionTitle>
@@ -656,6 +661,7 @@ function SelectSection() {
 function CheckboxSection() {
   const [bare, setBare] = useState(true);
   const [withHint, setWithHint] = useState(false);
+
   return (
     <Card>
       <SectionTitle>Checkbox</SectionTitle>
@@ -677,6 +683,7 @@ function CheckboxSection() {
 function SwitchSection() {
   const [on, setOn] = useState(true);
   const { control } = useForm({ defaultValues: { notify: true }, mode: "onChange" });
+
   return (
     <Card>
       <SectionTitle>Switch</SectionTitle>
@@ -701,6 +708,7 @@ function SwitchSection() {
 
 function SegmentedSection() {
   const [show, setShow] = useState<"all" | "db">("db");
+
   return (
     <Card>
       <SectionTitle>SegmentedControl</SectionTitle>
@@ -757,6 +765,7 @@ function TabsSection() {
 function ToggleSection() {
   const [pressed, setPressed] = useState(false);
   const [group, setGroup] = useState<string[]>(["one"]);
+
   return (
     <Card>
       <SectionTitle>Toggle, ToggleGroup, Separator</SectionTitle>
@@ -947,6 +956,7 @@ function TooltipSection() {
 
 function ToastSection() {
   const toast = useToast();
+
   return (
     <Card>
       <SectionTitle>Toast</SectionTitle>
@@ -991,6 +1001,7 @@ function ConfirmDialogSection() {
   const [open, setOpen] = useState<"busy" | "destructive" | "snapshot" | "typed" | null>(null);
   const [busy, setBusy] = useState(false);
   const closeAll = () => setOpen(null);
+
   return (
     <Card>
       <SectionTitle>ConfirmDialog</SectionTitle>
@@ -1045,6 +1056,7 @@ function ConfirmDialogSection() {
         description="Confirm starts a 3-second fake run; both buttons lock while it's busy."
         onConfirm={() => {
           setBusy(true);
+
           setTimeout(() => {
             setBusy(false);
             closeAll();
@@ -1061,6 +1073,7 @@ function ConfirmDialogSection() {
 
 function ConfirmDialogDefaultToneSection() {
   const [open, setOpen] = useState(false);
+
   return (
     <Card>
       <SectionTitle>ConfirmDialog (tone default)</SectionTitle>
@@ -1087,6 +1100,7 @@ function ConfirmDialogDefaultToneSection() {
 function DialogSection() {
   const [open, setOpen] = useState(false);
   const [compactOpen, setCompactOpen] = useState(false);
+
   return (
     <Card>
       <SectionTitle>Dialog (plain, informational)</SectionTitle>
@@ -1141,6 +1155,7 @@ const SAVE_STATES: SaveState[] = ["idle", "saving", "saved", "error"];
 function SettingsLayoutSection() {
   const [active, setActive] = useState("naming");
   const [show, setShow] = useState(true);
+
   return (
     <Card>
       <SectionTitle>SettingsLayout (Nav · Section · Row · SaveStatus)</SectionTitle>

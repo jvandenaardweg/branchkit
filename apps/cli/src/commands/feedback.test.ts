@@ -22,17 +22,21 @@ async function feedback(
   const out: string[] = [];
   const open = vi.fn(async (_url: string) => opts.opens ?? true);
   const ask = vi.fn(async () => opts.answer ?? "");
+
   const io = {
     color: false,
     confirm: async (prompt: string, question?: string) => {
       asked.push(`${out.join("\n")}\n${prompt} ${question}`);
+
       return opts.yes ?? false;
     },
     err: (line: string) => err.push(line),
     interactive: opts.tty ?? false,
     out: (line: string) => out.push(line),
   };
+
   await runFeedback({ ...globals, ...opts.flags }, io, message, { ask, open, postgres: async () => 16 });
+
   return { ask, asked, err: err.join("\n"), open, out: out.join("\n") };
 }
 
@@ -77,6 +81,7 @@ describe("buildIssue", () => {
     const { body, title } = buildIssue("diff is slow\non a big table", 16);
 
     expect(title).toBe("diff is slow");
+
     expect(body).toMatch(
       /^diff is slow\non a big table\n\n---\n- Branchkit dev\n- Node \d+\.\d+\.\d+\S*\n- (macOS|Linux) [\d.]+, \w+\n- Postgres 16$/
     );
@@ -84,7 +89,9 @@ describe("buildIssue", () => {
 
   it("says Bun in a one-file build, which runs on it and calls itself a Node too", () => {
     const own = Object.getOwnPropertyDescriptor(process, "versions") as PropertyDescriptor;
+
     Object.defineProperty(process, "versions", { ...own, value: { ...process.versions, bun: "1.3.0" } });
+
     try {
       expect(buildIssue("x", null).body).toMatch(/- Branchkit dev\n- Bun 1\.3\.0\n- (macOS|Linux) [\d.]+, \w+$/);
     } finally {
@@ -115,6 +122,7 @@ describe("buildIssue", () => {
     // Up to and with the longest that fits.
     const fits = (length: number): boolean => buildIssue(`a\n${"b".repeat(length)}`, 16).urlHasText;
     const longest = 7000 - encodeURIComponent(buildIssue("a\n", 16).url).length;
+
     expect([fits(longest), fits(longest + 1)]).toEqual([true, false]);
     expect(buildIssue("д".repeat(750), 16).urlHasText).toBe(false);
 
@@ -135,6 +143,7 @@ describe("runFeedback on a terminal", () => {
     expect(asked).toEqual([
       `Title: ${title}\n\n${body}\n\nThis becomes a public GitHub issue once you submit it there. Open it in your browser?`,
     ]);
+
     expect(open).toHaveBeenCalledExactlyOnceWith(url);
     expect(out).not.toContain("https://");
   });
@@ -155,9 +164,11 @@ describe("runFeedback on a terminal", () => {
 
   it("asks for the text when none was given; an empty answer leaves it to GitHub", async () => {
     const typed = await feedback(undefined, { answer: " add a flag\nto new\n", tty: true, yes: true });
+
     expect(typed.open).toHaveBeenCalledExactlyOnceWith(buildIssue("add a flag\nto new", 16).url);
 
     const empty = await feedback(undefined, { answer: "", tty: true, yes: true });
+
     expect(params(empty.open.mock.calls[0][0])).toEqual({ body: expect.stringContaining("Write or paste your text here") });
   });
 
@@ -178,10 +189,12 @@ describe("runFeedback on a terminal", () => {
 
 it("takes a paste of several lines as one text, none of which answers the next question", async () => {
   const tty = fakeTty();
+
   try {
     const [open, out] = [vi.fn(async () => true), vi.fn()];
     const io = { ...defaultIo(), out };
     const done = runFeedback({ json: false, yes: false }, io, undefined, { open, postgres: async () => 16 });
+
     await vi.waitFor(() => expect(tty.written()).toContain("Your feedback (or press Enter to write it on GitHub): "));
     tty.type("diff is slow\ryes\ron big tables");
     await vi.waitFor(() => expect(tty.written()).toContain("Open it in your browser? [y/N] "));
@@ -224,13 +237,16 @@ describe("branchkit feedback", () => {
   async function cli(...argv: string[]): Promise<{ code: number; err: string; out: string }> {
     const err: string[] = [];
     const out: string[] = [];
+
     const io = {
       color: false,
       confirm: async () => false,
       err: (line: string) => err.push(line),
       out: (line: string) => out.push(line),
     };
+
     const code = await runCli(["--worktree", "/nowhere", "feedback", ...argv], io);
+
     return { code, err: err.join("\n"), out: out.join("\n") };
   }
 
@@ -243,10 +259,13 @@ describe("branchkit feedback", () => {
 
   it("leaves Postgres out in a project without a connection string", async () => {
     const repo = mkdtempSync(join(tmpdir(), "branchkit-feedback-"));
+
     vi.stubEnv("DATABASE_URL", "");
+
     try {
       execFileSync("git", ["init", "-q", repo]);
       const { code, err, out } = await cli("no server", "--json", "--worktree", repo);
+
       expect({ code, err }).toEqual({ code: 0, err: "" });
       expect(JSON.parse(out).body).toMatch(/^no server\n\n---\n- Branchkit dev\n- Node .+\n- .+$/);
     } finally {
@@ -285,6 +304,7 @@ describe("opening the browser", () => {
     expect(
       await openBrowser(url, node(`process.exit(process.argv[1] === ${JSON.stringify(url)} && process.argv.length === 2 ? 0 : 1)`))
     ).toBe(true);
+
     expect(await openBrowser(url, node("process.exit(1)"))).toBe(false);
     expect(await openBrowser(url, ["branchkit-no-such-opener"])).toBe(false);
     expect(await openBrowser(url, null)).toBe(false);
@@ -292,6 +312,7 @@ describe("opening the browser", () => {
 
   it("waits three seconds at most for an opener that stays for as long as the browser", async () => {
     const from = performance.now();
+
     expect(await openBrowser("https://example.com", [process.execPath, "-e", "setTimeout(() => {}, 4500)", "--"])).toBe(true);
     expect(performance.now() - from).toBeLessThan(4000);
   });

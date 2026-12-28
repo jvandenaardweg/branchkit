@@ -22,6 +22,7 @@ export function runMigrateCommand(opts: {
   return new Promise<void>((resolvePromise, reject) => {
     if (signal?.aborted) {
       reject(new Error("migration cancelled"));
+
       return;
     }
 
@@ -32,9 +33,11 @@ export function runMigrateCommand(opts: {
     const child = spawn("sh", ["-c", command], { cwd: resolve(cwd), env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 
     const onAbort = () => killProcessGroup(child);
+
     signal?.addEventListener("abort", onAbort, { once: true });
 
     let timedOut = false;
+
     const timer = setTimeout(() => {
       timedOut = true;
       killProcessGroup(child);
@@ -46,6 +49,7 @@ export function runMigrateCommand(opts: {
     for (const stream of [child.stdout, child.stderr]) {
       stream.on("error", () => {});
       const rl = createInterface({ input: stream });
+
       rl.on("line", (line) => onEvent({ type: "log", data: line }));
       rl.on("error", () => {});
     }
@@ -59,6 +63,7 @@ export function runMigrateCommand(opts: {
     child.on("close", (code) => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+
       if (timedOut) {
         reject(new Error(`migration command timed out after ${timeoutMs / 1000}s: ${command}`));
       } else if (signal?.aborted) {

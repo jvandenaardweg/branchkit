@@ -10,9 +10,11 @@ export function buildMigrationAdapter(migration: MigrationSettings, connectionSt
   switch (migration.type) {
     case "prisma": {
       const schema = (connectionString && new URL(connectionString).searchParams.get("schema")) || undefined;
+
       if (migration.version === 8) {
         return new Prisma8MigrationAdapter(migration.migrationsPath, migration.prisma7MigrationsPath, schema);
       }
+
       return new PrismaMigrationAdapter(migration.migrationsPath, migration.migrateStrategy, schema);
     }
     case "drizzle":
@@ -22,6 +24,7 @@ export function buildMigrationAdapter(migration: MigrationSettings, connectionSt
     default: {
       // Exhaustiveness guard: a new MigrationSettings variant fails to compile here.
       const unhandled: never = migration;
+
       throw new Error(`unknown migration type ${JSON.stringify(unhandled)}`);
     }
   }

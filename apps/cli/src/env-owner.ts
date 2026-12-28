@@ -19,7 +19,7 @@ export interface OtherSetting extends Pick<EnvRef, "database" | "file" | "key"> 
   branch: string | null;
 }
 
-export interface OtherSettings {
+interface OtherSettings {
   /** The branch this worktree is on, read only when a setting can be another branch's. */
   here: string | null;
   /** Those of `settings` that can lead an app to the base: `new` can change them, or no file beside them sets the same variable to something else. */
@@ -37,6 +37,7 @@ export async function otherSettings(context: CliContext, expected: string, famil
   // added since: `new` changes those, and an app that only reads that file is on the base.
   const toBase = refs.filter((ref) => ref.database === naming.baseDbName && !isOtherMode(ref.file));
   const fixed = new Set([...new Set(toBase.map(({ file }) => file))].filter((file) => envFileProblem(worktreePath, file) !== null));
+
   const isOverridden = ({ file, key }: EnvRef): boolean =>
     fixed.has(file) &&
     [...scans].some(
@@ -46,24 +47,31 @@ export async function otherSettings(context: CliContext, expected: string, famil
         keys.has(key) &&
         found.findLast((ref) => ref.key === key)?.database !== naming.baseDbName
     );
+
   const onBase = toBase.filter((ref) => !isOverridden(ref));
   const owners = new Map<string, string>();
   let here: string | null = null;
+
   if (refs.some((ref) => ref.database !== naming.baseDbName)) {
     const [identity, dbs, localBranches] = await Promise.all([
       readWorktreeIdentity(worktreePath),
       listBranchDbs(ctx.connector, naming, worktreePath),
       listLocalBranches(worktreePath),
     ]);
+
     here = identity.branch;
+
     for (const { meta, name } of dbs) {
       const branch = branchNow(meta, localBranches);
+
       if (branch !== undefined && branch !== here) {
         owners.set(name, branch);
       }
     }
   }
+
   const settingOf = ({ database, file, key }: EnvRef): OtherSetting => ({ branch: owners.get(database) ?? null, database, file, key });
+
   return { here, onBase: onBase.map(settingOf), settings: refs.map(settingOf) };
 }
 
@@ -71,8 +79,10 @@ export async function otherSettings(context: CliContext, expected: string, famil
 function placesOf(refs: OtherSetting[]): string {
   const places = [...new Set(refs.map(({ file }) => file))].map((file) => {
     const keys = refs.filter((ref) => ref.file === file).map(({ key }) => key);
+
     return `${keys.join(" and ")} in ${file}`;
   });
+
   return `${places.join(" and ")} ${refs.length === 1 ? "leads" : "lead"}`;
 }
 
@@ -84,15 +94,18 @@ export function onBaseLines(onBase: OtherSetting[]): string[] {
 /** What to say of the settings that lead to `dbName`, which was dropped: one line, or none. */
 export function goneLines(settings: OtherSetting[], dbName: string): string[] {
   const refs = settings.filter(({ database }) => database === dbName);
+
   return refs.length === 0 ? [] : [`${placesOf(refs)} to ${dbName}, which is gone`];
 }
 
 /** What to say of the settings that lead to another branch's database, one line for each database. `here`: the branch this worktree is on. `named`: it is that of a branch that was named. */
 export function otherBranchLines(here: string | null, settings: OtherSetting[], named?: string): string[] {
   const others = settings.filter(({ branch }) => branch !== null);
+
   return [...new Set(others.map(({ database }) => database))].map((database) => {
     const refs = others.filter((ref) => ref.database === database);
     const on = here === null ? "you're on a detached HEAD, but" : `you're on ${here}, but`;
+
     return `${named === undefined ? on : `in the folder of ${named},`} ${placesOf(refs)} to ${database}, the database of ${refs[0].branch}`;
   });
 }

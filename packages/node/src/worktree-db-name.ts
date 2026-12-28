@@ -19,8 +19,10 @@ export async function resolveWorktreeBranch(
   getBranch: (path: string) => Promise<string | null> = getBranchForPath
 ): Promise<string> {
   const branch = await getBranch(worktreePath);
+
   if (branch === null) {
     throw detachedHeadError(worktreePath);
   }
+
   return branch;
 }

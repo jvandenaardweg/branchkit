@@ -108,14 +108,17 @@ export function diffKey(view: DiffView, key: Key): Partial<DiffView> | null {
   const { entries, fits, opens, selected } = view.drawn;
   const step = stepOf(view);
   const at = (index: number, place: Place): Pick<DiffView, "places"> => ({ places: view.places.with(index, place) });
+
   const move = (by: number): Partial<DiffView> => {
     const { top } = view.places[step];
+
     // A row has nothing to select in it, so there the keys scroll.
     return at(
       step,
       step === 2 ? { selected: null, top: Math.max(0, top + by) } : { selected: Math.max(0, Math.min(entries - 1, selected + by)), top }
     );
   };
+
   switch (key.name) {
     case "up":
     case "k":
@@ -148,53 +151,96 @@ function toRead({ row, rows, table, values }: DiffView): string | null {
   if (row !== null) {
     return values === null ? "read the row" : null;
   }
+
   return table?.data === undefined || rows.has(tableKey(table.ref)) ? null : "read the rows";
+}
+
+/** What a step needs to draw itself. */
+interface Drawing {
+  /** The view opens any branch, so the commands it names say which. */
+  branchArg: string[];
+  color: boolean;
+  columns: number;
+  loading: Section;
+  text: (note: string, style?: "dim" | "red", stands?: number) => Section;
+}
+
+/** The first step: the tables that differ. */
+function tableSections(diff: DiffView["diff"], { color, columns, text }: Drawing): Section[] {
+  const items = tableItems(diff);
+  const others = otherLines(diff, color);
+
+  return [
+    ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
+    ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
+    ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
+  ];
+}
+
+/** The second step: the rows of one table. */
+function rowSections(
+  table: TableItem,
+  rows: ReturnType<DiffView["rows"]["get"]>,
+  { branchArg, color, columns, loading, text }: Drawing
+): Section[] {
+  const schema = schemaBlock(table, color, columns);
+  const above = schema === null ? [] : [listed(schema)];
+
+  if (rows === undefined || typeof rows === "string") {
+    return [...above, rows === undefined ? loading : text(rows, "red")];
+  }
+
+  if (rows.length === 0) {
+    return [...above, text(noRowsNote(table, branchArg))];
+  }
+
+  const more = unlisted(table, rows);
+
+  return [
+    ...above,
+    listed(rowsBlock(rows, color, columns, Math.max(16, columns - 36)), (index) => ({ row: rows[index] })),
+    ...(more > 0 ? [text(`… ${more.toLocaleString("en-US")} more, not listed here`, "dim", more)] : []),
+  ];
+}
+
+/** The last step: the values of one row. */
+function valueSections(table: TableItem, values: DiffView["values"], { branchArg, color, columns, loading, text }: Drawing): Section[] {
+  if (values === null || typeof values === "string") {
+    return [values === null ? loading : text(values, "red")];
+  }
+
+  const { block, notes } = rowBlock([...branchArg, table.name], values, color, columns);
+
+  return [
+    ...(block === null ? [] : [listed(block)]),
+    ...(notes.length > 0 ? [{ entries: notes.flatMap((note) => text(note, "dim").entries) }] : []),
+  ];
 }
 
 /** What the open step lists, in at most `columns`; `reading` in place of what is still being read. */
 function sectionsOf(view: DiffView, reading: string | null, color: boolean, columns: number): Section[] {
   const paint = painter(color);
   const { diff, row, table, values } = view;
-  // The view opens any branch, so the commands it names say which.
-  const branchArg = [diff.branch ?? diff.database];
-  const text = (note: string, style?: "dim" | "red", stands?: number): Section => ({
-    entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
-  });
-  const loading: Section = { entries: [{ lines: [`  ${paint("cyan", String(reading))}`] }] };
+
+  const drawing: Drawing = {
+    branchArg: [diff.branch ?? diff.database],
+    color,
+    columns,
+    loading: { entries: [{ lines: [`  ${paint("cyan", String(reading))}`] }] },
+    text: (note, style, stands) => ({
+      entries: [{ lines: wrap(note, columns - 2).map((line) => `  ${style ? paint(style, line) : line}`), stands }],
+    }),
+  };
+
   if (table === null) {
-    const items = tableItems(diff);
-    const others = otherLines(diff, color);
-    return [
-      ...(items.length > 0 ? [listed(tablesBlock(items, color, columns), (index) => ({ table: items[index] }))] : []),
-      ...(others.length > 0 ? [{ entries: others.map((line) => ({ lines: [line] })) }] : []),
-      ...(items.length + others.length === 0 ? [text(`${NO_DIFFERENCES} ${NOT_COMPARED_LINE}`)] : []),
-    ];
+    return tableSections(diff, drawing);
   }
+
   if (row === null) {
-    const schema = schemaBlock(table, color, columns);
-    const rows = table.data === undefined ? [] : view.rows.get(tableKey(table.ref));
-    const above = schema === null ? [] : [listed(schema)];
-    if (rows === undefined || typeof rows === "string") {
-      return [...above, rows === undefined ? loading : text(rows, "red")];
-    }
-    if (rows.length === 0) {
-      return [...above, text(noRowsNote(table, branchArg))];
-    }
-    const more = unlisted(table, rows);
-    return [
-      ...above,
-      listed(rowsBlock(rows, color, columns, Math.max(16, columns - 36)), (index) => ({ row: rows[index] })),
-      ...(more > 0 ? [text(`… ${more.toLocaleString("en-US")} more, not listed here`, "dim", more)] : []),
-    ];
+    return rowSections(table, table.data === undefined ? [] : view.rows.get(tableKey(table.ref)), drawing);
   }
-  if (values === null || typeof values === "string") {
-    return [values === null ? loading : text(values, "red")];
-  }
-  const { block, notes } = rowBlock([...branchArg, table.name], values, color, columns);
-  return [
-    ...(block === null ? [] : [listed(block)]),
-    ...(notes.length > 0 ? [{ entries: notes.flatMap((note) => text(note, "dim").entries) }] : []),
-  ];
+
+  return valueSections(table, values, drawing);
 }
 
 /** Where the page is, e.g. `shop › feature/coupons › orders`: from the end when it does not all fit. */
@@ -204,22 +250,27 @@ function crumbsLine(view: DiffView, paint: Paint, width: number): string {
   const suffix = change === "changed" ? "" : `  ${WORD[change]}`;
   const parts = [project, diff.branch ?? diff.database, ...(table ? [table.name] : []), ...(row ? [keyText(row.pk)] : [])];
   const separator = "  ›  ";
+
   while (parts.length > 1 && textWidth(parts.join(separator) + suffix) > width) {
     parts.shift();
   }
+
   const last = shorten(parts.splice(-1)[0], Math.max(1, width - suffix.length));
+
   return `${paint("dim", parts.map((part) => part + separator).join(""))}${paint("bold", last)}${paint(STYLE[change], suffix)}`;
 }
 
 /** The keys of a step, with what they do in short when that is all that fits. */
 function keysLine(step: number, opens: boolean, color: boolean, width: number): string {
   const back = ["databases", "tables", "rows"][step];
+
   const [long, short] = [
     [`open the ${step === 0 ? "table" : "row"}`, `back to the ${back}`],
     ["open", "back"],
   ].map(([open, leave]) =>
     keyLine(color, ["↑↓", step === 2 ? "scroll" : "select"], ...(opens ? [["enter", open] as [string, string]] : []), ["esc", leave])
   );
+
   return ` ${textWidth(long) < width ? long : short}`;
 }
 
@@ -239,18 +290,23 @@ export function diffPage(
   const reading = what === null ? null : loadingLine(what, view.readingSince, now);
   // Laying out a row takes a while when its values are large, and most keys only scroll.
   const from = [table, row, values, table && view.rows.get(tableKey(table.ref)), reading, color, room];
+
   const sections = from.every((part, index) => part === view.drawn.from[index])
     ? view.drawn.sections
     : sectionsOf(view, reading, color, room);
+
   const entries = sections.flatMap((section) => section.entries);
   let next = 0;
+
   /** Every line of the list, with the entry it is of and the titles it stands below. */
   const list = sections.flatMap(({ entries: own, titles }, index) => [
     ...(index > 0 ? [{ entry: -1, text: "", titles: "" }] : []),
     ...(titles === undefined ? [] : [{ entry: -1, text: titles, titles }]),
     ...own.flatMap(({ lines }) => {
       const entry = next;
+
       next += 1;
+
       return lines.map((text) => ({ entry, text, titles: titles ?? "" }));
     }),
   ]);
@@ -263,23 +319,29 @@ export function diffPage(
   const selected = Math.min(place.selected ?? firstRow ?? 0, entries.length - 1);
   const { opens } = entries[selected];
   let top = Math.min(place.top, Math.max(0, list.length - fits));
+
   if (step < 2) {
     top = Math.max(top, list.findLastIndex(({ entry }) => entry === selected) - fits + 1);
     // With the line above it: the titles, or what makes way for them below.
     top = Math.max(0, Math.min(top, list.findIndex(({ entry }) => entry === selected) - 1));
   }
+
   // A lone note is nothing to select.
   const isList = step < 2 && (entries.length > 1 || opens !== undefined);
+
   const shown = list.slice(top, top + fits).map(({ entry, text, titles }, index) => {
     if (index === 0 && top > 0 && titles !== "") {
       return titles;
     }
+
     return isList && entry === selected && text === entries[entry].lines[0]
       ? text.replace(/^ {2}(.*?)(?= {2}|$)/, (_, name: string) => `${paint("cyan", "❯")} ${paint("bold", name)}`)
       : text;
   });
+
   const lastShown = list.slice(0, top + fits).findLast(({ entry }) => entry !== -1)?.entry ?? -1;
   const below = entries.slice(lastShown + 1).reduce((sum, { stands }) => sum + (stands ?? 1), 0);
+
   const lines = [
     crumbsLine(view, paint, room),
     "",
@@ -287,6 +349,7 @@ export function diffPage(
     ...Array.from({ length: Math.max(0, fits - list.length) }, () => ""),
     below > 0 ? paint("dim", `  ↓ ${below.toLocaleString("en-US")} more`) : "",
   ].map((line) => clip(line, room));
+
   return {
     drawn: { entries: entries.length, fits, from, opens, sections, selected },
     lines: [...lines, paint("dim", "─".repeat(width)), clip(keysLine(step, opens !== undefined, color, room), room)],

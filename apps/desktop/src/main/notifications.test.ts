@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const electronMock = vi.hoisted(() => {
   const state = { supported: true, instances: [] as Array<{ spec: unknown; show: ReturnType<typeof vi.fn> }> };
+
   class FakeNotification {
     spec: unknown;
     show = vi.fn();
@@ -13,8 +14,10 @@ const electronMock = vi.hoisted(() => {
       return state.supported;
     }
   }
+
   return { state, FakeNotification };
 });
+
 vi.mock("electron", () => ({ Notification: electronMock.FakeNotification }));
 
 import { notifyDbDown, showNotification } from "./notifications";
@@ -38,6 +41,7 @@ describe("showNotification", () => {
 
   it("constructs and shows the native notification when supported", () => {
     const spec = { title: "Promote complete", body: "done" };
+
     showNotification(spec);
     expect(electronMock.state.instances).toHaveLength(1);
     expect(electronMock.state.instances[0].spec).toBe(spec);

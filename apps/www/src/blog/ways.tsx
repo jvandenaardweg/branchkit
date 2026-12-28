@@ -59,13 +59,15 @@ interface WayProps {
   text: string;
   own?: boolean;
 }
+
 /** Its picture is a still without numbers: the words are right below it. */
 const Way = ({ to, picture, title, text, own }: WayProps) => (
   <a className={own ? "way own" : "way"} href={to}>
-    <Picture size={[400, 196]} className="still in">
+    <Picture size={[400, 196]} still>
       <Lines scene={WAYS[picture]} place={place} />
       {WAYS[picture].things.map(([icon, left, top, ink]) => {
         const [x, y] = place(left, top);
+
         return <Box icon={icon} x={x} y={y} size={58} ink={ink} key={`${left} ${top}`} />;
       })}
     </Picture>

@@ -2,11 +2,11 @@ import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { SITE } from "../home/commands";
+import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import type { ICONS } from "../home/drawing";
 import { articlePath, markdownPath } from "./articles";
 import type { Article } from "./articles";
-import { useDisclosure } from "./disclosure";
 import { articleMarkdown } from "./markdown";
 import { useCopy } from "./use-copy";
 
@@ -33,6 +33,7 @@ export function CopyPage({ article, text }: { article: Article; text: typeof imp
     setOpen(false);
     main.current?.focus({ preventScroll: true });
   };
+
   // The text is made here and not fetched: Safari only lets a page copy right after the tap.
   const copyPage = () => take(articleMarkdown(article, text));
   const label = result && (result.ok ? result.done : "Copy failed");

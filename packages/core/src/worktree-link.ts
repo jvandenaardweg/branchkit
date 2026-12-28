@@ -67,15 +67,19 @@ export interface WorktreeLink {
 export function worktreeLinkFor(identity: WorktreeIdentity & { token: string }, branchId?: string): WorktreeLink {
   const link: WorktreeLink = { worktreePath: identity.path, worktreeToken: identity.token };
   const id = identity.isPrimary ? identity.token : branchId;
+
   if (identity.branch !== null) {
     link.worktreeBranch = identity.branch;
+
     if (id) {
       link.worktreeBranchId = id;
     }
   }
+
   if (identity.repo) {
     link.worktreeRepo = identity.repo;
   }
+
   return link;
 }
 
@@ -87,9 +91,11 @@ export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined
   if (meta.worktreeRepo === SEVERAL_REPOS) {
     return SEVERAL_REPOS;
   }
+
   if (meta.worktreeToken === undefined || meta.worktreeToken === link.worktreeToken) {
     return link.worktreeRepo ?? meta.worktreeRepo;
   }
+
   // From another worktree: of this clone, or it can't be told.
   return meta.worktreeRepo !== undefined && meta.worktreeRepo === link.worktreeRepo ? link.worktreeRepo : SEVERAL_REPOS;
 }
@@ -97,6 +103,7 @@ export function linkedRepo(meta: DbMeta, link: WorktreeLink): string | undefined
 /** What to record of `link` on a database with `meta`. An id that is not known now is kept while the branch is the same. */
 export function recordedLink(meta: DbMeta, link: WorktreeLink): WorktreeLink {
   const known = meta.worktreeBranch === link.worktreeBranch ? meta.worktreeBranchId : undefined;
+
   return { ...link, worktreeBranchId: link.worktreeBranchId ?? known, worktreeRepo: linkedRepo(meta, link) };
 }
 
@@ -116,6 +123,7 @@ const DETACHED_INFIX = "wt_";
 /** Last path segment, tolerant of trailing separators and Windows paths. */
 function baseName(path: string): string {
   const parts = path.split(/[\\/]+/).filter((part) => part.length > 0);
+
   return parts.at(-1) ?? "";
 }
 
@@ -128,14 +136,17 @@ function baseName(path: string): string {
 export function detachedDbNameFor(worktreePath: string, token: string | null, cfg: NamingConfig): string {
   const prefix = `${cfg.devDbPrefix}${DETACHED_INFIX}`;
   const dbName = cutDbNameFor(baseName(worktreePath), prefix);
+
   if (dbName !== prefix) {
     return dbName;
   }
+
   if (token === null) {
     throw new RefusalError(`worktree at ${worktreePath} is detached and its directory name has no letters or digits — check out a branch`, {
       code: "DETACHED_HEAD",
     });
   }
+
   return tokenDbNameFor(token, cfg);
 }
 
@@ -208,13 +219,16 @@ function followsLink(db: SeenDb, branch: string | null, context: LinkContext): b
   if (isLeftOverFor(db, branch)) {
     return false;
   }
+
   const own = branchNow(db.meta, context.localBranches);
+
   return branch === null || own === undefined || own === branch || !context.localBranches?.has(own);
 }
 
 /** The database that belongs to `branch` by the id it carries: the one linked under its current name, else one from before a rename. */
 export function dbOfBranch<D extends DbWithMeta>(branch: string, dbs: readonly D[], localBranches?: LocalBranches): D | undefined {
   const own = dbs.filter((db) => branchById(db.meta, localBranches) === branch);
+
   return own.find((db) => db.meta.worktreeBranch === branch) ?? own[0];
 }
 
@@ -226,6 +240,7 @@ export function dbNameOfBranch(branch: string, dbs: readonly DbWithMeta[], cfg: 
   const name = devDbNameForBranch(branch, cfg);
   const cut = cutDbNameFor(branch, cfg.devDbPrefix);
   const isIts = (db: DbWithMeta): boolean => db.name === cut && isMadeForBranch(db) && [undefined, branch].includes(db.meta.worktreeBranch);
+
   return !dbs.some((db) => db.name === name) && dbs.some(isIts) ? cut : name;
 }
 
@@ -240,6 +255,7 @@ function otherBaseOf(db: DbWithMeta, dbs: readonly DbWithMeta[], cfg: NamingConf
       isWorktreeCloneDbName(name, cfg) &&
       (db.name === name || db.name === meta.clonedFrom || db.meta.clonedFrom === name)
   );
+
   return snapshot && (snapshot.meta.clonedFrom ?? snapshot.name);
 }
 
@@ -288,14 +304,17 @@ export function matchWorktreeDb(
 ): WorktreeDbMatch {
   const { token } = identity;
   const { localBranches } = context;
+
   const byId =
     branchOverride === undefined && identity.branch !== null && !(identity.isPrimary && token === null)
       ? dbOfBranch(identity.branch, dbs, localBranches)
       : undefined;
+
   if (branchOverride === undefined && token !== null) {
     const linked = dbs.filter((db) => db.meta.worktreeToken === token && !db.usedElsewhere);
     const onBranch = linked.filter((db) => (branchNow(db.meta, localBranches) ?? null) === identity.branch);
     const current = onBranch.find((db) => (db.meta.worktreeBranch ?? null) === identity.branch) ?? onBranch[0];
+
     if (!current && identity.branch === null && linked.length > 1) {
       // Each belongs to a branch this worktree had checked out, and nothing says which one is meant.
       throw new RefusalError(
@@ -303,75 +322,95 @@ export function matchWorktreeDb(
         { code: "DETACHED_HEAD" }
       );
     }
+
     // What the id says goes before the guess that a branch which is gone was renamed to this one.
     const followed = current ?? (byId ? undefined : linked.find((db) => followsLink(db, identity.branch, context)));
+
     if (followed) {
       const was = followed.meta.worktreeBranch;
       const renamedFrom = was !== undefined && identity.branch !== null && was !== identity.branch ? was : null;
+
       return { dbName: followed.name, kind: "linked", renamedFrom };
     }
   }
+
   const branch = branchOverride ?? identity.branch;
   const derived = branch === null ? detachedDbNameFor(identity.path, token, cfg) : dbNameOfBranch(branch, dbs, cfg);
   const existing = byId ?? dbs.find((db) => db.name === derived);
+
   if (!existing) {
     return { dbName: derived, kind: "new" };
   }
+
   const dbName = existing.name;
   const holder = existing.meta.worktreeToken;
+
   const held =
     branchOverride === undefined &&
     holder !== undefined &&
     holder !== token &&
     context.liveWorktrees.has(holder) &&
     followsLink(existing, context.liveWorktrees.get(holder) ?? null, context);
+
   const recorded = existing.meta.worktreeBranch;
   const owner = branchOverride === undefined ? branchById(existing.meta, localBranches) : undefined;
   const isOthers = owner !== undefined && owner !== branch;
   const otherBase = otherBaseOf(existing, dbs, cfg);
   const isMade = isMadeForBranch(existing);
   const isLeftOver = branchOverride === undefined && isLeftOverFor(existing, branch);
+
   if (isMade && !(existing.usedElsewhere || isLeftOver || held || isOthers || otherBase !== undefined)) {
     return owner === undefined || owner === recorded ? { dbName, kind: "adopted" } : { dbName, kind: "adopted", renamedFrom: recorded };
   }
+
   if (branch === null && token !== null) {
     const fallback = dbs.find((db) => db.name === tokenDbNameFor(token, cfg));
+
     if (fallback?.usedElsewhere) {
       throw usedElsewhereError(fallback, "check out a branch");
     }
+
     return { dbName: tokenDbNameFor(token, cfg), kind: fallback ? "adopted" : "new" };
   }
+
   if (otherBase !== undefined) {
     throw new RefusalError(`refusing to use "${dbName}": it is of another project, whose base is ${otherBase} — rename this branch`, {
       code: "NAME_TAKEN",
     });
   }
+
   if (existing.meta.shadowOf !== undefined) {
     throw new RefusalError(`refusing to use "${dbName}": it is the shadow database of "${existing.meta.shadowOf}" — rename this branch`, {
       code: "NAME_TAKEN",
     });
   }
+
   if (!isMade) {
     throw new RefusalError(
       `refusing to use "${dbName}": nothing records that Branchkit made it, so it can hold something of yours — rename this branch, or rename or drop that database`,
       { code: "NAME_TAKEN" }
     );
   }
+
   if (existing.usedElsewhere) {
     throw usedElsewhereError(existing, branch === null ? "check out a branch" : "rename this branch");
   }
+
   if (isLeftOver) {
     throw new RefusalError(
       `refusing to use "${dbName}": it is left over from the branch ${recorded}, which was deleted — prune it, or rename this branch`,
       { code: "NAME_TAKEN" }
     );
   }
+
   if (isOthers && (!held || dbNameOfBranch(owner, dbs, cfg) !== dbName)) {
     const before = owner === recorded ? "" : `, which was called ${recorded} before`;
+
     throw new RefusalError(`refusing to use "${dbName}": it is the database of the branch ${owner}${before} — rename this branch`, {
       code: "NAME_TAKEN",
     });
   }
+
   throw heldElsewhere(dbName, existing.meta);
 }
 
@@ -399,6 +438,7 @@ export interface ListedWorktree extends WorktreeIdentity {
 /** The {@link LinkContext} of a worktree listing (plus the repo's local branches, when known). */
 export function linkContextOf(worktrees: readonly ListedWorktree[], localBranches?: LocalBranches): LinkContext {
   const liveWorktrees = new Map(worktrees.flatMap((w) => (w.token === null ? [] : [[w.token, w.branch] as const])));
+
   return localBranches === undefined ? { liveWorktrees } : { liveWorktrees, localBranches };
 }
 
@@ -416,19 +456,24 @@ export function assignWorktreeDbs<W extends ListedWorktree>(
 ): Map<string, W> {
   const context = linkContextOf(worktrees, localBranches);
   const byDb = new Map<string, W>();
+
   for (const worktree of worktrees) {
     if (worktree.isMain && worktree.token === null) {
       continue;
     }
+
     let match: WorktreeDbMatch;
+
     try {
       match = matchWorktreeDb(worktree, dbs, context, cfg);
     } catch {
       continue;
     }
+
     if (match.kind !== "new" && !byDb.has(match.dbName)) {
       byDb.set(match.dbName, worktree);
     }
   }
+
   return byDb;
 }

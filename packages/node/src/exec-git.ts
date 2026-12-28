@@ -21,19 +21,27 @@ export const askingGitOnce =
   (...args) =>
     answers.run(new Map(), () => fn(...args));
 
+/** Far more than any answer: by itself Node stops a program after 1 MB, which the log of a large repository can have. */
+const MAX_ANSWER = 1 << 28;
+
 /** Run git with `args`, which name the folder, whatever repository the environment names. Whatever does more than answer has to say so. */
 export async function execGit(args: string[], options?: { changes: true; env?: NodeJS.ProcessEnv; timeout?: number }): Answer {
   const { env, timeout } = options ?? {};
-  const run = (): Answer => execFileAsync(gitProgram(env), args, { env: gitEnv(env), timeout });
+  const run = (): Answer => execFileAsync(gitProgram(env), args, { env: gitEnv(env), maxBuffer: MAX_ANSWER, timeout });
   const known = answers.getStore();
+
   if (known === undefined) {
     return run();
   }
+
   if (options?.changes) {
     return run().finally(() => known.clear());
   }
+
   const question = args.join("\0");
   const answer = known.get(question) ?? run();
+
   known.set(question, answer);
+
   return answer;
 }

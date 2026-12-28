@@ -60,6 +60,7 @@ describe("fetch-service default instance", () => {
   it("start() fetches immediately, re-arms on the real timer at the project's interval, and stop() cancels it", async () => {
     vi.useFakeTimers();
     const intervalMs = 15 * 60_000;
+
     H.projects = [project("b1", 15)];
 
     fetchService.start();

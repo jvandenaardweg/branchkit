@@ -23,6 +23,7 @@ async function unlessAbsent<T>(value: Promise<T>): Promise<T | null> {
     if (["ENOENT", "ENOTDIR"].includes(String((error as NodeJS.ErrnoException).code))) {
       return null;
     }
+
     throw error;
   }
 }
@@ -33,7 +34,9 @@ async function readAdminDir(adminDir: string): Promise<{ branch: string | null; 
     unlessAbsent(readFile(join(adminDir, "gitdir"), "utf8")),
     unlessAbsent(readFile(join(adminDir, WORKTREE_TOKEN_FILE), "utf8")),
   ]);
+
   const pointer = gitdir?.trim() ?? "";
+
   return {
     branch: await rebasingBranch(adminDir),
     path: pointer === "" ? adminDir : dirname(resolve(adminDir, pointer)),
@@ -51,21 +54,26 @@ export async function listWorktreeRecords(repoDir: string): Promise<{ repo: stri
   const adminRoot = join(main.commonDir, "worktrees");
   const entries = (await unlessAbsent(readdir(adminRoot))) ?? [];
   const admins = await Promise.all(entries.map((entry) => readAdminDir(join(adminRoot, entry))));
+
   const records = listed.map(({ branch, path, prunable }, index): WorktreeRecord => {
     const isMain = index === 0;
     const admin = isMain ? main : (admins.find((candidate) => candidate.path === path) ?? { branch: null, token: null });
     const there = isMain || (!prunable && existsSync(join(path, ".git")));
+    const missing = prunable ? "gone" : "absent";
+
     return {
       branch: branch ?? admin.branch,
-      folder: there ? "there" : prunable ? "gone" : "absent",
+      folder: there ? "there" : missing,
       isMain,
       path,
       token: admin.token,
     };
   });
+
   // One git does not list under that path still holds its database.
   const unlisted = admins.filter((admin) => !listed.some((record) => record.path === admin.path));
   const worktrees = [...records, ...unlisted.map((admin): WorktreeRecord => ({ ...admin, folder: "gone", isMain: false }))];
+
   return { repo: await readRepoId(main.commonDir), worktrees };
 }
 
@@ -77,6 +85,7 @@ export async function worktreeStillAt(path: string, token: string): Promise<"clo
   try {
     // Without a .git of its own the folder is a leftover, and git would answer for the repo around it.
     const present = (await unlessAbsent(lstat(join(path, ".git")))) !== null;
+
     return present && (await readWorktreeIdentity(path)).token === token ? "clone" : null;
   } catch {
     return "unreadable";
@@ -102,37 +111,49 @@ const gitDirIn = (id: string): string => id.slice(id.indexOf("@") + 1);
 export async function seenFromClone<D extends DbWithMeta>(dbs: readonly D[], repoDir: string): Promise<Array<D & SeenDb>> {
   let branches: Awaited<ReturnType<typeof readBranches>>;
   let here: string;
+
   try {
     [branches, here] = await Promise.all([readBranches(repoDir), readCommonDir(repoDir).then((commonDir) => realpath(commonDir))]);
   } catch {
     return dbs.map((db) => ({ ...db, ...UNMARKED }));
   }
+
   // The records also have a branch without commits, which git does not list.
   const { localBranches, records } = branches;
+
   const otherClone = ({ meta: { worktreeRepo } }: D): string | null => {
     const clone = worktreeRepo === undefined || worktreeRepo === SEVERAL_REPOS ? here : gitDirIn(worktreeRepo);
+
     return clone === here ? null : clone;
   };
+
   const clones = [...new Set(dbs.map(otherClone))].filter((clone) => clone !== null);
   const contexts = new Map(await Promise.all(clones.map(async (clone) => [clone, await linkContextAt(clone)] as const)));
+
   const isDeleted = ({ worktreeBranch: branch, worktreeBranchId: id }: DbMeta): boolean =>
     branch !== undefined && id !== undefined && gitDirIn(id) === here && !localBranches.has(branch) && carriersOf(id, records).length === 0;
+
   return dbs.map((db) => {
     const { meta, name } = db;
     const { worktreeBranchId: id, worktreeToken: token } = meta;
     const there = contexts.get(otherClone(db) ?? "");
+
     const isUsed =
       there !== undefined &&
       ((token !== undefined && there.liveWorktrees.has(token)) ||
         (isOfPrimary(meta) && branchOfPrimary(name, meta, there.localBranches) !== undefined));
+
     if (isUsed) {
       return { ...db, ...UNMARKED, usedElsewhere: true };
     }
+
     if (isDeleted(meta)) {
       return { ...db, ...UNMARKED, branchDeleted: true };
     }
+
     const movedId = id === undefined || existsSync(gitDirIn(id)) ? null : `${id.split("@")[0]}@${here}`;
     const isOurs = movedId !== null && carriersOf(movedId, localBranches).length > 0;
+
     return { ...db, ...UNMARKED, meta: isOurs ? { ...meta, worktreeBranchId: movedId } : meta };
   });
 }

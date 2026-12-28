@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 
 import { availablePgMajorsAt, pgPlatformArchDir } from "@branchkit/node/pg-tool-runner";
 
-export interface PgTools {
+interface PgTools {
   rootDir: string;
   /** All tool majors present under rootDir, ascending. */
   majors: number[];
@@ -41,6 +41,7 @@ function systemMajor(pgDump: string): number | null {
   try {
     const out = execFileSync(pgDump, ["--version"], { encoding: "utf8" });
     const match = out.match(/(\d+)(?:\.\d+)?\s*(?:\(|$|\s)/) ?? out.match(/(\d+)\.\d+/);
+
     return match ? Number(match[1]) : null;
   } catch {
     return null;
@@ -50,6 +51,7 @@ function systemMajor(pgDump: string): number | null {
 export function resolvePgTools(): PgTools | null {
   const bundledRoot = bundledPgRoot();
   const bundledMajors = availablePgMajorsAt(bundledRoot);
+
   if (bundledMajors.length > 0) {
     return { rootDir: bundledRoot, majors: bundledMajors };
   }
@@ -57,15 +59,19 @@ export function resolvePgTools(): PgTools | null {
   const pgDump = whichTool("pg_dump");
   const pgRestore = whichTool("pg_restore");
   const major = pgDump ? systemMajor(pgDump) : null;
+
   if (!pgDump || !pgRestore || major === null) {
     return null;
   }
+
   // Synthesize the `<root>/<major>/bin/{pg_dump,pg_restore}` layout the runner expects.
   const rootDir = mkdtempSync(join(tmpdir(), "branchkit-e2e-tools-"));
   const binDir = join(rootDir, String(major), "bin");
+
   mkdirSync(binDir, { recursive: true });
   symlinkSync(pgDump, join(binDir, "pg_dump"));
   symlinkSync(pgRestore, join(binDir, "pg_restore"));
+
   return { rootDir, majors: [major] };
 }
 

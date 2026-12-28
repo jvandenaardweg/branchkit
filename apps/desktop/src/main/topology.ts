@@ -77,7 +77,9 @@ async function readSnapshotDrift(
   if (baseApplied === null || !snapshotExists || !deps.adapter.guardsPromote) {
     return null;
   }
+
   const snapshotApplied = await deps.adapter.listAppliedMigrations(deps.connector, deps.naming.snapshotDbName, journalDirs);
+
   return snapshotApplied && snapshotDrift(baseApplied, snapshotApplied);
 }
 
@@ -97,20 +99,27 @@ async function migrationDiffCountsFor(
   if (!migrations.guarded || migrations.state === "unknown") {
     return null;
   }
+
   const worktreeMigrationsDir = adapter.migrationsDir(worktreeDir);
+
   if (worktreeMigrationsDir === null) {
     return null;
   }
+
   const tasks = [...migrations.ahead, ...migrations.pending].map((name) =>
     cachedMigrationScan(worktreeMigrationsDir, name, () => adapter.readMigrationSql(worktreeDir, name))
   );
+
   const mainMigrationsDir = mainDir === null ? null : adapter.migrationsDir(mainDir);
+
   if (mainMigrationsDir !== null && mainDir !== null) {
     for (const name of migrations.behind) {
       tasks.push(cachedMigrationScan(mainMigrationsDir, name, () => adapter.readMigrationSql(mainDir, name)));
     }
   }
+
   const scans = await Promise.all(tasks);
+
   return sumCounts(scans.map((scan) => scan.counts));
 }
 
@@ -119,22 +128,26 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
 
   let reachable = true;
   let error: string | undefined;
+
   // Stage 1: the two independent data sources — the Postgres catalog and git's
   // worktree list — with the same per-source degradation as before.
   const [databases, worktrees, localBranches] = await Promise.all([
     deps.listDatabases().catch((err) => {
       reachable = false;
       error = err instanceof Error ? err.message : "Postgres is unreachable";
+
       return [] as CatalogDb[];
     }),
     deps.listWorktrees().catch(() => [] as WorktreeInfo[]),
     deps.listLocalBranches().catch(() => undefined),
   ]);
+
   const byName = new Map(databases.map((db) => [db.name, db]));
   // Which database each worktree has: the one linked to it (so a renamed branch keeps
   // its database), else the one its branch derives — core's rule, as the CLIs apply it.
   const listed = worktrees.map((wt) => ({ ...wt, token: "token" in wt ? (wt.token ?? null) : null }));
   const metas = await deps.seenFromClone(databases.map((db) => ({ meta: parseDbMeta(db.comment), name: db.name })));
+
   const dbByWorktreePath = new Map(
     [...assignWorktreeDbs(listed, metas, deps.naming, localBranches)].map(([dbName, wt]) => [wt.path, dbName])
   );
@@ -148,6 +161,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // Base applied migrations are fetched once and shared between snapshotDrift and
   // baseMigrationStatus to avoid a redundant database query.
   const baseJournalDirs = mainWorktree ? [mainWorktree.path] : undefined;
+
   const [baseApplied, mainOnDisk, baseRef, lastFetchedAt] = await Promise.all([
     baseDb && deps.adapter.guardsPromote
       ? deps.adapter.listAppliedMigrations(deps.connector, baseDbName, baseJournalDirs)
@@ -178,6 +192,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // Base migration status: pending = committed on the default branch but not applied.
   const defaultBranch = baseRef?.replace(/^origin\//, "") ?? null;
   const defaultBranchWorktree = defaultBranch ? worktrees.find((wt) => wt.branch === defaultBranch) : null;
+
   const baseMigrationStatus: BaseMigrationStatus | null = deps.adapter.guardsPromote
     ? {
         canMigrate: deps.adapter.migrateCommand !== null,
@@ -190,6 +205,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   // from an unresolvable ref must read as unknown, not as "origin has no migrations".
   const originKnown = Boolean(baseRef && mainWorktree && deps.adapter.guardsPromote);
   const originMigrations = originKnown ? defaultBranchMigrations : undefined;
+
   const mainCheckoutStatus: MainCheckoutStatus | null =
     originKnown && baseRef
       ? { defaultBranch: baseRef, drift: mainCheckoutDrift(mainOnDisk, defaultBranchMigrations), lastFetchedAt }
@@ -210,6 +226,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   });
 
   const base = baseDb ? makeBaseLike(baseDb, null, null) : null;
+
   const snapshot = snapshotDb
     ? makeBaseLike(snapshotDb, drift, snapshotDataFreshness(parseDbMeta(snapshotDb.comment), baseDb?.writes ?? null))
     : null;
@@ -234,12 +251,15 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   const leftOver = isUnused ? await deps.leftOver(metas) : new Map<string, Doubt | null>();
   const orphans: OrphanNode[] = [];
   const unclaimed: UnclaimedNode[] = [];
+
   for (const db of databases) {
     const doubt = leftOver.get(db.name);
+
     // `unknown` says nothing about this database, which a worktree here may well use.
     if (doubt === undefined || doubt?.reason === "unknown" || used.has(db.name)) {
       continue;
     }
+
     const node: OrphanNode = {
       connectionString: deps.connectionStringForDb(db.name),
       connections: db.connections,
@@ -247,6 +267,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       name: db.name,
       sizeLabel: formatSize(db.sizeBytes),
     };
+
     if (doubt === null) {
       orphans.push(node);
     } else {
@@ -255,6 +276,7 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
   }
 
   const nameOf = (branch: string): string => dbNameOfBranch(branch, metas, deps.naming);
+
   const slugCollisions = findSlugCollisions(
     linkedWorktrees.flatMap((wt) => (wt.branch ? [wt.branch] : [])),
     nameOf
@@ -267,10 +289,12 @@ export async function buildTopology(deps: TopologyDeps): Promise<TopologyGraph> 
       const dbName = dbByWorktreePath.get(wt.path) ?? (byName.has(derived) ? "" : derived);
       const db = dbName ? byName.get(dbName) : undefined;
       const dbExists = Boolean(db);
+
       const [assessment, gitInfo] = await Promise.all([
         readMigrationStatus({ connector: deps.connector, migrations: deps.adapter }, dbExists ? dbName : null, wt.path, reference),
         deps.getWorktreeGitInfo(wt.path, baseRef),
       ]);
+
       const migrations: MigrationStatus = { ...assessment, guarded: deps.adapter.guardsPromote };
       const migrationDiffCounts = await migrationDiffCountsFor(deps.adapter, mainWorktree?.path ?? null, wt.path, migrations);
       const collisionGroup = wt.branch ? slugCollisions.get(nameOf(wt.branch)) : undefined;

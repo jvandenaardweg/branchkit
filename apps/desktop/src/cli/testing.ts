@@ -14,7 +14,7 @@ import type { CliProjectEntry } from "./config";
 import type { CliContext } from "./context";
 import type { CliIo } from "./output";
 
-export type Call = [string, ...unknown[]];
+type Call = [string, ...unknown[]];
 
 export function entry(overrides: Partial<CliProjectEntry> = {}): CliProjectEntry {
   return {
@@ -57,6 +57,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
   const calls: Call[] = [];
   const pg = new FakePg();
   const cliEntry = options.entry ?? entry();
+
   const context: CliContext = {
     connectionString: "postgres://u@h/app_dev",
     connectionStringForDb: (db) => `postgres://u@h/${db}`,
@@ -64,27 +65,34 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     mainWorktreeRoot: cliEntry.repoDir,
     ctx: { connector: pg, tools: pg, naming: cliEntry.naming, migrations: options.adapter ?? new NoneAdapter(), onEvent: () => {} },
   };
+
   const deps: CommandDeps = {
     buildCliContext: (startDir, url) => {
       calls.push(["context", startDir, url]);
+
       return Promise.resolve(context);
     },
     confirm: (prompt, yes) => {
       calls.push(["confirm", prompt, yes]);
+
       return Promise.resolve(yes || (options.confirmAnswer ?? true));
     },
     fetchOrigin: (repoDir) => {
       calls.push(["fetchOrigin", repoDir]);
+
       return options.fetchError ? Promise.reject(options.fetchError) : Promise.resolve({ refUpdates: [] });
     },
     getBranchForPath: () => Promise.resolve(options.branch === undefined ? "feature/foo" : options.branch),
     git: (args) => {
       const key = args.join(" ");
+
       calls.push(["git", key]);
       const result = Object.entries(options.gitResults ?? {}).find(([prefix]) => key.includes(prefix))?.[1];
+
       if (result instanceof Error) {
         return Promise.reject(result);
       }
+
       return Promise.resolve(result ?? "");
     },
     getRebasingBranch: () => Promise.resolve(null),
@@ -106,6 +114,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
     readStdin: () => Promise.resolve(options.stdin ?? ""),
     resolveOriginMigrations: (_adapter, mainWorktreePath) => {
       calls.push(["resolveOriginMigrations", mainWorktreePath]);
+
       return Promise.resolve(
         options.originMigrations == null
           ? { defaultBranch: null, lastFetchedAt: null, migrations: null }
@@ -113,6 +122,7 @@ export function fakeDeps(options: FakeOptions = {}): { deps: CommandDeps; pg: Fa
       );
     },
   };
+
   return { deps, pg, calls };
 }
 
@@ -130,6 +140,7 @@ export function seedWorktreeDb(pg: FakePg, name = "app_wt_feature_foo"): void {
 
 export function collectPrint(): { print: Print; lines: string[] } {
   const lines: string[] = [];
+
   return { print: (line) => lines.push(line), lines };
 }
 
@@ -141,6 +152,7 @@ export function fakeIo(opts: { colorEnabled?: boolean; columns?: number; isTTY?:
 } {
   const out: string[] = [];
   const err: string[] = [];
+
   return {
     err,
     io: {

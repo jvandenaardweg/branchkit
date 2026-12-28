@@ -15,21 +15,27 @@ export function editField({ cursor, value }: Field, key: Key): Field {
   if (key.ctrl && key.name === "u") {
     return { cursor: 0, value: "" };
   }
+
   if (key.name === "left" || key.name === "right") {
     return { cursor: Math.max(0, Math.min(value.length, cursor + (key.name === "left" ? -1 : 1))), value };
   }
+
   if (key.name === "home" || (key.ctrl && key.name === "a")) {
     return { cursor: 0, value };
   }
+
   if (key.name === "end" || (key.ctrl && key.name === "e")) {
     return { cursor: value.length, value };
   }
+
   if (key.name === "backspace") {
     return cursor === 0 ? { cursor, value } : { cursor: cursor - 1, value: value.slice(0, cursor - 1) + value.slice(cursor) };
   }
+
   if (key.name === "delete") {
     return { cursor, value: value.slice(0, cursor) + value.slice(cursor + 1) };
   }
+
   return !key.ctrl && key.sequence && key.sequence.length === 1 && key.sequence >= " "
     ? { cursor: cursor + 1, value: value.slice(0, cursor) + key.sequence + value.slice(cursor) }
     : { cursor, value };
@@ -43,29 +49,37 @@ export function fieldText(value: string, cursor: number, room: number, paint: Pa
   const cells = graphemes(`${value} `);
   const size = Math.max(3, room);
   let offset = 0;
+
   const at = cells.findIndex((cell) => {
     offset += cell.length;
+
     return offset > cursor;
   });
+
   const widthOf = (from: number, to: number): number => textWidth(cells.slice(from, to).join(""));
   // The cursor is never on a cell that an ellipsis replaces: the window keeps one cell on either side of it.
   let start = 0;
   let end = cells.length;
+
   if (widthOf(start, end) > size) {
     while (start < at && widthOf(start, at + 2) > size) {
       start += 1;
     }
+
     end = Math.min(cells.length, at + 2);
+
     while (end < cells.length && widthOf(start, end + 1) <= size) {
       end += 1;
     }
   }
+
   return cells
     .slice(start, end)
     .map((cell, index, window) => {
       if (start + index === at) {
         return paint("inverse", cell);
       }
+
       return (index === 0 && start > 0) || (index === window.length - 1 && end < cells.length) ? "…" : cell;
     })
     .join("");

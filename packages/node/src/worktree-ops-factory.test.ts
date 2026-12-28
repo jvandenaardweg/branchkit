@@ -15,12 +15,14 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./migration-factory", () => ({ buildMigrationAdapter: mocks.buildMigrationAdapter }));
+
 vi.mock("./pg-client", () => ({
   createDbLock: mocks.createDbLock,
   createPooledConnector: mocks.createPooledConnector,
   databaseSizeBytes: mocks.databaseSizeBytes,
   serverMajorVersion: mocks.serverMajorVersion,
 }));
+
 vi.mock("./pg-tool-runner", () => ({ createPgToolRunnerAt: mocks.createPgToolRunnerAt }));
 
 import { createLazyPgToolRunner, createWorktreeOpsContext } from "./worktree-ops-factory";
@@ -46,11 +48,13 @@ describe("createLazyPgToolRunner", () => {
     expect(mocks.serverMajorVersion).toHaveBeenCalledTimes(1);
     expect(mocks.serverMajorVersion).toHaveBeenCalledWith(CONNECTOR);
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledTimes(1);
+
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
       serverMajor: 16,
       signal,
       sourceSizeBytes: expect.any(Function),
     });
+
     expect(mocks.runnerDumpRestore).toHaveBeenCalledWith("app_snap", "app_wt_x", expect.any(Function));
 
     await tools.dumpRestore("app_snap", "app_wt_y", () => {});
@@ -70,12 +74,15 @@ describe("createLazyPgToolRunner", () => {
 
   it("wires the progress size probe to databaseSizeBytes over the given connector", async () => {
     const tools = createLazyPgToolRunner(CONNECTION, CONNECTOR, { pgRootDir: "/pg/root" });
+
     await tools.dumpRestore("a", "b", () => {});
 
     mocks.databaseSizeBytes.mockResolvedValue(42);
+
     const { sourceSizeBytes } = mocks.createPgToolRunnerAt.mock.calls[0][2] as {
       sourceSizeBytes: (db: string) => Promise<number | null>;
     };
+
     await expect(sourceSizeBytes("app_dev")).resolves.toBe(42);
     expect(mocks.databaseSizeBytes).toHaveBeenCalledWith(CONNECTOR, "app_dev");
   });
@@ -93,7 +100,9 @@ describe("createWorktreeOpsContext", () => {
 
   it("assembles the connector, lazy tools, naming, adapter and event sink into one context", async () => {
     const onSnapshotRebuildStart = () => {};
+
     const withLock = () => {};
+
     mocks.createDbLock.mockReturnValue(withLock);
     const { connector, ctx } = createWorktreeOpsContext({ ...OPTS, onSnapshotRebuildStart });
 
@@ -112,6 +121,7 @@ describe("createWorktreeOpsContext", () => {
 
     // The tools are the lazy runner over this same connector and root.
     await ctx.tools.dumpRestore("a", "b", () => {});
+
     expect(mocks.createPgToolRunnerAt).toHaveBeenCalledWith("/pg/root", CONNECTION, {
       serverMajor: 16,
       sourceSizeBytes: expect.any(Function),
@@ -121,12 +131,14 @@ describe("createWorktreeOpsContext", () => {
   it("builds the snapshot sync on the same connection string and tools", async () => {
     const sync = { check: vi.fn(), readPoint: vi.fn(), readStartPoint: vi.fn(), update: vi.fn() };
     const snapshotSync = vi.fn(() => sync);
+
     mocks.runnerDumpSchema.mockResolvedValue("CREATE TABLE t ();");
     const { ctx } = createWorktreeOpsContext({ ...OPTS, snapshotSync });
 
     expect(ctx.snapshotSync).toBe(sync);
     expect(snapshotSync).toHaveBeenCalledWith(CONNECTION, expect.any(Function));
     const [, dumpSchema] = snapshotSync.mock.calls[0] as unknown as [string, (db: string) => Promise<string>];
+
     await expect(dumpSchema("app_dev")).resolves.toBe("CREATE TABLE t ();");
     expect(mocks.runnerDumpSchema).toHaveBeenCalledWith("app_dev");
   });

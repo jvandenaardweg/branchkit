@@ -36,7 +36,7 @@ export interface ConstraintDiff {
 }
 
 /** An index that backs no constraint, matched by definition like a constraint. */
-export interface IndexDiff {
+interface IndexDiff {
   change: "added" | "removed";
   /** What follows `USING`, e.g. `btree (coupon_id)`. */
   definition: string;
@@ -52,7 +52,7 @@ export interface TableSchemaDiff {
   ref: DataDiffTableRef;
 }
 
-export interface EnumDiff {
+interface EnumDiff {
   change: SchemaChange;
   name: string;
   schema: string;
@@ -141,6 +141,7 @@ async function readSchema(client: SqlClient): Promise<SchemaShape> {
   await pinSession(client);
   await client.query("SET search_path = public");
   const tables = new Map<string, TableShape>();
+
   const columns = await client.query<{
     name: string;
     not_null: boolean;
@@ -149,24 +150,34 @@ async function readSchema(client: SqlClient): Promise<SchemaShape> {
     type: string;
     value: string | null;
   }>(COLUMNS_SQL);
+
   for (const row of columns.rows) {
     const ref = { schema: row.schema, table: row.tbl };
+
     if (isBookkeepingTable(ref)) {
       continue;
     }
+
     const table = tables.get(tableKey(ref)) ?? { columns: new Map<string, ColumnShape>(), constraints: [], indexes: [], ref };
+
     table.columns.set(row.name, { default: row.value, notNull: row.not_null, type: row.type });
     tables.set(tableKey(ref), table);
   }
+
   const constraints = await client.query<{ columns: string[]; definition: string; schema: string; tbl: string }>(CONSTRAINTS_SQL);
+
   for (const { columns: on, definition, schema, tbl } of constraints.rows) {
     tables.get(tableKey({ schema, table: tbl }))?.constraints.push({ columns: on, definition });
   }
+
   const indexes = await client.query<{ definition: string; is_unique: boolean; schema: string; tbl: string }>(INDEXES_SQL);
+
   for (const { definition, is_unique, schema, tbl } of indexes.rows) {
     tables.get(tableKey({ schema, table: tbl }))?.indexes.push({ definition, unique: is_unique });
   }
+
   const enums = await client.query<{ name: string; schema: string; values: string[] }>(ENUMS_SQL);
+
   return { enums: new Map(enums.rows.map((row) => [tableKey({ schema: row.schema, table: row.name }), row])), tables };
 }
 
@@ -176,12 +187,16 @@ const sameColumn = (a: ColumnShape, b: ColumnShape): boolean => a.type === b.typ
 function diffColumns(base: Map<string, ColumnShape>, branch: Map<string, ColumnShape>): ColumnDiff[] {
   const here = [...branch].flatMap(([name, shape]): ColumnDiff[] => {
     const before = base.get(name) ?? null;
+
     if (before !== null && sameColumn(before, shape)) {
       return [];
     }
+
     return [{ base: before, branch: shape, change: before === null ? "added" : "changed", name }];
   });
+
   const gone = [...base].filter(([name]) => !branch.has(name));
+
   return [...here, ...gone.map(([name, shape]): ColumnDiff => ({ base: shape, branch: null, change: "removed", name }))];
 }
 
@@ -189,14 +204,20 @@ function diffColumns(base: Map<string, ColumnShape>, branch: Map<string, ColumnS
 function diffByKey<T>(base: T[], branch: T[], key: (item: T) => string): Array<T & { change: "added" | "removed" }> {
   const inBase = new Set(base.map(key));
   const inBranch = new Set(branch.map(key));
+
   return [
     ...branch.filter((item) => !inBase.has(key(item))).map((item) => ({ ...item, change: "added" as const })),
     ...base.filter((item) => !inBranch.has(key(item))).map((item) => ({ ...item, change: "removed" as const })),
   ];
 }
 
-const changeOf = (base: unknown, branch: unknown): SchemaChange =>
-  base === undefined ? "added" : branch === undefined ? "removed" : "changed";
+function changeOf(base: unknown, branch: unknown): SchemaChange {
+  if (base === undefined) {
+    return "added";
+  }
+
+  return branch === undefined ? "removed" : "changed";
+}
 
 /** The union of both sides' keys, sorted as the catalog queries sort: by schema, then name. */
 const unionKeys = (base: Map<string, unknown>, branch: Map<string, unknown>): string[] =>
@@ -210,20 +231,24 @@ function diffSchemas(base: SchemaShape, branch: SchemaShape): SchemaDiff {
     const columns = diffColumns(before?.columns ?? new Map(), after?.columns ?? new Map());
     const constraints = diffByKey<Constraint>(before?.constraints ?? [], after?.constraints ?? [], (item) => item.definition);
     const indexes = diffByKey<Index>(before?.indexes ?? [], after?.indexes ?? [], (item) => `${item.unique} ${item.definition}`);
+
     return columns.length + constraints.length + indexes.length === 0
       ? []
       : [{ change: changeOf(before, after), columns, constraints, indexes, ref }];
   });
+
   const enums = unionKeys(base.enums, branch.enums).flatMap((key): EnumDiff[] => {
     const before = base.enums.get(key);
     const after = branch.enums.get(key);
     const valuesOnlyInBase = missingFrom(after?.values ?? [], before?.values ?? []);
     const valuesOnlyInBranch = missingFrom(before?.values ?? [], after?.values ?? []);
     const { name, schema } = (after ?? before) as { name: string; schema: string };
+
     return valuesOnlyInBase.length + valuesOnlyInBranch.length === 0
       ? []
       : [{ change: changeOf(before, after), name, schema, valuesOnlyInBase, valuesOnlyInBranch }];
   });
+
   return { enums, tables };
 }
 
@@ -233,5 +258,6 @@ export async function computeSchemaDiff(connector: PgConnector, baseDb: string, 
   assertSafeIdentifier("branchDbName", branchDb);
   const [base, branch] = await Promise.all([connector.withClient(baseDb, readSchema), connector.withClient(branchDb, readSchema)]);
   const tables = new Map([...base.tables, ...branch.tables]);
+
   return { diff: diffSchemas(base, branch), tables: [...tables.values()].map((table) => table.ref) };
 }

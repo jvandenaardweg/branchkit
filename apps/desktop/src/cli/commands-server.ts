@@ -28,6 +28,7 @@ export interface ServerCommandArgs extends CommandArgs {
 
 async function projectContext(args: ServerCommandArgs, deps: CommandDeps): Promise<{ cli: CliContext; startDir: string }> {
   const startDir = resolve(args.repo ?? process.cwd());
+
   return { cli: await deps.buildCliContext(startDir, args.url, args.onEvent), startDir };
 }
 
@@ -35,6 +36,7 @@ async function projectContext(args: ServerCommandArgs, deps: CommandDeps): Promi
 export async function runRefresh(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   assertPgToolsAvailable(deps, "refresh");
   const { cli } = await projectContext(args, deps);
+
   await refreshSnapshot(cli.ctx);
   print(args.json ? JSON.stringify({ snapshot: cli.entry.naming.snapshotDbName }) : `snapshot ready: ${cli.entry.naming.snapshotDbName}`);
 }
@@ -44,6 +46,7 @@ export async function runBackup(args: ServerCommandArgs, deps: CommandDeps = DEF
   assertPgToolsAvailable(deps, "backup");
   const { cli } = await projectContext(args, deps);
   const name = await backupBase(cli.ctx);
+
   print(args.json ? JSON.stringify({ backup: name }) : name);
 }
 
@@ -51,20 +54,26 @@ export async function runBackup(args: ServerCommandArgs, deps: CommandDeps = DEF
 export async function runBackupList(args: ServerCommandArgs, deps: CommandDeps = DEFAULT_DEPS, print: Print = console.log): Promise<void> {
   const { cli } = await projectContext(args, deps);
   const managed = await listManagedDbs(cli.ctx.connector, cli.entry.naming);
+
   // A parseable timestamp IS the backup-name predicate (isBackupDbName), so
   // parsing first and filtering on the result covers both in one pass.
   const backups = managed
     .map(({ name }) => ({ createdAt: parseBackupTimestamp(name, cli.entry.naming), name }))
     .filter((backup): backup is { createdAt: string; name: string } => backup.createdAt !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
   if (args.json) {
     print(JSON.stringify(backups));
+
     return;
   }
+
   if (backups.length === 0) {
     print("no backup databases found.");
+
     return;
   }
+
   for (const backup of backups) {
     print(`${backup.name}  (${backup.createdAt})`);
   }
@@ -77,9 +86,11 @@ export async function runBackupDrop(
   print: Print = console.log
 ): Promise<void> {
   const { cli } = await projectContext(args, deps);
+
   if (!(await confirmOrAbort(deps, `This permanently DROPS the backup database "${args.name}".`, args.yes))) {
     return;
   }
+
   await dropBackupDb(cli.ctx, args.name);
   print(args.json ? JSON.stringify({ dropped: args.name }) : `dropped backup ${args.name}`);
 }
@@ -93,9 +104,11 @@ export async function runBackupRestore(
   const { cli } = await projectContext(args, deps);
   const { baseDbName, snapshotDbName } = cli.entry.naming;
   const prompt = `This OVERWRITES ${baseDbName} and ${snapshotDbName} with "${args.name}" (the current base is preserved as a new backup first).`;
+
   if (!(await confirmOrAbort(deps, prompt, args.yes))) {
     return;
   }
+
   await restoreBackupDb(cli.ctx, args.name, cli.mainWorktreeRoot);
   print(args.json ? JSON.stringify({ restored: args.name }) : `restored ${args.name} over ${baseDbName}`);
 }
@@ -108,6 +121,7 @@ async function computeOrphans(
   const { cli } = await projectContext(args, deps);
   const dbs = await listWorktreeDbsWithMeta(cli.ctx.connector, cli.entry.naming);
   const leftOver = [...(await deps.leftOver(cli.mainWorktreeRoot, cli.entry.naming, dbs))];
+
   return {
     cli,
     leftAlone: leftOver.flatMap(([name, doubt]) => (doubt === null ? [] : [`left alone: ${name}  (${doubt.message})`])),
@@ -120,13 +134,17 @@ export async function runOrphans(args: ServerCommandArgs, deps: CommandDeps = DE
   // One batched pin read instead of one connection per orphan.
   const metas = await readDbMetas(cli.ctx.connector, orphans);
   const rows = orphans.map((name) => ({ name, protected: Boolean(metas.get(name)?.protectedAt) }));
+
   if (args.json) {
     print(JSON.stringify(rows));
+
     return;
   }
+
   if (rows.length === 0) {
     print("no orphaned databases found.");
   }
+
   for (const line of [...rows.map((row) => (row.protected ? `${row.name}  (protected)` : row.name)), ...leftAlone]) {
     print(line);
   }
@@ -139,26 +157,33 @@ export async function runSweep(
   print: Print = console.log
 ): Promise<void> {
   const { cli, leftAlone, orphans } = await computeOrphans(args, deps);
+
   if (orphans.length === 0) {
     for (const line of args.json ? [JSON.stringify({ dropped: [], skipped: [] })] : ["no orphaned databases found.", ...leftAlone]) {
       print(line);
     }
+
     return;
   }
+
   if (!args.json) {
     for (const line of [...orphans, ...leftAlone]) {
       print(line);
     }
   }
+
   if (!(await confirmOrAbort(deps, `This DROPS ${orphans.length} orphaned database(s) (protected ones are skipped).`, args.yes))) {
     return;
   }
+
   // Asked again: while the question was open, somebody can have taken one of them into use.
   const now = new Set((await computeOrphans(args, deps)).orphans);
+
   const result = await sweepOrphanDbs(
     cli.ctx,
     orphans.filter((name) => now.has(name))
   );
+
   print(
     args.json ? JSON.stringify(result) : `swept ${result.dropped.length} orphaned database(s), skipped ${result.skipped.length} protected`
   );

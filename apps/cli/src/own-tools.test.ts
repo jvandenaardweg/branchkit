@@ -18,6 +18,7 @@ const tools = (name: string, major: number): string => fakeTools(join(root, name
 /** As the one-file build does it: from files that can be read, but not started. */
 function bring(id: string, major: number): void {
   const dir = fakeTools(join(root, `inside-${id}`), major, 0o444);
+
   setOwnTools({ id, pg_dump: join(dir, "pg_dump"), pg_restore: join(dir, "pg_restore") });
 }
 
@@ -55,6 +56,7 @@ describe("ownToolsDir", () => {
   it("puts one back that was removed, and keeps those of another version", () => {
     bring("a", 19);
     const old = ownToolsDir(URL) as string;
+
     rmSync(join(old, "pg_restore"));
     ownToolsDir(URL);
     bring("b", 20);
@@ -73,6 +75,7 @@ describe("ownToolsDir", () => {
     bring("a", 98);
     const file = join(ownToolsDir(URL) as string, "pg_restore");
     const whole = readFileSync(file, "utf8");
+
     damage(file);
     ownToolsDir(URL);
 
@@ -92,6 +95,7 @@ describe("ownToolsDir", () => {
   it.skipIf(process.getuid?.() === 0)("is a folder for this process alone where they can't be written", () => {
     bring("a", 98);
     const closed = join(root, "cache", "branchkit", "own-tools");
+
     mkdirSync(closed, { recursive: true });
     chmodSync(closed, 0o500);
     const dir = ownToolsDir(URL) as string;
@@ -103,6 +107,7 @@ describe("ownToolsDir", () => {
 
     chmodSync(closed, 0o700);
     const cached = ownToolsDir(URL);
+
     chmodSync(closed, 0o500);
     expect(ownToolsDir(URL)).toBe(cached);
     chmodSync(closed, 0o700);
@@ -127,15 +132,18 @@ describe("the tools a command gets", () => {
 
   it("are the machine's for a server that is newer than ours", () => {
     const machine = tools("machine", 99);
+
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     bring("a", 98);
 
     expect(installedToolMajors(forServer(99))).toEqual(expect.arrayContaining([98, 99]));
     expect(target(99, forServer(99))).toBe(join(machine, "pg_dump"));
     expect(localToolsIssue(forServer(99))).toBeNull();
+
     expect(localToolsIssue(forServer(100))?.message).toMatch(
       /^Postgres 100 client tools \(pg_dump\/pg_restore\) missing — only .*98, 99 found\. A copy/
     );
+
     // Nothing is copied with them either.
     expect(() => pgToolsRoot(forServer(100))).toThrow(localToolsIssue(forServer(100))?.message);
   });
@@ -144,6 +152,7 @@ describe("the tools a command gets", () => {
     vi.stubEnv("PATH", "/usr/bin:/bin");
     const older = tools("older", 97);
     const same = tools("same", 98);
+
     bring("a", 98);
 
     expect(installedToolMajors(forServer(97, older))).toEqual([97, 98]);
@@ -159,6 +168,7 @@ describe("the tools a command gets", () => {
     ["postgres://me@db/shop", undefined],
   ])("are the machine's when the connection can have to be encrypted, which ours can't do: %s, $PGSSLMODE %s", (url, mode) => {
     const machine = tools("machine", 98);
+
     vi.stubEnv("PATH", `${machine}:/usr/bin:/bin`);
     vi.stubEnv("PGSSLMODE", mode);
     bring("a", 98);
@@ -166,9 +176,11 @@ describe("the tools a command gets", () => {
     expect(hasOwnTools(url)).toBe(false);
     expect(target(98, { serverMajor: 98, url })).toBe(join(machine, "pg_dump"));
     const issue = localToolsIssue({ serverMajor: 99, url });
+
     expect(issue?.found).toMatch(
       /98 found, and the ones inside Branchkit can't encrypt, so here they need sslmode=disable in the connection string$/
     );
+
     expect(issue?.message).toContain(issue?.found);
     // For the next connection they are there again.
     expect(target(98, { serverMajor: 98, url: "postgres://me@localhost/shop?sslmode=disable" })).toContain("own-tools");

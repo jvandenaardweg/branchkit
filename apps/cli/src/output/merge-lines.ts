@@ -64,7 +64,9 @@ function listed<T extends { key: string[]; table: string }>(rows: T[], title: st
   if (rows.length === 0) {
     return [];
   }
+
   const lines = table(rows.slice(0, MAX_ROWS).map((row) => [rowName(row), said(row)])).split("\n");
+
   return [title, ...lines.map((line) => `  ${line}`), ...more(rows.length - MAX_ROWS)];
 }
 
@@ -74,6 +76,7 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
   // Only the kinds that break a rule of the tables have a `because`, and only a check has a name for it.
   const { rule = "", table: child, ...broken } = because ?? { columns: [], table: "" };
   const columns = escaped(broken.columns.join(", "));
+
   switch (kind) {
     case "broken-check":
       return `merged with what ${into} has, it breaks the rule ${escaped(rule)}`;
@@ -103,11 +106,14 @@ function whatClashes({ because, kind }: MergeConflict, fromBranch: boolean): str
 function conflictLines(conflict: MergeConflict, fromBranch: boolean, paint: Paint): string[] {
   const text = (value: string | null): string => (value === null ? paint("dim", "–") : cut(escaped(value.slice(0, 200)), VALUE_WIDTH));
   const titles = ["COLUMN", "BEFORE", "BASE", "BRANCH"];
+
   const values = conflict.values.map(({ base, branch, column, start }) => [
     cut(escaped(column), VALUE_WIDTH),
     ...[start, base, branch].map(text),
   ]);
+
   const takes = conflict.choices.map((side) => `--take ${quoted(`${conflict.take}=${side}`)}`);
+
   return [
     `${paint("bold", cut(rowName(conflict), 80))}: ${whatClashes(conflict, fromBranch)}`,
     ...(values.length > 0 ? flat(columnsBlock(titles, values, paint)) : []),
@@ -121,6 +127,7 @@ function changesOf({ deleted, inserted, updated }: TablePlan, paint: Paint): str
     [updated, "changed", STYLE.changed],
     [deleted, "deleted", STYLE.removed],
   ] as const;
+
   return parts.flatMap(([rows, word, style]) => (rows > 0 ? [paint(style, `${count(rows)} ${word}`)] : [])).join(paint("dim", " · "));
 }
 
@@ -142,15 +149,19 @@ export function keptLines(merges: KeptMerge[], base: string, now: number, paint:
     "Only the last merge or sync of a branch can be undone, until a migration changes the tables or its database is gone.",
     "One from before another that can't be undone, can't be either.",
   ];
+
   if (merges.length === 0) {
     return ["no merge or sync can be undone", "", ...limit];
   }
+
   const rows = merges.map(({ from, into, mergedAt, tables }) => {
     const total = (kind: "deleted" | "inserted" | "updated"): number => tables.reduce((sum, plan) => sum + plan[kind], 0);
     const all = { deleted: total("deleted"), inserted: total("inserted"), table: "", updated: total("updated") };
+
     // One that only settled conflicts for the side that had the rows already.
     return [formatAge(mergedAt, now), escaped(from), escaped(into), changesOf(all, paint) || "none"];
   });
+
   return [
     ...flat(columnsBlock(["WHEN", "FROM", "INTO", "ROWS"], rows, paint)),
     "",
@@ -165,6 +176,7 @@ const newOnes = ({ stayed }: Pick<MergeResult, "stayed">): StayedRow[] => stayed
 export function cameOver({ stayed, tables }: Pick<MergeResult, "stayed" | "tables">): string {
   const left = newOnes({ stayed }).length;
   const came = tables.reduce((sum, { inserted }) => sum + inserted, 0);
+
   return left === 0 ? "" : `: ${count(came)} of ${count(came + left)} new ${came + left === 1 ? "row" : "rows"} came over`;
 }
 
@@ -174,10 +186,13 @@ export const isNothing = ({ conflicts, tables }: MergeResult): boolean => confli
 /** The line for that. `isLost`: the base was replaced since the branch was merged into it. */
 export function nothingLine(result: MergeResult, { isLost, verb }: { isLost: boolean; verb: "merge" | "sync" }): string {
   const { from, heldBack, into, stayed } = result;
+
   if (isLost) {
     return `nothing new to ${verb}: ${from} was merged into ${into} before that was replaced`;
   }
+
   const some = cameOver(result);
+
   return some === ""
     ? `nothing to ${verb}: ${into} has what changed in ${from}${stayed.length + heldBack.length > 0 ? ", except for what stays behind" : ""}`
     : `nothing ${DONE[verb]} from ${from} into ${into}${some}`;
@@ -191,10 +206,13 @@ export function aboutStayed({ from, into, stayed }: Pick<MergeResult, "from" | "
   if (stayed.length === 0) {
     return null;
   }
+
   const only = `what stays behind is only in ${from}, and goes when that is dropped or reset`;
+
   const share = sharesIds
     ? ""
     : `. Or have new branches take their ids from ${into}, so that no two rows get the same one (experimental): \`branchkit config set shared-ids on\``;
+
   return stayed.some(({ reason }) => reason === TAKEN)
     ? `${only}. To have a new row in ${into} too, add it there again: it gets another id. Next time, run \`branchkit sync\` on the branch before adding rows there: they then get ids that ${into} did not give out yet${share}`
     : only;
@@ -207,6 +225,7 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
   const open = conflicts.filter(({ taken }) => taken === null);
   const settled = conflicts.filter(({ taken }) => taken !== null);
   const [added, changed] = [newOnes(result), stayed.filter(({ isNew }) => !isNew)];
+
   const parts = [
     changedTables(tables, paint),
     listed(settled, `${plural(settled.length, "conflict")} settled:`, ({ taken }) => `the ${taken as string} wins`),
@@ -242,5 +261,6 @@ export function mergeLines(title: string, result: MergeResult, fromBranch: boole
           ),
         ],
   ];
+
   return [title, ...parts.flatMap((lines) => (lines.length > 0 ? ["", ...lines] : []))];
 }

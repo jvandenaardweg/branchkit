@@ -8,6 +8,7 @@ import type { KeyColumn, Table } from "./catalog";
 /** Runs `fn` with a connection to each of `databases`, on which a value reads the same everywhere. */
 export async function withClients<T>(connectionString: string, databases: string[], fn: (...clients: Client[]) => Promise<T>): Promise<T> {
   const clients = databases.map((database) => new Client(clientConfigFor(connectionString, database)));
+
   try {
     for (const client of clients) {
       // The query that runs into a lost connection reports it; an idle one must not crash the process.
@@ -17,6 +18,7 @@ export async function withClients<T>(connectionString: string, databases: string
       // As in core's `pinSession`: ctrl+c then ends what runs here too.
       await client.query("SET client_connection_check_interval = 1000").catch(() => {});
     }
+
     return await fn(...clients);
   } finally {
     // This also undoes what was not committed.
@@ -44,6 +46,7 @@ export const sameKey = (a: string, b: string, key: KeyColumn[]): string =>
   key
     .map(({ equals, name, nullsEqual }) => {
       const same = `${a}.${name} ${equals} ${b}.${name}`;
+
       return nullsEqual ? `(${same} OR (${a}.${name} IS NULL AND ${b}.${name} IS NULL))` : same;
     })
     .join(" AND ");

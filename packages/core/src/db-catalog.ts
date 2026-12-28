@@ -27,11 +27,13 @@ export function escapeLikePrefix(prefix: string): string {
 /** All per-worktree clone databases (names matching the dev prefix). */
 export async function listWorktreeDbs(connector: PgConnector, naming: NamingConfig): Promise<string[]> {
   const escapedPrefix = escapeLikePrefix(naming.devDbPrefix);
+
   return connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ datname: string }>(
       `SELECT datname FROM pg_database WHERE datname LIKE $1 ESCAPE '\\' ORDER BY datname;`,
       [`${escapedPrefix}%`]
     );
+
     return rows.map((row) => row.datname);
   });
 }
@@ -44,6 +46,7 @@ function listDbsWithMetaByPrefix(connector: PgConnector, prefix: string): Promis
        WHERE d.datname LIKE $1 ESCAPE '\\' ORDER BY d.datname;`,
       [`${escapeLikePrefix(prefix)}%`]
     );
+
     return rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.name }));
   });
 }
@@ -76,16 +79,21 @@ export interface CheckpointInfo {
 export async function listCheckpoints(connector: PgConnector, naming: NamingConfig, dbName?: string): Promise<CheckpointInfo[]> {
   const rows = await listDbsWithMetaByPrefix(connector, CHECKPOINT_DB_PREFIX);
   const checkpoints: CheckpointInfo[] = [];
+
   for (const { meta, name } of rows) {
     const { checkpointName, checkpointOf } = meta;
+
     if (checkpointName === undefined || checkpointOf === undefined) {
       continue;
     }
+
     const mine = dbName === undefined ? isWorktreeCloneDbName(checkpointOf, naming) : checkpointOf === dbName;
+
     if (mine) {
       checkpoints.push({ dbName: name, name: checkpointName, of: checkpointOf, savedAt: meta.clonedAt ?? null });
     }
   }
+
   return checkpoints;
 }
 
@@ -101,6 +109,7 @@ interface StartUse {
 function startUseIn(startId: string, rows: { meta: DbMeta; name: string }[]): StartUse {
   const isThere = (name: string | undefined): boolean => rows.some((row) => row.name === name);
   const users = rows.filter(({ meta }) => meta.start === startId);
+
   return {
     isForUndo: users.some(({ meta }) => meta.kind === "base" && isThere(meta.oldBase) && isThere(meta.promotedFrom)),
     usedBy: users.filter(({ meta }) => meta.kind !== "base").map(({ name }) => name),
@@ -123,6 +132,7 @@ export interface StartCopy extends StartUse {
 /** The starting copies of this project's base. The snapshot itself, which newer branches began with, is not among them. */
 export async function listStartCopies(connector: PgConnector, { baseDbName }: NamingConfig): Promise<StartCopy[]> {
   const rows = await listDbsWithMetaByPrefix(connector, "");
+
   return rows.flatMap(({ meta: { clonedFrom, startId }, name }) =>
     clonedFrom === baseDbName && startId !== undefined && name === startDbName(baseDbName, startId)
       ? [{ dbName: name, startId, ...startUseIn(startId, rows) }]
@@ -152,13 +162,16 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
   const devPattern = `${escapeLikePrefix(naming.devDbPrefix)}%`;
   const backupPattern = `${escapeLikePrefix(backupDbPrefix(naming))}%`;
   const startCopies = await listStartCopies(connector, naming);
+
   const managed = await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ comment: string | null; datname: string }>(
       `SELECT datname, pg_catalog.shobj_description(d.oid, 'pg_database') AS comment FROM pg_database d
        WHERE datname <> $1 AND (datname = ANY($2) OR datname LIKE $3 ESCAPE '\\' OR datname LIKE $4 ESCAPE '\\') ORDER BY datname;`,
       [naming.baseDbName, [naming.snapshotDbName, ...Object.values(stagingDbNames(naming))], devPattern, backupPattern]
     );
+
     const dbs = rows.map((row) => ({ meta: parseDbMeta(row.comment), name: row.datname }));
+
     return dbs
       .filter(
         (db) =>
@@ -167,5 +180,6 @@ export async function listManagedDbs(connector: PgConnector, naming: NamingConfi
       )
       .map(({ meta, name }) => ({ name, pinned: Boolean(meta.protectedAt) }));
   });
+
   return [...managed, ...startCopies.map(({ dbName }) => ({ name: dbName, pinned: false }))];
 }

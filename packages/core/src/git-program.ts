@@ -17,12 +17,16 @@ export const gitProgram = (env: NodeJS.ProcessEnv = process.env): string => {
   if (process.platform !== "darwin" || env.DEVELOPER_DIR !== undefined) {
     return "git";
   }
+
   const folder = env.PATH?.split(":").find((entry) => entry === APPLE_FOLDER || existsSync(join(entry, "git")));
+
   if (folder !== APPLE_FOLDER) {
     return "git";
   }
+
   try {
     const real = join(readlinkSync(APPLE_TOOLS), "usr/bin/git");
+
     return existsSync(real) ? real : "git";
   } catch {
     // Nothing was picked with `xcode-select`: Apple's git finds the tools, or offers to install them.

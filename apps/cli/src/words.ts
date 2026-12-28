@@ -31,6 +31,7 @@ export const sameVerb = (typed: string): string => SAME.get(typed) ?? typed;
 /** Where the first word is in `argv`, from `start` and before a `--`: not an option, and not the value of one that every command has. */
 function wordAt(argv: string[], start = 0): number {
   const dashes = argv.indexOf("--");
+
   return argv.findIndex(
     (arg, at) =>
       at >= start && (dashes === -1 || at < dashes) && !arg.startsWith("-") && !["--url", "--worktree"].includes(argv[at - 1] ?? "")
@@ -45,15 +46,20 @@ export function understood(typed: string[]): { argv: string[]; note: string | nu
   const same = { argv: typed, note: null };
   const at = wordAt(typed);
   const verb = typed[at];
+
   if (verb === undefined) {
     return same;
   }
+
   const next = wordAt(typed, at + 1);
+
   if (verb === "run") {
     return next === -1 ? same : { argv: typed.toSpliced(next, 0, "--"), note: null };
   }
+
   const [place, group, meant] =
     verb === "checkpoint" ? [next, `${verb} `, SAME_FOR_CHECKPOINT.get(typed[next])] : ([at, "", SAME.get(verb)] as const);
+
   return meant === undefined
     ? same
     : { argv: typed.with(place, meant), note: `\`${group}${typed[place]}\` is the same as \`${group}${meant}\`` };
@@ -63,16 +69,22 @@ export function understood(typed: string[]): { argv: string[]; note: string | nu
 export function nearestVerb(typed: string, verbs: string[]): string | null {
   const distance = (a: string, b: string): number => {
     let row = [...Array.from({ length: b.length + 1 }).keys()];
+
     for (let i = 1; i <= a.length; i += 1) {
       const next = [i];
+
       for (let j = 1; j <= b.length; j += 1) {
         next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
       }
+
       row = next;
     }
+
     return row[b.length];
   };
+
   const [best] = verbs.map((verb) => ({ away: distance(typed, verb), verb })).sort((a, b) => a.away - b.away);
+
   // Up to a third of the word wrong: `tre` and `chekpoint` are typos, `stash` is another word.
   return best && best.away <= Math.max(1, Math.floor(best.verb.length / 3)) ? best.verb : null;
 }
@@ -92,6 +104,11 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   [["add", "branch", "checkout", "clone", "switch"], newBranch()],
   [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
   [["branches", "log"], "`branchkit ls` lists every branch and its database"],
+  [["find", "grep", "search"], "`branchkit ls <word>` finds the branches that are about something"],
+  [
+    ["about", "annotate", "label", "name", "note", "rename", "title"],
+    '`branchkit describe "<text>"` says what this branch\'s database is for',
+  ],
   [["commit", "save", "stash"], KEEP],
   [["checkpoints"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
   [
@@ -118,6 +135,7 @@ function insteadOfSnapshot(typed: string, name?: string): string {
   const meant = SAME_FOR_CHECKPOINT.get(typed) ?? typed;
   const [verb, named] = ["ls", "restore", "rm", "save"].includes(meant) ? [meant, name] : ["save", typed];
   const what = verb === "ls" ? "" : ` ${named === undefined || named.startsWith("-") ? "<name>" : quoted(named)}`;
+
   return `What you save of a branch's database is a checkpoint here: \`branchkit checkpoint ${verb}${what}\``;
 }
 
@@ -131,11 +149,15 @@ export function insteadOf([typed, next, ...rest]: string[], verbs: string[]): st
     if (next === undefined || next.startsWith("-")) {
       return "`branchkit ls` lists the databases";
     }
+
     const verb = sameVerb(next);
+
     return verbs.includes(verb) ? `Leave \`${typed}\` out: \`branchkit ${verb}\`` : insteadOf([next, ...rest], verbs);
   }
+
   if (typed === "snapshot" || typed === "snapshots") {
     return insteadOfSnapshot(next ?? (typed === "snapshots" ? "ls" : "save"), rest[0]);
   }
+
   return OTHER_WORDS.find(([words]) => words.includes(typed))?.[1] ?? null;
 }

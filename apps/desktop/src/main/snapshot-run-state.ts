@@ -10,7 +10,7 @@
  */
 import type { SnapshotRebuildKind, SnapshotRunState } from "../shared/domain";
 
-export interface SnapshotRunRegistry {
+interface SnapshotRunRegistry {
   /** Record a failure — ignored unless the current state is a rebuild with the same runId. */
   fail(projectId: string, runId: string, error: string): void;
   get(projectId: string): SnapshotRunState | null;
@@ -26,6 +26,7 @@ export function createSnapshotRunRegistry(): SnapshotRunRegistry {
   /** Guard against an out-of-order settle clobbering a newer run's state. */
   function isCurrentRun(projectId: string, runId: string): boolean {
     const current = states.get(projectId);
+
     return current?.status === "rebuilding" && current.runId === runId;
   }
 
@@ -41,6 +42,7 @@ export function createSnapshotRunRegistry(): SnapshotRunRegistry {
     },
     fail(projectId, runId, error) {
       const current = states.get(projectId);
+
       // Carry the kind forward so the detail panel can name the op that failed
       // (a failed restore/promote must not read as "refresh"). Fixed key order:
       // graphs are compared via JSON.stringify in topology-service.

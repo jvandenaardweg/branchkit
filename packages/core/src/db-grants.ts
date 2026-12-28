@@ -83,6 +83,7 @@ const DATABASE_SQL = `SELECT 'DATABASE' AS kind, quote_ident(datname) AS name, q
 /** Names as SQL can use them, whatever the search_path of the database or the role is. */
 async function readObjects(client: SqlClient, columns: string[]): Promise<Owned[]> {
   await client.query("SET search_path = ''");
+
   return (await client.query<Owned & Record<string, unknown>>(OBJECTS_SQL, [columns])).rows;
 }
 
@@ -95,15 +96,18 @@ const isDefault = ({ name }: Owned): boolean => name.startsWith("FOR ROLE ");
 function grantSql(verb: "GRANT" | "REVOKE", object: Owned, grants: Grant[]): string[] {
   const { col, kind, name } = object;
   const [before, on] = isDefault(object) ? [`ALTER DEFAULT PRIVILEGES ${name} `, kind] : ["", `${kind} ${name}`];
+
   return grants.map(([role, privilege, isGrantable]) => {
     const what = `${before}${verb} ${privilege}${col === null ? "" : ` (${col})`} ON ${on}`;
     const whom = verb === "GRANT" ? ` TO ${role}${isGrantable ? " WITH GRANT OPTION" : ""}` : ` FROM ${role} CASCADE`;
+
     return `${what}${whom};`;
   });
 }
 
 const without = (grants: Grant[], others: Grant[]): Grant[] => {
   const all = new Set(others.map(String));
+
   return grants.filter((grant) => !all.has(String(grant)));
 };
 
@@ -113,41 +117,53 @@ const without = (grants: Grant[], others: Grant[]): Grant[] => {
  */
 async function settle(client: SqlClient, wanted: Owned[], read: () => Promise<Map<string, Owned>>): Promise<string[]> {
   const lost: string[] = [];
+
   const lose = (what: string, { kind, name, runsAsOwner }: Owned, why: string): unknown => {
     if (runsAsOwner) {
       throw new CodedError(`could not set the ${what} of ${kind} ${name} in the copy, which runs with the rights of its owner: ${why}`, {
         code: "COPY_FAILED",
       });
     }
+
     return lost.push(`the ${what} of ${kind === "DATABASE" ? "the database" : `${kind} ${name}`} (${why})`);
   };
+
   const before = await read();
+
   for (const object of wanted) {
     const found = before.get(keyOf(object));
+
     if (object.hasOwner && found?.hasOwner && found.owner !== object.owner) {
       await client
         .query(`ALTER ${object.kind} ${object.name} OWNER TO ${object.owner};`)
         .catch((error: unknown) => lose("owner", object, messageOf(error)));
     }
   }
+
   // Read again: the privileges of an owner go along to the next one.
   const after = await read();
   const changed: { grants: Grant[]; object: Owned; revoked: Grant[] }[] = [];
+
   for (const object of wanted) {
     const found = after.get(keyOf(object));
+
     if (!found) {
       continue;
     }
+
     const both = [...object.grants, ...without(without(found.grants, found.usual), object.grants)];
+
     // One that may be passed on says it all.
     const grants = without(
       both,
       both.flatMap(([role, privilege, isGrantable]): Grant[] => (isGrantable ? [[role, privilege, false]] : []))
     );
+
     // An owner that had to stay needs its own to go on.
     const revoked = without(found.grants, grants).filter(([role]) => found.owner === object.owner || role !== found.owner);
     // A REVOKE can take more along than what it names: one on a table also those on its columns.
     const granted = revoked.length > 0 || object.col !== null ? grants : without(grants, found.grants);
+
     if (revoked.length + granted.length > 0) {
       await client.query([...grantSql("REVOKE", object, revoked), ...grantSql("GRANT", object, granted)].join("\n")).then(
         () => changed.push({ grants, object, revoked }),
@@ -155,24 +171,31 @@ async function settle(client: SqlClient, wanted: Owned[], read: () => Promise<Ma
       );
     }
   }
+
   // Postgres only warns when a role may use something, but not let others use it.
   const result = await read();
+
   for (const { grants, object, revoked } of changed) {
     const { grants: now } = result.get(keyOf(object)) as Owned;
+
     if (without(grants, now).length > 0 || without(revoked, now).length < revoked.length) {
       lose("permissions", object, "only its owner can change them");
     }
   }
+
   return lost;
 }
 
 const SHOWN = 3;
 
 function report(fromDb: string, lost: string[], warn: (message: string) => void): void {
-  if (lost.length > 0) {
-    const more = lost.length > SHOWN ? `, and ${lost.length - SHOWN} more` : "";
-    warn(`could not keep all owners and permissions of ${fromDb}: ${lost.slice(0, SHOWN).join(", ")}${more}. A superuser can set them`);
+  if (lost.length === 0) {
+    return;
   }
+
+  const more = lost.length > SHOWN ? `, and ${lost.length - SHOWN} more` : "";
+
+  warn(`could not keep all owners and permissions of ${fromDb}: ${lost.slice(0, SHOWN).join(", ")}${more}. A superuser can set them`);
 }
 
 /**
@@ -187,37 +210,48 @@ export async function keepGrants(
   const wanted = await connector.withClient(fromDb, (client) => readObjects(client, []));
   const started = startDb === null ? [] : await connector.withClient(startDb, (client) => readObjects(client, []));
   const start = new Map(started.map((object) => [keyOf(object), object.grants]));
+
   await connector.withClient(toDb, async (client) => {
     // The project's event triggers are not for this: one can log what changes, or refuse it. Only a superuser may leave them out.
     await client.query("SET session_replication_role = replica").catch(() => {});
+
     // Those are not listed where nothing was granted, like in a base that took it back.
     const unlisted = [
       ...started.filter((object) => object.col !== null || isDefault(object)),
       ...(await readObjects(client, [])).filter(({ col }) => col !== null),
     ];
+
     const known = new Set(wanted.map(keyOf));
+
     for (const object of unlisted) {
       if (!known.has(keyOf(object))) {
         known.add(keyOf(object));
         wanted.push({ ...object, grants: object.usual });
       }
     }
+
     const columns = wanted.flatMap(({ col, name }) => (col === null ? [] : [`${name}.${col}`]));
+
     const read = async (): Promise<Map<string, Owned>> => {
       const found = new Map((await readObjects(client, columns)).map((object) => [keyOf(object), object]));
+
       for (const object of wanted) {
         // Default privileges that are not there are the usual ones, unless the branch dropped their schema.
         if (isDefault(object) && !found.has(keyOf(object)) && (object.nsp === null || found.has(`SCHEMA ${object.nsp} `))) {
           found.set(keyOf(object), { ...object, grants: object.usual });
         }
       }
+
       for (const [key, object] of found) {
         object.usual = [...object.usual, ...(start.get(key) ?? [])];
       }
+
       return found;
     };
+
     const isSchema = ({ kind }: Owned): boolean => kind === "SCHEMA";
     const lost = await settle(client, wanted.filter(isSchema), read);
+
     // Only a role that may create things in a schema can become the owner of what is in it.
     lost.push(
       ...(await settle(
@@ -226,6 +260,7 @@ export async function keepGrants(
         read
       ))
     );
+
     report(fromDb, lost, warn);
   });
 }
@@ -240,9 +275,12 @@ export async function keepDatabaseGrants(
   await connector.withClient("postgres", async (client) => {
     const readDatabase = async (dbName: string): Promise<Owned[]> =>
       (await client.query<Owned & Record<string, unknown>>(DATABASE_SQL, [dbName])).rows;
+
     const wanted = (await readDatabase(fromDb)).map((base) => ({ ...base, name: quoteIdent(toDb) }));
+
     const read = async (): Promise<Map<string, Owned>> =>
       new Map((await readDatabase(toDb)).map((copy) => [keyOf({ ...copy, name: quoteIdent(toDb) }), { ...copy, usual: copy.grants }]));
+
     report(fromDb, await settle(client, wanted, read), warn);
   });
 }

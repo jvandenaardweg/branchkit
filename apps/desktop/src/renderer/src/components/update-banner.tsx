@@ -45,11 +45,14 @@ export function UpdateBanner() {
   useEffect(() => window.api.update.onStatus((next) => setStatus(next)), []);
 
   const model = updatePresentation(status);
+
   if (!model.visible) {
     return null;
   }
+
   // Only the passive nudge is dismissable — once a download/install is in motion the banner sticks.
   const dismissable = model.action === "download" && Boolean(model.version);
+
   if (dismissable && model.version === dismissedVersion) {
     return null;
   }
@@ -57,19 +60,23 @@ export function UpdateBanner() {
   const Icon = TONE_ICON[model.tone];
 
   const dismiss = () => {
-    if (model.version) {
-      localStorage.setItem(DISMISS_KEY, model.version);
-      setDismissedVersion(model.version);
+    if (!model.version) {
+      return;
     }
+
+    localStorage.setItem(DISMISS_KEY, model.version);
+    setDismissedVersion(model.version);
   };
 
   const runAction = async () => {
     setBusy(true);
+
     try {
       if (model.action === "download") {
         await window.api.update.download();
       } else if (model.action === "install") {
         const result = await window.api.update.install();
+
         if (!result.ok && result.reason === "busy") {
           toast({ title: "Update will install after the running action finishes" });
         }

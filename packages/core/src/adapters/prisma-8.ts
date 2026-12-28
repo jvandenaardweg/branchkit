@@ -45,7 +45,7 @@ const SIGNATURE_QUERY = `SELECT core_hash FROM "prisma"."signatures" WHERE space
 const LEDGER_QUERY = `SELECT migration_name, origin_core_hash, destination_core_hash FROM "prisma"."ledger" WHERE space = 'app' ORDER BY id;`;
 
 /** Prisma 8 migration folders are `<yyyymmdd>T<hhmm>_<name>`; Prisma 7's never match, so names of both can share a list. */
-export const PRISMA_8_MIGRATION_DIR_PATTERN = /^\d{8}T\d{4}_/;
+const PRISMA_8_MIGRATION_DIR_PATTERN = /^\d{8}T\d{4}_/;
 
 /** A `migrations` directory whose `app` directory (the application's own migrations) holds at least one. */
 async function isPrisma8MigrationsDir(
@@ -56,6 +56,7 @@ async function isPrisma8MigrationsDir(
   if (!entries.some((entry) => entry.isDirectory && entry.name === "app")) {
     return false;
   }
+
   return (await listChild("app")).some((entry) => entry.isDirectory && PRISMA_8_MIGRATION_DIR_PATTERN.test(entry.name));
 }
 
@@ -70,15 +71,18 @@ export async function findPrisma8MigrationsPath(
   isListed = false
 ): Promise<string | null> {
   const found = await findRepoDir(repoDir, list, isPrisma8MigrationsDir, isListed);
+
   return found === null ? null : `${found}/app`;
 }
 
 function parseMigration(name: string, text: string | null): Prisma8Migration | null {
   try {
     const { createdAt, from, to } = JSON.parse(text ?? "") as Record<string, unknown>;
+
     if (typeof to !== "string" || !(from === null || typeof from === "string")) {
       return null;
     }
+
     return { createdAt: typeof createdAt === "string" ? createdAt : "", from, name, to };
   } catch {
     return null;
@@ -89,16 +93,19 @@ function parseMigration(name: string, text: string | null): Prisma8Migration | n
 function leadingTo(graph: Prisma8Migration[], contract: string): Set<Prisma8Migration> {
   const found = new Set<Prisma8Migration>();
   const queue = [contract];
+
   for (let at = queue.pop(); at !== undefined; at = queue.pop()) {
     for (const migration of graph) {
       if (migration.to === at && !found.has(migration)) {
         found.add(migration);
+
         if (migration.from !== null) {
           queue.push(migration.from);
         }
       }
     }
   }
+
   return found;
 }
 
@@ -114,25 +121,31 @@ function obsoleteIn(graph: Prisma8Migration[]): Set<Prisma8Migration> {
   const ends = graph.filter((migration) => !starts.has(migration.to)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const obsolete = new Set<Prisma8Migration>();
   const newest = ends.pop();
+
   if (newest === undefined) {
     return obsolete;
   }
+
   const route = leadingTo(graph, newest.to);
   const contracts = new Set<string | null>([null, ...[...route].map((migration) => migration.to)]);
+
   for (const end of ends) {
     const side = [...leadingTo(graph, end.to)].filter((migration) => !route.has(migration));
     const forks = side.map((migration) => migration.from).filter((from) => contracts.has(from));
+
     if (!forks.includes(newest.from)) {
       for (const migration of side) {
         obsolete.add(migration);
       }
     }
   }
+
   return obsolete;
 }
 
 function withoutObsolete(graph: Prisma8Migration[]): Prisma8Migration[] {
   const obsolete = obsoleteIn(graph);
+
   return graph.filter((migration) => !obsolete.has(migration));
 }
 
@@ -157,6 +170,7 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
   private async readGraph(worktreeDir: string): Promise<Prisma8Migration[]> {
     const dir = join(worktreeDir, this.migrationsRelativePath);
     const names = (await readDirEntries(dir)).filter((entry) => entry.isDirectory).map((entry) => entry.name);
+
     return this.parseGraph(names, (name) => readFile(join(dir, name, "migration.json"), "utf8").catch(() => null));
   }
 
@@ -164,11 +178,13 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     const migrations = names
       .filter((name) => PRISMA_8_MIGRATION_DIR_PATTERN.test(name) && isSafeMigrationName(name))
       .map(async (name) => parseMigration(name, await read(name)));
+
     return (await Promise.all(migrations)).filter((migration) => migration !== null);
   }
 
   async listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
     const [prisma7, graph] = await Promise.all([this.prisma7?.listOnDiskMigrations(worktreeDir) ?? [], this.readGraph(worktreeDir)]);
+
     return [...prisma7, ...namesOf(withoutObsolete(graph))];
   }
 
@@ -182,13 +198,17 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
       reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath),
       this.readGraph(repoDir),
     ]);
+
     // Reading a file from a ref starts a git process, so only the migrations this checkout lacks are read from there.
     const known = new Map(local.map((migration) => [migration.name, migration]));
     const missing = names.filter((name) => !known.has(name));
+
     const fetched = await this.parseGraph(missing, (name) =>
       reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/${name}/migration.json`)
     );
+
     const graph = [...names.flatMap((name) => known.get(name) ?? []), ...fetched];
+
     return [...prisma7, ...namesOf(withoutObsolete(graph))];
   }
 
@@ -209,26 +229,33 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
     let state: { ledger: LedgerRow[]; signature: string | undefined };
+
     try {
       state = await connector.withClient(dbName, async (client) => {
         const signature = (await client.query<{ core_hash: string }>(SIGNATURE_QUERY)).rows[0]?.core_hash;
+
         return { ledger: (await client.query<LedgerRow & Record<string, unknown>>(LEDGER_QUERY)).rows, signature };
       });
     } catch (error) {
       if (!isMissingRelationError(error)) {
         return null;
       }
+
       state = { ledger: [], signature: undefined };
     }
+
     const [prisma7, graphs] = await Promise.all([
       this.listAppliedPrisma7(connector, dbName, journalDirs, state.signature !== undefined),
       Promise.all(journalDirs.map((dir) => this.readGraph(dir))),
     ]);
+
     if (prisma7 === null) {
       return null;
     }
+
     // On-disk listings leave obsolete migrations out, so a database that ran one is not ahead: it still has to reach the main route.
     const obsolete = new Set(graphs.flatMap((graph) => namesOf(obsoleteIn(graph))));
+
     return [...prisma7, ...appliedNames(graphs.flat(), state).filter((name) => !obsolete.has(name))];
   }
 
@@ -239,18 +266,22 @@ export class Prisma8MigrationAdapter implements MigrationAdapter {
     signed: boolean
   ): Promise<string[] | null> {
     const { prisma7 } = this;
+
     if (prisma7 === null) {
       return [];
     }
+
     try {
       // A database Prisma 8 built itself has no Prisma 7 history: the baseline stands in for all of it.
       if (signed && !(await detectPrismaMigrations(connector, dbName, prisma7.schema))) {
         const onDisk = await Promise.all(journalDirs.map((dir) => prisma7.listOnDiskMigrations(dir)));
+
         return [...new Set(onDisk.flat())];
       }
     } catch {
       return null;
     }
+
     return prisma7.listAppliedMigrations(connector, dbName);
   }
 }
@@ -259,14 +290,18 @@ function appliedNames(graph: Prisma8Migration[], { ledger, signature }: { ledger
   if (signature === undefined) {
     return [];
   }
+
   const inGraph = (contract: string) => graph.some((migration) => migration.to === contract || migration.from === contract);
+
   if (inGraph(signature)) {
     return [...new Set(namesOf(leadingTo(graph, signature)))];
   }
+
   // Every contract the database has been at, oldest first; `past[i]` is where ledger row `i` started.
   const past = [ledger[0]?.origin_core_hash ?? "", ...ledger.map((row) => row.destination_core_hash)];
   const last = past.findLastIndex(inGraph);
   const reached = last === -1 ? [] : namesOf(leadingTo(graph, past[last]));
   const since = ledger.slice(Math.max(last, 0)).map((row) => row.migration_name);
+
   return [...new Set([...reached, ...since.filter(Boolean), signature])];
 }

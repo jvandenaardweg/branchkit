@@ -28,6 +28,7 @@ interface TlsSettings {
 /** The CA that libpq trusts when none is named. */
 function usualRootCert(): string | null {
   const file = join(homedir(), ".postgresql", "root.crt");
+
   return process.env.PGSSLROOTCERT || (existsSync(file) ? file : null);
 }
 
@@ -38,28 +39,36 @@ function tlsSettings(connectionString: string): TlsSettings | null {
   const cert = param("sslcert");
   const key = param("sslkey");
   const ownRootCert = param("sslrootcert");
-  const implied = ownRootCert === "system" ? "verify-full" : ownRootCert || key ? "require" : null;
+  const fromFiles = ownRootCert || key ? "require" : null;
+  const implied = ownRootCert === "system" ? "verify-full" : fromFiles;
   const said = param("sslmode") ?? param("ssl") ?? implied;
+
   if (said === null) {
     return null;
   }
+
   const mode = ALIASES[said] ?? said;
+
   if (!MODES.includes(mode)) {
     throw new RefusalError(`the connection string has sslmode "${said}" — use one of ${MODES.join(", ")}`, {
       code: "BAD_CONNECTION_STRING",
     });
   }
+
   const unchecked = said === "no-verify" || UNENCRYPTED.includes(mode);
   const rootCert = unchecked ? null : (ownRootCert ?? usualRootCert());
+
   if (rootCert === "system" && mode !== "verify-full") {
     // Anyone can get a certificate from the usual CAs, so without the host name it proves nothing. libpq refuses it too.
     throw new RefusalError(`sslrootcert=system needs sslmode=verify-full, not ${said}`, { code: "BAD_CONNECTION_STRING" });
   }
+
   if (mode === "verify-ca" && rootCert === null) {
     throw new RefusalError("sslmode=verify-ca needs the certificate of the CA to trust — add sslrootcert=<file> to the connection string", {
       code: "BAD_CONNECTION_STRING",
     });
   }
+
   return { client: cert && key ? { cert, key } : null, mode, rootCert };
 }
 
@@ -79,25 +88,33 @@ function read(param: string, file: string): string {
  */
 export function tlsOptions(connectionString: string): ConnectionOptions | false | undefined {
   const tls = tlsSettings(connectionString);
+
   if (tls === null) {
     return undefined;
   }
+
   const { client, mode, rootCert } = tls;
+
   if (UNENCRYPTED.includes(mode)) {
     return false;
   }
+
   const options: ConnectionOptions = {};
+
   if (client) {
     options.cert = read("sslcert", client.cert);
     options.key = read("sslkey", client.key);
   }
+
   if (rootCert !== null && rootCert !== "system") {
     options.ca = read("sslrootcert", rootCert);
+
     // For an empty file the driver would trust every usual CA instead.
     if (!options.ca.includes("CERTIFICATE-----")) {
       throw new RefusalError(`${resolve(rootCert)}, the sslrootcert to trust, has no certificate in it`, { code: "BAD_CONNECTION_STRING" });
     }
   }
+
   if (mode !== "verify-full") {
     if (rootCert === null) {
       options.rejectUnauthorized = false;
@@ -106,6 +123,7 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
       options.checkServerIdentity = () => undefined;
     }
   }
+
   return options;
 }
 
@@ -113,9 +131,11 @@ export function tlsOptions(connectionString: string): ConnectionOptions | false 
 export function asksForTls(connectionString: string): boolean | null {
   const options = tlsOptions(connectionString);
   const mode = process.env.PGSSLMODE;
+
   if (options === undefined && !mode) {
     return null;
   }
+
   // The driver takes `prefer` in $PGSSLMODE for more than it is.
   return Boolean(options ?? (mode !== "prefer" && new Client({}).ssl));
 }
@@ -123,10 +143,13 @@ export function asksForTls(connectionString: string): boolean | null {
 /** The same for pg_dump and pg_restore, which get the host and port on their command line. */
 export function tlsEnv(connectionString: string): Record<string, string> {
   const tls = tlsSettings(connectionString);
+
   if (tls === null) {
     return {};
   }
+
   const { client, mode, rootCert } = tls;
+
   return {
     PGSSLMODE: mode,
     // The driver trusts the usual CAs when no other is named. libpq only does when told so. Empty is for no $PGSSLROOTCERT.

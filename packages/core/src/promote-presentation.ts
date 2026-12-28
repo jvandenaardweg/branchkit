@@ -63,12 +63,14 @@ function plural(n: number): string {
   return n === 1 ? "" : "s";
 }
 
-/** Tone for a single statement's severity: destructive→red, warn→amber, info→muted. */
+const SEVERITY_TONES: Record<SqlSeverity, StatusTone> = { destructive: "red", info: "muted", warn: "amber" };
+
+/** Tone for a single statement's severity. */
 export function severityTone(severity: SqlSeverity): StatusTone {
-  return severity === "destructive" ? "red" : severity === "warn" ? "amber" : "muted";
+  return SEVERITY_TONES[severity];
 }
 
-export interface DataDiffSummaryLine {
+interface DataDiffSummaryLine {
   text: string;
   /** Red when a promote loses data of the base, or may lose rows that were not counted. */
   tone: "green" | "amber" | "red";
@@ -93,21 +95,27 @@ function hasUncountedRows(table: TableDataDiff): boolean {
 export function dataDiffSummaryLine(diff: DataDiff): DataDiffSummaryLine {
   const differing = diff.totals.tablesDiffering;
   const { baseRowsLost: lost, changedRows: changed } = diff.totals;
+
   const columns = diff.tables.flatMap(({ columnsOnlyInBase, ref }) =>
     columnsOnlyInBase.map((column) => `${dataDiffTableName(ref)}.${column}`)
   );
+
   const uncounted = diff.tables.filter(hasUncountedRows).map(({ ref }) => dataDiffTableName(ref));
+
   const losses = [
     ...(lost > 0 ? [`${lost.toLocaleString("en-US")} base row${plural(lost)} will be lost`] : []),
     ...(columns.length > 0 ? [`base columns lost: ${columns.join(", ")}`] : []),
     ...(uncounted.length > 0 ? [`not counted: rows of ${uncounted.join(", ")}`] : []),
   ];
+
   // Rows are compared by the columns both have, so equal rows alone don't make the data identical.
   const same = columns.length > 0 ? "rows match in the columns both have" : "identical to base";
   const tables = differing === 0 ? same : `${differing} table${plural(differing)} differ${differing === 1 ? "s" : ""}`;
-  const tone = losses.length > 0 ? "red" : differing === 0 ? "green" : "amber";
+  const noLossTone = differing === 0 ? "green" : "amber";
+  const tone = losses.length > 0 ? "red" : noLossTone;
   // Whose values are newer is not known, and most often they are the branch's: counted, but no loss for sure.
   const overwritten = changed > 0 ? [`${changed.toLocaleString("en-US")} base row${plural(changed)} will be overwritten`] : [];
+
   return { text: [`Data: ${tables}`, ...overwritten, ...losses].join(" · "), tone };
 }
 
@@ -122,14 +130,18 @@ export function migrationSqlSummary(input: MigrationDiff | MigrationDiffCounts |
   summary: string;
   tone: StatusTone;
 } {
-  const counts = input === null ? null : "counts" in input ? input.counts : input;
+  const counts = input !== null && "counts" in input ? input.counts : input;
+
   if (!counts) {
     return { known: false, short: "changes unknown", summary: "schema changes unknown", tone: "muted" };
   }
+
   const { destructive, total, warn } = counts;
+
   if (total === 0) {
     return { known: true, short: "no changes", summary: "no schema changes", tone: "muted" };
   }
+
   if (destructive > 0) {
     return {
       known: true,
@@ -138,9 +150,11 @@ export function migrationSqlSummary(input: MigrationDiff | MigrationDiffCounts |
       tone: "red",
     };
   }
+
   if (warn > 0) {
     return { known: true, short: `${warn} warning${plural(warn)}`, summary: `${warn} warning${plural(warn)}`, tone: "amber" };
   }
+
   return { known: true, short: `${total} statement${plural(total)}`, summary: `${total} statement${plural(total)}`, tone: "green" };
 }
 
@@ -154,32 +168,41 @@ export function migrationSummaryLine(migrations: MigrationStatus): { text: strin
   if (!migrations.guarded) {
     return { text: "migrations not tracked", tone: "muted" };
   }
+
   if (migrations.state === "unknown") {
     return { text: "migration status unknown", tone: "muted" };
   }
+
   const parts: string[] = [];
+
   if (migrations.ahead.length > 0) {
     parts.push(
       aheadIsFullyMergedUpstream(migrations) ? `${migrations.ahead.length} merged upstream` : `${migrations.ahead.length} not on main`
     );
   }
+
   if (migrations.behind.length > 0) {
     parts.push(`${migrations.behind.length} missing`);
   }
+
   if (migrations.behindOrigin.length > 0) {
     parts.push(`${migrations.behindOrigin.length} behind origin`);
   }
+
   if (migrations.pending.length > 0) {
     parts.push(`${migrations.pending.length} pending`);
   }
+
   if (parts.length === 0) {
     return { text: "in sync", tone: "green" };
   }
+
   const blocked = migrations.ahead.length > 0 || migrations.behind.length > 0 || migrations.behindOrigin.length > 0;
+
   return { text: parts.join(" · "), tone: blocked ? "red" : "amber" };
 }
 
-export interface SnapshotDriftStatus {
+interface SnapshotDriftStatus {
   inSync: boolean;
   known: boolean;
   short: string;
@@ -195,8 +218,10 @@ export interface SnapshotDriftStatus {
  */
 export function snapshotDriftStatus(drift: SnapshotDrift | null, data: SnapshotDataFreshness | null = null): SnapshotDriftStatus {
   const schema = schemaDriftStatus(drift);
+
   if (data?.state === "stale" && (schema.inSync || !schema.known)) {
     const rows = data.changedRows === 1 ? "~1 row" : `~${data.changedRows} rows`;
+
     return {
       inSync: false,
       known: true,
@@ -205,6 +230,7 @@ export function snapshotDriftStatus(drift: SnapshotDrift | null, data: SnapshotD
       tone: "amber",
     };
   }
+
   return schema;
 }
 
@@ -212,10 +238,13 @@ function schemaDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
   if (!drift) {
     return { inSync: false, known: false, short: "drift unknown", summary: "drift vs base unknown", tone: "muted" };
   }
+
   const { ahead, behind } = drift;
+
   if (ahead === 0 && behind === 0) {
     return { inSync: true, known: true, short: "in sync", summary: "in sync with base", tone: "green" };
   }
+
   if (ahead > 0 && behind > 0) {
     return {
       inSync: false,
@@ -225,6 +254,7 @@ function schemaDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
       tone: "amber",
     };
   }
+
   if (behind > 0) {
     return {
       inSync: false,
@@ -234,6 +264,7 @@ function schemaDriftStatus(drift: SnapshotDrift | null): SnapshotDriftStatus {
       tone: "amber",
     };
   }
+
   return {
     inSync: false,
     known: true,
@@ -261,10 +292,13 @@ export function mainCheckoutDriftStatus(drift: MainCheckoutDrift | null): MainCh
   if (!drift) {
     return { known: false, label: "origin state unknown", pullNeeded: false, tone: "muted" };
   }
+
   const stale = drift.originOnly.length;
   const local = drift.localOnly.length;
+
   if (stale > 0) {
     const suffix = local > 0 ? ` · ${local} not on origin` : "";
+
     return {
       known: true,
       label: `main checkout ${stale} migration${plural(stale)} behind origin — pull main${suffix}`,
@@ -272,9 +306,11 @@ export function mainCheckoutDriftStatus(drift: MainCheckoutDrift | null): MainCh
       tone: "amber",
     };
   }
+
   if (local > 0) {
     return { known: true, label: `${local} migration${plural(local)} on main not on origin`, pullNeeded: false, tone: "muted" };
   }
+
   return { known: true, label: "main checkout matches origin", pullNeeded: false, tone: "green" };
 }
 
@@ -283,17 +319,23 @@ export function fetchAgeLabel(lastFetchedAt: number | null, now: number): string
   if (lastFetchedAt === null) {
     return null;
   }
+
   const minutes = Math.floor(Math.max(0, now - lastFetchedAt) / 60_000);
+
   if (minutes < 1) {
     return "last fetch just now";
   }
+
   if (minutes < 60) {
     return `last fetch ${minutes}m ago`;
   }
+
   const hours = Math.floor(minutes / 60);
+
   if (hours < 24) {
     return `last fetch ${hours}h ago`;
   }
+
   return `last fetch ${Math.floor(hours / 24)}d ago`;
 }
 
@@ -309,6 +351,7 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
   if (!dbExists) {
     return { label: "no database", safe: false, title: "No database yet — nothing to promote.", tone: "muted" };
   }
+
   // No migration adapter: schema safety can't be verified, but promote is allowed.
   if (!migrations.guarded) {
     return {
@@ -318,14 +361,19 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
       tone: "amber",
     };
   }
+
   if (migrations.state === "unknown") {
     return { label: "unknown", safe: false, title: "Migration status unknown — cannot promote safely.", tone: "muted" };
   }
+
   const blocker = firstPromoteBlocker(migrations);
+
   if (blocker === null) {
     return { label: "ready", safe: true, title: "In sync with main — safe to promote.", tone: "green" };
   }
+
   const count = blocker.migrations.length;
+
   switch (blocker.reason) {
     case "ahead":
       if (aheadIsFullyMergedUpstream(migrations)) {
@@ -336,6 +384,7 @@ export function promoteSafety(migrations: MigrationStatus, dbExists: boolean): P
           tone: "red",
         };
       }
+
       return {
         label: `${count} ahead`,
         safe: false,
@@ -382,6 +431,7 @@ export function detectCollationMismatch(recorded: string | null, actual: string 
   if (recorded && actual && recorded !== actual) {
     return { actual, recorded };
   }
+
   return null;
 }
 
@@ -394,6 +444,7 @@ export function collationStatus(mismatch: CollationMismatch | null): { label: st
   if (!mismatch) {
     return null;
   }
+
   return { label: `${mismatch.recorded} → ${mismatch.actual}`, tone: "amber" };
 }
 
@@ -415,8 +466,10 @@ export function unmergedMigrationsWarning(migrations: MigrationStatus): { count:
   if (!migrations.guarded || migrations.ahead.length === 0) {
     return null;
   }
+
   const count = migrations.ahead.length;
   const one = count === 1;
+
   return {
     count,
     text: `${count} migration${one ? "" : "s"} applied here ${one ? "isn't" : "aren't"} on main yet — ${one ? "its" : "their"} applied state will be discarded, though the migration file${one ? "" : "s"} ${one ? "stays" : "stay"} on disk.`,
@@ -472,6 +525,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "muted",
     };
   }
+
   // 2 — No database yet: create from snapshot is the primary action.
   if (!dbExists) {
     return {
@@ -482,6 +536,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "muted",
     };
   }
+
   // 3 — Migrations applied here but missing from main. When origin already has them
   // all, the remedy is a pull of the main checkout, not a merge.
   if (migrations.guarded && migrations.ahead.length > 0) {
@@ -494,6 +549,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
         tone: "red",
       };
     }
+
     return {
       explanation: "Applied here but missing from the main checkout — merge into main first, then promote.",
       headline: `${count} migration${s} ahead of main`,
@@ -502,6 +558,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "red",
     };
   }
+
   // 4 — Main has migrations missing here: promoting would regress the schema.
   if (migrations.guarded && migrations.behind.length > 0) {
     return {
@@ -512,6 +569,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "red",
     };
   }
+
   // 4b — Origin has migrations missing everywhere locally: the main checkout is stale.
   if (migrations.guarded && migrations.behindOrigin.length > 0) {
     return {
@@ -522,6 +580,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "red",
     };
   }
+
   // 5 — On disk but not applied in this worktree (only reachable when guarded).
   if (migrations.pending.length > 0) {
     return {
@@ -532,6 +591,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "amber",
     };
   }
+
   // 6 — Guarded but the applied set couldn't be read.
   if (migrations.guarded && migrations.state === "unknown") {
     return {
@@ -542,9 +602,11 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "muted",
     };
   }
+
   // 7 — Two or more branches map to this same database name.
   if (slugCollisionBranches.length > 0) {
     const branches = slugCollisionBranches.map((branch) => `"${branch}"`).join(", ");
+
     return {
       explanation: `Branches ${branches} map to the same database — creating or re-cloning here overwrites their data.`,
       headline: "Slug collision",
@@ -553,6 +615,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "amber",
     };
   }
+
   // 8 — Base's collation repair must run before a promote's backup can succeed.
   if (baseCollationMismatch) {
     return {
@@ -563,6 +626,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "amber",
     };
   }
+
   // 9 — No migration adapter: promote is allowed but schema safety is unverified.
   if (!migrations.guarded) {
     return {
@@ -573,6 +637,7 @@ export function worktreeVerdict(input: WorktreeVerdictInput): WorktreeVerdict {
       tone: "muted",
     };
   }
+
   // 10 — Healthy: in sync with base, safe to promote.
   return {
     explanation: null,

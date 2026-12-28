@@ -55,10 +55,13 @@ export function branchById({ worktreeBranch, worktreeBranchId: id }: DbMeta, bra
   if (worktreeBranch === undefined || id === undefined || branches === undefined) {
     return undefined;
   }
+
   if (branches.get(worktreeBranch)?.ids.includes(id)) {
     return worktreeBranch;
   }
+
   const carriers = carriersOf(id, branches);
+
   return carriers.length === 1 ? carriers[0] : undefined;
 }
 
@@ -74,6 +77,7 @@ export function ownBranchId(
 ): string | undefined {
   const ids = branches.get(branch)?.ids ?? [];
   const recorded = dbs.find((db) => db.name === dbName)?.meta.worktreeBranchId;
+
   return ids.find((id) => id === recorded) ?? ids.find((id) => carriersOf(id, branches).length === 1);
 }
 
@@ -88,12 +92,14 @@ export const isOfPrimary = ({ worktreeBranchId, worktreeToken }: DbMeta): boolea
 export function holdersOf(name: string, branches: LocalBranches): string[] {
   const holders = [...branches].filter(([, { dbName }]) => dbName === name);
   const own = holders.filter(([branch, { recordedAs }]) => recordedAs === branch);
+
   return (own.length > 0 ? own : holders).map(([branch]) => branch);
 }
 
 /** The existing branch that has the database `name` in the primary checkout. It keeps it while another one is checked out there. */
 export function branchOfPrimary(name: string, meta: DbMeta, branches: LocalBranches | undefined): string | undefined {
   const holders = branches === undefined ? [] : holdersOf(name, branches);
+
   return holders.find((branch) => branch === branchById(meta, branches)) ?? holders.at(0);
 }
 

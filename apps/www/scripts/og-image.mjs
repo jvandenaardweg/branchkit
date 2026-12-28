@@ -11,7 +11,7 @@ const ASSETS = join(import.meta.dirname, "../.cloudflare/output/v1/workers/defau
 
 /** Leaves out what only makes sense on the page, makes the text large enough for a small preview, and ends the picture under the dev database. */
 const STYLE = `
-  .top :is(.nav, .gh, .btn), .duo, .agent-line, .lede > span + span { display: none !important; }
+  .top > :not(.brand), .duo, .agent-line, .lede > span + span { display: none !important; }
   .top { position: absolute !important; inset: 0 0 auto; height: 88px !important; padding: 0 40px !important; background: none !important; }
   .brand { gap: 14px !important; font-size: 26px !important; }
   .brand svg { width: 34px !important; height: 34px !important; }
@@ -24,16 +24,21 @@ const STYLE = `
 
 // Chrome's software renderer gives the same picture on every computer.
 const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
+
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, reducedMotion: "reduce" });
   const errors = [];
+
   page.on("pageerror", (error) => errors.push(error.message));
+
   // Serve the build under the site's own address. Nothing comes from the network.
   await page.route("**/*", (route) => {
     const { origin, pathname } = new URL(route.request().url());
     const path = join(ASSETS, pathname === "/" ? "index.html" : pathname);
+
     return origin === SITE && existsSync(path) ? route.fulfill({ path }) : route.fulfill({ status: 404 });
   });
+
   await page.goto(SITE);
   await page.addStyleTag({ content: STYLE });
   await page.evaluate(() => document.fonts.ready.then(() => null));
@@ -42,6 +47,7 @@ try {
   if (errors.length) {
     throw new Error(`The page has errors, so og.png was not made: ${errors.join(" ")}`);
   }
+
   await page.screenshot({ path: join(import.meta.dirname, "../public/og.png") });
   console.log("Made public/og.png from the page");
 } finally {

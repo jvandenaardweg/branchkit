@@ -39,13 +39,16 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
       if (busyRequest || !projectId) {
         return null;
       }
+
       setBusyRequest(request);
       let sawExit = false;
+
       const append = (event: ActionEvent) => {
         sawExit ||= event.type === "exit";
         const id = nextId.current++;
         const at = Date.now();
         const entry: ActivityEntry = { ...event, at, id, timeLabel: new Date(at).toLocaleTimeString(undefined, { hour12: false }) };
+
         setEvents((prev) => {
           // A dump/restore streams a progress tick every 500ms — a 10-minute
           // promote is ~1,200 lines of the same bar. Roll consecutive progress
@@ -53,38 +56,51 @@ export function useActionRunner(projectId: string | null, onComplete: () => void
           const last = prev.at(-1);
           const coalesce = event.type === "progress" && last?.type === "progress" && last.step === event.step;
           const next = coalesce ? [...prev.slice(0, -1), entry] : [...prev, entry];
+
           return next.length > MAX_ACTIVITY_ENTRIES ? next.slice(-MAX_ACTIVITY_ENTRIES) : next;
         });
       };
+
       // Same copy as main's native notifications — the toast is the in-window
       // confirmation for runs started here. Failures append the actual error so
       // the cause is readable without digging through the activity log.
       const announce = (result: ActionResult) => {
         const spec = notificationFor(request.kind, result.code === 0 ? 0 : 1);
-        if (spec) {
-          const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
-          toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
+
+        if (!spec) {
+          return;
         }
+
+        const description = result.code === 0 || !result.error ? spec.body : `${spec.body} ${result.error}`;
+
+        toast({ description, title: spec.title, type: result.code === 0 ? "success" : "error" });
       };
 
       try {
         const handle = window.api.runAction(projectId, request, append);
+
         cancelRef.current = handle.cancel;
         const result = await handle.done;
+
         // The trailing streamed error/exit can lose the IPC race against `done` and get
         // dropped; the result is authoritative, so backfill the log's final lines.
         if (result.code !== 0 && !sawExit) {
           if (result.error) {
             append({ type: "error", data: result.error });
           }
+
           append({ type: "exit", data: "1" });
         }
+
         announce(result);
+
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : "action failed";
+
         append({ type: "error", data: message });
         announce({ code: 1, error: message });
+
         return { code: 1, error: message };
       } finally {
         cancelRef.current = null;

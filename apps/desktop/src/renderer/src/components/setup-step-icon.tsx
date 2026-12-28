@@ -17,6 +17,7 @@ const STEP_ICONS: Record<WizardStep, typeof DatabaseIcon> = {
 
 export function SetupStepIcon({ step }: { step: WizardStep }) {
   const Icon = STEP_ICONS[step];
+
   return (
     <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-surface-2 text-primary">
       <Icon className="size-7" />

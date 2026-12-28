@@ -1,4 +1,4 @@
-import { AUTHOR } from "./blog/articles";
+import { AUTHOR, AUTHOR_PATH } from "./blog/articles";
 import { REPO, SITE } from "./home/commands";
 
 /** What the website and Branchkit itself are called in the data for search engines. */
@@ -10,8 +10,8 @@ export const PERSON = {
   "@type": "Person",
   "@id": `${SITE}/#author`,
   name: AUTHOR.name,
-  url: AUTHOR.url,
-  sameAs: [AUTHOR.linkedin],
+  url: `${SITE}${AUTHOR_PATH}`,
+  sameAs: [AUTHOR.url, AUTHOR.linkedin],
   jobTitle: AUTHOR.job,
   worksFor: { "@type": "Organization", ...AUTHOR.company },
 };
@@ -31,9 +31,11 @@ interface PageHead extends Record<"path" | "title" | "description" | "type", str
   /** More properties for link previews. */
   more?: { property: string; content: string }[];
 }
+
 /** What a page tells search engines and link previews about itself. `markdown` is its address in plain markdown. */
 export function pageHead({ path, title, description, type, image, about, markdown, more = [] }: PageHead) {
   const url = `${SITE}${path}`;
+
   return {
     meta: [
       { title },

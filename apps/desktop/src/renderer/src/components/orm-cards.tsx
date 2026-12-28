@@ -56,19 +56,25 @@ export function OrmCards({
   // arrows move+select), named by the enclosing Field's label when there is one.
   const fieldCtx = useFieldControlContext();
   const selectedIndex = CARDS.findIndex((card) => card.type === value);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const offset =
       event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+
     if (offset === 0) {
       return;
     }
+
     event.preventDefault();
+
     // With nothing selected the arrows select the end of the group they move toward.
     const next =
       selectedIndex === -1 ? CARDS[offset > 0 ? 0 : CARDS.length - 1] : CARDS[(selectedIndex + offset + CARDS.length) % CARDS.length];
+
     onSelect(next.type);
     event.currentTarget.closest('[role="radiogroup"]')?.querySelector<HTMLButtonElement>(`[data-orm="${next.type}"]`)?.focus();
   };
+
   return (
     <div
       aria-label={fieldCtx?.labelId ? undefined : "ORM"}
@@ -78,6 +84,7 @@ export function OrmCards({
     >
       {CARDS.map(({ type, label, Icon }, index) => {
         const selected = value === type;
+
         return (
           <button
             aria-checked={selected}

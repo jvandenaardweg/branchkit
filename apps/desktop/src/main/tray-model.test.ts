@@ -93,6 +93,7 @@ describe("buildTrayModel", () => {
 
   it("alerts (red) with count 0 when Postgres is unreachable", () => {
     const model = buildTrayModel(graph({ reachable: false, error: "down" }), PROJECT, null);
+
     expect(model.reachable).toBe(false);
     expect(model.attention).toEqual({ alert: true, count: 0 });
     expect(model.headerLabel).toMatch(/unreachable/);
@@ -109,6 +110,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.attention).toEqual({ alert: false, count: 0 });
     expect(model.worktrees.map((w) => w.pill)).toEqual(["⚠ 1 pending", "no database"]);
   });
@@ -125,17 +127,20 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.attention).toEqual({ alert: true, count: 2 });
     expect(model.worktrees[2].promote.safe).toBe(true);
   });
 
   it("labels a detached-HEAD worktree as (detached)", () => {
     const model = buildTrayModel(graph({ worktrees: [worktree({ branch: null })] }), PROJECT, null);
+
     expect(model.worktrees[0].branch).toBe("(detached)");
   });
 
   it("surfaces the snapshot drift short-label + tone from core", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
+
     expect(model.snapshot).toEqual({ label: "2 ahead · stale", tone: "amber" });
   });
 
@@ -144,6 +149,7 @@ describe("buildTrayModel", () => {
       ...snapshotNode({ ahead: 0, behind: 0 }),
       dataFreshness: { changedRows: 7, snapshotAt: null, state: "stale" as const },
     };
+
     expect(buildTrayModel(graph({ snapshot }), PROJECT, null).snapshot).toEqual({ label: "base has newer data", tone: "amber" });
   });
 
@@ -151,6 +157,7 @@ describe("buildTrayModel", () => {
     const snapshotState = { kind: "refresh" as const, runId: "run1", status: "rebuilding" as const };
     const withDb = buildTrayModel(graph({ snapshot: snapshotNode(null), snapshotState }), PROJECT, null);
     const midDrop = buildTrayModel(graph({ snapshot: null, snapshotState }), PROJECT, null);
+
     expect(withDb.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
     expect(midDrop.snapshot).toEqual({ label: "refreshing…", tone: "muted" });
     // muted never tints the icon
@@ -163,6 +170,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.snapshot).toEqual({ label: "refresh failed", tone: "red" });
   });
 
@@ -172,11 +180,13 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.snapshot).toEqual({ label: "restore failed", tone: "red" });
   });
 
   it("falls back to the drift status when no rebuild state is present", () => {
     const model = buildTrayModel(graph({ snapshot: snapshotNode({ ahead: 0, behind: 0 }), snapshotState: null }), PROJECT, null);
+
     expect(model.snapshot).toEqual({ label: "in sync", tone: "green" });
   });
 
@@ -188,7 +198,9 @@ describe("buildTrayModel", () => {
       name,
       sizeLabel: "1 MB",
     });
+
     const model = buildTrayModel(graph({ orphans: [orphan("app_dev_a"), orphan("app_dev_b", "2026-01-01T00:00:00.000Z")] }), PROJECT, null);
+
     expect(model.orphans).toEqual({ count: 2, sweepable: 1 });
   });
 
@@ -200,8 +212,10 @@ describe("buildTrayModel", () => {
       name: `app_dev_gone_${i}`,
       sizeLabel: "1 GB",
     }));
+
     const clean = buildTrayModel(graph({ worktrees: [worktree()] }), PROJECT, null);
     const withOrphans = buildTrayModel(graph({ worktrees: [worktree()], orphans }), PROJECT, null);
+
     expect(withOrphans.overallTone).toBe(clean.overallTone);
     expect(withOrphans.overallTone).toBe("green");
     expect(withOrphans.attention).toEqual({ alert: false, count: 0 });
@@ -219,6 +233,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.worktrees.map((w) => w.branch)).toEqual(["new", "mid", "old"]);
   });
 
@@ -228,13 +243,16 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     const amber = buildTrayModel(
       graph({ worktrees: [worktree({ migrations: migrations({ state: "pending", pending: ["m"] }) }), worktree()] }),
       PROJECT,
       null
     );
+
     const green = buildTrayModel(graph({ worktrees: [worktree(), worktree()] }), PROJECT, null);
     const none = buildTrayModel(graph({ worktrees: [] }), PROJECT, null);
+
     expect(red.overallTone).toBe("red");
     expect(amber.overallTone).toBe("amber");
     expect(green.overallTone).toBe("green");
@@ -243,6 +261,7 @@ describe("buildTrayModel", () => {
 
   it("an amber snapshot raises overallTone to amber even when worktrees are green", () => {
     const model = buildTrayModel(graph({ worktrees: [worktree()], snapshot: snapshotNode({ ahead: 2, behind: 0 }) }), PROJECT, null);
+
     expect(model.overallTone).toBe("amber");
   });
 
@@ -255,12 +274,14 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.overallTone).toBe("amber");
     expect(model.base).toEqual({ canMigrate: true, defaultBranchWorktreePath: "/repo", pending: 2 });
   });
 
   it("a stale main checkout surfaces a pull-main line with fetch age and raises overallTone to amber", () => {
     const builtAt = Date.parse("2026-07-18T12:00:00.000Z");
+
     const model = buildTrayModel(
       graph({
         worktrees: [worktree()],
@@ -273,6 +294,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       builtAt
     );
+
     expect(model.mainCheckout).toEqual({ label: "main checkout 1 migration behind origin — pull main (last fetch 2h ago)", tone: "amber" });
     expect(model.overallTone).toBe("amber");
   });
@@ -286,6 +308,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(inSync.mainCheckout).toBeNull();
     expect(inSync.overallTone).toBe("green");
 
@@ -297,6 +320,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(localOnly.mainCheckout).toBeNull();
   });
 
@@ -309,6 +333,7 @@ describe("buildTrayModel", () => {
       PROJECT,
       null
     );
+
     expect(model.overallTone).toBe("red");
   });
 

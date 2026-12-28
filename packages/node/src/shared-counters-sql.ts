@@ -4,7 +4,7 @@ import { quoteLiteral } from "@branchkit/core/db-meta";
 
 export const ROLE = "branchkit_counter";
 /** A trigger fires in the order of its name, and this has to be the first. */
-export const TRIGGER = " branchkit";
+const TRIGGER = " branchkit";
 
 /** A column that a sequence fills. */
 export interface CounterRow {
@@ -245,6 +245,7 @@ function counterSql({ attnum, before, column, down, last, sequence, sequenceId, 
   const [value, noted, covered] = [`NEW.${quoteIdent(column)}`, `'branchkit.noted_${id}'`, `'branchkit.covered_${id}'`];
   /** Where the counter was when a migration here added rows. As long as the base's counter is not past it, the base has yet to give out their numbers. */
   const waiting = `obj_description('branchkit_own_${id}(text, bigint)'::regprocedure, 'pg_proc')::bigint`;
+
   return [
     ours(
       `own_${id}(what text, n bigint)`,

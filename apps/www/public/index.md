@@ -57,6 +57,8 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 | `branchkit status` | Which database this checkout uses, its migrations and its checkpoints |
 | `branchkit check` | Ask Postgres which database the running app uses |
 | `branchkit ls` | Every branch and its database, where it came from, and its migration state |
+| `branchkit ls <word>` | Only the branches with that word in their name, description, pull request, migrations or commits |
+| `branchkit describe "<text>"` | Say what this branch is for, so that your user knows it again in `branchkit ls` |
 | `branchkit reset` | Replace this database with a fresh copy |
 | `branchkit diff` | See what differs between this database and the dev database. In the primary checkout, name the branch: `branchkit diff <branch>` |
 | `branchkit merge <branch>` | Experimental. In the primary checkout: bring only the rows that branch changed into the dev database. On the branch itself, leave out the name. `--dry-run` only shows them, `--undo` takes the last merge back |

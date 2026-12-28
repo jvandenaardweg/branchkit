@@ -44,21 +44,27 @@ export const pointsAt = (parent: string, child: string, { childColumns, equals, 
 /** Marks the rows of `after` that the start did not have. Runs once, right after loading: the target has no part in it. */
 export async function markNew({ start, target }: Omit<Loader, "source">, { after, before, table }: Change): Promise<void> {
   const { counted, key } = table;
+
   await target.query(`ALTER TABLE ${after} ADD COLUMN ${IS_NEW} boolean DEFAULT false, ADD COLUMN ${WHY} text`);
   let isNew = key.length === 0 ? "true" : `NOT ${hasRow(before, "a", table)}`;
+
   if (counted !== null && !(key.length === 1 && key[0].name === counted.column)) {
     // The start can have this number in a row with another key, which is then the same row.
     const { column } = counted;
+
     const ids = (
       await queryRows<{ id: string }>(target, `SELECT DISTINCT ${column}::text AS id FROM ${after} WHERE ${column} IS NOT NULL`)
     ).map(({ id }) => id);
+
     const known = await queryRows<{ id: string }>(
       start,
       `SELECT DISTINCT ${column}::text AS id FROM ${table.from} WHERE ${column} = ANY ($1::bigint[])`,
       [ids]
     );
+
     isNew += ` AND NOT coalesce(${isOneOf(`a.${column}`, `'{${known.map(({ id }) => id).join(",")}}'`)}, false)`;
   }
+
   await target.query(`UPDATE ${after} a SET ${IS_NEW} = true WHERE ${isNew}`);
 }
 
@@ -83,7 +89,7 @@ const isThere = (table: Table): string =>
   `EXISTS (SELECT FROM ${table.from} t WHERE ${sameRow("t", "a", table)} AND ${rowText("t", table)} = ${rowText("a", table)})`;
 
 /** Per `table.column` that takes its numbers from the base's counter, the last one from before the branch began: see ../shared-counters. */
-export type SharedFrom = Map<string, string>;
+type SharedFrom = Map<string, string>;
 
 /**
  * Marks the new rows whose number is another row in the target. Past `sharedFrom` where its counter is says nothing: the number
@@ -97,13 +103,17 @@ async function markTaken(
   sharedFrom: SharedFrom
 ): Promise<void> {
   const { counted } = table;
+
   if (counted === null) {
     return;
   }
+
   const { column, down, sequence } = counted;
+
   // Two chats can look the same. With a message in one that the other lacks, they are not.
   const more = foreignKeys.flatMap((link) => {
     const child = link.parent === table.name ? changes.get(link.child) : undefined;
+
     return child
       ? [
           `EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND ${pointsAt("a", "c", link)}
@@ -111,6 +121,7 @@ async function markTaken(
         ]
       : [];
   });
+
   // One at a time, so that Postgres can match all rows at once.
   for (const isGiven of [
     `a.${column} ${down ? ">=" : "<="} ${sharedFrom.get(`${table.name}.${column}`) ?? `(SELECT last_value FROM ${sequence} WHERE is_called)`}`,
@@ -154,6 +165,7 @@ async function moveCounter(target: Client, { down, sequence }: Omit<Counted, "co
       FROM ${sequence} s, (SELECT ${down ? "min" : "max"}(id) AS id FROM unnest($1::bigint[]) AS u(id)) f`,
     [numbers]
   );
+
   return last;
 }
 
@@ -175,22 +187,28 @@ export async function reserveIds(
 ): Promise<RowId[]> {
   // Everything that is free is found before a counter moves: two tables can have the same one.
   const found = new Map<string, { down: boolean; rows: (RowId & { byHand: boolean; identical: boolean; shared?: string })[] }>();
+
   for (const change of changes.values()) {
     const { after, table } = change;
     const { counted } = table;
+
     if (counted === null) {
       continue;
     }
+
     await markTaken(target, change, changes, foreignKeys, sharedFrom);
     const { column, down, sequence } = counted;
+
     const free = await queryRows<{ id: string; identical: boolean }>(
       target,
       `SELECT a.${column}::text AS id, bool_or(${isThere(table)}) AS identical FROM ${after} a
         WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND a.${column} IS NOT NULL AND NOT ${isOwn(table, counted, target)} GROUP BY a.${column}`
     );
+
     const last = given(table.name, column);
     const shared = sharedFrom.get(`${table.name}.${column}`);
     const rows = free.map((row) => ({ ...row, byHand: !isGiven(row.id, last, down), shared, table: table.name }));
+
     found.set(sequence, { down, rows: [...(found.get(sequence)?.rows ?? []), ...rows] });
   }
 
@@ -199,17 +217,22 @@ export async function reserveIds(
       rows.filter(({ byHand, identical }) => !(byHand || identical)).map(({ id, table }) => ({ id, table }))
     )
   );
+
   const reserved: RowId[][] = [];
+
   for (const [sequence, { down, rows }] of found) {
     const numbers = rows.filter(({ byHand }) => !byHand).map(({ id }) => id);
     const last = await moveCounter(target, { down, sequence }, numbers);
+
     reserved.push(
       rows
         .filter(({ byHand, id, identical, shared }) => identical || !(byHand || isGiven(id, shared ?? last, down)))
         .map(({ id, table }) => ({ id, table }))
     );
   }
+
   await addOwnIds(target, reserved.flat());
+
   return reserved.flat();
 }
 
@@ -220,12 +243,15 @@ export async function reserveIds(
  */
 export async function findReserved(target: Client, { tables }: Catalog, ids: RowId[]): Promise<RowId[]> {
   const reserved: RowId[][] = [];
+
   for (const sequence of new Set(ids.map(({ table }) => tables.get(table)?.counted?.sequence))) {
     const counting = [...tables.values()].flatMap(({ counted, from, name }) =>
       counted !== null && counted.sequence === sequence ? [{ ...counted, from, name }] : []
     );
+
     const rows = ids.filter(({ table }) => counting.some(({ name }) => name === table));
     const isUsed = counting.map(({ column, from }) => `EXISTS (SELECT FROM ${from} t WHERE t.${column} = ANY ($1::bigint[]))`);
+
     if (rows.length > 0) {
       const [{ isReserved }] = await queryRows<{ isReserved: boolean }>(
         target,
@@ -233,9 +259,11 @@ export async function findReserved(target: Client, { tables }: Catalog, ids: Row
           FROM ${sequence}`,
         [rows.map(({ id }) => id)]
       );
+
       reserved.push(isReserved ? rows : []);
     }
   }
+
   return reserved.flat();
 }
 
@@ -250,9 +278,11 @@ export async function followCounters(
   given: (table: string, column: string) => string | null
 ): Promise<void> {
   const numbering = new Set([...tables.values()].map(({ counted }) => counted?.sequence));
+
   for (const { table } of changes) {
     for (const counter of table.counters.filter(({ sequence }) => !numbering.has(sequence))) {
       const last = given(table.name, counter.column);
+
       await moveCounter(target, counter, last === null ? [] : [last]);
     }
   }
@@ -271,34 +301,45 @@ export async function leaveBehind(
   sharedFrom: SharedFrom
 ): Promise<{ held: HeldReference[]; numbers: RowId[]; stayed: StayedRow[] }> {
   let some = false;
+
   for (const change of [...changes.values(), ...skipped.values()]) {
     const { after, table } = change;
+
     await markTaken(target, change, changes, foreignKeys, sharedFrom);
+
     if (skipped.has(table.name)) {
       await target.query(`UPDATE ${after} a SET ${WHY} = '${TAKEN}' WHERE a.${IS_NEW} AND NOT ${hasRow(table.from, "a", table)}`);
     }
+
     some ||= (await queryRow<{ some: boolean }>(target, `SELECT EXISTS (SELECT FROM ${after} WHERE ${WHY} IS NOT NULL) AS some`)).some;
   }
+
   if (!some) {
     return { held: [], numbers: [], stayed: [] };
   }
 
   const near = foreignKeys.flatMap((link) => {
     const [child, parent] = [changes.get(link.child), changes.get(link.parent) ?? skipped.get(link.parent)];
+
     return child && parent ? [{ child, link, parent }] : [];
   });
+
   /** Whether the row `child` of the source points at a row that stays. */
   const isStranded = ({ link, parent }: (typeof near)[number], child: string): string =>
     `EXISTS (SELECT FROM ${parent.after} p WHERE p.${WHY} IS NOT NULL AND ${pointsAt("p", child, link)})`;
+
   // New rows that belong together come over together or not at all: an order without one of its lines would be wrong as well.
   for (let more = true; more;) {
     more = false;
+
     for (const pair of near) {
       const { child, link, parent } = pair;
+
       const down = await target.query(
         `UPDATE ${child.after} a SET ${WHY} = ${target.escapeLiteral(`it points at ${parent.table.label}`)}
           WHERE a.${IS_NEW} AND a.${WHY} IS NULL AND ${isStranded(pair, "a")}`
       );
+
       const up = skipped.has(parent.table.name)
         ? { rowCount: 0 }
         : await target.query(
@@ -306,29 +347,36 @@ export async function leaveBehind(
               WHERE a.${IS_NEW} AND a.${WHY} IS NULL
                 AND EXISTS (SELECT FROM ${child.after} c WHERE c.${IS_NEW} AND c.${WHY} IS NOT NULL AND ${pointsAt("a", "c", link)})`
           );
+
       more ||= Number(down.rowCount) + Number(up.rowCount) > 0;
     }
   }
 
   const held = new Map<string, HeldReference>();
+
   for (const pair of near) {
     const { child, link } = pair;
     const { after, before, table } = child;
+
     const lost = await queryRows<{ key: string[] }>(
       target,
       `SELECT ${rowKey("a", table)} AS key FROM ${after} a WHERE NOT a.${IS_NEW} AND ${isStranded(pair, "a")}
         AND NOT ${hasRow(before, "a", table)}`
     );
+
     if (lost.length > 0) {
       throw new RefusalError(
         `${table.label} ${lost[0].key.join("/")} got another key, and points at a row of ${pair.parent.table.label} that can't come over. Undo one of the two first`,
         { code: "BREAKS_RULE" }
       );
     }
+
     // Not a row that pointed there already: it was deleted in one database, and kept in the other.
     const isMoved = `NOT a.${IS_NEW} AND ${sameRow("b", "a", table)} AND ${isStranded(pair, "a")}
       AND NOT (${link.childColumns.map((column) => sameValue(`a.${column}`, `b.${column}`)).join(" AND ")})`;
+
     const writable = link.childColumns.filter((column) => !table.generated.includes(column));
+
     const rows =
       writable.length === 0
         ? []
@@ -337,11 +385,13 @@ export async function leaveBehind(
             `UPDATE ${after} a SET ${writable.map((column) => `${column} = b.${column}`).join(", ")} FROM ${before} b
               WHERE ${isMoved} RETURNING ${rowKey("a", table)} AS key`
           );
+
     if (writable.length < link.childColumns.length) {
       const [stuck] = await queryRows<{ key: string[] }>(
         target,
         `SELECT ${rowKey("a", table)} AS key FROM ${after} a, ${before} b WHERE ${isMoved}`
       );
+
       if (stuck) {
         throw new RefusalError(
           `${table.label} ${stuck.key.join("/")} points at a row of ${pair.parent.table.label} that can't come over, by a column that Postgres computes. Undo that change first`,
@@ -349,31 +399,40 @@ export async function leaveBehind(
         );
       }
     }
+
     for (const { key } of rows) {
       const id = JSON.stringify([table.name, key]);
       const known = held.get(id)?.columns ?? [];
+
       held.set(id, { columns: [...new Set([...known, ...writable.map(plain)])], key, table: table.label });
     }
   }
 
   const numbers: RowId[][] = [];
   const stayed: StayedRow[][] = [];
+
   for (const [name, change] of [...changes, ...skipped]) {
     const { after, table } = change;
+
     const rows = await queryRows<{ id: string | null; key: string[]; reason: string }>(
       target,
       `SELECT ${rowKey("a", table)} AS key, ${WHY} AS reason, ${table.counted ? `a.${table.counted.column}::text` : "NULL"} AS id
         FROM ${after} a WHERE ${WHY} IS NOT NULL ORDER BY ${rowOrder("a", table)}`
     );
+
     numbers.push(rows.flatMap(({ id }) => (id === null ? [] : [{ id, table: name }])));
+
     if (skipped.has(name)) {
       continue;
     }
+
     stayed.push(rows.map(({ key, reason }) => ({ isNew: true, key, reason, table: table.label })));
     await target.query(`DELETE FROM ${after} WHERE ${WHY} IS NOT NULL`);
+
     if (!(await dropUnchanged(target, change))) {
       changes.delete(name);
     }
   }
+
   return { held: [...held.values()], numbers: numbers.flat(), stayed: stayed.flat() };
 }

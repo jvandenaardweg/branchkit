@@ -28,8 +28,10 @@ function send<C extends IpcSendChannel>(channel: C, ...args: Parameters<IpcSendC
 }
 
 let runCounter = 0;
+
 function nextRunId(): string {
   runCounter += 1;
+
   return `run_${Date.now()}_${runCounter}`;
 }
 
@@ -50,7 +52,9 @@ const api: Api = {
     remoteUrl: (id) => invoke(IPC.projectsRemoteUrl, id),
     onActiveChanged: (listener) => {
       const wrapped = (_event: IpcRendererEvent, id: string | null) => listener(id);
+
       ipcRenderer.on(IPC.activeProjectChanged, wrapped);
+
       return () => ipcRenderer.removeListener(IPC.activeProjectChanged, wrapped);
     },
   },
@@ -59,7 +63,9 @@ const api: Api = {
     refresh: () => invoke(IPC.topologyRefresh),
     onUpdate: (listener) => {
       const wrapped = (_event: IpcRendererEvent, update: TopologyUpdate) => listener(update);
+
       ipcRenderer.on(IPC.topologyUpdate, wrapped);
+
       return () => ipcRenderer.removeListener(IPC.topologyUpdate, wrapped);
     },
   },
@@ -67,12 +73,15 @@ const api: Api = {
     const runId = nextRunId();
     const channel = IPC.actionEventChannel(runId);
     const listener = (_event: IpcRendererEvent, event: ActionEvent) => onEvent(event);
+
     ipcRenderer.on(channel, listener);
     const done = invoke(IPC.actionRun, { projectId, runId, request });
     // Trailing error/exit events can lose the ordering race against this reply and get
     // dropped — that's fine, because the reply itself carries the authoritative outcome.
     const removeChannelListener = () => ipcRenderer.removeListener(channel, listener);
+
     done.then(removeChannelListener, removeChannelListener);
+
     return {
       done,
       cancel: () => send(IPC.actionCancel, runId),
@@ -85,19 +94,24 @@ const api: Api = {
     const runId = nextRunId();
     const channel = IPC.dataDiffEventChannel(runId);
     const listener = (_event: IpcRendererEvent, progress: DataDiffProgress) => opts?.onProgress?.(progress);
+
     ipcRenderer.on(channel, listener);
+
     const done = invoke(IPC.dataDiff, {
       projectId,
       refresh: opts?.refresh === true,
       runId,
       worktreePath,
     });
+
     // Unlike actionRun (whose invoke never rejects), this invoke rejects routinely —
     // guard refusals, server errors (cancellation resolves null). `.then(fn, fn)`
     // handles both settlements so the derived cleanup promise can never become an
     // unhandled rejection; the caller still observes the outcome via the returned `done`.
     const removeChannelListener = () => ipcRenderer.removeListener(channel, listener);
+
     done.then(removeChannelListener, removeChannelListener);
+
     return { cancel: () => send(IPC.dataDiffCancel, runId), done };
   },
   dataDiffRows: (projectId, worktreePath, ref, bucket, offset, limit) =>
@@ -122,7 +136,9 @@ const api: Api = {
     setAutoUpdate: (enabled) => invoke(IPC.updateSetAuto, enabled),
     onStatus: (listener) => {
       const wrapped = (_event: IpcRendererEvent, status: UpdateStatus) => listener(status);
+
       ipcRenderer.on(IPC.updateStatus, wrapped);
+
       return () => ipcRenderer.removeListener(IPC.updateStatus, wrapped);
     },
   },

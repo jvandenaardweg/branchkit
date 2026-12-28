@@ -17,6 +17,7 @@ export const Route = createFileRoute("/_shell/settings")({
 function Settings() {
   const { section } = Route.useSearch();
   const navigate = useNavigate();
+
   return (
     <AppSettings
       onClose={() => navigate({ to: "/" })}

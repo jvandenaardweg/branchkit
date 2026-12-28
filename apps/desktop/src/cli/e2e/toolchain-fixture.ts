@@ -18,7 +18,7 @@ function fixturesRoot(): string {
   return resolve(import.meta.dirname, "..", "..", "..", "..", "..", "tests", "fixtures");
 }
 
-export interface ToolchainRepo {
+interface ToolchainRepo {
   repo: GitRepo;
   /** Run `<node_modules/.bin/bin> <args>` in the repo with DATABASE_URL set (the real toolchain). */
   runToolchain(bin: string, args: string[], databaseUrl: string): void;
@@ -32,10 +32,12 @@ export interface ToolchainRepo {
 export function stageFixture(fixtureName: string, parent: string): ToolchainRepo {
   const src = join(fixturesRoot(), fixtureName);
   const dest = join(parent, fixtureName);
+
   cpSync(src, dest, { recursive: true, filter: (p) => !p.split(sep).includes("node_modules") });
   // Symlink the installed deps so the copy's toolchain bins + drivers resolve.
   symlinkSync(join(src, "node_modules"), join(dest, "node_modules"));
   const repo = adoptRepo(dest);
+
   return {
     repo,
     runToolchain(bin, args, databaseUrl) {
