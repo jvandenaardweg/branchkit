@@ -94,11 +94,8 @@ function breakable(text: string) {
   return parts;
 }
 
-/** What the panel goes into. In an article there is none: the text is already there. The same goes for the top bar's menu on a large screen. */
-function placeFor(button: HTMLElement) {
-  const text = button.closest(".drop")?.querySelector<HTMLElement>("code");
-  return text?.offsetParent ? null : button.closest<HTMLElement>(".duo, .install, .row, .top");
-}
+/** What the panel goes into. In an article and in the top bar's menu there is none: the text is already there. */
+const placeFor = (button: HTMLElement) => button.closest<HTMLElement>(".duo, .install, .row");
 
 /** Copy buttons, and the panel that shows what was copied under the button that copied it. */
 export function startCopy({ reduced, signal }: Stage) {
@@ -179,10 +176,8 @@ export function startCopy({ reduced, signal }: Stage) {
     const code = $(".said-text", said);
     code.append(breakable(text));
     host.append(said);
-    if (!host.matches(".top")) {
-      // Never opens out of sight.
-      said.scrollIntoView({ block: "nearest" });
-    }
+    // Never opens out of sight.
+    said.scrollIntoView({ block: "nearest" });
     if (!reduced) {
       trace(said, button);
     }

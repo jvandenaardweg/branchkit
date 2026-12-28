@@ -31,8 +31,8 @@ const word = (name: string): HTMLElement => $(`.top [aria-controls=menu-${name}]
 const toggle = (): HTMLElement => $(".toggle");
 /** The words whose menu is open, which is also what the visitor sees. */
 const opened = (): string[] => {
-  const names = $$(".top li > button[aria-expanded=true]").map(({ textContent }) => textContent);
-  const seen = $$(".top li:not(.get) > .drop, .top .get > .drop").filter((menu) => menu.checkVisibility() && !menu.hidden);
+  const names = $$(".top [aria-controls^=menu-][aria-expanded=true]").map(({ textContent }) => textContent);
+  const seen = $$(".top .drop").filter((menu) => menu.checkVisibility() && !menu.hidden);
   expect(seen.map(({ id }) => id)).toEqual(names.map((name) => `menu-${name}`));
   return names;
 };
@@ -269,12 +269,12 @@ describe("the bar", () => {
     await expect.poll(look).toEqual([true, false]);
   });
 
-  it.each([1920, 1280, 1000, 999, 761, 760, 430, 360, 345, 344, 320, 280])(
+  it.each([1920, 1280, 1000, 999, 761, 760, 430, 360, 345, 344, 320, 311, 310, 280])(
     "fits on a screen of %i px, with every menu open",
     async (width) => {
       await open(<BlogPage />, { width, height: 700 });
       const overlaps = (): number => {
-        const parts = $$(".brand, .top > .btn, .toggle, .top li > :is(a, button)")
+        const parts = $$(".brand, .toggle, .top li > :is(a, button), .get > .btn")
           .filter((part) => part.checkVisibility({ visibilityProperty: true }))
           .map((part) => part.getBoundingClientRect());
         const [last] = parts.toSorted((a, b) => b.right - a.right);
@@ -287,7 +287,7 @@ describe("the bar", () => {
       if (width <= 760) {
         await userEvent.click(toggle());
       }
-      for (const name of ["Product", "Docs", "Blog", ...(width > 760 ? ["Install"] : [])]) {
+      for (const name of ["Product", "Docs", "Blog", "Install"]) {
         await userEvent.click(word(name));
         expect(opened()).toEqual([name]);
         expect(overlaps()).toBe(0);
@@ -299,8 +299,11 @@ describe("the bar", () => {
     }
   );
 
-  it("keeps a menu that is higher than the screen in reach", async () => {
-    await open(<BlogPage />, { width: 852, height: 340 });
+  it.each([
+    [852, 340],
+    [320, 454],
+  ])("keeps a menu that is higher than a screen of %i by %i in reach", async (width, height) => {
+    await open(<BlogPage />, { width, height });
     await userEvent.click(word("Install"));
     const menu = $("#menu-Install");
     expect(menu.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight + 1);
@@ -330,16 +333,8 @@ describe("on a phone", () => {
     expect(
       $$(".top li > *")
         .filter((part) => part.checkVisibility())
-        .map(({ textContent }) => textContent.slice(0, 7))
-    ).toEqual([
-      "Product",
-      "Docs",
-      "Blog",
-      "GitHub",
-      // Both ways to install, at the bottom.
-      "With yo",
-    ]);
-    expect($$("#menu-Install .btn").map((button) => button.checkVisibility())).toEqual([true, true]);
+        .map(({ textContent }) => textContent)
+    ).toEqual(["Product", "Docs", "Blog", "GitHub"]);
     await userEvent.click(toggle());
     expect(isOpen()).toBe(false);
     expect(getComputedStyle(document.documentElement).overflowY).not.toBe("hidden");
@@ -396,29 +391,34 @@ describe("on a phone", () => {
     await expect.poll(() => Math.round($("#keep").getBoundingClientRect().top), { timeout: 4000 }).toBe(112);
   });
 
-  it("copies from the menu too, and shows there what was copied", async () => {
-    await open(<BlogPage />, PHONE);
+  it("has the same button to install in the bar, and goes from its menu to the other one and back", async () => {
+    await open(<HomePage />, PHONE);
+    const layer = () => getComputedStyle($(".top"), "::after").content;
+    await userEvent.click(word("Install"));
+    expect([opened(), isOpen(), layer()]).toEqual([["Install"], false, '""']);
+    const button = $("#menu-Install [data-copy=install]");
+    await userEvent.click(button);
+    await expect.poll(() => button.textContent).toBe("Copied");
+    expect(await navigator.clipboard.readText()).toBe(INSTALL);
+    expect(counted).toEqual(["/c/install-header"]);
+    expect([opened(), $$(".said")]).toEqual([["Install"], []]);
     await userEvent.click(toggle());
-    await userEvent.click($("#menu-Install [data-copy=install]"));
-    await expect.poll(() => $(".said-text").textContent).toBe(INSTALL);
-    expect(counted).toEqual(["/c/install-blog-header"]);
-    expect(isOpen()).toBe(true);
-    const { left, top } = $(".said").getBoundingClientRect();
-    expect($(".said").contains(document.elementFromPoint(left + 40, top + 70))).toBe(true);
+    expect([opened(), isOpen(), layer()]).toEqual([[], true, "none"]);
+    await userEvent.click(word("Install"));
+    expect([opened(), isOpen()]).toEqual([["Install"], false]);
+    await userEvent.keyboard("{Escape}");
+    expect(opened()).toEqual([]);
+    expect(document.activeElement).toBe(word("Install"));
   });
 
-  it("has a copy button in the bar, except next to the large ones, in the menu and on the narrowest screens", async () => {
-    await open(<HomePage />, PHONE);
-    const button = () => isSeen(".top > .btn");
-    await expect.poll(button).toBe(false);
-    scrollDown();
-    await expect.poll(button).toBe(true);
-    await userEvent.click(toggle());
-    await expect.poll(button).toBe(false);
-    await userEvent.click(toggle());
-    await expect.poll(button).toBe(true);
-    await page.viewport(344, 700);
-    expect(button()).toBe(false);
+  it("stays open until the click of a tap on the dark layer, so that isn’t also one on what is under it", async () => {
+    await open(<BlogPage />, PHONE);
+    await userEvent.click(word("Install"));
+    $(".top").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    await rest(50);
+    expect(opened()).toEqual(["Install"]);
+    await act(() => $(".top").click());
+    expect(opened()).toEqual([]);
   });
 
   it("moves nothing for who asked for less motion", async () => {
