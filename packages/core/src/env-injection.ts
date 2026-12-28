@@ -47,28 +47,35 @@ export function setEnvKey(filePath: string, key: string, value: string, format: 
   const hadTrailingCrlf = original.endsWith("\r\n");
   const body = original.replace(/\r?\n$/, "");
   const lines = body.length ? body.split("\n") : [];
+
   // The trailing newline stripped above took the final line's \r with it; restore
   // it so a CRLF file whose target key is the last line keeps its CRLF (the
   // per-line hasCarriageReturn check below then handles it uniformly).
   if (hadTrailingCrlf && lines.length > 0) {
     lines[lines.length - 1] += "\r";
   }
+
   // Match either an existing `KEY=` or `export KEY=` line regardless of the chosen
   // format, so switching a file's format rewrites its line in place instead of
   // leaving a stale duplicate.
   const index = lines.findLastIndex((line) => new RegExp(`^\\s*(?:export\\s+)?${escapeRegExp(key)}\\s*=`).test(line));
+
   if (index >= 0) {
     const hasCarriageReturn = lines[index].endsWith("\r");
+
     lines[index] = assignment + (hasCarriageReturn ? "\r" : "");
   } else {
     lines.push(assignment);
   }
+
   const next = `${lines.join("\n")}\n`;
+
   // Skip byte-identical rewrites: ensure runs on every worktree hook, and an
   // unnecessary mtime bump makes env-file watchers restart dev servers.
   if (next === original) {
     return;
   }
+
   // A new file is only for its owner: it holds the password. One that is there keeps its mode.
   writeFileSync(filePath, next, { mode: 0o600 });
 }
@@ -103,11 +110,13 @@ export const DETECTION_FALLBACK: { targetFile: string; format: InjectionFormat }
 function reposOf(worktreePath: string, path: string): string[] {
   const repos: string[] = [];
   let dir = dirname(path);
+
   for (; dir !== worktreePath && dir !== dirname(dir); dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) {
       repos.push(dir);
     }
   }
+
   return [...repos, dir];
 }
 
@@ -115,6 +124,7 @@ function reposOf(worktreePath: string, path: string): string[] {
 function askGit(repo: string, path: string, ...args: string[]): number | null {
   // With `./`: a name such as `:/.env` is a pattern to git otherwise, for another file.
   const file = `./${relative(repo, path)}`;
+
   return spawnSync(gitProgram(), ["-c", "core.fsmonitor=false", "-C", repo, ...args, "--", file], { env: gitEnv(), stdio: "ignore" })
     .status;
 }
@@ -122,6 +132,7 @@ function askGit(repo: string, path: string, ...args: string[]): number | null {
 /** Whether git tracks `targetFile`, in any of its repos. */
 function isGitTracked(worktreePath: string, targetFile: string): boolean {
   const path = resolve(worktreePath, targetFile);
+
   // Literal, for a folder with a name such as `[id]`.
   return reposOf(worktreePath, path).some((repo) => askGit(repo, path, "--literal-pathspecs", "ls-files", "--error-unmatch") === 0);
 }
@@ -134,9 +145,11 @@ function isGitTracked(worktreePath: string, targetFile: string): boolean {
 export function reposNotIgnoring(worktreePath: string, targetFile: string): Array<{ file: string; repo: string }> {
   const base = realpathSync(worktreePath);
   const path = resolve(base, writtenFile(base, targetFile));
+
   return reposOf(base, path)
     .filter((repo, index) => {
       const status = askGit(repo, path, "check-ignore", "-q");
+
       return index === 0 ? status !== 0 : status === 1;
     })
     .map((repo) => ({ file: relative(repo, path), repo }));
@@ -153,13 +166,16 @@ export const isIgnored = (worktreePath: string, targetFile: string): boolean => 
 export function leavesWorktree(worktreePath: string, targetFile: string): boolean {
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
+
   try {
     // A dangling link is not followed by existsSync, yet a write creates what it points at.
     const real = existsSync(filePath) || !lstatSync(filePath).isSymbolicLink() ? realpathSync(filePath) : null;
+
     return real === null || !real.startsWith(base + sep);
   } catch {
     // The file does not exist yet; its directory may still be a link.
     const dir = dirname(filePath);
+
     return existsSync(dir) && relative(base, realpathSync(dir)).startsWith("..");
   }
 }
@@ -169,9 +185,11 @@ export function writtenFile(worktreePath: string, targetFile: string): string {
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
   const dir = dirname(filePath);
+
   if (existsSync(filePath)) {
     return relative(base, realpathSync(filePath));
   }
+
   return relative(base, existsSync(dir) ? join(realpathSync(dir), basename(filePath)) : filePath);
 }
 
@@ -186,20 +204,27 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
   if (leavesWorktree(worktreePath, targetFile)) {
     return `${targetFile} is a link to a file outside this worktree, which another checkout may use`;
   }
+
   if (isGitsOwn(worktreePath, targetFile)) {
     return `${targetFile} is a file of git itself, which would break the repository`;
   }
+
   // What is written through a link ends up in the file it leads to.
   const base = realpathSync(worktreePath);
   const filePath = resolve(base, targetFile);
+
   if (existsSync(filePath) && !statSync(filePath).isFile()) {
     return `${targetFile} is not a regular file`;
   }
+
   const written = writtenFile(worktreePath, targetFile);
+
   if (!isGitTracked(base, written)) {
     return null;
   }
+
   const what = resolve(base, written) === filePath ? targetFile : `${targetFile} is a link to ${written}, which`;
+
   return `${what} is tracked by git, so the database password would be committed`;
 }
 
@@ -211,9 +236,11 @@ export function envFileProblem(worktreePath: string, targetFile: string): string
  */
 export function detectInjectionTarget(worktreePath: string): { targetFile: string; format: InjectionFormat } {
   const base = resolve(worktreePath);
+
   const found = DETECTION_ORDER.find(
     ({ targetFile }) => existsSync(resolve(base, targetFile)) && envFileProblem(base, targetFile) === null
   );
+
   return found ?? DETECTION_FALLBACK;
 }
 
@@ -245,21 +272,27 @@ export async function injectConnection(
   shadowConnectionString?: string
 ): Promise<InjectionOutcome> {
   const { command } = injection;
+
   if (injection.mode === "command" && command?.trim()) {
     await runInjectionCommand(command, injection.key, worktreePath, connectionString, shadowConnectionString);
+
     return { connectionString, shadowConnectionString, ranCommand: command };
   }
+
   if (injection.mode === "file" && injection.key) {
     // When auto-detecting, the file+format come from the worktree's actual env
     // files; otherwise the project's explicit settings win.
     const { targetFile, format } = injection.autoDetect
       ? detectInjectionTarget(worktreePath)
       : { targetFile: injection.targetFile, format: injection.format ?? "dotenv" };
+
     if (!targetFile) {
       return { connectionString, shadowConnectionString };
     }
+
     const base = resolve(worktreePath);
     const filePath = resolve(base, targetFile);
+
     // Containment guard: the target must stay inside the worktree. A configured
     // "../" or absolute targetFile would otherwise write the connection secret
     // (which carries the password) to an arbitrary location on disk.
@@ -268,19 +301,25 @@ export async function injectConnection(
         code: "BAD_ENV_FILE",
       });
     }
+
     // Detection already passes these over, so only its fallback can still be one. A file
     // chosen explicitly may be tracked (the project's own call), but never lead elsewhere or be git's own.
     const isChecked = injection.autoDetect || leavesWorktree(base, targetFile) || isGitsOwn(base, targetFile);
     const problem = isChecked ? envFileProblem(base, targetFile) : null;
+
     if (problem !== null) {
       throw new RefusalError(`refusing to write the connection string: ${problem}`, { code: "BAD_ENV_FILE" });
     }
+
     setEnvKey(filePath, injection.key, connectionString, format);
+
     if (shadowConnectionString) {
       setEnvKey(filePath, shadowKeyFor(injection.key), shadowConnectionString, format);
     }
+
     return { connectionString, shadowConnectionString, wroteFile: filePath };
   }
+
   return { connectionString, shadowConnectionString };
 }
 
@@ -317,9 +356,11 @@ function runInjectionCommand(
     BRANCHKIT_ENV_KEY: key ?? "DATABASE_URL",
     BRANCHKIT_WORKTREE_PATH: resolve(worktreePath),
   };
+
   if (shadowConnectionString) {
     env.BRANCHKIT_SHADOW_DATABASE_URL = shadowConnectionString;
   }
+
   return new Promise<void>((resolvePromise, reject) => {
     // The child's stdout goes to OUR stderr (fd 2): CLI stdout is data-only (--json,
     // and claude-create's single worktree-path line), so a chatty command must not
@@ -327,16 +368,20 @@ function runInjectionCommand(
     // timeout kills everything it started, not just `sh` (see killProcessGroup).
     const child = spawn("sh", ["-c", command], { cwd: resolve(worktreePath), env, stdio: ["ignore", 2, "inherit"], detached: true });
     let timedOut = false;
+
     const timer = setTimeout(() => {
       timedOut = true;
       killProcessGroup(child);
     }, INJECTION_COMMAND_TIMEOUT_MS);
+
     child.on("error", (error) => {
       clearTimeout(timer);
       reject(error);
     });
+
     child.on("close", (code) => {
       clearTimeout(timer);
+
       if (timedOut) {
         reject(new Error(`injection command timed out after ${INJECTION_COMMAND_TIMEOUT_MS}ms: ${command}`));
       } else if (code === 0) {

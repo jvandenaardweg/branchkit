@@ -7,6 +7,7 @@ const BUNDLE = "/Applications/Branchkit.app/Contents/Resources/cli/branchkit.cjs
 describe("shimScript", () => {
   it("bakes the bundle path, checks for node, and execs with all args", () => {
     const script = shimScript(BUNDLE);
+
     expect(script.startsWith("#!/bin/sh\n")).toBe(true);
     expect(script).toContain(`CLI_JS="${BUNDLE}"`);
     expect(script).toContain("command -v node");

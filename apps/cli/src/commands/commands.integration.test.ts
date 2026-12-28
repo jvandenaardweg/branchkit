@@ -15,14 +15,17 @@ import { useProject } from "../testing/project";
 import { systemPgMajor } from "../testing/system-pg";
 
 const machine = vi.hoisted(() => ({ refusesClients: false }));
+
 vi.mock("../connections", async (original) => {
   const connections = await original<typeof import("../connections")>();
+
   return {
     ...connections,
     listBackends: async (...args: Parameters<typeof connections.listBackends>) => {
       if (machine.refusesClients) {
         throw new Error("permission denied");
       }
+
       return connections.listBackends(...args);
     },
   };
@@ -37,6 +40,7 @@ suite("the commands when something is off", () => {
   const { app } = useApps(project);
   const own = "shop_dev_feature";
   const items = async (db: string): Promise<number> => Number((await sql(db, "SELECT count(*)::int AS count FROM item"))[0].count);
+
   /** The CLI in the worktree of `feature`. */
   const inFeature = (argv: string[], ...more: [answer?: boolean]): ReturnType<typeof cli> =>
     cli([...argv, "--worktree", project.feature], ...more);
@@ -49,14 +53,17 @@ suite("the commands when something is off", () => {
   const codeOf = async (where: string, ...argv: string[]): Promise<unknown> => {
     const { code, out } = await cli([...argv.slice(0, 1), "--json", "--worktree", where, ...argv.slice(1)]);
     const said = JSON.parse(out) as { code?: string; refused?: boolean };
+
     return said.code === undefined ? said : `${said.code}, exit ${code}`;
   };
 
   it("gives a script the same code for the same problem", async () => {
     const { feature, hotfix, repo, tmp } = project;
     const uri = uriFor("shop");
+
     await sql("shop", "CREATE TABLE clicks (what text)");
     await ok("checkpoint", "save", "one", "--worktree", feature);
+
     const found = {
       "a branch without a database": await codeOf(repo, "merge", "hotfix"),
       "a checkpoint that is there": await codeOf(feature, "checkpoint", "save", "one"),
@@ -78,6 +85,7 @@ suite("the commands when something is off", () => {
       "no url": await codeOf(feature, "status", "--url", "shop"),
       "the database of a branch as the base": await codeOf(hotfix, "new", "--url", uriFor(own)),
     };
+
     expect(found).toEqual({
       "a branch without a database": "NO_DATABASE, exit 2",
       "a checkpoint that is not there": "NO_CHECKPOINT, exit 2",
@@ -128,6 +136,7 @@ suite("the commands when something is off", () => {
     const write = (text: string): void => writeFileSync(join(repo, "branchkit.json"), text);
     const init = (...flags: string[]) => codeOf(repo, "init", "--no-snapshot", ...flags);
     const bare = join(tmp, "bare.git");
+
     git("init", "-q", "--bare", bare);
     expect(await codeOf(bare, "config", "share")).toBe("WRONG_CHECKOUT, exit 2");
 
@@ -162,6 +171,7 @@ suite("the commands when something is off", () => {
 
   it("adds the version of Postgres to feedback, and nothing else of the project", async () => {
     const { out } = await ok("feedback", "it is slow", "--json", "--worktree", project.feature);
+
     expect(JSON.parse(out).body).toMatch(new RegExp(String.raw`^it is slow\n\n---\n- Branchkit dev\n- .+\n- .+\n- Postgres ${major}$`));
   });
 
@@ -181,20 +191,25 @@ suite("the commands when something is off", () => {
 
   it("protect: nothing drops or replaces the database until unprotect", async () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
+
     // By the branch's name, from another checkout.
     expect((await ok("protect", "feature", "--worktree", project.repo)).out).toBe(
       `protected ${own}: nothing drops or replaces it until \`branchkit unprotect feature\``
     );
+
     for (const verb of ["ls", "status"]) {
       expect((await inFeature([verb])).out, verb).toContain(`${own} 🔒`);
     }
+
     const before = await dbNames();
+
     for (const argv of [["rm"], ["reset"], ["checkpoint", "restore", "before"]]) {
       expect(await inFeature([...argv, "--yes"]), argv.join(" ")).toMatchObject({
         code: 2,
         err: expect.stringContaining("it is protected — unprotect it first"),
       });
     }
+
     expect(await dbNames()).toEqual(before);
     expect(JSON.parse((await ok("unprotect", "--json", "--worktree", project.feature)).out)).toEqual({ database: own, pinned: false });
     await ok("rm", "--yes", "--worktree", project.feature);
@@ -203,6 +218,7 @@ suite("the commands when something is off", () => {
 
   it("describe: says what a branch is for, which `ls`, `status` and a search show", async () => {
     const { feature, repo } = project;
+
     expect((await ok("describe", "feature", "Add a sale", "--worktree", repo)).out).toBe(`described ${own} as "Add a sale"`);
     expect((await inFeature(["ls"])).out).toMatch(new RegExp(`${own} .*feature · Add a sale · `));
     expect((await inFeature(["status"])).out).toMatch(/About +Add a sale/);
@@ -211,13 +227,16 @@ suite("the commands when something is off", () => {
     await ok("reset", "--yes", "--worktree", feature);
     const about = { number: null, source: "description", text: "Add a sale" };
     const found = JSON.parse((await ok("ls", "sale", "--json", "--worktree", repo)).out) as Record<string, unknown>;
+
     expect(found).toMatchObject({ databases: [{ about, found: [], name: own }], worktrees: [{ about, database: own }] });
+
     expect(await inFeature(["ls", "sale", "nosuch"])).toMatchObject({
       code: 0,
       out: expect.stringContaining('Nothing here has "sale nosuch" in its name, its description or its work.'),
     });
 
     const json = async (...argv: string[]): Promise<unknown> => JSON.parse((await inFeature([...argv, "--json"])).out);
+
     expect(await json("describe", "Tax")).toEqual({ database: own, description: "Tax" });
     expect(await json("describe", "")).toEqual({ database: own, description: null });
     expect((await inFeature(["describe", " "])).out).toBe(`${own} has no description any more`);
@@ -227,7 +246,9 @@ suite("the commands when something is off", () => {
   it("describe: the description stays through whatever else is done with the database, also when its branch gets another name", async () => {
     const { feature, repo } = project;
     const said = async (): Promise<unknown> => (JSON.parse((await inFeature(["status", "--json"])).out) as { about: unknown }).about;
+
     await ok("describe", "Add a sale", "--worktree", feature);
+
     const steps = [
       ["protect"],
       ["unprotect"],
@@ -237,10 +258,12 @@ suite("the commands when something is off", () => {
       ["merge", "--yes"],
       ["checkpoint", "rm", "before", "--yes"],
     ];
+
     for (const step of steps) {
       await ok(...step, "--worktree", feature);
       expect(await said(), step.join(" ")).toEqual({ number: null, source: "description", text: "Add a sale" });
     }
+
     git("-C", repo, "branch", "-m", "feature", "sales");
     await ok("new", "--worktree", feature);
     expect(await said()).toMatchObject({ text: "Add a sale" });
@@ -249,14 +272,19 @@ suite("the commands when something is off", () => {
   it("shows a title or commit with control characters as text, wherever it is", async () => {
     const { commit, feature } = project;
     const odd = "Show\u001B[2J a price";
+
     commit(feature, odd);
     commit(feature, "Round\u001B]0;x\u0007 it");
+
     for (const argv of [["ls"], ["status"], ["ls", "round"]]) {
       const { out } = await inFeature(argv);
+
       expect(out, argv.join(" ")).toContain(String.raw`Show\x1b[2J a price`);
       expect(out.includes("\u001B[2J") || out.includes("\u001B]"), argv.join(" ")).toBe(false);
     }
+
     expect((await inFeature(["ls", "round"])).out).toContain(String.raw`found in: Round\x1b]0;x\x07 it`);
+
     git(
       "-c",
       "user.name=t",
@@ -269,11 +297,13 @@ suite("the commands when something is off", () => {
       "-m",
       `Merge pull request #12 from shop/feature\n\n${odd}`
     );
+
     expect((await inFeature(["status"])).out).toContain(String.raw`Show\x1b[2J a price`);
   }, 60_000);
 
   it("describe: refuses a text without quotes, a branch without a text, and the base", async () => {
     const said = async (...argv: string[]): Promise<string> => (await cli(["describe", ...argv, "--worktree", project.repo])).err;
+
     expect(await said("feature", "Add", "sale")).toContain("put the text in quotes");
     expect(await said("feature")).toContain('"feature" is a branch. To say what it is about: branchkit describe feature "<text>"');
     expect(await said("main", "Mine")).toContain("shop is the base: you can only describe the database of a branch");
@@ -284,16 +314,20 @@ suite("the commands when something is off", () => {
 
   it("ls <word>: finds a branch by a commit that its row does not show", async () => {
     const { commit, feature, repo } = project;
+
     for (const message of ["Show a price", "Round the tax"]) {
       commit(feature, message);
     }
+
     expect((await ok("ls", "round", "--worktree", repo)).out).toMatch(/feature · Show a price · .*\n {2}found in: Round the tax$/);
   }, 60_000);
 
   it("protect: refuses the base, and a branch without a database", async () => {
     const protect = async (...argv: string[]): Promise<string> => (await cli(["protect", ...argv, "--worktree", project.repo])).err;
+
     expect(await protect("main")).toBe("error: shop is the base: you can only protect the database of a branch");
     expect(await protect("hotfix")).toBe('error: branch "hotfix" has no database to protect. Branches that have one: feature');
+
     expect((await cli(["protect", "--worktree", project.hotfix])).err).toMatch(
       /has no database of its own to protect — `branchkit new` creates one$/
     );
@@ -301,8 +335,10 @@ suite("the commands when something is off", () => {
 
   it("says that `new` would change the choice for the base, where a database of its own is needed", async () => {
     const save = ["checkpoint", "save", "before", "--worktree", project.hotfix];
+
     expect((await cli(save)).err).toMatch(/has no database of its own to checkpoint — `branchkit new` creates one$/);
     await ok("use-base", "--worktree", project.hotfix);
+
     expect(await cli(save)).toMatchObject({
       code: 2,
       err: expect.stringMatching(/to checkpoint: it stays on the shared shop, as was chosen\. `branchkit new` would change that choice$/),
@@ -313,6 +349,7 @@ suite("the commands when something is off", () => {
     await ok("checkpoint", "save", "before", "--worktree", project.feature);
     await sql(own, "DELETE FROM item");
     const before = await dbNames();
+
     const asked: Array<[argv: string[], question: string]> = [
       [["checkpoint", "restore", "before"], `This ROLLS BACK database "${own}" to checkpoint "before"`],
       [["checkpoint", "rm", "before"], `This DROPS checkpoint "before" of "${own}".`],
@@ -320,12 +357,15 @@ suite("the commands when something is off", () => {
       [["promote"], `This REPLACES shop with a copy of ${own}`],
       [["rm"], `This DROPS database "${own}" and its checkpoints.`],
     ];
+
     for (const [argv, question] of asked) {
       const { code, err, out } = await inFeature(argv);
+
       expect({ code, out }, argv.join(" ")).toEqual({ code: 0, out: "" });
       expect(err).toContain(question);
       expect(err.endsWith("\naborted")).toBe(true);
     }
+
     expect(await dbNames()).toEqual(before);
     expect([await items(own), await items("shop")]).toEqual([0, 2]);
   }, 60_000);
@@ -333,34 +373,41 @@ suite("the commands when something is off", () => {
   it("says how many connections it closed, as not every app connects again", async () => {
     const closed = (count: string, db: string): string =>
       `note: closed ${count} to ${db}: restart an app that does not connect again by itself`;
+
     const steps: Array<[argv: string[], db: string]> = [
       [["checkpoint", "save", "before", "--worktree", project.feature], own],
       [["checkpoint", "restore", "before", "--yes", "--worktree", project.feature], own],
       [["reset", "--yes", "--worktree", project.feature], own],
       [["new", "--from", "feature", "--worktree", project.hotfix], own],
     ];
+
     for (const [argv, db] of steps) {
       await app(project.feature, db);
       const { err, out } = await ok(...argv, "--json");
+
       expect(err, argv.join(" ")).toContain(closed("1 open connection", db));
       expect(JSON.parse(out)).toHaveProperty("database");
     }
+
     // That it can't be seen who is connected stops nothing.
     machine.refusesClients = true;
     expect((await ok("checkpoint", "save", "unseen", "--worktree", project.feature)).err).not.toContain("closed");
     machine.refusesClients = false;
     // Nobody was connected any more, and one to another database is not closed.
     await app(project.repo, "shop");
+
     for (const argv of [
       ["checkpoint", "save", "after"],
       ["reset", "--yes"],
     ]) {
       expect((await inFeature(argv)).err, argv.join(" ")).not.toContain("closed");
     }
+
     // Another command of Branchkit's is no app.
     await createConnector(uriFor("shop")).withClient(own, async () => {
       expect((await inFeature(["checkpoint", "save", "beside"])).err).not.toContain("closed");
     });
+
     await app(project.repo, "shop");
     expect((await inFeature(["promote", "--yes"])).err).toContain(closed("2 open connections", "shop"));
   }, 60_000);
@@ -368,19 +415,23 @@ suite("the commands when something is off", () => {
   describe("a database that took the name of the one it asked about", () => {
     const checkpoint = `ckpt_${own}_before`;
     const told = (name: string): string => `error: ${name} was dropped or replaced meanwhile — nothing done`;
+
     /** Another one with the same name, that still belongs to the worktree. */
     const replace = async (name: string): Promise<void> => {
       const meta = JSON.stringify(await editMeta(name));
+
       await sql("postgres", `DROP DATABASE "${name}"`);
       await sql("postgres", `CREATE DATABASE "${name}" TEMPLATE shop`);
       await sql("postgres", `COMMENT ON DATABASE "${name}" IS '${meta}'`);
       await sql(name, "INSERT INTO item VALUES (7)");
     };
+
     /** Say yes to `argv`, but only after `meanwhile`. */
     const agree = (argv: string[], meanwhile: () => Promise<unknown>): ReturnType<typeof cli> =>
       cli([...argv, "--worktree", project.feature], true, {
         confirm: async () => {
           await meanwhile();
+
           return true;
         },
       });
@@ -398,6 +449,7 @@ suite("the commands when something is off", () => {
         await ok("checkpoint", "save", "before", "--worktree", project.feature);
         const before = await dbNames();
         const { code, err, out } = await agree(argv, () => replace(replaced));
+
         expect({ code, out }).toEqual({ code: 2, out: "" });
         expect(err).toContain(told(replaced));
         expect(await dbNames()).toEqual(before);
@@ -410,6 +462,7 @@ suite("the commands when something is off", () => {
       await ok("checkpoint", "save", "before", "--worktree", project.feature);
       await sql("postgres", `DROP DATABASE "${own}"`);
       const { code, err } = await agree(["rm"], () => ok("new", "--worktree", project.feature));
+
       expect({ code, err }).toEqual({ code: 2, err: expect.stringContaining(told(own)) });
       expect(await dbNames()).toEqual([checkpoint, "shop", own, "shop_snapshot"]);
     }, 60_000);
@@ -422,6 +475,7 @@ suite("the commands when something is off", () => {
 
     expect((await inFeature(["checkpoint", "ls"])).out).toBe("NAME    SAVED\nbefore  -");
     const status = (await inFeature(["status"])).out;
+
     expect(status).toMatch(/Copied from +shop\n/);
     expect(status).toMatch(/Checkpoints +before\n/);
     expect((await inFeature(["new"])).out).toMatch(new RegExp(`^${own} is already there\\n`));
@@ -431,12 +485,15 @@ suite("the commands when something is off", () => {
     await ok("new", "--worktree", project.hotfix);
     const gitDir = git("-C", project.feature, "rev-parse", "--absolute-git-dir").trim();
     const sub = join(project.feature, "sub");
+
     mkdirSync(sub);
     vi.stubEnv("GIT_DIR", gitDir);
     vi.stubEnv("GIT_INDEX_FILE", join(gitDir, "index"));
     vi.stubEnv("GIT_PREFIX", "");
+
     try {
       const file = join(project.tmp, "seen");
+
       await ok("--worktree", sub, "run", "--", "sh", "-c", `echo "$GIT_DIR $PGDATABASE" > ${file}`);
       expect(readFileSync(file, "utf8")).toBe(`${gitDir} ${own}\n`);
       expect((await ok("rm", "--yes", "--worktree", project.hotfix)).out).toContain("dropped shop_dev_hotfix");
@@ -445,6 +502,7 @@ suite("the commands when something is off", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+
     expect(await dbNames()).toContain(own);
     expect(await dbNames()).not.toContain("shop_dev_hotfix");
     expect(readFileSync(join(project.feature, ".env"), "utf8")).toContain(own);
@@ -453,10 +511,12 @@ suite("the commands when something is off", () => {
 
   it("lists the worktrees while no branch has a database", async () => {
     const detached = join(project.tmp, "detached");
+
     git("worktree", "add", "-q", "--detach", detached);
     await ok("rm", "--yes", "--worktree", project.feature);
     await ok("use-base", "--worktree", project.hotfix);
     const { out } = await ok("ls", "--worktree", project.repo);
+
     expect(out.split("\n").slice(2)).toEqual([
       expect.stringMatching(/^● shop .* main · .*← here$/),
       expect.stringMatching(/^├─ ○ \(detached\) +- {2}not chosen yet · .*detached$/),
@@ -473,42 +533,53 @@ suite("the commands when something is off", () => {
     // With this base, the names of its backups start as those of its branches do.
     await sql("postgres", 'CREATE DATABASE "store_dev" TEMPLATE shop');
     const backup = "store_dev_bak_20261224201055";
+
     await sql("postgres", `CREATE DATABASE "${backup}" TEMPLATE shop`);
     const detached = join(project.tmp, "loose");
+
     git("worktree", "add", "-q", "--detach", detached);
     const on = ["--worktree", detached, "--url", uriFor("store_dev")];
+
     await ok("new", ...on);
     const { databases } = JSON.parse((await ok("ls", "--json", ...on)).out) as { databases: Array<{ role: string }> };
+
     expect(databases.filter(({ role }) => role === "branch" || role === "backup")).toEqual([
       expect.objectContaining({ name: backup, role: "backup" }),
       expect.objectContaining({ branch: null, current: true, name: "store_dev_wt_loose", role: "branch" }),
     ]);
+
     expect((await ok("ls", ...on)).out).toMatch(new RegExp(`${backup} .*backup`));
   }, 60_000);
 
   it("new: takes a fork or a fresh snapshot, not both", async () => {
     const { code, err } = await cli(["new", "--from", "feature", "--fresh", "--worktree", project.hotfix]);
+
     expect({ code, err }).toEqual({ code: 2, err: expect.stringContaining("pass one or the other") });
     await sql("shop", "INSERT INTO item VALUES (3)");
     const fresh = await ok("new", "--fresh", "--worktree", project.hotfix);
+
     expect(fresh.err).toContain("snapshot");
     expect(await items("shop_dev_hotfix")).toBe(3);
   }, 60_000);
 
   it("new and reset: warn while git would take the connection string into a commit", async () => {
     const { hotfix, repo } = project;
+
     // The second rule names a folder that the worktree is in, not one inside it.
     writeFileSync(join(hotfix, ".gitignore"), `${basename(dirname(hotfix))}/\n`);
     const warning = "warning: git does not ignore .env.local, which has the connection string: add it to .gitignore before you commit";
     const made = await ok("new", "--json", "--worktree", hotfix);
+
     expect(made.err).toContain(warning);
     expect(JSON.parse(made.out)).toMatchObject({ created: true, envFile: join(hotfix, ".env.local") });
     expect((await ok("reset", "--yes", "--worktree", hotfix)).err).toContain(warning);
+
     // `/.env.local` is what `init` writes.
     for (const rule of [".env*", "/.env.local"]) {
       writeFileSync(join(hotfix, ".gitignore"), `${rule}\n`);
       expect((await ok("new", "--worktree", hotfix)).err).not.toContain("git does not ignore");
     }
+
     // Through a link, the password ends up in the file that it leads to.
     renameSync(join(hotfix, ".env.local"), join(hotfix, "shared.txt"));
     symlinkSync("shared.txt", join(hotfix, ".env.local"));
@@ -526,9 +597,11 @@ suite("the commands when something is off", () => {
   it("use-base: says in the primary checkout that there is nothing to remember, as a branch is on the base there", async () => {
     git("switch", "-q", "-c", "prices");
     const at = ["--worktree", project.repo];
+
     expect((await ok("use-base", ...at)).out).toBe(
       "this checkout uses the base database shop. Nothing is remembered: every branch here uses it, until `branchkit new` gives one a database of its own"
     );
+
     await ok("new", ...at);
     expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
   }, 60_000);
@@ -539,18 +612,22 @@ suite("the commands when something is off", () => {
       const { hotfix, repo } = project;
       const saved = join(repo, ".git", "branchkit.json");
       const at = ["--worktree", hotfix];
+
       await ok(verb, "--url", uriFor("shop"), ...at);
       // The env file of the primary checkout does.
       expect(existsSync(saved)).toBe(false);
       rmSync(join(repo, ".env"));
       expect((await cli(["status", ...at])).err).toContain("no connection string found");
       const { err } = await ok(verb, "--url", uriFor("shop"), ...at);
+
       expect(err).toContain(
         `note: saved the setup in ${saved}: no DATABASE_URL in the env files here leads to it, and without that the next command could not find shop`
       );
+
       expect((await ok("status", ...at)).out).toContain(
         verb === "new" ? "own database: shop_dev_hotfix" : "uses the shared database: shop"
       );
+
       expect((await ok(verb, "--url", uriFor("shop"), ...at)).err).not.toContain("saved the setup");
     },
     60_000
@@ -565,14 +642,18 @@ suite("the commands when something is off", () => {
 
   it("rm: says which env files still lead to the database that is gone", async () => {
     const { feature, repo } = project;
+
     for (const file of [".env", ".env.local"]) {
       writeFileSync(join(feature, file), `DATABASE_URL=${uriFor("shop")}\n`);
     }
+
     await inFeature(["new"]);
     const { err, out } = await ok("rm", "--yes", "--json", "--worktree", feature);
+
     expect(err).toContain(
       `warning: DATABASE_URL in .env and DATABASE_URL in .env.local lead to ${own}, which is gone. \`branchkit use-base\` points this worktree to shop, \`branchkit new\` makes a new copy`
     );
+
     expect(JSON.parse(out)).toEqual({ checkpoints: [], database: own, dropped: true });
     await ok("use-base", "--worktree", feature);
     expect(readFileSync(join(feature, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor("shop")}\n`);
@@ -586,10 +667,13 @@ suite("the commands when something is off", () => {
   it("status and run: warn of an env file on the base that `new` can still change, and not of one that git tracks", async () => {
     const { feature } = project;
     const toBase = `DATABASE_URL=${uriFor("shop")}\n`;
+
     const warned = async (): Promise<boolean[]> => {
       const [status, run] = [await inFeature(["status"]), await cli(["run", "--worktree", feature, "--", "true"])];
+
       return [status.out, run.err].map((text) => text.includes("DATABASE_URL in .env leads to the shared shop"));
     };
+
     expect(await warned()).toEqual([false, false]);
     // Copied from the example, as many a README says.
     writeFileSync(join(feature, ".env"), toBase);
@@ -606,9 +690,11 @@ suite("the commands when something is off", () => {
 
   it("tree: says what a worktree on the shared database can do", async () => {
     await ok("use-base", "--worktree", project.hotfix);
+
     expect((await cli(["tree", "--worktree", project.hotfix])).out).toContain(
       "This worktree uses the shared shop. `branchkit new` gives it a database of its own."
     );
+
     await sql("postgres", `DROP DATABASE "${own}"`);
     expect((await inFeature(["tree"])).out).toContain("This worktree has no database of its own — `branchkit new` creates one");
   }, 60_000);
@@ -616,6 +702,7 @@ suite("the commands when something is off", () => {
   it("status: shows the rest when it can't be told which apps there are", async () => {
     machine.refusesClients = true;
     const { code, out } = await inFeature(["status"]);
+
     expect({ code, out }).toEqual({ code: 0, out: expect.stringMatching(new RegExp(`own database: ${own}\\n[^]*App +not known`)) });
     expect(JSON.parse((await inFeature(["status", "--json"])).out)).toMatchObject({ apps: null, database: own });
   }, 60_000);
@@ -624,11 +711,14 @@ suite("the commands when something is off", () => {
     mkdirSync(join(project.repo, "prisma", "migrations", "20260101000000_init"), { recursive: true });
     writeFileSync(join(project.repo, "prisma", "migrations", "20260101000000_init", "migration.sql"), "");
     const snapshot = { role: "snapshot", snapshotDrift: { ahead: 0, behind: 0 } };
+
     expect(JSON.parse((await ok("tree", "--json", "--worktree", project.repo)).out)).toMatchObject({
       databases: [{}, snapshot, {}],
     });
+
     await sql("postgres", 'DROP DATABASE "shop"');
     const { databases } = JSON.parse((await ok("tree", "--json", "--worktree", project.repo)).out) as { databases: object[] };
+
     expect(databases).toContainEqual(expect.objectContaining({ migrations: null, role: "snapshot", snapshotDrift: null }));
   }, 60_000);
 });

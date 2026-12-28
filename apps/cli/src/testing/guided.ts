@@ -24,6 +24,7 @@ export async function guided(
   opts: InitOptions = {}
 ): Promise<Guided> {
   const [err, frames, out]: [string[], string[], string[]] = [[], [], []];
+
   const terminal: Terminal = {
     color: false,
     columns: () => 140,
@@ -32,14 +33,17 @@ export async function guided(
     leave: () => undefined,
     readKey: async () => {
       let next = keys.shift();
+
       for (; typeof next === "function"; next = keys.shift()) {
         await next();
       }
+
       return next ?? { ctrl: true, name: "c" };
     },
     rows: () => 40,
     write: (text) => frames.push(text),
   };
+
   const io = {
     color: false,
     confirm: () => Promise.resolve(false),
@@ -47,7 +51,9 @@ export async function guided(
     interactive: true,
     out: (line: string) => out.push(line),
   };
+
   clearGitCaches();
   const outcome = await runInit({ json: false, yes: false, ...globals }, io, opts, terminal);
+
   return { err, frames, out, outcome, saved: outcome === "saved" };
 }

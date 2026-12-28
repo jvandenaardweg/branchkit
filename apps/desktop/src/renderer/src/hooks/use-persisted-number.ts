@@ -11,12 +11,14 @@ export function usePersistedNumber(
     // Missing key must yield the fallback: Number(null ?? "") is 0, which is finite
     // and would clamp every first launch to `min` instead of the default.
     const parsed = stored === null || stored.trim() === "" ? Number.NaN : Number(stored);
+
     return Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
   });
 
   const update = useCallback(
     (next: number) => {
       const clamped = Math.min(max, Math.max(min, next));
+
       setValue(clamped);
       localStorage.setItem(key, String(clamped));
     },

@@ -22,9 +22,11 @@ export function trayStatusIcon(tone: StatusTone, isDark: boolean): NativeImage {
   const theme = isDark ? "dark" : "light";
   const key = `${tone}-${theme}`;
   let icon = iconCache.get(key);
+
   if (!icon) {
     icon = nativeImage.createFromPath(join(trayResDir(), `stack-${tone}-${theme}.png`));
     iconCache.set(key, icon);
   }
+
   return icon;
 }

@@ -60,6 +60,7 @@ function pick<T>(project: T | undefined, saved: T | undefined, fallback: T): Set
   if (project !== undefined) {
     return { source: "project", value: project };
   }
+
   return saved === undefined ? { source: "default", value: fallback } : { source: "saved", value: saved };
 }
 
@@ -67,6 +68,7 @@ function resolve(saved: SavedSettings | null, project: ProjectFile | null): Chec
   const shared = project?.settings;
   const envFile = pick<string | null>(shared?.envFile, saved?.envFile, null);
   const envKey = pick(shared?.envKey, saved?.envKey, DEFAULT_ENV_KEY);
+
   return {
     envFile,
     envKey,
@@ -84,9 +86,11 @@ function resolve(saved: SavedSettings | null, project: ProjectFile | null): Chec
 function readProjectFile(root: string, settingsFile: string): ProjectFile | null {
   const path = join(root, SETTINGS_FILENAME);
   const found = path === settingsFile ? undefined : lstatSync(path, { throwIfNoEntry: false });
+
   if (found?.isSymbolicLink()) {
     throw new RefusalError(`${path} is a link: it has to be a file of the project itself`, { code: "BAD_PROJECT_FILE" });
   }
+
   return found?.isFile() ? parseProjectFile(readFileSync(path, "utf8"), path) : null;
 }
 
@@ -99,31 +103,39 @@ async function readMainFile({
   settingsFile,
 }: Pick<RepoPlace, "mainWorktreeRoot" | "settingsFile">): Promise<ProjectFile | null> {
   const [main, branch] = await Promise.all([findMainBranch(mainWorktreeRoot), askGit(mainWorktreeRoot, "branch", "--show-current")]);
+
   if (main === null) {
     return readProjectFile(mainWorktreeRoot, settingsFile);
   }
+
   const [here, origin] = [`refs/heads/${main.name}`, `refs/remotes/origin/${main.name}`];
   const show = (ref: string): Promise<string | null> => askGit(mainWorktreeRoot, "show", `${ref}:${SETTINGS_FILENAME}`);
+
   const [committed, onOrigin, isBehind] = await Promise.all([
     show(here),
     show(origin),
     main.ref === here ? askGit(mainWorktreeRoot, "merge-base", "--is-ancestor", here, origin) : "",
   ]);
+
   // A bare repository has nothing checked out.
   if (main.name === branch && join(mainWorktreeRoot, SETTINGS_FILENAME) !== settingsFile) {
     const inCheckout = readProjectFile(mainWorktreeRoot, settingsFile);
+
     // One that is committed and not there was deleted.
     if (inCheckout !== null || committed !== null) {
       return inCheckout;
     }
   }
+
   const text = committed ?? (isBehind === null ? null : onOrigin);
+
   return text === null ? null : parseProjectFile(text, `${SETTINGS_FILENAME} on ${main.name}`);
 }
 
 /** The settings of a clone from what is saved for it alone. */
 export function savedSettingsOnly(saved: SavedSettings | null): CloneSettings {
   const main = resolve(saved, null);
+
   return { at: () => main, main, saved };
 }
 
@@ -136,14 +148,19 @@ export async function loadSettings(
   const { mainWorktreeRoot, settingsFile } = place;
   // `at` is called for every frame of the view, and git takes too long for that.
   const safe = new Map<string, boolean>();
+
   const isSafe = (root: string, file: string): boolean => {
     const known = safe.get(root) ?? isSafeFile(root, file);
+
     safe.set(root, known);
+
     return known;
   };
+
   return {
     at: (worktreePath) => {
       const here = resolve(saved, readProjectFile(worktreePath, settingsFile) ?? onMain);
+
       // In the primary checkout the setting that is there is changed, in whatever file.
       return here.envFile.value !== null || worktreePath === mainWorktreeRoot
         ? here

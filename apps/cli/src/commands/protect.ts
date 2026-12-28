@@ -10,7 +10,9 @@ import { meantDb, sameBranch, withTarget } from "./target";
 export function runProtect(globals: Globals, io: Io, name: string | undefined, pinned: boolean): Promise<void> {
   return withTarget(globals, io, async (target) => {
     const database = await meantDb(target, name, pinned ? "protect" : "unprotect");
+
     await setWorktreeDbProtected(target.ctx.connector, target.naming, database, pinned);
+
     print(
       globals,
       io,

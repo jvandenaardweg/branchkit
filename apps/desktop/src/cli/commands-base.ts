@@ -71,9 +71,11 @@ export interface CommandDeps {
 /** Concatenate a stream to a string (stdin for the hook commands; injectable in tests). */
 export async function readStream(stream: AsyncIterable<string | Buffer>): Promise<string> {
   let data = "";
+
   for await (const chunk of stream) {
     data += String(chunk);
   }
+
   return data;
 }
 
@@ -135,7 +137,9 @@ export async function confirmOrAbort(deps: CommandDeps, prompt: string, yes: boo
   if (await deps.confirm(prompt, yes)) {
     return true;
   }
+
   note("aborted.");
+
   return false;
 }
 
@@ -159,6 +163,7 @@ export async function resolveWorktreeLayout(
   startDir: string
 ): Promise<{ mainRoot: string | null; records: WorktreeRecord[] }> {
   const records = await worktreeRecords(deps, startDir).catch(() => []);
+
   return { mainRoot: records[0]?.path ?? null, records };
 }
 
@@ -170,12 +175,15 @@ export async function resolveWorktreeLayout(
  */
 export async function resolveBranch(deps: CommandDeps, layout: { records: WorktreeRecord[] }, worktree: string): Promise<string> {
   const record = layout.records.find((r) => safeRealpath(r.path) === safeRealpath(worktree));
+
   if (!record) {
     return resolveWorktreeBranch(worktree, deps.getBranchForPath);
   }
+
   if (record.branch === null) {
     throw detachedHeadError(worktree);
   }
+
   return record.branch;
 }
 
@@ -213,6 +221,7 @@ function worktreeRootOf(records: WorktreeRecord[], path: string): string {
   const roots = records.filter((record) => `${real}/`.startsWith(`${safeRealpath(record.path)}/`));
   // A worktree can be in a folder of another one.
   const [root] = roots.toSorted((a, b) => safeRealpath(b.path).length - safeRealpath(a.path).length);
+
   return root === undefined || safeRealpath(root.path) === real ? path : root.path;
 }
 
@@ -226,6 +235,7 @@ export async function worktreeTarget(
   const worktree = worktreeRootOf(layout.records, from);
   const cli = await contextFor(deps, worktree, layout.mainRoot, args);
   const branch = args.branch ?? (await resolveBranch(deps, layout, worktree));
+
   return { branch, cli, ...(await resolveTargetDb(deps, cli, worktree, branch, args.branch)), worktree };
 }
 

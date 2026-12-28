@@ -35,6 +35,7 @@ describe("snapshotDataFreshness", () => {
   it("is unknown for a snapshot taken before write tracking, or without base statistics", () => {
     expect(snapshotDataFreshness({ snapshotAt: AT }, "3")).toEqual({ changedRows: null, snapshotAt: AT, state: "unknown" });
     expect(snapshotDataFreshness({ baseWrites: "3" }, null).state).toBe("unknown");
+
     for (const written of ["abc", "3x", "x3", "", "-1"]) {
       expect(snapshotDataFreshness({ baseWrites: written }, "3").state, written).toBe("unknown");
     }
@@ -44,12 +45,14 @@ describe("snapshotDataFreshness", () => {
 describe("readSnapshotDataFreshness", () => {
   it("is null when there is no snapshot", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     expect(await readSnapshotDataFreshness(pg, NAMING)).toBeNull();
   });
 
   it("compares the snapshot's stamp with base's current counter", async () => {
     const pg = new FakePg();
+
     pg.dbs.add("app_dev");
     pg.dbs.add("app_snap");
     pg.comments.set("app_snap", { baseWrites: "10", snapshotAt: AT });

@@ -34,6 +34,7 @@ import { useToast } from "./ui/toast";
  */
 function useSetProtectedHandler(projectId: string) {
   const toast = useToast();
+
   return useCallback(
     (dbName: string, value: boolean) => {
       window.api.setDbProtected(projectId, dbName, value).catch((err: unknown) => {
@@ -126,16 +127,22 @@ export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () =
     if (!dragging) {
       return;
     }
+
     const rect = splitRef.current?.getBoundingClientRect();
+
     if (!rect || rect.height === 0) {
       return;
     }
+
     const raw = (event.clientY - grabOffsetRef.current - rect.top) / rect.height;
     const fraction = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, raw));
+
     liveFractionRef.current = fraction;
+
     if (topPaneRef.current) {
       topPaneRef.current.style.flexBasis = `${fraction * 100}%`;
     }
+
     event.currentTarget.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
   };
 
@@ -196,6 +203,7 @@ export function TopologyPanes({ onOpenIntegrations }: { onOpenIntegrations: () =
           }}
           onPointerDown={(event) => {
             const topPane = splitRef.current?.firstElementChild;
+
             grabOffsetRef.current = topPane ? event.clientY - topPane.getBoundingClientRect().bottom : 0;
             liveFractionRef.current = topFraction; // seed so a zero-move drag commits the current value
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -248,22 +256,29 @@ function selectionCrumb(selectedId: SelectionId, graph: TopologyGraph | null): s
   if (!selectedId) {
     return null;
   }
+
   if (selectedId === "base") {
     return graph?.base?.name ?? "base";
   }
+
   if (selectedId === "snapshot") {
     return graph?.snapshot?.name ?? "snapshot";
   }
+
   if (selectedId === "orphans") {
     return "orphans";
   }
+
   if (selectedId.startsWith("orphan:")) {
     return selectedId.slice("orphan:".length);
   }
+
   if (selectedId.startsWith("wt:")) {
     const wt = graph?.worktrees.find((w) => `wt:${w.path}` === selectedId);
+
     return wt?.dbName ?? null;
   }
+
   return null;
 }
 
@@ -285,6 +300,7 @@ const Header = memo(function Header({
   selectedId: SelectionId;
 }) {
   const crumb = selectionCrumb(selectedId, graph);
+
   return (
     // app-drag extends the frameless mac title bar; gated like the other drag regions —
     // a framed (Linux) window keeps the WM's own drag surfaces and stays fully clickable.
@@ -338,9 +354,11 @@ function ProvisioningHint({
   const storageKey = `branchkit:provisioningHintDismissed:${projectId}`;
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(storageKey) === "1");
   const relevant = graph.reachable && graph.worktrees.length > 0 && graph.worktrees.every((wt) => !wt.dbExists);
+
   if (!relevant || dismissed || !onOpenIntegrations) {
     return null;
   }
+
   return (
     <div className="relative shrink-0">
       <ProvisioningExplainer compact onOpenIntegrations={onOpenIntegrations} />

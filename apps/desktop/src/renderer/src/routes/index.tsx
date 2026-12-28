@@ -9,11 +9,14 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 export const Route = createFileRoute("/")({
   beforeLoad: async () => {
     const projects = await window.api.projects.list();
+
     if (projects.length === 0) {
       throw redirect({ to: "/setup", replace: true });
     }
+
     const persisted = await window.api.projects.getLastActive();
     const id = persisted && projects.some((p) => p.id === persisted) ? persisted : projects[0].id;
+
     throw redirect({ to: "/projects/$projectId", params: { projectId: id }, replace: true });
   },
 });

@@ -20,6 +20,7 @@ const valid = {
 
 function failedPaths(input: unknown): string[] {
   const result = setupProjectSchema.safeParse(input);
+
   return result.success ? [] : result.error.issues.map((issue) => issue.path.join("."));
 }
 

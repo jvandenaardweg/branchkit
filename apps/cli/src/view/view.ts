@@ -129,16 +129,19 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   // A worktree without a database starts on its own row, where it can get one. Right after the setup in the
   // primary checkout, the first worktree still to choose is the next step.
   const next = opening === undefined ? undefined : tree.databases.find((db) => db.role === "worktree" && !db.usesBase);
+
   let cursor: Cursor = {
     index: 0,
     name: tree.databases.find((db) => db.current && db.role === "worktree")?.name ?? next?.name ?? tree.currentDb,
   };
+
   let top = 0;
   const jobs: Job[] = [];
   let ticker: ReturnType<typeof setInterval> | undefined;
   let closed = false;
   // Checked up front: tools that can't serve this server would only fail at the end of a long copy.
   let toolsIssue: ToolsIssue | null = context.toolsIssue();
+
   let prompt: Prompt | null = toolsIssue
     ? { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" }
     : opening === undefined
@@ -151,6 +154,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const actionsAt = (db: ListedRow): Action[] =>
     actionsFor(db, tree.databases, tree).map((action) => {
       const touched = touchedBy(action.id, db, tree.databases, tree, context.naming);
+
       return { ...action, locked: touched.some((name) => jobs.some((job) => job.touched.has(name))) };
     });
 
@@ -164,11 +168,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
 
   let loads = 0;
   let landed = 0;
+
   /** Read the tree again. Two reads can overlap: an older one that ends last is dropped. */
   const reload = async (): Promise<void> => {
     loads += 1;
     const own = loads;
     const loaded = await load();
+
     if (own > landed) {
       landed = own;
       [ids, tree, primaryFile] = loaded;
@@ -181,6 +187,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const worksOn = db.role === "worktree" ? (db.usesBase ? context.naming.baseDbName : null) : db.name;
     const url = worksOn === null ? "" : context.connectionStringForDb(worksOn);
     const hasEnv = db.role === "worktree" || (db.role === "branch" && !db.orphan);
+
     return detailLines(db, tree.databases, {
       env:
         hasEnv && db.path !== null && worksOn !== null
@@ -197,13 +204,18 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       // An action that outlives the view: the screen is the shell's again.
       return;
     }
+
     // A running action redraws on its own: the page stays up until a key closes it.
     if (page) {
       const lines = page().slice(0, terminal.rows());
+
       terminal.write(`\u001B[H${lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
+
       return;
     }
+
     const now = Date.now();
+
     const view = tableView(tree.databases, {
       color: terminal.color,
       // The gutter takes four columns, and the last one stays free (see layoutFrame).
@@ -217,13 +229,16 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       server: tree.server,
       startCopies: tree.startCopies,
     });
+
     rows = view.rows.map((row) => row.db);
     const at = find?.cursor ?? cursor;
     const named = rows.findIndex((db) => db.name === at.name);
     const selected = named === -1 ? Math.max(0, Math.min(at.index, rows.length - 1)) : named;
     // None when nothing matches what is typed.
     const db: ListedRow | undefined = rows[selected];
+
     Object.assign(at, { index: selected, name: db?.name ?? null });
+
     const layout = layoutFrame(
       {
         busy: busyLines(
@@ -251,6 +266,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       },
       terminal.rows()
     );
+
     top = layout.top;
     terminal.write(`\u001B[H${layout.lines.map((line) => `${line}\u001B[K`).join("\r\n")}\u001B[J`);
   };
@@ -260,33 +276,40 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const { baseDbName } = context.naming;
     const question = confirmationFor(id, db, tree.databases, baseDbName);
     const only = leftBehindText(db.name, db, baseDbName);
+
     return question === null || only === null ? question : `${only}. ${question}`;
   };
 
   const ask = async (question: string): Promise<boolean> => {
     prompt = { kind: "confirm", question };
     let key: Key;
+
     do {
       draw();
       key = await terminal.readKey();
       // Resizing the terminal is no answer.
     } while (key.name === "resize");
+
     return key.name === "y";
   };
 
   /** What was typed, without the spaces around it. Null when that was taken back. */
   const askText = async (label: string, initial = ""): Promise<string | null> => {
     let field: Field = { cursor: initial.length, value: initial };
+
     for (;;) {
       prompt = { kind: "input", label, ...field };
       draw();
       const key = await terminal.readKey();
+
       if (isEnter(key)) {
         return field.value.trim();
       }
+
       if (isCancel(key)) {
         return null;
       }
+
       field = editField(field, key);
     }
   };
@@ -301,6 +324,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   };
 
   let loading = 0;
+
   /**
    * Keep the lines that say what is loading moving until `work` is over: also while that reports nothing. Or
    * until `signal` gives it up, as Postgres can take long to come to an end then.
@@ -308,13 +332,16 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const moving = async <T>(work: Promise<T>, signal?: AbortSignal): Promise<T> => {
     loading += 1;
     ticker ??= setInterval(draw, FRAME_MS);
+
     const givenUp = new Promise<never>((_, reject) => {
       signal?.addEventListener("abort", () => reject(signal.reason as Error));
     });
+
     try {
       return await Promise.race([work, givenUp]);
     } finally {
       loading -= 1;
+
       if (loading === 0) {
         clearInterval(ticker);
         ticker = undefined;
@@ -347,10 +374,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       touched: new Set(holds.touched),
       usesTools: holds.usesTools,
     };
+
     jobs.push(job);
+
     const finish = async (): Promise<void> => {
       try {
         const done = await work(reportingTo(job.activity));
+
         await after();
         // Last, as it says that the next key can go ahead.
         report({ kind: "status", text: done, tone: "ok" });
@@ -358,8 +388,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         // The tools check refuses before anything is copied: say so with the fix, not the raw refusal.
         toolsIssue = context.toolsIssue();
         const refusedForTools = toolsIssue !== null && error instanceof Error && error.message === toolsIssue.message;
+
         // What failed halfway can have changed the databases, such as a backup that is there now.
         await reload().catch(() => undefined);
+
         report({
           kind: "status",
           text: refusedForTools && toolsIssue ? toolsIssueText(toolsIssue) : failureText(error, job.activity),
@@ -370,6 +402,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         draw();
       }
     };
+
     job.done = moving(finish());
   };
 
@@ -380,6 +413,7 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const { baseDbName, snapshotDbName } = context.naming;
     // One that was not there yet is about to be made.
     const meant = touched.filter((name) => name !== baseDbName && name !== snapshotDbName && shown.has(name));
+
     background(
       `${label}: ${rowLabel(db)}`,
       { touched, usesTools: id === "backup" },
@@ -387,24 +421,29 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         if (meant.length > 0) {
           await assertSameDbs(own, meant, shown);
         }
+
         if (db.role === "branch" && (id === "drop" || id === "reset")) {
           // A merge can have left them since the question was asked, or since the tree was read for it.
           const meta = await readDbMeta(own.ctx.connector, db.name);
           const only = leftBehindText(db.name, meta, baseDbName);
+
           if (only !== null && meta.leftBehind !== db.leftBehind) {
             throw new RefusalError(`${only} — nothing done`, { code: "CHANGED_MEANWHILE" });
           }
         }
+
         return execute(id, db, own, tree, terminal, input);
       },
       async () => {
         if (id !== "copy" && id !== "env") {
           await reload();
         }
+
         if (cursor.name !== db.name) {
           // The user has moved on: the next key is for the row they are on.
           return;
         }
+
         if (db.role === "worktree") {
           // Its row is gone once it has a database: follow it there.
           cursor.name = tree.databases.find((other) => other.path === db.path)?.name ?? cursor.name;
@@ -419,24 +458,32 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const install = async (): Promise<void> => {
     // The key is there only while the tools are missing and Homebrew can install them.
     const { install: command, serverMajor } = toolsIssue as ToolsIssue & { install: string };
+
     if (jobs.some((job) => job.activity.title === command)) {
       prompt = hint("already installing");
+
       return;
     }
+
     if (!(await ask(`Install the Postgres ${serverMajor} client tools now? This runs: ${command}`))) {
       prompt = CANCELLED;
+
       return;
     }
+
     prompt = null;
+
     background(
       command,
       { touched: [], usesTools: true },
       async (own) => {
         await runInstall(command, own.ctx.onEvent);
         toolsIssue = context.toolsIssue();
+
         if (toolsIssue) {
           throw new Error(`${command} finished, but ${toolsIssueText(toolsIssue)}`);
         }
+
         return "installed the Postgres client tools — backup and promote can run now";
       },
       () => Promise.resolve()
@@ -447,17 +494,21 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const showPage = async (lines: () => string[]): Promise<Key> => {
     page = lines;
     let key: Key;
+
     do {
       draw();
       key = await terminal.readKey();
     } while (key.name === "resize");
+
     page = null;
+
     return key;
   };
 
   /** Say on the status line that `what` goes on until `work` is over. */
   const lookUp = <T>(what: string, work: Promise<T>): Promise<T> => {
     const since = Date.now();
+
     prompt = {
       kind: "status",
       get text() {
@@ -465,30 +516,40 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       },
       tone: "loading",
     };
+
     draw();
+
     return moving(work);
   };
 
   /** v: show what a newer Branchkit brings, and install it on a yes. */
   const offerUpdate = async (): Promise<void> => {
     let release: Release;
+
     try {
       // Asked again: the version offered can be a day old, and so can its checksum.
       release = await lookUp("look up what changed", updates.latest());
     } catch (error) {
       prompt = { kind: "status", text: failureText(error), tone: "error" };
+
       return;
     }
+
     const changes = changeLines(changesIn(release));
+
     const key = await showPage(() =>
       updateLines({ notes: changes, version: release.version }, VERSION, terminal.color, terminal.columns(), terminal.rows())
     );
+
     if (key.name !== "y") {
       prompt = hint("not updated");
+
       return;
     }
+
     update = null;
     prompt = null;
+
     background(
       `update to ${release.version}`,
       // It swaps one file at the very end: quitting before that leaves the installed version as it was.
@@ -496,9 +557,11 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       async () => {
         try {
           const notes = await updates.install(release);
+
           return [`updated to ${release.version} — quit and start branchkit again to use it`, ...notes].join(" — ");
         } catch (error) {
           update = release.version;
+
           throw error;
         }
       },
@@ -509,11 +572,13 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   /** What a page shows while it looks up `what`, and the context that reports to. */
   const lookingPage = (what: string): { own: CliContext; page: PlanView } => {
     const activity = startActivity("", Date.now());
+
     return {
       own: reportingTo(activity),
       page: {
         get body() {
           const line = loadingLine(howFar(activity), activity.startedAt, Date.now());
+
           return [`→ ${what}`, painter(terminal.color)("cyan", line)];
         },
         notes: [],
@@ -533,12 +598,15 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const confirmPlan = async (id: Planned, db: TreeDb): Promise<string | null> => {
     const cancel = new AbortController();
     const { baseDbName } = context.naming;
+
     const { own, page: comparing } = lookingPage(
       id === "promote" ? `compare ${db.name} with ${baseDbName}` : `find what changed in ${id === "merge" ? db.name : baseDbName}`
     );
+
     let input = "";
     let view = comparing;
     const opts = { color: terminal.color, signal: cancel.signal, width: terminal.columns() };
+
     void moving(planFor(id, db, own, opts), cancel.signal)
       .then(
         (planned) => {
@@ -549,17 +617,24 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         }
       )
       .then(draw);
+
     // What is on screen when a key is pressed: a `y` typed while it still compares is no answer.
     const drawn = { view };
+
     const lines = (): string[] => {
       drawn.view = view;
+
       return planLines(view, terminal.color, terminal.columns(), terminal.rows());
     };
+
     let key: Key;
+
     do {
       key = await showPage(lines);
     } while (drawn.view === comparing && !isCancel(key) && !isQuit(key));
+
     cancel.abort();
+
     return drawn.view.prompt.kind === "confirm" && key.name === "y" ? input : null;
   };
 
@@ -569,26 +644,32 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     const cancel = new AbortController();
     const { own, page: comparing } = lookingPage(`compare ${db.name} with ${context.naming.baseDbName}`);
     const state: { message: PlanView; view: DiffView | null } = { message: comparing, view: null };
+
     /** Read what the page now shows and has not read yet: the rows of a table that was opened, or the one row. */
     const read = async (view: DiffView): Promise<void> => {
       view.readingSince = Date.now();
       const { row, table } = view;
       const { base, database } = view.diff;
+
       if (row !== null && table !== null) {
         const values = await readRow(connector, base, database, table.ref, Object.values(row.pk)).then(
           (found) => found.row ?? "This row is gone from both since they were compared.",
           failureText
         );
+
         // Unless another row was opened meanwhile.
         if (view.row === row) {
           view.values = values;
         }
       } else if (table?.data !== undefined && !view.rows.has(tableKey(table.ref))) {
         const listed = listDifferingRows(connector, base, database, table.data, { detail: view.detail, limit: DIFF_ROWS });
+
         view.rows.set(tableKey(table.ref), await listed.catch(failureText));
       }
+
       draw();
     };
+
     void moving(compareWithBase(own, db.name, db.orphan ? null : db.path, { limit: DIFF_ROWS, signal: cancel.signal }), cancel.signal)
       .then((compared) => {
         state.view = openDiff(compared, tree.project);
@@ -597,29 +678,39 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         state.message = failedPage(db, "compared", error);
       })
       .then(draw);
+
     for (;;) {
       const key = await showPage(() => {
         const [color, width, height] = [terminal.color, terminal.columns(), terminal.rows()];
+
         if (state.view === null) {
           return planLines(state.message, color, width, height);
         }
+
         const { lines, ...drawn } = diffPage(state.view, color, width, height, Date.now());
+
         // Where the page really is: a scroll past the end stops there.
         Object.assign(state.view, drawn);
+
         return lines;
       });
+
       const { view } = state;
       const change = view === null ? (isCancel(key) ? null : {}) : diffKey(view, key);
+
       if (isQuit(key) || state.message !== comparing || change === null) {
         break;
       }
+
       if (view !== null) {
         Object.assign(view, change);
+
         if (change.table || change.row) {
           void moving(read(view));
         }
       }
     }
+
     cancel.abort();
   };
 
@@ -628,22 +719,30 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     // By its id: a job that ends can add an action or take one away.
     let [{ id }] = actionsAt(db);
     const placeIn = (actions: Action[]): number => actions.findIndex((action) => action.id === id);
+
     const list = (): string[] => {
       const actions = actionsAt(db);
+
       return actionLines(titleOf(db), actions, placeIn(actions), terminal.color, terminal.columns(), terminal.rows());
     };
+
     for (;;) {
       const key = await showPage(list);
       const actions = actionsAt(db);
       const at = placeIn(actions);
+
       if (isEnter(key)) {
         prompt = at === -1 ? CHANGED : null;
+
         return actions[at] ?? null;
       }
+
       if (isCancel(key) || isQuit(key)) {
         return null;
       }
+
       const to = { down: at + 1, end: actions.length, home: 0, j: at + 1, k: at - 1, up: at - 1 }[key.name ?? ""] ?? at;
+
       ({ id } = actions[Math.max(0, Math.min(actions.length - 1, to))]);
     }
   };
@@ -652,21 +751,29 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   const run = async (action: Action, db: TreeDb, shown: DbIds): Promise<void> => {
     if (action.locked) {
       prompt = hint(`${action.label} waits for the running action on this database to finish`);
+
       return;
     }
+
     if (toolsIssue && needsPgTools(action.id)) {
       prompt = { kind: "status", text: toolsIssueText(toolsIssue), tone: "error" };
+
       return;
     }
+
     const { id } = action;
+
     if (id === "diff") {
       prompt = null;
       await browseDiff(db);
+
       return;
     }
+
     const question = questionFor(id, db);
     /** What the action needs to know of the answer; null for a no. */
     let input: string | null = "";
+
     if (hasPlan(id)) {
       input = await confirmPlan(id, db);
     } else if (id === "checkpoint") {
@@ -676,17 +783,23 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     } else if (question !== null && !(await ask(question))) {
       input = null;
     }
+
     if (input === null) {
       prompt = CANCELLED;
+
       return;
     }
+
     // A job that finished while the list or the question was up may have changed the tree: ask again.
     draw();
     const fresh = actionsAt(rows[cursor.index]).find((candidate) => candidate.id === id);
+
     if (rows[cursor.index].name !== db.name || !fresh || fresh.locked) {
       prompt = CHANGED;
+
       return;
     }
+
     prompt = null;
     start(id, action.label, db, input, shown);
   };
@@ -694,8 +807,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
   /** The row that is at `to` now, or the first or last one. */
   const cursorAt = (to: number): Cursor => {
     const index = Math.max(0, Math.min(rows.length - 1, to));
+
     return { index, name: rows[index]?.name ?? null };
   };
+
   const move = (to: number): void => {
     cursor = cursorAt(to);
   };
@@ -705,38 +820,49 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
     prompt = null;
     // Keys that are pressed meanwhile wait: it only asks git, which takes a moment.
     const texts = await searchTexts(context.mainWorktreeRoot, tree.databases, tree.works);
+
     find = { cursor: { ...cursor }, field: { cursor: 0, value: "" }, texts };
+
     for (;;) {
       draw();
       const key = await terminal.readKey();
+
       if (isEnter(key) || isCancel(key)) {
         if (isEnter(key) && find.cursor.name !== null) {
           ({ cursor } = find);
         }
+
         find = null;
+
         return;
       }
+
       if (key.name === "up" || key.name === "down") {
         find.cursor = cursorAt(find.cursor.index + (key.name === "up" ? -1 : 1));
         continue;
       }
+
       const field = editField(find.field, key);
       const letters = lettersOf(field.value);
+
       if (letters !== lettersOf(find.field.value)) {
         // The best match of what is typed now, or the whole tree again.
         find.cursor = letters === "" ? { ...cursor } : { index: 0, name: null };
       }
+
       find.field = field;
     }
   };
 
   // Only now that there is something to show: until keys are read, ctrl+c has to end the program by itself.
   terminal.enter();
+
   // Not waited for: the view opens at once and the offer appears when the answer is in.
   void updates
     .available()
     .then((release) => {
       update = release?.version ?? null;
+
       if (update !== null) {
         draw();
       }
@@ -748,17 +874,22 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       if (unseen !== null && (prompt === null || prompt === CANCELLED)) {
         [prompt, unseen] = [unseen, null];
       }
+
       draw();
       const key = await terminal.readKey();
+
       if (isQuit(key)) {
         // Leaving mid-copy would stop pg_dump/pg_restore half way: quitting waits, ctrl+c insists.
         if (jobs.length === 0 || (key.ctrl && key.name === "c")) {
           return jobs;
         }
+
         prompt = { kind: "status", text: "still running — wait for it to finish, or press ctrl+c to quit anyway", tone: "error" };
         continue;
       }
+
       const pageRows = Math.max(1, terminal.rows() - 6);
+
       if (key.sequence === "?") {
         await showPage(() => helpLines(terminal.color, terminal.columns()));
       } else if (key.sequence === "/") {
@@ -792,8 +923,10 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
         move(rows.length - 1);
       } else if (isEnter(key)) {
         const [db, shown] = [rows[cursor.index], ids];
+
         prompt = null;
         const action = await choose(db);
+
         if (action !== null) {
           await run(action, db, shown);
         }
@@ -818,16 +951,20 @@ export async function runInteractive(
   let onEvent = silent;
   const context = await buildContext(globals, (event) => onEvent(event));
   let running: Job[] = [];
+
   try {
     running = await interact(context, terminal, opening);
   } finally {
     // A clone can't be stopped halfway, and until its last step the new database has no record of where it belongs.
     const clones = running.filter((job) => !job.usesTools);
+
     if (clones.length > 0) {
       const titles = clones.map((job) => job.activity.title).join(", ");
+
       onEvent = progress(io);
       await whileLoading(io, `finishing ${titles} (ctrl+c stops waiting)`, () => Promise.all(clones.map((job) => job.done)));
     }
+
     await context.dispose();
   }
 }

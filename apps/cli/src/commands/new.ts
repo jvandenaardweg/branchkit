@@ -19,16 +19,20 @@ import { closingClients, onBranch, rememberUrl, reportMade, type Target } from "
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
 async function branchDbName(context: CliContext, branch: string, own: string | null): Promise<string> {
   const { branches, dbName, exists, isPrimary } = await findBranchDb(context.ctx, context.mainWorktreeRoot, branch, own);
+
   if (exists) {
     return dbName;
   }
+
   const { baseDbName } = context.naming;
+
   if (isPrimary) {
     throw new RefusalError(
       `${branch} is the primary checkout's branch, which works on the base database ${baseDbName} — plain \`branchkit new\` clones the base`,
       { code: "PRIMARY_CHECKOUT" }
     );
   }
+
   // Not the worktree's own: a database is not forked into itself.
   throw new RefusalError(
     `branch "${branch}" has no database to fork\n${
@@ -48,6 +52,7 @@ async function offerHook({ mainWorktreeRoot }: CliContext, io: Io, dbName: strin
       undefined,
       true
     ));
+
   // The database is there, whatever comes of this.
   io.err(isWanted ? await installHook(mainWorktreeRoot).catch(messageOf) : HOOK_HINT);
 }
@@ -56,10 +61,12 @@ async function offerHook({ mainWorktreeRoot }: CliContext, io: Io, dbName: strin
 function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { settings, settingsFile }: CliContext): string[] {
   const staying = leftOver.filter(({ dropsAt }) => dropsAt === null).length;
   const [their, them] = staying === 1 ? ["its", "it"] : ["their", "them"];
+
   // Without a saved setup there is nothing for `config` to keep it in.
   const turnOn = existsSync(settingsFile)
     ? "`branchkit config set auto-prune on`"
     : "`branchkit init` and then `branchkit config set auto-prune on`";
+
   return [
     ...dropped.map(
       ({ checkpoints, name }) =>
@@ -85,12 +92,15 @@ function sweptLines({ dropped, failed, leftOver, noticed, unpruned }: Swept, { s
 async function sweep(context: CliContext, io: Io): Promise<Pick<Swept, "dropped" | "leftOver">> {
   try {
     const swept = await sweepLeftOver(context);
+
     for (const line of sweptLines(swept, context)) {
       io.err(line);
     }
+
     return { dropped: swept.dropped, leftOver: swept.leftOver };
   } catch (error) {
     io.err(escaped(`note: could not look for left-over databases: ${messageOf(error)}`));
+
     return { dropped: [], leftOver: [] };
   }
 }
@@ -109,23 +119,28 @@ export function runNew(
 ): Promise<void> {
   const make = async (target: Target): Promise<void> => {
     const { checkout, naming, settings, worktreePath } = target;
+
     if (opts.from !== undefined && opts.fresh) {
       throw new RefusalError("--fresh refreshes the snapshot, which --from does not clone — pass one or the other", { code: "USAGE" });
     }
+
     if (opts.about !== undefined) {
       // Before anything is made: it refuses a text that is too long.
       cleanDescription(opts.about);
     }
+
     const from = opts.from === undefined ? undefined : await branchDbName(target, opts.from, checkout.dbName);
     const create = (): ReturnType<typeof createBranchDb> => createBranchDb(target, checkout, { fresh: opts.fresh, from });
     const { existing, needsHook, snapshot, ...made } = await (from === undefined ? create() : closingClients(target, from, io, create));
     const description = opts.about === undefined ? null : await setWorktreeDbAbout(target.ctx.connector, naming, made.database, opts.about);
+
     reportMade(target, made, io);
     await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";
     const file = escaped(tilde(made.envFile, homedir()));
     const described = description === null ? [] : [`  described as "${escaped(description)}"`];
+
     const human = existing
       ? [
           `${made.database} is already there${existing.clonedAt ? ` (created ${formatAge(existing.clonedAt, Date.now())})` : ""}`,
@@ -139,11 +154,15 @@ export function runNew(
           `  ${key} written to ${file}`,
           "  Restart your app, or start it with: branchkit run <command>",
         ];
+
     const { dropped, leftOver } = await sweep(target, io);
+
     print(globals, io, { ...made, created: !existing, description, dropped, from: from ?? null, leftOver, snapshot }, human.join("\n"));
+
     if (needsHook) {
       await offerHook(target, io, made.database);
     }
   };
+
   return onBranch(globals, io, name, make, { makes: true });
 }

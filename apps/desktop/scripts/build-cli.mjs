@@ -19,6 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const outfile = join(root, "resources", "cli", "branchkit.cjs");
+
 mkdirSync(dirname(outfile), { recursive: true });
 
 await build({

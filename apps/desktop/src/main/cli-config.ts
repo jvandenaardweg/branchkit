@@ -45,6 +45,7 @@ export function buildCliProjectsFile(projects: ProjectSummary[]): CliProjectsFil
 export function syncCliProjectsFile(): void {
   try {
     const file = buildCliProjectsFile(getConfigStore().list());
+
     writeFileSync(join(app.getPath("userData"), CLI_PROJECTS_FILENAME), `${JSON.stringify(file, null, 2)}\n`);
   } catch (error) {
     // A failed export must never break a project mutation; the CLI falls back to

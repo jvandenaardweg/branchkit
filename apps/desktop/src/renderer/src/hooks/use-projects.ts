@@ -22,6 +22,7 @@ export function useProjects(): ProjectsState {
     // error (the provider offers a retry) and keep whatever list we already have.
     try {
       const list = await window.api.projects.list();
+
       setProjects(list);
       setError(null);
     } catch (err) {
@@ -38,7 +39,9 @@ export function useProjects(): ProjectsState {
   const add = useCallback(
     async (input: ProjectInput) => {
       const project = await window.api.projects.add(input);
+
       await reload();
+
       return project;
     },
     [reload]
@@ -47,7 +50,9 @@ export function useProjects(): ProjectsState {
   const update = useCallback(
     async (id: string, input: ProjectInput) => {
       const project = await window.api.projects.update(id, input);
+
       await reload();
+
       return project;
     },
     [reload]

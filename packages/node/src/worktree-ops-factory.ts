@@ -32,18 +32,22 @@ export interface LazyToolRunnerOptions {
 export function createLazyPgToolRunner(connectionString: string, connector: PgConnector, opts: LazyToolRunnerOptions): NodePgToolRunner {
   let serverMajorPromise: Promise<number | null> | null = null;
   let runner: NodePgToolRunner | null = null;
+
   async function resolveRunner(): Promise<NodePgToolRunner> {
     if (!runner) {
       // Match the bundled pg_dump/pg_restore to the server's major: older ones refuse it.
       serverMajorPromise ??= serverMajorVersion(connector);
+
       runner = createPgToolRunnerAt(opts.pgRootDir, connectionString, {
         serverMajor: await serverMajorPromise,
         signal: opts.signal,
         sourceSizeBytes: (db) => databaseSizeBytes(connector, db),
       });
     }
+
     return runner;
   }
+
   return {
     dumpRestore: async (fromDb: string, toDb: string, onEvent: OnEvent) => (await resolveRunner()).dumpRestore(fromDb, toDb, onEvent),
     dumpSchema: async (db: string) => (await resolveRunner()).dumpSchema(db),
@@ -72,6 +76,7 @@ export interface WorktreeOpsContextOptions {
 export function createWorktreeOpsContext(opts: WorktreeOpsContextOptions): { connector: DisposableConnector; ctx: WorktreeOpsContext } {
   const connector = createPooledConnector(opts.connectionString, opts.pool);
   const tools = createLazyPgToolRunner(opts.connectionString, connector, opts.tools);
+
   return {
     connector,
     ctx: {

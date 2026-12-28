@@ -40,6 +40,7 @@ export function titleOf(db: ListedRow): string {
       : db.orphan
         ? "orphan branch"
         : db.role;
+
   return `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  🔒 protected" : ""}`;
 }
 
@@ -48,12 +49,14 @@ function aboutText({ about, idle }: TreeDb): string | false | undefined {
   if (about === null) {
     return idle && `${NO_WORK}, and no description`;
   }
+
   const source = {
     commit: "  (its first commit)",
     description: "",
     migration: "  (its newest migration)",
     pull_request: `  (merged as ${about.number})`,
   }[about.source];
+
   return `${about.text}${source}`;
 }
 
@@ -62,6 +65,7 @@ export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): A
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = migrationsOf(db);
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
+
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
     About: aboutText(db),
     Checkpoints:
@@ -97,5 +101,6 @@ export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): A
           ? db.role === "branch" && db.branch && `none: ${db.branch} is not checked out`
           : `${tilde(db.path, input.home)}${db.branch ? `  (${db.branch})` : ""}`,
   };
+
   return [{ label: "", value: titleOf(db) }, ...DETAIL_LABELS.map((label) => ({ label, value: escaped(fields[label] || NO_VALUE) }))];
 }

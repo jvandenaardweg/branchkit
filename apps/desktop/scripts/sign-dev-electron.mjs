@@ -30,12 +30,14 @@ if (process.platform !== "darwin" || !existsSync(appPath)) {
 
 // codesign -dv reports on stderr; a real (non-ad-hoc) signature has a team id set.
 const current = spawnSync("codesign", ["-dv", appPath], { encoding: "utf8" });
+
 if (/^TeamIdentifier=(?!not set)/m.test(current.stderr ?? "")) {
   process.exit(0);
 }
 
 const identities = spawnSync("security", ["find-identity", "-v", "-p", "codesigning"], { encoding: "utf8" }).stdout ?? "";
 const identity = identities.match(/"((?:Apple Development|Developer ID Application)[^"]*)"/)?.[1];
+
 if (!identity) {
   console.warn("[sign-dev-electron] no codesigning identity in the keychain — notifications won't appear in dev runs");
   process.exit(0);
@@ -43,7 +45,9 @@ if (!identity) {
 
 console.log(`[sign-dev-electron] signing dev Electron with "${identity}" so notifications appear in dev runs…`);
 const signed = spawnSync("codesign", ["--force", "--deep", "--sign", identity, appPath], { stdio: ["ignore", "ignore", "inherit"] });
+
 if (signed.status !== 0) {
   console.warn("[sign-dev-electron] signing failed — continuing, but notifications won't appear in dev runs");
 }
+
 process.exit(0);

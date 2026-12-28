@@ -13,6 +13,7 @@ import {
 describe("worktreeSelectionId / selectionWorktreePath", () => {
   it("round-trips a worktree path", () => {
     const id = worktreeSelectionId("/repos/app/.worktrees/feat-x");
+
     expect(id).toBe("wt:/repos/app/.worktrees/feat-x");
     expect(selectionWorktreePath(id)).toBe("/repos/app/.worktrees/feat-x");
   });

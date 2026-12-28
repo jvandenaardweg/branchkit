@@ -30,13 +30,17 @@ export function worktreeGitStatsLabel({ ahead, behind, dirtyCount }: Pick<Worktr
   const arrows = [ahead !== null && ahead > 0 ? `↑${ahead}` : null, behind !== null && behind > 0 ? `↓${behind}` : null]
     .filter(Boolean)
     .join(" ");
+
   const changed = dirtyCount > 0 ? `${dirtyCount} changed` : "";
+
   if (arrows && changed) {
     return { label: `${arrows} · ${changed}`, tone: "muted" };
   }
+
   if (arrows || changed) {
     return { label: arrows || changed, tone: "muted" };
   }
+
   return { label: ahead === null || behind === null ? "clean" : "in sync", tone: "faint" };
 }
 
@@ -54,6 +58,7 @@ export function sidebarWorktreeItems(graph: TopologyGraph, { isMac }: { isMac: b
       reachable: graph.reachable,
       slugCollisionBranches: wt.slugCollisionBranches,
     });
+
     return {
       dot: { title: verdict.headline, tone: verdict.tone },
       gitStats: worktreeGitStatsLabel(wt),

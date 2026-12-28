@@ -33,6 +33,7 @@ export function CopyPage({ article, text }: { article: Article; text: typeof imp
     setOpen(false);
     main.current?.focus({ preventScroll: true });
   };
+
   // The text is made here and not fetched: Safari only lets a page copy right after the tap.
   const copyPage = () => take(articleMarkdown(article, text));
   const label = result && (result.ok ? result.done : "Copy failed");

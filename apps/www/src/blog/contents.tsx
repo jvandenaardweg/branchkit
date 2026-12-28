@@ -19,28 +19,36 @@ const REACHED = 204;
 function useReader(parts: Part[]) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(-1);
+
   useEffect(() => {
     const read = () => {
       const starts = parts.map(({ id }) => $(`[id="${id}"]`).getBoundingClientRect().top);
       const ends = [...starts.slice(1), $(".prose").getBoundingClientRect().bottom];
       const shares = starts.map((start, i) => Math.min(1, Math.max(0, (REACHED - start) / (ends[i] - start))));
       const total = shares.reduce((sum, share) => sum + share, 0) / parts.length;
+
       for (const nav of $$(".where, .graph", box.current as HTMLDivElement)) {
         nav.style.setProperty("--read", String(total));
       }
+
       // For the bar on small screens, see blog.css: if it sticks, and where it ends. Never higher than when it is right below the menu.
       const bar = $(".where", box.current as HTMLDivElement);
       const { bottom } = bar.getBoundingClientRect();
+
       bar.classList.toggle("sticks", bottom < innerHeight / 2);
       bar.style.setProperty("--under", `${Math.max(120, bottom)}px`);
       setAt(shares.findLastIndex((share) => share > 0));
     };
+
     read();
     const controller = new AbortController();
+
     addEventListener("scroll", read, { passive: true, signal: controller.signal });
     addEventListener("resize", read, { signal: controller.signal });
+
     return () => controller.abort();
   }, [parts]);
+
   return { box, at };
 }
 
@@ -60,15 +68,18 @@ const Entry = ({ part: { id, name }, order }: { part: Part; order: number }) => 
 function Bar({ parts, at }: NavProps) {
   const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
   const list = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (open && box.current && list.current) {
       // At the top of an article the bar is halfway down the screen. Right below the menu there is room for the list.
       scrollBy(0, box.current.getBoundingClientRect().top - $(".top").offsetHeight);
       // The part the reader is in is in the middle of a long list.
       const now = list.current.querySelector<HTMLElement>("[aria-current]");
+
       list.current.scrollTop = now ? now.offsetTop - (list.current.clientHeight - now.offsetHeight) / 2 : 0;
     }
   }, [open, box]);
+
   return (
     <nav className="where" aria-label="In this article" ref={box}>
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
@@ -92,6 +103,7 @@ function Bar({ parts, at }: NavProps) {
 /** The line from a part to the next one, 40 high. */
 function lineOf(from: Part, to: Part) {
   const [a, b] = [from, to].map(({ inside }) => (inside ? 25 : 5));
+
   return a === b ? `M${a} 0V40` : `M${a} 0C${a} 24 ${b} 16 ${b} 40`;
 }
 
@@ -104,6 +116,7 @@ const Graph = ({ parts, at }: NavProps) => (
     <ul>
       {parts.map((part, i) => {
         const next = parts.at(i + 1);
+
         return (
           <li className={part.inside ? "inside" : undefined} style={{ "--i": i } as CSSProperties} key={part.id}>
             {next && (
@@ -124,6 +137,7 @@ const Graph = ({ parts, at }: NavProps) => (
 /** The contents of an article, which follow the reader, with its text. `children` has every part as a heading, in a `.prose`. */
 export function WithContents({ parts, children }: { parts: Part[]; children: ReactNode }) {
   const { box, at } = useReader(parts);
+
   return (
     <div ref={box}>
       <Bar parts={parts} at={at} />

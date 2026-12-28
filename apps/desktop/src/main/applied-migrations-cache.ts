@@ -31,19 +31,25 @@ const cache = new Map<string, Entry>();
 /** Return the cached list for `key`, or fetch and cache it (nulls included). */
 export async function cachedListApplied(key: string, fetch: () => Promise<string[] | null>): Promise<string[] | null> {
   const hit = cache.get(key);
+
   if (hit && Date.now() - hit.at < APPLIED_MIGRATIONS_TTL_MS) {
     return hit.value;
   }
+
   const value = await fetch();
+
   // Delete-then-set keeps insertion order = recency, so the FIFO evicts the stalest key.
   cache.delete(key);
   cache.set(key, { at: Date.now(), value });
+
   if (cache.size > CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
+
     if (oldest !== undefined) {
       cache.delete(oldest);
     }
   }
+
   return value;
 }
 

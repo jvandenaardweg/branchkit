@@ -10,6 +10,7 @@ export function killProcessGroup(child: ChildProcess): void {
   if (child.pid === undefined) {
     return;
   }
+
   try {
     process.kill(-child.pid, "SIGKILL");
   } catch {

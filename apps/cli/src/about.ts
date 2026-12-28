@@ -38,17 +38,21 @@ function worksOf(rows: TreeDb[], { dbs, naming, work }: Known): Map<string, Bran
   const branches = [...(work?.keys() ?? [])];
   /** For a database from before its branch was recorded. */
   const byName = (dbName: string): string | undefined => branches.find((branch) => dbNameOfBranch(branch, dbs, naming) === dbName);
+
   return new Map(
     rows
       .filter(({ role }) => role === "branch" || role === "worktree")
       .flatMap((db) => {
         const found = work?.get(db.branch ?? db.hadBranch ?? byName(db.name) ?? "");
+
         if (found === undefined) {
           return [];
         }
+
         const { merged } = found;
         // A branch can have the name of an old one: its database is from after the merge then, and a worktree without one is new.
         const isNew = db.at === null ? db.role === "worktree" : merged !== null && Date.parse(db.at) > Date.parse(merged.at);
+
         return [[db.name, merged?.isSame === false && isNew ? { ...found, merged: null } : found] as const];
       })
   );
@@ -67,6 +71,7 @@ const titleText = (title: string): string => title.replace(/^(?:\[[^\]]*\]\s*)+/
 export function nameRows(rows: TreeDb[], known: Known): Map<string, BranchWork> {
   const { naming, randomNames } = known;
   const works = worksOf(rows, known);
+
   for (const db of rows) {
     const { first, merged } = works.get(db.name) ?? { first: null, merged: null };
     // A copy of another branch's database came with the migrations of that one, which can be gone or have no worktree.
@@ -74,13 +79,17 @@ export function nameRows(rows: TreeDb[], known: Known): Map<string, BranchWork> 
     const source = isFork ? rows.find(({ name }) => name === db.from)?.migrations : undefined;
     const notIts = new Set([...(db.migrations?.aheadMergedUpstream ?? []), ...(source?.ahead ?? [])]);
     const migration = db.migrations?.ahead.findLast((name) => !(notIts.has(name) || isHash(name)));
+
     const byMigration: About | null =
       migration === undefined ? null : { number: null, source: "migration", text: migrationText(migration) };
+
     const byCommit: About | null = first === null ? null : { number: null, source: "commit", text: first };
     const byWork = randomNames || (isFork && !source) ? (byCommit ?? byMigration) : (byMigration ?? byCommit);
+
     db.about ??= merged === null ? byWork : { number: merged.number, source: "pull_request", text: titleText(merged.title) };
     db.idle = db.about === null && works.has(db.name);
   }
+
   return works;
 }
 
@@ -89,8 +98,10 @@ export async function searchTexts(repoDir: string, rows: TreeDb[], works: Readon
   const textsOf = async (db: TreeDb): Promise<string[]> => {
     const { commits, merged } = works.get(db.name) ?? { commits: [], merged: null };
     const came = merged === null ? [] : [merged.title, ...(await readMergedCommits(repoDir, merged))];
+
     return [...came, ...commits, ...(db.migrations?.ahead ?? []), ...(db.hadBranch === undefined ? [] : [db.hadBranch])];
   };
+
   return new Map(await Promise.all(rows.map(async (db) => [db.name, await textsOf(db)] as const)));
 }
 
@@ -107,6 +118,7 @@ export const wordsOf = (typed: string): string[] =>
  */
 function foundIn(db: TreeDb, texts: string[], words: string[]): string[] | null {
   const has = (text: string, word: string): boolean => text.toLowerCase().includes(word);
+
   // The name of a worktree's row has its whole path, which matches too much.
   const shown = [
     db.role === "worktree" ? "" : db.name,
@@ -115,8 +127,10 @@ function foundIn(db: TreeDb, texts: string[], words: string[]): string[] | null 
     db.path === null ? "" : basename(db.path),
     db.about?.text ?? "",
   ];
+
   const hidden = words.filter((word) => !shown.some((text) => has(text, word)));
   const found = hidden.map((word) => texts.find((text) => has(text, word)));
+
   return found.includes(undefined) ? null : [...new Set(found as string[])];
 }
 
@@ -125,6 +139,7 @@ export const findRows = (rows: TreeDb[], texts: ReadonlyMap<string, string[]>, w
   new Map(
     rows.flatMap((db) => {
       const found = foundIn(db, texts.get(db.name) ?? [], words);
+
       return found === null ? [] : [[db.name, found] as const];
     })
   );

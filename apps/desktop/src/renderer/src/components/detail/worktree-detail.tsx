@@ -47,6 +47,7 @@ import { CopyField, DetailRow, PathField } from "./fields";
  */
 export function WorktreeHeaderTitle({ verdict, worktree }: { verdict: WorktreeVerdict; worktree: WorktreeNode }) {
   const pinned = Boolean(worktree.meta.protectedAt);
+
   return (
     <>
       <StatusDot title={verdict.headline} tone={verdict.tone} />
@@ -94,17 +95,21 @@ export function WorktreeHeaderActions({
   const pinned = Boolean(worktree.meta.protectedAt);
   // Destructured to consts so the nullable fields narrow inside the copy click handlers.
   const { branch, connectionString, dbExists, dbName, path } = worktree;
+
   const copy = async (label: string, value: string) => {
     if (await copyText(value)) {
       toast({ title: `Copied ${label}` });
     }
   };
+
   if (!(reachable && dbExists)) {
     return null;
   }
+
   // Surface unmerged schema work at the point of no return: migrations applied here but
   // not yet on main are discarded by the drop, on top of the branch-local data.
   const unmerged = unmergedMigrationsWarning(worktree.migrations);
+
   return (
     <>
       <DropdownMenu>
@@ -197,12 +202,14 @@ export function WorktreeDetail({
   // slug collision / collation), fold that message together with the "View schema changes"
   // entry point into one full-width section instead of the generic top verdict slot.
   const migrationIssue = reachable && worktree.dbExists && migrations.guarded && blockingMigrationCount(migrations) > 0;
+
   // Point-of-no-return warning: re-cloning also wipes any branch that shares this name.
   const recloneDescription = `Re-cloning will drop ${worktree.dbName} and replace it from snapshot. All branch-local data will be lost.${
     worktree.slugCollisionBranches.length > 0
       ? ` Branches ${worktree.slugCollisionBranches.map((b) => `"${b}"`).join(", ")} map to the same database — their data will be lost too.`
       : ""
   }`;
+
   // Re-clone drops the DB just like a bare drop, so the same unmerged-migration heads-up applies.
   const unmerged = unmergedMigrationsWarning(migrations);
 
@@ -364,6 +371,7 @@ function MigrationSection({
   const showBadge = counts !== null && (counts.destructive > 0 || counts.warn > 0);
   // Core's verdict tone: ahead/behind/behind-origin are red, pending-only a softer amber.
   const tone = promoteSafety(migrations, true).tone === "red" ? "red" : "amber";
+
   return (
     <div className="flex flex-col gap-3">
       <Notice className="flex flex-col gap-1.5" tone={tone}>
@@ -395,6 +403,7 @@ function VerdictBlock({ verdict }: { verdict: WorktreeVerdict }) {
       </Notice>
     );
   }
+
   return (
     <div>
       <InlineStatus tone={verdict.tone}>{verdict.headline}</InlineStatus>
@@ -424,13 +433,17 @@ interface DataDiffFetch {
  */
 function useDataDiff(active: boolean, projectId: string, worktreePath: string, refreshKey = 0): DataDiffFetch {
   const [fetch, setFetch] = useState<DataDiffFetch>({ payload: null, state: "loading" });
+
   useEffect(() => {
     if (!active) {
       return;
     }
+
     let cancelled = false;
+
     setFetch((prior) => ({ payload: prior.payload, state: "loading" }));
     const handle = window.api.dataDiff(projectId, worktreePath, { refresh: refreshKey > 0 });
+
     handle.done.then(
       (result) => {
         if (!cancelled) {
@@ -444,11 +457,13 @@ function useDataDiff(active: boolean, projectId: string, worktreePath: string, r
         }
       }
     );
+
     return () => {
       cancelled = true;
       handle.cancel();
     };
   }, [active, projectId, worktreePath, refreshKey]);
+
   return fetch;
 }
 
@@ -457,12 +472,15 @@ function TableCountsInline({ table }: { table: TableDataDiff }) {
   if (table.status === "new") {
     return <span className="shrink-0 text-green">new</span>;
   }
+
   if (table.status === "dropped") {
     return <span className="shrink-0 text-red">only in base</span>;
   }
+
   if (!table.counts) {
     return <span className="shrink-0 text-faint">counts only</span>;
   }
+
   return (
     <span className="flex shrink-0 gap-1.5 tabular-nums">
       {table.counts.added > 0 ? <span className="text-green">+{table.counts.added.toLocaleString("en-US")}</span> : null}
@@ -492,6 +510,7 @@ function DataVsBaseSection({
   const { payload, state } = useDataDiff(opened, projectId, worktree.path, refreshKey);
   const line = payload ? dataDiffSummaryLine(payload.summary) : null;
   const topTables = payload ? payload.summary.tables.filter((table) => table.status !== "identical").slice(0, 5) : [];
+
   return (
     <Collapsible label="Data vs base" onOpenChange={(open) => setOpened((prior) => prior || open)}>
       {state === "loading" ? <p className="text-faint text-xs">Comparing with base…</p> : null}
@@ -575,6 +594,7 @@ export function PromoteControl({
   // it never gates the confirm button — the automatic backup is the safety net.
   const { payload, state } = useDataDiff(open, projectId, worktreePath);
   const line = payload ? dataDiffSummaryLine(payload.summary) : null;
+
   return (
     <>
       <Button

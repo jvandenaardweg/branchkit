@@ -60,25 +60,32 @@ const inUseMessage = (clients: string[]): string => `${plural(clients.length, "o
 /** The state of things right now. One whose worktree is still there is only among the orphans when it is in `names`. The databases are read before the worktrees: one that is made meanwhile then has its worktree too. */
 export async function lookForLeftOver(context: CliContext, names: string[]): Promise<Found> {
   const { connector } = context.ctx;
+
   const [dbs, checkpoints, backends] = await Promise.all([
     listWorktreeDbsWithMeta(connector, context.naming),
     listCheckpoints(connector, context.naming),
     listBackends(connector),
   ]);
+
   // A connection to what is dropped along with a database, its shadow or a checkpoint, is one to that database.
   const parents = new Map([
     ...checkpoints.map(({ dbName, of }) => [dbName, of] as const),
     ...dbs.flatMap(({ meta, name }) => (meta.shadowOf === undefined ? [] : [[name, meta.shadowOf] as const])),
   ]);
+
   const clients = new Map<string, string[]>();
+
   for (const { application, database } of backends) {
     const parent = parents.get(database);
     const client = `${application || "unnamed"}${parent === undefined ? "" : ` in ${database}`}`;
+
     clients.set(parent ?? database, [...(clients.get(parent ?? database) ?? []), client]);
   }
+
   const { localBranches, orphans, skipped } = await judgeBranchDbs(context.mainWorktreeRoot, context.naming, dbs, new Set(clients.keys()));
   const isAsked = ({ db, reason }: SkippedDb): boolean => reason === "switched" && names.includes(db.name);
   const switched = skipped.filter(isAsked);
+
   return {
     checkpoints,
     dbs,
@@ -115,9 +122,11 @@ export const whyNot = (found: Found, name: string): Skipped =>
 /** Why `db`, shown as in `before`, is no longer one to drop; null when it still is. */
 function changedSince(before: Found, db: DbWithMeta, now: Found): Skipped | null {
   const current = now.orphans.find((orphan) => orphan.name === db.name);
+
   if (current === undefined) {
     return whyNot(now, db.name);
   }
+
   return fingerprint(before, db) === fingerprint(now, current)
     ? null
     : { message: "it changed after it was listed", name: db.name, reason: "changed" };
@@ -131,11 +140,14 @@ export async function dropLeftOver(
   names: string[] = []
 ): Promise<{ dropped: Dropped | null; failed: Failed[]; skipped: Skipped | null }> {
   const { ctx } = context;
+
   try {
     const skipped = changedSince(found, db, await lookForLeftOver(context, names));
+
     if (skipped !== null) {
       return { dropped: null, failed: [], skipped };
     }
+
     // Not forced: when something connected just now, or this role can't see that it did, Postgres refuses.
     if (!(await dropWorktreeDb(ctx, db.name, { force: false }))) {
       return { dropped: null, failed: [], skipped: isMissing(db.name) };
@@ -145,8 +157,10 @@ export async function dropLeftOver(
       ? { dropped: null, failed: [], skipped: { message: "something is connected to it", name: db.name, reason: "in-use" } }
       : { dropped: null, failed: [{ error: messageOf(error), code: codeOf(error), name: db.name }], skipped: null };
   }
+
   const checkpoints: string[] = [];
   const failed: Failed[] = [];
+
   for (const checkpoint of checkpointsOf(found, db.name)) {
     try {
       await dropCheckpoint(ctx, db.name, checkpoint.name, { force: false });
@@ -155,6 +169,7 @@ export async function dropLeftOver(
       failed.push({ error: messageOf(error), code: codeOf(error), name: checkpoint.dbName });
     }
   }
+
   return { dropped: { checkpoints, name: db.name }, failed, skipped: null };
 }
 
@@ -165,6 +180,7 @@ const MS_KEPT = DAYS_KEPT * 24 * 60 * 60 * 1000;
 /** When a database was first seen to be left over; null when that is not known, or not a date. */
 function leftOverSince({ leftOverSince: since }: DbWithMeta["meta"]): number | null {
   const at = Date.parse(since ?? "");
+
   return Number.isNaN(at) ? null : at;
 }
 
@@ -197,11 +213,14 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
   for (const db of found.dbs) {
     const { meta, name } = db;
     const isNoted = goes.has(name) ? leftOverSince(meta) !== null : meta.leftOverSince !== undefined;
+
     if (theirs.has(name) || goes.has(name) === isNoted) {
       continue;
     }
+
     // One that is in use, or has its worktree back, starts again.
     const since = isNoted ? null : new Date(now).toISOString();
+
     try {
       if ((await noteLeftOver(ctx, db, since)) && since !== null) {
         swept.leftOver.push({ dropsAt: new Date(now + MS_KEPT).toISOString(), name });
@@ -211,9 +230,11 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
       swept.failed.push({ error: messageOf(error), code: codeOf(error), name });
     }
   }
+
   for (const db of found.orphans) {
     const { meta, name } = db;
     const since = leftOverSince(meta);
+
     if (!goes.has(name)) {
       swept.leftOver.push({ dropsAt: null, name });
     } else if (since !== null) {
@@ -221,10 +242,12 @@ export async function sweepLeftOver(context: CliContext): Promise<Swept> {
         swept.leftOver.push({ dropsAt: new Date(since + MS_KEPT).toISOString(), name });
       } else {
         const { dropped, failed } = await dropLeftOver(context, found, db);
+
         swept.dropped.push(...(dropped === null ? [] : [dropped]));
         swept.failed.push(...failed);
       }
     }
   }
+
   return autoPrune ? { ...swept, unpruned: found.skipped.filter(({ reason }) => reason === "unpruned") } : swept;
 }

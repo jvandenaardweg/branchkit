@@ -16,6 +16,7 @@ async function invoke(argv: string[], options: FakeOptions = {}) {
   const { deps, pg, calls } = fakeDeps(options);
   const { io, out, err } = fakeIo();
   const code = await runCli(argv, deps, io);
+
   return { calls, code, err, out, pg };
 }
 
@@ -23,6 +24,7 @@ describe("help, version, and usage errors", () => {
   it("prints help on --help, the help command, and a bare invocation — all exit 0", async () => {
     for (const argv of [["--help"], ["help"], []]) {
       const { code, out } = await invoke(argv);
+
       expect(code).toBe(0);
       expect(out.join("\n")).toContain("Usage: branchkit-desktop");
       expect(out.join("\n")).toContain("ensure");
@@ -31,8 +33,10 @@ describe("help, version, and usage errors", () => {
 
   it("prints per-command help with the command's flags", async () => {
     const { code, out } = await invoke(["promote", "--help"]);
+
     expect(code).toBe(0);
     const text = out.join("\n");
+
     expect(text).toContain("--worktree <path>");
     expect(text).toContain("--yes");
     expect(text).toContain("base is backed up first");
@@ -40,12 +44,14 @@ describe("help, version, and usage errors", () => {
 
   it("prints the version and exits 0", async () => {
     const { code, out } = await invoke(["--version"]);
+
     expect(code).toBe(0);
     expect(out).toEqual(["dev"]); // esbuild injects the real version in the shipped bundle
   });
 
   it("suggests the intended command on a typo and exits 2", async () => {
     const { code, err } = await invoke(["lst"]);
+
     expect(code).toBe(2);
     expect(err.join("")).toContain("unknown command 'lst'");
     expect(err.join("")).toContain("list");
@@ -53,12 +59,14 @@ describe("help, version, and usage errors", () => {
 
   it("exits 2 when a required option is missing", async () => {
     const { code, err } = await invoke(["ensure"]);
+
     expect(code).toBe(2);
     expect(err.join("")).toContain("--worktree");
   });
 
   it("exits 2 on an unknown flag", async () => {
     const { code, err } = await invoke(["list", "--nope"]);
+
     expect(code).toBe(2);
     expect(err.join("")).toContain("unknown option");
   });
@@ -67,6 +75,7 @@ describe("help, version, and usage errors", () => {
 describe("command routing", () => {
   it("ensure succeeds against a seeded server (deps threaded end to end)", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const { io, out } = fakeIo();
     const wt = await tmpWorktree();
@@ -80,6 +89,7 @@ describe("command routing", () => {
 
   it("create/drop/promote pass --yes through to the confirmation gate", async () => {
     const { deps, pg, calls } = fakeDeps();
+
     seedServer(pg);
     seedWorktreeDb(pg);
     const { io } = fakeIo();
@@ -93,12 +103,14 @@ describe("command routing", () => {
   it("promote without the bundled pg tools exits 2 with the install hint", async () => {
     const wt = await tmpWorktree();
     const { code, err } = await invoke(["promote", "--worktree", wt, "--yes"], { pgTools: false });
+
     expect(code).toBe(2);
     expect(err.join("")).toContain("Install command-line tool");
   });
 
   it("drop of a pinned database maps the core guard to exit 2", async () => {
     const { deps, pg } = fakeDeps();
+
     pg.dbs.add("app_wt_feature_foo");
     pg.comments.set("app_wt_feature_foo", { clonedAt: "x", protectedAt: "2026-01-01T00:00:00.000Z" });
     const { io, err } = fakeIo();
@@ -113,6 +125,7 @@ describe("command routing", () => {
 
   it("status accepts a branch positional and --json", async () => {
     const { deps, pg } = fakeDeps();
+
     seedWorktreeDb(pg, "app_wt_other");
     const { io, out } = fakeIo();
     const wt = await tmpWorktree();
@@ -125,6 +138,7 @@ describe("command routing", () => {
 
   it("routes list / orphans / sweep / refresh / backup and its subcommands", async () => {
     const { deps, pg } = fakeDeps({ leftOver: { app_wt_gone: null } });
+
     seedServer(pg);
     seedWorktreeDb(pg, "app_wt_gone");
     pg.dbs.add("app_dev_bak_20260101000000");
@@ -150,6 +164,7 @@ describe("command routing", () => {
 
   it("backup restore routes name + --yes and exits 1 on a missing backup", async () => {
     const { deps, pg } = fakeDeps();
+
     seedServer(pg);
     const { io, err } = fakeIo();
 
@@ -162,6 +177,7 @@ describe("command routing", () => {
 
   it("flags written after a backup subcommand reach the subcommand, not the backup parent", async () => {
     const { deps, pg } = fakeDeps({ confirmAnswer: false });
+
     seedServer(pg);
     pg.dbs.add("app_dev_bak_20260101000000");
     const { io, out, err } = fakeIo();
@@ -169,25 +185,30 @@ describe("command routing", () => {
     // --json lands on `list`: the last stdout line is the JSON array, not prose.
     expect(await runCli(["backup", "list", "--json", "--repo", "/repo"], deps, io)).toBe(0);
     const rows = JSON.parse(out.at(-1) ?? "") as Array<{ name: string }>;
+
     expect(rows.map((row) => row.name)).toEqual(["app_dev_bak_20260101000000"]);
 
     // --yes lands on `restore`: the declining confirm is skipped, so the run
     // reaches core and fails on the missing backup instead of printing "aborted."
     const code = await runCli(["backup", "restore", "app_dev_bak_20990101000000", "--yes", "--repo", "/repo"], deps, io);
+
     expect(code).toBe(1);
     expect(err.join("")).toContain("nothing to restore");
   });
 
   it("hook prints the snippet for a tool and fails on an unknown one", async () => {
     const { code, out } = await invoke(["hook", "claude"]);
+
     expect(code).toBe(0);
     expect(out.join("\n")).toContain(".claude/settings.json");
 
     const codex = await invoke(["hook", "codex"]);
+
     expect(codex.code).toBe(0);
     expect(codex.out.join("\n")).toContain(".codex/hooks.json");
 
     const { code: badCode, err } = await invoke(["hook", "zed"]);
+
     expect(badCode).toBe(2); // usage error
     expect(err.join("")).toContain("unknown tool");
   });
@@ -195,6 +216,7 @@ describe("command routing", () => {
   it("relays operational errors as `branchkit-desktop: <message>` on stderr with exit 1", async () => {
     const wt = await tmpWorktree();
     const { code, err } = await invoke(["create", "--worktree", wt, "--yes"]);
+
     expect(code).toBe(1); // empty fake server: base database does not exist
     expect(err.join("")).toContain("branchkit-desktop: ");
     expect(err.join("")).toContain("does not exist");
@@ -204,6 +226,7 @@ describe("command routing", () => {
 describe("hook-facing commands through the program", () => {
   it("routes removed with --worktree/--repo", async () => {
     const { deps, pg } = fakeDeps({ paths: ["/wt"] });
+
     seedWorktreeDb(pg);
     const { io } = fakeIo();
 
@@ -216,6 +239,7 @@ describe("hook-facing commands through the program", () => {
   it("routes claude-create: reads the payload from stdin and echoes ONLY the path on stdout", async () => {
     const stdin = JSON.stringify({ worktree_request: { isolation_name: "fix-bug", base_path: "/repo" } });
     const { deps, pg } = fakeDeps({ gitResults: { "rev-parse --verify": new Error("no such ref") }, stdin });
+
     seedServer(pg);
     const { io, out } = fakeIo();
 
@@ -230,16 +254,19 @@ describe("hook-facing commands through the program", () => {
   it("routes claude-remove and never fails on garbage stdin", async () => {
     const { deps } = fakeDeps({ stdin: "not json" });
     const { io, out } = fakeIo();
+
     expect(await runCli(["claude-remove"], deps, io)).toBe(0);
     expect(out).toEqual([]);
   });
 
   it("routes codex-setup: provisions the payload's cwd and keeps stdout EMPTY (it becomes model context)", async () => {
     const wt = await tmpWorktree();
+
     const { deps, pg } = fakeDeps({
       stdin: JSON.stringify({ session_id: "s1", cwd: wt, source: "startup" }),
       gitResults: { "--show-toplevel": `${wt}\n`, "worktree list": `worktree /repo\n\nworktree ${wt}\n` },
     });
+
     seedServer(pg);
     const { io, out } = fakeIo();
 
@@ -252,9 +279,11 @@ describe("hook-facing commands through the program", () => {
 
   it("stringifies non-Error throws in the crash report", async () => {
     const { deps } = fakeDeps();
+
     // oxlint-disable-next-line prefer-promise-reject-errors -- the non-Error rejection IS the case under test
     deps.buildCliContext = () => Promise.reject("string boom");
     const { io, err } = fakeIo();
+
     expect(await runCli(["list", "--repo", "/repo"], deps, io)).toBe(1);
     expect(err.join("")).toContain("branchkit-desktop: string boom");
   });

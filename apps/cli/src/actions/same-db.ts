@@ -14,6 +14,7 @@ export async function readDbIds(connector: PgConnector): Promise<DbIds> {
   const { rows } = await connector.withClient("postgres", (client) =>
     client.query<{ id: string; name: string }>("SELECT datname AS name, oid::text AS id FROM pg_database")
   );
+
   return new Map(rows.map(({ id, name }) => [name, id]));
 }
 
@@ -21,6 +22,7 @@ export async function readDbIds(connector: PgConnector): Promise<DbIds> {
 export async function assertSameDbs({ ctx }: Pick<CliContext, "ctx">, names: string[], shown: DbIds): Promise<void> {
   const now = await readDbIds(ctx.connector);
   const changed = names.find((name) => now.get(name) !== shown.get(name));
+
   if (changed !== undefined) {
     throw new RefusalError(`${changed} was dropped or replaced meanwhile — nothing done`, { code: "CHANGED_MEANWHILE" });
   }

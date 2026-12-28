@@ -52,6 +52,7 @@ function useControlAria(hasError: boolean): {
   const ctx = useFieldControlContext();
   const errorId = useId();
   const describedBy = [ctx?.describedBy, hasError ? errorId : null].filter(Boolean).join(" ") || undefined;
+
   return {
     aria: { "aria-describedby": describedBy, "aria-invalid": hasError || undefined, id: ctx?.controlId },
     errorId,
@@ -71,6 +72,7 @@ type FormInputProps<T extends FieldValues> = BareControlProps<T> &
 export function FormInput<T extends FieldValues>({ control, name, className, ...inputProps }: FormInputProps<T>) {
   const { field, fieldState } = useController({ control, name });
   const { aria, errorId } = useControlAria(Boolean(fieldState.error));
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <Input name={field.name} onBlur={field.onBlur} onChange={field.onChange} value={field.value ?? ""} {...aria} {...inputProps} />
@@ -92,6 +94,7 @@ type FormPathInputProps<T extends FieldValues> = BareControlProps<T> &
 export function FormPathInput<T extends FieldValues>({ control, name, className, onBrowse, ...inputProps }: FormPathInputProps<T>) {
   const { field, fieldState } = useController({ control, name });
   const { aria, errorId } = useControlAria(Boolean(fieldState.error));
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <InputGroup>
@@ -130,6 +133,7 @@ export function FormSelect<T extends FieldValues, V extends string>({
 }: FormSelectProps<T, V>) {
   const { field, fieldState } = useController({ control, name });
   const { aria, errorId } = useControlAria(Boolean(fieldState.error));
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <SimpleSelect
@@ -158,6 +162,7 @@ export function FormSegmentedControl<T extends FieldValues, V extends string>({
 }: FormSegmentedControlProps<T, V>) {
   const { field, fieldState } = useController({ control, name });
   const { aria, errorId, labelId } = useControlAria(Boolean(fieldState.error));
+
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
       <SegmentedControl
@@ -177,6 +182,7 @@ export function FormSegmentedControl<T extends FieldValues, V extends string>({
 export function FormSwitch<T extends FieldValues>({ control, name, className, disabled }: BareControlProps<T> & { disabled?: boolean }) {
   const { field } = useController({ control, name });
   const { aria } = useControlAria(false);
+
   return (
     <Switch
       aria-describedby={aria["aria-describedby"]}
@@ -199,6 +205,7 @@ export function FormCheckboxField<T extends FieldValues>({
   disabled,
 }: FormControlProps<T> & { disabled?: boolean }) {
   const { field } = useController({ control, name });
+
   return (
     <CheckboxField
       checked={Boolean(field.value)}

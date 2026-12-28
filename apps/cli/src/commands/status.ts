@@ -49,6 +49,7 @@ export interface Status {
 }
 
 const SHOWN = 3;
+
 const few = (texts: string[]): string =>
   texts.length > SHOWN ? `${texts.slice(0, SHOWN).join(", ")} and ${texts.length - SHOWN} more` : texts.join(", ");
 
@@ -86,6 +87,7 @@ export function statusLines(
   const holder = named === undefined ? (inPrimary ? "This branch" : "This worktree") : escaped(named);
   const command = (verb: string): string => sameBranch(verb, { named });
   const orWhyNot = (offer: string): string => (refusal === null ? offer : `${holder} can't get its own database: ${escaped(refusal)}`);
+
   const [title, next] = {
     base: [`${holder} uses the shared database: ${paint("bold", base)}`, orWhyNot(`Give it its own database: ${command("new")}`)],
     own: [`${holder} has its own database: ${paint("bold", uses)}${lock(pinned)}`, `See what changed: ${command("diff")}`],
@@ -107,10 +109,12 @@ export function statusLines(
     if (apps === null) {
       return `not known, and ${command("check")} says why`;
     }
+
     const { clients, wrong } = apps;
     const about = apps.state === "wrong" ? wrong : [uses];
     const meant = clients.filter(({ databases }) => databases === null || databases.some((database) => about.includes(database)));
     const who = `${few(meant.map((client) => `${escaped(client.command)} (pid ${client.pid})`))} ${meant.length === 1 ? "uses" : "use"}`;
+
     return {
       none: "none connected",
       ok: `${paint("green", "✓")} ${who} ${uses}`,
@@ -118,8 +122,10 @@ export function statusLines(
       wrong: `${paint("red", "✗")} ${who} ${wrong.join(", ")}, not ${uses}: ${command("check")}`,
     }[apps.state];
   };
+
   const source = from === naming.snapshotDbName ? base : from;
   const label = migrationsOf({ migrations, role: state === "own" ? "branch" : "base" });
+
   const facts: Array<[string, string | false | null]> = [
     ["Branch", status.worktree !== null && escaped(status.branch ?? "(detached)")],
     ["About", status.about && escaped(status.about.text)],
@@ -134,21 +140,26 @@ export function statusLines(
     ],
     ["Branches", state === "primary" && branchDbs > 0 && plural(branchDbs, "database")],
   ];
+
   const rows = facts.flatMap(([name, value]) => (value ? [[`  ${paint("dim", name)}`, value]] : []));
   // While that is undecided, the last line says what to do.
   const fix = status.database === null ? "" : ` — ${pointBack(uses, base, { named })}`;
   const wrong = [...otherBranchLines(status.branch, status.settings, named), ...onBaseLines(onBase)].map((line) => `${line}${fix}`);
+
   const unchecked =
     status.uncheckedMigrations.length > 0
       ? [
           `not checked: the migrations in ${few(status.uncheckedMigrations)}. Branchkit can check only one folder${state === "own" ? ", so promote refuses" : ""}`,
         ]
       : [];
+
   const alone =
     sharesIds && status.sharedIds === false
       ? [`this database gives out ids by itself, so a new row can get one that the base has too. Before you add rows: ${command("sync")}`]
       : [];
+
   const warnings = [...wrong, ...leftOver, ...unchecked, ...alone].map((line) => `${paint("yellow", "!")} ${escaped(line)}`);
+
   return [title, "", ...table(rows).split("\n"), "", ...warnings, ...(warnings.length > 0 ? [""] : []), paint("dim", next)];
 }
 
@@ -159,6 +170,7 @@ const orNull = <T>(look: Promise<T>): Promise<T | null> => look.catch(() => null
 export async function runStatus(globals: Globals, io: Io, name?: string): Promise<void> {
   const found: Partial<NamedBranch> = name === undefined ? globals : await findNamed(globals, name);
   const { alone = null, named, place } = found;
+
   const show = askingGitOnce(async (context: CliContext): Promise<void> => {
     const { connectionStringForDb, ctx, inPrimary, mainWorktreeRoot, naming, worktreePath } = context;
     const connections = alone === null ? orNull(lookAtConnections(context)) : null;
@@ -173,10 +185,13 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
     const judged = own ?? (state === "base" || state === "primary" ? baseOf(databases) : undefined);
     // With the one that it is a copy of, whose migrations it has too.
     const known = own ? databases.filter((db) => db === own || (db.role === "branch" && db.name === own.from)) : [];
+
     const readApps = async (): Promise<Verdict | null> => {
       const seen = await connections;
+
       return seen && judgeApps(context, uses, [mainWorktreeRoot, ...worktrees.map(({ path }) => path)], seen);
     };
+
     const [apps, { onBase, settings }, sharedIds, folders, refusal, work] = await Promise.all([
       orNull(readApps()),
       checkout === null ? { onBase: [], settings: [] } : otherSettings(context, uses),
@@ -186,7 +201,9 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       own ? readBranchWork(mainWorktreeRoot) : null,
       assessMigrations(context, own || !judged ? known : [judged]),
     ]);
+
     nameBranches(context, known, { dbs, work });
+
     const status: Status = {
       about: own?.about ?? null,
       apps,
@@ -203,8 +220,10 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       uncheckedMigrations: folders?.unchecked ?? [],
       worktree: checkout && worktreePath,
     };
+
     const branchDbs = databases.filter(({ role }) => role === "branch").length;
     const isMainBranch = state === "primary" && branch !== null && branchWithoutDb === null;
+
     const options = {
       branchDbs,
       color: io.color,
@@ -219,7 +238,9 @@ export async function runStatus(globals: Globals, io: Io, name?: string): Promis
       refusal: refusal?.message ?? null,
       sharesIds: ctx.shareCounters !== undefined,
     };
+
     print(globals, io, status, statusLines(status, options).join("\n"));
   });
+
   await withContext({ ...globals, place }, progress(io), show);
 }

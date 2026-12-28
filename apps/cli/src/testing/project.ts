@@ -48,17 +48,21 @@ export function useProject(major: number): Project {
     ...useServer(major),
     async cli(argv, answer = false, more = {}) {
       const [err, out]: [string[], string[]] = [[], []];
+
       const io: Io = {
         color: false,
         confirm: (question) => {
           err.push(question);
+
           return Promise.resolve(answer);
         },
         err: (line) => err.push(line),
         out: (line) => out.push(line),
         ...more,
       };
+
       clearGitCaches();
+
       return { code: await runCli(argv, io), err: err.join("\n"), out: out.join("\n") };
     },
     dbNames: async () =>
@@ -70,8 +74,11 @@ export function useProject(major: number): Project {
         "postgres",
         `SELECT shobj_description(oid, 'pg_database') AS comment FROM pg_database WHERE datname = '${name}'`
       );
+
       const meta = { ...(JSON.parse(String(comment)) as Record<string, string>), ...fields };
+
       await project.sql("postgres", `COMMENT ON DATABASE "${name}" IS '${JSON.stringify(meta)}'`);
+
       return meta as Record<string, string>;
     },
     feature: "",
@@ -80,7 +87,9 @@ export function useProject(major: number): Project {
     hotfix: "",
     async ok(...argv) {
       const ran = await project.cli(argv);
+
       expect(ran.code, ran.err).toBe(0);
+
       return ran;
     },
     repo: "",
@@ -91,6 +100,7 @@ export function useProject(major: number): Project {
     const { git, sql } = project;
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-project-")));
     const [repo, feature, hotfix] = ["repo", "feature", "hotfix"].map((name) => join(tmp, name));
+
     Object.assign(project, { feature, hotfix, repo, tmp });
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     writeFileSync(join(repo, ".gitignore"), ".env*\n");
@@ -99,36 +109,44 @@ export function useProject(major: number): Project {
     git("worktree", "add", "-q", "-b", "feature", feature);
     git("worktree", "add", "-q", "-b", "hotfix", hotfix);
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${project.uriFor("shop")}\n`);
+
     for (const name of ["DATABASE_URL", "BRANCHKIT_PG_DIR", "CODEX_HOME"]) {
       vi.stubEnv(name, "");
     }
+
     vi.stubEnv("XDG_CACHE_HOME", join(tmp, "cache"));
     vi.stubEnv("HOME", join(tmp, "home"));
     await sql("postgres", 'CREATE DATABASE "shop"');
     await sql("shop", "CREATE TABLE item (id int PRIMARY KEY); INSERT INTO item VALUES (1), (2);");
     await project.ok("new", "--worktree", feature);
   });
+
   afterEach(async () => {
     vi.unstubAllEnvs();
     rmSync(project.tmp, { force: true, recursive: true });
+
     for (const name of await project.dbNames()) {
       await project.sql("postgres", `DROP DATABASE "${name}" WITH (FORCE)`);
     }
   });
+
   return project;
 }
 
 /** `context` on a server that first waits for `before` with each statement, which can also refuse it. */
 export function interrupted(context: CliContext, before: (text: string) => unknown): CliContext {
   const { connector } = context.ctx;
+
   const withClient: typeof connector.withClient = (db, fn) =>
     connector.withClient(db, (client) =>
       fn({
         query: async (text, values) => {
           await before(text);
+
           return client.query(text, values);
         },
       })
     );
+
   return { ...context, ctx: { ...context.ctx, connector: { withClient } } };
 }

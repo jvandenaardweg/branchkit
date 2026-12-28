@@ -65,6 +65,7 @@ export function SnapshotRunDetail({
   // action's trailing lines (including its exit) as if they were its own.
   const runStart = events.findLastIndex((event) => event.type === "start");
   const tail = runStart >= 0 ? events.slice(runStart).slice(-6) : [];
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
