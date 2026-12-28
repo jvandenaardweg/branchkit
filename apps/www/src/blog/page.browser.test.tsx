@@ -10,7 +10,7 @@ import "../home/home.css";
 
 import { INSTALL, PROMPT } from "../home/commands";
 import { $, $$ } from "../home/stage";
-import { ARTICLES, type Article } from "./articles";
+import { ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
 import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
@@ -543,6 +543,12 @@ describe("below an article", () => {
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 · Updated on 20 May 2027");
   });
+});
+
+it("has the author's profiles at the end of an article, not at the top", async () => {
+  await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+  expect($$(".strip .by a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR_PATH]);
+  expect($$(".written-by .profiles a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR.url, AUTHOR.linkedin]);
 });
 
 describe("the page of the author", () => {

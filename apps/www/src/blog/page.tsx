@@ -397,7 +397,6 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
                 <b>
                   <AuthorLink />
                 </b>
-                <Profiles />
               </p>
               <p>
                 {AUTHOR.role}{" "}
