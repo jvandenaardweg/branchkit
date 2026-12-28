@@ -39,9 +39,11 @@
 .by { display: flex; align-items: center; gap: 14px; } .by .meta { text-wrap: balance; }
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
-.strip .name { display: flex; align-items: center; white-space: nowrap; } .strip .name b { font-size: 17px; } .strip .profiles { margin: -11px 0 -9px 6px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
+.strip .name { white-space: nowrap; } .strip .name b { font-size: 17px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
 .blog :is(.prose, .meta, .over, .tale) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
-@media (hover: hover) { .blog :is(.prose, .meta, .over, .tale) a:hover { text-decoration-color: currentColor; } }
+/* The name at the top of an article is calmer: its line only shows with a mouse on it. */
+.blog .strip .name a { text-decoration-color: transparent; }
+@media (hover: hover) { .blog :is(.prose, .meta, .over, .tale, .strip .name) a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
 .cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
@@ -277,7 +279,6 @@
 
 /* Too narrow for the date next to who wrote it, so it gets a line of its own. */
 @media (max-width: 479px) { .strip .whole { display: block; } .strip .meta i { display: none; } }
-@media (max-width: 379px) { .strip .name b { font-size: 15px; } .strip .profiles { margin-left: 2px; } .strip .profiles a { width: 30px; } }
 
 /* ---------- High contrast mode: what is picked gets an outline ---------- */
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
