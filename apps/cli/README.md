@@ -21,7 +21,9 @@ branchkit status                 # which database this worktree uses, and how it
 branchkit checkpoint save before-migration
 branchkit checkpoint restore before-migration
 branchkit new --from add-sale    # on another branch: fork that branch's data
-branchkit ls                     # every branch and its database, and where it is checked out
+branchkit describe "Add a sale"  # what this branch is for, so that you know it again in the list
+branchkit ls                     # every branch and its database, what it is about and where it is checked out
+branchkit ls sale                # only the branches that are about a sale
 branchkit diff                   # which tables differ from the base; then: diff products, diff products 1042
 branchkit diff add-sale          # the same for another branch, from any folder
 branchkit reset                  # fresh clone of the snapshot
@@ -53,12 +55,15 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `checkpoint restore <name>` | Roll this database back to a save point, in place. | yes |
 | `checkpoint rm <name>` | Drop a save point. | yes |
 | `new --fresh`, `reset --fresh` | Rebuild the snapshot from base in full first, instead of copying only what changed. | — |
+| `new --about "<text>"` | Say what the branch is for, as `describe` does. | — |
 | `reset [branch]` | Replace this database with a fresh clone of the snapshot. | yes |
 | `promote [branch]` | Replace the base with a copy of this database, after a backup of the base. Shows what the base would lose first. `--undo` puts that backup back. | yes |
 | `rm [branch]` | Drop this database and its checkpoints. | yes |
 | `protect [branch]`, `unprotect [branch]` | Keep this database, or that of the branch you name, from being dropped or replaced: `rm`, `reset`, `prune`, `checkpoint restore` and a merge into it refuse until `unprotect`. `status`, `ls` and the interactive view show a 🔒 after the name of a protected one. | no |
 | `prune [database…]` | List the branch databases whose worktree or branch is gone, and drop them, or only the named ones, with their checkpoints after a yes. `--dry-run` only lists them. | yes |
-| `ls` | Every branch and its database, under the one it was copied from, with its worktree, size and migration state. A worktree without a database of its own is a row too: `uses shop_dev` once it chose the base, `not chosen yet` until then. `tree` is the same command. | no |
+| `describe [branch] "<text>"` | Say what this branch, or the one you name, is for. `ls`, `status` and the interactive view show it. It is kept with the database, also through a `reset`, and replaces what was there. It can have 200 characters. An empty text takes it away. | no |
+| `ls` | Every branch and its database, under the one it was copied from, with [what it is about](#what-a-branch-is-about), its worktree, size and migration state. A worktree without a database of its own is a row too: `uses shop_dev` once it chose the base, `not chosen yet` until then. `tree` is the same command. | no |
+| `ls <word>…` | Only the branches that have all of these words in their name, their description or their work. | no |
 | `checkpoint ls` | List this database's checkpoints. | no |
 | `hook install`, `hook remove` | Add a git hook that points the env file of the primary checkout to the right database when you switch branches, or take it out again. | no |
 | `update` | Install the newest Branchkit and show what changed. `--check` shows what changed without installing it. | no |
@@ -174,7 +179,7 @@ j/k, and press `enter` for a list of what you can do with it. What a command doe
 | Row | What you can do |
 |---|---|
 | base | `new`, while this worktree or the branch of the primary checkout has no database · `copy url` · `back up` |
-| branch database | `diff` · `sync` · `merge` · `checkpoint` · `reset` · `promote` · `new from this`, for this worktree while it has no database · `copy url` · `write env file` · `protect` or `unprotect` · `rm` |
+| branch database | `diff` · `sync` · `merge` · `checkpoint` · `reset` · `promote` · `new from this`, for this worktree while it has no database · `describe` · `copy url` · `write env file` · `protect` or `unprotect` · `rm` |
 | checkpoint, backup | `restore` · `rm` |
 | worktree without a database | `new` · `use-base`, while it has not chosen · on the base: `copy url` · `write env file` |
 
@@ -185,7 +190,8 @@ them ask `[y/N]`. A merge with a conflict can't be done here: the view shows the
 shows its columns and rows that differ, `enter` on a row its old and new values, and `Esc` goes back
 a step.
 
-A panel under the list shows the selected row in full: a database's connection string
+The last column says [what each branch is about](#what-a-branch-is-about). A panel under the list shows the selected row in full:
+that text and where it comes from, a database's connection string
 (password included — these are local dev databases), its worktree, whether that
 worktree's env file points at it, where it came from, its migration state and
 checkpoints. Actions run in the background, with a line for each under the panel: the current step, a
@@ -195,7 +201,8 @@ other databases. What would touch a database that a running action holds has to 
 
 `write env file` writes [the same file `new` does](#which-env-file). `copy url` uses `pbcopy`/`clip`/`wl-copy`/`xclip`/`xsel`,
 falling back to the terminal's own clipboard (OSC 52), which also works over SSH. `/` finds a database: type some letters of
-its name in the right order, such as `adsa` for `shop_dev_add_sale`, and `Enter` goes to it. `?` lists the view's keys, `ctrl+r`
+its name in the right order, such as `adsa` for `shop_dev_add_sale`, or a word of [its work](#what-a-branch-is-about), and `Enter`
+goes to it. `?` lists the view's keys, `ctrl+r`
 reads the databases again after something else changed them, `Esc` backs out of a list or a question, and
 `q` quits. Off a terminal, or with `--json`, bare `branchkit`
 prints the plain `ls`, for scripts and agents.
@@ -500,11 +507,11 @@ With `--json`, stdout is [one JSON object](#json-output).
 shop  ·  localhost:5432  ·  PostgreSQL 18  ·  6 databases, 1 checkpoint  ·  2.8 GB
 
 ● shop_dev                        412 MB  main · ~/code/shop
-├─ ● shop_dev_add_sale            428 MB  add-sale · ~/code/shop-add-sale     ✓ same migrations
+├─ ● shop_dev_add_sale            428 MB  add-sale · Add a sale price · ~/code/shop-add-sale  ✓ same migrations
 │  ├─ ◆ before_migration          428 MB  checkpoint · 14m ago
-│  └─ ● shop_dev_hotfix           428 MB  hotfix · ~/code/shop-hotfix         ▲ 1 not on main  ← here
+│  └─ ● shop_dev_hotfix           428 MB  hotfix · add coupons · ~/code/shop-hotfix           ▲ 1 not on main  ← here
 ├─ ○ shop_dev_old_search          398 MB  old-search is gone · created 21d ago
-├─ ○ fix-tax                           -  uses shop_dev · ~/code/shop-fix-tax
+├─ ○ fix-tax                           -  uses shop_dev · no unmerged commits · ~/code/shop-fix-tax
 └─ ◇ shop_dev_bak_20261213120000  412 MB  backup · 2d ago
 
 Not listed: shop_snapshot (412 MB), which Branchkit needs for new databases and merges
@@ -515,6 +522,33 @@ dropped moves up under the base, marked `forked from …`. One that `is gone` ha
 for certain, as `prune` judges it. When its branch was deleted while its worktree goes on with another, it says `left over`. One that no worktree here uses, but that may still be in use, says `other clone`
 or `unclear`: in `branchkit` its details say why, and so does the question before a drop. Colour is for terminals
 only and honours `NO_COLOR`; `--json` prints the rows as a flat list with a `parent` each.
+
+### What a branch is about
+
+An agent often gives a branch a name that says little. So `ls`, `status` and the interactive view say what each one is about. That is the first of
+these that there is:
+
+1. The description that you or your agent gave it, with `branchkit describe "<text>"` or `branchkit new --about "<text>"`.
+2. The title of the pull request it was merged with, also when the branch is deleted.
+3. Its newest migration that is not on the main branch, and not of the branch that it is a fork of. With Drizzle, which makes up the names of migrations, only when it has no commits.
+4. Its first commit that is not on the main branch, nor on a branch that it was made from.
+
+In the lists, a branch without any of these says `no unmerged commits`.
+
+Branchkit reads the last three from the git history in your clone. It asks GitHub nothing and fetches nothing, so it knows a merge once
+you pulled it. It finds the title in the merge commit that GitHub or GitLab makes. After a squash or a rebase there is none,
+and it goes by the migration or the commit.
+
+`branchkit ls <word>…` looks for words in all of these, and in the names and every commit of a branch:
+
+```text
+$ branchkit ls discounts
+shop  ·  localhost:5432  ·  PostgreSQL 18  ·  5 databases  ·  37.9 MB
+
+● shop_dev_add_sale  7.6 MB  add-sale · Add a sale price · ~/code/shop-add-sale
+  found in: Round discounts to a cent
+● shop_dev_fix_tax   7.6 MB  fix-tax · Fix the tax on discounts · ~/code/shop-fix-tax
+```
 
 Two guards keep a zero-config tool from surprising you (both exit 2):
 
@@ -745,13 +779,16 @@ With `--json`, stdout is exactly one JSON object, and what goes on meanwhile is 
 that got nowhere prints `{error, code, refused}`: why, [one of these codes](#error-codes) for a script to go by, and whether it
 refused (exit 2) or failed (exit 1).
 
-- `new` → `{database, url, envFile, created, changed, left, from, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
+- `new` → `{database, url, envFile, created, changed, left, from, description, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
   `created` is false when the database was already there; `left` has the settings in files that could not be changed, and the file
   that overrides each. `leftOver` has the databases whose worktree or branch is gone, and when `new` drops each: null when only
-  `prune` does. `dropped` are the ones that it dropped now.
+  `prune` does. `dropped` are the ones that it dropped now. `description` is
+  what `--about` recorded, and null without it.
+- `describe` → `{database, description}`: `description` is null once it was taken away.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
-- `status` → `{state, database, base, branch, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
-  `migrations` are those of `database`: null without a migration tool, and for the base also while the primary checkout is not on the main branch; `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
+- `status` → `{state, database, base, branch, about: {source, text, number}, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
+  `about` is as in `ls`, and null without a database of its own. `migrations` are those of `database`: null without a migration tool, and for the base also while the primary checkout is not on the main branch.
+  `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
   `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `worktree` is null for a branch that no folder has checked out.
@@ -780,13 +817,16 @@ refused (exit 2) or failed (exit 1).
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
 - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error, code}]}`: `leftBehind` of
   an orphan counts its rows that the last merge into the base left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
-- `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase}]}`: `databases` is a flat list with every
+- `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase, about: {source, text, number}}]}`: `databases` is a flat list with every
   database, also the snapshot, and `role` says what each is: `base`, `branch`, `checkpoint`, `backup` or `snapshot`. `from` is the one it was copied from,
   and `parent` the one it is under, which differs once the source has been dropped. `startCopies` has the older copies of the base
   that a merge or `promote --undo` still needs, and `usedBy` which databases began with one. `worktrees` has every linked worktree: `database: null` with
   `usesBase: false` is one whose user has not chosen yet. `orphan: true`: its worktree or branch is
   gone for certain. `doubt: {reason, message}`: no worktree here uses it, but another clone may, or with the `reason`
   `switched` the worktree that made it, which is on another branch now that its own was deleted.
+  `about` is [what the branch is about](#what-a-branch-is-about), here and in each of `databases`, or null. Its `source` is `description`, `pull_request`, `migration` or
+  `commit`, and `number` that of the pull request, such as `#12`. With words to look for, only what has them is listed, and each of
+  `databases` has `found`: the commits, titles and migrations that have a word which its name and `about` don't have.
 - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version
   that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
   `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one

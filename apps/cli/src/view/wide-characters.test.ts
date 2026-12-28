@@ -9,6 +9,7 @@ import { layoutFrame } from "./frame";
 describe("the database views with wide characters in a path", () => {
   const db = (over: Partial<TreeDb>): TreeDb =>
     ({
+      about: null,
       at: null,
       branch: null,
       checkpoint: null,
@@ -29,6 +30,7 @@ describe("the database views with wide characters in a path", () => {
   const dbs = [
     db({ path: "/home/me/shop" }),
     db({
+      about: { number: null, source: "commit", text: "データベース分岐の検索を追加する 🚀 データベース分岐の検索" },
       branch: "機能/検索",
       name: "shop_dev_search",
       path: "/home/me/プロジェクト/データベース分岐/🚀-search",

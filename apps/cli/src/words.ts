@@ -92,6 +92,11 @@ const OTHER_WORDS: Array<[words: string[], instead: string]> = [
   [["add", "branch", "checkout", "clone", "switch"], newBranch()],
   [["fork"], "`branchkit new --from <branch>` copies another branch's database"],
   [["branches", "log"], "`branchkit ls` lists every branch and its database"],
+  [["find", "grep", "search"], "`branchkit ls <word>` finds the branches that are about something"],
+  [
+    ["about", "annotate", "label", "name", "note", "rename", "title"],
+    '`branchkit describe "<text>"` says what this branch\'s database is for',
+  ],
   [["commit", "save", "stash"], KEEP],
   [["checkpoints"], "`branchkit checkpoint ls` lists the saved states of this branch's database"],
   [

@@ -6,10 +6,20 @@ import { REPO } from "./commands";
 import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
 import type { ICONS } from "./drawing";
-import { CopyButton, DOCS, External, InstallWays, Logo } from "./parts";
+import { DOCS, External, InstallWays, Logo } from "./parts";
 import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 
 const GUIDES = `${REPO}/blob/main/docs`;
+
+/** An arrow, for a link that opens in a new tab. */
+const Out = () => (
+  <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 16 16 8M9.500 8H16v6.500" />
+  </svg>
+);
+
+/** What a link in a menu does, at the end of its line: a chevron for a page of this site, an arrow for another one. Only on a phone: on a large screen the mouse shows what is a link. */
+const Sign = ({ away }: { away?: boolean }) => <span className="sign">{away ? <Out /> : <Glyph name="next" />}</span>;
 
 /** The parts of the homepage. Their pictures are only there while the menu is open, so no page has to load them with its text. */
 const Product = ({ home, open }: { home: boolean; open: boolean }) =>
@@ -22,6 +32,7 @@ const Product = ({ home, open }: { home: boolean; open: boolean }) =>
       {open && picture}
       <b>{name}</b>
       <small>{text}</small>
+      <Sign />
     </a>
   ));
 
@@ -37,37 +48,43 @@ const Docs = () =>
       <Glyph name={icon} />
       <b>{name}</b>
       <small>{text}</small>
+      <Sign away />
     </External>
   ));
 
-/** The two newest articles. A new one gets here by itself. Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about. */
-const Blog = ({ path, open }: { path: string; open: boolean }) => (
-  <>
-    {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
-      <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
-        <small>
-          {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
-        </small>
-        <b>{title}</b>
-      </a>
-    ))}
-    <a href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
+/**
+ * The two newest articles and the way to all of them, which comes first in the menu of a phone. A new article gets here by itself.
+ * Their dates are only there while the menu is open: a search engine could take one for the date of the article that the page is about.
+ */
+function Blog({ path, open, phone }: { path: string; open: boolean; phone: boolean }) {
+  const all = (
+    <a className="all" href="/blog" aria-current={path === "/blog" ? "page" : undefined}>
       <b>All articles</b>
-      <small>Guides about git branches, migrations and coding agents.</small>
+      {!phone && <small>Guides about git branches, migrations and coding agents.</small>}
+      <Sign />
     </a>
-  </>
-);
-
-/** An arrow, for a link that opens in a new tab. */
-const Out = () => (
-  <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M8 16 16 8M9.500 8H16v6.500" />
-  </svg>
-);
+  );
+  return (
+    <>
+      {phone && all}
+      {phone && <p className="newest">Newest</p>}
+      {ALL.slice(0, 2).map(({ slug, title, subject, published }) => (
+        <a href={articlePath(slug)} aria-current={path === articlePath(slug) ? "page" : undefined} key={slug}>
+          <small>
+            {subject} {open && <time dateTime={published}>{shortDayOf(published)}</time>}
+          </small>
+          <b>{title}</b>
+          <Sign />
+        </a>
+      ))}
+      {!phone && all}
+    </>
+  );
+}
 
 /**
  * How far the page is. `scrolled`: something is under the bar, so a line shows where the bar ends. `away`: the large copy buttons at the
- * top of the homepage are out of sight. Next to those, the button in the bar is quiet, and on a phone it isn't there.
+ * top of the homepage are out of sight. Next to those, the button in the bar is quiet.
  */
 function usePlace(home: boolean) {
   const [scrolled, setScrolled] = useState(false);
@@ -102,10 +119,10 @@ interface Shown {
   moved?: boolean;
 }
 
-/** The bar on top of every page. Every word opens a menu. On a phone they are all in one menu, which fills the screen. `path` is the page it is on. */
+/** The bar on top of every page. Every word opens a menu, and so does the button to install. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on. */
 export function TopBar({ path }: { path: string }) {
   const home = path === "/";
-  const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
+  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
   const [shown, setShown] = useState<Shown>({});
   const { name: word, all, stays, moved } = shown;
   const { scrolled, away } = usePlace(home);
@@ -126,7 +143,7 @@ export function TopBar({ path }: { path: string }) {
   const isOpen = (name: string) => open && word === name;
 
   const menu = (name: string, layout: string, children: ReactNode, look?: string) => (
-    <li className={look && "get"}>
+    <>
       <button
         type="button"
         className={look}
@@ -140,7 +157,7 @@ export function TopBar({ path }: { path: string }) {
         }}
         onPointerLeave={() => clearTimeout(timer.current)}
         onClick={({ currentTarget }) => {
-          if (open && all) {
+          if (open && all && !look) {
             setShown({ all, name: isOpen(name) ? undefined : name });
           } else if (isOpen(name) && stays) {
             setOpen(false);
@@ -155,63 +172,67 @@ export function TopBar({ path }: { path: string }) {
       <div className="drop" id={`menu-${name}`} hidden={!isOpen(name)}>
         <div className={layout}>{children}</div>
       </div>
-    </li>
+    </>
   );
 
   return (
-    <header
-      className="top"
-      data-away={away}
-      data-scrolled={scrolled}
-      data-open={open ? (all ? "all" : "one") : undefined}
-      data-moved={moved}
-      onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
-      onPointerEnter={() => clearTimeout(timer.current)}
-      onPointerLeave={({ pointerType }) => {
-        if (pointerType === "mouse" && open && !all && !stays) {
-          wait(REST.close, () => setOpen(false));
-        }
-      }}
-      ref={box}
-    >
-      <a className="brand" href={home ? "#top" : "/"} aria-label={home ? "Branchkit, back to top" : "Branchkit, homepage"}>
-        <Logo />
-        Branchkit
-      </a>
-      <CopyButton kind="prompt" place={place} className="small" />
-      <button
-        className="toggle"
-        type="button"
-        aria-label="Menu"
-        aria-expanded={open && Boolean(all)}
-        aria-controls="menu"
-        onClick={({ currentTarget }) => (open && all ? setOpen(false) : show({ all: true }, currentTarget))}
+    <div className="top-box" ref={box}>
+      <header
+        className="top"
+        data-away={away}
+        data-scrolled={scrolled}
+        data-open={open ? (all ? "all" : word) : undefined}
+        data-moved={moved}
+        // The empty part of the bar closes it too. Not with the click: selecting text in a menu and letting go in the bar ends in one as well.
+        onPointerDown={({ target, currentTarget }) => target === currentTarget && setOpen(false)}
+        onClick={({ target }) => (target as Element).closest("a") && setOpen(false)}
+        onPointerEnter={() => clearTimeout(timer.current)}
+        onPointerLeave={({ pointerType }) => {
+          if (pointerType === "mouse" && open && !all && !stays) {
+            wait(REST.close, () => setOpen(false));
+          }
+        }}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3.500 8.500h17" />
-          <path d="M3.500 15.500h17" />
-        </svg>
-      </button>
-      <nav id="menu" aria-label="Main">
-        <ul>
-          {menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}
-          {menu("Docs", "quarters", <Docs />)}
-          {menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} />)}
-          <li>
-            <External href={REPO}>
-              GitHub
-              <Out />
-            </External>
-          </li>
-          {menu("Install", "ways-in", <InstallWays place={place} />, "btn")}
-        </ul>
-      </nav>
-      {/* Without a script nothing opens. These links, the footer and the page itself still work. */}
-      <noscript>
-        <External href={DOCS}>Docs</External>
-        <a href="/blog">Blog</a>
-        <External href={REPO}>GitHub</External>
-      </noscript>
-    </header>
+        <a className="brand" href={home ? "#top" : "/"} aria-label={home ? "Branchkit, back to top" : "Branchkit, homepage"}>
+          <Logo />
+          Branchkit
+        </a>
+        <button
+          className="toggle"
+          type="button"
+          aria-label="Menu"
+          aria-expanded={open && Boolean(all)}
+          aria-controls="menu"
+          onClick={({ currentTarget }) => (open && all ? setOpen(false) : show({ all: true }, currentTarget))}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3.500 8.500h17" />
+            <path d="M3.500 15.500h17" />
+          </svg>
+        </button>
+        <nav id="menu" aria-label="Main">
+          <ul>
+            <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
+            <li>{menu("Docs", "quarters", <Docs />)}</li>
+            <li>{menu("Blog", "thirds", <Blog path={path} open={isOpen("Blog")} phone={open && Boolean(all)} />)}</li>
+            <li>
+              <External href={REPO}>
+                GitHub
+                <Out />
+              </External>
+            </li>
+          </ul>
+        </nav>
+        <div className="get">{menu("Install", "ways-in", <InstallWays place={place} />, "btn")}</div>
+        {/* Without a script nothing opens. These links, the footer and the page itself still work. */}
+        <noscript>
+          <External href={DOCS}>Docs</External>
+          <a href="/blog">Blog</a>
+          <External href={REPO}>GitHub</External>
+        </noscript>
+      </header>
+      {/* The dark layer over the page. It closes the menu with the click and not before, or a tap on it would also be one on what is under it. */}
+      {open && !all && <div className="shade" onClick={() => setOpen(false)} />}
+    </div>
   );
 }

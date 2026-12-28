@@ -15,6 +15,9 @@ import type { Io } from "../io";
 import { runCli } from "../program";
 import { type Server, useServer } from "./server";
 
+/** For a commit on a machine whose git knows no name. */
+const IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+
 export interface Ran {
   code: number;
   err: string;
@@ -28,6 +31,8 @@ export interface Project extends Server {
   cli(argv: string[], answer?: boolean, io?: Partial<Io>): Promise<Ran>;
   dbNames(): Promise<string[]>;
   feature: string;
+  /** A commit without changes in the checkout at `path`. */
+  commit(path: string, message: string): void;
   git(...args: string[]): string;
   hotfix: string;
   /** Run the CLI, which has to succeed. */
@@ -70,6 +75,7 @@ export function useProject(major: number): Project {
       return meta as Record<string, string>;
     },
     feature: "",
+    commit: (path, message) => void project.git("-C", path, ...IDENTITY, "commit", "-q", "--allow-empty", "-m", message),
     git: (...args) => execFileSync("git", ["-C", project.repo, ...args], { encoding: "utf8" }),
     hotfix: "",
     async ok(...argv) {
@@ -89,7 +95,7 @@ export function useProject(major: number): Project {
     execFileSync("git", ["init", "-q", "-b", "main", repo]);
     writeFileSync(join(repo, ".gitignore"), ".env*\n");
     git("add", "-A");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    git(...IDENTITY, "commit", "-q", "-m", "init");
     git("worktree", "add", "-q", "-b", "feature", feature);
     git("worktree", "add", "-q", "-b", "hotfix", hotfix);
     writeFileSync(join(repo, ".env"), `DATABASE_URL=${project.uriFor("shop")}\n`);

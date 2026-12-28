@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * A button that opens something below it. Escape closes that again, and so does a tap or the focus on anything outside `box`, or on
- * the empty room of `box` itself.
+ * A button that opens something below it. Escape closes that again, and so does a tap or the focus on anything outside `box`.
  */
 export function useDisclosure<T extends HTMLElement>() {
   const box = useRef<T>(null);
@@ -21,7 +20,7 @@ export function useDisclosure<T extends HTMLElement>() {
       }
     };
     const onOther = ({ target }: Event) => {
-      if (target === box.current || !box.current?.contains(target as Node)) {
+      if (!box.current?.contains(target as Node)) {
         setOpen(false);
       }
     };

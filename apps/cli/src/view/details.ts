@@ -3,6 +3,7 @@
  */
 import { formatSize } from "@branchkit/core/format-size";
 
+import { NO_WORK } from "../about";
 import type { EnvState } from "../env-state";
 import { escaped, formatAge, tilde } from "../output/text";
 import { migrationsOf } from "../output/tree-lines";
@@ -21,7 +22,7 @@ export interface DetailInput {
 }
 
 /** The panel's labels: every row shows all of them, in this order, so nothing moves as the selection does. */
-export const DETAIL_LABELS = ["URL", "Worktree", "Env file", "Origin", "Size", "Migrations", "Checkpoints"] as const;
+export const DETAIL_LABELS = ["About", "URL", "Worktree", "Env file", "Origin", "Size", "Migrations", "Checkpoints"] as const;
 
 /** Rows the detail panel always takes (a title, then one line per label), so the tree above it never jumps. */
 export const DETAIL_HEIGHT = 1 + DETAIL_LABELS.length;
@@ -42,12 +43,27 @@ export function titleOf(db: ListedRow): string {
   return `${db.checkpoint ? `checkpoint "${db.checkpoint}"` : rowLabel(db)}  ·  ${role}${db.pinned ? "  ·  🔒 protected" : ""}`;
 }
 
+/** What a branch is about, and where that comes from when nobody said it. */
+function aboutText({ about, idle }: TreeDb): string | false | undefined {
+  if (about === null) {
+    return idle && `${NO_WORK}, and no description`;
+  }
+  const source = {
+    commit: "  (its first commit)",
+    description: "",
+    migration: "  (its newest migration)",
+    pull_request: `  (merged as ${about.number})`,
+  }[about.source];
+  return `${about.text}${source}`;
+}
+
 /** The detail panel for the selected row: a title, then every label of DETAIL_LABELS with its value or NO_VALUE. */
 export function detailLines(db: ListedRow, dbs: TreeDb[], input: DetailInput): Array<{ label: string; value: string }> {
   const age = db.at === null ? null : formatAge(db.at, input.now);
   const migrations = migrationsOf(db);
   const pointsAt = db.role === "worktree" ? "points to the base" : "points here";
   const fields: Record<(typeof DETAIL_LABELS)[number], string | false | null | undefined> = {
+    About: aboutText(db),
     Checkpoints:
       db.role === "branch" &&
       (checkpointsOf(dbs, db.name)

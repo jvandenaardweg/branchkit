@@ -14,9 +14,10 @@ drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a scrip
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles.
 
-`top-bar.tsx` is the bar on top of every page, also of the blog. Each word in it opens a menu, and on a phone they are
-all in one menu that fills the screen. The menu “Blog” has the two newest articles by itself. The texts and links of
-the others are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
+`top-bar.tsx` is the bar on top of every page, also of the blog. Each word in it opens a menu, and so does the button to
+install. On a phone that button stays in the bar, and the words are in one menu that fills the screen. The menu “Blog” has the two newest
+articles by itself, and on a phone the link to all of them comes first. The texts and links of the others are
+in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.

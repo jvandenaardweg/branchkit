@@ -41,6 +41,10 @@ export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** The same for a message, which can have lines of its own. */
+/** What to say once a description was recorded, or taken away. */
+export const describedText = (dbName: string, description: string | null): string =>
+  description === null ? `${dbName} has no description any more` : `described ${dbName} as "${escaped(description)}"`;
+
 export const escapedLines = (text: string): string => text.split("\n").map(escaped).join("\n");
 
 /** `value` as a shell takes it. */

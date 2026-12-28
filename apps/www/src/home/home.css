@@ -31,7 +31,7 @@ html { scroll-padding-top: 112px; -webkit-text-size-adjust: 100%; background: va
 @media (prefers-reduced-motion: no-preference) { html.smooth { scroll-behavior: smooth; } }
 /* The page goes on behind the bars of an iPhone (`viewport-fit` in __root.tsx). What you read stays clear of the notch, on a phone on its
    side, and the end of the page of the bottom edge. */
-body { margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--ground); color: var(--ink); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+body { position: relative; margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--ground); color: var(--ink); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 a { color: inherit; }
@@ -57,22 +57,23 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .top a { text-decoration: none; }
 /* Where the bar ends, once something is under it. On small screens the contents of an article begin right there, with the same line. */
 .top::before { content: ""; position: absolute; z-index: 1; inset: auto 0 -1px; border-top: 1px solid var(--line); opacity: 0; transition: opacity .2s; } .top:is([data-scrolled=true], [data-open])::before { opacity: 1; }
-/* The page under an open menu. The one of a phone fills the screen by itself. */
-@media (min-width: 761px) { .top[data-open=one]::after { content: ""; position: absolute; z-index: -1; top: 100%; left: 0; width: 100%; height: 100vh; background: rgb(0 0 0 / .6); pointer-events: none; } }
+/* Over the page under an open menu, as long as the page and not in the bar: Safari on an iPhone stops showing the page behind its own bar once
+   something in a sticky element reaches the bottom of the screen. It ends where the margin of the footer does. For a mouse it isn't there, or a menu would stay open over it. */
+.top-box { display: contents; } .shade { position: absolute; z-index: 19; inset: 0 0 calc(-1 * max(24px, var(--gutter) / 2)); background: rgb(0 0 0 / .6); } @media (hover: hover) { .shade { pointer-events: none; } }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-right: 14px; font-weight: 550; font-size: 18px; letter-spacing: -.015em; }
 .brand svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
-.top nav { flex: 1; } .top nav ul { display: flex; align-items: center; } .top .get { margin-left: auto; }
+.top nav { flex: 1; } .top nav ul { display: flex; align-items: center; }
 .top li > :is(a, button) { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; padding: 0 14px; white-space: nowrap; }
-.top li > :is(a, button:not(.btn)) { border: 0; background: none; color: var(--quiet); transition: color .15s; } .top li > button:not(.btn) { padding-right: 8px; }
-.top li > :is([aria-current], [aria-expanded=true]):not(.btn) { color: var(--ink); } @media (hover: hover) { .top li > :is(a, button:not(.btn)):hover { color: var(--ink); } }
-.top li > button svg { width: 20px; height: 20px; transition: rotate .2s; } .top li > button[aria-expanded=true] svg { rotate: 180deg; }
-.top :is(li, .toggle) svg:not(.pic) { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.top li > :is(a, button) { border: 0; background: none; color: var(--quiet); transition: color .15s; } .top li > button { padding-right: 8px; }
+.top li > :is([aria-current], [aria-expanded=true]) { color: var(--ink); } @media (hover: hover) { .top li > :is(a, button):hover { color: var(--ink); } }
+.top [aria-controls^=menu-] svg { width: 20px; height: 20px; transition: rotate .2s; } .top [aria-controls^=menu-][aria-expanded=true] svg { rotate: 180deg; }
+.top :is(li, .get, .toggle) svg:not(.pic) { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .top .out { width: 18px; height: 18px; margin-right: -5px; color: var(--faint); }
-.top .btn { flex: none; min-height: 44px; padding: 0 18px; transition: background-color .2s, color .2s, box-shadow .2s, opacity .2s, visibility .2s; } .top .get > .btn svg { margin: 0 -6px 0 1px; }
+.top .btn { flex: none; min-height: 44px; padding: 0 18px; transition: background-color .2s, color .2s, box-shadow .2s, opacity .2s, visibility .2s; } .top .get > .btn { gap: 3px; } .top .get > .btn svg { margin: 0 -6px 0 1px; }
 /* The large copy buttons of the page are in sight, and this one doesn't compete with them. */
 .top[data-away=false] .get > .btn { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px #4b4b47; } @media (hover: hover) { .top[data-away=false] .get > .btn:hover { background: #1d1d1b; } }
-/* The bar of a phone has these two in place of the words. */
-.top :is(.small, .toggle) { display: none; }
+/* The bar of a phone has this one in place of the words. */
+.top .toggle { display: none; }
 .toggle { place-items: center; width: 44px; height: 44px; margin-right: -10px; padding: 0; border: 0; background: none; } .toggle svg { width: 24px; height: 24px; }
 .toggle path { transform-origin: 12px 12px; transition: transform .22s cubic-bezier(.3, .7, .2, 1); }
 .toggle[aria-expanded=true] path:first-child { transform: translateY(3.5px) rotate(45deg); } .toggle[aria-expanded=true] path + path { transform: translateY(-3.5px) rotate(-45deg); }
@@ -85,6 +86,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .drop b { display: block; font-size: 17px; font-weight: 500; line-height: 1.4; text-wrap: pretty; } .drop small { display: block; margin-top: 4px; font-size: 15px; color: var(--quiet); text-wrap: pretty; }
 .drop small:first-child { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
 .drop a > svg:not(.pic) { width: 24px; height: 24px; margin-bottom: 12px; color: var(--quiet); }
+.sign, .newest { display: none; }
 .drop .pic { --text: 13px; width: calc(100% + 52px); height: 184px; margin: -24px -26px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .drop a { transition: background-color .15s; } .drop a:focus-visible { outline-offset: -4px; }
 @media (hover: hover) { .drop a:hover { background: var(--panel); } .drop a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
@@ -92,7 +94,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .ways-in code { margin: 12px 0 20px; font-size: 14px; line-height: 1.65; letter-spacing: -.02em; color: var(--quiet); } .ways-in .stay { white-space: nowrap; } .ways-in .btn { min-width: 196px; margin-top: auto; }
 @media (prefers-reduced-motion: no-preference) {
   /* A menu comes down from the bar. When another one was open, only what is in it changes. */
-  .drop > div > * { animation: fade .18s backwards; } .top:not([data-moved=true]) .drop { animation: drop .18s cubic-bezier(.3, .7, .2, 1); } .top[data-open]:not([data-moved=true])::after { animation: fade .2s; }
+  .drop > div > * { animation: fade .18s backwards; } .top:not([data-moved=true]) .drop { animation: drop .18s cubic-bezier(.3, .7, .2, 1); } .shade { animation: fade .2s; }
 }
 @keyframes drop { from { opacity: 0; translate: 0 -8px; } }
 
@@ -322,7 +324,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .hero:has(.said:not(.leaving)) .agent-line, .close:has(.said) .needs { opacity: 0; transition: none; }
 .body:has(.said) { z-index: 4; }   /* over the footer, when the panel reaches it */
 .said { position: absolute; z-index: 6; scroll-margin-bottom: 20px; top: calc(100% + 16px); left: 50%; translate: -50% 0; width: min(660px, 100vw - 2 * var(--gutter)); background: var(--raised); border: 1px solid var(--edge); border-radius: 3px; box-shadow: 0 6px 14px rgb(0 0 0 / .5), 0 36px 56px -6px rgb(0 0 0 / .85); text-align: left; color: var(--ink); font-size: 16.5px; line-height: 1.5; }
-.top .said { top: 76px; left: auto; right: var(--right); translate: none; } .row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(520px, 100vw - 2 * var(--gutter)); }
+.row .said { top: calc(100% - 4px); left: auto; right: 30px; translate: none; width: min(520px, 100vw - 2 * var(--gutter)); }
 .said.leaving { opacity: 0; transition: opacity .16s; }
 /* The line from the button takes 1.4 seconds: it draws the outline in green, and leaves the gray edge behind. The text follows when the outline is almost closed. */
 .trace { position: absolute; left: -1px; top: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; fill: none; stroke: var(--leaf); stroke-width: 1.5; stroke-dasharray: 1; }
@@ -362,27 +364,31 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* ---------- Top bar on small screens ---------- */
 @media (min-width: 761px) and (max-width: 999px) {
   .quarters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quarters > :nth-child(3) { border-left: 0; } .quarters > :nth-child(n + 3) { border-top: 1px solid var(--line); }
-  .ways-in { grid-template-columns: minmax(0, 1fr); } .ways-in > * + * { border-top: 1px solid var(--line); border-left: 0; }
 }
-/* A phone on its side. */
-@media (min-width: 761px) and (max-height: 480px) { .drop { max-height: calc(100dvh - 64px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; } .drop > div::after { display: none; } }
+@media (max-width: 999px) { .ways-in { grid-template-columns: minmax(0, 1fr); } .drop > .ways-in > * + * { border-top: 1px solid var(--line); border-left: 0; } }
+/* A phone on its side, and a small one. A menu stays clear of the bottom of the screen, for the same reason as the dark layer over the page. */
+@media (max-height: 480px), (max-width: 760px) and (max-height: 600px) { .drop { max-height: calc(100dvh - 76px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; } .drop > div::after { display: none; } }
 @media (max-width: 760px) {
-  .brand { margin-right: auto; } .top .small { display: inline-flex; } .top .toggle { display: grid; }
-  .top:is([data-away=false], [data-open=all]) > .small { opacity: 0; visibility: hidden; }
+  /* The button for the menu comes last, also when it is open: what is in it is right after it for the keyboard. */
+  .brand { margin-right: auto; } .top .toggle { display: grid; order: 1; }
+  /* A menu that was open on a phone on its side is not in the bar any more when that is turned. */
+  .top:not([data-open=Install]) + .shade { display: none; }
   /* All menus in one, which fills the screen, with room for the line at the bottom of an iPhone. A word opens right there. With `absolute`,
      Safari on an iPhone keeps a dark strip behind its bar after the menu closes. `fixed` needs a bar without a transform or a filter. */
   .top nav { position: fixed; inset: 64px 0 0; display: none; padding: 4px var(--right) calc(16px + env(safe-area-inset-bottom)) var(--left); overflow-y: auto; overscroll-behavior: contain; background: var(--ground); }
   .top[data-open=all] nav { display: block; } html:has(.top[data-open=all]) { overflow: hidden; }
-  .top nav ul { flex-direction: column; align-items: stretch; min-height: 100%; } .top li:not(.get) { border-bottom: 1px solid var(--line); }
-  .top li:not(.get) > :is(a, button) { justify-content: space-between; width: 100%; min-height: 68px; padding: 0; font-size: 25px; letter-spacing: -.02em; color: var(--ink); } .top li:not(.get) > * > svg { width: 26px; height: 26px; margin: 0; color: var(--quiet); }
-  .drop { position: static; padding: 0 0 14px; border: 0; background: none; box-shadow: none; } .drop > div { grid-template-columns: minmax(0, 1fr); border: 0; } .drop > div::after, .drop a > svg { display: none; }
-  .drop > div > * { padding: 9px 0 10px; } .drop > div > * + * { border: 0; } .drop small:first-child { justify-content: flex-start; margin-bottom: 2px; } .drop a[aria-current] b { color: var(--leaf); }
-  .top .get { margin: auto 0 0; padding-top: 24px; } .get > .btn, .get :is(p, code) { display: none; } .get .drop { display: block; padding: 0; } .get .drop > div { gap: 8px; } .get .drop > div > div { padding: 0; } .get .drop .btn { width: 100%; min-height: 50px; }
+  .top nav ul { flex-direction: column; align-items: stretch; min-height: 100%; } .top li { border-bottom: 1px solid var(--line); }
+  .top li > :is(a, button) { justify-content: space-between; width: 100%; min-height: 68px; padding: 0; font-size: 25px; letter-spacing: -.02em; color: var(--ink); } .top[data-open=all] li > * > svg { width: 26px; height: 26px; margin: 0; color: var(--quiet); }
+  .top li .drop { position: static; max-height: none; padding: 0 0 6px; border: 0; background: none; box-shadow: none; } .top li .drop > div { grid-template-columns: minmax(0, 1fr); border: 0; } .top li .drop > div::after, .drop a > svg { display: none; }
+  .top li .drop > div > * { position: relative; padding: 13px 44px 14px 0; } .top li .drop > div > * + * { border: 0; } .top li .drop a + a { border-top: 1px solid var(--line); } .drop small:first-child { justify-content: flex-start; margin-bottom: 2px; }
+  .drop a:active { background: #181816; } .drop a > .sign { position: absolute; top: calc(50% - 13px); right: 0; display: block; } .top .sign svg { display: block; width: 26px; height: 26px; margin: 0; color: var(--quiet); }
+  .top li .drop > div > .all { padding-block: 11px 13px; border-bottom: 1px solid var(--line); } .drop > div > .all b { font-size: 19px; } .top li .drop > div > .newest { display: block; padding: 16px 0 0; font-size: 15px; color: var(--quiet); }
+  .ways-in > div { padding: 20px 20px 22px; } .ways-in code { margin-bottom: 16px; } .ways-in .btn { width: 100%; }
 }
-@media (max-width: 760px) and (prefers-reduced-motion: no-preference) { .top[data-open=all] li { animation: drop .25s cubic-bezier(.3, .7, .2, 1) backwards; } .top li:nth-child(2) { animation-delay: .03s; } .top li:nth-child(3) { animation-delay: .06s; } .top li:nth-child(n + 4) { animation-delay: .09s; } .top .get .drop { animation: none; } }
-@media (max-width: 430px) { .top > .btn { padding: 0 13px; font-size: 15px; } }
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) { .top[data-open=all] li { animation: drop .25s cubic-bezier(.3, .7, .2, 1) backwards; } .top li:nth-child(2) { animation-delay: .03s; } .top li:nth-child(3) { animation-delay: .06s; } .top li:nth-child(4) { animation-delay: .09s; } }
+@media (max-width: 430px) { .top .get > .btn { padding: 0 13px; font-size: 15px; } }
 /* Without a script nothing opens, so the links are in the bar itself. */
-@media (scripting: none) { .top :is(nav, .small, .toggle) { display: none; } .top noscript { display: flex; gap: 24px; margin-left: auto; color: var(--quiet); } }
+@media (scripting: none) { .top :is(nav, .get, .toggle) { display: none; } .top noscript { display: flex; gap: 24px; margin-left: auto; color: var(--quiet); } }
 
 /* ---------- Smaller screens ---------- */
 @media (min-width: 1000px) and (max-width: 1239px) { .demo .panel { padding: 48px 32px; } .window { font-size: 15px; } .demo { --rows: 3; } .moment { padding-inline: 22px; } .card > div, .row, .beside > :first-child { padding-inline: 22px; } .lead, .steps .card > div { padding-inline: 24px; } }
@@ -422,8 +428,8 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 /* The longest command just fits. On even smaller phones it takes two lines, which can't be typed letter by letter. */
 @media (max-width: 389px) { .window { font-size: 12.5px; } .demo { --rows: 3; } } @media (max-width: 370px) { .window { font-size: 12px; } }
 @media (max-width: 359px) { .typed::after { display: none; } .demo.in .on .typed { animation: fade .25s var(--at) both; } }
-/* Very narrow, which is also what a phone shows when someone zooms in. The button is in the menu too. */
-@media (max-width: 344px) { .top > .small { display: none; } }
+/* Very narrow, which is also what a phone shows when someone zooms in. */
+@media (max-width: 344px) { .ways-in code { font-size: 13px; } } @media (max-width: 310px) { .top .brand { gap: 0; font-size: 0; } .ways-in code { overflow-wrap: anywhere; } }
 @media (max-width: 330px) {
   .row > p code { white-space: normal; } .duo .btn, .install .btn, .row .btn { min-width: 0; padding: 8px 10px; white-space: normal; line-height: 1.2; }
 }

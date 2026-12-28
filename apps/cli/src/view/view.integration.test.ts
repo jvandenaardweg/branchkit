@@ -477,7 +477,7 @@ suite("the interactive view against a real Postgres", () => {
   it("gives a worktree the shared database when its branch makes the name of another one's", async () => {
     const other = join(project.tmp, "other");
     project.git("worktree", "add", "-q", "-b", "Feature!", other);
-    const { last } = await view(project.repo, [at("other"), pick("use-base")]);
+    const { last } = await view(project.repo, [at("Feature!"), pick("use-base")]);
     expect(last).toContain("now uses the shared shop");
     expect(await dbNames()).toContain("shop_dev_feature");
   }, 60_000);
@@ -789,6 +789,15 @@ suite("the interactive view against a real Postgres", () => {
       expect((await find(...type(" "), ...key("return"))).slice(-2)).toEqual([all, all]);
     }, 60_000);
 
+    it("finds a branch by a commit, and shows that one", async () => {
+      project.commit(project.feature, "Show a price");
+      project.commit(project.feature, "Round the tax");
+      const { frames } = await view(project.feature, [{ sequence: "/" }, ...type("round"), ...key("return")]);
+      expect(names(frames.at(-2))).toEqual(["❯shop_dev_feature"]);
+      expect(plain(frames.at(-2))).toContain("Round the tax");
+      expect(plain(frames.at(-1))).toContain("About Show a price (its first commit)");
+    }, 60_000);
+
     it("leaves the tree's own selection alone: that goes along to the database that is ready meanwhile", async () => {
       const { change, close, open } = server();
       const steps = [at("hotfix"), close, pick("new"), ...early([{ sequence: "/" }, ...type("shop")]), open, ...key("escape")];
@@ -796,6 +805,16 @@ suite("the interactive view against a real Postgres", () => {
       expect(names(frames.at(-1))).toContain("❯shop_dev_hotfix");
     }, 60_000);
   });
+
+  it("describes a database, starting from what it says now", async () => {
+    const first = await view(project.feature, [at("shop_dev_feature"), pick("describe"), ...type("Add a sale"), ...key("return")]);
+    expect(first.last).toContain('described shop_dev_feature as "Add a sale"');
+    const again = await view(project.feature, [at("shop_dev_feature"), pick("describe"), ...type("s"), ...key("return")]);
+    expect((await project.editMeta("shop_dev_feature")).about).toBe("Add a sales");
+    expect(again.last).toContain("About Add a sales");
+    const cleared = await view(project.feature, [at("shop_dev_feature"), pick("describe"), { ctrl: true, name: "u" }, ...key("return")]);
+    expect(cleared.last).toContain("shop_dev_feature has no description any more");
+  }, 60_000);
 
   describe("the env file", () => {
     it("says which settings it could not change, and how to start the app then", async () => {

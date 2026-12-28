@@ -133,7 +133,7 @@ export function helpLines(color: boolean, width: number): string[] {
     ["enter", "what you can do with it"],
     ["PgUp PgDn", "move a page"],
     ["Home End", "the first and the last row"],
-    ["/", "find a database by name"],
+    ["/", "find a database by its name or its work"],
     ["ctrl+r", "read the databases again"],
     ["i  v", "install what is offered"],
     ["?", "this help"],
