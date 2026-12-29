@@ -1,33 +1,25 @@
-import { useEffect } from "react";
-
+import { articlePath, dayOf, markdownPath } from "../blog/articles";
 import { WithContents } from "../blog/contents";
 import { CopyPage } from "../blog/copy-page";
+import { MARKDOWN } from "../blog/elements";
 import { GreenSquares } from "../blog/green-squares";
-import { ELEMENTS } from "../blog/page";
+import { Layout } from "../blog/layout";
 import { REPO } from "../home/commands";
-import { startCopy } from "../home/copy";
 import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
-import { External, Footer, Install } from "../home/parts";
-import { startAll } from "../home/stage";
-import { TopBar } from "../home/top-bar";
-import { ALL_PAGES, MENU, PAGES } from "./pages";
+import { External } from "../home/parts";
+import { ALL_PAGES, fileOf, MENU, PAGES } from "./pages";
 import type { DocPage } from "./pages";
 
 import "./docs.css";
 
-const DOC_ELEMENTS = { ...ELEMENTS, h2: ELEMENTS.H2, h3: ELEMENTS.H3 };
-const startDocs = () => startAll({ copy: startCopy });
-
-const dayOf = (day: string) =>
-  new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-
 /** The file itself, as the .md address of the page has it. */
 async function markdownAt(path: string) {
-  const answer = await fetch(`${path}.md`);
+  const address = markdownPath(path);
+  const answer = await fetch(address);
 
   if (!answer.ok) {
-    throw new Error(`${path}.md answers ${answer.status}`);
+    throw new Error(`${address} answers ${answer.status}`);
   }
 
   return answer.text();
@@ -93,7 +85,7 @@ const Around = ({ page }: { page: DocPage }) => {
       ].map(
         ({ side, other }) =>
           other && (
-            <a className={`cell ${side.toLowerCase()}`} href={other.path} key={side}>
+            <a className="cell" href={other.path} key={side}>
               <small>{side}</small>
               <b>{other.name}</b>
             </a>
@@ -105,60 +97,47 @@ const Around = ({ page }: { page: DocPage }) => {
 
 export function DocsPage({ page, text }: { page: DocPage; text: typeof import("*.mdx") & { heading: string } }) {
   const { default: Text, heading, contents } = text;
-  const { path, file, updated, article } = page;
-
-  useEffect(startDocs, []);
+  const { path, updated, article } = page;
 
   return (
-    <div className="blog docs">
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <TopBar path={path} />
-      <main id="main">
-        <div className="body">
-          <article>
-            <div className="cell a-head">
-              <GreenSquares slug={path} color="gray" />
-              <div>
-                <Path page={page} />
-                <h1>{heading}</h1>
-              </div>
-            </div>
-            <div className="cell strip">
-              <AllPages page={page} />
-              <p className="changed">
-                Last changed on <time dateTime={updated}>{dayOf(updated)}</time>
-              </p>
-              <CopyPage path={path} text={() => markdownAt(path)} />
-            </div>
-            <div className="doc-columns">
-              <div className="cell doc-side">
-                <nav className="doc-menu" aria-label="Docs">
-                  <Pages page={page} />
-                </nav>
-              </div>
-              <WithContents parts={contents} label="On this page">
-                <div className="cell text prose prose-invert max-w-none md:prose-lg">
-                  <Text components={DOC_ELEMENTS} />
-                  {article && (
-                    <p className="related">
-                      From the blog: <a href={article.href}>{article.title}</a>
-                    </p>
-                  )}
-                  <p className="edit">
-                    <External href={`${REPO}/edit/main/docs/${file}`}>Improve this page on GitHub</External>
-                  </p>
-                </div>
-              </WithContents>
-            </div>
-          </article>
-          <Around page={page} />
+    <Layout place="docs" path={path} content="text">
+      <article>
+        <div className="cell a-head">
+          <GreenSquares slug={path} color="gray" />
+          <div>
+            <Path page={page} />
+            <h1>{heading}</h1>
+          </div>
         </div>
-      </main>
-      <Install place="docs" />
-      <Footer markdown={`${path}.md`} />
-      <div className="sr" role="status" aria-live="polite" id="live" />
-    </div>
+        <div className="cell strip">
+          <AllPages page={page} />
+          <p className="changed">
+            Last changed on <time dateTime={updated}>{dayOf(updated)}</time>
+          </p>
+          <CopyPage path={path} text={() => markdownAt(path)} />
+        </div>
+        <div className="doc-columns">
+          <div className="cell doc-side">
+            <nav className="doc-menu" aria-label="Docs">
+              <Pages page={page} />
+            </nav>
+          </div>
+          <WithContents parts={contents} label="On this page">
+            <div id="text" className="cell text prose prose-invert max-w-none md:prose-lg">
+              <Text components={MARKDOWN} />
+              {article && (
+                <p className="related">
+                  From the blog: <a href={articlePath(article.slug)}>{article.title}</a>
+                </p>
+              )}
+              <p className="edit">
+                <External href={`${REPO}/edit/main/docs/${fileOf(page)}`}>Improve this page on GitHub</External>
+              </p>
+            </div>
+          </WithContents>
+        </div>
+      </article>
+      <Around page={page} />
+    </Layout>
   );
 }

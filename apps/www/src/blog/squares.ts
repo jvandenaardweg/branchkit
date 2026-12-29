@@ -12,16 +12,16 @@ export type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
 
 const GREENS = ["#2fbf7d", "#17a567", "#0a8f55", "#3fd693"];
 const BRIGHT = "#7ff0bb";
+const GRAY = "#8b8a82";
 
 /** `few`: one in fourteen squares has that color. */
 const COLORS = {
   green: { most: GREENS, few: BRIGHT, strength: 1 },
   /** For the docs, so that they look like the blog without passing for it. */
-  gray: { most: ["#8b8a82", "#6d6d67", "#55554f", "#a3a29a"], few: "#d6d5cc", strength: 0.8 },
+  gray: { most: [GRAY, "#6d6d67", "#55554f", "#a3a29a"], few: "#d6d5cc", strength: 0.8 },
 };
 
 export type Color = keyof typeof COLORS;
-const GRAY = "#8b8a82";
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const smooth = (value: number) => clamp(value) ** 2 * (3 - 2 * clamp(value));

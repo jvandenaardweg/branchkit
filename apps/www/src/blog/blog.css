@@ -12,7 +12,7 @@
 @media (max-width: 480px) { .blog { --in: 16px; } }
 
 /* The icons: lines, in the color of the text around them. */
-:is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:is(.copy-page, .all-pages, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Footer ---------- */
 .blog .foot { padding-inline: var(--in); }

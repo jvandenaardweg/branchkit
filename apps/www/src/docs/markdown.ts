@@ -1,6 +1,6 @@
 /** The pages under /docs in plain Markdown: the files themselves. */
 import { asMarkdown } from "../blog/markdown";
-import { ALL_PAGES, markdownOf } from "./pages";
+import { ALL_PAGES, fileOf, markdownOf } from "./pages";
 
 const FILES = import.meta.glob<string>("../../../../docs/*.md", { query: "?raw", import: "default" });
 
@@ -12,5 +12,5 @@ export async function docsMarkdown(path: string) {
     return new Response("This page doesn’t exist.\n", { status: 404 });
   }
 
-  return asMarkdown(markdownOf(page, await FILES[`../../../../docs/${page.file}`]()));
+  return asMarkdown(markdownOf(page, await FILES[`../../../../docs/${fileOf(page)}`]()));
 }

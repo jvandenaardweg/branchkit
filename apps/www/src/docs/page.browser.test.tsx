@@ -12,6 +12,7 @@ import * as agents from "../../../../docs/ai-agents.md";
 import * as commands from "../../../../docs/commands.md";
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
+import { ARTICLES, articlePath } from "../blog/articles";
 import { INSTALL } from "../home/commands";
 import { $, $$ } from "../home/stage";
 import { DocsPage } from "./page";
@@ -148,7 +149,7 @@ describe("the way through the docs", () => {
   it("starts at the docs, except on that page itself", async () => {
     await open(PAGES.start, start);
     expect($("[aria-label=Breadcrumb]").textContent).toBe("Docs");
-    expect($(".related a").getAttribute("href")).toBe(PAGES.start.article.href);
+    expect($(".related a").getAttribute("href")).toBe(articlePath(ARTICLES.worktrees.slug));
     await open(PAGES.merge, merge);
     expect($("[aria-label=Breadcrumb]").textContent).toBe("Docs/Merge data");
     expect($$(".related")).toEqual([]);
@@ -184,6 +185,14 @@ it("draws the line of the contents to the next dot, also past a name on two line
     // Both start halfway the first line of their row.
     expect(line.bottom - line.top).toBeCloseTo(parts[i + 1].getBoundingClientRect().top - part.getBoundingClientRect().top, 0);
   }
+});
+
+it("skips the menu and the contents with the first link", async () => {
+  await open(PAGES.merge, merge);
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe($(".skip"));
+  await userEvent.keyboard("{Enter}{Tab}");
+  expect($(".text").contains(document.activeElement)).toBe(true);
 });
 
 it("scrolls what a terminal prints with the keyboard, and not a block of commands", async () => {
