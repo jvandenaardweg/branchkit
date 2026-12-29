@@ -77,6 +77,19 @@ const Card = ({ article, big, next }: CardProps) => (
   </a>
 );
 
+/** A list of articles, with a card for each of them. */
+const Cards = ({ articles, big }: { articles: Article[]; big?: boolean }) => (
+  <ul className={big ? "grid two" : "grid three"}>
+    {articles.map((article) => (
+      <li key={article.slug}>
+        <article>
+          <Card article={article} big={big} />
+        </article>
+      </li>
+    ))}
+  </ul>
+);
+
 /** One, two or four articles fill the page best as large cards. */
 const fitsLarge = (count: number) => [1, 2, 4].includes(count);
 
@@ -123,20 +136,8 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       )}
-      {big.length > 0 && (
-        <div className="grid two">
-          {big.map((article) => (
-            <Card article={article} big key={article.slug} />
-          ))}
-        </div>
-      )}
-      {others.length > 0 && (
-        <div className="grid three">
-          {others.map((article) => (
-            <Card article={article} key={article.slug} />
-          ))}
-        </div>
-      )}
+      {big.length > 0 && <Cards articles={big} big />}
+      {others.length > 0 && <Cards articles={others} />}
     </BlogLayout>
   );
 }
@@ -330,8 +331,6 @@ const WrittenBy = () => (
 
 /** Who the author is, with every article, newest first. */
 export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
-  const large = fitsLarge(articles.length);
-
   return (
     <BlogLayout path={AUTHOR_PATH}>
       <div className="about">
@@ -356,11 +355,7 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       </div>
-      <div className={large ? "grid two" : "grid three"}>
-        {articles.map((article) => (
-          <Card article={article} big={large} key={article.slug} />
-        ))}
-      </div>
+      <Cards articles={articles} big={fitsLarge(articles.length)} />
     </BlogLayout>
   );
 }

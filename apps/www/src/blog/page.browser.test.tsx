@@ -677,6 +677,12 @@ describe("below an article", () => {
     expect($$(".two .a-card")).toHaveLength(1);
   });
 
+  it("are not articles of this page: only its own text is one", async () => {
+    await show(<ArticlePage article={ARTICLES.worktrees} text={text} articles={[ARTICLES.worktrees, ...made(3)]} />);
+    expect($$("article")).toHaveLength(1);
+    expect($$("article .a-card")).toEqual([]);
+  });
+
   it("says when the article was updated, only if that was on a later day", async () => {
     const published = "2027-01-12T00:30:00+01:00";
 
@@ -701,6 +707,15 @@ describe("the page of the author", () => {
 
     expect(Math.abs($(".grid").getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
   });
+});
+
+it.each([
+  ["overview", <BlogPage articles={made(5)} key="blog" />],
+  ["page of the author", <AuthorPage articles={made(5)} key="author" />],
+])("has every card on the %s as an article in a list", async (_, node) => {
+  await show(node);
+  expect($$(".grid > li > article > .a-card")).toHaveLength(5);
+  expect($$("article")).toHaveLength(5);
 });
 
 describe("the overview", () => {

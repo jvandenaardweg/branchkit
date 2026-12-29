@@ -59,7 +59,9 @@
 .filter button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: none; color: var(--quiet); font-size: 16px; }
 .filter [aria-pressed=true] { background: #232321; color: var(--ink); } @media (hover: hover) { .filter button:hover { color: var(--ink); } }
 
-.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > .cell { margin: 0 -1px -1px 0; }
+.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > :is(.cell, li) { margin: 0 -1px -1px 0; }
+/* In a list, a card fills its place, and what the rules below say about the direction of that place goes for the card. */
+.grid :is(li, article) { display: grid; min-width: 0; } .grid > li { flex-direction: column; } li > article, li .a-card { flex-direction: inherit; }
 .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .a-card { display: flex; flex-direction: column; text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
 .a-card .panel { padding: 14px calc(var(--in) - 9px); border-bottom: 1px solid var(--line); }
