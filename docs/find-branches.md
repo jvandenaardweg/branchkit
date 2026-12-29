@@ -141,7 +141,8 @@ branchkit run -- npx prisma migrate dev
 ```
 
 Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#get-the-migration-on-your-other-branches), and that page also
-says what to do when both branches have a migration. With another migration tool, everything works except this column.
+says what to do when both branches have a migration. With another migration tool, this column stays empty, and [some other
+commands do less](prisma-and-drizzle.md).
 
 This only works when your migration tool [reads the address from the
 environment](prisma-and-drizzle.md#check-your-config-once).

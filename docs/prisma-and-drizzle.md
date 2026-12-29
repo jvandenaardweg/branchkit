@@ -1,10 +1,20 @@
 # Use Branchkit with Prisma and Drizzle
 
-When branches share one database, a migration on one of them gets in the way of the others. With `branchkit new`, a branch gets
-its own database with its own list of migrations. So you can run a migration there, and the other branches don't notice.
+With `branchkit new`, a git branch gets its own Postgres database. You can run a migration there, while the other branches and
+your dev database, the one your main branch uses, stay as they are. That much works with any migration tool.
 
-This works with Prisma 7, Prisma 8 and Drizzle. You keep using their own commands, and you don't have to add anything to
-your project.
+With Prisma and Drizzle, Branchkit does more. It reads which migrations are in your code and which ones ran on each database.
+That makes a difference for these commands:
+
+| Command | With Prisma and Drizzle | With another migration tool |
+|---|---|---|
+| [`branchkit ls`](find-branches.md#see-which-branch-is-missing-a-migration) and `status` | Show which branch is missing a migration. | Show nothing about migrations. |
+| [`branchkit diff`](compare-databases.md) | Shows which tables changed, and names the new migration. | Shows which tables changed. |
+| [`branchkit merge`](merge.md) and `sync` | Bring rows from one database to the other, also after a migration. | Stop when the tables changed since you made the branch's database. |
+| [`branchkit promote`](promote.md) | Refuses to replace your dev database when the migrations of the branch don't match your main branch. | Warns that it can't check this. |
+
+Branchkit finds your migrations by itself, so there is nothing to add to your project. It knows Prisma 7, Prisma 8 and Drizzle,
+and you keep running your migrations with their own commands.
 
 ## Check your config once
 
@@ -18,8 +28,7 @@ Most projects do that already:
 | Drizzle | `drizzle.config.ts` | `url: process.env.DATABASE_URL!` |
 
 **If the address itself is in that file, every migration runs on that database**, also when you start it with
-`branchkit run`. That is usually your dev database, the one your main branch uses. Branchkit can't see that, so change the file
-first.
+`branchkit run`. That is usually your dev database. Branchkit can't see that, so change the file first.
 
 ## Run a migration on a branch
 
@@ -205,10 +214,12 @@ other.
 
 We tested this page with Prisma 7.10.1, Prisma 8.0.1 and Drizzle Kit 0.31.11. Prisma 8 itself needs Postgres 15 or newer.
 
-Drizzle Kit 1.0, which is in beta, keeps its migrations in another way. You can use it on a branch, but Branchkit can't
-compare its migrations yet. So `ls` and `diff` don't name them.
+Drizzle Kit 1.0, which is in beta, keeps its migrations in another way. You can use it on a branch, but Branchkit can't read
+its migrations yet. In a folder called `drizzle`, they count as those of [another migration tool](#another-migration-tool). In
+a folder called `migrations`, Branchkit takes them for Prisma's. It then says that they are pending, and `promote` refuses.
 
 ### Another migration tool
 
-Any tool that reads the address from the environment works, with `branchkit run --` before its command. Branchkit then can't
-tell which branch is missing a migration.
+Any tool that reads the address from the environment works, with `branchkit run --` before its command. The table at the top
+of this page says what is different then. If you want to bring rows to your dev database with `branchkit merge`, do that
+before you run a migration on the branch, because it stops after one that changes the tables.
