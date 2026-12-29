@@ -14,6 +14,7 @@ import { chromium } from "playwright-core";
 
 import { ABOUT } from "../src/about/about.ts";
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
+import { squaresOf } from "../src/blog/squares.ts";
 import { ALL_PAGES, curly, fileOf as sourceOf, imageName } from "../src/docs/pages.ts";
 import { HERO } from "../src/home/commands.ts";
 
@@ -80,57 +81,30 @@ const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height=
     <div class="author"><img alt="" src="data:image/jpeg;base64,${base64(join(import.meta.dirname, "../src/blog/author.jpg"))}" />${AUTHOR.name}</div>
   </div>`;
 
-/** Runs in the page. The same numbers come back every time, so every image has the same pixels. */
-function drawPixels() {
+/** Runs in the page. Where every line of text is, the logo and the author, so that no square comes close to them. */
+function findTexts() {
+  const range = document.createRange();
+
+  return [...document.querySelectorAll("h1, p, .brand, .author")]
+    .flatMap((part) => {
+      range.selectNodeContents(part);
+
+      return part.matches("h1, p") ? [...range.getClientRects()] : [part.getBoundingClientRect()];
+    })
+    .filter(({ width }) => width > 0)
+    .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+}
+
+/** Runs in the page. */
+function drawSquares(squares) {
   const context = document.querySelector("canvas").getContext("2d");
-  let seed = 1_234_567;
 
-  const random = () => {
-    seed = (seed * 16_807) % 2_147_483_647;
+  context.clearRect(0, 0, 1200, 630);
 
-    return seed / 2_147_483_647;
-  };
-
-  const clamp = (value) => Math.max(0, Math.min(1, value));
-
-  const square = (x, y, size, color, alpha) => {
+  for (const { x, y, size, color, alpha } of squares) {
     context.globalAlpha = alpha;
     context.fillStyle = color;
     context.fillRect(x - size / 2, y - size / 2, size, size);
-  };
-
-  const step = 14;
-  const columns = Array.from({ length: Math.ceil(1200 / step) }, (_, i) => ({ x: i * step + step / 2, density: random() }));
-  const rows = Array.from({ length: Math.ceil(630 / step) }, (_, i) => ({ y: i * step + step / 2, density: random() }));
-
-  // The faint squares behind everything, fewer to see behind the text.
-  for (const row of rows) {
-    for (const column of columns) {
-      if (random() < 0.1 + column.density * row.density * 0.5) {
-        const right = clamp((column.x - 420) / 500);
-
-        square(column.x, row.y, 4.5, "#8b8a82", (0.25 + random() * 0.75) * 0.3 * (0.35 + 0.65 * right * right * (3 - 2 * right)));
-      }
-    }
-  }
-
-  // The green ones, which pile up in the corner on the right.
-  const greens = ["#2fbf7d", "#17a567", "#0a8f55", "#3fd693"];
-
-  for (const { y } of rows) {
-    for (const { x } of columns) {
-      const right = clamp((x - 330) / 880);
-      const top = 640 - 430 * (right * right * (3 - 2 * right)) ** 1.3 - 34 * Math.sin(x / 95) - 20 * Math.sin(x / 41 + 1);
-      const below = y - top;
-      const depth = clamp(below / 300 + 0.12);
-
-      if (below >= -150 && random() < (below < 0 ? Math.exp(below / 45) * 0.55 : 0.55 + depth * 0.45)) {
-        const size = 3 + clamp(depth * 1.1 + random() * 0.25) * 8.5;
-        const color = random() < 0.07 ? "#7ff0bb" : greens[Math.floor(random() * greens.length)];
-
-        square(x, y, size, color, 0.35 + 0.55 * clamp(depth + 0.2));
-      }
-    }
   }
 }
 
@@ -221,13 +195,17 @@ if (process.argv.includes("--check")) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 
     await page.setContent(PAGE);
-    await page.evaluate(drawPixels);
     mkdirSync(join(PUBLIC, "og"), { recursive: true });
 
     for (const { name, ...text } of images.filter((image) => !names.length || names.includes(image.name))) {
       if (!(await page.evaluate(setText, text))) {
         throw new Error(`The title of ${name} is too long for its image: ${text.title}`);
       }
+
+      // The same corner of squares as at the top of an article. Every image has its own.
+      const texts = await page.evaluate(findTexts);
+
+      await page.evaluate(drawSquares, squaresOf({ slug: name, pile: "image", width: 1200, height: 630, texts }));
 
       const image = await page.screenshot();
 
