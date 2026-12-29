@@ -103,6 +103,26 @@ Bug Fixes:
     expect(new Set(releases.requests)).toEqual(new Set(["/latest/download/latest.json"]));
   });
 
+  it("lays the changes and the question out for a person at a terminal", async () => {
+    releases.publish("0.4.0", [BREAKING, FEATURE, OLD].join("\n\n"));
+    const terminal = { columns: 80, loading: () => undefined };
+    const list = "! Breaking in 0.4.0\n  - `ls` is now `list`";
+    const checked = `branchkit 0.4.0 is available, this is 0.2.0\n\n${list}\n\n0.4.0  2026-12-26\n  ! 1 breaking change, listed at the top\n`;
+
+    expect((await invoke(["update", "--check"], terminal)).out.startsWith(checked)).toBe(true);
+    expect((await invoke(["update"], terminal)).err).toBe(`branchkit 0.4.0 has 1 breaking change:\n\n${list}\n\naborted`);
+    expect((await invoke(["update"], { ...terminal, color: true })).err).toContain("\u001B[33m! Breaking in 0.4.0\u001B[39m");
+
+    const plain = "branchkit 0.4.0 has 1 breaking change:\n- `ls` is now `list`\naborted";
+
+    // stderr goes to a file.
+    expect((await invoke(["update"], { columns: 80 })).err).toBe(plain);
+    vi.stubEnv("CLAUDECODE", "1");
+    expect((await invoke(["update"], terminal)).err).toBe(plain);
+    expect((await invoke(["update", "--check"], terminal)).out).toContain("\n\nBreaking changes:\n- `ls` is now `list`\n");
+    expect(installed()).toBe(cliFile("0.2.0"));
+  });
+
   it("does nothing when this is the newest version", async () => {
     releases.publish("0.2.0", OLD);
 
@@ -123,7 +143,7 @@ Bug Fixes:
     releases.publish("0.2.0", OLD);
     releases.addProgram(programFile("0.2.0"));
 
-    const hint = "`branchkit update` replaces it with the program that needs no Node";
+    const hint = "`branchkit update` replaces it with the version that needs no Node";
 
     expect((await cli(["update", "--check"])).out).toBe(`branchkit 0.2.0 is the newest version\n\n${hint}`);
     expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({ notes: [hint], updated: false });

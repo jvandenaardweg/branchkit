@@ -89,7 +89,8 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
 ## Docs, website and research
 
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
-  the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write.
+  the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
+  `docs/`, read `.claude/rules/docs-pages.md` too.
 - **Follow the writing guide for every guide, blog post and comparison on the website.** Before you write
   or change one, read the Google Doc "How we write articles for Branchkit" in the maintainer's `Branchkit` folder in Google
   Drive, and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,

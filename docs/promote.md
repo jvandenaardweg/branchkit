@@ -44,6 +44,8 @@ dev database or another branch has data that you want to keep too, [merge the br
 The branch keeps its database, and other branches stay as they are. The next `branchkit new` starts from the new dev
 database.
 
+If you ask your coding agent for a promote, it first names the rows that you would lose, and waits for your yes.
+
 ## Take a promote back
 
 ```bash

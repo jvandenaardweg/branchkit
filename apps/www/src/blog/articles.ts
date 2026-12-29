@@ -31,12 +31,9 @@ export const AUTHOR = {
   description:
     "Jordy van den Aardweg built Branchkit because AI agents shared one dev database, and one agent’s migration could break the others’ work.",
   job: "Founding engineer",
-  company: { name: "Promptwatch", url: "https://promptwatch.com" },
-  /** What comes before and after the name of the company, which is a link. */
-  story: [
-    "At ",
-    ", where I’m the founding engineer, we run multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work. That’s why I built Branchkit. Since July 2026 it’s a project of its own, and I still use it at Promptwatch all the time.",
-  ],
+  /** Under every article, and on the page about the author. */
+  story:
+    "I’m the founding engineer at a startup, and my team runs multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work. That’s why I built Branchkit. Since July 2026 it’s a project of its own, and I still use it at work all the time.",
 };
 
 /** The page about the author. */

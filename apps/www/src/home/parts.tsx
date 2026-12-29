@@ -90,7 +90,7 @@ export function Install({ place }: { place: string }) {
         <CopyButton kind="install" place={place} />
       </div>
       <p className="needs">
-        Works on macOS and Linux with the Postgres you already run, in Docker too.
+        Works on macOS and Linux with the Postgres you already run (13 or newer), in Docker too.
         <br />
         Free and open source (Apache-2.0), with no account and no telemetry.
       </p>
@@ -107,6 +107,7 @@ export function Footer({ markdown = "/index.md" }: { markdown?: string }) {
         <External href={REPO}>GitHub</External>
         <a href="/docs">Docs</a>
         <a href="/blog">Blog</a>
+        <a href="/about">About</a>
         <External href={`${REPO}/releases`}>Releases</External>
         <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
         <External href={`${REPO}/blob/main/LICENSE`}>License</External>

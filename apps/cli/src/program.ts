@@ -102,7 +102,8 @@ export function defaultIo(): Io {
       return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
     },
     color,
-    columns: process.stdout.isTTY ? process.stdout.columns : undefined,
+    // 0 where nobody gave the terminal a size, as in `docker run -t` from a script.
+    columns: process.stdout.isTTY ? process.stdout.columns || 80 : undefined,
     async confirm(prompt, question, flags, enterIsYes = false) {
       if (!process.stdin.isTTY) {
         return refuseToAsk(prompt, question, flags);
@@ -219,7 +220,9 @@ export function buildProgram(io: Io): Command {
 
   program
     .command("use-base")
-    .description("keep this worktree on the shared base database, and remember that; `new` changes it later")
+    .description(
+      "keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that; `new` changes it later"
+    )
     .action(run(async (globals) => (await import("./commands/use-base")).runUseBase(globals, io)));
 
   program

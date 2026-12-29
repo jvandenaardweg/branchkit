@@ -4,7 +4,13 @@
   Content-Security-Policy: frame-ancestors 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-# The homepage is HTML or markdown, depending on what the request asks for (src/worker.ts).
+# Every page is HTML or markdown, depending on what the request asks for (src/worker.ts).
+/about*
+  Vary: Accept
+/blog*
+  Vary: Accept
+/docs*
+  Vary: Accept
 # The links tell agents where to read on, without parsing the page.
 /
   Vary: Accept
@@ -16,13 +22,16 @@
   Link: <https://branchkit.dev/>; rel="canonical"
 /llms.txt
   Link: <https://branchkit.dev/>; rel="canonical"
-# The same for the blog. Without the charset a browser shows ’ as â€™.
+# The same for the other pages. Without the charset a browser shows ’ as â€™.
 /blog.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://branchkit.dev/blog>; rel="canonical"
 /blog/:article.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://branchkit.dev/blog/:article>; rel="canonical"
+/about.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://branchkit.dev/about>; rel="canonical"
 /docs.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://branchkit.dev/docs>; rel="canonical"

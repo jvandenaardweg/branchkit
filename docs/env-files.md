@@ -1,8 +1,8 @@
 # Point your app to the right database
 
-Your app finds its database in a variable, usually `DATABASE_URL` in an env file. `branchkit new` points that variable to the
-database of your branch, so most apps need no other change. This page shows how to start your app on that database, and what
-`new` changes in your files.
+Your app finds its Postgres database in a variable, usually `DATABASE_URL` in an env file. `branchkit new` points that
+variable to the database of your branch, so most apps need no other change. This page shows how to start your app on that
+database, and what `new` changes in your files.
 
 ## Start your app on the right database
 
@@ -13,7 +13,10 @@ branchkit run -- npm run dev
 ```
 
 `run` starts the command with the variables of the database that this branch uses. Those win over your env files, so it also
-works when your app reads another file than you think.
+works when your app reads another file than you think. Your coding agent starts what needs the database this way too.
+
+In the folder you cloned, a branch without its own database uses your dev database. `run` still starts the command then, but it
+[warns you first](switch-branches.md#branches-that-dont-need-a-database).
 
 ### Start migrations on the right database
 
@@ -23,9 +26,8 @@ Migrations have to go to the same database, so start those with `run` too:
 branchkit run -- npx prisma migrate dev
 ```
 
-On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
-
-Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as
+Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#run-a-migration-on-a-branch). With all of them, the config
+has to [read the address from the environment](prisma-and-drizzle.md#check-your-config-once), such as
 `process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
 
 ### With a tool that brings in secrets

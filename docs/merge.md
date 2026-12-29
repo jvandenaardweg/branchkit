@@ -25,7 +25,8 @@ If you do want to keep data, it depends on where that data is:
 In this example, the branch `add-sale` lowered two prices and added a product. You want those in your dev database,
 `shop_dev`.
 
-1. Merge the code of `add-sale` into your main branch, and run its migrations there. Both databases need the same migrations.
+1. Merge the code of `add-sale` into your main branch, and [run its
+   migrations](prisma-and-drizzle.md#bring-the-migration-to-your-main-branch) there. Both databases need the same migrations.
    If one lacks any, `merge` stops and gives you the command to run.
 
 2. Stay on your main branch, and name the branch whose data you want:
@@ -63,6 +64,9 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
    back](#take-a-merge-back).
 
 You can also keep the database and merge the same branch again later. Each merge starts where the last one ended.
+
+A coding agent only merges when you ask for it. It first shows you what would change and waits for your yes. When both sides
+changed a row, it shows both values and you choose.
 
 ### How it knows what the branch changed
 
@@ -210,7 +214,12 @@ project](settings.md#share-the-settings-with-your-team):
 
 ```json
 {
-  "merge": { "skip": ["sessions", "audit"] }
+  "merge": {
+    "skip": [
+      "sessions",
+      "audit"
+    ]
+  }
 }
 ```
 
@@ -334,7 +343,9 @@ one of the databases can have them twice.
 when you merge the code of two branches in another order than you made them. `merge` does tell you, and gives you a command
 that runs it. You need `psql` for that.
 
-If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables.
+If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables. The same
+goes for a migration of [another tool than Prisma or Drizzle](prisma-and-drizzle.md#another-migration-tool), because Branchkit
+can't read those.
 
 ### Copies of copies
 

@@ -6,6 +6,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import config from "../cloudflare.config";
+import { ABOUT } from "./about/about";
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
 import { ALL_PAGES, curly, fileOf, imageName, linkOf, markdownOf, PAGES } from "./docs/pages";
 import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
@@ -14,6 +16,9 @@ import worker from "./worker";
 const start = vi.hoisted(() => ({ fetch: vi.fn<(request: Request) => Promise<Response>>() }));
 
 vi.mock("@tanstack/react-start/server-entry", () => ({ default: start }));
+
+/** With the time and its zone, as search engines read it. */
+const DATE = /^\d{4}(-\d\d){2}T\d\d(:\d\d){2}[+-]\d\d:\d\d$/;
 
 async function render(path: string): Promise<string> {
   vi.resetModules();
@@ -25,6 +30,8 @@ async function render(path: string): Promise<string> {
 
   return renderToString(createElement(RouterProvider, { router }));
 }
+
+const textOf = (html: string) => html.split(/<[^>]*>/).join("");
 
 /** What a page tells search engines about itself. */
 function structured(html: string): Record<string, unknown>[] {
@@ -90,6 +97,14 @@ describe("a page", () => {
     expect(links).toContain('<a href="/blog">Blog</a>');
   });
 
+  it("keeps the two answers to the question of an agent apart, for who reads only the text", async () => {
+    const [, agents] = (await render("/")).match(/<section id="agents"(.*?)<\/section>/s) ?? [];
+    const text = textOf(agents);
+
+    expect(text).toContain("They work side by side. They share one.");
+    expect(text).toContain("One can fail. One fails, all stop.");
+  });
+
   it("has links in the top bar that work without a script", async () => {
     for (const path of ["/", "/blog", "/docs"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
@@ -128,7 +143,7 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
 
     for (const date of [published, updated]) {
-      expect(date).toMatch(/^\d{4}(-\d\d){2}T\d\d(:\d\d){2}[+-]\d\d:\d\d$/);
+      expect(date).toMatch(DATE);
     }
 
     expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse(published));
@@ -146,7 +161,7 @@ describe("a page", () => {
     ]);
 
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
 
@@ -212,11 +227,49 @@ describe("a page", () => {
     expect([...html.matchAll(/ a-card[^>]*href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(ALL.map(({ slug }) => slug));
   });
 
+  it("says what Branchkit is, who makes it and which version is the newest", async () => {
+    const html = await render("/about");
+
+    expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe("About Branchkit: why it was built, and who makes it");
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/about"/>`);
+    expect(html).toContain('<meta property="og:type" content="website"/>');
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og/about.png"/>`);
+    expect(html).toContain(`<meta property="og:image:alt" content="${ABOUT.title} ${ABOUT.what}"/>`);
+    expect(html).toContain('<a href="/blog/author" rel="author">More about Jordy</a>');
+
+    expect(structured(html)).toMatchObject([
+      {
+        "@type": "AboutPage",
+        url: `${SITE}/about`,
+        isPartOf: { "@id": `${SITE}/#website` },
+        mainEntity: { ...publisher, description: ABOUT.what, founder: author },
+      },
+    ]);
+
+    const { version } = JSON.parse(readFileSync(`${import.meta.dirname}/../../cli/package.json`, "utf-8"));
+    const [, facts] = html.match(/<dl class="facts">(.*?)<\/dl>/) ?? [];
+
+    expect([...facts.matchAll(/<dt>(.*?)<\/dt><dd>(?:<a [^>]*>)?([^<]*)/g)].map(([, name, value]) => [name, value])).toEqual([
+      ["License", "Apache-2.0"],
+      ["Runs on", "macOS and Linux"],
+      ["Works with", "Postgres 13 to 19"],
+      ["Newest version", version],
+    ]);
+  });
+
+  it("links to the page about Branchkit from every page", async () => {
+    for (const path of ["/", "/about", "/docs", "/blog", "/blog/author", `/blog/${ALL[0].slug}`]) {
+      const [, footer] = (await render(path)).match(/<footer(.*?)<\/footer>/s) ?? [];
+
+      expect(footer).toContain('<a href="/about">About</a>');
+    }
+  });
+
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {
     const html = await render("/nowhere");
 
     expect(html).toContain("This page doesn’t exist.");
-    expect(html).toContain("<title>Branchkit</title>");
+    expect(html).toContain("<title>Page not found | Branchkit</title>");
     expect(html).not.toContain("canonical");
 
     // Without a script too, there is a way on.
@@ -224,6 +277,16 @@ describe("a page", () => {
       expect(html).toContain(`<a class="cell exit" href="${href}">`);
     }
   });
+
+  it.each(["/", "/blog", `/blog/${ALL[0].slug}`, "/blog/author", "/docs/merge", "/nowhere"])(
+    "has a space between a title and its description in every link of %s",
+    async (path) => {
+      const html = (await render(path)).replaceAll("<!-- -->", "");
+      const links = [...html.matchAll(/<a [^>]*>(.*?)<\/a>/gs)].map(([, link]) => link);
+
+      expect(links.filter((link) => /[\p{L}\p{N}.?!”](?:<[^>]*>)+[\p{L}\p{N}“]/u.test(link))).toEqual([]);
+    }
+  );
 
   it("shows the library on the dev server only", async () => {
     expect(await render("/library")).toContain("Pictures for the cards on the website");
@@ -253,6 +316,7 @@ it("has every page in the sitemap, and says when an article last changed and whe
 
   expect(found.map(([, address, changed]) => [address, changed])).toEqual([
     [`${SITE}/`, undefined],
+    [`${SITE}/about`, undefined],
     [`${SITE}/blog`, newest],
     [`${SITE}/blog/author`, newest],
     ...ALL_PAGES.map(({ path, updated }) => [SITE + path, updated]),
@@ -263,7 +327,6 @@ it("has every page in the sitemap, and says when an article last changed and whe
 describe("the docs", () => {
   const folder = `${import.meta.dirname}/../../../docs`;
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
-  const textOf = (html: string) => html.split(/<[^>]*>/).join("");
   const idsOf = (html: string, headings = /<h[234] id="(.*?)"/g) => [...html.matchAll(headings)].map(([, id]) => id);
   /** Every page is made once, as each time takes a new copy of the whole website. */
   const pages = new Map<string, Promise<string>>();
@@ -297,6 +360,8 @@ describe("the docs", () => {
     const html = await htmlOf(path);
     const [, heading] = source(fileOf(page)).match(/^# (.+)/) ?? [];
 
+    expect(updated).toMatch(DATE);
+
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html.match(/<h1>(.*?)<\/h1>/)?.[1]).toBe(heading.replaceAll("'", "’"));
     expect(html).toContain(`<link rel="canonical" href="${SITE}${path}"/>`);
@@ -314,22 +379,56 @@ describe("the docs", () => {
     }
 
     // The menu has every page, and says which one this is.
-    const [, menu] = html.match(/<nav class="doc-menu"(.*?)<\/nav>/) ?? [];
+    const [, menu] = html.match(/<nav class="doc-menu fades"(.*?)<\/nav>/) ?? [];
 
     expect([...menu.matchAll(/<a href="(.*?)"/g)].map(([, href]) => href)).toEqual(ALL_PAGES.map((other) => other.path));
     expect(menu.match(/<a href="([^"]*)" aria-current="page">/)?.[1]).toBe(path);
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
 
     // A smaller heading is not in the contents.
-    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
+    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([
+      ...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id),
+      // How to install it is only at the end of the first page.
+      ...(page === PAGES.start ? ["h-close"] : []),
+    ]);
   });
 
-  it("only link to pages, headings and files that exist", async () => {
-    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/"]);
+  it("keep code in the contents as code", async () => {
+    const [, contents] = (await htmlOf("/docs/clean-up")).match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
+
+    expect(contents).toContain("<span>Let <code>new</code> clean up by itself</span>");
+  });
+
+  it("let a sentence from a terminal go on below itself, and not a line with columns", async () => {
+    const lineOf = (html: string, text: string) => html.match(new RegExp(`<span class="(line[^"]*)"[^>]*>(?:<span[^>]*>)?${text}`))?.[1];
+    const html = await htmlOf("/docs/find-branches");
+
+    expect(lineOf(html, "├─ ● shop_dev_add_sale")).toBe("line columns");
+    expect(lineOf(html, "Not listed:")).toBe("line");
+    // What starts to the right goes on to the right of that.
+    expect(await htmlOf("/docs/json-output")).toContain('<span class="line" style="--starts:1ch">');
+  });
+
+  it("link to every command from the top of the part about its JSON", () => {
+    const [, part] = source("json-output.md").match(/\n## What each command prints\n(.*?)\n## /s) ?? [];
+    const [top, ...groups] = part.split("\n### ");
+
+    const commands = groups.flatMap((group) =>
+      [...group.matchAll(/^#### (.*)$/gm)].flatMap(([, heading]) =>
+        [...heading.matchAll(/`(.*?)`/g)].map(([, command]) => `${command} #${heading.replaceAll(/[^\w -]/g, "").replaceAll(" ", "-")}`)
+      )
+    );
+
+    expect(commands.length).toBeGreaterThan(30);
+    expect([...top.matchAll(/\[`(.*?)`\]\((.*?)\)/g)].map(([, command, link]) => `${command} ${link}`)).toEqual(commands);
+  });
+
+  it("only link to pages, headings and files that exist, as do the articles", async () => {
+    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/", "/blog/author"]);
     const articles = new Set(ALL.map(({ slug }) => `/blog/${slug}`));
 
-    for (const { path } of ALL_PAGES) {
+    for (const path of [...ALL_PAGES.map((page) => page.path), ...articles]) {
       const [, text] = (await htmlOf(path)).split('class="cell text prose');
       const links = [...text.split("</article>")[0].matchAll(/<a [^>]*href="(.*?)"/g)].map(([, href]) => href);
 
@@ -348,6 +447,17 @@ describe("the docs", () => {
           expect(id === undefined || idsOf(await htmlOf(to)).includes(id), `${path} links to ${link}`).toBe(true);
         }
       }
+    }
+  });
+
+  it("have the pages and headings that the homepage links to", async () => {
+    const [, main] = (await htmlOf("/")).match(/<main id="main">(.*?)<\/main>/s) ?? [];
+    const links = [...main.matchAll(/<p class="more"><a href="(.*?)"/g)].map(([, href]) => href.split("#"));
+
+    expect(links.map(([path]) => path)).toEqual([PAGES.checkpoints, PAGES.find, PAGES.compare, PAGES.merge].map(({ path }) => path));
+
+    for (const [path, id] of links) {
+      expect(id === undefined || idsOf(await htmlOf(path)).includes(id), `${path}#${id}`).toBe(true);
     }
   });
 
@@ -371,7 +481,10 @@ describe("the docs", () => {
   it("have tables that name the column of each cell, and a heading in every row", async () => {
     const html = await htmlOf("/docs/json-output");
 
-    expect(html).toContain('<tr><th scope="row"><span><code class="whole">USAGE</code></span></th><td data-name="What it means">');
+    expect(html).toContain(
+      '<tr><th scope="row"><span><code><span class="whole">USAGE</span></code></span></th><td data-name="What it means">'
+    );
+
     expect(html).toMatch(/<tr class="group"><th scope="row"><span><strong>Your Postgres/);
   });
 
@@ -460,12 +573,20 @@ describe("the docs", () => {
     expect(Math.min(...[...picture.matchAll(/font-size="(.*?)"/g)].map(([, size]) => Number(size)))).toBeGreaterThanOrEqual(12);
   });
 
+  it.each(files)("show the JSON in %s with one field per line", (file) => {
+    for (const [, code] of source(file).matchAll(/^```json\n(.*?)\n```$/gms)) {
+      expect(code).toBe(JSON.stringify(JSON.parse(code), null, 2));
+    }
+  });
+
   it("say how to install it as the rest of the website does", () => {
     for (const file of ["README.md", "install.md"]) {
       expect(source(file)).toContain(INSTALL);
     }
 
-    expect(source("ai-agents.md").replaceAll(/\s+/g, " ")).toContain(PROMPT.replaceAll(/\s+/g, " "));
+    for (const file of ["README.md", "install.md", "ai-agents.md"]) {
+      expect(source(file).replaceAll(/\s+/g, " "), file).toContain(PROMPT.replaceAll(/\s+/g, " "));
+    }
   });
 });
 
@@ -504,7 +625,7 @@ describe("the feed", () => {
   });
 });
 
-describe("a page under /blog in markdown", () => {
+describe("a page in markdown", () => {
   const markdownAt = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
 
   /** The words, without tags, or without what makes it markdown. */
@@ -524,7 +645,7 @@ describe("a page under /blog in markdown", () => {
   const unmarked = (markdown: string) => markdown.replaceAll(/\]\([^)]+\)|[`\\[]/g, "").replaceAll(/\s+/g, " ");
 
   it("is linked from the page and its head", async () => {
-    for (const path of ["/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+    for (const path of ["/about", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       const html = await render(path);
 
       expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
@@ -552,6 +673,34 @@ describe("a page under /blog in markdown", () => {
     expect(await markdownAt(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
   });
 
+  it("has all the text of the page about Branchkit", async () => {
+    const markdown = await markdownAt("/about.md");
+
+    expect(markdown).toMatch(/^# One dev database wasn’t enough\.\n\nBranchkit gives /);
+    expect(markdown).toContain(`By [${author.name}](${SITE}/blog/author.md), creator of Branchkit\n`);
+    const [, main] = (await render("/about")).match(/<main id="main">(.*)<\/main>/s) ?? [];
+
+    const parts = ["h1", "h2", "p", "dt", "dd"]
+      .flatMap((tag) => [...main.matchAll(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`, "gs"))])
+      .map(([, part]) => wordsOf(part))
+      // The author, who is a link in the markdown.
+      .filter((part) => !part.startsWith(author.name));
+
+    expect(parts).toHaveLength(17);
+    const text = unmarked(markdown);
+
+    expect(parts.filter((part) => !text.includes(part))).toEqual([]);
+    // All the links too, and nothing of the components or the drawing.
+    const links = [...main.matchAll(/ href="(.*?)"/g)].map(([, href]) => new URL(href, SITE).href);
+
+    expect(links).toHaveLength(5);
+    expect(links).toContain(`${SITE}/docs/how-it-works#known-limits`);
+    expect(await render("/docs/how-it-works")).toContain(' id="known-limits"');
+    // The author's page is there in markdown too, and the markdown links to that.
+    expect(links.filter((href) => !markdown.includes(`](${href})`))).toEqual([`${SITE}/blog/author`]);
+    expect(markdown).not.toMatch(/<[A-Z/]|undefined|add-sale/);
+  });
+
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
     const markdown = await markdownAt(`/blog/${slug}.md`);
 
@@ -568,12 +717,8 @@ describe("a page under /blog in markdown", () => {
       .map(wordsOf);
 
     expect(parts.length).toBeGreaterThan(50);
-
-    expect(markdown).toContain(
-      `## Written by ${AUTHOR.name}\n\nAt [Promptwatch](https://promptwatch.com), where I’m the founding engineer, `
-    );
-
-    expect(html).toMatch(/<p>At <a [^>]*href="https:\/\/promptwatch\.com"[^>]*>Promptwatch<\/a>, where I’m the founding engineer, /);
+    expect(markdown).toContain(`## Written by ${AUTHOR.name}\n\n${AUTHOR.story}\n`);
+    expect(html).toContain(`<p>${AUTHOR.story}</p>`);
     expect(parts.filter((part) => !text.includes(unmarked(part)))).toEqual([]);
     // Nothing is left of the components, the comments or the colors of the terminal.
     expect(markdown).not.toMatch(/<[A-Z/]|\{\/\*|export const|undefined|\\e\[/);
@@ -637,7 +782,7 @@ describe("the Worker", () => {
     return { ASSETS: { fetch } };
   }
 
-  const site = { "/": "the page", "/index.md": "the markdown" };
+  const site = { "/": "the page", "/index.md": "the markdown", "/docs/merge": "the docs", "/docs/merge.md": "the docs in markdown" };
 
   const ask = async (path: string, accept?: string, files: Record<string, string> = site): Promise<string> => {
     start.fetch.mockResolvedValue(new Response("rendered"));
@@ -646,18 +791,47 @@ describe("the Worker", () => {
     return (await worker.fetch(request, assets(files))).text();
   };
 
-  it("answers the homepage in HTML, and in markdown for who asks for that", async () => {
+  it("answers a page in HTML, and in markdown for who asks for that", async () => {
     expect(await ask("/")).toBe("the page");
     expect(await ask("/", "text/html,application/xhtml+xml,*/*;q=0.8")).toBe("the page");
     // As Claude Code asks.
     expect(await ask("/", "text/markdown, text/html, */*")).toBe("the markdown");
     expect(await ask("/?ref=x", "text/markdown")).toBe("the markdown");
+    expect(await ask("/docs/merge", "text/html")).toBe("the docs");
+    expect(await ask("/docs/merge?ref=x", "text/markdown, text/html, */*")).toBe("the docs in markdown");
     expect(start.fetch).not.toHaveBeenCalled();
   });
 
-  it("renders the homepage while the build has no file for it yet, and any other path", async () => {
+  it("answers in HTML when there is no markdown", async () => {
+    expect(await ask("/docs/merge", "text/markdown", { "/docs/merge": "the docs" })).toBe("the docs");
+  });
+
+  it("renders a page while the build has no file for it yet, and any other path", async () => {
     expect(await ask("/", undefined, {})).toBe("rendered");
+    expect(await ask("/docs/merge", undefined, {})).toBe("rendered");
     expect(await ask("/nowhere", "text/markdown")).toBe("rendered");
+  });
+
+  it("runs for every page, and caches are told that its answer depends on what the request asks for", async () => {
+    const { runWorkerFirst } = config.worker.assets;
+    const matches = (pattern: string, path: string) => new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(path);
+
+    const varying = [...readFileSync("public/_headers", "utf-8").matchAll(/^(\/.*)\n {2}Vary: Accept$/gm)].map(([, path]) => path);
+
+    const pages = [...(await fileAt("/sitemap.xml", "application/xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(
+      ([, url]) => new URL(url).pathname
+    );
+
+    expect(pages).toContain("/docs/merge");
+
+    for (const path of pages) {
+      for (const patterns of [runWorkerFirst, varying]) {
+        expect(
+          patterns.filter((pattern) => matches(pattern, path)),
+          path
+        ).not.toEqual([]);
+      }
+    }
   });
 });
 

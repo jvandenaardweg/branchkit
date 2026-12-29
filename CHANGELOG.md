@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/jvandenaardweg/branchkit/compare/v0.9.0...v0.10.0) (2026-12-29)
+
+
+### Features
+
+* **cli:** `branchkit run` warns when the branch has no database of its own, and still runs the command on the base. In the folder you cloned, `use-base` now remembers its choice for the branch, which turns the warning off ([#251](https://github.com/jvandenaardweg/branchkit/issues/251)) ([74d272c](https://github.com/jvandenaardweg/branchkit/commit/74d272cdb405e6f49ee353560d5879c8e02937d8))
+
+
+### Bug Fixes
+
+* **cli:** let `gh skill` of GitHub find the agent skill ([#223](https://github.com/jvandenaardweg/branchkit/issues/223)) ([65824ff](https://github.com/jvandenaardweg/branchkit/commit/65824ffa5d1b94ab34c2e0ca802aa562dd3b7cb9))
+* **cli:** say "Branchkit" instead of "the program" in messages ([#235](https://github.com/jvandenaardweg/branchkit/issues/235)) ([ef37f22](https://github.com/jvandenaardweg/branchkit/commit/ef37f22afbf96f13437afbe898a73b2f2bd4900b))
+
 ## [0.9.0](https://github.com/jvandenaardweg/branchkit/compare/v0.8.1...v0.9.0) (2026-12-28)
 
 

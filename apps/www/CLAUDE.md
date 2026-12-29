@@ -3,6 +3,15 @@
 The website. How it is built and deployed is in [README.md](README.md). The words for the databases, and
 how we write, are in `.claude/rules/writing.md`.
 
+## Every page is also there in Markdown
+
+An agent that asks for `text/markdown` gets the Markdown version of a page at the page's own address. The same text is at
+that address with `.md` behind it. This goes for every page, so a new page isn't done without it. What it needs is in
+[README.md](README.md#the-markdown-version-for-agents).
+
+Make both versions from the same source, so that they always say the same. Only the homepage's, `public/index.md`, is
+written by hand: change it along with the page.
+
 ## The example: a shop
 
 Every section, picture and guide tells the same story. Use it for anything new, and don't make up

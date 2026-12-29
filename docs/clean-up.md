@@ -1,7 +1,7 @@
 # Clean up the databases of deleted branches
 
-When you delete a branch or a worktree, its database stays on your server. `branchkit prune` finds those databases, and drops
-them after a yes.
+When you delete a branch or a worktree, its database stays on your Postgres server. `branchkit prune` finds those databases,
+and drops them after a yes.
 
 ## Drop what deleted branches left behind
 
@@ -30,6 +30,9 @@ it](merge.md) by the name of the deleted branch:
 ```bash
 branchkit merge new-cart
 ```
+
+You can leave this to your coding agent. It shows you the whole list first, and drops only the databases you agree to. It also
+asks about the database before it removes a worktree or a branch.
 
 To look without the question, use `branchkit prune --dry-run`. To drop only some, name them:
 `branchkit prune shop_dev_new_cart`.

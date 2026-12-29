@@ -6,19 +6,19 @@ with the `prose` classes of Tailwind on top), and deployed to **Cloudflare Worke
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
-Workers static assets. The Worker server entry stays as the fallback for anything not
-prerendered, so we can add dynamic routes later without changing the deploy model.
+Workers static assets. The Worker picks the HTML or [the Markdown](#the-markdown-version-for-agents) of a page, and
+renders anything not prerendered, so we can add dynamic routes later without changing the deploy model.
 
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
-who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
+who asked for less motion, they are simply finished. `parts.tsx` has what the other pages use too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
 `not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
 makes this page for every such visit, with status 404.
 
-`top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
+`top-bar.tsx` is the bar on top of every page. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
 are in that file: when a part of the homepage or of the docs gets another name, change them there too.
@@ -27,9 +27,22 @@ are in that file: when a part of the homepage or of the docs gets another name, 
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
 The image in link previews, `public/og.png`, has the title and the first sentence of the page, which are `HERO` in
-`commands.ts`, above a drawing in `scripts/scenes`. After changing those texts, run `pnpm article-images home`, look at the new
+`commands.ts`, next to a drawing from `scripts/drawings.mjs`. After changing those texts, run `pnpm article-images home`, look at the new
 image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article), which a page of the docs
 has too. GitHub's social preview is the same image, and has to be uploaded by hand in the settings of the repository.
+
+## The page about Branchkit
+
+`/about` says what Branchkit is, who makes it and why it exists. The footer of every page links to it. It's in
+`src/about`: the title is in `about.ts`, the four facts are in `facts.ts` and the story is in `story.mdx`. The page and
+its markdown version, `/about.md`, both come from those. The drawing in `floor.tsx` is worked out from a camera and the
+places of the databases, in two sizes, for a phone and for a desktop.
+
+The newest version on the page is the one in `apps/cli/package.json` when the site is built. So after a release it's
+the old one until the next deploy.
+
+Its image for link previews is `public/og/about.png`. After changing the title or the first sentence, run
+`pnpm article-images about`, as for [an article](#the-image-of-an-article).
 
 ## The blog
 
@@ -88,32 +101,38 @@ address and shows one with a new address again, so don't change a slug.
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. The author's page has
-`public/og/author.png`, with a drawing in `scripts/scenes`. `pnpm article-images` makes them all, and the one of the
-homepage (it needs Google Chrome). With the name of an image, such as `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's description, look at the
-new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file.
+`public/og/author.png`, and the page about Branchkit has `public/og/about.png`, each with a drawing. The drawings are in
+`scripts/drawings.mjs`, with the boxes, lines and icons of the pictures on the homepage.
+`pnpm article-images` makes them all, and the one of the homepage (it needs Google Chrome). With the name of an image, such as
+`pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's
+description, look at the new image and commit it. The build fails when an image is missing or has another text. The design is in
+`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file
+and the command that the page is about, from `COMMANDS` in the script.
 
 ## The docs
 
 `/docs` and the pages under it are the Markdown files in [`docs/`](../../docs), at the top of the repo. GitHub shows the same
 files, so their text is in one place. `src/docs/pages.ts` has what the file doesn't say: its address, its name in the menu,
-the title and description for search engines, and the day of its last change. Set `updated` after a real change to the text.
+the title and description for search engines, and when it last changed. Set `updated` after a real change to the text, with the
+time and its time zone.
 
 `docs-md.ts` turns a file into a page while the site is built:
 
 - The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
-- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
-  scrolls sideways where it doesn't fit.
+- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints. A line in it with two spaces or
+  more between words, or of a tree, keeps its columns and scrolls sideways where it doesn't fit. Any other line goes on below
+  itself. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
 - A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
   `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
   `/docs/images/merge.svg`, for the Markdown version.
 - A row of a table with only a first cell is a heading for the rows below it.
 
-The squares at the top are those of the blog in gray, so that the two look different.
+The green squares at the top are those of the blog. Every page has its own.
 
 Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
-add it to `pages.ts` and give it a route next to the others in `src/routes`. Then run `pnpm article-images` for its image. The
+add it to `pages.ts`, give it a route next to the others in `src/routes` and list it in `public/index.md`. Then add its command to
+`COMMANDS` in `scripts/article-images.mjs` and run `pnpm article-images` for its image. The
 tests fail when a file has no page, or when a link or its heading doesn't exist.
 
 ## Fonts
@@ -125,14 +144,19 @@ the list in `scripts/fonts.mjs`, run `pnpm fonts` and commit the new fonts.
 
 ## The markdown version for agents
 
-Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
-[`public/index.md`](./public/index.md). The same file is at `/index.md`, linked in the footer, and at
-`/llms.txt`. It is written by hand: change it along with the page or the CLI's commands. The build
-fails when its install command or requirements differ from the page.
+Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers every page with its Markdown
+version, at the address of the page itself. For `/` that is [`public/index.md`](./public/index.md), which is also at
+`/index.md`, linked in the footer, and at `/llms.txt`. It is written by hand: change it along with the page or the CLI's
+commands. The build fails when its install command or license differs from the page, or when it misses an article or a page
+of the docs.
 
 ```bash
-curl -H "Accept: text/markdown" https://branchkit.dev
+curl -H "Accept: text/markdown" https://branchkit.dev/docs/merge
 ```
+
+Every new page needs a Markdown version, with a route of its own next to that of the page. Only the pages under `/docs` share
+one. A page that isn't under `/blog` or `/docs` also needs a place in the sitemap, a line in `runWorkerFirst` in
+`cloudflare.config.ts` and one with `Vary: Accept` in `public/_headers`. The build or the tests fail when one of these is missing.
 
 The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
 (`describedby`) and to the docs in Markdown (`service-doc`).
@@ -140,8 +164,8 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
-Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+The Worker runs for every visit to a page and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that the pages answer with an
 error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
@@ -153,10 +177,10 @@ Each click on a copy button also asks for a small file at an address of its own.
 |---|---|
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
-| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and its menus. Until December 2026 this was `prompt-blog` |
+| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and of the page about Branchkit, and its menus. Until December 2026 this was `prompt-blog` |
 | `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
-| `blog`, `docs` | the end of the pages under `/blog`, and of those under `/docs` |
+| `blog`, `docs`, `about` | the end of the pages under `/blog`, of the first page of the docs (until 29 December 2026 of all of them), and of the page about Branchkit |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
 Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
@@ -222,6 +246,10 @@ pnpm exec cf deploy --dry-run   # build and check, without an account
 pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
 ```
+
+A deploy takes up to a minute to reach every server of Cloudflare. In that time a new page can ask a server for a script that only
+the new version has. `src/client.tsx` starts a page only once all of its scripts are there, so a reader keeps the prerendered page. A
+page that is new itself can still answer with a 404 in that minute.
 
 ### Telling search engines
 

@@ -1,7 +1,7 @@
 # Compare a branch's database with your dev database
 
-`branchkit diff` shows what is different in the database of a branch: new tables, other columns, and rows that were added,
-changed or deleted. Use it to check your own work, or to see what an agent did. It only reads, so you can run it at any
+`branchkit diff` shows what is different in the Postgres database of a branch: new tables, other columns, and rows that were
+added, changed or deleted. Use it to check your own work, or to see what an agent did. It only reads, so you can run it at any
 moment.
 
 It compares with your dev database, the one your main branch uses. In the output that is called `base`.
@@ -26,7 +26,7 @@ One table: branchkit diff products
 ```
 
 Here the branch `add-sale` added a product and lowered two prices. To see which prices, go on to the table, and then to one
-row.
+row. If an agent did the work, you can also ask it what it changed in the data. It then runs these commands for you.
 
 ## See what changed in one table
 

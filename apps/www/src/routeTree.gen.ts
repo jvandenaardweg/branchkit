@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as AboutDotmdRouteImport } from './routes/about[.]md'
 import { Route as BlogRouteImport } from './routes/blog'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
 import { Route as DocsRouteImport } from './routes/docs'
@@ -36,6 +38,7 @@ import { Route as DocsHowItWorksRouteImport } from './routes/docs_.how-it-works'
 import { Route as DocsInstallRouteImport } from './routes/docs_.install'
 import { Route as DocsJsonOutputRouteImport } from './routes/docs_.json-output'
 import { Route as DocsMergeRouteImport } from './routes/docs_.merge'
+import { Route as DocsPrismaAndDrizzleRouteImport } from './routes/docs_.prisma-and-drizzle'
 import { Route as DocsPromoteRouteImport } from './routes/docs_.promote'
 import { Route as DocsSettingsRouteImport } from './routes/docs_.settings'
 import { Route as DocsSharedIdsRouteImport } from './routes/docs_.shared-ids'
@@ -45,6 +48,16 @@ import { Route as DocsChar123pageChar125DotmdRouteImport } from './routes/docs_.
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutDotmdRoute = AboutDotmdRouteImport.update({
+  id: '/about.md',
+  path: '/about.md',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogRoute = BlogRouteImport.update({
@@ -182,6 +195,11 @@ const DocsMergeRoute = DocsMergeRouteImport.update({
   path: '/docs/merge',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsPrismaAndDrizzleRoute = DocsPrismaAndDrizzleRouteImport.update({
+  id: '/docs_/prisma-and-drizzle',
+  path: '/docs/prisma-and-drizzle',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsPromoteRoute = DocsPromoteRouteImport.update({
   id: '/docs_/promote',
   path: '/docs/promote',
@@ -211,6 +229,8 @@ const DocsChar123pageChar125DotmdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -237,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs/promote': typeof DocsPromoteRoute
   '/docs/settings': typeof DocsSettingsRoute
   '/docs/shared-ids': typeof DocsSharedIdsRoute
@@ -245,6 +266,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -271,6 +294,7 @@ export interface FileRoutesByTo {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs/promote': typeof DocsPromoteRoute
   '/docs/settings': typeof DocsSettingsRoute
   '/docs/shared-ids': typeof DocsSharedIdsRoute
@@ -280,6 +304,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -306,6 +332,7 @@ export interface FileRoutesById {
   '/docs_/install': typeof DocsInstallRoute
   '/docs_/json-output': typeof DocsJsonOutputRoute
   '/docs_/merge': typeof DocsMergeRoute
+  '/docs_/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs_/promote': typeof DocsPromoteRoute
   '/docs_/settings': typeof DocsSettingsRoute
   '/docs_/shared-ids': typeof DocsSharedIdsRoute
@@ -316,6 +343,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -342,6 +371,7 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/prisma-and-drizzle'
     | '/docs/promote'
     | '/docs/settings'
     | '/docs/shared-ids'
@@ -350,6 +380,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -376,6 +408,7 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/prisma-and-drizzle'
     | '/docs/promote'
     | '/docs/settings'
     | '/docs/shared-ids'
@@ -384,6 +417,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -410,6 +445,7 @@ export interface FileRouteTypes {
     | '/docs_/install'
     | '/docs_/json-output'
     | '/docs_/merge'
+    | '/docs_/prisma-and-drizzle'
     | '/docs_/promote'
     | '/docs_/settings'
     | '/docs_/shared-ids'
@@ -419,6 +455,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
+  AboutDotmdRoute: typeof AboutDotmdRoute
   BlogRoute: typeof BlogRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
   DocsRoute: typeof DocsRoute
@@ -445,6 +483,7 @@ export interface RootRouteChildren {
   DocsInstallRoute: typeof DocsInstallRoute
   DocsJsonOutputRoute: typeof DocsJsonOutputRoute
   DocsMergeRoute: typeof DocsMergeRoute
+  DocsPrismaAndDrizzleRoute: typeof DocsPrismaAndDrizzleRoute
   DocsPromoteRoute: typeof DocsPromoteRoute
   DocsSettingsRoute: typeof DocsSettingsRoute
   DocsSharedIdsRoute: typeof DocsSharedIdsRoute
@@ -459,6 +498,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about.md': {
+      id: '/about.md'
+      path: '/about.md'
+      fullPath: '/about.md'
+      preLoaderRoute: typeof AboutDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog': {
@@ -643,6 +696,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsMergeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/prisma-and-drizzle': {
+      id: '/docs_/prisma-and-drizzle'
+      path: '/docs/prisma-and-drizzle'
+      fullPath: '/docs/prisma-and-drizzle'
+      preLoaderRoute: typeof DocsPrismaAndDrizzleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/promote': {
       id: '/docs_/promote'
       path: '/docs/promote'
@@ -683,6 +743,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
+  AboutDotmdRoute: AboutDotmdRoute,
   BlogRoute: BlogRoute,
   BlogDotmdRoute: BlogDotmdRoute,
   DocsRoute: DocsRoute,
@@ -711,6 +773,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsInstallRoute: DocsInstallRoute,
   DocsJsonOutputRoute: DocsJsonOutputRoute,
   DocsMergeRoute: DocsMergeRoute,
+  DocsPrismaAndDrizzleRoute: DocsPrismaAndDrizzleRoute,
   DocsPromoteRoute: DocsPromoteRoute,
   DocsSettingsRoute: DocsSettingsRoute,
   DocsSharedIdsRoute: DocsSharedIdsRoute,

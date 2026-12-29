@@ -13,7 +13,6 @@ export const PERSON = {
   url: `${SITE}${AUTHOR_PATH}`,
   sameAs: [AUTHOR.url, AUTHOR.linkedin],
   jobTitle: AUTHOR.job,
-  worksFor: { "@type": "Organization", ...AUTHOR.company },
 };
 /** Who is behind the website. Google shows the logo, and wants it to be at least 112 pixels wide. */
 export const PUBLISHER = {

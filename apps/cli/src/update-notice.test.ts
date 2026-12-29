@@ -279,7 +279,7 @@ describe("a newer version", () => {
     running.version = "0.4.0";
 
     const text =
-      "Branchkit 0.4.0 is also a program that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
+      "Branchkit 0.4.0 also comes in a version that needs no Node, with pg_dump and pg_restore in it: `branchkit update` installs that.";
 
     const terminal = { color: true, interactive: true, loading: () => undefined };
 

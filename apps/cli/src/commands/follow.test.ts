@@ -80,6 +80,37 @@ describe("branchkit run on the base, without the server", () => {
     expect(await run()).toEqual({ said: [], values: [null, null] });
   });
 
+  it("warns on a branch that has no database, when the project has a base and git knows the main branch", async () => {
+    vi.stubEnv("DATABASE_URL", undefined);
+
+    const warning = expect.stringMatching(
+      /^warning: fix-tax has no database of its own, so it works on the base database shop_development\. /
+    );
+
+    git(repo, "switch", "-q", "-c", "fix-tax");
+    expect(await run()).toEqual({ said: [warning], values: [null, null] });
+
+    // Without a saved setup it goes by the env file, and not by a variable that can be a branch's.
+    const saved = await settingsPath(repo);
+
+    rmSync(saved);
+    vi.stubEnv("DATABASE_URL", url(DB));
+    expect((await run()).said).toEqual([]);
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${url("shop_development")}\n`);
+    expect((await run()).said).toEqual([warning]);
+    writeFileSync(join(repo, ".env"), "DATABASE_URL=postgres://db.example.com/shop\n");
+    expect((await run()).said).toEqual([]);
+
+    vi.stubEnv("DATABASE_URL", undefined);
+    writeSettings(saved, { envKey: "DATABASE_URL", url: url("shop_development") });
+    git(repo, "switch", "-q", "--detach");
+    expect((await run()).said).toEqual([]);
+    git(repo, "switch", "-q", "fix-tax");
+    git(repo, "branch", "-m", "main", "trunk");
+    git(repo, "config", "init.defaultBranch", "none");
+    expect((await run()).said).toEqual([]);
+  });
+
   it("leads what the env file or the shell still leads to a branch's database to the base, and nothing else", async () => {
     vi.stubEnv("DATABASE_URL", undefined);
     vi.stubEnv("TOOLS_URL", url("shop_dev_tools"));

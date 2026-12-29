@@ -1,4 +1,4 @@
-# Go back to an earlier state of your database
+# Save a checkpoint and go back to it
 
 Save a checkpoint before a migration, a seed or a big update. If it goes wrong, one command brings you back to that moment.
 And if you don't have a checkpoint, you can still give the branch a fresh copy of your dev database.
@@ -21,6 +21,9 @@ Branchkit writes the name with an underscore, because it becomes part of the nam
 
 The checkpoint is a full copy, kept beside the database, and you can save as many as you like. It has only the database and
 not your code, so it helps to commit your code first.
+
+A coding agent saves one by itself before a change that is hard to undo. You can also ask it to "save a checkpoint first", or to
+"go back to the checkpoint".
 
 To see which ones you have, run `branchkit checkpoint ls`:
 

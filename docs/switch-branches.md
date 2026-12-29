@@ -23,7 +23,8 @@ When you switch branches, this folder keeps using shop_dev_add_sale, also on the
 Add a git hook that switches the database along? [Y/n]
 ```
 
-Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`.
+Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`. If your coding agent
+makes the database, it asks you about the hook first, because that changes your clone.
 
 Now start your app with `branchkit run`:
 
@@ -78,6 +79,16 @@ follow from now on, run `branchkit hook install`.
 
 A switch never makes a database. You do that yourself with `branchkit new`, for the branches where you want one. All other
 branches in this folder use your dev database.
+
+If you only forgot to make one, `branchkit run` tells you. It warns when it starts a command on such a branch, and calls your dev
+database the base:
+
+```text
+warning: fix-tax has no database of its own, so it works on the base database shop_dev. `branchkit new` gives it one, `branchkit use-base` keeps it on the base without this warning
+```
+
+The command still runs, on your dev database. If that is what you want for this branch, run `branchkit use-base` on it once, and
+`run` doesn't warn there again.
 
 To put a branch back on your dev database, run `branchkit rm` on it. That drops the database of the branch.
 

@@ -4,12 +4,18 @@ With `--json`, a script or a coding agent can read the result of a command. Then
 goes on meanwhile is on stderr:
 
 ```bash
-branchkit describe add-sale "Add a sale price" --json
+branchkit describe add-sale "Add a sale price" --json | jq
 ```
 
 ```json
-{"database":"shop_dev_add_sale","description":"Add a sale price"}
+{
+  "database": "shop_dev_add_sale",
+  "description": "Add a sale price"
+}
 ```
+
+[`jq`](https://jqlang.org) only makes it easier to read here. Without it, the object is on one line. Leave it out in a script
+that goes by the [exit code](#when-something-goes-wrong), because after a pipe you get the exit code of `jq`.
 
 Nothing is asked. A command that would ask first refuses without `--yes`, so pass that once your user has agreed.
 
@@ -21,11 +27,15 @@ your main branch uses.
 A command that got nowhere prints why, a code to go by, and whether it refused:
 
 ```bash
-branchkit reset --json
+branchkit reset --json | jq
 ```
 
 ```json
-{"error":"nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this","code":"NEEDS_YES","refused":true}
+{
+  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this",
+  "code": "NEEDS_YES",
+  "refused": true
+}
 ```
 
 Go by the [`code`](#error-codes) and not by the text, which can change. The exit code says which kind of problem it is:
@@ -47,6 +57,20 @@ Some commands also end with 1 or 2 without an `error`. They then print their nor
 
 A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--help` and `--version` always print text, and
 `--version` gives a script only the number. `hook` and `feedback` are not here, as a script has no use for what they print.
+
+Go to a command:
+
+- Databases: [`new`](#new), [`describe`](#describe), [`reset`](#reset), [`use-base`](#use-base), [`env`](#env),
+  [`rm`](#rm), [`prune`](#prune), [`protect`](#protect-and-unprotect), [`unprotect`](#protect-and-unprotect),
+  [`checkpoint save`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
+  [`checkpoint restore`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm),
+  [`checkpoint rm`](#checkpoint-save-checkpoint-restore-and-checkpoint-rm), [`checkpoint ls`](#checkpoint-ls)
+- Looking: [`status`](#status), [`check`](#check), [`diff`](#diff), [`diff <table>`](#diff-table),
+  [`diff <table> <id>`](#diff-table-id), [`ls`](#ls-and-tree), [`tree`](#ls-and-tree)
+- Merging: [`merge`](#merge-and-sync), [`sync`](#merge-and-sync), [`merge --undo`](#merge---undo-and-sync---undo),
+  [`sync --undo`](#merge---undo-and-sync---undo), [`merge --list`](#merge---list-and-sync---list),
+  [`sync --list`](#merge---list-and-sync---list), [`promote`](#promote), [`promote --undo`](#promote---undo)
+- Setup and updates: [`config`](#config), [`init`](#init), [`update`](#update), [`changelog`](#changelog)
 
 ### Databases
 
