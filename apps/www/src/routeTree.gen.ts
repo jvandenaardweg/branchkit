@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as AboutDotmdRouteImport } from './routes/about[.]md'
 import { Route as BlogRouteImport } from './routes/blog'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
 import { Route as DocsRouteImport } from './routes/docs'
@@ -43,6 +45,16 @@ import { Route as DocsChar123pageChar125DotmdRouteImport } from './routes/docs_.
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutDotmdRoute = AboutDotmdRouteImport.update({
+  id: '/about.md',
+  path: '/about.md',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogRoute = BlogRouteImport.update({
@@ -198,6 +210,8 @@ const DocsChar123pageChar125DotmdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -230,6 +244,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -263,6 +279,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/about.md': typeof AboutDotmdRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
   '/docs': typeof DocsRoute
@@ -297,6 +315,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -329,6 +349,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -361,6 +383,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/about'
+    | '/about.md'
     | '/blog'
     | '/blog.md'
     | '/docs'
@@ -394,6 +418,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
+  AboutDotmdRoute: typeof AboutDotmdRoute
   BlogRoute: typeof BlogRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
   DocsRoute: typeof DocsRoute
@@ -432,6 +458,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about.md': {
+      id: '/about.md'
+      path: '/about.md'
+      fullPath: '/about.md'
+      preLoaderRoute: typeof AboutDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog': {
@@ -642,6 +682,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
+  AboutDotmdRoute: AboutDotmdRoute,
   BlogRoute: BlogRoute,
   BlogDotmdRoute: BlogDotmdRoute,
   DocsRoute: DocsRoute,

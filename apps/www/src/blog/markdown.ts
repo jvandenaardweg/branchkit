@@ -1,4 +1,4 @@
-/** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. */
+/** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. The page about Branchkit uses it too. */
 import { INSTALLS, SITE, WAYS_TO_INSTALL } from "../home/commands";
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, BLOG_NAME, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
 import type { Article } from "./articles";
@@ -12,7 +12,9 @@ interface Element {
 }
 
 /** Here each of these is only its name, where the page gets a component. */
-const COMPONENTS = Object.fromEntries(["H2", "H3", "Figure", "Install", "Table", "Ways", "Opening"].map((name) => [name, name]));
+const COMPONENTS = Object.fromEntries(
+  ["H2", "H3", "Figure", "Install", "Table", "Ways", "Opening", "Floor", "Rest"].map((name) => [name, name])
+);
 
 const all = (content: Content): Exclude<Content, Content[]>[] => (Array.isArray(content) ? content.flatMap(all) : [content]);
 const elements = (content: Content) => all(content).filter((part) => typeof part === "object");
@@ -117,14 +119,18 @@ function blocks(content: Content, url: string): string[] {
           .join("\n");
       }
       default: {
-        // A fragment, and what is around a part of the article. Text in the middle of a line is not for here.
-        return typeof type === "symbol" || type === "Opening" ? blocks(props.children, url) : [];
+        // A fragment, and what is around a part of the text. Text in the middle of a line is not for here, and neither is a drawing.
+        return typeof type === "symbol" || type === "Opening" || type === "Rest" ? blocks(props.children, url) : [];
       }
     }
   });
 }
 
-const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
+/** The text of an .mdx file for the page at `url`, one part at a time. Not drawn by React: only what it would draw. The names in COMPONENTS are not components, so their type is wrong. */
+export const partsOf = (text: typeof import("*.mdx"), url: string) =>
+  blocks((text.default as unknown as (props: object) => Content)({ components: COMPONENTS }), url);
+
+export const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
 
 /** The address of the markdown of an article. */
 const addressOf = ({ slug }: Article) => SITE + markdownPath(articlePath(slug));
@@ -136,8 +142,6 @@ const card = (article: Article) =>
 export function articleMarkdown(article: Article, text: typeof import("*.mdx")) {
   const { slug, title, description, published, updated } = article;
   const url = SITE + articlePath(slug);
-  // Not drawn by React: only what it would draw. The names in COMPONENTS are not components, so their type is wrong.
-  const content = (text.default as unknown as (props: object) => Content)({ components: COMPONENTS });
   const changed = wasUpdated(article) ? ` · Updated on ${dayOf(updated)}` : "";
 
   return join([
@@ -145,7 +149,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
     description,
     `By [${AUTHOR.name}](${SITE}${markdownPath(AUTHOR_PATH)}), creator of Branchkit · Published on ${dayOf(published)}${changed}`,
     `From ${url}`,
-    ...blocks(content, url),
+    ...partsOf(text, url),
     `## Written by ${AUTHOR.name}`,
     AUTHOR.story,
     "## Read next",

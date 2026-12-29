@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ABOUT } from "./about/about";
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
 import { ALL_PAGES, curly, fileOf, imageName, linkOf, markdownOf, PAGES } from "./docs/pages";
 import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
@@ -212,6 +213,44 @@ describe("a page", () => {
     expect([...html.matchAll(/ a-card[^>]*href="\/blog\/(.*?)"/g)].map(([, slug]) => slug)).toEqual(ALL.map(({ slug }) => slug));
   });
 
+  it("says what Branchkit is, who makes it and which version is the newest", async () => {
+    const html = await render("/about");
+
+    expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe("About Branchkit: why it was built, and who makes it");
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/about"/>`);
+    expect(html).toContain('<meta property="og:type" content="website"/>');
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og/about.png"/>`);
+    expect(html).toContain(`<meta property="og:image:alt" content="${ABOUT.title} ${ABOUT.what}"/>`);
+    expect(html).toContain('<a href="/blog/author" rel="author">More about Jordy</a>');
+
+    expect(structured(html)).toMatchObject([
+      {
+        "@type": "AboutPage",
+        url: `${SITE}/about`,
+        isPartOf: { "@id": `${SITE}/#website` },
+        mainEntity: { ...publisher, description: ABOUT.what, founder: author },
+      },
+    ]);
+
+    const { version } = JSON.parse(readFileSync(`${import.meta.dirname}/../../cli/package.json`, "utf-8"));
+    const [, facts] = html.match(/<dl class="facts">(.*?)<\/dl>/) ?? [];
+
+    expect([...facts.matchAll(/<dt>(.*?)<\/dt><dd>(?:<a [^>]*>)?([^<]*)/g)].map(([, name, value]) => [name, value])).toEqual([
+      ["License", "Apache-2.0"],
+      ["Runs on", "macOS and Linux"],
+      ["Works with", "Postgres 13 to 19"],
+      ["Newest version", version],
+    ]);
+  });
+
+  it("links to the page about Branchkit from every page", async () => {
+    for (const path of ["/", "/about", "/docs", "/blog", "/blog/author", `/blog/${ALL[0].slug}`]) {
+      const [, footer] = (await render(path)).match(/<footer(.*?)<\/footer>/s) ?? [];
+
+      expect(footer).toContain('<a href="/about">About</a>');
+    }
+  });
+
   it("says that it doesn't exist, and does not pass for the homepage then", async () => {
     const html = await render("/nowhere");
 
@@ -263,6 +302,7 @@ it("has every page in the sitemap, and says when an article last changed and whe
 
   expect(found.map(([, address, changed]) => [address, changed])).toEqual([
     [`${SITE}/`, undefined],
+    [`${SITE}/about`, undefined],
     [`${SITE}/blog`, newest],
     [`${SITE}/blog/author`, newest],
     ...ALL_PAGES.map(({ path, updated }) => [SITE + path, updated]),
@@ -516,7 +556,7 @@ describe("the feed", () => {
   });
 });
 
-describe("a page under /blog in markdown", () => {
+describe("a page in markdown", () => {
   const markdownAt = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
 
   /** The words, without tags, or without what makes it markdown. */
@@ -536,7 +576,7 @@ describe("a page under /blog in markdown", () => {
   const unmarked = (markdown: string) => markdown.replaceAll(/\]\([^)]+\)|[`\\[]/g, "").replaceAll(/\s+/g, " ");
 
   it("is linked from the page and its head", async () => {
-    for (const path of ["/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+    for (const path of ["/about", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       const html = await render(path);
 
       expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
@@ -562,6 +602,34 @@ describe("a page under /blog in markdown", () => {
     expect(story.length).toBeGreaterThan(100);
     expect(unmarked(markdown)).toContain(wordsOf(story));
     expect(await markdownAt(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
+  });
+
+  it("has all the text of the page about Branchkit", async () => {
+    const markdown = await markdownAt("/about.md");
+
+    expect(markdown).toMatch(/^# One dev database wasn’t enough\.\n\nBranchkit gives /);
+    expect(markdown).toContain(`By [${author.name}](${SITE}/blog/author.md), creator of Branchkit\n`);
+    const [, main] = (await render("/about")).match(/<main id="main">(.*)<\/main>/s) ?? [];
+
+    const parts = ["h1", "h2", "p", "dt", "dd"]
+      .flatMap((tag) => [...main.matchAll(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`, "gs"))])
+      .map(([, part]) => wordsOf(part))
+      // The author, who is a link in the markdown.
+      .filter((part) => !part.startsWith(author.name));
+
+    expect(parts).toHaveLength(17);
+    const text = unmarked(markdown);
+
+    expect(parts.filter((part) => !text.includes(part))).toEqual([]);
+    // All the links too, and nothing of the components or the drawing.
+    const links = [...main.matchAll(/ href="(.*?)"/g)].map(([, href]) => new URL(href, SITE).href);
+
+    expect(links).toHaveLength(5);
+    expect(links).toContain(`${SITE}/docs/how-it-works#known-limits`);
+    expect(await render("/docs/how-it-works")).toContain(' id="known-limits"');
+    // The author's page is there in markdown too, and the markdown links to that.
+    expect(links.filter((href) => !markdown.includes(`](${href})`))).toEqual([`${SITE}/blog/author`]);
+    expect(markdown).not.toMatch(/<[A-Z/]|undefined|add-sale/);
   });
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {

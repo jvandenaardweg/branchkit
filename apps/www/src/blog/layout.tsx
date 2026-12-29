@@ -12,14 +12,14 @@ import "./blog.css";
 interface LayoutProps {
   children: ReactNode;
   path: string;
-  place: "blog" | "docs";
+  place: "blog" | "docs" | "about";
   /** Starts the pictures, on pages that can have them. */
   pictures?: Parameters<typeof startAll>[0][string];
   /** Where "Skip to content" goes. */
   content?: string;
 }
 
-/** The bar at the top, the footer and the buttons of every page under /blog and /docs. */
+/** The bar at the top, the footer and the buttons of every page but the homepage. */
 export function Layout({ children, path, place, pictures, content = "main" }: LayoutProps) {
   useEffect(() => startAll({ ...(pictures && { pictures }), copy: startCopy }), [pictures]);
 

@@ -10,6 +10,7 @@ import "./home.css";
 
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
+import { AboutPage } from "../about/page";
 import { ARTICLES } from "../blog/articles";
 import { ArticlePage, BlogPage } from "../blog/page";
 import * as text from "../blog/postgres-database-per-git-worktree.mdx";
@@ -361,6 +362,9 @@ describe("the bar", () => {
     expect(here()).toEqual(["/docs page"]);
     await open(<DocsPage page={PAGES.merge} text={merge} />);
     expect(here()).toEqual(["/docs true"]);
+    // The page about Branchkit is not in the bar.
+    await open(<AboutPage />);
+    expect(here()).toEqual([]);
   });
 
   it("has a quiet button next to the large ones of the homepage, and shows where it ends after a scroll", async () => {
