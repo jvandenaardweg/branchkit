@@ -30,5 +30,8 @@ table says that it is one ("products table").
   (`payments`, `pricing`). Write `git checkout -b`, not `git switch`.
 - In the picture at the top, a branch name has room for 8 characters on phones.
 
+JSON in an article always has one field per line. For output, end the command with `| jq`, so that the
+reader sees the same. A test fails on JSON that is written in another way.
+
 The pictures on `/library` (`src/home/blocks.tsx`) are older and use other names. Change those to
 the shop when you put one on the page.

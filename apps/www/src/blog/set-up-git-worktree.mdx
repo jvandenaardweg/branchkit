@@ -75,14 +75,31 @@ The worktree of `add-sale` gets the code. The packages and `.env` stay behind in
 
 A copied `.env` has the same `DATABASE_URL`, so the worktree writes to your dev database, the one that your main branch uses. Nothing warns you about that.
 
-In the shop, the Notebook costs 15.00 and the Stapler 8.00. The agent on `add-sale` lowers them to 12.00 and 6.00, to test its work. Now ask the app in your main folder, where nobody changed anything:
+In the shop, the Notebook costs 15.00 and the Stapler 8.00. The agent on `add-sale` lowers them to 12.00 and 6.00, to test its work. Now ask the app in your main folder, where nobody changed anything. `jq` only makes the answer easier to read:
 
 ```sh
-curl localhost:3000/products
+curl -s localhost:3000/products | jq
 ```
 
 ```ansi
-[{"name":"Pencil","price":"3.00"},{"name":"Notebook","price":"\e[31m12.00\e[0m"},{"name":"Stapler","price":"\e[31m6.00\e[0m"},{"name":"Tape","price":"2.00"}]
+[
+  {
+    "name": "Pencil",
+    "price": "3.00"
+  },
+  {
+    "name": "Notebook",
+    "price": "\e[31m12.00\e[0m"
+  },
+  {
+    "name": "Stapler",
+    "price": "\e[31m6.00\e[0m"
+  },
+  {
+    "name": "Tape",
+    "price": "2.00"
+  }
+]
 ```
 
 Prices are easy to put back. A migration is worse: when an agent on `fix-tax` renames the column `price` to `net_price`, the app breaks in every folder that still asks for `price`. And if you use Prisma, it may want to [reset your database](/blog/prisma-reset-keep-your-data) at the next migration.

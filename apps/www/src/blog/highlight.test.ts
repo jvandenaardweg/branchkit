@@ -1,4 +1,6 @@
 /** How the build colors the code in the articles. */
+import { readdirSync, readFileSync } from "node:fs";
+
 import rehypeShiki from "@shikijs/rehype";
 import { expect, it } from "vitest";
 
@@ -71,4 +73,35 @@ it("shows the colors that a terminal prints", async () => {
     "error: (#ef6a5a whole)",
     'column "price" does not exist',
   ]);
+});
+
+const parse = (code: string): unknown => {
+  try {
+    return JSON.parse(code);
+  } catch {
+    return undefined;
+  }
+};
+
+const ARTICLES = readdirSync(import.meta.dirname).filter((file) => file.endsWith(".mdx"));
+
+it.each(ARTICLES)("shows the JSON in %s with one field per line", (file) => {
+  const source = readFileSync(`${import.meta.dirname}/${file}`, "utf8");
+
+  const blocks = [...source.matchAll(/^( *)```\w+\n(.*?)^\1```/gms)].map(([, indent = "", code = ""]) =>
+    code
+      .replaceAll(new RegExp(`^${indent}`, "gm"), "")
+      .replaceAll(/\\e\[\d+m/g, "")
+      .trim()
+  );
+
+  expect(blocks.length).toBeGreaterThan(0);
+
+  for (const code of blocks) {
+    const json = parse(code);
+
+    if (typeof json === "object") {
+      expect(code).toBe(JSON.stringify(json, null, 2));
+    }
+  }
 });
