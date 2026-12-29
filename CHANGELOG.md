@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/jvandenaardweg/branchkit/compare/v0.9.0...v0.10.0) (2026-12-29)
+
+
+### Features
+
+* **cli:** warn when run uses the base on a branch without a database ([#251](https://github.com/jvandenaardweg/branchkit/issues/251)) ([74d272c](https://github.com/jvandenaardweg/branchkit/commit/74d272cdb405e6f49ee353560d5879c8e02937d8))
+
+
+### Bug Fixes
+
+* **cli:** let GitHub's gh skill find the agent skill ([#223](https://github.com/jvandenaardweg/branchkit/issues/223)) ([65824ff](https://github.com/jvandenaardweg/branchkit/commit/65824ffa5d1b94ab34c2e0ca802aa562dd3b7cb9))
+* **cli:** say branchkit where the cli said program ([#235](https://github.com/jvandenaardweg/branchkit/issues/235)) ([ef37f22](https://github.com/jvandenaardweg/branchkit/commit/ef37f22afbf96f13437afbe898a73b2f2bd4900b))
+
 ## [0.9.0](https://github.com/jvandenaardweg/branchkit/compare/v0.8.1...v0.9.0) (2026-12-28)
 
 
