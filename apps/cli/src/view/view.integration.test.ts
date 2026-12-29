@@ -1061,16 +1061,25 @@ suite("the interactive view against a real Postgres", () => {
     const releases = await startReleases("0.3.1");
 
     try {
-      releases.publish("0.4.0", "## 0.4.0\n### Features\n* one new thing");
+      releases.publish("0.4.0", `## 0.4.0\n### Features\n${"* one new thing\n".repeat(20)}* the last one`);
 
-      const { frames, last } = await view(project.feature, [
-        (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("update to 0.4.0")),
-        // Another key is not about the update.
-        ...key("x", "y"),
-        (shown) => expect(shown.join("")).not.toContain("- one new thing"),
-        ...key("v", "y"),
-        (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("updated to 0.4.0")),
-      ]);
+      const { frames, last } = await view(
+        project.feature,
+        [
+          (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("update to 0.4.0")),
+          // Another key is not about the update.
+          ...key("x", "y"),
+          (shown) => expect(shown.join("")).not.toContain("- one new thing"),
+          // The end of the list is below what fits.
+          ...key("v"),
+          (shown) => expect(shown.at(-1)).not.toContain("- the last one"),
+          ...key("end", "up", "down"),
+          (shown) => expect(shown.at(-1)).toContain("- the last one"),
+          ...key("y"),
+          (shown) => vi.waitFor(() => expect(shown.at(-1)).toContain("updated to 0.4.0")),
+        ],
+        { rows: 16 }
+      );
 
       expect(frames.some((frame) => frame.includes("- one new thing"))).toBe(true);
       expect(last).toContain("updated to 0.4.0 — quit and start branchkit again to use it");

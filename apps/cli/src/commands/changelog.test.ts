@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownChangelog, type VersionChanges } from "../changelog";
@@ -76,5 +78,24 @@ describe("branchkit changelog", () => {
     });
 
     expect(JSON.parse((await cli("changelog", "99.0.0", "--json")).out)).toEqual({ from: "99.0.0", to: "0.2.0", changes: [] });
+  });
+
+  it("lays it out for a person at a terminal, and gives a script and an agent plain lines", async () => {
+    const plain = (await cli("changelog", "0.1.0")).out;
+    const atTerminal = async (columns: number, color = false) => (await invoke(["changelog", "0.1.0"], { color, columns })).out;
+
+    for (const columns of [80, 50]) {
+      const [out, colored] = [await atTerminal(columns), await atTerminal(columns, true)];
+
+      expect(out).toMatch(/^! Breaking in \d/);
+      expect(out).toContain("\n0.1.1  2026-12-22\n  Fixed (1)\n  - make the install script shorter");
+      expect(Math.max(...out.split("\n").map((line) => line.length))).toBeLessThanOrEqual(columns);
+      expect(colored).toContain("\u001B[");
+      expect(stripVTControlCharacters(colored)).toBe(out);
+    }
+
+    vi.stubEnv("CLAUDECODE", "1");
+    expect(await atTerminal(80, true)).toBe(plain);
+    expect(plain).toMatch(/^Breaking changes:\n- /);
   });
 });

@@ -137,6 +137,8 @@ function agentSession(): string | undefined {
   return name && `${name}=${process.env[name]}`;
 }
 
+export const runsForAgent = (): boolean => agentSession() !== undefined;
+
 /** Keep which version runs. Returns what is remembered. */
 function noteVersion(): Seen {
   const seen = readSeen();

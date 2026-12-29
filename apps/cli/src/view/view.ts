@@ -20,7 +20,6 @@ import { type EnvState, envState } from "../env-state";
 import { editField, type Field } from "../field";
 import { type Globals, type Io, progress, silent } from "../io";
 import { type Activity, applyEvent, busyLines, failureText, howFar, startActivity } from "../output/activity";
-import { changeLines } from "../output/changelog-lines";
 import { FRAME_MS, loadingLine, whileLoading } from "../output/loading";
 import { DONE } from "../output/merge-lines";
 import { tableView } from "../output/table-view";
@@ -57,8 +56,9 @@ import {
   planLines,
   type PlanView,
   type Prompt,
+  scrolledTo,
   toolsIssueText,
-  updateLines,
+  updatePage,
 } from "./frame";
 import { planFor } from "./plans";
 
@@ -549,11 +549,26 @@ export async function interact(context: CliContext, terminal: Terminal, opening?
       return;
     }
 
-    const changes = changeLines(changesIn(release));
+    const shown = { changes: changesIn(release), version: release.version };
+    const place = { fits: 1, top: 0 };
 
-    const key = await showPage(() =>
-      updateLines({ notes: changes, version: release.version }, VERSION, terminal.color, terminal.columns(), terminal.rows())
-    );
+    const changes = (): string[] => {
+      const { lines, ...drawn } = updatePage(shown, VERSION, terminal.color, terminal.columns(), terminal.rows(), place.top);
+
+      // Where the page really is: a scroll past the end stops there.
+      Object.assign(place, drawn);
+
+      return lines;
+    };
+
+    let key: Key;
+    let to: number | null;
+
+    do {
+      key = await showPage(changes);
+      to = scrolledTo(key, place);
+      place.top = to ?? place.top;
+    } while (to !== null);
 
     if (key.name !== "y") {
       prompt = hint("not updated");
