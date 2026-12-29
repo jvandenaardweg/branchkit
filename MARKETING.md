@@ -140,3 +140,6 @@ More is on the [author page](https://branchkit.dev/blog/author).
 
 The terminal shows a real session, made easier to read: some lines are left out, the comments are added, and `branchkit ls` has
 its last details in columns.
+
+To change how it looks, edit [`draw-terminal.mjs`](marketing/draw-terminal.mjs) and run `node marketing/draw-terminal.mjs`. To
+record the commands again, such as for a new version, run `marketing/record-session.sh` first.
