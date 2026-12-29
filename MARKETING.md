@@ -18,7 +18,10 @@ you have to, but keep the words for what Branchkit is. The words we use for the 
 
 ### One line
 
-> Give every git branch or worktree its own copy of your local Postgres database, then diff and merge the data back.
+> Free, open source database branching for your local Postgres. Clone your dev database per git branch or worktree. Made for
+> AI agents.
+
+This is also the description of the repo on GitHub, so change both together.
 
 ### Short description, 50 words
 
