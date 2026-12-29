@@ -6,8 +6,9 @@ export default defineConfig({
     compatibilityDate: "2026-01-01",
     compatibilityFlags: ["nodejs_compat"],
     entrypoint: "./src/worker.ts",
-    // Only the homepage: it answers in HTML or markdown. Everything else is served without the Worker.
-    assets: { runWorkerFirst: ["/"] },
+    // The pages: they answer in HTML or markdown. Don't exclude their .md files with "!": then the dev server can't make those,
+    // and a wrong address gets an empty answer.
+    assets: { runWorkerFirst: ["/", "/about", "/blog*", "/docs*"] },
     env: { ASSETS: bindings.assets() },
     // The first deploy puts the site live here: Cloudflare adds the DNS record and certificate.
     domains: ["branchkit.dev"],

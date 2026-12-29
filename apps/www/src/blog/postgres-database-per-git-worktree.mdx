@@ -145,7 +145,7 @@ With several agents, you do this for each of them. For every copy, everything th
 
 <H2 id="branchkit">Let Branchkit copy the database for you</H2>
 
-Branchkit copies your dev database and puts the new address in `.env`, with one command. Your app can stay on, and your other agents can go on working, because Branchkit copies from a snapshot that nothing else connects to.
+Branchkit copies your dev database and puts the new address in `.env`, with one command. Your app can stay on, and your other agents can go on working, because Branchkit copies from [a snapshot](/docs/how-it-works#why-there-is-a-snapshot) that nothing else connects to.
 
 </Opening>
 
@@ -171,7 +171,7 @@ From now on, an agent asks you a question before it changes your dev database: a
 
 We tried both ways twice, each time with two Claude Code agents at once: one for the rename, and one for a new column. On one shared database, the agent with the rename stopped halfway, because its migration would break the other apps. With Branchkit both finished, each in a database of its own, and `shop_dev` didn’t change.
 
-Agents know when to ask from Branchkit’s skill, a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
+Agents know when to ask from [Branchkit’s skill](/docs/ai-agents), a short text that Claude Code, Codex and others read. If an agent makes the worktree itself, tell it to copy your `.env` there first. Git leaves that file out, and `branchkit new` only adds the address of the database, not your other settings.
 
 <H3 id="new">Start a branch with its own database</H3>
 
@@ -229,7 +229,7 @@ shop_dev_add_sale into shop_dev
 
 After your yes, it ends with `merged shop_dev_add_sale into shop_dev`. What was added to your dev database in the meantime stays there. If both sides changed the same price, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes the merge back.
 
-Merging data is still experimental. A new row can stay behind, for example, when your dev database already used its id for another one. The [documentation about merging](https://github.com/jvandenaardweg/branchkit/blob/main/docs/merge.md) says what to do then.
+Merging data is still experimental. A new row can stay behind, for example, when your dev database already used its id for another one. The [documentation about merging](/docs/merge) says what to do then.
 
 <Figure of="changed-rows" title="Only the rows you changed">
 
@@ -239,7 +239,7 @@ The two lower prices go to your dev database. Its other rows stay as they are.
 
 <H3 id="clean">Delete the databases you no longer need</H3>
 
-`branchkit prune` deletes the databases of worktrees that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Then stop the app in the worktree, and run this in the folder of your main branch:
+`branchkit prune` deletes the [databases of worktrees](/docs/clean-up) that are gone. If you merged the data of one, first read what `branchkit merge` reported: rows that stayed behind are only in the branch’s copy. Then stop the app in the worktree, and run this in the folder of your main branch:
 
 ```sh
 git worktree remove ../shop-add-sale
@@ -253,7 +253,8 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 Copying by hand is enough if you rarely work on two branches at the same time. Use Branchkit if you do that often, if several agents work for you, or if you want the data of a branch back in your dev database.
 
 <Table
-  caption="What you do for every branch"
+  caption="Copying by hand and Branchkit, step by step"
+  firstColumn="What you do for every branch"
   head={["By hand", "With Branchkit"]}
   rows={[
     [

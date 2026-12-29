@@ -8,7 +8,7 @@
 
 /**
  * What went wrong, for a program: the `code` next to an error in the CLI's `--json`. A script goes by these, so one never gets
- * another name or meaning. Its README says what each means, and a test holds the two together.
+ * another name or meaning. docs/json-output.md says what each means, and a test holds the two together.
  */
 export const ERROR_CODES = [
   "ALREADY_EXISTS",

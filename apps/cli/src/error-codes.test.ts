@@ -17,9 +17,9 @@ const sources = new Map(
   )
 );
 
-it("has every code in the README, and no other", () => {
-  const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
-  const [, section] = /\n### Error codes\n(.*?)\n## /s.exec(readme) as RegExpExecArray;
+it("has every code in docs/json-output.md, and no other", () => {
+  const page = readFileSync(join(root, "docs", "json-output.md"), "utf8");
+  const [, section] = /\n## Error codes\n(.*)/s.exec(page) as RegExpExecArray;
 
   const documented = [...section.matchAll(/^\| (`[^|]+) \|/gm)].flatMap(([, codes]) =>
     [...codes.matchAll(/`([^`]+)`/g)].map(([, code]) => code)

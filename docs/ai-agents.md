@@ -1,40 +1,169 @@
-# Branchkit with AI agents
+# Use Branchkit with AI agents
 
-The install script adds a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub
-Copilot. A skill is a file with instructions that the agent reads when it needs them.
+Several agents can work on one project at once, each on its own branch. They still share your dev database, the one your main
+branch uses. When the agent on `fix-tax` renames the column `price` to `net_price`, the code on `add-sale` still asks for
+`price`, and breaks. The agent there then looks for a bug that isn't in its code.
 
-With it, your agent:
+With Branchkit, every agent works on its own copy. The rename reaches nobody else until you merge it, and your own data stays
+as it is.
 
-- asks you once before it changes the database: a branched database, or the shared one? The shared
-  one is your dev database.
-- takes a branched one when nobody can answer, for example in a scheduled run, and tells you.
-- saves a checkpoint before a risky change, and goes back to it when the change goes wrong.
-- never merges a branch's data into your dev database unless you ask for it.
+## Set it up
 
-You can [read the skill](../apps/cli/skills/branchkit/SKILL.md), or print it with `branchkit skill`.
+The [install script](install.md) adds a skill, a file with instructions that agents read when they need them. It works with
+Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot. If you don't have Branchkit yet, paste this into
+your agent, and it does the rest:
 
-## Help your agent remember
+```markdown
+Install the branchkit CLI with
+`curl -fsSL https://branchkit.dev/install.sh | sh`,
+then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
+```
 
-An agent decides by itself when to read a skill, so it can miss the question. `branchkit init` asks
-once whether you use a coding agent. A yes installs the skill and adds two things that help:
+### Help your agent remember
 
-- a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents read in
-  every session
-- permission for Claude Code to run a few safe commands, such as `new`, `status` and `diff`, without
-  asking you each time
+An agent decides by itself when to read a skill, so it can miss the moment. Run this in your project, and say yes when it
+asks whether you use a coding agent:
 
-## Share the skill with your team
+```bash
+branchkit init
+```
 
-You can add only the skill, for example to a repo that you share:
+That adds two things. The first is a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents
+read in every session. Commit it, and your team has it too. The second lets Claude Code run [a few safe
+commands](#what-claude-code-may-run-without-asking) without asking you each time.
+
+## What a session looks like
+
+This is a real session with Claude Code in a worktree for `fix-tax`, shortened. You ask for a change as you always do:
+
+> Rename the column price of products to net_price, because our prices are without tax.
+
+The agent sees that this needs a migration and that nobody chose a database yet. So it asks, before it changes a file:
+
+> Renaming products.price to net_price needs a migration on your local Postgres. Should it run on a branched database, which
+> only this branch (fix-tax) uses, or on the shared shop_dev, which every checkout uses?
+
+You choose the branched one. It then changes the code, and runs these commands along the way:
+
+```bash
+branchkit new
+branchkit describe "rename products.price to net_price"
+branchkit run -- npm run db:migrate
+branchkit diff
+branchkit run -- npm run dev
+branchkit check
+```
+
+It makes the copy and says what the branch is about. Then it runs the migration on the copy, looks at what changed, starts the
+app and checks that the app really uses the copy. At the end it reports:
+
+> `products.price` is now `net_price`, in the code and in this branch's own database, `shop_dev_fix_tax`. I didn't change the
+> shared `shop_dev`, and nothing is committed yet.
+
+## What you can ask your agent
+
+You don't have to know the commands. Say what you want:
+
+| You say | Your agent does this |
+|---|---|
+| "Undo that migration" | It goes back to the [checkpoint](checkpoints.md) that it saved before a risky change. |
+| "What did you change in the data?" | It [compares the branch](compare-databases.md) with your dev database, with `branchkit diff`. |
+| "Start from the data of `add-sale`" | It [copies that database](checkpoints.md#start-from-another-branch) instead of your dev database, with `branchkit new --from add-sale`. |
+| "Bring these rows to my dev database" | It shows what a [merge](merge.md) would write, and merges after your yes. |
+| "Clean up after the branches I deleted" | It shows [which databases would go](clean-up.md), and drops the ones you agree to. |
+| "Which branch was about the sale price?" | It [looks for that word](find-branches.md#find-a-branch-again), with `branchkit ls sale`. |
+
+## Run several agents at once
+
+Give each agent a worktree of its own:
+
+```bash
+git worktree add -b add-sale ../shop-add-sale
+git worktree add -b fix-tax ../shop-fix-tax
+```
+
+Start an agent in each folder. When its work touches the database, it runs `branchkit new` there after your yes, so each one
+gets its own copy. Meanwhile you can see what they do:
+
+- `branchkit ls` shows [what each one is about](find-branches.md#what-a-branch-is-about).
+- `branchkit diff add-sale` shows [what one of them changed](compare-databases.md).
+
+## When it asks you
+
+- Before it changes the database for the first time, it asks which one to use: "a branched database, or the shared one?" A
+  branched database is a copy for this branch only. The shared one is your dev database.
+- Before a merge, a promote or a drop, it shows you what that would do.
+- It never merges a branch's data into your dev database unless you ask for it.
+
+If an agent skips the first question, `branchkit run` stops it. In a worktree where nobody chose yet, it exits with 2 and
+tells the agent what to ask you.
+
+You can [read the skill](../apps/cli/skills/branchkit/SKILL.md) yourself, or print it with `branchkit skill`.
+
+## What your agent does by itself
+
+Once the branch has its own database, your agent starts your app, your migrations and your tests on that one. Before a change
+that is hard to undo it saves a [checkpoint](checkpoints.md), so it can go back when that goes wrong.
+
+When nobody can answer, for example in a scheduled run, it takes a database of its own and tells you.
+
+## If your agent can't reach Postgres
+
+Some agents run commands in a sandbox without network access, and then they can't reach your local Postgres either. Branchkit
+says so when that is why it can't connect. Let the agent run it outside its sandbox, or let the sandbox connect. In Codex
+that is a setting in `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+## Install the skill yourself
+
+If you installed Branchkit without the skill, or removed it, this puts it back:
+
+```bash
+branchkit skill install
+```
+
+The skill is part of Branchkit, so it always fits the version that you have, and `branchkit update` updates it too.
+
+### Share the skill with your team
+
+You can also add only the skill, for example to a repo that you share:
 
 ```bash
 npx skills add jvandenaardweg/branchkit
 ```
 
-The skill runs the `branchkit` command, so everyone who uses it needs
-[that installed](../README.md#install) too.
+The skill runs the `branchkit` command, so everyone who uses it has to [install that](install.md) too. This gets the newest
+skill from GitHub, which can name commands that your version doesn't have yet. Update it with `npx skills update branchkit`,
+as `branchkit update` may leave it as it is.
 
-## If your agent can't reach Postgres
+## Details
 
-Some agents run commands in a sandbox without network access, and then they can't reach your local
-Postgres either. The [reference](../apps/cli/README.md#agent-skill) shows how to allow it.
+### What Claude Code may run without asking
+
+`branchkit init` adds rules to `~/.claude/settings.json` for commands that can't lose anything: `new`, `use-base`, `env`,
+`status`, `check`, `diff`, `ls`, `tree`, `checkpoint ls`, `changelog` and `update --check`, bare or with `--json`.
+
+Claude Code still asks for everything that drops or replaces data, and for `run`, which can start any command. It also asks
+for other options, because `--url` or `--worktree` would point a command somewhere else. There is one exception. If you
+turned on [`auto-prune`](clean-up.md#let-new-clean-up-by-itself), `new` also drops databases of deleted branches, and Claude
+Code doesn't ask before that.
+
+### Where the skill goes
+
+`branchkit skill install` writes it to `~/.claude/skills/branchkit/`. It links that folder into `~/.agents/skills/`, which
+Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot read. When Codex or OpenCode is installed, it also links it into
+their own folders.
+
+### Where the note goes
+
+`branchkit init` adds the note to the `AGENTS.md` or `CLAUDE.md` that is there. A project with neither gets an `AGENTS.md`,
+and a `CLAUDE.md` that imports it.
+
+### In a script
+
+An agent or script that reads the output of a command can use [`--json`](json-output.md).

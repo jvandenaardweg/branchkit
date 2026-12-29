@@ -4,8 +4,6 @@ import { INSTALL, INSTALLS, REPO, WAYS_TO_INSTALL } from "./commands";
 import type { CopyKind } from "./commands";
 import { Glyph } from "./drawing";
 
-export const DOCS = `${REPO}/blob/main/apps/cli/README.md`;
-
 interface CopyButtonProps {
   kind: CopyKind;
   place: string;
@@ -105,13 +103,16 @@ export function Footer({ markdown = "/index.md" }: { markdown?: string }) {
   return (
     <footer className="cell foot">
       <span>Branchkit</span>
-      <External href={REPO}>GitHub</External>
-      <External href={DOCS}>Docs</External>
-      <a href="/blog">Blog</a>
-      <External href={`${REPO}/releases`}>Releases</External>
-      <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
-      <External href={`${REPO}/blob/main/LICENSE`}>License</External>
-      <a href={markdown}>Markdown</a>
+      <nav aria-label="Footer">
+        <External href={REPO}>GitHub</External>
+        <a href="/docs">Docs</a>
+        <a href="/blog">Blog</a>
+        <a href="/about">About</a>
+        <External href={`${REPO}/releases`}>Releases</External>
+        <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
+        <External href={`${REPO}/blob/main/LICENSE`}>License</External>
+        <a href={markdown}>Markdown</a>
+      </nav>
     </footer>
   );
 }

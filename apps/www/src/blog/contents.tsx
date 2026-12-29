@@ -55,6 +55,7 @@ function useReader(parts: Part[]) {
 interface NavProps {
   parts: Part[];
   at: number;
+  label: string;
 }
 
 /** What the reader is in is `aria-current`, and what is above it is `past`. */
@@ -65,7 +66,7 @@ const Entry = ({ part: { id, name }, order }: { part: Part; order: number }) => 
 );
 
 /** On small screens: a bar that stays on top and says which part this is. All of it opens the list. */
-function Bar({ parts, at }: NavProps) {
+function Bar({ parts, at, label }: NavProps) {
   const { box, button, open, setOpen } = useDisclosure<HTMLElement>();
   const list = useRef<HTMLDivElement>(null);
 
@@ -83,10 +84,10 @@ function Bar({ parts, at }: NavProps) {
   }, [open, box]);
 
   return (
-    <nav className="where" aria-label="In this article" ref={box}>
+    <nav className="where" aria-label={label} ref={box}>
       <button type="button" aria-expanded={open} aria-controls="parts" onClick={() => setOpen(!open)} ref={button}>
-        <span className="sr">In this article: </span>
-        <span className="now">{parts[at]?.name ?? "In this article"}</span>
+        <span className="sr">{label}: </span>
+        <span className="now">{parts[at]?.name ?? label}</span>
         <Glyph name="chevron" />
       </button>
       <div className="list" id="parts" hidden={!open} ref={list}>
@@ -110,10 +111,10 @@ function lineOf(from: Part, to: Part) {
 }
 
 /** Next to the text on large screens, drawn as a git graph: the parts that are `inside` are a branch, which merges back. */
-const Graph = ({ parts, at }: NavProps) => (
+const Graph = ({ parts, at, label }: NavProps) => (
   <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties}>
     <p className="over" id="contents">
-      In this article
+      {label}
     </p>
     <ul>
       {parts.map((part, i) => {
@@ -137,15 +138,15 @@ const Graph = ({ parts, at }: NavProps) => (
 );
 
 /** The contents of an article, which follow the reader, with its text. `children` has every part as a heading, in a `.prose`. */
-export function WithContents({ parts, children }: { parts: Part[]; children: ReactNode }) {
+export function WithContents({ parts, children, label = "In this article" }: { parts: Part[]; children: ReactNode; label?: string }) {
   const { box, at } = useReader(parts);
 
   return (
     <div ref={box}>
-      <Bar parts={parts} at={at} />
+      <Bar parts={parts} at={at} label={label} />
       <div className="with-side">
         <div className="cell side">
-          <Graph parts={parts} at={at} />
+          <Graph parts={parts} at={at} label={label} />
         </div>
         {children}
       </div>

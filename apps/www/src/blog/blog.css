@@ -12,7 +12,7 @@
 @media (max-width: 480px) { .blog { --in: 16px; } }
 
 /* The icons: lines, in the color of the text around them. */
-:is(.copy-page, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:is(.copy-page, .all-pages, .to-here, .way b, .opening .name, .copy, .install-box) svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Footer ---------- */
 .blog .foot { padding-inline: var(--in); }
@@ -45,10 +45,10 @@
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
 .strip .name { white-space: nowrap; } .strip .name b { font-size: 17px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
-.blog :is(.fig, .written-by, .meta, .over, .tale) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
+.blog :is(.fig, .written-by, .meta, .over) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 /* The name at the top of an article is calmer: its line only shows with a mouse on it. */
 .blog .strip .name a { text-decoration-color: transparent; }
-@media (hover: hover) { .blog :is(.fig, .written-by, .meta, .over, .tale, .strip .name) a:hover { text-decoration-color: currentColor; } }
+@media (hover: hover) { .blog :is(.fig, .written-by, .meta, .over, .strip .name) a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
 .cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
@@ -59,9 +59,11 @@
 .filter button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: none; color: var(--quiet); font-size: 16px; }
 .filter [aria-pressed=true] { background: #232321; color: var(--ink); } @media (hover: hover) { .filter button:hover { color: var(--ink); } }
 
-.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > .cell { margin: 0 -1px -1px 0; }
+.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > * { margin: 0 -1px -1px 0; }
+/* In a list, a card fills its place. A place that is wider than the others sets --way, for a card with its parts next to each other. */
+.grid :is(li, article) { display: grid; min-width: 0; }
 .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.a-card { display: flex; flex-direction: column; text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
+.a-card { display: flex; flex-direction: var(--way, column); text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
 .a-card .panel { padding: 14px calc(var(--in) - 9px); border-bottom: 1px solid var(--line); }
 .a-card .txt { flex: 1; display: flex; flex-direction: column; padding: 26px var(--in); }
 .a-card :is(h2, h3) { font-size: 22px; line-height: 1.25; letter-spacing: -.02em; }
@@ -135,6 +137,8 @@
 .text { --tw-prose-invert-body: #d6d5cd; --tw-prose-invert-headings: var(--ink); --tw-prose-invert-bold: var(--ink); --tw-prose-invert-links: var(--ink); --tw-prose-invert-code: var(--ink); --tw-prose-invert-counters: var(--faint); --tw-prose-invert-bullets: var(--faint); --tw-prose-invert-th-borders: var(--line); --tw-prose-invert-td-borders: var(--line); }
 .text :is(h2, h3) { font-weight: 480; letter-spacing: -.022em; }
 .text :is(p, li) { text-wrap: pretty; }
+/* What somebody said, such as a coding agent. The plugin makes it bold and italic, with quotes around it. */
+.text blockquote { margin-inline: 0; padding-left: 18px; border-left: 2px solid #4a4a45; font-weight: 400; font-style: normal; color: var(--ink); quotes: none; }
 .text a:where(:not(.not-prose, .not-prose *)) { font-weight: 400; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 @media (hover: hover) { .text a:where(:not(.not-prose, .not-prose *)):hover { text-decoration-color: currentColor; } }
 .text :not(pre) > code:where(:not(.not-prose, .not-prose *), .fig *) { padding: 2px 5px; border-radius: 3px; background: #20201e; font-weight: 400; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -156,7 +160,7 @@
 @media (hover: hover) { .text :is(h2, h3):hover .to-here { opacity: 1; } }
 @media (max-width: 640px), (hover: none) { .text .to-here { display: none; } }
 
-/* The first column has the same words. */
+/* With enough room, the text above a table and its first column say the same, so only screen readers get the caption. */
 @media (min-width: 601px) { .text caption { position: absolute; clip-path: inset(50%); } }
 @media (max-width: 600px) {
   .text thead { position: absolute; clip-path: inset(50%); } .text tr { display: block; padding: 14px 0; border-bottom: 0; border-top: 1px solid var(--line); } .text tbody :is(th, td) { display: block; padding: 0; border: 0; }
@@ -191,6 +195,8 @@
 .opening .name { display: flex; align-items: center; gap: 10px; font: 550 20px/1.3 var(--sans); letter-spacing: -.015em; color: var(--ink); } .opening .name svg { width: 28px; }
 .text .opening h2 { max-width: 15em; margin: 18px 0 16px; color: var(--ink); scroll-margin-top: 24px; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.12; letter-spacing: -.028em; }
 .opening h2 + p { max-width: 640px; } .opening > :last-child { margin-bottom: 0; } .text .opening code { background: rgb(0 0 0 / .28); } .text .opening .copied { color: var(--ink); }
+/* The gray line of the other links has the same brightness as this green. */
+.text .opening p > a { text-decoration-color: #9fd6bb; } @media (hover: hover) { .text .opening p > a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- Code ---------- */
 .code { position: relative; margin: 22px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
@@ -227,7 +233,7 @@
 @media (min-width: 900px) {
   .three { grid-template-columns: repeat(6, minmax(0, 1fr)); } .three > * { grid-column: span 2; }
   .three > :is(:nth-child(3n + 1):nth-last-child(2), :nth-child(3n + 2):last-child) { grid-column: span 3; }
-  .three > :nth-child(3n + 1):last-child { grid-column: 1 / -1; flex-direction: row; } .three > :nth-child(3n + 1):last-child .panel { flex: 0 0 50%; border-bottom: 0; border-right: 1px solid var(--line); }
+  .three > :nth-child(3n + 1):last-child { grid-column: 1 / -1; --way: row; } .three > :nth-child(3n + 1):last-child .panel { flex: 0 0 50%; border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (min-width: 1100px) {
   .two > :not(:only-child) .panel { padding: 14px 90px; }
@@ -236,7 +242,7 @@
 }
 @media (min-width: 641px) {
   /* A card of its own: the picture on the left, the text on the right. */
-  .two > :only-child { grid-column: 1 / -1; flex-direction: row; } .two > :only-child .panel { flex: 0 0 50%; padding: 14px; border-bottom: 0; border-right: 1px solid var(--line); }
+  .two > :only-child { grid-column: 1 / -1; --way: row; } .two > :only-child .panel { flex: 0 0 50%; padding: 14px; border-bottom: 0; border-right: 1px solid var(--line); }
 }
 
 /* ---------- Smaller screens ---------- */
@@ -264,7 +270,7 @@
   .person { grid-template-columns: minmax(0, 1fr); } .person > :first-child { padding-bottom: 36px; } .person .tale { max-width: 720px; padding-top: 0; }
 }
 @media (min-width: 641px) and (max-width: 899px) {
-  .three > :last-child:nth-child(odd) { grid-column: span 2; flex-direction: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
+  .three > :last-child:nth-child(odd) { grid-column: span 2; --way: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
   .a-head .sub { margin-top: 16px; font-size: 17px; } .a-head canvas { --pile: opening-small; }

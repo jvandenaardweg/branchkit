@@ -1,0 +1,19 @@
+<H2>Why I built Branchkit</H2>
+
+I’m the founding engineer at a startup, and my team runs multiple AI agents at once. They shared one dev database, so one agent’s migration could break the others’ work.
+
+It mostly happened when I was doing several things at once, with AI agents in git worktrees. One of them had run a migration in its worktree. Then I started something new from `main`, with a migration of its own, and Prisma said “Drift detected”. All those worktrees used the same database, so it had a change that my new branch knew nothing about.
+
+<Floor />
+
+Git gave every agent its own files. The database was the one thing they still shared. That’s why I built Branchkit.
+
+<Rest>
+
+It gives every branch or worktree its own copy of your dev database, with your data in it. It uses the Postgres you already run, there is no account, and your data stays on your machine.
+
+It’s a command-line tool, because AI agents already work in the terminal, just like you. You and your agents use the same commands, with no extra app to open.
+
+I still use it at work all the time. The code is open, so you can see how it works. Does something go wrong, or do you miss something? [Tell me on GitHub](https://github.com/jvandenaardweg/branchkit/issues/new/choose).
+
+</Rest>

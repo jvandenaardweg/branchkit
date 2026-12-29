@@ -1,0 +1,129 @@
+# Point your app to the right database
+
+Your app finds its database in a variable, usually `DATABASE_URL` in an env file. `branchkit new` points that variable to the
+database of your branch, so most apps need no other change. This page shows how to start your app on that database, and what
+`new` changes in your files.
+
+## Start your app on the right database
+
+Put `branchkit run` before the command that starts your app:
+
+```bash
+branchkit run -- npm run dev
+```
+
+`run` starts the command with the variables of the database that this branch uses. Those win over your env files, so it also
+works when your app reads another file than you think. Your coding agent starts what needs the database this way too.
+
+### Start migrations on the right database
+
+Migrations have to go to the same database, so start those with `run` too:
+
+```bash
+branchkit run -- npx prisma migrate dev
+```
+
+On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
+
+Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as
+`process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
+
+### With a tool that brings in secrets
+
+Start that tool first, and Branchkit last:
+
+```bash
+infisical run -- branchkit run -- npm run dev
+```
+
+### In your shell
+
+If you want the variables in the shell itself, for example from an `.envrc`, use `env`:
+
+```bash
+eval "$(branchkit env)"
+```
+
+Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the
+branch too. In a few cases [they leave those out](#which-variables-run-and-env-set).
+
+## What `new` changes in your env files
+
+`branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting that leads
+to your dev database, or to the database of another branch, then leads to the database of this branch.
+
+In the files that are there, it goes by the value and not by the name. So it finds a URL under any name, and also separate
+parts such as `PGDATABASE` or `DB_NAME`. Only for a new env file does it need [the name of your
+variable](settings.md#when-your-app-reads-another-variable). Passwords, parameters, quotes and comments stay as they are.
+
+A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
+But [`run` overrides `.env.test`](#tests-with-their-own-database).
+
+### Files that it doesn't write
+
+Two kinds of files stay as they are:
+
+- A file that git tracks, because the URL holds a password.
+- A link to a file outside the worktree, because that is usually the `.env` of the folder you cloned.
+
+`new` then writes the setting to `.env.local` beside it, and says so. An app that reads only `.env`, as plain `dotenv` does,
+doesn't see that file. Start such an app with `branchkit run`.
+
+### Which env file it writes to
+
+Git ignores env files, so a new worktree has none. `new` writes the URL to the first of these that fits:
+
+1. The file that you chose in `branchkit init`, or that [`branchkit.json`](settings.md#share-the-settings-with-your-team)
+   names.
+2. `.env`, when that is the only env file with the variable in the folder you cloned, and git ignores it.
+3. The worktree's own `.env.development.local`, `.env.local` or `.envrc`.
+4. A new `.env.local`.
+
+The second one is there for tools that read only `.env`, such as Prisma 7 and Drizzle with plain `dotenv`. They then work
+without `run`.
+
+## Details
+
+### Which variables `run` and `env` set
+
+Next to your own variable, they set `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`, as far as the URL says them.
+If the URL asks for encryption or turns it off, they also set `PGSSLMODE` and the variables for the certificates.
+
+These `PG…` variables can get in the way of a setting of yours, such as another `PGDATABASE` in `.env.test`, or a second URL
+without a role or without `sslmode`. Then `run` and `env` leave all of them out. Only a command that is `psql` or `pg_dump`
+itself always gets them.
+
+`run` also sets `PGAPPNAME`, unless you did, and it passes on the exit code of your command.
+
+### `run` on a branch without its own database
+
+In the folder you cloned, `run` starts your command unchanged when the branch uses your dev database. So you can put it in
+the `package.json` that you share with your team.
+
+Commands such as `psql` and `pg_dump` don't read an env file. So for those commands, `run` does set the variables of your dev
+database, unless your shell already sets `PGDATABASE` or `PGSERVICE`.
+
+In a worktree, `run` always sets the variables, also for your dev database.
+
+### Tests with their own database
+
+Real variables win over `.env.test`. So on a branch with its own database, and in every worktree, tests that you start with
+`branchkit run` don't use the database in that file. `run` warns you when `.env.test` names another database. To have your
+tests use the database in `.env.test`, start them without `run`.
+
+### Packages with a database of their own
+
+If the env file of a package names another database, the package keeps that one, and `run` says so.
+
+### Test databases that don't exist yet
+
+Some tests make their own database when they start. Branchkit also leaves the setting for such a database alone, although the
+database isn't there yet. It recognizes the setting because it is in `.env.test`, or because its name has `TEST` in it.
+
+### A worktree that already has env files
+
+If the worktree has the variable in one of the files of step 3, it stays there. When its own `.env` names another database,
+that line stays, and `.env.local` overrides it. A package that has its settings in a `.env` in the folder you cloned gets
+them in a `.env` too, when git ignores it.
+
+Only you can read an env file that Branchkit makes. One that is there already keeps its permissions.

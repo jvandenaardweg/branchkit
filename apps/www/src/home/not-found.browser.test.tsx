@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
-import { REPO } from "./commands";
 import { NotFoundPage } from "./not-found";
 import { $, $$ } from "./stage";
 
@@ -47,13 +46,13 @@ afterEach(async () => {
   await page.viewport(1280, 800);
 });
 
-it("leads on to three pages, and only the docs open in a new tab", async () => {
+it("leads on to three pages", async () => {
   await open();
   expect($("h1").textContent).toBe("This page doesn’t exist.");
 
   expect($$("main a").map((link) => `${$("b", link).textContent} ${link.getAttribute("href")} ${link.getAttribute("target")}`)).toEqual([
     "Homepage / null",
-    `Docs ${REPO}/blob/main/apps/cli/README.md _blank`,
+    "Docs /docs null",
     "Blog /blog null",
   ]);
 });

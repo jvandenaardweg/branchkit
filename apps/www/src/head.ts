@@ -13,7 +13,6 @@ export const PERSON = {
   url: `${SITE}${AUTHOR_PATH}`,
   sameAs: [AUTHOR.url, AUTHOR.linkedin],
   jobTitle: AUTHOR.job,
-  worksFor: { "@type": "Organization", ...AUTHOR.company },
 };
 /** Who is behind the website. Google shows the logo, and wants it to be at least 112 pixels wide. */
 export const PUBLISHER = {
@@ -24,6 +23,19 @@ export const PUBLISHER = {
   logo: `${SITE}/apple-touch-icon.png`,
   sameAs: [REPO],
 };
+
+/** Made by scripts/article-images.mjs. */
+export const imageOf = (name: string) => `${SITE}/og/${name}.png`;
+
+/** The path that Google shows above the title of a page. */
+export const breadcrumbs = (parent: string, path: string, name: string) => ({
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: parent, item: SITE + path },
+    { "@type": "ListItem", position: 2, name },
+  ],
+});
+
 interface PageHead extends Record<"path" | "title" | "description" | "type", string> {
   image: { url: string; alt: string };
   markdown: string;

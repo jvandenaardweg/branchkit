@@ -5,37 +5,38 @@ import { SITE } from "../home/commands";
 import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import type { ICONS } from "../home/drawing";
-import { articlePath, markdownPath } from "./articles";
-import type { Article } from "./articles";
-import { articleMarkdown } from "./markdown";
+import { markdownPath } from "./articles";
 import { useCopy } from "./use-copy";
 
 const Way = ({ icon, name, children }: { icon: keyof typeof ICONS; name: string; children: ReactNode }) => (
   <>
     <Glyph name={icon} />
     <span>
-      <b>{name}</b>
-      {children}
+      <b>{name}</b> {children}
     </span>
   </>
 );
 
-/** Copies the article as markdown. The arrow next to it opens a list with the other ways to take the article along. */
-export function CopyPage({ article, text }: { article: Article; text: typeof import("*.mdx") }) {
+interface CopyPageProps {
+  path: string;
+  /** The page as markdown. */
+  text: () => string | Promise<string>;
+}
+
+/** Copies the page as markdown. The arrow next to it opens a list with the other ways to take the page along. */
+export function CopyPage({ path, text }: CopyPageProps) {
   const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
   const main = useRef<HTMLButtonElement>(null);
   const { result, copy } = useCopy();
-  const path = articlePath(article.slug);
 
   /** The list closes, and the keyboard goes on from the button that says what happened. */
-  const take = async (what: string, done?: string) => {
+  const take = async (what: string | Promise<string>, done?: string) => {
     await copy(what, done);
     setOpen(false);
     main.current?.focus({ preventScroll: true });
   };
 
-  // The text is made here and not fetched: Safari only lets a page copy right after the tap.
-  const copyPage = () => take(articleMarkdown(article, text));
+  const copyPage = () => take(text());
   const label = result && (result.ok ? result.done : "Copy failed");
 
   return (

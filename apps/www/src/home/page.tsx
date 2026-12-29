@@ -2,12 +2,12 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { REPO } from "./commands";
+import { HERO, REPO } from "./commands";
 import { Demo } from "./demo";
 import { FromBlog } from "./from-blog";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
-import { CopyButton, DOCS, External, Footer, Install } from "./parts";
+import { CopyButton, External, Footer, Install } from "./parts";
 import {
   AskPicture,
   CheckPicture,
@@ -61,10 +61,10 @@ function Hero() {
     <section className="hero" id="top" aria-labelledby="h-hero">
       <div className="hero-in">
         <h1 id="h-hero">
-          <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
+          <span>{HERO.title[0]}</span> <span>{HERO.title[1]}</span>
         </h1>
         <p className="lede">
-          <span>Free, open source database branching for your local Postgres.</span>{" "}
+          <span>{HERO.sentence}</span>{" "}
           <span>Give every branch or git worktree its own copy, so one AI agent can’t break the others’ work.</span>
         </p>
         <div className="duo">
@@ -132,7 +132,8 @@ function Start() {
       title="Give a branch its database. Run your app on it."
       sub="Database branching on the Postgres you already run, with any ORM. No account, and your data stays on your machine."
     >
-      <ul className="cards">
+      {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles -- without it, Safari hides from screen readers that this is a list */}
+      <ol className="cards" role="list">
         <Card picture={<InitPicture />} command="branchkit init">
           Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
@@ -142,7 +143,7 @@ function Start() {
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on the branch’s database.
         </Card>
-      </ul>
+      </ol>
     </Section>
   );
 }
@@ -183,7 +184,7 @@ function Migrations() {
       </div>
       <div className="cell row">
         <p>
-          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
+          Forks, a tree of every database and more are in <a href="/docs">the docs</a>.
         </p>
       </div>
     </section>
