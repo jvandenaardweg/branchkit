@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["apps/desktop/src/cli/index.ts", "apps/www/cloudflare.config.ts", "scripts/demo/*.mjs"],
+  "entry": ["apps/desktop/src/cli/index.ts", "apps/www/cloudflare.config.ts", "scripts/demo/*.mjs", "marketing/*.mjs"],
   "ignorePatterns": ["tests/fixtures/**"],
   "includeEntryExports": true,
   "ignoreExports": [
