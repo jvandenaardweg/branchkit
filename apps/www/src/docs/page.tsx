@@ -133,7 +133,7 @@ export function DocsPage({ page, text }: { page: DocPage; text: typeof import("*
     <Layout place="docs" path={path} content="text" install={page === PAGES.start}>
       <article>
         <div className="cell a-head">
-          <GreenSquares slug={path} color="gray" />
+          <GreenSquares slug={path} />
           <div>
             <div className="first-row">
               <Path page={page} />
