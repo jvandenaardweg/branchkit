@@ -2,12 +2,15 @@
  * How a frame of the interactive view is laid out: the table, the panel below it, the keys, a question, the help.
  * No I/O: the terminal loop is in ./view.
  */
+import type { VersionChanges } from "../changelog";
 import { fieldText } from "../field";
+import { changeLayout } from "../output/changelog-lines";
 import { clip, keyLine, shorten, wrap } from "../output/text";
 import { cut, type Paint, painter, textWidth } from "../output/text-width";
 import { headerLine } from "../output/tree-lines";
 import type { ToolsIssue } from "../pg-tools";
 import { baseOf, type TreeDb } from "../project-tree";
+import type { Key } from "../terminal";
 import type { Action, Scope } from "./actions";
 import { DETAIL_HEIGHT, NO_VALUE } from "./details";
 
@@ -78,20 +81,46 @@ export function planLines(view: PlanView, color: boolean, width: number, height:
   return pageLines(view.body, footer, width, height);
 }
 
-/** The page `v` opens: what the new version brings, and whether to install it now. */
-export function updateLines(
-  release: { notes: string[]; version: string },
+/** The page `v` opens: what the new version brings, from line `top` on, and whether to install it now. */
+export function updatePage(
+  release: { changes: VersionChanges[]; version: string },
   current: string,
   color: boolean,
   width: number,
-  height: number
-): string[] {
+  height: number,
+  top: number
+): { fits: number; lines: string[]; top: number } {
   const paint = painter(color);
-  const room = Math.max(20, lineWidth(width) - 2);
   const title = paint("bold", `Branchkit ${release.version}`) + paint("dim", `  (you have ${current})`);
   const question = `${paint("yellow", "Install it now?")} ${paint("bold", "[y/N]")}`;
+  const changes = changeLayout(release.changes, color, Math.max(20, lineWidth(width) - 2));
+  // The title, the question and a blank line at both take four lines, the keys that scroll one more.
+  const isWhole = changes.length <= height - 4;
+  const fits = isWhole ? changes.length : Math.max(1, height - 5);
+  const from = Math.max(0, Math.min(top, changes.length - fits));
+  const place = `lines ${from + 1} to ${from + fits} of ${changes.length}`;
+  const footer = isWhole ? [question] : [`${keyLine(color, ["↑↓", "scroll"])}   ${paint("dim", place)}`, question];
 
-  return pageLines([title, "", ...release.notes.flatMap((line) => wrap(line, room))], [question], width, height);
+  return { fits, lines: pageLines([title, "", ...changes.slice(from, from + fits)], footer, width, height), top: from };
+}
+
+/** The line that `key` scrolls a page to that shows `fits` lines from `top` on; null for a key that does something else. */
+export function scrolledTo({ name = "" }: Key, { fits, top }: { fits: number; top: number }): number | null {
+  const page = Math.max(1, fits - 1);
+
+  const places: Record<string, number | undefined> = {
+    down: top + 1,
+    end: Number.POSITIVE_INFINITY,
+    home: 0,
+    j: top + 1,
+    k: top - 1,
+    pagedown: top + page,
+    pageup: top - page,
+    space: top + page,
+    up: top - 1,
+  };
+
+  return places[name] ?? null;
 }
 
 export interface Frame {

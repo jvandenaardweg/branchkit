@@ -102,7 +102,8 @@ export function defaultIo(): Io {
       return (await import("./commands/init/screen")).chooseInline(this, title, notes, choices, initial);
     },
     color,
-    columns: process.stdout.isTTY ? process.stdout.columns : undefined,
+    // 0 where nobody gave the terminal a size, as in `docker run -t` from a script.
+    columns: process.stdout.isTTY ? process.stdout.columns || 80 : undefined,
     async confirm(prompt, question, flags, enterIsYes = false) {
       if (!process.stdin.isTTY) {
         return refuseToAsk(prompt, question, flags);

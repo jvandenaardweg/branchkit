@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 import { describe, expect, it } from "vitest";
 
@@ -5,7 +7,7 @@ import { isListed, type ListedRow, type TreeDb } from "../project-tree";
 import { treeOf } from "../testing/tree";
 import { type Action, actionsFor, canProvisionHere, confirmationFor, defaultCheckpointName, type Scope, touchedBy } from "./actions";
 import { DETAIL_HEIGHT, DETAIL_LABELS, detailLines } from "./details";
-import { actionLines, emptyHint, type Frame, helpLines, layoutFrame, planLines, toolsIssueText, updateLines } from "./frame";
+import { actionLines, emptyHint, type Frame, helpLines, layoutFrame, planLines, scrolledTo, toolsIssueText, updatePage } from "./frame";
 
 const naming = defaultNamingForBase("shop_development");
 const meta = (fields: Record<string, string> = {}) => fields;
@@ -643,17 +645,96 @@ describe("toolsIssueText", () => {
   });
 });
 
-describe("updateLines", () => {
-  const release = { notes: Array.from({ length: 30 }, (_, index) => `- change ${index}`), version: "0.4.0" };
+describe("updatePage", () => {
+  const release = (count: number) => ({
+    changes: [
+      { version: "0.4.0", date: null, breaking: [], sections: { Features: Array.from({ length: count }, (_, at) => `change ${at}`) } },
+    ],
+    version: "0.4.0",
+  });
 
-  it("keeps the question on screen, whatever the length of the notes", () => {
-    const lines = updateLines(release, "0.3.1", false, 80, 10);
+  it("shows all of it when that fits", () => {
+    expect(updatePage(release(2), "0.3.1", false, 80, 8, 0)).toEqual({
+      fits: 4,
+      lines: [
+        " Branchkit 0.4.0  (you have 0.3.1)",
+        " ",
+        " 0.4.0",
+        "   New (2)",
+        "   - change 0",
+        "   - change 1",
+        " ",
+        " Install it now? [y/N]",
+      ],
+      top: 0,
+    });
+  });
 
-    expect(lines).toHaveLength(10);
-    expect(lines[0]).toBe(" Branchkit 0.4.0  (you have 0.3.1)");
-    expect(lines.at(-3)).toBe(" …");
-    expect(lines.at(-1)).toBe(" Install it now? [y/N]");
-    expect(updateLines({ notes: [], version: "0.4.0" }, "0.3.1", false, 80, 10).at(-1)).toBe(" Install it now? [y/N]");
+  it("scrolls what doesn't fit, with the title and the question in view", () => {
+    const at = (top: number) => updatePage(release(30), "0.3.1", false, 80, 10, top);
+
+    expect(at(0).lines).toEqual([
+      " Branchkit 0.4.0  (you have 0.3.1)",
+      " ",
+      " 0.4.0",
+      "   New (30)",
+      "   - change 0",
+      "   - change 1",
+      "   - change 2",
+      " ",
+      " [↑↓] scroll   lines 1 to 5 of 32",
+      " Install it now? [y/N]",
+    ]);
+
+    // Past the end it stops at the last line.
+    const { lines, top } = at(Number.POSITIVE_INFINITY);
+
+    expect({ last: lines.at(-4), place: lines.at(-2), top }).toEqual({
+      last: "   - change 29",
+      place: " [↑↓] scroll   lines 28 to 32 of 32",
+      top: 27,
+    });
+
+    expect(at(-1).top).toBe(0);
+  });
+
+  it.each([80, 50, 24])("leaves nothing out of reach at %i columns", (width) => {
+    const words = Array.from({ length: 90 }, (_, at) => `word${at}`);
+    const long = { changes: [{ version: "0.4.0", date: "2026-12-26", breaking: [words.join(" ")], sections: {} }], version: "0.4.0" };
+    const seen = new Set<string>();
+    let place = updatePage(long, "0.3.1", true, width, 12, 0);
+
+    for (;;) {
+      const text = stripVTControlCharacters(place.lines.join("\n"));
+
+      expect(place.lines).toHaveLength(12);
+      expect(text).toContain("Install it now? [y/N]");
+
+      for (const word of text.match(/word\d+/g) ?? []) {
+        seen.add(word);
+      }
+
+      const next = updatePage(long, "0.3.1", true, width, 12, scrolledTo({ name: "down" }, place) as number);
+
+      if (next.top === place.top) {
+        break;
+      }
+
+      place = next;
+    }
+
+    expect(seen.size).toBe(words.length);
+  });
+});
+
+describe("scrolledTo", () => {
+  it("moves a line or a page, and leaves the other keys alone", () => {
+    const to = (name?: string) => scrolledTo({ name }, { fits: 5, top: 10 });
+
+    expect(["down", "j", "up", "k"].map(to)).toEqual([11, 11, 9, 9]);
+    expect(["pagedown", "space", "pageup"].map(to)).toEqual([14, 14, 6]);
+    expect(["home", "end"].map(to)).toEqual([0, Number.POSITIVE_INFINITY]);
+    expect(["y", "n", "escape", "return", undefined].map(to)).toEqual([null, null, null, null, null]);
   });
 });
 
