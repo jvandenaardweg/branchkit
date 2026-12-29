@@ -7,9 +7,8 @@ you have to, but keep the words for what Branchkit is. The words we use for the 
 - In a first announcement, Branchkit is "a new, free and open source command-line tool".
 - Leave out the version and the commands. They change, and the docs have them.
 - Write "PostgreSQL" where the readers do, such as on postgresql.org, and "Postgres" elsewhere.
-- Link the name Branchkit to the homepage. Google sees a link on a search term, such as "database branching", as spam.
+- Link the name Branchkit to the homepage.
 - Check the facts against [`docs/how-it-works.md`](docs/how-it-works.md) before you post, such as the versions of Postgres.
-- Don't name other tools that do something similar.
 
 ## Short description
 
