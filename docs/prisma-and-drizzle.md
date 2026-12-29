@@ -31,7 +31,8 @@ branchkit new
 ```
 
 Don't skip `branchkit new`. In the folder you cloned, a branch without its own database uses your dev database, and then the
-migration runs there. `branchkit status` tells you which one the branch has.
+migration runs there. `branchkit run` warns you about that, but it doesn't stop the migration. `branchkit status`
+tells you which one the branch has.
 
 Now change your schema as you always do. Then make the migration and run it, with `branchkit run --` before the command that
 changes the database.

@@ -97,7 +97,8 @@ gets its own copy. Meanwhile you can see what they do:
 - It never merges a branch's data into your dev database unless you ask for it.
 
 If an agent skips the first question, `branchkit run` stops it. In a worktree where nobody chose yet, it exits with 2 and
-tells the agent what to ask you.
+tells the agent what to ask you. In the folder you cloned it [only warns](switch-branches.md#branches-that-dont-need-a-database),
+and the command runs on your dev database.
 
 You can [read the skill](../apps/cli/skills/branchkit/SKILL.md) yourself, or print it with `branchkit skill`.
 

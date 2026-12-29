@@ -594,14 +594,28 @@ suite("the commands when something is off", () => {
     expect((await ok("new", "--worktree", repo)).err).toContain("warning: git does not ignore .env, which has");
   }, 60_000);
 
-  it("use-base: says in the primary checkout that there is nothing to remember, as a branch is on the base there", async () => {
-    git("switch", "-q", "-c", "prices");
+  it("use-base: remembers it for a branch in the primary checkout, and has nothing to remember on the main one", async () => {
     const at = ["--worktree", project.repo];
 
     expect((await ok("use-base", ...at)).out).toBe(
       "this checkout uses the base database shop. Nothing is remembered: every branch here uses it, until `branchkit new` gives one a database of its own"
     );
 
+    git("switch", "-q", "-c", "prices");
+    const ran = async (): Promise<string> => (await ok("run", ...at, "--", "true")).err;
+
+    const warning =
+      "warning: prices has no database of its own, so it works on the base database shop. `branchkit new` gives it one, `branchkit use-base` keeps it on the base without this warning";
+
+    expect(await ran()).toBe(warning);
+    expect((await ok("use-base", ...at)).out).toBe("prices stays on the base database shop — `branchkit new` gives it its own database");
+    expect(await ran()).toBe("");
+
+    await ok("new", ...at);
+    expect(await ran()).toMatch(/^true runs on shop_dev_prices/);
+    // A choice from before that database does not come back.
+    await ok("rm", "--yes", ...at);
+    expect(await ran()).toBe(warning);
     await ok("new", ...at);
     expect((await cli(["use-base", ...at])).err).toContain("has its own database, shop_dev_prices");
   }, 60_000);
