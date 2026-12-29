@@ -18,6 +18,8 @@ If you do want to keep data, it depends on where that data is:
 - When only one branch has data to keep, [`branchkit promote`](promote.md) is simpler. It replaces your whole dev database
   with a copy of the branch's database, so you lose the rows that only your dev database has.
 
+![The same products table in two databases, main and add-sale. Before: add-sale changed the price of the notebook to 12.00, and main changed the price of the tape to 2.50. Merge copies the row of the notebook to main, and main keeps its own price of the tape. Sync copies the row of the tape to add-sale, and add-sale keeps its own price of the notebook. Promote replaces everything in main with a copy of add-sale. The backup has main as it was before that, with the tape at 2.50.](images/merge.svg "Merge and sync only bring over the rows that changed. Promote replaces your whole dev database, here called main, and keeps the old one as a backup.")
+
 ## Merge a branch
 
 In this example, the branch `add-sale` lowered two prices and added a product. You want those in your dev database,

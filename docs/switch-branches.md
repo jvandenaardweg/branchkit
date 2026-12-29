@@ -45,6 +45,8 @@ Switched to branch 'main'
 branchkit: main uses shop_dev. Restart your app, unless you started it with `branchkit run`: that does it for you
 ```
 
+![The folder ~/code/shop is on the branch add-sale, and its env file leads to the add-sale database, shop_dev_add_sale. After git checkout main, the env file of the same folder leads to the main database, shop_dev.](images/switch-branches.svg "It is one folder. When you check out another branch, the env file leads to the database of that branch.")
+
 Your env file now leads to your dev database, the one your main branch always uses. The app has to start again, because many
 apps read the env file again but keep their connections to the old database. `branchkit run` does that for you:
 

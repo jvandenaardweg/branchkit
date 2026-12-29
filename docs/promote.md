@@ -6,6 +6,8 @@ simplest way to keep the data of a branch, when that is the only one with data t
 **What only your dev database had is gone from it afterwards.** Branchkit makes a backup first, so you can go back. If your
 dev database or another branch has data that you want to keep too, [merge the branch](merge.md) instead.
 
+![The same products table in two databases, main and add-sale. Before: add-sale changed the price of the notebook to 12.00, and main changed the price of the tape to 2.50. Merge copies the row of the notebook to main, and main keeps its own price of the tape. Sync copies the row of the tape to add-sale, and add-sale keeps its own price of the notebook. Promote replaces everything in main with a copy of add-sale. The backup has main as it was before that, with the tape at 2.50.](images/merge.svg "Merge and sync only bring over the rows that changed. Promote replaces your whole dev database, here called main, and keeps the old one as a backup.")
+
 ## Promote a branch
 
 1. Merge the code of the branch into your main branch first. Its migrations don't have to run on your dev database, because

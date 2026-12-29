@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="320" viewBox="0 0 600 320" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<rect x=".5" y=".5" width="599" height="319" rx="8" fill="#151514" stroke="#2a2a28" stroke-width="1"/>
+<g font-family="Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">
+<rect x="16" y="118" width="88" height="84" rx="8" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M16 138h88"/>
+<circle cx="27" cy="128" r="2.2" fill="#5a5953" stroke="none"/>
+<circle cx="36" cy="128" r="2.2" fill="#5a5953" stroke="none"/>
+<circle cx="45" cy="128" r="2.2" fill="#5a5953" stroke="none"/>
+<rect x="28" y="150" width="16.7" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<rect x="51.7" y="150" width="16.7" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<rect x="75.4" y="150" width="16.7" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<path stroke="#f1f0ea" d="M104 160H128"/>
+<rect x="128" y="124" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#f1f0ea" d="M146 149.6A18 6.1 0 0 1 182 149.6A18 6.1 0 0 1 146 149.6V170.4A18 6.1 0 0 0 182 170.4V149.6M146 156.5A18 6.1 0 0 0 182 156.5M146 163.5A18 6.1 0 0 0 182 163.5"/>
+<circle cx="104" cy="160" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<circle cx="128" cy="160" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="60" y="222" font-size="13" fill="#9c9b94" stroke="none">your app</text>
+<text x="164" y="218" font-size="13" fill="#f1f0ea" stroke="none">main</text>
+<text x="164" y="235" font-size="12" fill="#9c9b94" stroke="none">database</text>
+<path stroke="#f1f0ea" d="M200 160H298M289 155L296 160L289 165"/>
+<text x="249" y="132" font-size="12" fill="#f1f0ea" stroke="none">only the</text>
+<text x="249" y="147" font-size="12" fill="#f1f0ea" stroke="none">changed rows</text>
+<rect x="298" y="124" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#f1f0ea" d="M316 149.6A18 6.1 0 0 1 352 149.6A18 6.1 0 0 1 316 149.6V170.4A18 6.1 0 0 0 352 170.4V149.6M316 156.5A18 6.1 0 0 0 352 156.5M316 163.5A18 6.1 0 0 0 352 163.5"/>
+<circle cx="200" cy="160" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="334" y="218" font-size="13" fill="#f1f0ea" stroke="none">snapshot</text>
+<text x="334" y="235" font-size="12" fill="#9c9b94" stroke="none">idle copy</text>
+<path stroke="#2fbf7d" d="M370 160C412 160 406 62 446 62"/>
+<path stroke="#2fbf7d" d="M370 160C412 160 406 160 446 160"/>
+<path stroke="#2fbf7d" d="M370 160C412 160 406 258 446 258"/>
+<rect x="446" y="30" width="64" height="64" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M462 52.7A16 5.4 0 0 1 494 52.7A16 5.4 0 0 1 462 52.7V71.3A16 5.4 0 0 0 494 71.3V52.7M462 58.9A16 5.4 0 0 0 494 58.9M462 65.1A16 5.4 0 0 0 494 65.1"/>
+<circle cx="446" cy="62" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="520" y="62" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">add-sale</text>
+<text x="520" y="79" font-size="12" text-anchor="start" fill="#9c9b94" stroke="none">database</text>
+<rect x="446" y="128" width="64" height="64" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M462 150.7A16 5.4 0 0 1 494 150.7A16 5.4 0 0 1 462 150.7V169.3A16 5.4 0 0 0 494 169.3V150.7M462 156.9A16 5.4 0 0 0 494 156.9M462 163.1A16 5.4 0 0 0 494 163.1"/>
+<circle cx="446" cy="160" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="520" y="160" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">new-cart</text>
+<text x="520" y="177" font-size="12" text-anchor="start" fill="#9c9b94" stroke="none">database</text>
+<rect x="446" y="226" width="64" height="64" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M462 248.7A16 5.4 0 0 1 494 248.7A16 5.4 0 0 1 462 248.7V267.3A16 5.4 0 0 0 494 267.3V248.7M462 254.9A16 5.4 0 0 0 494 254.9M462 261.1A16 5.4 0 0 0 494 261.1"/>
+<circle cx="446" cy="258" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="520" y="258" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">fix-tax</text>
+<text x="520" y="275" font-size="12" text-anchor="start" fill="#9c9b94" stroke="none">database</text>
+<circle cx="370" cy="160" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="384" y="46" font-size="12" fill="#f1f0ea" stroke="none">a full copy</text>
+</g>
+</svg>

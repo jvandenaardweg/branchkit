@@ -16,6 +16,8 @@ From then on, the two databases are separate. Only with [shared ids](shared-ids.
 branch still ask your dev database for each new id. What you change on the branch stays there, until you [merge it](merge.md)
 or drop it.
 
+![Your app is connected to the main database. Only the changed rows go from main to the snapshot, an idle copy. From the snapshot, each branch gets a full copy: a database for add-sale, one for new-cart and one for fix-tax.](images/snapshot.svg "Your app stays connected to your dev database, here called main. The snapshot gets only the rows that changed, and every branch gets a full copy of the snapshot.")
+
 ### Why there is a snapshot
 
 Postgres can only copy a database in one go when nothing is connected to it, and your app is connected to your dev database

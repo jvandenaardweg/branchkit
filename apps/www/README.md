@@ -97,6 +97,9 @@ the title and description for search engines, and the day of its last change. Se
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
 - ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
   scrolls sideways where it doesn't fit.
+- A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
+  `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
+  `/docs/images/merge.svg`, for the Markdown version.
 - A row of a table with only a first cell is a heading for the rows below it.
 
 The squares at the top are those of the blog in gray, so that the two look different.
