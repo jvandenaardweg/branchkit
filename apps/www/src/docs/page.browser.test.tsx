@@ -243,6 +243,8 @@ describe("the contents of a long page", () => {
   const list = () => $(".graph");
 
   it("scroll along with the reader", async () => {
+    const FADE = 48;
+
     await open(PAGES.merge, merge, { width: 1440, height: 700 });
     expect(list().scrollHeight).toBeGreaterThan(list().clientHeight + 100);
 
@@ -255,9 +257,11 @@ describe("the contents of a long page", () => {
         .toBeGreaterThanOrEqual(Math.min(i, merge.contents.length - 2));
 
       const [now, box] = [$(".graph [aria-current]"), list()].map((part) => part.getBoundingClientRect());
+      const { scrollTop, scrollHeight, clientHeight } = list();
 
-      expect(now.top).toBeGreaterThanOrEqual(box.top);
-      expect(now.bottom).toBeLessThanOrEqual(box.bottom);
+      // Clear of where it fades out, which it doesn't at its two ends.
+      expect(now.top).toBeGreaterThanOrEqual(box.top + (scrollTop > 1 ? FADE : 0));
+      expect(now.bottom).toBeLessThanOrEqual(box.bottom - (scrollTop < scrollHeight - clientHeight - 1 ? FADE : 0));
     }
 
     scrollTo({ top: 0, behavior: "instant" });
