@@ -24,7 +24,7 @@ export const PAGES = {
     title: "Branchkit documentation: install and get started",
     description:
       "Install Branchkit yourself or let your coding agent do it, give a git branch its own Postgres database, and work with several AI agents at once.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
     article: ARTICLES.worktrees,
   },
   install: {
@@ -41,7 +41,16 @@ export const PAGES = {
     title: "DATABASE_URL and env files per git branch | Branchkit",
     description:
       "Start your app and migrations on the Postgres database of your git branch, and see what Branchkit changes in your env files and which one it uses.",
-    updated: "2026-12-29T13:49:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
+  },
+  orms: {
+    path: "/docs/prisma-and-drizzle",
+    name: "Prisma and Drizzle",
+    title: "Use Branchkit with Prisma and Drizzle",
+    description:
+      "Run a Prisma or Drizzle migration on the Postgres database of one git branch, undo it, and bring it to your main branch. For Prisma 7 and 8.",
+    updated: "2026-12-29T14:24:00+01:00",
+    article: ARTICLES.prismaReset,
   },
   settings: {
     path: "/docs/settings",
@@ -65,7 +74,7 @@ export const PAGES = {
     title: "branchkit ls: see which database each git branch uses",
     description:
       "List the Postgres database of every git branch with its size, migrations and what the branch is about, and check which one your app really uses.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
   },
   checkpoints: {
     path: "/docs/checkpoints",
@@ -88,7 +97,7 @@ export const PAGES = {
     title: "branchkit merge: bring a branch’s rows to your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
-    updated: "2026-12-29T13:45:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
   },
   promote: {
     path: "/docs/promote",
@@ -143,13 +152,13 @@ export const PAGES = {
     title: "How Branchkit branches a local Postgres database",
     description:
       "How Branchkit copies a local Postgres database for every git branch, what it keeps on your server, how long a copy takes, and its limits.",
-    updated: "2026-12-29T13:49:00+01:00",
+    updated: "2026-12-29T14:00:00+01:00",
   },
 } satisfies Record<string, DocPage>;
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.settings] },
+  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.orms, PAGES.settings] },
   {
     name: "Work on branches",
     pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],

@@ -23,9 +23,8 @@ Migrations have to go to the same database, so start those with `run` too:
 branchkit run -- npx prisma migrate dev
 ```
 
-On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
-
-Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as
+Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#run-a-migration-on-a-branch). With all of them, the config
+has to [read the address from the environment](prisma-and-drizzle.md#check-your-config-once), such as
 `process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
 
 ### With a tool that brings in secrets
