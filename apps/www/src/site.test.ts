@@ -80,6 +80,16 @@ describe("a page", () => {
     }
   });
 
+  it("has the steps to start in an ordered list, and the links of the footer in a menu of their own", async () => {
+    const html = await render("/");
+    const [, steps] = html.match(/<section id="start".*?<ol class="cards" role="list">(.*?)<\/ol>/s) ?? [];
+
+    expect([...steps.matchAll(/<code>branchkit (\w+)/g)].map(([, command]) => command)).toEqual(["init", "new", "run"]);
+    const [, links] = html.match(/<footer class="cell foot"><span>Branchkit<\/span><nav aria-label="Footer">(.*?)<\/nav><\/footer>/) ?? [];
+
+    expect(links).toContain('<a href="/blog">Blog</a>');
+  });
+
   it("has links in the top bar that work without a script", async () => {
     for (const path of ["/", "/blog", "/docs"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
@@ -153,6 +163,15 @@ describe("a page", () => {
     for (const { name, button } of Object.values(INSTALLS)) {
       expect(text).toContain(`</svg>${name}</p>`);
       expect(text).toContain(`>${button}</button>`);
+    }
+
+    // A caption says what the table is for, and doesn't repeat the name of a column.
+    const tables = [...text.matchAll(/<table><caption>(.*?)<\/caption>.*?<\/table>/gs)];
+
+    expect(tables).toHaveLength(text.split("<table").length - 1);
+
+    for (const [table, caption] of tables) {
+      expect(table).not.toContain(`<th scope="col">${caption}</th>`);
     }
 
     // Only another site opens in a new tab.
@@ -447,6 +466,41 @@ describe("the docs", () => {
     }
 
     expect(source("ai-agents.md").replaceAll(/\s+/g, " ")).toContain(PROMPT.replaceAll(/\s+/g, " "));
+  });
+});
+
+describe("the feed", () => {
+  it("has every article, newest first, for feed readers", async () => {
+    const feed = await fileAt("/feed.xml", "application/rss+xml; charset=utf-8");
+    const items = [...feed.matchAll(/<item>(.*?)<\/item>/gs)].map(([, item]) => item);
+    const tags = ["title", "link", "guid", "description", "category", "dc:creator", "pubDate"];
+
+    expect(feed).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0"/);
+    expect(feed).toContain(`<atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml"/>`);
+
+    expect(items.map((item) => tags.map((tag) => item.match(new RegExp(`<${tag}>(.*?)</${tag}>`))?.[1]))).toEqual(
+      ALL.map(({ slug, title, description, subject, published }) => {
+        const url = `${SITE}/blog/${slug}`;
+
+        return [title, url, url, description, subject, author.name, new Date(published).toUTCString()];
+      })
+    );
+  });
+
+  it("stays valid with characters that mean something in XML", async () => {
+    const { feedOf } = await import("./blog/feed");
+
+    const text = "A <b> & a > c";
+    const feed = feedOf([{ ...ARTICLES.worktrees, title: text, description: text }]);
+
+    expect(feed).toContain("<title>A &lt;b&gt; &amp; a &gt; c</title>");
+    expect(feed).toContain("<description>A &lt;b&gt; &amp; a &gt; c</description>");
+  });
+
+  it("is linked from the head of every page", async () => {
+    for (const path of ["/", "/docs", "/docs/merge", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+      expect(await render(path)).toContain('<link rel="alternate" type="application/rss+xml" title="Branchkit blog" href="/feed.xml"/>');
+    }
   });
 });
 

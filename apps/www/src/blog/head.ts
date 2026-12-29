@@ -1,6 +1,6 @@
 import { breadcrumbs, imageOf, pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
-import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, markdownPath } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, BLOG_NAME, markdownPath } from "./articles";
 import type { Article } from "./articles";
 import photo from "./author-large.jpg";
 
@@ -14,13 +14,13 @@ export const blogHead = () =>
     title: "Blog: git branches, migrations and local Postgres | Branchkit",
     description: BLOG.description,
     type: "website",
-    image: { url: imageOf("blog"), alt: `Branchkit blog: ${BLOG.description}` },
+    image: { url: imageOf("blog"), alt: `${BLOG_NAME}: ${BLOG.description}` },
     markdown: markdownPath("/blog"),
     about: [
       {
         "@type": "Blog",
         ...BLOG_ID,
-        name: "Branchkit blog",
+        name: BLOG_NAME,
         description: BLOG.description,
         url: `${SITE}/blog`,
         isPartOf: WEBSITE,
