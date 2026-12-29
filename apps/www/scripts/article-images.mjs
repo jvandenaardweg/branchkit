@@ -17,11 +17,12 @@ import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
 import { squaresOf } from "../src/blog/squares.ts";
 import { ALL_PAGES, curly, fileOf as sourceOf, imageName } from "../src/docs/pages.ts";
 import { HERO } from "../src/home/commands.ts";
+import { drawingOf, labelsOf } from "./drawings.mjs";
 
 const { resolve } = createRequire(import.meta.url);
 const PUBLIC = join(import.meta.dirname, "../public");
 const base64 = (path) => readFileSync(path).toString("base64");
-const scene = (name) => `url(data:image/webp;base64,${base64(join(import.meta.dirname, `scenes/${name}.webp`))})`;
+const jpeg = (name) => `data:image/jpeg;base64,${base64(join(import.meta.dirname, "../src/blog", name))}`;
 
 /** On the image of a page of the docs, below its title: the command that the page is about. */
 const COMMANDS = {
@@ -55,42 +56,19 @@ const STYLE = `
   body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #0f0f0e; color: #f1f0ea; font-family: Geist; }
   canvas { position: absolute; inset: 0; }
   .brand { position: absolute; left: 64px; top: 52px; display: flex; align-items: center; gap: 14px; font: 500 32px/1 Geist; letter-spacing: -0.02em; }
-  .text { position: absolute; left: 64px; top: 118px; width: 720px; height: 424px; display: flex; flex-direction: column; justify-content: center; gap: 34px; }
-  h1 { font: 500 68px/1.1 Host; letter-spacing: -0.035em; text-wrap: balance; }
-  .author { display: flex; align-items: center; gap: 16px; font: 500 30px Geist; letter-spacing: -0.015em; }
-  .author img { width: 56px; height: 56px; border-radius: 50%; }
-  :is(.article, .doc) .text { width: 800px; height: 386px; gap: 28px; }
-  .article .author { font-size: 32px; }
-  .article .author img { width: 60px; height: 60px; }
-  .overview .text { width: 690px; gap: 24px; }
-  .overview h1 { line-height: 1; letter-spacing: -0.04em; }
-  .overview p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
-  .overview .author, .article p, .doc .author, code:empty { display: none; }
+  .text { position: absolute; left: 64px; top: 118px; width: 800px; height: 386px; display: flex; flex-direction: column; justify-content: center; gap: 28px; }
+  h1 { font: 500 80px/1.1 Host; letter-spacing: -0.035em; text-wrap: balance; }
+  .author { display: flex; align-items: center; gap: 16px; font: 500 32px Geist; letter-spacing: -0.015em; }
+  .author img { width: 60px; height: 60px; border-radius: 50%; }
+  .drawing { position: absolute; inset: 0; }
+  .article p, :is(.doc, .page) .author, code:empty { display: none; }
   .doc p { order: -1; font: 500 34px Geist; letter-spacing: -0.015em; color: #b5b4ac; }
   code { align-self: start; font: 500 34px/1.3 Mono; letter-spacing: -0.02em; white-space: nowrap; color: #b5b4ac; }
   code::before { content: "$ "; color: #6d6d67; }
-  /* The author's page has a scene and a large photo. */
-  .profile { background: ${scene("road")}; }
-  .profile canvas { display: none; }
-  .profile .text { width: 560px; gap: 20px; }
-  .profile .author { order: -1; margin-bottom: 10px; font-size: 0; }
-  .profile .author img { width: 112px; height: 112px; }
-  .profile h1 { line-height: 1.04; }
-  .profile p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
-  /* The page about Branchkit has the drawing of that page. */
-  .about { background: ${scene("about")}; }
-  .about :is(canvas, .author) { display: none; }
-  .about .text { width: 440px; gap: 24px; }
-  .about h1 { line-height: 1.04; }
-  .about p { font: 400 30px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
-  /* The homepage has its text in the center, above a scene. */
-  .home { background: ${scene("floor")}; }
-  .home :is(canvas, .author) { display: none; }
-  .home .brand { left: 0; right: 0; top: 38px; justify-content: center; font-size: 28px; }
-  .home .brand svg { width: 38px; height: 38px; }
-  .home .text { left: 0; top: 98px; width: 100%; height: auto; gap: 16px; text-align: center; }
-  .home h1 { line-height: 1.06; white-space: pre-line; }
-  .home p { font: 400 27px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
+  /* The homepage, the overview, the author and the page about Branchkit have a drawing on the right. */
+  .page .text { width: 640px; gap: 24px; }
+  .page h1 { white-space: pre-line; }
+  .page p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
 `;
 
 const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height="630"></canvas>
@@ -104,7 +82,7 @@ const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height=
     <h1></h1>
     <p></p>
     <code></code>
-    <div class="author"><img alt="" src="data:image/jpeg;base64,${base64(join(import.meta.dirname, "../src/blog/author.jpg"))}" />${AUTHOR.name}</div>
+    <div class="author"><img alt="" src="${jpeg("author.jpg")}" />${AUTHOR.name}</div>
   </div>`;
 
 /** Runs in the page. Where every line of text is, the logo and the author, so that no square comes close to them. */
@@ -151,7 +129,8 @@ async function setText({ look = "article", title, description = "", command = ""
     code.style.fontSize = `${size}px`;
   }
 
-  const largest = { article: 80, overview: 108, profile: 64, home: 64, about: 64, doc: 84 }[look];
+  // One word can be larger.
+  const largest = { article: 80, page: title.includes(" ") ? 80 : 108, doc: 84 }[look];
   const sizesTo = (smallest) => Array.from({ length: (largest - smallest) / 2 + 1 }, (_, i) => largest - i * 2);
 
   const fits = (size, height) => {
@@ -165,7 +144,9 @@ async function setText({ look = "article", title, description = "", command = ""
     return sizesTo(72).some((size) => fits(size, size * 2.3)) || sizesTo(44).some((size) => fits(size, 256));
   }
 
-  return sizesTo(44).some((size) => fits(size, 300));
+  const below = look === "page" ? document.querySelector("p").offsetHeight : 0;
+
+  return sizesTo(44).some((size) => fits(size, below ? 320 - below : 300));
 }
 
 /** The image keeps the text it was made for in a chunk, right before its last chunk, which is 12 bytes. */
@@ -190,10 +171,10 @@ const headingOf = (page) =>
   );
 
 const images = [
-  { name: "home", look: "home", title: HERO.title.join("\n"), description: HERO.sentence },
-  { name: "blog", look: "overview", ...BLOG },
-  { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
-  { name: "about", look: "about", title: ABOUT.title, description: ABOUT.what },
+  { name: "home", look: "page", title: HERO.title.join("\n"), description: HERO.sentence },
+  { name: "blog", look: "page", ...BLOG },
+  { name: "author", look: "page", title: AUTHOR.name, description: AUTHOR.role },
+  { name: "about", look: "page", title: ABOUT.title, description: ABOUT.what },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
   ...ALL_PAGES.map((page) => {
     const name = imageName(page);
@@ -235,6 +216,7 @@ if (process.argv.includes("--check")) {
     throw new Error(`There is no page ${unknown}. Choose from: ${images.map(({ name }) => name).join(", ")}`);
   }
 
+  const photo = jpeg("author-large.jpg");
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
 
@@ -251,10 +233,18 @@ if (process.argv.includes("--check")) {
         throw new Error(`The title of ${name} is too long for its image: ${text.title}`);
       }
 
+      await page.evaluate((drawing) => document.querySelector("canvas").insertAdjacentHTML("afterend", drawing), drawingOf(name, photo));
+
       // The same corner of squares as at the top of an article. Every image has its own.
       const texts = await page.evaluate(findTexts);
 
-      await page.evaluate(drawSquares, squaresOf({ slug: name, pile: "image", width: 1200, height: 630, texts }));
+      const labels = labelsOf(name);
+
+      const squares = squaresOf({ slug: name, pile: "image", width: 1200, height: 630, texts }).filter(
+        ({ x, y }) => !labels.some(({ left, top, right, bottom }) => x > left && x < right && y > top && y < bottom)
+      );
+
+      await page.evaluate(drawSquares, squares);
 
       const image = await page.screenshot();
 
