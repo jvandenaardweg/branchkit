@@ -1,0 +1,43 @@
+/* The pages under /docs. They come after blog.css, which has the text, the code and the contents. */
+.docs .a-head { padding-block: 44px 40px; } .docs .a-head nav + h1 { margin-top: 18px; max-width: 18em; font-size: clamp(32px, 3.4vw, 46px); }
+.docs .over { display: flex; gap: 10px; color: var(--quiet); } .docs .over i { font-style: normal; color: var(--faint); } .docs .over span { color: var(--ink); } .docs .over a { color: inherit; text-decoration: none; } .docs .over a:hover { color: var(--ink); }
+.docs .strip { z-index: 14; } .docs .changed { font-size: 15px; color: var(--quiet); }
+.docs .copy-page { width: auto; } .docs .copy-page .btn:first-child { flex: none; }
+
+.doc-columns { display: grid; grid-template-columns: 248px minmax(0, 1fr); margin-top: -1px; } .doc-columns > :last-child { min-width: 0; margin-left: -1px; }
+.docs { --aside: 262px; } .docs .with-side { margin-top: 0; } .docs .side { padding: 44px 20px 44px 28px; } .docs .text { padding-top: 36px; }
+.docs .graph a { font-size: 15px; } .docs .graph { --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 36px); max-height: calc(100dvh - 130px); overflow-y: auto; }
+.doc-side { padding: 40px 14px 44px calc(var(--in) - 14px); }
+.doc-menu { position: sticky; top: 104px; max-height: calc(100dvh - 130px); overflow-y: auto; }
+:is(.doc-menu, .all-pages) p { padding: 0 14px 6px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--quiet); } :is(.doc-menu, .all-pages) div + div { margin-top: 26px; }
+:is(.doc-menu, .all-pages) li > a { display: flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 4px; font-size: 16px; color: var(--quiet); text-decoration: none; }
+:is(.doc-menu, .all-pages) a[aria-current] { background: #232321; color: var(--ink); } @media (hover: hover) { :is(.doc-menu, .all-pages) a:hover { color: var(--ink); } }
+
+.all-pages { display: none; position: relative; }
+.all-pages .btn { min-height: 44px; gap: 10px; padding: 0 14px; font-size: 15px; }
+.all-pages svg { flex: none; width: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .all-pages [aria-expanded=true] svg:last-child { rotate: 180deg; }
+.all-pages nav { position: absolute; z-index: 15; top: calc(100% + 8px); left: 0; width: min(340px, calc(100vw - 2 * var(--in))); padding: 18px 8px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); box-shadow: 0 24px 40px rgb(0 0 0 / .5); }
+.all-pages li > a { min-height: 44px; }
+
+/* What a terminal prints keeps its columns: it scrolls sideways where it doesn't fit. */
+.docs .out pre { overflow-x: auto; white-space: pre; overflow-wrap: normal; font-family: "Geist Mono", ui-monospace, Menlo, monospace; } .docs .out .line { display: inline; padding: 0; text-indent: 0; } .docs .out .whole { display: inline; white-space: pre; }
+.docs .text table { font-size: 15.5px; } .docs .text td:last-child { color: var(--quiet); } .docs .text tbody th { width: 32%; } .docs .text tbody th code { padding: 0; background: none; }
+.docs .text .group th { padding-top: 30px; color: var(--ink); } .docs .text .group td { font-size: 0; }
+.docs .text { font-size: 17px; }
+.text .related { margin-top: 56px; padding-top: 22px; border-top: 1px solid var(--line); } .text .edit { margin-top: 40px; font-size: 16px; color: var(--quiet); } .text .related + .edit { margin-top: 10px; }
+.around .cell { display: flex; flex-direction: column; gap: 4px; padding: 26px var(--in); text-decoration: none; } .around small { font-size: 15px; color: var(--quiet); } .around b { font: 480 22px/1.3 var(--head); letter-spacing: -.02em; } .around > :last-child:not(:first-child) { text-align: right; } .around > :only-child { flex-direction: column; }
+@media (hover: hover) { .around a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
+
+@media (max-width: 1099px) {
+  .doc-columns { display: block; } .doc-columns > :last-child { margin: 0; } .doc-side { display: none; } .all-pages { display: block; } .docs .changed { display: none; }
+}
+@media (max-width: 640px) {
+  .docs .a-head { padding-block: 32px 30px; } .docs .strip { flex-wrap: nowrap; justify-content: space-between; } .docs .copy-page { flex: none; }
+  .docs .text tbody th { width: auto; } .docs .text .group { padding-top: 34px; } .docs .text .group th { padding: 0; } .docs .text .group td { display: none; }
+  .docs .text tbody td { grid-template-columns: 100px 1fr; } .docs .two { grid-template-columns: 1fr 1fr; } .around .cell { padding-block: 20px; }
+}
+@media (min-width: 641px) { .docs .text tbody th { width: 27%; } .docs .text td[data-name="Drops data"] { width: 104px; } }
+.docs .graph a { padding-block: 5px; line-height: 1.2; }
+@media (max-width: 359px) { .docs .strip { flex-wrap: wrap; } }
+/* With only two columns, the second one needs no name on a phone. */
+@media (max-width: 640px) { .docs .text tbody td:only-of-type { display: block; } .docs .text tbody td:only-of-type::before { display: none; } .docs .text .group td:only-of-type { display: none; } }

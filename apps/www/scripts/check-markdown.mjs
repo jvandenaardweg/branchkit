@@ -1,8 +1,9 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it misses an article, or when the build didn't write the sitemap or the markdown version of a page of the blog.
+// when it misses an article, or when the build didn't write the sitemap or the markdown version of a page.
 import { readFileSync } from "node:fs";
 
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH } from "../src/blog/articles.ts";
+import { ALL_PAGES } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -35,14 +36,21 @@ if (missing.length > 0) {
 const sitemap = built("sitemap.xml");
 const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), title }));
 
-for (const { path, title } of [...articles, { path: AUTHOR_PATH, title: AUTHOR.name }]) {
+const docs = ALL_PAGES.map(({ path, file }) => ({
+  path,
+  title: readFileSync(new URL(`../../docs/${file}`, root), "utf-8").match(/^# (.+)/)[1],
+}));
+
+const linked = new Set(articles.map(({ path }) => path));
+
+for (const { path, title } of [...articles, ...docs, { path: AUTHOR_PATH, title: AUTHOR.name }]) {
   const url = SITE + path;
 
   if (!built(`${path.slice(1)}.md`).startsWith(`# ${title}\n`)) {
     throw new Error(`The build should write ${path}.md. Does it have a route?`);
   }
 
-  if (path !== AUTHOR_PATH && !markdown.includes(`${url}.md`)) {
+  if (linked.has(path) && !markdown.includes(`${url}.md`)) {
     throw new Error(`public/index.md should link to ${url}.md`);
   }
 
@@ -51,4 +59,6 @@ for (const { path, title } of [...articles, { path: AUTHOR_PATH, title: AUTHOR.n
   }
 }
 
-console.log("public/index.md matches the homepage, and the sitemap has every article and the author, which are there in markdown too");
+console.log(
+  "public/index.md matches the homepage, and the sitemap has every article, the author and every page of the docs, which are there in markdown too"
+);

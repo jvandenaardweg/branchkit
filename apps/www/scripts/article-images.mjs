@@ -1,7 +1,7 @@
 // Makes the image that link previews show for each article, public/og/<slug>.png, for the overview, public/og/blog.png,
-// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts. Run `pnpm article-images`
-// after adding an article or changing a title or the overview's description, look at the new image and commit it. Needs
-// Google Chrome. With --check, the build fails when an image is missing or has another text.
+// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts, and for each page of the
+// docs, public/og/docs-<name>.png, from the heading of its file in /docs. Run `pnpm article-images` after adding an article
+// or a page, or changing a title or the overview's description, look at the new image and commit it. Needs Google Chrome. With --check, the build fails when an image is missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
+import { ALL_PAGES, imageName } from "../src/docs/pages.ts";
 
 const { resolve } = createRequire(import.meta.url);
 const FOLDER = join(import.meta.dirname, "../public/og");
@@ -32,7 +33,9 @@ const STYLE = `
   .overview .text { width: 690px; gap: 24px; }
   .overview h1 { line-height: 1; letter-spacing: -0.04em; }
   .overview p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
-  .overview .author, .article p { display: none; }
+  .overview .author, .article p, .doc .author { display: none; }
+  .doc .text { gap: 22px; }
+  .doc p { order: -1; font: 500 30px Geist; letter-spacing: -0.015em; color: #b5b4ac; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
   /* The author's page has a scene and a large photo. */
   .profile { background: url(data:image/webp;base64,${base64(join(import.meta.dirname, "scenes/road.webp"))}); }
@@ -121,7 +124,7 @@ async function setText({ look = "article", title, description = "" }) {
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
 
-  for (let size = { article: 68, overview: 108, profile: 64 }[look]; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64, doc: 76 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
 
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
@@ -145,10 +148,18 @@ function textChunk({ title, description }) {
   return chunk;
 }
 
+/** The heading of a page of the docs, with the quotes that the website has. */
+const headingOf = (file) => {
+  const [, heading] = readFileSync(join(import.meta.dirname, "../../../docs", file), "utf-8").match(/^# (.+)/);
+
+  return heading.replaceAll("'", "’");
+};
+
 const images = [
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
+  ...ALL_PAGES.map((page) => ({ name: imageName(page), look: "doc", title: headingOf(page.file), description: "Docs" })),
 ];
 
 const pathOf = (name) => join(FOLDER, `${name}.png`);
@@ -168,7 +179,7 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  console.log("The overview, the author and every article have an image with their text for link previews");
+  console.log("The overview, the author, every article and every page of the docs have an image with their text for link previews");
 } else {
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });

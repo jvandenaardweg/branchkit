@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BlogRouteImport } from './routes/blog'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
+import { Route as DocsRouteImport } from './routes/docs'
+import { Route as DocsDotmdRouteImport } from './routes/docs[.]md'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as BlogAuthorRouteImport } from './routes/blog_.author'
@@ -20,6 +22,10 @@ import { Route as BlogPostgresDatabasePerGitWorktreeRouteImport } from './routes
 import { Route as BlogPostgresDatabasePerGitWorktreeDotmdRouteImport } from './routes/blog_.postgres-database-per-git-worktree[.]md'
 import { Route as BlogPrismaResetKeepYourDataRouteImport } from './routes/blog_.prisma-reset-keep-your-data'
 import { Route as BlogPrismaResetKeepYourDataDotmdRouteImport } from './routes/blog_.prisma-reset-keep-your-data[.]md'
+import { Route as DocsAiAgentsRouteImport } from './routes/docs_.ai-agents'
+import { Route as DocsCommandsRouteImport } from './routes/docs_.commands'
+import { Route as DocsMergeRouteImport } from './routes/docs_.merge'
+import { Route as DocsChar123pageChar125DotmdRouteImport } from './routes/docs_.{$page}[.]md'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,6 +40,16 @@ const BlogRoute = BlogRouteImport.update({
 const BlogDotmdRoute = BlogDotmdRouteImport.update({
   id: '/blog.md',
   path: '/blog.md',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsDotmdRoute = DocsDotmdRouteImport.update({
+  id: '/docs.md',
+  path: '/docs.md',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -80,11 +96,34 @@ const BlogPrismaResetKeepYourDataDotmdRoute =
     path: '/blog/prisma-reset-keep-your-data.md',
     getParentRoute: () => rootRouteImport,
   } as any)
+const DocsAiAgentsRoute = DocsAiAgentsRouteImport.update({
+  id: '/docs_/ai-agents',
+  path: '/docs/ai-agents',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsCommandsRoute = DocsCommandsRouteImport.update({
+  id: '/docs_/commands',
+  path: '/docs/commands',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsMergeRoute = DocsMergeRouteImport.update({
+  id: '/docs_/merge',
+  path: '/docs/merge',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsChar123pageChar125DotmdRoute =
+  DocsChar123pageChar125DotmdRouteImport.update({
+    id: '/docs_/{$page}.md',
+    path: '/docs/{$page}.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/docs': typeof DocsRoute
+  '/docs.md': typeof DocsDotmdRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog/author': typeof BlogAuthorRoute
@@ -93,11 +132,17 @@ export interface FileRoutesByFullPath {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/docs/ai-agents': typeof DocsAiAgentsRoute
+  '/docs/commands': typeof DocsCommandsRoute
+  '/docs/merge': typeof DocsMergeRoute
+  '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/docs': typeof DocsRoute
+  '/docs.md': typeof DocsDotmdRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog/author': typeof BlogAuthorRoute
@@ -106,12 +151,18 @@ export interface FileRoutesByTo {
   '/blog/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/docs/ai-agents': typeof DocsAiAgentsRoute
+  '/docs/commands': typeof DocsCommandsRoute
+  '/docs/merge': typeof DocsMergeRoute
+  '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/docs': typeof DocsRoute
+  '/docs.md': typeof DocsDotmdRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog_/author': typeof BlogAuthorRoute
@@ -120,6 +171,10 @@ export interface FileRoutesById {
   '/blog_/postgres-database-per-git-worktree.md': typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   '/blog_/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog_/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
+  '/docs_/ai-agents': typeof DocsAiAgentsRoute
+  '/docs_/commands': typeof DocsCommandsRoute
+  '/docs_/merge': typeof DocsMergeRoute
+  '/docs_/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -127,6 +182,8 @@ export interface FileRouteTypes {
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/docs'
+    | '/docs.md'
     | '/library'
     | '/sitemap.xml'
     | '/blog/author'
@@ -135,11 +192,17 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/docs/ai-agents'
+    | '/docs/commands'
+    | '/docs/merge'
+    | '/docs/{$page}.md'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/docs'
+    | '/docs.md'
     | '/library'
     | '/sitemap.xml'
     | '/blog/author'
@@ -148,11 +211,17 @@ export interface FileRouteTypes {
     | '/blog/postgres-database-per-git-worktree.md'
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
+    | '/docs/ai-agents'
+    | '/docs/commands'
+    | '/docs/merge'
+    | '/docs/{$page}.md'
   id:
     | '__root__'
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/docs'
+    | '/docs.md'
     | '/library'
     | '/sitemap.xml'
     | '/blog_/author'
@@ -161,12 +230,18 @@ export interface FileRouteTypes {
     | '/blog_/postgres-database-per-git-worktree.md'
     | '/blog_/prisma-reset-keep-your-data'
     | '/blog_/prisma-reset-keep-your-data.md'
+    | '/docs_/ai-agents'
+    | '/docs_/commands'
+    | '/docs_/merge'
+    | '/docs_/{$page}.md'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BlogRoute: typeof BlogRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
+  DocsRoute: typeof DocsRoute
+  DocsDotmdRoute: typeof DocsDotmdRoute
   LibraryRoute: typeof LibraryRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   BlogAuthorRoute: typeof BlogAuthorRoute
@@ -175,6 +250,10 @@ export interface RootRouteChildren {
   BlogPostgresDatabasePerGitWorktreeDotmdRoute: typeof BlogPostgresDatabasePerGitWorktreeDotmdRoute
   BlogPrismaResetKeepYourDataRoute: typeof BlogPrismaResetKeepYourDataRoute
   BlogPrismaResetKeepYourDataDotmdRoute: typeof BlogPrismaResetKeepYourDataDotmdRoute
+  DocsAiAgentsRoute: typeof DocsAiAgentsRoute
+  DocsCommandsRoute: typeof DocsCommandsRoute
+  DocsMergeRoute: typeof DocsMergeRoute
+  DocsChar123pageChar125DotmdRoute: typeof DocsChar123pageChar125DotmdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -198,6 +277,20 @@ declare module '@tanstack/react-router' {
       path: '/blog.md'
       fullPath: '/blog.md'
       preLoaderRoute: typeof BlogDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs.md': {
+      id: '/docs.md'
+      path: '/docs.md'
+      fullPath: '/docs.md'
+      preLoaderRoute: typeof DocsDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -256,6 +349,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BlogPrismaResetKeepYourDataDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/ai-agents': {
+      id: '/docs_/ai-agents'
+      path: '/docs/ai-agents'
+      fullPath: '/docs/ai-agents'
+      preLoaderRoute: typeof DocsAiAgentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/commands': {
+      id: '/docs_/commands'
+      path: '/docs/commands'
+      fullPath: '/docs/commands'
+      preLoaderRoute: typeof DocsCommandsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/merge': {
+      id: '/docs_/merge'
+      path: '/docs/merge'
+      fullPath: '/docs/merge'
+      preLoaderRoute: typeof DocsMergeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/{$page}.md': {
+      id: '/docs_/{$page}.md'
+      path: '/docs/{$page}.md'
+      fullPath: '/docs/{$page}.md'
+      preLoaderRoute: typeof DocsChar123pageChar125DotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -263,6 +384,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BlogRoute: BlogRoute,
   BlogDotmdRoute: BlogDotmdRoute,
+  DocsRoute: DocsRoute,
+  DocsDotmdRoute: DocsDotmdRoute,
   LibraryRoute: LibraryRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   BlogAuthorRoute: BlogAuthorRoute,
@@ -273,6 +396,10 @@ const rootRouteChildren: RootRouteChildren = {
     BlogPostgresDatabasePerGitWorktreeDotmdRoute,
   BlogPrismaResetKeepYourDataRoute: BlogPrismaResetKeepYourDataRoute,
   BlogPrismaResetKeepYourDataDotmdRoute: BlogPrismaResetKeepYourDataDotmdRoute,
+  DocsAiAgentsRoute: DocsAiAgentsRoute,
+  DocsCommandsRoute: DocsCommandsRoute,
+  DocsMergeRoute: DocsMergeRoute,
+  DocsChar123pageChar125DotmdRoute: DocsChar123pageChar125DotmdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

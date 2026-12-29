@@ -17,6 +17,7 @@ import { Cover } from "./cover";
 import { Figure } from "./figures";
 import { GreenSquares } from "./green-squares";
 import { InstallBox } from "./install";
+import { articleMarkdown } from "./markdown";
 import { useCopy } from "./use-copy";
 import { Opening, Ways } from "./ways";
 
@@ -155,7 +156,7 @@ const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
 function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const id = useId();
   const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
-  const output = lang === "ansi";
+  const output = lang === "ansi" || lang === "text";
 
   return (
     <div className={output ? "code out not-prose" : "code not-prose"}>
@@ -214,9 +215,9 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
   );
 }
 
-/** A name in the text, such as add-sale, stays on one line. A command may go on at the next word. */
+/** A name in the text, such as add-sale, stays on one line, and so does something short. A command may go on at the next word. */
 const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => (
-  <code className={typeof children === "string" && !children.includes(" ") ? "whole" : undefined} {...code}>
+  <code className={typeof children === "string" && (!children.includes(" ") || children.length < 12) ? "whole" : undefined} {...code}>
     {children}
   </code>
 );
@@ -247,7 +248,7 @@ const heading = (Tag: "h2" | "h3") =>
 const TextLink = ({ href, children }: { href: string; children: ReactNode }) =>
   href.startsWith("http") ? <External href={href}>{children}</External> : <a href={href}>{children}</a>;
 
-const ELEMENTS = {
+export const ELEMENTS = {
   a: TextLink,
   code: InlineCode,
   pre: Code,
@@ -414,7 +415,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
               </p>
             </div>
           </div>
-          <CopyPage article={article} text={text} />
+          <CopyPage path={articlePath(article.slug)} text={() => articleMarkdown(article, text)} />
         </div>
         <WithContents parts={contents}>
           <div className="cell text prose prose-invert max-w-none md:prose-lg">
