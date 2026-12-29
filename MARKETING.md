@@ -20,6 +20,10 @@ we write.
 Take the longest one that fits. Each one repeats the one before it and adds something, so when you change one, change the others
 with it.
 
+**A few words**, for a list or newsletter that shows the name next to it
+
+> Local Postgres branching
+
 **A tagline**
 
 > Database branching for your local Postgres
