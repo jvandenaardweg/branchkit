@@ -262,8 +262,7 @@ export function NotFoundPage() {
             return (
               <a className="cell exit" href={href} key={name}>
                 <Rail at={0.28 + i * 0.17} takes={last ? 0.085 : 0.17} dot last={last} />
-                <b>{name}</b>
-                <span>{text}</span>
+                <b>{name}</b> <span>{text}</span>
                 <Glyph name="next" />
               </a>
             );

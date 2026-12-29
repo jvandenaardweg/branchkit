@@ -264,6 +264,16 @@ describe("a page", () => {
     }
   });
 
+  it.each(["/", "/blog", `/blog/${ALL[0].slug}`, "/blog/author", "/docs/merge", "/nowhere"])(
+    "has a space between a title and its description in every link of %s",
+    async (path) => {
+      const html = (await render(path)).replaceAll("<!-- -->", "");
+      const links = [...html.matchAll(/<a [^>]*>(.*?)<\/a>/gs)].map(([, link]) => link);
+
+      expect(links.filter((link) => /[\p{L}\p{N}.?!”](?:<[^>]*>)+[\p{L}\p{N}“]/u.test(link))).toEqual([]);
+    }
+  );
+
   it("shows the library on the dev server only", async () => {
     expect(await render("/library")).toContain("Pictures for the cards on the website");
     vi.stubEnv("DEV", false);
@@ -365,11 +375,11 @@ describe("the docs", () => {
     expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
   });
 
-  it("only link to pages, headings and files that exist", async () => {
-    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/"]);
+  it("only link to pages, headings and files that exist, as do the articles", async () => {
+    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/", "/blog/author"]);
     const articles = new Set(ALL.map(({ slug }) => `/blog/${slug}`));
 
-    for (const { path } of ALL_PAGES) {
+    for (const path of [...ALL_PAGES.map((page) => page.path), ...articles]) {
       const [, text] = (await htmlOf(path)).split('class="cell text prose');
       const links = [...text.split("</article>")[0].matchAll(/<a [^>]*href="(.*?)"/g)].map(([, href]) => href);
 

@@ -75,7 +75,7 @@ const Way = ({ to, picture, title, text, own }: WayProps) => (
       <b>
         {own && <Logo />}
         {title}
-      </b>
+      </b>{" "}
       {text}
     </span>
   </a>

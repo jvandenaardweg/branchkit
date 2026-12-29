@@ -46,11 +46,9 @@ const Card = ({ article, big, next }: CardProps) => (
     )}
     <div className="txt">
       <p className="meta">
-        <span>{article.subject}</span>
-        {!next && <Day date={article.published} />}
-      </p>
-      {next ? <h3>{article.title}</h3> : <h2>{article.title}</h2>}
-      <p>{article.summary}</p>
+        <span>{article.subject}</span> {!next && <Day date={article.published} />}
+      </p>{" "}
+      {next ? <h3>{article.title}</h3> : <h2>{article.title}</h2>} <p>{article.summary}</p>{" "}
       <div className="go">
         <span className="btn line">Read the article</span>
       </div>

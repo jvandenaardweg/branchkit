@@ -193,6 +193,8 @@
 .opening .name { display: flex; align-items: center; gap: 10px; font: 550 20px/1.3 var(--sans); letter-spacing: -.015em; color: var(--ink); } .opening .name svg { width: 28px; }
 .text .opening h2 { max-width: 15em; margin: 18px 0 16px; color: var(--ink); scroll-margin-top: 24px; font-size: clamp(30px, 3.2vw, 42px); line-height: 1.12; letter-spacing: -.028em; }
 .opening h2 + p { max-width: 640px; } .opening > :last-child { margin-bottom: 0; } .text .opening code { background: rgb(0 0 0 / .28); } .text .opening .copied { color: var(--ink); }
+/* The gray line of the other links has the same brightness as this green. */
+.text .opening p > a { text-decoration-color: #9fd6bb; } @media (hover: hover) { .text .opening p > a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- Code ---------- */
 .code { position: relative; margin: 22px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); }
