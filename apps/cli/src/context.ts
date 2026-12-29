@@ -245,14 +245,14 @@ export const listForPostgres =
     return (await isForOtherDatabase(path, entries)) ? [] : entries;
   };
 
-type FindMigrations = (repoDir: string, list: ListDirEntries) => Promise<string | null>;
+type FindMigrations = (repoDir: string, list: ListDirEntries, isListed?: boolean) => Promise<string | null>;
 
 /** `find` in `folder` of the repo alone, however deep that is. */
 async function findInFolder(find: FindMigrations, repoDir: string, folder: string, list: ListDirEntries): Promise<string | null> {
   // Some are told by the folder that theirs is in: Prisma 8 has them in `migrations/app`.
   const start = folder.split("/").slice(0, -2).join("/");
 
-  const found = await find(join(repoDir, start), async (path) => {
+  const listOnTheWay = async (path: string): Promise<DirEntry[]> => {
     const at = relative(repoDir, path);
 
     if (at === folder || at.startsWith(`${folder}/`)) {
@@ -266,7 +266,9 @@ async function findInFolder(find: FindMigrations, repoDir: string, folder: strin
       .split("/")[0];
 
     return isOnTheWay ? (await list(path)).filter(({ name }) => name === next) : [];
-  });
+  };
+
+  const found = await find(join(repoDir, start), listOnTheWay, true);
 
   return found && posix.join(start, found);
 }

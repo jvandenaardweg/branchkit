@@ -186,8 +186,8 @@ const SEARCH_MAX_DIRS = 2000;
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none. `listChild` passed to `isMatch` lists entries of a
  * path relative to the directory under consideration, for matchers that need to
- * inspect subdirectories. `isListed`: `list` knows its folders without a disk, so there is
- * nothing to stay fast for, and no folder is too deep or one too many.
+ * inspect subdirectories. `isListed`: `list` has nothing but the folders to look in, so none of
+ * them is too deep, one too many or hidden.
  */
 export async function findRepoDir(
   repoDir: string,
@@ -215,7 +215,7 @@ export async function findRepoDir(
       }
 
       for (const entry of entries) {
-        if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
+        if (entry.isDirectory && (isListed || !entry.name.startsWith(".")) && !SEARCH_SKIP_DIRS.has(entry.name)) {
           level.push({ name: entry.name, rel: rel ? `${rel}/${entry.name}` : entry.name });
         }
       }
