@@ -204,29 +204,21 @@ export async function baseByFiles(opts: { allowRemote?: boolean; url?: string },
 /** The migration tool of a repo, with the folder that gave it away. */
 type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
-const DIALECT = /"dialect"\s*:\s*"([^"]+)"/;
-
-/** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
-const DATABASE_OF: Record<string, RegExp> = {
-  "_journal.json": DIALECT,
-  "migration_lock.toml": /^\s*provider\s*=\s*"([^"]+)"/m,
-};
+/** How a migration folder names the database that it is for: in Prisma's lock file, or in Drizzle's journal or snapshots. */
+const DATABASE = /(?:^\s*provider\s*=|"dialect"\s*:)\s*"([^"]+)"/m;
 
 /** What Prisma and Drizzle call Postgres. */
 const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
 
 /** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
 async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
-  const sources = entries.flatMap(({ isDirectory, name }): [string, RegExp][] =>
-    !isDirectory && Object.hasOwn(DATABASE_OF, name) ? [[name, DATABASE_OF[name]]] : []
-  );
-
+  const files = entries.filter(({ isDirectory, name }) => !isDirectory && ["_journal.json", "migration_lock.toml"].includes(name));
   // Since 1.0, Drizzle has it in the snapshot of each migration. They are all for the same one.
   const migration = entries.find(({ isDirectory, name }) => isDirectory && /^\d{14}_/.test(name));
 
-  for (const [file, pattern] of [...sources, ...(migration ? ([[`${migration.name}/snapshot.json`, DIALECT]] as const) : [])]) {
+  for (const file of [...files.map(({ name }) => name), ...(migration ? [`${migration.name}/snapshot.json`] : [])]) {
     // One that can't be read says nothing.
-    const database = pattern.exec(await readFile(join(path, file), "utf8").catch(() => ""))?.[1];
+    const database = DATABASE.exec(await readFile(join(path, file), "utf8").catch(() => ""))?.[1];
 
     if (database !== undefined && !POSTGRES.has(database)) {
       return true;

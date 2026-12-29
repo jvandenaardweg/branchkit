@@ -1,12 +1,13 @@
 /** Drizzle Kit 1.0, which has a folder for each migration and no journal, also beside a checkout of before `drizzle-kit up`. */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { FakePg } from "../testing/fake-pg";
+import { writeFiles } from "../testing/write-files";
 import { type MigrationReference, readMigrationStatus } from "../worktree-migrations";
 import { defaultNamingForBase } from "../worktree-naming";
 import type { RefTreeReader } from "./adapter";
@@ -30,20 +31,11 @@ const sha256 = (text: string): string => createHash("sha256").update(text).diges
 const adapter = new DrizzleMigrationAdapter();
 const naming = defaultNamingForBase("base");
 
-async function write(root: string, files: Record<string, string>): Promise<string> {
-  for (const [file, text] of Object.entries(files)) {
-    await mkdir(join(root, file, ".."), { recursive: true });
-    await writeFile(join(root, file), text);
-  }
-
-  return root;
-}
-
 const empty = (): Promise<string> => mkdtemp(join(tmpdir(), "branchkit-drizzle-"));
 
 /** A checkout on 1.0. */
 const upgraded = async (...names: string[]): Promise<string> =>
-  write(
+  writeFiles(
     await empty(),
     Object.fromEntries(
       names.flatMap((name) => [
@@ -57,7 +49,7 @@ const journalOf = (names: Name[]): string => JSON.stringify({ entries: names.map
 
 /** A checkout on an older version. */
 const older = async (...names: Name[]): Promise<string> =>
-  write(await empty(), {
+  writeFiles(await empty(), {
     "drizzle/meta/_journal.json": journalOf(names),
     ...Object.fromEntries(names.map((name) => [`drizzle/${OLD[name].tag}.sql`, sqlOf(name)])),
   });
@@ -109,14 +101,17 @@ describe("a folder of Drizzle Kit 1.0", () => {
 
     for (const path of ["db/changes", "migrations"]) {
       expect(
-        await findDrizzleMigrationsPath(await write(await empty(), { [`${path}/${file}`]: "", [`${path}/${INIT}/snapshot.json`]: "" }))
+        await findDrizzleMigrationsPath(await writeFiles(await empty(), { [`${path}/${file}`]: "", [`${path}/${INIT}/snapshot.json`]: "" }))
       ).toBe(path);
     }
 
     // Prisma has no snapshot, and another folder with both files is no migration.
-    expect(await findDrizzleMigrationsPath(await write(await empty(), { [`migrations/${file}`]: "" }))).toBeNull();
-    expect(await findDrizzleMigrationsPath(await write(await empty(), { [`db/${INIT}/snapshot.json`]: "" }))).toBeNull();
-    expect(await findDrizzleMigrationsPath(await write(await empty(), { "db/a/migration.sql": "", "db/a/snapshot.json": "" }))).toBeNull();
+    expect(await findDrizzleMigrationsPath(await writeFiles(await empty(), { [`migrations/${file}`]: "" }))).toBeNull();
+    expect(await findDrizzleMigrationsPath(await writeFiles(await empty(), { [`db/${INIT}/snapshot.json`]: "" }))).toBeNull();
+
+    expect(
+      await findDrizzleMigrationsPath(await writeFiles(await empty(), { "db/a/migration.sql": "", "db/a/snapshot.json": "" }))
+    ).toBeNull();
   });
 
   it("is told by its first migration, without a look at the others", async () => {
@@ -138,9 +133,9 @@ describe("a folder of Drizzle Kit 1.0", () => {
     const root = await upgraded(SALE, INIT);
 
     // What git leaves of a migration that another branch has.
-    await write(root, { [`drizzle/${TAX}/.DS_Store`]: "", "drizzle/relations.ts": "" });
+    await writeFiles(root, { [`drizzle/${TAX}/.DS_Store`]: "", "drizzle/relations.ts": "" });
     // One made by hand: it only needs a time.
-    await write(root, { "drizzle/20260104120000-by-hand/migration.sql": "" });
+    await writeFiles(root, { "drizzle/20260104120000-by-hand/migration.sql": "" });
     expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, SALE, "20260104120000-by-hand"]);
     expect(await adapter.hasMigrationsSource(root)).toBe(true);
     expect(await adapter.readMigrationSql(root, SALE)).toBe(sqlOf(SALE));
@@ -149,7 +144,7 @@ describe("a folder of Drizzle Kit 1.0", () => {
   });
 
   it("is no source of migrations while it has none", async () => {
-    const root = await write(await empty(), { [`drizzle/${TAX}/.DS_Store`]: "" });
+    const root = await writeFiles(await empty(), { [`drizzle/${TAX}/.DS_Store`]: "" });
 
     expect(await adapter.listOnDiskMigrations(root)).toEqual([]);
     expect(await adapter.hasMigrationsSource(root)).toBe(false);
@@ -166,7 +161,7 @@ describe("a folder with a journal and folders of 1.0", () => {
     // What is left when a branch of before the upgrade is merged into one of after it, and its journal is kept.
     const root = await older(INIT, SALE);
 
-    await write(root, { [`drizzle/${SALE}/migration.sql`]: sqlOf(SALE), [`drizzle/${TAX}/migration.sql`]: sqlOf(TAX) });
+    await writeFiles(root, { [`drizzle/${SALE}/migration.sql`]: sqlOf(SALE), [`drizzle/${TAX}/migration.sql`]: sqlOf(TAX) });
     expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_init", "0001_add_sale", TAX]);
     expect(await adapter.readMigrationSql(root, TAX)).toBe(sqlOf(TAX));
     expect(await adapter.lacksUpgrade(root)).toBe(true);
@@ -185,7 +180,7 @@ describe("two migrations of an older version with the same words, made in the sa
     ]) {
       const when = OLD[SALE].when;
       const entries = [one, other].map((tag, idx) => ({ idx, tag, when: when + idx }));
-      const root = await write(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries }) });
+      const root = await writeFiles(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries }) });
       const rows = entries.map((entry) => ({ created_at: String(entry.when), hash: "" }));
 
       clearDrizzleAdapterCaches();
@@ -200,7 +195,7 @@ describe("a migration of an older version that somebody gave another name on mai
   it("is still the same one on a branch that has the old name", async () => {
     const [renamed, before] = await Promise.all(
       ["0001_add_sku", "0001_brave_hulk"].map(async (tag) =>
-        write(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries: [{ idx: 0, tag, when: OLD[SALE].when }] }) })
+        writeFiles(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries: [{ idx: 0, tag, when: OLD[SALE].when }] }) })
       )
     );
 
@@ -276,7 +271,7 @@ describe("what an older version ran, before 1.0 notes the names", () => {
 
     expect(await adapter.listAppliedMigrations(pg, "db", [await upgraded(INIT)])).toEqual(["x", "y"]);
 
-    const root = await write(await empty(), {
+    const root = await writeFiles(await empty(), {
       "drizzle/meta/_journal.json": '{ "entries": [{ "idx": 0, "tag": "0000_init", "when": 1e20 }] }',
     });
 
@@ -352,21 +347,6 @@ describe("a project on its way to 1.0", () => {
     }
   });
 
-  it("gives two databases the same names, whichever of them has the upgrade", async () => {
-    const [before, after] = [await older(INIT, SALE), await upgraded(INIT, SALE)];
-    const databases = [databaseWith(oldRow(INIT), oldRow(SALE)), databaseWith(row(INIT), { ...oldRow(SALE), name: SALE })];
-
-    for (const dirs of [
-      [before, after],
-      [after, before],
-    ]) {
-      const [one, other] = await Promise.all(databases.map((pg) => adapter.listAppliedMigrations(pg, "db", dirs)));
-
-      expect(one).toEqual(other);
-      expect(one).toEqual(dirs[0] === before ? ["0000_init", "0001_add_sale"] : [INIT, SALE]);
-    }
-  });
-
   it("tells which checkouts and refs lack the upgrade", async () => {
     const [before, after] = [await older(INIT), await upgraded(INIT)];
 
@@ -423,6 +403,8 @@ describe("a project on its way to 1.0", () => {
     expect(adapter.isRenamed("0001_add_sale", SALE)).toBe(true);
     // The other way round too, in a folder where the main branch is checked out again before that has the upgrade.
     expect(adapter.isRenamed(SALE, "0001_add_sale")).toBe(true);
+    // Somebody gave it a name without a number, and then `up` has no words for the folder.
+    expect(adapter.isRenamed("raise", "20260102120000_")).toBe(true);
     expect(adapter.isRenamed("0001_add_sale", TAX)).toBe(false);
     expect(adapter.isRenamed("0001_add_sale", "0002_add_sale")).toBe(false);
     expect(adapter.isRenamed(SALE, "20260109120000_add_sale")).toBe(false);

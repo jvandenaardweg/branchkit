@@ -1476,12 +1476,7 @@ export async function assertSameDrizzleLog(
     return;
   }
 
-  const { onlyInBase, onlyInBranch } = await compareDrizzleLogs(connector, baseDbName, database);
-
-  const lines = [
-    ...(onlyInBase.length > 0 ? [`only on ${baseDbName}: ${onlyInBase.join(", ")}`] : []),
-    ...(onlyInBranch.length > 0 ? [`only on ${database}: ${onlyInBranch.join(", ")}`] : []),
-  ];
+  const lines = await compareDrizzleLogs(connector, baseDbName, database);
 
   if (lines.length > 0) {
     throw new RefusalError(

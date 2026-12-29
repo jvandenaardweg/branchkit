@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -10,7 +11,6 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
-  type MaybePromise,
   type MigrationAdapter,
   type PassedOver,
   type PromoteTarget,
@@ -65,9 +65,12 @@ function folderTime(ms: number): string {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString().replaceAll(/\D/g, "").slice(0, 14);
 }
 
+/** What `drizzle-kit up` keeps of the name in a journal: all but the number. */
+const wordsOf = (tag: string): string => tag.split("_").slice(1).join("_");
+
 const inJournal = (tag: string, when: number): DrizzleMigration => ({
   file: `${tag}.sql`,
-  folder: `${folderTime(when)}_${tag.split("_").slice(1).join("_")}`,
+  folder: `${folderTime(when)}_${wordsOf(tag)}`,
   name: tag,
   when,
 });
@@ -204,33 +207,9 @@ async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: str
   return value;
 }
 
-/**
- * The migrations in the folder `dir`, or null when it has none that can be read. A folder that only is there because git left
- * something else in it is no migration: Drizzle doesn't run that either.
- */
-async function readMigrations(dir: string): Promise<DrizzleMigration[] | null> {
-  const [journal, entries] = await Promise.all([
-    readFileCached(journalCache, join(dir, "meta", "_journal.json"), parseDrizzleJournal),
-    readDirEntries(dir),
-  ]);
-
-  const folders = inFolders(entries.flatMap(({ isDirectory, name }) => (isDirectory ? [name] : [])));
-
-  const isThere = await Promise.all(
-    folders.map(({ file }) =>
-      stat(join(dir, file)).then(
-        () => true,
-        () => false
-      )
-    )
-  );
-
-  const migrations = together(
-    journal ?? [],
-    folders.filter((_, index) => isThere[index])
-  );
-
-  return journal === null && migrations.length === 0 ? null : migrations;
+/** The migrations in the journal of the migrations folder `dir`, or null when it can't be read. */
+function readJournal(dir: string): Promise<DrizzleMigration[] | null> {
+  return readFileCached(journalCache, join(dir, "meta", "_journal.json"), parseDrizzleJournal);
 }
 
 /** sha256 hex of the `.sql` file at `sqlPath`, or null when it can't be read. */
@@ -238,10 +217,8 @@ function sqlFileHash(sqlPath: string): Promise<string | null> {
   return readFileCached(sqlHashCache, sqlPath, (text) => createHash("sha256").update(text).digest("hex"));
 }
 
-type ListChild = (rel: string) => MaybePromise<DirEntry[]>;
-
 /** Whether a directory with `entries` has migrations of 1.0. Those of Prisma are in dated folders too, but have no snapshot. */
-export async function hasDrizzleFolders(entries: DirEntry[], listChild: ListChild): Promise<boolean> {
+export async function hasDrizzleFolders(entries: DirEntry[], listChild: ListDirEntries): Promise<boolean> {
   for (const { name } of entries.filter((entry) => entry.isDirectory && DRIZZLE_FOLDER_PATTERN.test(entry.name))) {
     const files = new Set((await listChild(name)).map((entry) => entry.name));
 
@@ -257,7 +234,7 @@ export async function hasDrizzleFolders(entries: DirEntry[], listChild: ListChil
  * A Drizzle migrations dir carries a `meta/_journal.json` manifest alongside the
  * numbered `.sql` files it indexes, or since 1.0 a folder for each migration.
  */
-async function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: ListChild): Promise<boolean> {
+async function isDrizzleMigrationsDir(_name: string, entries: DirEntry[], listChild: ListDirEntries): Promise<boolean> {
   const hasMeta = entries.some((entry) => entry.isDirectory && entry.name === "meta");
 
   if (hasMeta && (await listChild("meta")).some((entry) => !entry.isDirectory && entry.name === "_journal.json")) {
@@ -337,29 +314,27 @@ async function readApplied(connector: PgConnector, dbName: string): Promise<Appl
 const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name);
 
 /**
- * What Drizzle ran on only one of two databases, for a project whose folder of it is not known. By what is in a migration, which
- * stays the same in an upgrade, or by when it was made, which stays the same when somebody edits it. Called by its name where that is
- * noted, else by the start of the hash.
+ * What Drizzle ran on only one of two databases, with a line for each of them, for a project whose folder of it is not known. By what is
+ * in a migration, which stays the same in an upgrade, or by when it was made, which stays the same when somebody edits it. Called by its
+ * name where that is noted, else by the start of the hash.
  */
-export async function compareDrizzleLogs(
-  connector: PgConnector,
-  base: string,
-  branch: string
-): Promise<{ onlyInBase: string[]; onlyInBranch: string[] }> {
+export async function compareDrizzleLogs(connector: PgConnector, base: string, branch: string): Promise<string[]> {
   const [inBase, inBranch] = await Promise.all([base, branch].map((database) => readApplied(connector, database)));
 
-  const beyond = (rows: AppliedRow[], others: AppliedRow[]): string[] => {
+  const onlyOn = (database: string, rows: AppliedRow[], others: AppliedRow[]): string[] => {
     const left = [...others];
 
-    return rows.flatMap(({ created_at: at, hash, name }) => {
+    const only = rows.flatMap(({ created_at: at, hash, name }) => {
       const same = left.findIndex((other) => other.hash === hash || (other.created_at === at && other.name === name));
 
       // Two can have the same SQL, so each counts once.
       return same === -1 ? [name || hash.slice(0, 12)] : (left.splice(same, 1), []);
     });
+
+    return only.length > 0 ? [`only on ${database}: ${only.join(", ")}`] : [];
   };
 
-  return { onlyInBase: beyond(inBase, inBranch), onlyInBranch: beyond(inBranch, inBase) };
+  return [...onlyOn(base, inBase, inBranch), ...onlyOn(branch, inBranch, inBase)];
 }
 
 export class DrizzleMigrationAdapter implements MigrationAdapter {
@@ -377,8 +352,19 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return join(worktreeDir, this.migrationsRelativePath);
   }
 
-  private readMigrations(worktreeDir: string): Promise<DrizzleMigration[] | null> {
-    return readMigrations(this.migrationsDir(worktreeDir));
+  /**
+   * The migrations in a checkout, or null when it has none that can be read. A folder that only is there because git left something
+   * else in it is no migration: Drizzle doesn't run that either.
+   */
+  private async readMigrations(worktreeDir: string): Promise<DrizzleMigration[] | null> {
+    const dir = this.migrationsDir(worktreeDir);
+    const [journal, entries] = await Promise.all([readJournal(dir), readDirEntries(dir)]);
+
+    const folders = inFolders(entries.flatMap(({ isDirectory, name }) => (isDirectory ? [name] : []))).filter(({ file }) =>
+      existsSync(join(dir, file))
+    );
+
+    return journal === null && folders.length === 0 ? null : together(journal ?? [], folders);
   }
 
   /** The names of `migrations` as the checkout at `nameDir` has them; its own for one that is not there. */
@@ -399,19 +385,19 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     return (await this.readMigrations(worktreeDir)) !== null;
   }
 
-  private async readMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DrizzleMigration[]> {
+  private async readJournalOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DrizzleMigration[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
-    const [journal, folders] = await Promise.all([
-      reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`),
-      reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath),
-    ]);
-
-    return together(parseDrizzleJournal(journal ?? ""), inFolders(folders));
+    return parseDrizzleJournal((await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`)) ?? "");
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
-    return this.namesIn(repoDir, await this.readMigrationsOnRef(reader, repoDir, ref));
+    const [journal, folders] = await Promise.all([
+      this.readJournalOnRef(reader, repoDir, ref),
+      reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath),
+    ]);
+
+    return this.namesIn(repoDir, together(journal, inFolders(folders)));
   }
 
   async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
@@ -494,28 +480,15 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return folder && (byFolder.get(folder)?.name ?? folder);
     });
 
-    // The hash fallback sha256s every .sql file, so it is only built when some row
-    // resolved nowhere — in the steady state (this runs on every topology poll tick)
-    // the maps answer everything from one journal stat per dir, and the fallback itself
-    // costs one stat per .sql file once its hash is cached.
+    // The rest reads every .sql file, and this runs on every tick of the app.
     if (named.every((name) => name !== undefined)) {
       return named as string[];
     }
 
     const hashes = await Promise.all(local.map(({ file }) => sqlFileHash(file)));
-    const hashMap = new Map<string, string>();
 
-    for (const [i, { name }] of local.entries()) {
-      const hash = hashes[i];
-
-      // A null hash means this entry's .sql can't be read — no hash mapping for it;
-      // its other mappings still stand. First journal-order claim of a hash wins.
-      if (hash !== null && !hashMap.has(hash)) {
-        hashMap.set(hash, name);
-      }
-    }
-
-    return rows.map((row, i) => named[i] ?? hashMap.get(row.hash) ?? row.hash);
+    // The first with the same hash wins. A file that can't be read has none.
+    return rows.map(({ hash }, i) => named[i] ?? local[hashes.indexOf(hash)]?.name ?? hash);
   }
 
   /**
@@ -555,15 +528,16 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   }
 
   async lacksUpgrade(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean> {
-    const migrations = await (on ? this.readMigrationsOnRef(on.reader, repoDir, on.ref) : this.readMigrations(repoDir));
+    // Only a version before it has a journal.
+    const journal = await (on ? this.readJournalOnRef(on.reader, repoDir, on.ref) : readJournal(this.migrationsDir(repoDir)));
 
-    return migrations?.at(0)?.when != null;
+    return Boolean(journal?.length);
   }
 
   /** `drizzle-kit up` names a folder after the time of the migration, and keeps the words after the number. */
   isRenamed(one: string, other: string): boolean {
     const [folder, tag] = DRIZZLE_FOLDER_PATTERN.test(one) ? [one, other] : [other, one];
 
-    return DRIZZLE_FOLDER_PATTERN.test(folder) && !DRIZZLE_FOLDER_PATTERN.test(tag) && tag.replace(/^[^_]*_/, "") === folder.slice(15);
+    return DRIZZLE_FOLDER_PATTERN.test(folder) && !DRIZZLE_FOLDER_PATTERN.test(tag) && wordsOf(tag) === folder.slice(15);
   }
 }

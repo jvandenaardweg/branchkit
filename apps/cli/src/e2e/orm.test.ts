@@ -302,7 +302,7 @@ describe.skipIf(major === null)("a project with a real migration tool", () => {
     expect(behind.err).not.toContain("init");
     // It is upgraded before the code of main comes in: the same migration gets the same files, so that git has nothing to ask.
     await upgrade(tax);
-    git(tax, "-c", "user.name=t", "-c", "user.email=t@example.com", "merge", "-q", "-m", "main", "main");
+    git(tax, "merge", "-q", "-m", "main", "main");
     const upgraded = await run(tax, "branchkit merge main --yes");
 
     expect(upgraded.code).toBe(2);

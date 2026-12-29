@@ -201,7 +201,7 @@ export async function readMigrationStatus(
 
   const [main, lacksUpgrade = false] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
-    mainBranch || mainWorktreePath === null ? mainBranch?.lacksUpgrade : migrations.lacksUpgrade?.(mainWorktreePath),
+    mainBranch ? mainBranch.lacksUpgrade : mainWorktreePath !== null && migrations.lacksUpgrade?.(mainWorktreePath),
   ]);
 
   const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: main };

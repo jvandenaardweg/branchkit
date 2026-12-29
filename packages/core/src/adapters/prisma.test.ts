@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FakePg, fakeConnector } from "../testing/fake-pg";
+import { writeFiles } from "../testing/write-files";
 import { assessMigrationStatus } from "../worktree-migrations";
 import type { ListDirEntries, RefTreeReader } from "./adapter";
 import { detectPrismaMigrations, findPrismaMigrationsPath, PrismaMigrationAdapter } from "./prisma";
@@ -293,16 +294,8 @@ describe("PrismaMigrationAdapter migrate command + paths", () => {
 describe("findPrismaMigrationsPath beside Drizzle Kit 1.0, which has dated folders too", () => {
   const INIT = "migrations/20260101000000_init";
 
-  const repoWith = async (...files: string[]): Promise<string> => {
-    const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
-
-    for (const file of files) {
-      await mkdir(join(root, file, ".."), { recursive: true });
-      await writeFile(join(root, file), "");
-    }
-
-    return root;
-  };
+  const repoWith = async (...files: string[]): Promise<string> =>
+    writeFiles(await mkdtemp(join(tmpdir(), "pg-wt-")), Object.fromEntries(files.map((file) => [file, ""])));
 
   it("does not take those for Prisma's, and goes on to the real ones", async () => {
     const drizzle = [`${INIT}/migration.sql`, `${INIT}/snapshot.json`];

@@ -9,7 +9,6 @@ import {
   findRepoDir,
   isMissingRelationError,
   type ListDirEntries,
-  type MaybePromise,
   type MigrationAdapter,
   readDirEntries,
   type RefTreeReader,
@@ -39,11 +38,7 @@ export const PRISMA_MIGRATION_DIR_PATTERN = /^(\d{14}|0\d*)(_|$)/;
  * with only `0_init` or `0001_init`: other tools number theirs like that. Nor one of
  * Drizzle Kit 1.0, which dates its folders too.
  */
-async function isPrismaMigrationsDir(
-  name: string,
-  entries: DirEntry[],
-  listChild: (rel: string) => MaybePromise<DirEntry[]>
-): Promise<boolean> {
+async function isPrismaMigrationsDir(name: string, entries: DirEntry[], listChild: ListDirEntries): Promise<boolean> {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
