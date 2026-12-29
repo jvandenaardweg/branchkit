@@ -66,12 +66,12 @@ run() {
 sleep 1
 run "clear" 0.5
 run "git checkout -b add-sale" 1
-run "branchkit new        # its own copy of your database" 6
+run "branchkit new" 6
 sql shop_dev_add_sale "update products set price = 12 where id = 2; update products set price = 6 where id = 3;
   insert into products values (5, 'Marker', 2.50, 60)"
 branchkit describe "a spring sale" >/dev/null
-run "branchkit diff       # what did this branch change?" 4
-run "branchkit ls         # every branch and its database" 4
+run "branchkit diff" 4
+run "branchkit ls" 4
 
 term capture-pane -e -p -t picture >"$TEMP/session.ansi"
 # The last command has to be done, or the picture would miss its output.

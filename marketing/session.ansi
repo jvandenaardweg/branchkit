@@ -1,6 +1,6 @@
 $ git checkout -b add-sale
 Switched to a new branch 'add-sale'
-$ branchkit new        # its own copy of your database
+$ branchkit new
 → update shop_snapshot from shop_dev (changed rows)
 → create shop_dev_add_sale from shop_snapshot (TEMPLATE)
 .env: DATABASE_URL → shop_dev_add_sale
@@ -8,7 +8,7 @@ created shop_dev_add_sale
   a copy of shop_dev as of just now
   DATABASE_URL written to ~/code/shop/.env
   Restart your app, or start it with: branchkit run <command>
-$ branchkit diff       # what did this branch change?
+$ branchkit diff
 → compare shop_dev_add_sale with shop_dev
 [1madd-sale[0m compared with base
 
@@ -20,7 +20,7 @@ $ branchkit diff       # what did this branch change?
 [2mOne table: branchkit diff products[0m
 note: shop_dev can have changed too since add-sale began, so not every difference is a change of add
 -sale. What add-sale changed itself: `branchkit merge --dry-run`
-$ branchkit ls         # every branch and its database
+$ branchkit ls
 [1mshop[0;2m  ·  localhost:5432  ·  PostgreSQL 18  ·  5 databases  ·  38.0 MB[0m
 
 [34m●[39m shop_dev              [2m7.6 MB[0m  [2mbase[0m
