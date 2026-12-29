@@ -15,6 +15,9 @@ branchkit run -- npm run dev
 `run` starts the command with the variables of the database that this branch uses. Those win over your env files, so it also
 works when your app reads another file than you think. Your coding agent starts what needs the database this way too.
 
+In the folder you cloned, a branch without its own database uses your dev database. `run` still starts the command then, but it
+[warns you first](switch-branches.md#branches-that-dont-need-a-database).
+
 ### Start migrations on the right database
 
 Migrations have to go to the same database, so start those with `run` too:

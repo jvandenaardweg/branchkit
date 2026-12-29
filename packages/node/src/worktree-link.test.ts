@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   ensureWorktreeToken,
+  forgetBaseChoice,
   forgetBranchDb,
   linkContextAt,
   listLocalBranches,
@@ -16,6 +17,7 @@ import {
   listWorktreesWithTokens,
   newWorktreeToken,
   readWorktreeIdentity,
+  recordBaseChoice,
   recordBranchDb,
   recordedBranchDbs,
   releaseBranchDb,
@@ -359,6 +361,42 @@ describe("a branch with a database of its own in the primary checkout", () => {
     expect(await recordedBranchDbs(repo)).toEqual(new Map());
     // Neither when git can't say.
     expect(await recordedBranchDbs(join(repo, "nowhere"))).toEqual(new Map());
+  });
+
+  it("remembers per branch that it stays on the base, until that is forgotten or it has a database", async () => {
+    const choseBase = async (): Promise<boolean> => (await readWorktreeIdentity(repo)).choseBase;
+
+    git(repo, "switch", "-q", "-c", "feature/a");
+    expect(await choseBase()).toBe(false);
+    await recordBaseChoice(repo);
+    expect(await choseBase()).toBe(true);
+    git(repo, "branch", "-m", "feature/login");
+    expect(await choseBase()).toBe(true);
+    await recordBranchDb(repo, "feature/login", [], A);
+    expect(await choseBase()).toBe(false);
+    await forgetBranchDb(repo, "feature/login");
+    await forgetBaseChoice(repo);
+    expect(await choseBase()).toBe(false);
+
+    // Another branch, and none at all, have no choice of their own.
+    await recordBaseChoice(repo);
+    git(repo, "switch", "-q", "main");
+    expect(await choseBase()).toBe(false);
+    git(repo, "switch", "-q", "--detach");
+    await recordBaseChoice(repo);
+    await forgetBaseChoice(repo);
+    expect(await choseBase()).toBe(false);
+  });
+
+  it("goes on without a record when it can't remember that", async () => {
+    git(repo, "switch", "-q", "-c", "feature/a");
+    chmodSync(join(repo, ".git"), 0o500);
+
+    try {
+      expect(await recordBaseChoice(repo)).toBe(false);
+    } finally {
+      chmodSync(join(repo, ".git"), 0o700);
+    }
   });
 
   it("goes by the capitals that git stored the branch with, where the disk ignores them", async () => {
