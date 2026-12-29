@@ -13,7 +13,7 @@ that can create databases. You don't need Node, `pg_dump` or anything else.
 - It puts the program at `~/.local/share/branchkit/branchkit`, and links `~/.local/bin/branchkit` to it.
 - It installs the [skill for coding agents](ai-agents.md), and adds `~/.local/bin` to your `PATH`.
 
-It never uses sudo. It never replaces a `branchkit` that it did not install, such as the one an early
+[The script](https://branchkit.dev/install.sh) never uses sudo. It never replaces a `branchkit` that it did not install, such as the one an early
 build of the desktop app put there. That one is called `branchkit-desktop` now.
 
 To do the last step yourself, without the skill and the change to your `PATH`:
@@ -21,21 +21,6 @@ To do the last step yourself, without the skill and the change to your `PATH`:
 ```bash
 curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
 ```
-
-## Check where the program came from
-
-The checksum is in the script itself, so it catches a damaged download. Both files come from the same
-GitHub release, so it can't tell you whether to trust that release.
-
-For that, releases after 0.1.0 are signed. GitHub's [`gh`](https://cli.github.com), signed in to any
-account, can check that the program was built on GitHub from this repository and not changed since:
-
-```bash
-gh attestation verify ~/.local/share/branchkit/branchkit --repo jvandenaardweg/branchkit
-```
-
-It proves where the file came from, not that the code in it is safe. The licenses of what is inside the
-program are beside it, in `LICENSES.txt`.
 
 ## Update Branchkit
 

@@ -337,6 +337,7 @@ describe("the docs", () => {
     expect(linkOf("https://example.com")).toBe("https://example.com");
     expect(linkOf("#here")).toBe("#here");
     expect(linkOf(`${SITE}/blog`)).toBe("/blog");
+    expect(linkOf(`${SITE}/install.sh`)).toBe(`${SITE}/install.sh`);
   });
 
   it("have tables that name the column of each cell, and a heading in every row", async () => {
