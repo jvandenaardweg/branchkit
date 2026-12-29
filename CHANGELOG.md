@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/jvandenaardweg/branchkit/compare/v0.11.0...v0.11.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cli:** say how to keep rails tests off your dev data ([#266](https://github.com/jvandenaardweg/branchkit/issues/266)) ([8dc84db](https://github.com/jvandenaardweg/branchkit/commit/8dc84dbb9b6ee9ed0c6e410baa23975f8b90bda7))
+
 ## [0.11.0](https://github.com/jvandenaardweg/branchkit/compare/v0.10.0...v0.11.0) (2026-12-29)
 
 
