@@ -39,7 +39,7 @@ Switched to branch 'main'
 branchkit: main uses shop_dev. Restart your app, unless you started it with `branchkit run`: that does it for you
 ```
 
-Your main branch always uses your dev database. Go back to `add-sale`, and your env file leads to `shop_dev_add_sale` again.
+Your main branch always uses your dev database, so `new` and `reset` refuse there. Go back to `add-sale`, and your env file leads to `shop_dev_add_sale` again.
 
 **Your app has to start again after a switch.** Many apps read the env file again but keep their connections to the old database.
 `branchkit run` starts your app again for you:
@@ -57,7 +57,7 @@ Shop is running
 
 ## Branches that don't need one
 
-A switch never makes a database. Only `branchkit new` does, for the branches where you want one. In the folder you cloned, all other branches
+A switch never makes a database. You do that with `branchkit new`, for the branches where you want one. In the folder you cloned, all other branches
 use your dev database.
 
 To put a branch back on your dev database, run `branchkit rm` on it. That drops the database of the branch.

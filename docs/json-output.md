@@ -33,7 +33,8 @@ branchkit reset --json
 failed. Go by the [code](#error-codes) and not by the text, which can change.
 
 The exit code is also 2 for a conflict in a merge, and for an update that breaks something. Those are results and not
-errors: see `merge` and `update` below.
+errors: see `merge` and `update` below. In the same way, `check` ends with 1 when your app uses the wrong database, and `prune`
+when it could not drop one.
 
 ## What each command prints
 
@@ -48,7 +49,7 @@ errors: see `merge` and `update` below.
 - `describe` → `{database, description}`: `description` is null once it was taken away.
 - `reset` → `{database, url, envFile, changed, left, snapshot}`
 - `use-base` → `{database, changed, left}`.
-- `env` → `{database, env}`: `database` is null in a primary checkout that works on your dev database.
+- `env` → `{database, env}`: `database` is null in the folder you cloned when it works on your dev database.
 - `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
 - `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error, code}]}`: `leftBehind` of an orphan counts its rows that the last merge into your dev database left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
 - `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
@@ -59,9 +60,9 @@ errors: see `merge` and `update` below.
 
 - `status` → `{state, database, base, branch, about: {source, text, number}, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
   - `about` is as in `ls`, and null without a database of its own.
-  - `migrations` are those of `database`: null without a migration tool, and for your dev database also while the primary checkout is not on the main branch.
+  - `migrations` are those of `database`: null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch.
   - `sharedIds` is false when the database gives out [ids](merge.md#share-ids-between-branches) by itself, and null without a database of its own or when that has no counters.
-  - `state` is `own`, `base` (the user chose your dev database), `undecided` (nobody chose yet, and `database` is null) or `primary` (the primary checkout, on your dev database).
+  - `state` is `own`, `base` (the user chose your dev database), `undecided` (nobody chose yet, and `database` is null) or `primary` (the folder you cloned, on your dev database).
   - `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those `promote` refuses.
   - `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
   - `worktree` is null for a branch that no folder has checked out.
@@ -97,6 +98,8 @@ errors: see `merge` and `update` below.
 - `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
 - `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one before the last update, or null when that is not known: `changes` then has the installed version only.
+- `hook install` and `hook remove` → `{message}`.
+- `feedback` → `{body, title, url}`, and it opens no browser.
 
 ## Error codes
 
@@ -107,7 +110,7 @@ An error can get another text, and its `code` never gets another name or meaning
 | `USAGE` | The command line lacks something, or has what doesn't go together. |
 | `NEEDS_YES` | It asks first, and nobody can answer. Pass `--yes` once the user has agreed. |
 | `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
-| `NOT_FOUND` | There is no such table, column, row or conflict. |
+| `NOT_FOUND` | There is no such branch, folder, table, column, row or conflict. |
 | `NOT_CHECKED_OUT` | No folder has that branch checked out, and this needs one. |
 | `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
 | **Your repo and setup** | |
@@ -144,10 +147,10 @@ An error can get another text, and its `code` never gets another name or meaning
 | `OLD_COLLATION` | The server's sorting rules changed since the database was made. The error has what to run. |
 | `SNAPSHOT_FAILED`, `COPY_FAILED` | The snapshot or the copy could not be made. |
 | **Migrations** | |
-| `MIGRATIONS_AHEAD` | The branch's database has migrations that the main checkout lacks. |
-| `MIGRATIONS_BEHIND` | The main checkout has migrations that the branch's database lacks. |
+| `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks. |
+| `MIGRATIONS_BEHIND` | Your main branch has migrations that the branch's database lacks. |
 | `MIGRATIONS_PENDING` | Not all migrations of the checkout were run on its database. |
-| `MAIN_BEHIND_ORIGIN` | The main checkout has to be pulled first. |
+| `MAIN_BEHIND_ORIGIN` | Your main branch has to be pulled first. |
 | `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
 | `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
 | `MIGRATIONS_UNREADABLE`, `MIGRATIONS_FAILED` | They can't be read, or can't be run on the data that the branch began with. |

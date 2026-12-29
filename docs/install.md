@@ -5,7 +5,8 @@ curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
 You need macOS 13 or newer, or Linux, with git. Your Postgres has to be version 13 or newer, with a role
-that can create databases. You don't need Node, `pg_dump` or anything else.
+that can create databases. Most people need nothing else, not even Node or `pg_dump`. The exceptions are
+[an encrypted connection, a Postgres after 19](#pg_dump-and-pg_restore) and [Alpine Linux](#the-version-for-node).
 
 ## What the script does
 

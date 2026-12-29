@@ -34,7 +34,7 @@ Then run this on the branch:
 branchkit merge
 ```
 
-From another folder, or on your main branch, name the branch: `branchkit merge add-sale`.
+On your main branch, name the branch: `branchkit merge add-sale`. From the folder of another branch, add `--worktree main`.
 
 It shows what will change, and asks:
 
@@ -347,6 +347,8 @@ This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clie
 ```
 
 The `Data` line also names tables whose rows were not counted, and every column that only your dev database has.
+
+In the folder you cloned, it compares with the migrations that are committed on your main branch, as the files there are those of your branch.
 
 The old one is kept as a backup:
 

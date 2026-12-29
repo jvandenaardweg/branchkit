@@ -60,7 +60,7 @@ now, not as it was when the branch began.
 For another branch, name it: `branchkit reset add-sale`. If you only want what is new in your dev database, and keep what the branch did, use
 [`branchkit sync`](merge.md#bring-your-dev-databases-changes-into-a-branch) instead.
 
-Branchkit copies only the rows that changed since its last copy. `branchkit reset --fresh`, and `branchkit new --fresh`, copy all of your dev database again.
+Branchkit normally [copies only the rows that changed](how-it-works.md#why-there-is-a-snapshot) since its last copy. `branchkit reset --fresh`, and `branchkit new --fresh`, copy all of your dev database again.
 
 ## Start from another branch
 
