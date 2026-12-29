@@ -165,7 +165,11 @@ describe("a page", () => {
     }
 
     // A caption says what the table is for, and doesn't repeat the name of a column.
-    for (const [table, caption] of text.matchAll(/<table><caption>(.*?)<\/caption>.*?<\/table>/gs)) {
+    const tables = [...text.matchAll(/<table><caption>(.*?)<\/caption>.*?<\/table>/gs)];
+
+    expect(tables).toHaveLength(text.split("<table").length - 1);
+
+    for (const [table, caption] of tables) {
       expect(table).not.toContain(`<th scope="col">${caption}</th>`);
     }
 

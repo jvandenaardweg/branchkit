@@ -108,8 +108,8 @@ docker exec -i my-postgres pg_restore -U postgres -d shop_dev < shop_dev.dump
 Now go back to what Prisma said, and look for these words above “We need to reset”. If you see more than one, take the first one in this table:
 
 <Table
-  caption="Prisma’s messages, and how to fix them"
-  first="What Prisma says"
+  caption="What Prisma’s messages mean, and what to do"
+  firstColumn="What Prisma says"
   head={["What happened", "How to fix it"]}
   rows={[
     [
@@ -325,7 +325,7 @@ Fix it by hand if it happens once, or if you need the data that you changed on a
 
 <Table
   caption="Fixing each cause by hand and with Branchkit"
-  first="What went wrong"
+  firstColumn="What went wrong"
   head={["By hand", "On a branch with its own database"]}
   rows={[
     ["Another branch ran a migration", "Merge it, or undo it", "Doesn’t happen"],
