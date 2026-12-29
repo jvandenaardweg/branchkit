@@ -59,7 +59,8 @@ Somebody who does the normal thing should be able to read from the top and stop 
 
 - **Lists are for short items of the same kind.** An explanation, or an item of more than about 25 words, is a paragraph.
 - **Explain a term on every page that uses it**, such as `base` before the first output with it. People land there from a search.
-- **One warning in bold per page at most**, for losing data or for something experimental.
+- **One warning in bold per page at most**, for losing data or for something experimental. Only the list in
+  `docs/commands.md` marks every command that can lose data.
 - **In `docs/json-output.md`, every command is a `####` heading with a block for its keys.** The CLI tests read those.
 
 ## How we write
