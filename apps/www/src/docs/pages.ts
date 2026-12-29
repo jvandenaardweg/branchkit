@@ -49,7 +49,7 @@ export const PAGES = {
     title: "Use Branchkit with Prisma and Drizzle",
     description:
       "Run a Prisma or Drizzle migration on the Postgres database of one git branch, undo it, and bring it to your main branch. For Prisma 7 and 8.",
-    updated: "2026-12-29T14:47:00+01:00",
+    updated: "2026-12-29T14:54:00+01:00",
     article: ARTICLES.prismaReset,
   },
   settings: {
@@ -74,7 +74,7 @@ export const PAGES = {
     title: "branchkit ls: see which database each git branch uses",
     description:
       "List the Postgres database of every git branch with its size, migrations and what the branch is about, and check which one your app really uses.",
-    updated: "2026-12-29T14:47:00+01:00",
+    updated: "2026-12-29T14:54:00+01:00",
   },
   checkpoints: {
     path: "/docs/checkpoints",
@@ -97,7 +97,7 @@ export const PAGES = {
     title: "branchkit merge: bring a branch’s rows to your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
-    updated: "2026-12-29T14:47:00+01:00",
+    updated: "2026-12-29T14:54:00+01:00",
   },
   promote: {
     path: "/docs/promote",

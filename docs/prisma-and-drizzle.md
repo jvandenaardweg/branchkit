@@ -4,13 +4,13 @@ With `branchkit new`, a git branch gets its own Postgres database. You can run a
 your dev database, the one your main branch uses, stay as they are. That much works with any migration tool.
 
 With Prisma and Drizzle, Branchkit does more. It reads which migrations are in your code and which ones ran on each database.
-That makes a difference for four commands:
+That makes a difference for these commands:
 
 | Command | With Prisma and Drizzle | With another migration tool |
 |---|---|---|
-| [`branchkit ls`](find-branches.md#see-which-branch-is-missing-a-migration) | Shows which branch is missing a migration. | Shows the databases, and nothing about migrations. |
+| [`branchkit ls`](find-branches.md#see-which-branch-is-missing-a-migration) and `status` | Show which branch is missing a migration. | Show nothing about migrations. |
 | [`branchkit diff`](compare-databases.md) | Shows which tables changed, and names the new migration. | Shows which tables changed. |
-| [`branchkit merge`](merge.md) | Brings the rows of a branch to your dev database, also after a migration. | Stops when the tables changed since you made the branch's database. |
+| [`branchkit merge`](merge.md) and `sync` | Bring rows from one database to the other, also after a migration. | Stop when the tables changed since you made the branch's database. |
 | [`branchkit promote`](promote.md) | Refuses to replace your dev database when the migrations of the branch don't match your main branch. | Warns that it can't check this. |
 
 Branchkit finds your migrations by itself, so there is nothing to add to your project. It knows Prisma 7, Prisma 8 and Drizzle,
@@ -214,7 +214,8 @@ other.
 We tested this page with Prisma 7.10.1, Prisma 8.0.1 and Drizzle Kit 0.31.11. Prisma 8 itself needs Postgres 15 or newer.
 
 Drizzle Kit 1.0, which is in beta, keeps its migrations in another way. You can use it on a branch, but Branchkit can't read
-its migrations yet. So it then works as with [another migration tool](#another-migration-tool).
+its migrations yet. In a folder called `drizzle`, they count as those of [another migration tool](#another-migration-tool). In
+a folder called `migrations`, Branchkit takes them for Prisma's. It then says that they are pending, and `promote` refuses.
 
 ### Another migration tool
 
