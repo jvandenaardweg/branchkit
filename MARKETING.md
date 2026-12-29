@@ -10,7 +10,17 @@ you have to, but keep the words for what Branchkit is. The words we use for the 
 - Link the name Branchkit to the homepage.
 - Check the facts against [`docs/how-it-works.md`](docs/how-it-works.md) before you post, such as the versions of Postgres.
 
-## Short description
+## What Branchkit is, in every length
+
+### Tagline
+
+> Database branching for your local Postgres
+
+### One line
+
+> Give every git branch or worktree its own copy of your local Postgres database, then diff and merge the data back.
+
+### Short description, 50 words
 
 > Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch
 > or worktree can have its own copy of your database, data included, which you and your AI agents can change, diff and merge
@@ -18,7 +28,26 @@ you have to, but keep the words for what Branchkit is. The words we use for the 
 
 Where only one sentence fits, use the first.
 
-## Title
+### For a catalogue, 100 words
+
+> Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch
+> or worktree can have its own copy of your database, data included. A migration on one branch then no longer breaks the code
+> on the others, also when several AI agents work at the same time.
+>
+> You can save a checkpoint before a risky change, see which tables, columns and rows are different, and merge changed rows back
+> (experimental). It uses the Postgres server you already run, version 13 through 19, also in Docker, on macOS and Linux. It is
+> for local development, not for production.
+
+## An opening line for each reader
+
+| Who reads it | Start with |
+|---|---|
+| People who run several AI agents | Worktrees give each agent its own files. Branchkit can give each one its own database too. |
+| Prisma and Drizzle users | Switch branches without your migrations getting in each other’s way. |
+| People who know Postgres well | `CREATE DATABASE ... TEMPLATE`, while your app stays connected. |
+| Everyone with one dev database | Try a migration on a copy of your data, and go back if it goes wrong. |
+
+## Title of a post
 
 > Branchkit: open source database branching for your local Postgres
 
@@ -55,3 +84,52 @@ production. You don’t need an account, and the license is Apache 2.0.
 To try it, follow the [first steps in the documentation](https://branchkit.dev/docs). There you can also read [how it works
 inside](https://branchkit.dev/docs/how-it-works). The source code is on [GitHub](https://github.com/jvandenaardweg/branchkit),
 where questions and bug reports are [very welcome](https://github.com/jvandenaardweg/branchkit/issues).
+
+## Answers to the first questions
+
+**Why not a script?** A script can make the copy. Branchkit also brings that copy up to date first, points your env file to it,
+shows what changed, merges rows back and cleans up after deleted branches.
+
+**Is my data safe?** It stays on your computer. Branchkit asks before it replaces or drops a database, unless you turned on
+automatic clean-up of deleted branches.
+
+**Does it send anything?** No. Once a day it looks for a new version, and it sends nothing about you or your project.
+[You can turn that off](docs/install.md#how-you-hear-about-a-new-version).
+
+**Can I use it in production?** No, it is for local development.
+
+**Does every copy take as much room as my database?** On Postgres 18 and later, with a disk that uses APFS, XFS or Btrfs, a copy
+takes no extra room at first. Elsewhere every branch has a full copy.
+
+**Do I need an AI agent?** No. You and your agents use the same commands.
+
+**What can’t it do?** Merging is still experimental, and it doesn’t run on Windows. The rest is in the
+[known limits](docs/how-it-works.md#known-limits).
+
+## What we can claim
+
+| We can say | Where it is written |
+|---|---|
+| Postgres 13 through 19, also in Docker, on macOS and Linux | [Install](docs/install.md) |
+| Your app stays connected while a branch gets its copy | [Why there is a snapshot](docs/how-it-works.md#why-there-is-a-snapshot) |
+| Works with any migration tool, and does more with Prisma and Drizzle | [Prisma and Drizzle](docs/prisma-and-drizzle.md) |
+| Comes with a skill for Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot | [AI agents](docs/ai-agents.md) |
+| Nothing runs in the background | [How Branchkit works](docs/how-it-works.md) |
+| Free, no account, Apache 2.0 | [License](docs/license.md) |
+
+Don’t claim what we can’t show: no numbers of users, no "fastest" or "best", and no quote from a user who didn’t give it.
+
+## Who made it
+
+> Branchkit is made by Jordy van den Aardweg, the founding engineer at a startup whose team runs multiple AI agents at once. The
+> agents shared one dev database, so one agent’s migration could break the others’ work. That’s why Jordy built Branchkit.
+
+More is on the [author page](https://branchkit.dev/blog/author).
+
+## Pictures
+
+| Picture | Size | For |
+|---|---|---|
+| [Share image](https://branchkit.dev/og.png) | 1200 × 630 | A post, or a form that asks for a cover |
+| [Icon](https://branchkit.dev/favicon.svg) | Any, it is an SVG | A form that asks for a logo |
+| [Icon as PNG](https://branchkit.dev/apple-touch-icon.png) | 180 × 180 | A form that doesn’t take an SVG |
