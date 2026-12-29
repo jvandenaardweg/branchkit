@@ -39,8 +39,9 @@ jobs:
 
       - run: pnpm --filter=@branchkit/www build
 
+      # Also tells search engines which pages changed.
       - name: Deploy to Cloudflare
-        run: pnpm --filter=@branchkit/www exec cf deploy --prebuilt
+        run: pnpm --filter=@branchkit/www exec node scripts/deploy.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

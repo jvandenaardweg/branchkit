@@ -1,4 +1,7 @@
+# Search engines and AI tools may use everything here: for search results (search), to answer questions
+# (ai-input) and to train models (ai-train). What the signals mean: https://contentsignals.org
 User-agent: *
+Content-Signal: ai-train=yes, search=yes, ai-input=yes
 Allow: /
 
 Sitemap: https://branchkit.dev/sitemap.xml

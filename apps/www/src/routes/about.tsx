@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ABOUT } from "../about/about";
 import { AboutPage } from "../about/page";
 import { markdownPath } from "../blog/articles";
-import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
+import { imageOf, pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 
 const TITLE = "About Branchkit: why it was built, and who makes it";
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/about")({
       title: TITLE,
       description: DESCRIPTION,
       type: "website",
-      image: { url: `${SITE}/og/about.png`, alt: `${ABOUT.title} ${ABOUT.what}` },
+      image: { url: imageOf("about"), alt: `${ABOUT.title} ${ABOUT.what}` },
       markdown: markdownPath(ABOUT.path),
       about: [
         {

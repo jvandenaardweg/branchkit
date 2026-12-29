@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { AGENT_NOTE } from "./agents";
-import { buildProgram, defaultIo } from "./program";
 import { installSkill, skillMarkdown } from "./skill";
+import { commandsIn, program, wrongWith } from "./testing/named-commands";
 
 describe("the agent skill", () => {
   let home: string;
@@ -22,23 +22,11 @@ describe("the agent skill", () => {
   });
 
   it("names only commands and options that exist, and so does the note for a project", () => {
-    const program = buildProgram(defaultIo());
     const text = `${skillMarkdown()}${AGENT_NOTE}`;
-    const named = [...text.matchAll(/`branchkit ([a-z][^`]*)`/g)].map(([, words]) => words.split(" "));
+    const named = commandsIn(text);
 
     expect(named.length).toBeGreaterThan(10);
-
-    for (const [name, sub, ...rest] of named) {
-      const verb = program.commands.find((command) => command.name() === name);
-      // What follows a verb with subcommands is one of those, unless it is an option.
-      const isSub = Boolean(verb?.commands.length && sub && !sub.startsWith("-"));
-      const command = isSub ? verb?.commands.find((other) => other.name() === sub) : verb;
-
-      expect(command, [name, sub].join(" ")).toBeDefined();
-      const options = [...program.options, ...(command?.options ?? [])].map(({ long }) => long);
-
-      expect(options, name).toEqual(expect.arrayContaining([sub, ...rest].filter((word) => word?.startsWith("--") && word !== "--")));
-    }
+    expect(named.flatMap(wrongWith)).toEqual([]);
 
     // The options that it names on their own, such as `--yes`.
     const everywhere = [program, ...program.commands].flatMap((command) => command.options.map(({ long }) => long));

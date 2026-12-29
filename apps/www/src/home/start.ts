@@ -7,7 +7,7 @@ const IN_VIEW = { rootMargin: "-20% 0px -12%", threshold: 0.2 };
 const isInView = (entry: IntersectionObserverEntry) => entry.intersectionRatio >= IN_VIEW.threshold;
 
 /** A visitor who selects text, like a command, doesn't ask for a replay. */
-const isTap = () => getSelection()?.isCollapsed !== false;
+export const isTap = () => getSelection()?.isCollapsed !== false;
 
 /** Next to each other, the pictures of a row are one animation. Below each other, each is one of its own. */
 function rowOf(picture: HTMLElement) {
@@ -17,7 +17,7 @@ function rowOf(picture: HTMLElement) {
 }
 
 /** Plays pictures that are in sight again. They fade back to gray first, in 0.3 seconds. */
-function replay(row: HTMLElement[]) {
+export function replay(row: HTMLElement[]) {
   if (!row.every((picture) => picture.classList.contains("in"))) {
     return;
   }

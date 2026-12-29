@@ -122,7 +122,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-right: 1px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0 1px 0 0; list-style: none; }
 .card { margin-right: -1px; }
 .card .pic { border-bottom: 1px solid var(--line); }
 .card > div { container-type: inline-size; padding: 28px 30px 32px; }
@@ -197,6 +197,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .btn { flex: none; min-width: 196px; }
 .close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
+.foot nav { display: inherit; flex-wrap: inherit; align-items: inherit; gap: inherit; }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }
@@ -359,8 +360,31 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .said code { padding: 0; text-indent: 0; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .said, .said *, .said *::before, .said *::after { animation: none !important; transition: none !important; } .top, .top *, .top::before, .agent-line { transition: none !important; } }
 
-/* ---------- A page that doesn't exist ---------- */
-.lost { display: grid; place-content: center; justify-items: center; gap: 32px; min-height: calc(100svh - env(safe-area-inset-bottom)); padding: 24px; text-align: center; }
+/* ---------- A page that doesn't exist: not-found.tsx ---------- */
+/* It fills the screen, with the footer at the bottom. */
+.lost { display: flex; flex-direction: column; min-height: calc(100svh - env(safe-area-inset-bottom)); } .lost main, .lost .body { flex: 1; display: flex; flex-direction: column; }
+/* Here the margin of the footer is a part of the page, so the dark layer under a menu ends where the page does. */
+.lost .shade { bottom: 0; }
+/* The line goes on next to the texts: `--rail` is where it leaves the number, and `--links` when. */
+.lost .body { --rail: calc(100% * 50 / 1240); --links: var(--wide); --indent: calc(var(--rail) + 42px); } .lost .cell + .cell { margin-top: -1px; }
+.rail { position: absolute; left: var(--rail); top: 0; width: 1px; height: calc(100% + 1px); overflow: visible; pointer-events: none; }
+.rest { color: var(--wait); } .filled { stroke: none; fill-rule: evenodd; }
+.words { flex: 2 0 auto; display: grid; align-content: center; padding: 26px 40px 30px var(--indent); } .words p { margin-top: 12px; font-size: 18px; color: var(--quiet); text-wrap: balance; }
+/* Safari only centers the text in a row with `align-content`. */
+.exit { flex: 1 0 80px; display: grid; grid-template-columns: 8.5em minmax(0, 1fr) 24px; align-items: center; align-content: center; gap: 0 18px; max-height: 140px; padding: 14px 40px 14px var(--indent); text-decoration: none; transition: background-color .15s; } .exit:focus-visible { outline-offset: -5px; }
+.exit b { font-size: 20px; font-weight: 500; letter-spacing: -.015em; } .exit span { color: var(--quiet); text-wrap: pretty; }
+.exit > svg:not(.pic) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--quiet); }
+.exit .dot { fill: var(--ground); } .exit:focus-visible .dot { fill: var(--leaf); } .exit:active { background: #181816; }
+@media (hover: hover) { .exit:hover { background: var(--panel); } .exit:hover .dot { fill: var(--leaf); } .exit:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
+/* The number grows and shrinks with the screen, and the line next to the texts doesn't. This keeps them about as thick. */
+@media (min-width: 761px) and (max-width: 999px) { .lost .wide { stroke-width: 2.1; } } @media (min-width: 521px) and (max-width: 760px) { .lost .narrow { stroke-width: 1; } }
+/* On a low screen, so that the links are in sight. */
+@media (min-width: 761px) and (max-height: 780px) { .words { padding-block: 20px 24px; } .words h1 { font-size: 40px; } .words p { margin-top: 6px; } .exit { flex-basis: 66px; } }
+@media (max-width: 760px) {
+  .lost .body { --rail: calc(100% * 30 / 358); --links: var(--narrow); --indent: calc(var(--rail) + 28px); }
+  .words { padding: 26px 14px 28px var(--indent); } .words p { margin-top: 10px; font-size: 17px; }
+  .exit { flex-basis: 78px; grid-template-columns: minmax(0, 1fr) 24px; padding: 14px 16px 14px var(--indent); } .exit > :is(b, span) { grid-column: 1; } .exit b { font-size: 18px; } .exit span { font-size: 15.5px; line-height: 1.4; } .exit > svg:not(.pic) { grid-area: 1 / 2 / 3; }
+}
 
 /* ---------- High contrast mode: buttons get an edge, and what is drawn on the dark panels stays dark ---------- */
 @media (forced-colors: active) { .btn { border: 1px solid; } .pic, .panel, .ask fieldset, .agent-line ul, .moment::before { forced-color-adjust: none; } .agent-line ul { padding: 8px; background: var(--ground); } }

@@ -1,6 +1,6 @@
 /** The pages under /blog in plain markdown, from the same .mdx files and articles.ts as the pages themselves. The page about Branchkit uses it too. */
 import { INSTALLS, SITE, WAYS_TO_INSTALL } from "../home/commands";
-import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, BLOG_NAME, dayOf, inOrder, markdownPath, nextAfter, wasUpdated } from "./articles";
 import type { Article } from "./articles";
 
 /** What the text of an article is made of, before React draws it. */
@@ -49,9 +49,9 @@ const inline = (content: Content, url: string): string =>
     })
     .join("");
 
-function table({ caption, head, rows }: Element["props"], url: string) {
+function table({ caption, firstColumn = caption, head, rows }: Element["props"], url: string) {
   const row = (cells: Content[]) => `| ${cells.map((cell) => inline(cell, url).replaceAll("|", String.raw`\|`)).join(" | ")} |`;
-  const titles = [caption, ...head];
+  const titles = [firstColumn, ...head];
 
   return [row(titles), row(titles.map(() => "---")), ...rows.map(row)].join("\n");
 }
@@ -161,7 +161,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
   ]);
 }
 
-export const blogMarkdown = () => join(["# Branchkit blog", BLOG.description, ...inOrder(ALL).map(card)]);
+export const blogMarkdown = () => join([`# ${BLOG_NAME}`, BLOG.description, ...inOrder(ALL).map(card)]);
 
 export const authorMarkdown = () =>
   join([

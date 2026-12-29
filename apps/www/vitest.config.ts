@@ -1,11 +1,13 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 
+import { docs } from "./docs-md.ts";
 import { articles } from "./mdx.ts";
 
 export default defineConfig({
-  plugins: [articles, react()],
+  plugins: [articles, docs(), tailwindcss(), react()],
   test: {
     projects: [
       { extends: true, test: { name: "server", environment: "node", include: ["src/**/*.test.ts"] } },

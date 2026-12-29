@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { ABOUT } from "../about/about";
 import { ALL, articlePath, AUTHOR_PATH } from "../blog/articles";
+import { ALL_PAGES } from "../docs/pages";
 import { SITE } from "../home/commands";
 
 /** The pages that list all articles change when there is a new one, and not when only the text of an article does. */
@@ -13,6 +14,7 @@ const PAGES: { path: string; updated?: string }[] = [
   { path: ABOUT.path },
   { path: "/blog", updated: listed },
   { path: AUTHOR_PATH, updated: listed },
+  ...ALL_PAGES.map(({ path, updated }) => ({ path, updated })),
   ...ALL.map(({ slug, updated }) => ({ path: articlePath(slug), updated })),
 ];
 

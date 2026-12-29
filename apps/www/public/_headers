@@ -1,6 +1,15 @@
+# For every page and file that exists: other sites can't show ours in a frame, a browser doesn't guess the type of a
+# file, and a link to another site passes on only our domain.
+/*
+  Content-Security-Policy: frame-ancestors 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
 # The homepage is HTML or markdown, depending on what the request asks for (src/worker.ts).
+# The links tell agents where to read on, without parsing the page.
 /
   Vary: Accept
+  Link: </llms.txt>; rel="describedby"; type="text/markdown"
+  Link: </docs.md>; rel="service-doc"; type="text/markdown"
 # Search engines should list the page, not its markdown version, which has two addresses (_redirects).
 /index.md
   Vary: Accept
@@ -17,6 +26,15 @@
 /about.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://branchkit.dev/about>; rel="canonical"
+/docs.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://branchkit.dev/docs>; rel="canonical"
+/docs/:page.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://branchkit.dev/docs/:page>; rel="canonical"
+# Without this it would be plain XML.
+/feed.xml
+  Content-Type: application/rss+xml; charset=utf-8
 # File names in here change whenever their content does, so a browser can keep them.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

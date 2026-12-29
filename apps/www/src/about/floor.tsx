@@ -222,7 +222,7 @@ function Drawing({ view, className }: { view: View; className: string }) {
         <rect width={view.size[0]} height={view.size[1]} stroke="none" fill={`url(#${id}fade)`} />
       </mask>
       <g mask={`url(#${id})`}>
-        <path className="grid" d={grid.map(line).join("")} />
+        <path className="tiles" d={grid.map(line).join("")} />
       </g>
       {squares(view, see).map(([key, { at, color, alpha, d }]) => (
         <path className="g lit square" style={{ "--t": `${at}s`, "--color": color } as CSSProperties} fillOpacity={alpha} d={d} key={key} />

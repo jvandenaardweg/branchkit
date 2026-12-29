@@ -1,10 +1,8 @@
-import { useId, useState } from "react";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 
-import { ICONS } from "../home/drawing";
-import { Layout } from "../home/layout";
 import { External } from "../home/parts";
-import { $ } from "../home/stage";
+import { startPictures } from "../home/start";
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, dayOf, inOrder, nextAfter, SUBJECTS, wasUpdated } from "./articles";
 import type { Article, Subject } from "./articles";
 import largePhoto from "./author-large.jpg";
@@ -12,15 +10,22 @@ import photo from "./author.jpg";
 import { WithContents } from "./contents";
 import { CopyPage } from "./copy-page";
 import { Cover } from "./cover";
+import { MARKDOWN } from "./elements";
 import { Figure } from "./figures";
 import { GreenSquares } from "./green-squares";
 import { InstallBox } from "./install";
-import { useCopy } from "./use-copy";
+import { Layout } from "./layout";
+import { articleMarkdown } from "./markdown";
 import { Opening, Ways } from "./ways";
 
-import "./blog.css";
-
 const Day = ({ date }: { date: string }) => <time dateTime={date}>{dayOf(date)}</time>;
+
+/** What every page under /blog has around it. */
+const BlogLayout = ({ children, path = "/blog" }: { children: ReactNode; path?: string }) => (
+  <Layout place="blog" path={path} pictures={startPictures}>
+    {children}
+  </Layout>
+);
 
 interface CardProps {
   article: Article;
@@ -53,6 +58,20 @@ const Card = ({ article, big, next }: CardProps) => (
   </a>
 );
 
+/** A list of articles, with a card for each of them. */
+const Cards = ({ articles, big }: { articles: Article[]; big?: boolean }) => (
+  // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- without it, Safari hides from screen readers that this is a list
+  <ul className={big ? "grid two" : "grid three"} role="list">
+    {articles.map((article) => (
+      <li key={article.slug}>
+        <article>
+          <Card article={article} big={big} />
+        </article>
+      </li>
+    ))}
+  </ul>
+);
+
 /** One, two or four articles fill the page best as large cards. */
 const fitsLarge = (count: number) => [1, 2, 4].includes(count);
 
@@ -72,7 +91,7 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
     : `All ${articles.length} articles`;
 
   return (
-    <Layout path="/blog">
+    <BlogLayout>
       <div className="cell a-head">
         <h1>{BLOG.title}</h1>
         <p className="sub">{BLOG.description}</p>
@@ -99,75 +118,30 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       )}
-      {big.length > 0 && (
-        <div className="grid two">
-          {big.map((article) => (
-            <Card article={article} big key={article.slug} />
-          ))}
-        </div>
-      )}
-      {others.length > 0 && (
-        <div className="grid three">
-          {others.map((article) => (
-            <Card article={article} key={article.slug} />
-          ))}
-        </div>
-      )}
-    </Layout>
+      {big.length > 0 && <Cards articles={big} big />}
+      {others.length > 0 && <Cards articles={others} />}
+    </BlogLayout>
   );
 }
 
-const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <path className="copy-icon" d={ICONS[name]} />
-    <path className="done-icon" d={ICONS.check} />
-  </svg>
-);
-
-/**
- * A block of code, which Shiki already colored (highlight.ts). The button copies it as it is written, without the line breaks that a
- * narrow screen adds. What a terminal prints is not there to copy.
- */
-function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
-  const id = useId();
-  const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
-  const output = lang === "ansi";
-
-  return (
-    <div className={output ? "code out" : "code"}>
-      <pre {...pre} id={id}>
-        {children}
-      </pre>
-      {!output && (
-        <button
-          className={result?.ok ? "copy copied" : "copy"}
-          type="button"
-          aria-label="Copy:"
-          id={`${id}copy`}
-          aria-labelledby={`${id}copy ${id}`}
-          onClick={async ({ currentTarget }) => {
-            const code = $("code", currentTarget.parentElement as HTMLElement);
-
-            if (!(await copy(code.textContent))) {
-              getSelection()?.selectAllChildren(code);
-            }
-          }}
-        >
-          <CopyIcon name="copy" />
-        </button>
-      )}
-    </div>
-  );
+interface TableProps {
+  /** What the table is for. */
+  caption: string;
+  /** The name of the first column. Without one it is the caption. */
+  firstColumn?: string;
+  /** The names of the other columns. */
+  head: string[];
+  rows: ReactNode[][];
 }
 
 /** The first cell of a row says what the row is about. On phones the other cells go under it, each with the name of its column. */
-function Table({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+function Table({ caption, firstColumn = caption, head, rows }: TableProps) {
   return (
     <table>
       <caption>{caption}</caption>
       <thead>
         <tr>
-          {[caption, ...head].map((name) => (
+          {[firstColumn, ...head].map((name) => (
             <th scope="col" key={name}>
               {name}
             </th>
@@ -190,50 +164,15 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
   );
 }
 
-/** A name in the text, such as add-sale, stays on one line. A command may go on at the next word. */
-const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => (
-  <code className={typeof children === "string" && !children.includes(" ") ? "whole" : undefined} {...code}>
-    {children}
-  </code>
-);
-
-/** A heading with a link to itself on its left, which shows when you point at the heading. A click on it also copies its address. */
-const heading = (Tag: "h2" | "h3") =>
-  function Heading({ id, children }: { id: string; children: ReactNode }) {
-    const { result, copy } = useCopy();
-
-    return (
-      <Tag id={id} aria-labelledby={`${id}-text`}>
-        <a
-          className={result?.ok ? "to-here copied" : "to-here"}
-          href={`#${id}`}
-          id={`${id}-link`}
-          aria-label="Copy link to:"
-          aria-labelledby={`${id}-link ${id}-text`}
-          onClick={({ currentTarget }) => copy(currentTarget.href)}
-        >
-          <CopyIcon name="link" />
-        </a>
-        <span id={`${id}-text`}>{children}</span>
-      </Tag>
-    );
-  };
-
-/** Another site opens in a new tab. A part of this article and another article stay in this one. */
-const TextLink = ({ href, children }: { href: string; children: ReactNode }) =>
-  href.startsWith("http") ? <External href={href}>{children}</External> : <a href={href}>{children}</a>;
-
 const ELEMENTS = {
-  a: TextLink,
-  code: InlineCode,
-  pre: Code,
+  ...MARKDOWN,
+  H2: MARKDOWN.h2,
+  H3: MARKDOWN.h3,
   Table,
   Figure,
   Install: InstallBox,
   Ways,
   Opening,
-  H2: heading("h2"),
-  H3: heading("h3"),
 };
 
 /** The name is always next to it, so the picture itself needs no text. */
@@ -286,7 +225,7 @@ const Story = () => (
 
 /** Who wrote it, in a box at the end of every article. */
 const WrittenBy = () => (
-  <section className="written-by" aria-label="Written by">
+  <section className="written-by not-prose" aria-label="Written by">
     <div className="by">
       <Photo size={44} />
       <p>
@@ -306,10 +245,8 @@ const WrittenBy = () => (
 
 /** Who the author is, with every article, newest first. */
 export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
-  const large = fitsLarge(articles.length);
-
   return (
-    <Layout path={AUTHOR_PATH}>
+    <BlogLayout path={AUTHOR_PATH}>
       <div className="about">
         <GreenSquares />
         <div className="cell view" />
@@ -332,12 +269,8 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       </div>
-      <div className={large ? "grid two" : "grid three"}>
-        {articles.map((article) => (
-          <Card article={article} big={large} key={article.slug} />
-        ))}
-      </div>
-    </Layout>
+      <Cards articles={articles} big={fitsLarge(articles.length)} />
+    </BlogLayout>
   );
 }
 
@@ -353,7 +286,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
   const next = nextAfter(article, articles);
 
   return (
-    <Layout path={articlePath(article.slug)}>
+    <BlogLayout path={articlePath(article.slug)}>
       <article>
         <div className={article.cover ? "cell a-head with-cover" : "cell a-head"}>
           {!article.cover && <GreenSquares slug={article.slug} />}
@@ -390,10 +323,10 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
               </p>
             </div>
           </div>
-          <CopyPage article={article} text={text} />
+          <CopyPage path={articlePath(article.slug)} text={() => articleMarkdown(article, text)} />
         </div>
         <WithContents parts={contents}>
-          <div className="cell prose">
+          <div className="cell text prose prose-invert max-w-none md:prose-lg">
             <Text components={ELEMENTS} />
             <WrittenBy />
           </div>
@@ -411,6 +344,6 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
           </div>
         </>
       )}
-    </Layout>
+    </BlogLayout>
   );
 }

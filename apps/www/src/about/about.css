@@ -1,4 +1,4 @@
-/* The page about Branchkit. home.css has the frame and how the pictures move, and layout.css the title. */
+/* The page about Branchkit. home.css has the frame and how the pictures move, and blog.css the title. */
 :is(.maker, .facts, .story) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 @media (hover: hover) { :is(.maker, .facts, .story) a:hover { text-decoration-color: currentColor; } }
 
@@ -21,7 +21,7 @@
 
 /* ---------- The drawing ---------- */
 .floor { margin-block: 8px 40px; }
-.floor .grid { color: #34342f; stroke-width: 1; }
+.floor .tiles { color: #34342f; stroke-width: 1; }
 .floor .square { color: var(--color); fill: currentColor; stroke: none; }
 /* Not with color-mix() and currentColor: Chrome 159 crashes when a tap plays that again. */
 .floor .patch { fill: var(--ground); } .floor .face { fill: currentColor; fill-opacity: .05; } .floor .dark { fill-opacity: .02; } .floor .light { fill-opacity: .08; }
@@ -40,4 +40,4 @@
   .story { padding-block: 52px 60px; } .story > p { margin-top: 22px; font-size: 18.5px; line-height: 1.6; } .story > :is(h2, .floor) + p { font-size: 26px; line-height: 1.32; }
   .rest { gap: 20px; margin-top: 24px; } .floor { margin-block: 6px 24px; } .floor .wide { display: none; } .floor .narrow { display: block; }
 }
-@media print { .story > p, .rest { color: var(--ink); } .floor { break-inside: avoid; } .floor .grid { color: var(--line); } }
+@media print { .story > p, .rest { color: var(--ink); } .floor { break-inside: avoid; } .floor .tiles { color: var(--line); } }

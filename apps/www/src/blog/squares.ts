@@ -1,4 +1,4 @@
-/** The green squares of the share images (scripts/article-images.mjs), which pile up in a corner. */
+/** The squares of the share images (scripts/article-images.mjs), which pile up in a corner. */
 export interface Square {
   x: number;
   y: number;
@@ -13,6 +13,15 @@ export type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
 const GREENS = ["#2fbf7d", "#17a567", "#0a8f55", "#3fd693"];
 const BRIGHT = "#7ff0bb";
 const GRAY = "#8b8a82";
+
+/** `few`: one in fourteen squares has that color. */
+const COLORS = {
+  green: { most: GREENS, few: BRIGHT, strength: 1 },
+  /** For the docs, so that they look like the blog without passing for it. */
+  gray: { most: [GRAY, "#6d6d67", "#55554f", "#a3a29a"], few: "#d6d5cc", strength: 0.8 },
+};
+
+export type Color = keyof typeof COLORS;
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const smooth = (value: number) => clamp(value) ** 2 * (3 - 2 * clamp(value));
@@ -93,8 +102,9 @@ const SHAPES = {
 export type Pile = keyof typeof SHAPES;
 
 interface Place {
-  /** Every article has its own squares, which stay the same: its slug decides. */
+  /** Every page has its own squares, which stay the same: the slug of an article or the path of a page decides. */
   slug: string;
+  color?: Color;
   pile: Pile;
   width: number;
   height: number;
@@ -102,8 +112,9 @@ interface Place {
   texts: Box[];
 }
 
-export function squaresOf({ slug, pile, width, height, texts }: Place): Square[] {
+export function squaresOf({ slug, color = "green", pile, width, height, texts }: Place): Square[] {
   const { step, top, deep, loose, gray, strength = 1, near = 1 }: Shape = SHAPES[pile];
+  const { most, few, strength: bold } = COLORS[color];
   const seed = new TextEncoder().encode(slug).reduce((sum, byte) => (sum * 31 + byte) % 1_000_003, 7) + 11;
   const random = numbers(seed);
   // The grid starts in the corner, so the squares there are whole. At the top none is cut off either.
@@ -129,7 +140,7 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
 
   for (const y of rows) {
     for (const x of columns) {
-      const [chance, extra, bright, green] = [random(), random(), random(), random()];
+      const [chance, extra, bright, pick] = [random(), random(), random(), random()];
       const below = y - top(x, width, height, seed % 7);
       const depth = clamp(below / deep + 0.12);
       const space = gap(texts, x, y);
@@ -140,8 +151,8 @@ export function squaresOf({ slug, pile, width, height, texts }: Place): Square[]
           x,
           y,
           size: Math.min(step, ((3 + clamp(depth * 1.1 + extra * 0.25) * 8.5) * step) / 14),
-          color: bright < 0.07 ? BRIGHT : GREENS[Math.floor(green * GREENS.length)],
-          alpha: (0.35 + 0.55 * clamp(depth + 0.2)) * strength,
+          color: bright < 0.07 ? few : most[Math.floor(pick * most.length)],
+          alpha: (0.35 + 0.55 * clamp(depth + 0.2)) * strength * bold,
           // From the corner to the left and up.
           at: clamp((1 - x / width) * 0.55 + (1 - y / height) * 0.6) * 0.8 + extra * 0.2,
         });

@@ -8,13 +8,16 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "./home.css";
 
+import * as merge from "../../../../docs/merge.md";
+import * as start from "../../../../docs/README.md";
 import { AboutPage } from "../about/page";
 import { ARTICLES } from "../blog/articles";
 import { ArticlePage, BlogPage } from "../blog/page";
 import * as text from "../blog/postgres-database-per-git-worktree.mdx";
+import { DocsPage } from "../docs/page";
+import { PAGES } from "../docs/pages";
 import { INSTALL, PROMPT, REPO } from "./commands";
 import { HomePage } from "./page";
-import { DOCS } from "./parts";
 import { $, $$ } from "./stage";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,7 +38,7 @@ const toggle = (): HTMLElement => $(".toggle");
 
 /** The words that go to a page, and where they go: one of this site in the same tab, GitHub in a new one. */
 const LINKS = [
-  ["Docs", `${DOCS} _blank`],
+  ["Docs", "/docs"],
   ["Blog", "/blog"],
   ["GitHub", `${REPO} _blank`],
 ];
@@ -347,7 +350,7 @@ describe("the bar", () => {
   });
 
   it("says which page this is", async () => {
-    const here = () => $$(".top [aria-current]").map((link) => `${link.getAttribute("href")} ${link.getAttribute("aria-current")}`);
+    const here = () => $$(".top li > [aria-current]").map((link) => `${link.getAttribute("href")} ${link.getAttribute("aria-current")}`);
 
     await open(<HomePage />);
     expect(here()).toEqual([]);
@@ -355,6 +358,10 @@ describe("the bar", () => {
     expect(here()).toEqual(["/blog page"]);
     await open(<ArticlePage article={ARTICLES.worktrees} text={text} />);
     expect(here()).toEqual(["/blog true"]);
+    await open(<DocsPage page={PAGES.start} text={start} />);
+    expect(here()).toEqual(["/docs page"]);
+    await open(<DocsPage page={PAGES.merge} text={merge} />);
+    expect(here()).toEqual(["/docs true"]);
     // The page about Branchkit is not in the bar.
     await open(<AboutPage />);
     expect(here()).toEqual([]);
@@ -522,9 +529,9 @@ describe("on a phone", () => {
     const [product, docs, blog, github] = signs(".top li > :is(a, button)");
     const parts = signs("#menu-Product a");
 
-    expect(docs.drawing).toBe(github.drawing);
+    expect(docs.drawing).toBe(blog.drawing);
     expect(new Set(parts.map(({ drawing }) => drawing))).toEqual(new Set([blog.drawing]));
-    expect(new Set([product, blog, docs].map(({ drawing }) => drawing)).size).toBe(3);
+    expect(new Set([product, blog, github].map(({ drawing }) => drawing)).size).toBe(3);
     expect(new Set([product, blog, docs, github, ...parts].map(({ place }) => place))).toEqual(new Set([`${PHONE.width - 16} 26`]));
     // On a large screen Docs has the chevron of a menu, when something can hover, and a mouse shows what is a link.
     await userEvent.click(toggle());

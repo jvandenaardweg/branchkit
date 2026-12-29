@@ -190,7 +190,7 @@ it("copies the install command and the prompt, and counts where", async () => {
   await page.viewport(390, 800);
   await userEvent.click($(".top [aria-controls=menu-Install]"));
   await userEvent.click($("#menu-Install [data-copy=prompt]"));
-  await expect.poll(() => counted).toEqual(["/c/install-about", "/c/prompt-about-header"]);
+  await expect.poll(() => counted).toEqual(["/c/install-about", "/c/prompt-blog-header"]);
   expect(await navigator.clipboard.readText()).toBe(PROMPT);
 });
 

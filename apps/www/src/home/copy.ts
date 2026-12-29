@@ -35,13 +35,32 @@ function copyOld(text: string) {
   return done;
 }
 
-export async function copyText(text: string) {
+async function copyNow(text: string) {
   try {
     await navigator.clipboard.writeText(text);
 
     return true;
   } catch {
     return copyOld(text);
+  }
+}
+
+/** Safari only lets a page copy right after the tap. So the copy starts at once, also when its text still has to come. */
+export async function copyText(text: string | Promise<string>) {
+  if (typeof text === "string") {
+    return copyNow(text);
+  }
+
+  try {
+    const blob = text.then((found) => new Blob([found], { type: "text/plain" }));
+
+    // A browser that refuses the copy doesn't look at the text any more, also not when that fails.
+    blob.catch(() => {});
+    await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+
+    return true;
+  } catch {
+    return text.then(copyNow, () => false);
   }
 }
 

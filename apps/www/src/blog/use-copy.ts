@@ -12,7 +12,7 @@ export function useCopy(failed = "Copying did not work.") {
     return () => clearTimeout(timer);
   }, [result]);
 
-  const copy = async (text: string, done = "Copied") => {
+  const copy = async (text: string | Promise<string>, done = "Copied") => {
     const ok = await copyText(text);
 
     setResult({ ok, done });

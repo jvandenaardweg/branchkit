@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 
 import { AUTHOR, AUTHOR_PATH } from "../blog/articles";
 import photo from "../blog/author.jpg";
-import { Layout } from "../home/layout";
-import { External } from "../home/parts";
+import { MARKDOWN } from "../blog/elements";
+import { Layout } from "../blog/layout";
+import { startPictures } from "../home/start";
 import { ABOUT } from "./about";
 import { FACTS } from "./facts";
 import { Floor } from "./floor";
@@ -11,8 +12,10 @@ import Story from "./story.mdx";
 
 import "./about.css";
 
+const { a: TextLink } = MARKDOWN;
+
 const ELEMENTS = {
-  a: External,
+  a: TextLink,
   /** The page starts with the story itself, so its title is for screen readers. */
   H2: ({ children }: { children: ReactNode }) => <h2 className="sr">{children}</h2>,
   Floor,
@@ -21,7 +24,7 @@ const ELEMENTS = {
 
 /** What Branchkit is, who makes it and why it exists. */
 export const AboutPage = () => (
-  <Layout path={ABOUT.path}>
+  <Layout place="about" path={ABOUT.path} pictures={startPictures}>
     <div className="cell a-head">
       <h1>{ABOUT.title}</h1>
       <p className="sub">
@@ -43,7 +46,7 @@ export const AboutPage = () => (
       {FACTS.map(({ name, value, url }) => (
         <div className="cell" key={name}>
           <dt>{name}</dt>
-          <dd>{url ? <External href={url}>{value}</External> : value}</dd>
+          <dd>{url ? <TextLink href={url}>{value}</TextLink> : value}</dd>
         </div>
       ))}
     </dl>
