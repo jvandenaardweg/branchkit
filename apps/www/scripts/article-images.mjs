@@ -192,12 +192,14 @@ if (process.argv.includes("--check")) {
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
 
   try {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
-
-    await page.setContent(PAGE);
     mkdirSync(join(PUBLIC, "og"), { recursive: true });
 
     for (const { name, ...text } of images.filter((image) => !names.length || names.includes(image.name))) {
+      // A new page for each: Chrome can leave a bit of the text of the last image behind.
+      const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+
+      await page.setContent(PAGE);
+
       if (!(await page.evaluate(setText, text))) {
         throw new Error(`The title of ${name} is too long for its image: ${text.title}`);
       }
@@ -208,6 +210,8 @@ if (process.argv.includes("--check")) {
       await page.evaluate(drawSquares, squaresOf({ slug: name, pile: "image", width: 1200, height: 630, texts }));
 
       const image = await page.screenshot();
+
+      await page.close();
 
       writeFileSync(pathOf(name), Buffer.concat([image.subarray(0, -12), textChunk(text), image.subarray(-12)]));
       console.log(`Made public/${fileOf(name)}`);
