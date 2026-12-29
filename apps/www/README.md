@@ -213,6 +213,20 @@ pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
 ```
 
+### Telling search engines
+
+A deploy also tells Bing and other search engines which pages have a new text, through
+[IndexNow](https://www.indexnow.org). [`scripts/deploy.mjs`](./scripts/deploy.mjs) compares the pages of the sitemap with what
+is live, so a deploy that only changes the design sends nothing. Google doesn't take part and finds changes by itself.
+When it can't reach IndexNow, it says so and the deploy goes on.
+
+The long name in `public` that ends in `.txt` is the key that shows the site is ours. It isn't a secret, and it has to stay
+there. To see what a deploy would send, after a build:
+
+```bash
+node scripts/deploy.mjs --dry-run
+```
+
 ### GitHub Actions
 
 [`deploy-www.yml`](../../.github/workflows/deploy-www.yml) runs the same deploy. Until the launch
