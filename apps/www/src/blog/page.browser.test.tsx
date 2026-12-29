@@ -292,6 +292,28 @@ describe("the contents of an article", () => {
 
   const read = () => Number($(".graph").style.getPropertyValue("--read"));
 
+  it("scroll along with the reader where they don't fit, and fade out where there is more", async () => {
+    const list = $(".graph");
+    const edges = () => ["::before", "::after"].map((edge) => getComputedStyle(list, edge).opacity);
+
+    // All of them fit on a laptop.
+    expect(list.scrollHeight).toBe(list.clientHeight);
+    expect(edges()).toEqual(["0", "0"]);
+    await page.viewport(1280, 380);
+    await expect.poll(edges).toEqual(["0", "1"]);
+
+    $$(".text h2, .text h3")
+      .find(({ id }) => id === text.contents.at(-1)?.id)
+      ?.scrollIntoView({ behavior: "instant" });
+
+    await expect.poll(() => list.scrollTop).toBeGreaterThan(0);
+    await expect.poll(edges).toEqual(["1", "0"]);
+    const [now, box] = [$(".graph [aria-current]"), list].map((part) => part.getBoundingClientRect());
+
+    expect(now.top).toBeGreaterThan(box.top + 48);
+    expect(now.bottom).toBeLessThanOrEqual(box.bottom);
+  });
+
   it("follow the reader on a large screen", async () => {
     expect(marked(".graph")).toEqual({ past: [], now: [] });
     expect(read()).toBe(0);

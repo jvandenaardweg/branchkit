@@ -8,6 +8,7 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "../home/home.css";
 
+import * as cleanUp from "../../../../docs/clean-up.md";
 import * as commands from "../../../../docs/commands.md";
 import * as compare from "../../../../docs/compare-databases.md";
 import * as find from "../../../../docs/find-branches.md";
@@ -163,6 +164,31 @@ describe("the way through the docs", () => {
     expect(areOpen()).toEqual(["false", "false"]);
   });
 
+  it("leaves no dark page behind when a tablet is turned while the list is open", async () => {
+    await open(PAGES.merge, merge, { width: 834, height: 1194 });
+    await userEvent.click($(".all-pages button"));
+    const layer = () => getComputedStyle($(".with-side"), "::before").content;
+
+    expect(layer()).toBe('""');
+    await page.viewport(1194, 834);
+    expect($("#all-pages").checkVisibility()).toBe(false);
+    expect(layer()).toBe("none");
+    // The list with the parts of the page still has one.
+    await userEvent.click($(".parts button"));
+    expect(layer()).toBe('""');
+  });
+
+  it("keeps room above a heading for what sticks there, which is less on a phone on its side", async () => {
+    const room = () => getComputedStyle(document.documentElement).scrollPaddingTop;
+
+    await open(PAGES.merge, merge, { width: 844, height: 390 });
+    expect(room()).toBe("112px");
+    await page.viewport(390, 844);
+    expect(room()).toBe("172px");
+    await page.viewport(1180, 820);
+    expect(room()).toBe("172px");
+  });
+
   it("shows the page you are on, also on a low screen", async () => {
     const isShown = (link: HTMLElement) => {
       const [a, b] = [link, $(".doc-menu")].map((part) => part.getBoundingClientRect());
@@ -316,6 +342,17 @@ describe("the contents of a long page", () => {
     expect(document.elementFromPoint(1090, 780)).toBe($(".with-side"));
     expect(document.documentElement.scrollWidth).toBe(1100);
   });
+});
+
+it("keeps code in a heading on the line of the text around it", async () => {
+  await open(PAGES.cleanUp, cleanUp, { width: 1440, height: 900 });
+  const headings = $$(".text :is(h2, h3)").filter((heading) => heading.querySelector("code"));
+
+  expect(headings.length).toBeGreaterThan(2);
+
+  for (const heading of headings) {
+    expect(heading.offsetHeight).toBeLessThan(Number(getComputedStyle(heading).fontSize.replace("px", "")) * 1.6);
+  }
 });
 
 describe("what a terminal prints", () => {

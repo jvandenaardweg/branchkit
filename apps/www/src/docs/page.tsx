@@ -66,7 +66,7 @@ function Menu({ page }: { page: DocPage }) {
   useEffect(() => showMarked(menu.current as HTMLElement), [page, menu]);
 
   return (
-    <nav className="doc-menu" aria-label="Docs" data-more={more} ref={menu}>
+    <nav className="doc-menu fades" aria-label="Docs" data-more={more} ref={menu}>
       <Pages page={page} />
     </nav>
   );

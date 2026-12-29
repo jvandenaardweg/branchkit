@@ -7,9 +7,7 @@
 
 .doc-columns { display: grid; grid-template-columns: 248px minmax(0, 1fr); margin-top: -1px; } .doc-columns > :last-child { min-width: 0; margin-left: -1px; }
 .blog.docs { --aside: 262px; } .docs .with-side { margin-top: 0; } .docs .side { padding: 44px 20px 44px 28px; } .docs .text { padding-top: 36px; font-size: 17px; }
-.docs .graph a { padding-block: 5px; font-size: 15px; line-height: 1.2; } .docs .graph { --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 36px); max-height: calc(100dvh - 130px); }
-/* A name can take two lines here, and then the line has to be longer. */
-.docs .graph svg { height: 100%; }
+.docs .graph a { padding-block: 5px; font-size: 15px; line-height: 1.2; } .docs .graph { --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 36px); }
 .doc-side { padding: 40px 14px 44px calc(var(--in) - 14px); }
 .doc-menu { position: sticky; top: 104px; max-height: calc(100dvh - 130px); }
 :is(.doc-menu, .all-pages) p { padding: 0 14px 6px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--quiet); }
@@ -17,14 +15,6 @@
 :is(.doc-menu, .all-pages) li > a[aria-current] { background: #232321; color: var(--ink); } @media (hover: hover) { :is(.doc-menu, .all-pages) li > a:hover { color: var(--ink); } }
 /* All pages fit on the screen of a small laptop. A finger needs higher rows. */
 .doc-menu div + div { margin-top: 20px; } .doc-menu li > a { min-height: 30px; } @media (pointer: coarse) { .doc-menu li > a { min-height: 40px; } }
-
-/* ---------- Lists that can be longer than the screen: they fade out where there is more ---------- */
-.docs :is(.graph, .doc-menu) { --over: var(--ground); overflow-y: auto; } .docs .where .list { --over: var(--panel); }
-.docs :is(.graph, .doc-menu, .list) { scroll-padding-block: 48px; }
-.docs :is(.graph, .doc-menu, .list)::before, .docs :is(.graph, .doc-menu, .list)::after { content: ""; position: sticky; z-index: 1; display: block; height: 48px; opacity: 0; pointer-events: none; transition: opacity .15s; }
-.docs :is(.graph, .doc-menu, .list)::before { top: 0; margin-bottom: -48px; background: linear-gradient(var(--over), transparent); }
-.docs :is(.graph, .doc-menu, .list)::after { bottom: 0; margin-top: -48px; background: linear-gradient(transparent, var(--over)); }
-.docs :is(.graph, .doc-menu, .list)[data-more~=before]::before, .docs :is(.graph, .doc-menu, .list)[data-more~=after]::after { opacity: 1; }
 
 /* ---------- The bar of small screens: all pages, and the contents of this one ---------- */
 .docs .all-pages { display: none; } .docs .all-pages button { gap: 10px; width: auto; padding: 0 18px 0 var(--in); border-right: 1px solid var(--line); font-size: 16px; white-space: nowrap; }
@@ -61,10 +51,11 @@
   .docs .where { display: flex; } .docs .cell:not(.text)::after { z-index: 13; } .docs .with-side { position: relative; display: block; } .docs .side { display: none; } .docs .text { margin-top: -1px; }
 }
 @media (min-width: 1100px) and (max-width: 1279px) {
-  /* As in blog.css. The text is not in the middle of the page here. */
-  .docs .where:has([aria-expanded=true]) + .with-side::before { content: ""; position: absolute; z-index: 11; top: 0; bottom: -100vh; left: calc(50% - 123.5px); width: 100vw; translate: -50% 0; background: rgb(0 0 0 / .5); }
+  /* As in blog.css. The text is not in the middle of the page here. The list with all pages can still be open, from before a tablet was turned. */
+  .docs .where:has(.parts [aria-expanded=true]) + .with-side::before { content: ""; position: absolute; z-index: 11; top: 0; bottom: -100vh; left: calc(50% - 123.5px); width: 100vw; translate: -50% 0; background: rgb(0 0 0 / .5); }
 }
-@media (max-width: 1279px) and (hover: none) { html:has(.docs .where [aria-expanded=true]) { overflow: hidden; } }
+@media (min-width: 1100px) and (max-width: 1279px) and (hover: none) { html:has(.docs .parts [aria-expanded=true]) { overflow: hidden; } }
+@media (max-width: 1099px) and (max-height: 480px) { html:has(.docs) { scroll-padding-top: 112px; } }
 @media (max-width: 1099px) {
   .doc-columns { display: block; } .doc-columns > :last-child { margin: 0; } .doc-side { display: none; } .docs .all-pages { display: block; } .docs .where .parts button { padding-left: 18px; }
 }
@@ -79,10 +70,7 @@
 /* Next to where you are, there is only room for the icon. */
 @media (max-width: 480px) { .docs .copy-page .btn:first-child { width: 44px; padding: 0; } .docs .copy-page .btn:first-child span { position: absolute; clip-path: inset(50%); } }
 
-/* Without JavaScript, the buttons open nothing. The menu comes after the text then. */
-@media (scripting: none) {
-  .docs :is(.where, .copy-page) { display: none; }
-  @media (max-width: 1099px) { .doc-columns { display: flex; flex-direction: column-reverse; } .doc-side { display: block; } }
-}
+/* Without JavaScript there is no bar, and the menu comes after the text. */
+@media (scripting: none) and (max-width: 1099px) { .doc-columns { display: flex; flex-direction: column-reverse; } .doc-side { display: block; } }
 @media (forced-colors: active) { .doc-menu [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
 @media print { .docs .out .columns { white-space: pre-wrap; } .docs .out::after { display: none; } }

@@ -118,7 +118,7 @@ export function BarList({ id, label, className, says, children }: BarListProps) 
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} ref={button}>
         {says}
       </button>
-      <div className="list" id={id} hidden={!open} data-more={more} ref={list} onClick={() => setOpen(false)}>
+      <div className="list fades" id={id} hidden={!open} data-more={more} ref={list} onClick={() => setOpen(false)}>
         {children}
       </div>
     </nav>
@@ -168,7 +168,7 @@ function Graph({ parts, at, label }: NavProps) {
   useEffect(() => showMarked(graph.current as HTMLElement), [at, graph]);
 
   return (
-    <nav className="graph" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties} data-more={more} ref={graph}>
+    <nav className="graph fades" aria-labelledby="contents" style={{ "--n": parts.length } as CSSProperties} data-more={more} ref={graph}>
       <p className="over" id="contents">
         {label}
       </p>

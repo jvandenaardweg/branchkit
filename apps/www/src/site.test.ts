@@ -151,7 +151,7 @@ describe("a page", () => {
     ]);
 
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
 
@@ -375,7 +375,7 @@ describe("the docs", () => {
     expect([...menu.matchAll(/<a href="(.*?)"/g)].map(([, href]) => href)).toEqual(ALL_PAGES.map((other) => other.path));
     expect(menu.match(/<a href="([^"]*)" aria-current="page">/)?.[1]).toBe(path);
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
 
     // A smaller heading is not in the contents.
     expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([
@@ -386,7 +386,7 @@ describe("the docs", () => {
   });
 
   it("keep code in the contents as code", async () => {
-    const [, contents] = (await htmlOf("/docs/clean-up")).match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = (await htmlOf("/docs/clean-up")).match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
 
     expect(contents).toContain("<span>Let <code>new</code> clean up by itself</span>");
   });

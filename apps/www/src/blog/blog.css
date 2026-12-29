@@ -122,14 +122,23 @@
 .side { grid-area: 1 / 2; margin-left: -1px; padding: 56px 24px 56px 40px; } .with-side > .text { grid-area: 1 / 1; }
 /* A row is as high as a link, and the line runs from the middle of one to the middle of the next. On a low screen the rows are lower,
    so that all of them fit below the title of the list. */
-.graph { --top: 112px; --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 40px); position: sticky; top: var(--top); } .graph .over { margin-bottom: 14px; }
+.graph { --top: 112px; --row: clamp(24px, (100dvh - var(--top) - 64px) / var(--n), 40px); position: sticky; top: var(--top); max-height: calc(100dvh - var(--top) - 18px); } .graph .over { margin-bottom: 14px; }
 .graph li { --s: clamp(0, var(--read, 0) * var(--n) - var(--i), 1); position: relative; }
 .graph a { display: flex; align-items: center; min-height: var(--row); padding-left: 28px; font-size: 16px; line-height: 1.3; transition: color .15s; } .graph .inside a { padding-left: 46px; }
-.graph svg { position: absolute; left: 0; top: calc(var(--row) / 2); width: 40px; height: var(--row); overflow: visible; fill: none; stroke: #3b3a36; stroke-width: 1.5; pointer-events: none; }
+.graph svg { position: absolute; left: 0; top: calc(var(--row) / 2); width: 40px; height: 100%; overflow: visible; fill: none; stroke: #3b3a36; stroke-width: 1.5; pointer-events: none; }
 .graph .read { stroke: var(--leaf); stroke-dasharray: var(--s) 2; }
 .graph li::after { content: ""; position: absolute; left: 0; top: calc(var(--row) / 2 - 5px); width: 10px; height: 10px; border: 1.5px solid #55544e; border-radius: 50%; background: var(--ground); transition: background .2s, border-color .2s; } .graph .inside::after { left: 20px; }
 .graph li:has(.past, [aria-current])::after { border-color: var(--leaf); } .graph li:has(.past)::after { background: var(--leaf); }
 @media (max-height: 640px) { .graph { --top: 80px; } }
+
+/* ---------- Lists that can be longer than the screen: they fade out where there is more ---------- */
+.fades { --over: var(--ground); overflow-y: auto; scroll-padding-block: 48px; } .where .fades { --over: var(--panel); }
+.fades::before, .fades::after { content: ""; position: sticky; z-index: 1; display: block; height: 48px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.fades::before { top: 0; margin-bottom: -48px; background: linear-gradient(var(--over), transparent); }
+.fades::after { bottom: 0; margin-top: -48px; background: linear-gradient(transparent, var(--over)); }
+/* The sides of an outline around a link would be cut off. */
+.fades a:focus-visible { outline-offset: -2px; }
+.fades[data-more~=before]::before, .fades[data-more~=after]::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .graph a, .graph li::after { transition: none; } }
 
 /* ---------- Text to read: a little quieter than titles, about 70 characters on a line ---------- */
@@ -208,6 +217,8 @@
 /* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
 .code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .text .whole { white-space: nowrap; }
 /* A long word, such as the path of a file, goes to the next line as a whole. On a phone it can be longer than a line, and then it breaks. */
+/* Not on a line of its own, as other parts of a heading are. */
+.text :not(pre) > code > span { display: inline; }
 .text .long { white-space: nowrap; } @container (max-width: 400px) { .text .long { white-space: normal; } }
 /* A word in a command stays in one piece, unless it is longer than a line on a phone, such as the path of a file. */
 .code .whole { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; }
@@ -309,6 +320,9 @@
 
 /* ---------- High contrast mode: what is picked gets an outline ---------- */
 @media (forced-colors: active) { .filter [aria-pressed=true], .where [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
+
+/* Without JavaScript, these buttons do nothing. */
+@media (scripting: none) { .blog :is(.where, .copy-page) { display: none; } }
 
 /* ---------- On paper: dark text on white, and only the article itself ---------- */
 @media print {
