@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { DataDiffTableRef } from "../data-diff";
 import { isSafeMigrationName } from "../migration-sql";
-import type { PgConnector } from "../pg-ports";
+import type { PgConnector, SqlClient } from "../pg-ports";
 import { DEFAULT_DRIZZLE_MIGRATIONS_PATH, type DrizzleMigrateStrategy } from "../project-schema";
 import {
   type DirEntry,
@@ -18,14 +19,32 @@ import {
   type RefTreeReader,
 } from "./adapter";
 
-/** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
+/** The table in which Drizzle notes what it ran, in the `drizzle` schema. A project can give both another name in `drizzle.config.ts`. */
 export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
-/**
- * `name` is null in the table of a version before 1.0, which has no such column. In the order in which they were run: 1.0 runs an older
- * migration after a newer one when its branch is merged later.
- */
-const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at, to_jsonb(m) ->> 'name' AS name FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" m ORDER BY id;`;
+/** The columns that Drizzle makes that table with, by name: before 1.0, and since. */
+const LOG_COLUMNS = [
+  "created_at bigint, hash text, id integer",
+  "applied_at timestamp with time zone, created_at bigint, hash text, id integer, name text",
+];
+
+/** Whether these are the columns of such a table, each with its type. One of the project itself can have the same. */
+export const isDrizzleLogShape = (columns: string[]): boolean => LOG_COLUMNS.includes(columns.toSorted().join(", "));
+
+/** The same as SQL, for the table `c` of pg_class, and with a primary key: a backup that somebody made with `CREATE TABLE … AS` has none. */
+export const DRIZZLE_LOG_SHAPE_SQL = `c.relkind = 'r' AND c.relpersistence <> 't' AND c.relnatts < 10 AND (
+  SELECT string_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod), ', ' ORDER BY a.attname) FROM pg_attribute a
+  WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) IN (${LOG_COLUMNS.map((columns) => `'${columns}'`).join(", ")})
+  AND EXISTS (SELECT FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary)`;
+
+const IS_DEFAULT_SQL = `n.nspname = 'drizzle' AND c.relname = '${DRIZZLE_MIGRATIONS_TABLE}'`;
+
+/** Every table that Drizzle can have made to note migrations in, its own first. No bigger one: all of it is read to tell, and a log is small. */
+const LOGS_QUERY = `SELECT n.nspname AS schema, c.relname AS table, format('%I.%I', n.nspname, c.relname) AS name, ${IS_DEFAULT_SQL} AS "isDefault"
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE (${IS_DEFAULT_SQL}) OR (${DRIZZLE_LOG_SHAPE_SQL} AND pg_relation_size(c.oid) < 16 * 1024 * 1024
+    AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT'))
+  ORDER BY "isDefault" DESC, n.nspname, c.relname;`;
 
 /**
  * Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. Of one
@@ -297,29 +316,85 @@ type AppliedRow = Record<"created_at" | "hash", string> & {
   name?: string | null;
 };
 
-/** What Drizzle recorded in a database, the first that it ran first; empty when it never ran there. */
-async function readApplied(connector: PgConnector, dbName: string): Promise<AppliedRow[]> {
-  try {
-    return await connector.withClient(dbName, async (client) => (await client.query<AppliedRow>(DRIZZLE_APPLIED_QUERY)).rows);
-  } catch (error) {
-    if (isMissingRelationError(error)) {
-      return [];
-    }
+/** A table that Drizzle can note migrations in. */
+type LogTable = Record<"schema" | "table", string> & {
+  isDefault: boolean;
+  /** As it goes into SQL. */
+  name: string;
+};
 
-    throw error;
+/** A migration in one of the checkouts, with the path of its SQL. */
+type LocalMigration = DrizzleMigration & { path: string };
+
+/**
+ * Those of `tables` that have any of `migrations` in them: by what is in them, and by the name or time that is noted. The one that they are of
+ * first. Another one can have some too: from before the project gave it another name, or of a folder with a migration of the same time.
+ */
+async function findLogs(client: SqlClient, tables: LogTable[], migrations: LocalMigration[]): Promise<LogTable[]> {
+  const hashes = await Promise.all(migrations.map(({ path }) => sqlFileHash(path)));
+  const found: (LogTable & Record<"all" | "known", number>)[] = [];
+
+  for (const table of tables) {
+    const { rows } = await client.query<Record<"all" | "known", number>>(
+      `SELECT count(*)::int AS all, (count(*) FILTER (WHERE hash = ANY ($1))
+        + count(*) FILTER (WHERE to_jsonb(m) ->> 'name' = ANY ($2) OR created_at = ANY ($3::bigint[])))::int AS known FROM ${table.name} m`,
+      [hashes, migrations.map(({ folder }) => folder), migrations.map(({ when }) => when)]
+    );
+
+    found.push({ ...table, ...rows[0] });
   }
+
+  return found.filter(({ known }) => known > 0).toSorted((one, other) => other.known - one.known || other.all - one.all);
 }
 
 /** Whether 1.0 was used on the database with `rows`. */
 const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name);
 
 /**
+ * What Drizzle recorded in a database, the first that it ran first, and in which table; empty when it never ran there. 1.0 runs an older
+ * migration after a newer one when its branch is merged later. `readLocal`: the migrations that tell the table when a project gave it another
+ * name, only asked for when there is a choice. `isOnly`: whether Drizzle's own table is theirs when none has any of them, as there is no other folder.
+ */
+const readApplied = (
+  connector: PgConnector,
+  dbName: string,
+  readLocal: () => LocalMigration[] | Promise<LocalMigration[]>,
+  isOnly = true
+): Promise<{ log: string; rows: AppliedRow[] }> =>
+  connector.withClient(dbName, async (client) => {
+    const { rows: tables } = await client.query<LogTable>(LOGS_QUERY);
+    const own = isOnly ? tables.find(({ isDefault }) => isDefault) : undefined;
+    const [log = own] = tables.length === (own ? 1 : 0) ? [] : await findLogs(client, tables, await readLocal());
+
+    // `name` is null in the table of a version before 1.0, which has no such column.
+    return log === undefined
+      ? { log: "", rows: [] }
+      : {
+          log: log.name,
+          rows: (await client.query<AppliedRow>(`SELECT hash, created_at, to_jsonb(m) ->> 'name' AS name FROM ${log.name} m ORDER BY id;`))
+            .rows,
+        };
+  });
+
+/**
  * What Drizzle ran on only one of two databases, with a line for each of them, for a project whose folder of it is not known. By what is
  * in a migration, which stays the same in an upgrade, or by when it was made, which stays the same when somebody edits it. Called by its
- * name where that is noted, else by the start of the hash.
+ * name where that is noted, else by the start of the hash. `dirs`: the checkouts, as a branch can be the first with such a folder.
  */
-export async function compareDrizzleLogs(connector: PgConnector, base: string, branch: string): Promise<string[]> {
-  const [inBase, inBranch] = await Promise.all([base, branch].map((database) => readApplied(connector, database)));
+export async function compareDrizzleLogs(connector: PgConnector, base: string, branch: string, dirs: string[]): Promise<string[]> {
+  let reading: Promise<LocalMigration[][]> | undefined;
+
+  const readFolder = async (dir: string): Promise<LocalMigration[]> => {
+    const folder = await findDrizzleMigrationsPath(dir);
+
+    return folder === null ? [] : new DrizzleMigrationAdapter(folder).readLocal([dir]);
+  };
+
+  const readLocal = async (): Promise<LocalMigration[]> => (await (reading ??= Promise.all(dirs.map(readFolder)))).flat();
+
+  const [inBase, inBranch] = await Promise.all(
+    [base, branch].map(async (database) => (await readApplied(connector, database, readLocal)).rows)
+  );
 
   const onlyOn = (database: string, rows: AppliedRow[], others: AppliedRow[]): string[] => {
     const left = [...others];
@@ -337,13 +412,74 @@ export async function compareDrizzleLogs(connector: PgConnector, base: string, b
   return [...onlyOn(base, inBase, inBranch), ...onlyOn(branch, inBranch, inBase)];
 }
 
+/** Where Drizzle notes its migrations, besides the table that it makes itself: that is known by its name. */
+export interface DrizzleLogs {
+  /** Those with a migration that is known. They are no data of the project. */
+  logs: DataDiffTableRef[];
+  /** The others that can be one, with hashes as Drizzle writes them. None when every folder has its log: then they are of the project. */
+  unsure: DataDiffTableRef[];
+}
+
+/**
+ * Finds the tables in which Drizzle notes its migrations, in any of `databases`. `readFolders`: the migrations of each folder, only asked
+ * for when a database has another table than Drizzle's own that can be one.
+ */
+export async function findDrizzleLogs(
+  connector: PgConnector,
+  databases: string[],
+  readFolders: () => Promise<LocalMigration[][]>
+): Promise<DrizzleLogs> {
+  let reading: Promise<LocalMigration[][]> | undefined;
+
+  const looked = await Promise.all(
+    databases.map((database) =>
+      connector.withClient(database, async (client) => {
+        const { rows: tables } = await client.query<LogTable>(LOGS_QUERY);
+        const others = tables.filter(({ isDefault }) => !isDefault);
+        /** For each folder, those that have some of its migrations. */
+        const logs: LogTable[][] = [];
+        const alike: LogTable[] = [];
+
+        for (const migrations of others.length > 0 ? await (reading ??= readFolders()) : []) {
+          logs.push(await findLogs(client, tables, migrations));
+        }
+
+        for (const table of others) {
+          if ((await client.query(`SELECT FROM ${table.name} WHERE hash ~ '^[0-9a-f]{64}$' LIMIT 1`)).rows.length > 0) {
+            alike.push(table);
+          }
+        }
+
+        return { alike, logs };
+      })
+    )
+  );
+
+  const refs = (tables: LogTable[]): Map<string, DataDiffTableRef> =>
+    new Map(tables.map(({ name, schema, table }) => [name, { schema, table }]));
+
+  const logs = refs(looked.flatMap((one) => one.logs.flat()));
+  const unsure = [...refs(looked.flatMap(({ alike }) => alike))].flatMap(([name, ref]) => (logs.has(name) ? [] : [ref]));
+  const read = (await reading) ?? [];
+  const hasAll = read.length > 0 && read.every((_, folder) => looked.some((one) => (one.logs[folder] ?? []).length > 0));
+
+  return { logs: [...logs.values()], unsure: hasAll ? [] : unsure };
+}
+
 export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
   readonly randomNames = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
+  private readonly isOnly: boolean;
 
-  constructor(migrationsPath: string = DEFAULT_DRIZZLE_MIGRATIONS_PATH, migrateStrategy: DrizzleMigrateStrategy = "migrate") {
+  /** `isOnly`: false for one of the other folders of a project, whose migrations are not the ones in Drizzle's own table unless it has some. */
+  constructor(
+    migrationsPath: string = DEFAULT_DRIZZLE_MIGRATIONS_PATH,
+    migrateStrategy: DrizzleMigrateStrategy = "migrate",
+    isOnly = true
+  ) {
+    this.isOnly = isOnly;
     this.migrationsRelativePath = migrationsPath;
     this.migrateCommand = DRIZZLE_COMMANDS[migrateStrategy];
   }
@@ -365,6 +501,17 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     );
 
     return journal === null && folders.length === 0 ? null : together(journal ?? [], folders);
+  }
+
+  /** The migrations of the checkouts `dirs`, in that order. One without any contributes nothing. */
+  async readLocal(dirs: readonly string[]): Promise<LocalMigration[]> {
+    const inDirs = await Promise.all(
+      dirs.map(async (dir) =>
+        ((await this.readMigrations(dir)) ?? []).map((migration) => ({ ...migration, path: join(this.migrationsDir(dir), migration.file) }))
+      )
+    );
+
+    return inDirs.flat();
   }
 
   /** The names of `migrations` as the checkout at `nameDir` has them; its own for one that is not there. */
@@ -407,8 +554,9 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   }
 
   /**
-   * Applied migration names, mapped from `drizzle.__drizzle_migrations` rows back to those
-   * in the checkouts. 1.0 records the name of the migration's folder, and then that says it.
+   * Applied migration names, mapped from the rows in Drizzle's log back to those in the
+   * checkouts, which also tell which table that is when a project gave it another name.
+   * 1.0 records the name of the migration's folder, and then that says it.
    *
    * An older version records a content `hash` and a `created_at` that is actually the journal
    * entry's `when` (a folder-generation timestamp), not an applied-at time — so `created_at`
@@ -429,13 +577,15 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     journalDirs: readonly string[] = [],
     onto?: PromoteTarget
   ): Promise<string[] | null> {
-    const rows = await readApplied(connector, dbName).catch(() => null);
+    const local = await this.readLocal(journalDirs);
+    const applied = await readApplied(connector, dbName, () => local, this.isOnly).catch(() => null);
 
-    if (rows === null) {
+    if (applied === null) {
       return null;
     }
 
-    const names = await this.nameApplied(rows, journalDirs);
+    const { rows } = applied;
+    const names = await this.nameApplied(rows, local);
 
     if (onto === undefined || !isUpgraded(rows)) {
       return names;
@@ -446,23 +596,14 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return names.filter((name, index) => rows[index].name || !onto.migrations.includes(name));
     }
 
-    const base = await readApplied(connector, onto.baseDbName).catch(() => []);
+    const base = await readApplied(connector, onto.baseDbName, () => local, this.isOnly).catch(() => null);
 
     // The upgrade first: what a branch is about is said by its last migration.
-    return isUpgraded(base) ? names : ["the upgrade to Drizzle Kit 1.0", ...names];
+    return base && isUpgraded(base.rows) ? names : ["the upgrade to Drizzle Kit 1.0", ...names];
   }
 
   /** The name of the migration of each of `rows`: see {@link listAppliedMigrations}. */
-  private async nameApplied(rows: AppliedRow[], journalDirs: readonly string[]): Promise<string[]> {
-    // Read concurrently (cached parses across poll ticks). A checkout without migrations
-    // contributes nothing; later dirs (or the hash fallback) may still resolve these rows.
-    const inDirs = await Promise.all(
-      journalDirs.map(async (dir) =>
-        ((await this.readMigrations(dir)) ?? []).map((migration) => ({ ...migration, file: join(this.migrationsDir(dir), migration.file) }))
-      )
-    );
-
-    const local = inDirs.flat();
+  private async nameApplied(rows: AppliedRow[], local: LocalMigration[]): Promise<string[]> {
     const byFolder = firstBy(local, ({ folder }) => folder);
     const byWhen = firstBy(local, ({ when }) => String(when));
 
@@ -485,7 +626,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
       return named as string[];
     }
 
-    const hashes = await Promise.all(local.map(({ file }) => sqlFileHash(file)));
+    const hashes = await Promise.all(local.map(({ path }) => sqlFileHash(path)));
 
     // The first with the same hash wins. A file that can't be read has none.
     return rows.map(({ hash }, i) => named[i] ?? local[hashes.indexOf(hash)]?.name ?? hash);
@@ -497,30 +638,25 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    * runs whatever a database lacks, so there is none once one of the checkouts is on that.
    */
   async listPassedOver(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]> {
-    const applied = await readApplied(connector, dbName);
-    const inDirs = await Promise.all(journalDirs.map((dir) => this.readMigrations(dir)));
+    const local = await this.readLocal(journalDirs);
+    const { log, rows } = await readApplied(connector, dbName, () => local, this.isOnly);
 
-    if (inDirs.some((migrations) => migrations?.some(({ when }) => when === null))) {
+    if (local.some(({ when }) => when === null)) {
       return [];
     }
 
-    const newest = Math.max(-1, ...applied.map((row) => Number(row.created_at)));
+    const newest = Math.max(-1, ...rows.map((row) => Number(row.created_at)));
     const passed = new Map<string, PassedOver>();
 
-    for (const [index, dir] of journalDirs.entries()) {
-      for (const { file, name, when } of inDirs[index] ?? []) {
-        const hash =
-          names.includes(name) && !passed.has(name) && Number(when) <= newest
-            ? await sqlFileHash(join(this.migrationsDir(dir), file))
-            : null;
+    for (const { file, name, path, when } of local) {
+      const hash = names.includes(name) && !passed.has(name) && Number(when) <= newest ? await sqlFileHash(path) : null;
 
-        if (hash !== null) {
-          passed.set(name, {
-            file: `${this.migrationsRelativePath}/${file}`,
-            name,
-            record: `INSERT INTO drizzle.${DRIZZLE_MIGRATIONS_TABLE} (hash, created_at) VALUES ('${hash}', ${when})`,
-          });
-        }
+      if (hash !== null) {
+        passed.set(name, {
+          file: `${this.migrationsRelativePath}/${file}`,
+          name,
+          record: `INSERT INTO ${log} (hash, created_at) VALUES ('${hash}', ${when})`,
+        });
       }
     }
 

@@ -237,6 +237,19 @@ upgrade an older branch before you run `branchkit new` or `branchkit reset` ther
 When 1.0 has run migrations on the database of a branch, and your main branch isn't upgraded yet, `branchkit ls` counts the
 upgrade as a migration that is not on main. `promote` refuses until it is.
 
+If you use shared ids, a branch database that you had before the upgrade can
+[need one reset](shared-ids.md#rows-that-a-migration-adds). Merge its rows first, because `branchkit reset` drops them.
+
+### Another table for Drizzle's migrations
+
+Drizzle notes which migrations it ran in the table `drizzle.__drizzle_migrations`. If `migrations` in your `drizzle.config.ts`
+names another table or schema, you don't have to tell Branchkit. It finds the table by the migrations in it that are also in your
+code.
+
+If none of them are, for example because you made all your migrations again, Branchkit can't tell that table from one of your
+own. `branchkit ls` then shows your migrations as `pending`, and `promote` refuses. `merge` stops when something changed in that
+table, and names it. To merge the other tables, add `--skip` with that name.
+
 ### Versions
 
 We tested this page with Prisma 7.10.1, Prisma 8.0.1, Drizzle Kit 0.31.11 and Drizzle Kit 1.0.0-rc.6. That last one is a release

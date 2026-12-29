@@ -14,7 +14,7 @@ import type { Client } from "pg";
 
 import { connectionStringForDb } from "../pg-client";
 import { copyRows, groupSql, inGroups, queryRow, writeSequences } from "../snapshot-sync";
-import { readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
+import { type CatalogOptions, readCatalog, STATE_SCHEMA as S, type Table, UNDO_SCHEMA } from "./catalog";
 import { createRows, keyColumns } from "./changes";
 import { type BeforeRows, FEW_ROWS, followNumbers, keepOldRows, noteRows, readBeforeRows, sortOutRows } from "./migrated-rows";
 import { columnList, queryRows, sameKey, sameValue, withClients } from "./session";
@@ -27,6 +27,7 @@ interface StartMigrations {
   connector: PgConnector;
   /** The checkouts to look for migrations in; the first one is also where the project's own command is run. */
   dirs: string[];
+  logs?: CatalogOptions["logs"];
   onEvent: OnEvent;
 }
 
@@ -157,7 +158,7 @@ export async function migrateStart(
   start: MergeStart,
   databases: { base: string; branch: string }
 ): Promise<MergeStart> {
-  const { adapter, connectionString, connector, dirs, onEvent } = migrations;
+  const { adapter, connectionString, connector, dirs, logs, onEvent } = migrations;
 
   const listApplied = async (database: string): Promise<string[]> => {
     const applied = await adapter.listAppliedMigrations(connector, database, dirs);
@@ -268,7 +269,7 @@ export async function migrateStart(
   await withClients(connectionString, [start.dbName, databases.base, databases.branch], async (inStart, inBase, inBranch) => {
     await keepQuiet(inStart);
     await findOwnColumns(inStart, inBase, inBranch);
-    await sortOutRows(inStart, inBase, inBranch, await readOwnColumns(inStart));
+    await sortOutRows(inStart, inBase, inBranch, { logs, own: await readOwnColumns(inStart) });
   });
 
   return migrated;

@@ -1466,17 +1466,18 @@ export interface PromoteRequest extends Omit<MigrationReference, "mainOnDisk"> {
 
 /**
  * Refuse when Drizzle ran something on only one of the base and `database`, in a project where no migrations were found. Nothing else
- * notices then, and a migration that was run on one of the two gets lost or runs twice.
+ * notices then, and a migration that was run on one of the two gets lost or runs twice. `dirs`: the checkouts of both.
  */
 export async function assertSameDrizzleLog(
   { connector, migrations, naming: { baseDbName } }: WorktreeOpsContext,
-  database: string
+  database: string,
+  dirs: string[]
 ): Promise<void> {
   if (migrations.guardsPromote || !(await databaseExists(connector, baseDbName))) {
     return;
   }
 
-  const lines = await compareDrizzleLogs(connector, baseDbName, database);
+  const lines = await compareDrizzleLogs(connector, baseDbName, database, dirs);
 
   if (lines.length > 0) {
     throw new RefusalError(
@@ -1499,11 +1500,11 @@ export async function assertSameDrizzleLog(
  * `copy` is the copy of the source to judge in its place, once there is one.
  */
 export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: PromoteRequest, copy: string = request.source): Promise<void> {
-  if (!ctx.migrations.guardsPromote) {
-    return assertSameDrizzleLog(ctx, copy);
-  }
-
   const { defaultBranch, mainBranch, mainWorktreePath, source, worktreePath } = request;
+
+  if (!ctx.migrations.guardsPromote) {
+    return assertSameDrizzleLog(ctx, copy, [worktreePath, mainWorktreePath]);
+  }
 
   // An unreadable migrations source lists as [] — indistinguishable from "no
   // migrations" — so without this check a misconfigured path would assess in_sync.
@@ -1690,7 +1691,8 @@ async function syncSnapshotBeforeClone(ctx: WorktreeOpsContext): Promise<void> {
   try {
     // No journalDirs: this is a hash-vs-hash comparison via missingFrom, which is
     // internally consistent regardless of namespace, and WorktreeOpsContext deliberately
-    // carries no repo path to resolve a journal from.
+    // carries no repo path to resolve a journal from. When a project gave Drizzle's table another
+    // name, nothing is found in either, and this sees no difference.
     const [baseApplied, snapshotApplied] = await Promise.all([
       ctx.migrations.listAppliedMigrations(ctx.connector, baseDbName),
       ctx.migrations.listAppliedMigrations(ctx.connector, snapshotDbName),

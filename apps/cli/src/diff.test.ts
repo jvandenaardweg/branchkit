@@ -1,7 +1,8 @@
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CliContext } from "./context";
-import { compareData, compareWithBase, findTable } from "./diff";
+import { compareData, compareMigrations, compareWithBase, findTable } from "./diff";
 
 describe("findTable", () => {
   const ref = (schema: string, table: string) => ({ schema, table });
@@ -22,6 +23,15 @@ describe("findTable", () => {
   });
 });
 
+describe("compareMigrations", () => {
+  it.each(["base", "branch"])("says nothing when those of the %s can't be read", async (unread) => {
+    const listAppliedMigrations = (_: unknown, db: string) => Promise.resolve(db === unread ? null : ["0000_init"]);
+    const migrations = { guardsPromote: true, listAppliedMigrations } as unknown as MigrationAdapter;
+
+    expect(await compareMigrations({ ctx: {}, naming: { baseDbName: "base" } } as CliContext, "branch", [], migrations)).toBeNull();
+  });
+});
+
 /** After these fail, a promote goes on and asks: no moving line may be left to run through its question. */
 describe("a comparison that fails", () => {
   const failing = (): Promise<never> => Promise.reject(new Error("permission denied"));
@@ -32,7 +42,7 @@ describe("a comparison that fails", () => {
     const connector = { withClient: (_: string, work: (client: object) => unknown) => work({ query }) };
     const ctx = { connector, migrations: { guardsPromote: true, listAppliedMigrations }, onEvent };
 
-    return { context: { ctx, naming: { baseDbName: "shop_development" } } as unknown as CliContext, onEvent };
+    return { context: { ctx, migration: { type: "none" }, naming: { baseDbName: "shop_development" } } as unknown as CliContext, onEvent };
   };
 
   it("does not start on the rows after the schemas", async () => {

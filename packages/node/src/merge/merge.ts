@@ -11,12 +11,13 @@
 import { createHash } from "node:crypto";
 
 import { CodedError, RefusalError } from "@branchkit/core/errors";
+import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import type { Client } from "pg";
 
 import { readShared } from "../shared-counters";
 import { freshSql, isOutdated, POINT_SQL, queryRow } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, findTable, isSameCatalog, plain, qualified, readCatalog } from "./catalog";
+import { type Catalog, catalogDifferences, type CatalogOptions, findTable, isSameCatalog, plain, qualified, readCatalog } from "./catalog";
 import { type Change, changeOf, loadChange } from "./changes";
 import { assertReferences } from "./checks";
 import type { Conflict, Take } from "./classify";
@@ -63,6 +64,7 @@ export interface MergeRequest {
   connectionString: string;
   /** Whose changes to bring over. */
   from: MergeSide;
+  logs?: CatalogOptions["logs"];
   /** `skip` of earlier merges. A table that is not there any more is passed over. */
   remembered?: string[];
   /** Ends the search for changes before the next table. */
@@ -107,8 +109,8 @@ interface SourceView {
  * The tables are locked before the view is fixed: a TRUNCATE between the two would make a table look empty that
  * is not. `since`: when the source and the start had the same rows, as far as is known.
  */
-async function viewSource(source: Client, side: MergeSide, since: Point | null, own: Map<string, string[]>): Promise<SourceView> {
-  const before = await readCatalog(source, own);
+async function viewSource(source: Client, side: MergeSide, since: Point | null, options: CatalogOptions): Promise<SourceView> {
+  const before = await readCatalog(source, options);
 
   await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   const names = [...before.tables.values()].map(({ from }) => from);
@@ -118,7 +120,7 @@ async function viewSource(source: Client, side: MergeSide, since: Point | null, 
   }
 
   const point = await queryRow<{ database: string; next: string; xid: string }>(source, POINT_SQL);
-  const catalog = await readCatalog(source, own);
+  const catalog = await readCatalog(source, options);
 
   if ([...catalog.tables.keys()].join(",") !== [...before.tables.keys()].join(",")) {
     throw new CodedError("tables were created or dropped just now. Try again", { code: "CHANGED_MEANWHILE" });
@@ -201,7 +203,7 @@ function digestOf({ conflicts, held, loose, stayed, tables, warnings }: Omit<Mer
 
 /** Runs `fn` with the merge, whose changes are loaded once. Runs inside core's lock on the branch: nothing else may use the start. */
 export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promise<T>): Promise<T> {
-  const { base, branch, connectionString, from, remembered = [], signal, skip = [], start: mergeStart } = request;
+  const { base, branch, connectionString, from, logs, remembered = [], signal, skip = [], start: mergeStart } = request;
   const [sourceDb, targetDb] = from === "branch" ? [branch, base] : [base, branch];
   const into: MergeSide = from === "branch" ? "base" : "branch";
 
@@ -210,8 +212,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     await start.query(CREATE_STATE_SQL);
     const points = pointsOf(mergeStart);
     const own = await readOwnColumns(start);
-    const catalog = await readCatalog(target, own);
-    const view = await viewSource(source, from, points[from], own);
+    const options = { logs, own };
+    const catalog = await readCatalog(target, options);
+    const view = await viewSource(source, from, points[from], options);
 
     const differences = catalogDifferences({ catalog, name: targetDb }, { catalog: view.catalog, name: sourceDb });
 
@@ -223,7 +226,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
 
     const outdated = catalogDifferences(
       { catalog, name: targetDb },
-      { catalog: await readCatalog(start), name: "the data the branch began with" }
+      { catalog: await readCatalog(start, options), name: "the data the branch began with" }
     );
 
     if (outdated.length > 0) {
@@ -234,7 +237,9 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const nameOf = (typed: string): string => findTable(catalog, typed).name;
-    const skipped = new Set([...skip.map(nameOf), ...known(remembered, nameOf)]);
+    const logNames = new Set(logs?.logs.map(dataDiffTableName));
+    // Drizzle's log is left out as it is. Until a migration in it was known, it had to be skipped by its name.
+    const skipped = new Set([...skip.filter((typed) => !logNames.has(typed)).map(nameOf), ...known(remembered, nameOf)]);
     const loader = { source, start, target };
     const { database } = await queryRow<{ database: string }>(from === "base" ? source : target, POINT_SQL);
     const idsOf = { base: database, branch: "branch" };
@@ -376,7 +381,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
         try {
           await lockTables(target, catalog, changes);
 
-          if (!isSameCatalog(catalog, await readCatalog(target, own))) {
+          if (!isSameCatalog(catalog, await readCatalog(target, options))) {
             throw new RefusalError(`the tables of ${targetDb} changed just now, so nothing was merged. Try again`, {
               code: "CHANGED_MEANWHILE",
             });

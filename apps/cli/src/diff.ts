@@ -3,8 +3,16 @@
  * and what a promote brings in and discards. The comparison is @branchkit/core's; this module
  * puts its parts together, and ./diff-lines lays them out.
  */
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { branchOfPrimary } from "@branchkit/core/branch-id";
-import { computeDataDiff, type DataDiff, type DataDiffDetail, type DataDiffTableRef, type TableDataDiff } from "@branchkit/core/data-diff";
+import {
+  computeDataDiff,
+  type DataDiff,
+  type DataDiffDetail,
+  type DataDiffTableRef,
+  type TableDataDiff,
+  tableKey,
+} from "@branchkit/core/data-diff";
 import { dataDiffTableName } from "@branchkit/core/promote-presentation";
 import { computeSchemaDiff, type SchemaDiff } from "@branchkit/core/schema-diff";
 import { missingFrom } from "@branchkit/core/worktree-migrations";
@@ -12,6 +20,7 @@ import { readDbMeta } from "@branchkit/core/worktree-ops";
 import { listLocalBranches, readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
 import type { CliContext } from "./context";
+import { findLogs } from "./drizzle-logs";
 import { comparedSoFar, tableName } from "./output/diff-lines";
 
 export interface SchemaComparison {
@@ -31,39 +40,57 @@ export interface BranchDiff extends SchemaComparison {
 }
 
 /** `journals`: the checkouts to read migration names from. */
-export async function compareMigrations(context: CliContext, name: string, journals: string[]): Promise<SchemaComparison["migrations"]> {
-  const { connector, migrations } = context.ctx;
-
+export async function compareMigrations(
+  { ctx, naming }: CliContext,
+  name: string,
+  journals: string[],
+  migrations: MigrationAdapter
+): Promise<SchemaComparison["migrations"]> {
   if (!migrations.guardsPromote) {
     return null;
   }
 
   const [base, branch] = await Promise.all(
-    [context.naming.baseDbName, name].map((db) => migrations.listAppliedMigrations(connector, db, journals))
+    [naming.baseDbName, name].map((db) => migrations.listAppliedMigrations(ctx.connector, db, journals))
   );
 
   return base === null || branch === null ? null : { onlyInBase: missingFrom(branch, base), onlyInBranch: missingFrom(base, branch) };
 }
 
-/** Compare the schema of `name` with the base's, reading no rows. `worktreePath`: its worktree, null when that is gone. */
+/**
+ * Compare the schema of `name` with the base's, reading no rows. `worktreePath`: its worktree, null when that is gone. `logs`: the
+ * tables that were left out, as a migration tool's own.
+ */
 export async function compareSchemas(
   context: CliContext,
   name: string,
   worktreePath: string | null
-): Promise<{ comparison: SchemaComparison; tables: DataDiffTableRef[] }> {
+): Promise<{ comparison: SchemaComparison; logs: DataDiffTableRef[]; tables: DataDiffTableRef[] }> {
   const { ctx, mainWorktreeRoot, naming } = context;
 
   // A branch that is not checked out has no worktree, but can have a database from the primary checkout.
   const notCheckedOut = async (): Promise<string | undefined> =>
     branchOfPrimary(name, await readDbMeta(ctx.connector, name), await listLocalBranches(mainWorktreeRoot));
 
-  const [branch = null, migrations, { diff, tables }] = await Promise.all([
+  const journals = worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot];
+  const compare = (folder: MigrationAdapter): ReturnType<typeof compareMigrations> => compareMigrations(context, name, journals, folder);
+
+  const [branch = null, checked, { logs, unchecked }, { diff, tables }] = await Promise.all([
     worktreePath === null ? notCheckedOut() : readWorktreeIdentity(worktreePath).then((identity) => identity.branch),
-    compareMigrations(context, name, worktreePath === null ? [mainWorktreeRoot] : [worktreePath, mainWorktreeRoot]),
+    compare(ctx.migrations),
+    findLogs(context, name, journals),
     computeSchemaDiff(ctx.connector, naming.baseDbName, name),
   ]);
 
-  return { comparison: { base: naming.baseDbName, branch, database: name, migrations, schema: diff }, tables };
+  const read = [checked, ...(await Promise.all(unchecked.map(compare)))].filter((one) => one !== null);
+  const all = (side: "onlyInBase" | "onlyInBranch"): string[] => read.flatMap((one) => one[side]);
+  const migrations = read.length === 0 ? null : { onlyInBase: all("onlyInBase"), onlyInBranch: all("onlyInBranch") };
+
+  const left = new Set(logs.map(tableKey));
+  const isData = (ref: DataDiffTableRef): boolean => !left.has(tableKey(ref));
+  const schema = { ...diff, tables: diff.tables.filter(({ ref }) => isData(ref)) };
+
+  return { comparison: { base: naming.baseDbName, branch, database: name, migrations, schema }, logs, tables: tables.filter(isData) };
 }
 
 interface CompareOptions {
@@ -71,6 +98,8 @@ interface CompareOptions {
   limit?: number;
   only?: DataDiffTableRef;
   signal?: AbortSignal;
+  /** The `logs` of {@link compareSchemas}. */
+  without?: DataDiffTableRef[];
 }
 
 /**
@@ -109,8 +138,8 @@ export async function compareWithBase(
   options?: CompareOptions
 ): Promise<{ detail: DataDiffDetail; diff: BranchDiff }> {
   // Not at the same time: a failure of this one would leave the long one running.
-  const { comparison } = await compareSchemas(context, name, worktreePath);
-  const { data, detail } = await compareData(context, name, options);
+  const { comparison, logs } = await compareSchemas(context, name, worktreePath);
+  const { data, detail } = await compareData(context, name, { ...options, without: logs });
 
   return { detail, diff: { ...comparison, data } };
 }

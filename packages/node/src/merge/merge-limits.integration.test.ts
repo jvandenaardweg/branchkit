@@ -256,6 +256,28 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
     });
 
+    it("stops at a table that can be the one in which Drizzle notes its migrations, unless nothing changed in it", async () => {
+      const db = await shop(
+        `CREATE SCHEMA audit; CREATE TABLE audit."Log" (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);`
+      );
+
+      const logs = { logs: [], unsure: [{ schema: "audit", table: "Log" }] };
+
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+      expect(await db.plan("branch", { logs })).toMatchObject({ tables: [{ table: "orders", updated: 1 }] });
+      await db.run("branch", `INSERT INTO audit."Log" (hash) VALUES ('a')`);
+
+      await expect(db.plan("branch", { logs })).rejects.toMatchObject({
+        code: "TABLE_NOT_MERGEABLE",
+        message: expect.stringContaining("audit.Log has changes, but it may be where Drizzle notes its migrations"),
+      });
+
+      expect(await db.plan("branch", { logs, skip: ["audit.Log"] })).toMatchObject({ tables: [{ table: "orders" }] });
+      const found = { logs: logs.unsure, unsure: [] };
+
+      expect(await db.plan("branch", { logs: found, skip: ["audit.Log"] })).toMatchObject({ tables: [{ table: "orders" }] });
+    });
+
     it("stops when the tables change while somebody thinks about the plan", async () => {
       const db = await shop();
 

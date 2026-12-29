@@ -361,6 +361,8 @@ this branch brought in. `branchkit sync` then asks about each of those rows, so 
 - Large objects.
 - A few kinds of tables, such as one with a trigger that is set to always run. It names the table, and `--skip` leaves it
   out.
+- A table that may be [where Drizzle notes your migrations](prisma-and-drizzle.md#another-table-for-drizzles-migrations), when
+  Branchkit knows none of the migrations in it.
 - A branch database that an old version of Branchkit made, as it has no record of the data it began with. `branchkit reset`
   gives it one, and drops its changes.
 

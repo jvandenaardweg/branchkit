@@ -1,4 +1,5 @@
 /** The SQL of ./shared-counters, which says what it is for. */
+import { DRIZZLE_LOG_SHAPE_SQL } from "@branchkit/core/adapters/drizzle";
 import { quoteIdent } from "@branchkit/core/data-diff";
 import { quoteLiteral } from "@branchkit/core/db-meta";
 
@@ -216,7 +217,10 @@ END`,
     "ddl()",
     "event_trigger",
     `BEGIN
-  IF current_query() ~* 'if not exists[^(]*migrations|schema if not exists "drizzle"|__drizzle_migrations" add column if not exists' THEN
+  -- A project can give the table and its schema another name. The columns are always the same.
+  IF current_query() ~* 'if not exists[^(]*migrations|if not exists.*[(]\\s*id serial primary key,\\s*hash text not null,\\s*created_at bigint|schema if not exists "drizzle"|add column if not exists "applied_at" timestamp with time zone default now'
+    OR tg_tag = 'CREATE SCHEMA' AND EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${DRIZZLE_LOG_SHAPE_SQL}
+      AND n.nspname = replace(substring(current_query() from '(?i)^\\s*create schema if not exists "(([^"]|"")+)"\\s*;?\\s*$'), '""', '"')) THEN
     PERFORM set_config('branchkit.migrating', 'next ' || extract(epoch FROM clock_timestamp()), false);
   ELSIF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE schema_name <> 'pg_temp' AND command_tag <> 'REFRESH MATERIALIZED VIEW') THEN
     PERFORM set_config('branchkit.migrating', pg_current_xact_id()::text, false);

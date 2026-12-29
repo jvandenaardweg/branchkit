@@ -51,6 +51,37 @@ suite("undoing a merge on a real Postgres, and one into a base that was replaced
     expect((await db.merge("branch")).tables).toEqual(tables);
   });
 
+  it("undoes a merge after Drizzle made or changed a table of its own, but not when that was one that the merge wrote to", async () => {
+    const LOG = "(id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)";
+    const db = await shop(`CREATE TABLE file ${LOG}`);
+    const upgrade = (table: string): string => `ALTER TABLE ${table} ADD COLUMN name text, ADD COLUMN applied_at timestamptz DEFAULT now()`;
+
+    await db.run("base", `CREATE TABLE "The log" ${LOG}; ${upgrade("file")}`);
+    await db.run("branch", `CREATE TABLE "The log" ${LOG}; ${upgrade("file")}; UPDATE customers SET plan = 'pro' WHERE id = 1`);
+
+    const logs = {
+      logs: [
+        { schema: "public", table: "The log" },
+        { schema: "public", table: "file" },
+      ],
+      unsure: [],
+    };
+
+    const { tables } = await db.merge("branch", { logs });
+
+    expect(tables).toEqual([{ deleted: 0, inserted: 0, table: "customers", updated: 1 }]);
+    expect(await db.kept()).toHaveLength(1);
+    expect(await db.undo("base")).toEqual(tables);
+
+    const other = await shop(`CREATE TABLE file ${LOG}`);
+
+    await other.run("branch", "INSERT INTO file (hash) VALUES ('a')");
+    expect((await other.merge("branch")).tables).toEqual([{ deleted: 0, inserted: 1, table: "file", updated: 0 }]);
+    await other.run("base", upgrade("file"));
+    expect(await other.kept()).toEqual([]);
+    await expect(other.undo("base")).rejects.toMatchObject({ code: "TABLES_DIFFER" });
+  });
+
   it("can still undo a merge after one that found nothing new", async () => {
     const db = await shop();
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
-import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
+import { type DrizzleLogs, DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { writeFiles } from "@branchkit/core/testing/write-files";
@@ -70,13 +70,18 @@ suite("the start of a branch, and migrations", () => {
     }
   }
 
-  const bringAlong = async (db: MergeDatabases, adapter: MigrationAdapter = new PrismaMigrationAdapter()): Promise<MergeStart> =>
+  const bringAlong = async (
+    db: MergeDatabases,
+    adapter: MigrationAdapter = new PrismaMigrationAdapter(),
+    logs?: DrizzleLogs
+  ): Promise<MergeStart> =>
     migrateStart(
       {
         adapter,
         connectionString: server.url,
         connector: createConnector(server.url),
         dirs: [dir],
+        logs,
         onEvent: ({ data, type }) => type.startsWith("step") && log.push(`${type} ${data}`),
       },
       await db.start(),
@@ -432,6 +437,22 @@ suite("the start of a branch, and migrations", () => {
       expect(back).toMatchObject({ conflicts: [], tables: [], warnings: [] });
       expect(back.stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["roles 3", "rights 3,read"]);
       expect(await roles(db, "branch")).toBe("1 owner, 2 reader, 3 editor, 4 auditor read");
+    });
+
+    it("tells those rows also after Drizzle changed the table in which it notes them", async () => {
+      const db = await withRoles();
+      const logs = { logs: [{ schema: "public", table: "changes" }], unsure: [] };
+
+      await db.run("branch", "INSERT INTO roles (name) VALUES ('editor')");
+      await db.run("base", "CREATE TABLE changes (id serial PRIMARY KEY, hash text)");
+      await db.run("branch", "CREATE TABLE changes (id serial PRIMARY KEY, hash text)");
+      await migrate(db, ["base", "branch"], "20260210000000_auditor", ADD_AUDITOR);
+      await bringAlong(db, undefined, logs);
+      const { stayed, warnings } = await db.merge("branch", { logs });
+
+      expect(stayed.map(({ key, table }) => `${table} ${key}`)).toEqual(["roles 3"]);
+      expect(warnings).toHaveLength(1);
+      expect(await roles(db, "base")).toBe("1 owner, 2 reader, 3 auditor read, 4 auditor read");
     });
 
     it("does not take a row for one of the migration when the table was empty before, and base's app came first", async () => {
