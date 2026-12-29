@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BlogRouteImport } from './routes/blog'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
+import { Route as FeedDotxmlRouteImport } from './routes/feed[.]xml'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as BlogAuthorRouteImport } from './routes/blog_.author'
@@ -36,6 +37,11 @@ const BlogRoute = BlogRouteImport.update({
 const BlogDotmdRoute = BlogDotmdRouteImport.update({
   id: '/blog.md',
   path: '/blog.md',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeedDotxmlRoute = FeedDotxmlRouteImport.update({
+  id: '/feed.xml',
+  path: '/feed.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LibraryRoute = LibraryRouteImport.update({
@@ -98,6 +104,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog/author': typeof BlogAuthorRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog/author': typeof BlogAuthorRoute
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/blog': typeof BlogRoute
   '/blog.md': typeof BlogDotmdRoute
+  '/feed.xml': typeof FeedDotxmlRoute
   '/library': typeof LibraryRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/blog_/author': typeof BlogAuthorRoute
@@ -146,6 +155,7 @@ export interface FileRouteTypes {
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/feed.xml'
     | '/library'
     | '/sitemap.xml'
     | '/blog/author'
@@ -161,6 +171,7 @@ export interface FileRouteTypes {
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/feed.xml'
     | '/library'
     | '/sitemap.xml'
     | '/blog/author'
@@ -176,6 +187,7 @@ export interface FileRouteTypes {
     | '/'
     | '/blog'
     | '/blog.md'
+    | '/feed.xml'
     | '/library'
     | '/sitemap.xml'
     | '/blog_/author'
@@ -192,6 +204,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BlogRoute: typeof BlogRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
+  FeedDotxmlRoute: typeof FeedDotxmlRoute
   LibraryRoute: typeof LibraryRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   BlogAuthorRoute: typeof BlogAuthorRoute
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       path: '/blog.md'
       fullPath: '/blog.md'
       preLoaderRoute: typeof BlogDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/feed.xml': {
+      id: '/feed.xml'
+      path: '/feed.xml'
+      fullPath: '/feed.xml'
+      preLoaderRoute: typeof FeedDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/library': {
@@ -304,6 +324,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BlogRoute: BlogRoute,
   BlogDotmdRoute: BlogDotmdRoute,
+  FeedDotxmlRoute: FeedDotxmlRoute,
   LibraryRoute: LibraryRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   BlogAuthorRoute: BlogAuthorRoute,

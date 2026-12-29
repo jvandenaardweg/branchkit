@@ -49,8 +49,9 @@ the text itself, and uses these:
 - `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
   each. Every article has it. Both texts come from `src/home/commands.ts`, also on the homepage, so don't type them in an
   article: a test fails when you do.
-- `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
-  a row says what the row is about.
+- `<Table caption firstColumn head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
+  a row says what the row is about, and `firstColumn` is the name of that column. The caption says what the table is for. Only phones
+  and screen readers have it, and there it comes first.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
   small pictures are in `ways.tsx`.
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
@@ -71,10 +72,16 @@ component needs its own lines in `markdown.ts`: the tests fail when the markdown
 
 To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
-every article by itself. Then make its image. Run every command before you publish it.
+every article by itself, and so does the feed. Then make its image. Run every command before you publish it.
 
 After a real change to the text of an article, set its `updated` in `articles.ts`. The sitemap has that date for
 the article. `/blog` and `/blog/author` get a new date when there is a new article.
+
+### The feed
+
+`/feed.xml` is an RSS feed of all articles, with their title, description and date. Every page has a link to it in its head, so someone
+can give a feed reader the address of any page. It comes from `articles.ts` (`src/routes/feed[.]xml.ts`). A reader knows an article by its
+address and shows one with a new address again, so don't change a slug.
 
 ### The image of an article
 
@@ -191,6 +198,20 @@ From this directory:
 pnpm exec cf deploy --dry-run   # build and check, without an account
 pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
+```
+
+### Telling search engines
+
+A deploy also tells Bing and other search engines which pages have a new text, through
+[IndexNow](https://www.indexnow.org). [`scripts/deploy.mjs`](./scripts/deploy.mjs) compares the pages of the sitemap with what
+is live, so a deploy that only changes the design sends nothing. Google doesn't take part and finds changes by itself.
+When it can't reach IndexNow, it says so and the deploy goes on.
+
+The long name in `public` that ends in `.txt` is the key that shows the site is ours. It isn't a secret, and it has to stay
+there. To see what a deploy would send, after a build:
+
+```bash
+node scripts/deploy.mjs --dry-run
 ```
 
 ### GitHub Actions

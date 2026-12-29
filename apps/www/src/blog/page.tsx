@@ -77,6 +77,20 @@ const Card = ({ article, big, next }: CardProps) => (
   </a>
 );
 
+/** A list of articles, with a card for each of them. */
+const Cards = ({ articles, big }: { articles: Article[]; big?: boolean }) => (
+  // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- without it, Safari hides from screen readers that this is a list
+  <ul className={big ? "grid two" : "grid three"} role="list">
+    {articles.map((article) => (
+      <li key={article.slug}>
+        <article>
+          <Card article={article} big={big} />
+        </article>
+      </li>
+    ))}
+  </ul>
+);
+
 /** One, two or four articles fill the page best as large cards. */
 const fitsLarge = (count: number) => [1, 2, 4].includes(count);
 
@@ -123,20 +137,8 @@ export function BlogPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       )}
-      {big.length > 0 && (
-        <div className="grid two">
-          {big.map((article) => (
-            <Card article={article} big key={article.slug} />
-          ))}
-        </div>
-      )}
-      {others.length > 0 && (
-        <div className="grid three">
-          {others.map((article) => (
-            <Card article={article} key={article.slug} />
-          ))}
-        </div>
-      )}
+      {big.length > 0 && <Cards articles={big} big />}
+      {others.length > 0 && <Cards articles={others} />}
     </BlogLayout>
   );
 }
@@ -184,14 +186,24 @@ function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<
   );
 }
 
+interface TableProps {
+  /** What the table is for. */
+  caption: string;
+  /** The name of the first column. Without one it is the caption. */
+  firstColumn?: string;
+  /** The names of the other columns. */
+  head: string[];
+  rows: ReactNode[][];
+}
+
 /** The first cell of a row says what the row is about. On phones the other cells go under it, each with the name of its column. */
-function Table({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+function Table({ caption, firstColumn = caption, head, rows }: TableProps) {
   return (
     <table>
       <caption>{caption}</caption>
       <thead>
         <tr>
-          {[caption, ...head].map((name) => (
+          {[firstColumn, ...head].map((name) => (
             <th scope="col" key={name}>
               {name}
             </th>
@@ -330,8 +342,6 @@ const WrittenBy = () => (
 
 /** Who the author is, with every article, newest first. */
 export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
-  const large = fitsLarge(articles.length);
-
   return (
     <BlogLayout path={AUTHOR_PATH}>
       <div className="about">
@@ -356,11 +366,7 @@ export function AuthorPage({ articles = ALL }: { articles?: Article[] }) {
           </p>
         </div>
       </div>
-      <div className={large ? "grid two" : "grid three"}>
-        {articles.map((article) => (
-          <Card article={article} big={large} key={article.slug} />
-        ))}
-      </div>
+      <Cards articles={articles} big={fitsLarge(articles.length)} />
     </BlogLayout>
   );
 }
