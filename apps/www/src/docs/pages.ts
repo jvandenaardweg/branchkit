@@ -10,7 +10,7 @@ export interface DocPage {
   /** What search engines show. */
   title: string;
   description: string;
-  /** Set it by hand after a real change to the text. The sitemap and the page have it. */
+  /** With its time and time zone. Set it by hand after a real change to the text. The sitemap has it, and the page shows the day. */
   updated: string;
   /** An article that goes with it. */
   article?: Article;
@@ -23,8 +23,8 @@ export const PAGES = {
     name: "Get started",
     title: "Branchkit documentation: install and get started",
     description:
-      "Install Branchkit, set up your project, and run your first commands. With links to every page: merge, compare, env files, AI agents and all commands.",
-    updated: "2026-12-29",
+      "Install Branchkit yourself or let your coding agent do it, give a git branch its own Postgres database, and work with several AI agents at once.",
+    updated: "2026-12-29T13:36:00+01:00",
     article: ARTICLES.worktrees,
   },
   install: {
@@ -32,8 +32,8 @@ export const PAGES = {
     name: "Install and update",
     title: "Install, update or uninstall Branchkit",
     description:
-      "Install Branchkit on macOS or Linux with one command, check what the script does, update it, or remove it with everything it made.",
-    updated: "2026-12-29",
+      "Install Branchkit on macOS or Linux with one command, or let your coding agent do it. Update it, or remove it with everything it made.",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   envFiles: {
     path: "/docs/env-files",
@@ -41,15 +41,15 @@ export const PAGES = {
     title: "Point DATABASE_URL to your git branch’s database",
     description:
       "Start your app and migrations on the Postgres database of your git branch, and see what Branchkit changes in your env files and which one it uses.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   settings: {
     path: "/docs/settings",
     name: "Settings",
     title: "Branchkit settings: set up a project, share with a team",
     description:
-      "Set up Branchkit for your project, share the settings with your team in branchkit.json, and see how it finds your local dev database.",
-    updated: "2026-12-29",
+      "Set up Branchkit for your project and your coding agent, share the settings with your team, and see how it finds your local dev database.",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   switch: {
     path: "/docs/switch-branches",
@@ -57,7 +57,7 @@ export const PAGES = {
     title: "Switch your Postgres database with your git branch",
     description:
       "Give a git branch its own local Postgres database, and have your env file and app follow when you switch branches in one folder.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   find: {
     path: "/docs/find-branches",
@@ -65,14 +65,14 @@ export const PAGES = {
     title: "See which Postgres database a git branch uses",
     description:
       "List every branch database with its size, migrations and what the branch is about, and check which one your running app really uses.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   checkpoints: {
     path: "/docs/checkpoints",
     name: "Checkpoints and reset",
     title: "Undo changes in a local Postgres database",
     description: "Save your local Postgres database before a risky migration, go back to that moment, or start again with a fresh copy.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   compare: {
     path: "/docs/compare-databases",
@@ -80,7 +80,7 @@ export const PAGES = {
     title: "Compare a branch’s Postgres database: schema and rows",
     description:
       "See which tables, columns and rows a git branch changed in its local Postgres database, with one command that only reads: branchkit diff.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   merge: {
     path: "/docs/merge",
@@ -88,7 +88,7 @@ export const PAGES = {
     title: "Merge a branch’s data into your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:45:00+01:00",
   },
   promote: {
     path: "/docs/promote",
@@ -96,7 +96,7 @@ export const PAGES = {
     title: "Replace your dev database with a branch’s database",
     description:
       "Replace your local dev database with the Postgres database of a git branch, see first what you would lose, and go back to the backup.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   sharedIds: {
     path: "/docs/shared-ids",
@@ -104,7 +104,7 @@ export const PAGES = {
     title: "Avoid duplicate ids between Postgres branch databases",
     description:
       "Let every branch database take its new ids from one counter, so rows from several git branches never clash when you merge their data.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T12:48:40+01:00",
   },
   cleanUp: {
     path: "/docs/clean-up",
@@ -112,15 +112,15 @@ export const PAGES = {
     title: "Drop the databases of deleted git branches",
     description:
       "Find the local Postgres databases of deleted branches and worktrees, drop them safely, and protect the ones you want to keep.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   agents: {
     path: "/docs/ai-agents",
     name: "AI agents",
     title: "A Postgres database for every AI coding agent",
     description:
-      "Let every coding agent work on its own copy of your local Postgres database, and see when it asks you before it changes data.",
-    updated: "2026-12-29",
+      "Give every coding agent its own copy of your local Postgres database. With a real session, what you can ask, and when your agent asks you.",
+    updated: "2026-12-29T13:36:00+01:00",
   },
   json: {
     path: "/docs/json-output",
@@ -135,7 +135,7 @@ export const PAGES = {
     name: "Every command",
     title: "Branchkit commands: every command and option",
     description: "All Branchkit commands with what they do and which ones drop data, and the git command that each one is like.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T12:48:40+01:00",
   },
   how: {
     path: "/docs/how-it-works",
@@ -143,19 +143,18 @@ export const PAGES = {
     title: "How database branching works on local Postgres",
     description:
       "How Branchkit copies a local Postgres database for every git branch, what it keeps on your server, how long a copy takes, and its limits.",
-    updated: "2026-12-29",
+    updated: "2026-12-29T12:48:40+01:00",
   },
 } satisfies Record<string, DocPage>;
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.install, PAGES.envFiles, PAGES.settings] },
+  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.settings] },
   {
     name: "Work on branches",
     pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],
   },
-  { name: "Agents and scripts", pages: [PAGES.agents, PAGES.json] },
-  { name: "Reference", pages: [PAGES.commands, PAGES.how] },
+  { name: "Reference", pages: [PAGES.commands, PAGES.json, PAGES.how] },
 ];
 
 export const ALL_PAGES: DocPage[] = MENU.flatMap(({ pages }) => pages);

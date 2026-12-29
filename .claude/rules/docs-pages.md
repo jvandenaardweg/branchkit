@@ -33,6 +33,8 @@ Somebody who does the normal thing should be able to read from the top and stop 
 
 - **What can go wrong in the normal case stays beside the command**, or has a link there. That a Prisma config has to read the
   connection from the environment is an exception, but without it your migrations can run on your dev database.
+- **A page about a task says what your coding agent does there by itself, what it asks you and what you can ask it**, because most
+  people let an agent do the work. Say only what the skill, `apps/cli/skills/branchkit/SKILL.md`, really tells it.
 - **Every step says where you are**, in which folder and on which branch.
 - **Say what can't be undone before the step that makes it so.** After `rm`, a merge can't be taken back.
 - **Say when a command disconnects a running app**, and add it to the table in `docs/how-it-works.md`.

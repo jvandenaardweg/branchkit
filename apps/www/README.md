@@ -111,14 +111,15 @@ description, look at the new image and commit it. The build fails when an image 
 
 `/docs` and the pages under it are the Markdown files in [`docs/`](../../docs), at the top of the repo. GitHub shows the same
 files, so their text is in one place. `src/docs/pages.ts` has what the file doesn't say: its address, its name in the menu,
-the title and description for search engines, and the day of its last change. Set `updated` after a real change to the text.
+the title and description for search engines, and when it last changed. Set `updated` after a real change to the text, with the
+time and its time zone.
 
 `docs-md.ts` turns a file into a page while the site is built:
 
 - The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
 - ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
-  scrolls sideways where it doesn't fit.
+  scrolls sideways where it doesn't fit. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
 - A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
   `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
   `/docs/images/merge.svg`, for the Markdown version.

@@ -13,7 +13,7 @@ branchkit run -- npm run dev
 ```
 
 `run` starts the command with the variables of the database that this branch uses. Those win over your env files, so it also
-works when your app reads another file than you think.
+works when your app reads another file than you think. Your coding agent starts what needs the database this way too.
 
 ### Start migrations on the right database
 

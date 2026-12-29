@@ -31,10 +31,28 @@ shop  first-time setup
 If this is right, press Enter. Otherwise press `e`, and change the database, the env file, the variable or the folder of the
 tools. You can also allow a server on another computer there.
 
-Then it asks once whether you use an [AI coding agent](ai-agents.md), and makes the first copy. That is why your first `new`
-is fast. Next, [give a branch its own database](README.md#give-a-branch-its-own-database).
+Then it makes the first copy, so your first `new` is fast. Next, [give a branch its own
+database](README.md#give-a-branch-its-own-database).
 
 To change the setup later, run `branchkit init` again.
+
+### Set it up for your coding agent
+
+The first time, `init` also asks this:
+
+```text
+Do you use an AI coding agent?
+It then asks you before its work touches the database: a branched database, or the shared one?
+Yes installs the Branchkit skill and lets Claude Code run its safe commands without asking. It also puts a note in
+AGENTS.md and CLAUDE.md, for you to commit.
+❯ Yes, set it up
+  Only the skill  changes nothing in this project
+  No              `branchkit skill install` does it later
+```
+
+Say yes if you use one. The note tells every agent in the project to ask you first, also when it doesn't read the skill. The
+safe commands are [those that can't lose anything](ai-agents.md#what-claude-code-may-run-without-asking), such as `new` and
+`status`. Commit the note, and your team has it too.
 
 ## When your app reads another variable
 

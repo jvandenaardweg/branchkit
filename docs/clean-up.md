@@ -31,6 +31,9 @@ it](merge.md) by the name of the deleted branch:
 branchkit merge new-cart
 ```
 
+You can leave this to your coding agent. It shows you the whole list first, and drops only the databases you agree to. It also
+asks about the database before it removes a worktree or a branch.
+
 To look without the question, use `branchkit prune --dry-run`. To drop only some, name them:
 `branchkit prune shop_dev_new_cart`.
 

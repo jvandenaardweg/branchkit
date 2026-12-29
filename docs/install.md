@@ -29,11 +29,23 @@ computer or in Docker.
 
 Then [give your first branch its own database](README.md#give-a-branch-its-own-database).
 
+### Let your coding agent install it
+
+Your agent can do this for you. Open it in your project, and paste this:
+
+```markdown
+Install the branchkit CLI with
+`curl -fsSL https://branchkit.dev/install.sh | sh`,
+then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
+```
+
 ### What the script does
 
 - It downloads Branchkit for your system, 34 to 46 MB, and checks its sha256.
 - It puts it at `~/.local/share/branchkit/branchkit`, and links `~/.local/bin/branchkit` to that.
-- It installs the [skill for coding agents](ai-agents.md).
+- It installs the [skill for coding agents](ai-agents.md). With that, your agent asks which database to use before it changes
+  one, and knows the commands.
 - It adds `~/.local/bin` to your `PATH`.
 
 [The script](https://branchkit.dev/install.sh) never uses sudo, and never replaces a `branchkit` that it did not install. To

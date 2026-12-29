@@ -23,7 +23,8 @@ When you switch branches, this folder keeps using shop_dev_add_sale, also on the
 Add a git hook that switches the database along? [Y/n]
 ```
 
-Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`.
+Say yes. You need the hook once per clone, and you can also add it later with `branchkit hook install`. If your coding agent
+makes the database, it asks you about the hook first, because that changes your clone.
 
 Now start your app with `branchkit run`:
 
