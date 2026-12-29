@@ -113,7 +113,7 @@ the title and description for search engines, and the day of its last change. Se
 The squares at the top are those of the blog in gray, so that the two look different.
 
 Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
-add it to `pages.ts` and give it a route next to the others in `src/routes`. Then run `pnpm article-images` for its image. The
+add it to `pages.ts`, give it a route next to the others in `src/routes` and list it in `public/index.md`. Then run `pnpm article-images` for its image. The
 tests fail when a file has no page, or when a link or its heading doesn't exist.
 
 ## Fonts
@@ -128,7 +128,7 @@ the list in `scripts/fonts.mjs`, run `pnpm fonts` and commit the new fonts.
 Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
 [`public/index.md`](./public/index.md). The same file is at `/index.md`, linked in the footer, and at
 `/llms.txt`. It is written by hand: change it along with the page or the CLI's commands. The build
-fails when its install command or requirements differ from the page.
+fails when its install command or license differs from the page, or when it misses an article or a page of the docs.
 
 ```bash
 curl -H "Accept: text/markdown" https://branchkit.dev

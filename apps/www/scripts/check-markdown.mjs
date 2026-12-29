@@ -1,9 +1,9 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it misses an article or the docs, or when the build didn't write the sitemap, the feed or the markdown version of a page.
+// when it misses an article or a page of the docs, or when the build didn't write the sitemap, the feed or the markdown version of a page.
 import { existsSync, readFileSync } from "node:fs";
 
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, FEED_PATH } from "../src/blog/articles.ts";
-import { ALL_PAGES, fileOf, PAGES } from "../src/docs/pages.ts";
+import { ALL_PAGES, fileOf } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -33,6 +33,13 @@ if (missing.length > 0) {
   throw new Error(`public/index.md differs from the homepage. It should say:\n${missing.join("\n")}`);
 }
 
+// A page that moved or is gone.
+for (const [, path] of markdown.matchAll(/\(https:\/\/branchkit\.dev\/([^)]+\.md)\)/g)) {
+  if (!existsSync(new URL(`.cloudflare/output/v1/workers/default/assets/${path}`, root))) {
+    throw new Error(`public/index.md links to ${SITE}/${path}, which the build doesn't write`);
+  }
+}
+
 const sitemap = built("sitemap.xml");
 const feed = built(FEED_PATH.slice(1));
 const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), heading: `# ${title}` }));
@@ -42,9 +49,6 @@ const docs = ALL_PAGES.map((doc) => ({
   heading: readFileSync(new URL(`../../docs/${fileOf(doc)}`, root), "utf-8").split("\n", 1)[0],
 }));
 
-/** The start page of the docs links to the others. */
-const linked = new Set([...articles.map(({ path }) => path), PAGES.start.path]);
-
 for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, heading: `# ${AUTHOR.name}` }]) {
   const url = SITE + path;
 
@@ -52,7 +56,7 @@ for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, head
     throw new Error(`The build should write ${path}.md. Does it have a route?`);
   }
 
-  if (linked.has(path) && !markdown.includes(`${url}.md`)) {
+  if (path !== AUTHOR_PATH && !markdown.includes(`(${url}.md)`)) {
     throw new Error(`public/index.md should link to ${url}.md`);
   }
 
