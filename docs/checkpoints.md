@@ -1,4 +1,4 @@
-# Go back to an earlier state of your database
+# Save a checkpoint and go back to it
 
 Save a checkpoint before a migration, a seed or a big update. If it goes wrong, one command brings you back to that moment.
 And if you don't have a checkpoint, you can still give the branch a fresh copy of your dev database.

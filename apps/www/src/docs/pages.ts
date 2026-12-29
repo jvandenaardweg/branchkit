@@ -38,10 +38,10 @@ export const PAGES = {
   envFiles: {
     path: "/docs/env-files",
     name: "Env files",
-    title: "Point DATABASE_URL to your git branch’s database",
+    title: "DATABASE_URL and env files per git branch | Branchkit",
     description:
       "Start your app and migrations on the Postgres database of your git branch, and see what Branchkit changes in your env files and which one it uses.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:49:00+01:00",
   },
   settings: {
     path: "/docs/settings",
@@ -54,7 +54,7 @@ export const PAGES = {
   switch: {
     path: "/docs/switch-branches",
     name: "Switch branches",
-    title: "Switch your Postgres database with your git branch",
+    title: "Switch your database with your git branch | Branchkit",
     description:
       "Give a git branch its own local Postgres database, and have your env file and app follow when you switch branches in one folder.",
     updated: "2026-12-29T13:36:00+01:00",
@@ -62,30 +62,30 @@ export const PAGES = {
   find: {
     path: "/docs/find-branches",
     name: "Find a branch",
-    title: "See which Postgres database a git branch uses",
+    title: "branchkit ls: see which database each git branch uses",
     description:
-      "List every branch database with its size, migrations and what the branch is about, and check which one your running app really uses.",
+      "List the Postgres database of every git branch with its size, migrations and what the branch is about, and check which one your app really uses.",
     updated: "2026-12-29T13:36:00+01:00",
   },
   checkpoints: {
     path: "/docs/checkpoints",
     name: "Checkpoints and reset",
-    title: "Undo changes in a local Postgres database",
+    title: "Branchkit checkpoints: save and restore local Postgres",
     description: "Save your local Postgres database before a risky migration, go back to that moment, or start again with a fresh copy.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:49:00+01:00",
   },
   compare: {
     path: "/docs/compare-databases",
     name: "Compare databases",
-    title: "Compare a branch’s Postgres database: schema and rows",
+    title: "branchkit diff: compare a branch’s Postgres database",
     description:
       "See which tables, columns and rows a git branch changed in its local Postgres database, with one command that only reads: branchkit diff.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:49:00+01:00",
   },
   merge: {
     path: "/docs/merge",
     name: "Merge data",
-    title: "Merge a branch’s data into your dev database",
+    title: "branchkit merge: bring a branch’s rows to your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
     updated: "2026-12-29T13:36:00+01:00",
@@ -93,7 +93,7 @@ export const PAGES = {
   promote: {
     path: "/docs/promote",
     name: "Promote a branch",
-    title: "Replace your dev database with a branch’s database",
+    title: "branchkit promote: replace your dev database with a branch",
     description:
       "Replace your local dev database with the Postgres database of a git branch, see first what you would lose, and go back to the backup.",
     updated: "2026-12-29T13:36:00+01:00",
@@ -101,23 +101,23 @@ export const PAGES = {
   sharedIds: {
     path: "/docs/shared-ids",
     name: "Shared ids",
-    title: "Avoid duplicate ids between Postgres branch databases",
+    title: "Shared ids: no duplicates between branches | Branchkit",
     description:
-      "Let every branch database take its new ids from one counter, so rows from several git branches never clash when you merge their data.",
+      "Let the Postgres database of every git branch take its new ids from one counter, so rows from several branches never clash when you merge them.",
     updated: "2026-12-29T12:48:40+01:00",
   },
   cleanUp: {
     path: "/docs/clean-up",
     name: "Clean up",
-    title: "Drop the databases of deleted git branches",
+    title: "branchkit prune: drop databases of deleted git branches",
     description:
       "Find the local Postgres databases of deleted branches and worktrees, drop them safely, and protect the ones you want to keep.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:49:00+01:00",
   },
   agents: {
     path: "/docs/ai-agents",
     name: "AI agents",
-    title: "A Postgres database for every AI coding agent",
+    title: "Use Branchkit with Claude Code, Codex and other AI agents",
     description:
       "Give every coding agent its own copy of your local Postgres database. With a real session, what you can ask, and when your agent asks you.",
     updated: "2026-12-29T13:36:00+01:00",
@@ -140,10 +140,10 @@ export const PAGES = {
   how: {
     path: "/docs/how-it-works",
     name: "How it works",
-    title: "How database branching works on local Postgres",
+    title: "How Branchkit branches a local Postgres database",
     description:
       "How Branchkit copies a local Postgres database for every git branch, what it keeps on your server, how long a copy takes, and its limits.",
-    updated: "2026-12-29T12:48:40+01:00",
+    updated: "2026-12-29T13:49:00+01:00",
   },
 } satisfies Record<string, DocPage>;
 
