@@ -138,4 +138,5 @@ More is on the [author page](https://branchkit.dev/blog/author).
 | [Icon](https://branchkit.dev/favicon.svg) | Any, it is an SVG | A form that asks for a logo |
 | [Icon as PNG](https://branchkit.dev/apple-touch-icon.png) | 180 × 180 | A form that doesn’t take an SVG |
 
-The terminal shows a real session. Only lines that say little without the rest are left out.
+The terminal shows a real session, made easier to read: some lines are left out, the comments are added, and `branchkit ls` has
+its last details in columns.
