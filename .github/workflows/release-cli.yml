@@ -117,12 +117,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ABOUT: |-
-            Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch or worktree can have its own copy of your database, data included, which you and your AI agents can change, diff and merge back without breaking each other’s work.
+            Branchkit is free, open source database branching for your local Postgres. It’s a command-line tool that clones your dev database per git branch or worktree, data included, so you and your AI agents can change, diff and merge data back without breaking each other’s work.
 
             [Website](https://branchkit.dev) • [Docs](https://branchkit.dev/docs) • [Blog](https://branchkit.dev/blog)
         run: |
           notes="$(gh release view "$TAG" --json body --jq .body)"
-          if ! grep -qE '^(Branchkit is a free, open source command-line tool |\[Website\]\(https://branchkit\.dev\))' <<< "$notes"; then
+          if ! grep -qE '^(Branchkit is free, open source database branching |\[Website\]\(https://branchkit\.dev\))' <<< "$notes"; then
             printf '%s\n\n%s\n' "$notes" "$ABOUT" | gh release edit "$TAG" --notes-file -
           fi
 
