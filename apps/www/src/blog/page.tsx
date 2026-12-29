@@ -158,7 +158,7 @@ function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<
   const output = lang === "ansi";
 
   return (
-    <div className={output ? "code out" : "code"}>
+    <div className={output ? "code out not-prose" : "code not-prose"}>
       <pre {...pre} id={id}>
         {children}
       </pre>
@@ -229,7 +229,7 @@ const heading = (Tag: "h2" | "h3") =>
     return (
       <Tag id={id} aria-labelledby={`${id}-text`}>
         <a
-          className={result?.ok ? "to-here copied" : "to-here"}
+          className={result?.ok ? "to-here not-prose copied" : "to-here not-prose"}
           href={`#${id}`}
           id={`${id}-link`}
           aria-label="Copy link to:"
@@ -310,7 +310,7 @@ const Story = () => (
 
 /** Who wrote it, in a box at the end of every article. */
 const WrittenBy = () => (
-  <section className="written-by" aria-label="Written by">
+  <section className="written-by not-prose" aria-label="Written by">
     <div className="by">
       <Photo size={44} />
       <p>
@@ -417,7 +417,7 @@ export function ArticlePage({ article, text, articles = ALL }: ArticlePageProps)
           <CopyPage article={article} text={text} />
         </div>
         <WithContents parts={contents}>
-          <div className="cell prose">
+          <div className="cell text prose prose-invert max-w-none md:prose-lg">
             <Text components={ELEMENTS} />
             <WrittenBy />
           </div>

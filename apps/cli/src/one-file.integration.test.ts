@@ -223,7 +223,7 @@ describe.skipIf(PROGRAM === null)("the one-file build, with only git on the comp
   }, 180_000);
 
   it("has the agent skill and the changelog in it, and says what it runs on", () => {
-    expect(branchkit(tmp, "skill").out).toBe(readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8"));
+    expect(branchkit(tmp, "skill").out).toBe(readFileSync(join(import.meta.dirname, "..", "skills", "branchkit", "SKILL.md"), "utf8"));
     const { changes } = JSON.parse(branchkit(tmp, "changelog", "--json").out) as { changes: { version: string }[] };
 
     expect(changes[0]?.version).toBe(branchkit(tmp, "--version").out.trim());

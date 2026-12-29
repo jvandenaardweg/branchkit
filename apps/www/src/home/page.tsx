@@ -27,7 +27,7 @@ import {
 import { startHome } from "./start";
 import { TopBar } from "./top-bar";
 
-const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
+const SKILL = `${REPO}/blob/main/apps/cli/skills/branchkit/SKILL.md`;
 
 function Section({ id, title, sub, children }: { id: string; title: ReactNode; sub?: string; children: ReactNode }) {
   return (

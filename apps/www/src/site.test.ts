@@ -141,12 +141,12 @@ describe("a page", () => {
 
     expect(headings).toEqual([...links, "h-close"]);
     // The two ways through the article are links to parts of it, and the part about Branchkit begins on green.
-    const [, ways] = html.match(/<nav class="ways"(.*?)<\/nav>/) ?? [];
+    const [, ways] = html.match(/<nav class="ways[^"]*"(.*?)<\/nav>/) ?? [];
 
     expect(headings).toEqual(expect.arrayContaining([...ways.matchAll(/href="#(.*?)"/g)].map(([, id]) => id)));
-    expect(html).toMatch(/<div class="opening own"><p class="name">.*?<\/p>\s*<h2 id="branchkit"/s);
+    expect(html).toMatch(/<div class="opening own"><p class="name[^"]*">.*?<\/p>\s*<h2 id="branchkit"/s);
     // Every article starts with its answer, as bullets.
-    const [, text] = html.split('<div class="cell prose">');
+    const [, text] = html.split(/<div class="cell text prose[^"]*">/);
 
     // And offers both ways to install Branchkit, in the same words.
     for (const { name, button } of Object.values(INSTALLS)) {
@@ -198,6 +198,11 @@ describe("a page", () => {
     expect(html).toContain("This page doesn’t exist.");
     expect(html).toContain("<title>Branchkit</title>");
     expect(html).not.toContain("canonical");
+
+    // Without a script too, there is a way on.
+    for (const href of ["/", "/blog"]) {
+      expect(html).toContain(`<a class="cell exit" href="${href}">`);
+    }
   });
 
   it("shows the library on the dev server only", async () => {
@@ -287,7 +292,7 @@ describe("a page under /blog in markdown", () => {
 
     expect(markdown.split("\n").slice(0, 4)).toEqual([`# ${title}`, "", description, ""]);
     const html = await render(`/blog/${slug}`);
-    const [, prose] = html.match(/<div class="cell prose">(.*)<section class="written-by"/s) ?? [];
+    const [, prose] = html.match(/<div class="cell text prose[^"]*">(.*)<section class="written-by/s) ?? [];
     const text = unmarked(markdown);
 
     // An item of a list can have commands in it, which are a part of their own.

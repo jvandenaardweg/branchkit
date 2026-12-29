@@ -11,7 +11,7 @@ With it, your agent:
 - saves a checkpoint before a risky change, and goes back to it when the change goes wrong.
 - never merges a branch's data into your dev database unless you ask for it.
 
-You can [read the skill](../apps/cli/skill/SKILL.md), or print it with `branchkit skill`.
+You can [read the skill](../apps/cli/skills/branchkit/SKILL.md), or print it with `branchkit skill`.
 
 ## Help your agent remember
 
