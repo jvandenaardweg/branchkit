@@ -95,7 +95,8 @@ your local data. Prisma 8 has no reset, but won't migrate until the changes of t
 them.
 
 Branchkit can tell you [which branch is missing a migration](find-branches.md#see-which-branch-is-missing-a-migration). It
-knows Prisma 7 and 8, also a project that is moving between them, and Drizzle.
+knows Prisma 7 and 8, also a project that is moving between them, and Drizzle. [Prisma and Drizzle](prisma-and-drizzle.md) has
+the commands for each.
 
 ## Known limits
 
