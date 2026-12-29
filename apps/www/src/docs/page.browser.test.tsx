@@ -145,11 +145,14 @@ describe("the way through the docs", () => {
 
   it("is in reach from the middle of a page on a phone, and never open together with the contents", async () => {
     await open(PAGES.merge, merge, PHONE);
-    scrollTo({ top: 5000, behavior: "instant" });
     const [pages, parts] = [$(".all-pages button"), $(".parts button")];
     const areOpen = () => [pages, parts].map((button) => button.getAttribute("aria-expanded"));
+    const atTheTop = parts.textContent;
 
+    scrollTo({ top: 5000, behavior: "instant" });
     await expect.poll(() => pages.getBoundingClientRect().bottom).toBeLessThan(130);
+    // The click looks for the button by its name, which is of the part you are in.
+    await expect.poll(() => parts.textContent).not.toBe(atTheTop);
     await userEvent.click(parts);
     expect(areOpen()).toEqual(["false", "true"]);
     await userEvent.click(pages);
