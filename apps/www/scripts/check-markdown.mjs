@@ -1,7 +1,8 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it misses an article or a page of the docs, or when the build didn't write the sitemap, the feed or the markdown version of a page.
+// when it misses an article, a page of the docs or the page about Branchkit, or when the build didn't write the sitemap, the feed or the markdown version of a page.
 import { existsSync, readFileSync } from "node:fs";
 
+import { ABOUT } from "../src/about/about.ts";
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, FEED_PATH } from "../src/blog/articles.ts";
 import { ALL_PAGES, fileOf } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
@@ -49,7 +50,12 @@ const docs = ALL_PAGES.map((doc) => ({
   heading: readFileSync(new URL(`../../docs/${fileOf(doc)}`, root), "utf-8").split("\n", 1)[0],
 }));
 
-for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, heading: `# ${AUTHOR.name}` }]) {
+const others = [
+  { path: ABOUT.path, heading: `# ${ABOUT.title}` },
+  { path: AUTHOR_PATH, heading: `# ${AUTHOR.name}` },
+];
+
+for (const { path, heading } of [...articles, ...docs, ...others]) {
   const url = SITE + path;
 
   if (!built(`${path.slice(1)}.md`).startsWith(`${heading}\n`)) {
@@ -79,5 +85,5 @@ for (const { path } of articles) {
 }
 
 console.log(
-  "public/index.md matches the homepage, and the sitemap has every article, the author and every page of the docs, which are there in markdown too"
+  "public/index.md matches the homepage, and the sitemap has every article, the author, the page about Branchkit and every page of the docs, which are there in markdown too"
 );

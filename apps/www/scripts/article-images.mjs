@@ -1,6 +1,7 @@
 // Makes the images that link previews show: public/og.png for the homepage, from its text in src/home/commands.ts, and in
 // public/og one for each article, <slug>.png, for the overview, blog.png, and for the author's page, author.png, from their
-// texts in src/blog/articles.ts, and for each page of the docs, docs-<name>.png, from the heading of its file in /docs. Run
+// texts in src/blog/articles.ts, for the page about Branchkit, about.png, from src/about/about.ts, and for each page of the
+// docs, docs-<name>.png, from the heading of its file in /docs. Run
 // `pnpm article-images` after adding an article or a page, or changing one of these texts, look at the new image and commit
 // it. With names, such as `pnpm article-images home`, it makes only those. Needs Google Chrome. With --check, the build fails
 // when an image is missing or has another text.
@@ -11,6 +12,7 @@ import { crc32 } from "node:zlib";
 
 import { chromium } from "playwright-core";
 
+import { ABOUT } from "../src/about/about.ts";
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
 import { ALL_PAGES, curly, fileOf as sourceOf, imageName } from "../src/docs/pages.ts";
 import { HERO } from "../src/home/commands.ts";
@@ -49,6 +51,12 @@ const STYLE = `
   .profile .author img { width: 112px; height: 112px; }
   .profile h1 { line-height: 1.04; }
   .profile p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
+  /* The page about Branchkit has the drawing of that page. */
+  .about { background: ${scene("about")}; }
+  .about :is(canvas, .author) { display: none; }
+  .about .text { width: 440px; gap: 24px; }
+  .about h1 { line-height: 1.04; }
+  .about p { font: 400 30px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
   /* The homepage has its text in the center, above a scene. */
   .home { background: ${scene("floor")}; }
   .home :is(canvas, .author) { display: none; }
@@ -136,7 +144,7 @@ async function setText({ look = "article", title, description = "" }) {
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
 
-  for (let size = { article: 68, overview: 108, profile: 64, home: 64, doc: 76 }[look]; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64, home: 64, about: 64, doc: 76 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
 
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
@@ -172,6 +180,7 @@ const images = [
   { name: "home", look: "home", title: HERO.title.join("\n"), description: HERO.sentence },
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
+  { name: "about", look: "about", title: ABOUT.title, description: ABOUT.what },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
   ...ALL_PAGES.map((page) => ({ name: imageName(page), look: "doc", title: headingOf(page), description: "Docs" })),
 ];
@@ -195,7 +204,7 @@ if (process.argv.includes("--check")) {
   }
 
   console.log(
-    "The homepage, the overview, the author, every article and every page of the docs have an image with their text for link previews"
+    "The homepage, the overview, the author, the page about Branchkit, every article and every page of the docs have an image with their text for link previews"
   );
 } else {
   const names = process.argv.slice(2);

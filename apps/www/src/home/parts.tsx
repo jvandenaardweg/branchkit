@@ -107,6 +107,7 @@ export function Footer({ markdown = "/index.md" }: { markdown?: string }) {
         <External href={REPO}>GitHub</External>
         <a href="/docs">Docs</a>
         <a href="/blog">Blog</a>
+        <a href="/about">About</a>
         <External href={`${REPO}/releases`}>Releases</External>
         <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
         <External href={`${REPO}/blob/main/LICENSE`}>License</External>

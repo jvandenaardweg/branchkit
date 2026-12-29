@@ -12,13 +12,13 @@ prerendered, so we can add dynamic routes later without changing the deploy mode
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
-who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
+who asked for less motion, they are simply finished. `parts.tsx` has what the other pages use too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
 `not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
 makes this page for every such visit, with status 404.
 
-`top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
+`top-bar.tsx` is the bar on top of every page. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
 are in that file: when a part of the homepage or of the docs gets another name, change them there too.
@@ -30,6 +30,19 @@ The image in link previews, `public/og.png`, has the title and the first sentenc
 `commands.ts`, above a drawing in `scripts/scenes`. After changing those texts, run `pnpm article-images home`, look at the new
 image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article), which a page of the docs
 has too. GitHub's social preview is the same image, and has to be uploaded by hand in the settings of the repository.
+
+## The page about Branchkit
+
+`/about` says what Branchkit is, who makes it and why it exists. The footer of every page links to it. It's in
+`src/about`: the title is in `about.ts`, the four facts are in `facts.ts` and the story is in `story.mdx`. The page and
+its markdown version, `/about.md`, both come from those. The drawing in `floor.tsx` is worked out from a camera and the
+places of the databases, in two sizes, for a phone and for a desktop.
+
+The newest version on the page is the one in `apps/cli/package.json` when the site is built. So after a release it's
+the old one until the next deploy.
+
+Its image for link previews is `public/og/about.png`. After changing the title or the first sentence, run
+`pnpm article-images about`, as for [an article](#the-image-of-an-article).
 
 ## The blog
 
@@ -88,9 +101,10 @@ address and shows one with a new address again, so don't change a slug.
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. The author's page has
-`public/og/author.png`, with a drawing in `scripts/scenes`. `pnpm article-images` makes them all, and the one of the
-homepage (it needs Google Chrome). With the name of an image, such as `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's description, look at the
-new image and commit it. The build fails when an image is missing or has another text. The design is in
+`public/og/author.png`, and the page about Branchkit has `public/og/about.png`, each with a drawing in `scripts/scenes`.
+`pnpm article-images` makes them all, and the one of the homepage (it needs Google Chrome). With the name of an image, such as
+`pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's
+description, look at the new image and commit it. The build fails when an image is missing or has another text. The design is in
 `scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file.
 
 ## The docs
@@ -153,10 +167,10 @@ Each click on a copy button also asks for a small file at an address of its own.
 |---|---|
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
-| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and its menus. Until December 2026 this was `prompt-blog` |
+| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and of the page about Branchkit, and its menus. Until December 2026 this was `prompt-blog` |
 | `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
-| `blog`, `docs` | the end of the pages under `/blog`, and of those under `/docs` |
+| `blog`, `docs`, `about` | the end of the pages under `/blog`, of those under `/docs`, and of the page about Branchkit |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
 Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
