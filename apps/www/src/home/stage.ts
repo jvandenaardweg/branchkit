@@ -7,17 +7,20 @@ export interface Stage {
 
 export const $ = (query: string, el: ParentNode = document) => {
   const found = el.querySelector<HTMLElement>(query);
+
   if (!found) {
     throw new Error(`${query} is missing`);
   }
+
   return found;
 };
+
 export const $$ = (query: string, el: ParentNode = document) => [...el.querySelectorAll<HTMLElement>(query)];
 
 /** The pictures are decoration: one that fails must not take the copy buttons down with it. */
-function attempt(label: string, fn: () => void) {
+export function attempt<T>(label: string, fn: () => T): T | undefined {
   try {
-    fn();
+    return fn();
   } catch (error) {
     console.warn(`Branchkit page: ${label} skipped.`, error);
   }
@@ -36,8 +39,10 @@ function keepPlace({ signal }: Stage) {
 export function startAll(parts: Record<string, (stage: Stage) => void>) {
   const controller = new AbortController();
   const stage = { reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, signal: controller.signal };
+
   for (const [label, start] of Object.entries({ keepPlace, ...parts })) {
     attempt(label, () => start(stage));
   }
+
   return () => controller.abort();
 }

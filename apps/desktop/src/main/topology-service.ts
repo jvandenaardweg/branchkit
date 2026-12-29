@@ -54,7 +54,7 @@ export interface TopologyServicePorts {
   schedule(fn: () => void, ms: number): () => void;
 }
 
-export interface TopologyService {
+interface TopologyService {
   /** The project's graph (cached when warm) — and repoints the single poll at it, so it stays watched. */
   getAndWatch(projectId: string): Promise<TopologyGraph>;
   getActiveProjectId(): string | null;
@@ -104,6 +104,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     for (const fn of subscribers) {
       fn(update);
     }
+
     ports.broadcast(update);
   }
 
@@ -115,9 +116,11 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
 
   function noteReachability(projectId: string, projectName: string, reachable: boolean): void {
     const previous = lastReachableByProject.get(projectId);
+
     if (previous === true && !reachable) {
       ports.notifyDown(projectName);
     }
+
     lastReachableByProject.set(projectId, reachable);
   }
 
@@ -132,8 +135,10 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   function applyGraph(projectId: string, projectName: string, graph: TopologyGraph): void {
     lastPollReachable = graph.reachable;
     const changed = !latest || latest.projectId !== projectId || !graphsEqual(latest.graph, graph);
+
     latest = { builtAt: Date.now(), graph, projectId };
     noteReachability(projectId, projectName, graph.reachable);
+
     if (changed) {
       emit(latest);
     }
@@ -158,59 +163,75 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (inFlight?.projectId === projectId) {
       return inFlight.promise;
     }
+
     const promise = ports.buildGraph(project).finally(() => {
       if (inFlight?.promise === promise) {
         inFlight = null;
       }
     });
+
     inFlight = { projectId, promise };
+
     return promise;
   }
 
   async function pollOnce(): Promise<void> {
     const id = activeProjectId;
+
     if (!id) {
       return;
     }
+
     const project = ports.getProject(id);
+
     if (!project) {
       return;
     }
+
     try {
       const graph = withLiveState(id, await buildOnce(id, project));
+
       // Ignore a result that arrived after the user switched projects.
       if (activeProjectId !== id) {
         return;
       }
+
       applyGraph(id, project.name, graph);
     } catch (error) {
       // A hard build failure (not the reachable:false path) is treated as "unreachable" so
       // the down-notification + backoff still fire once.
       lastPollReachable = false;
+
       if (activeProjectId === id) {
         noteReachability(id, project.name, false);
       }
+
       console.error("topology poll failed:", error instanceof Error ? error.message : error);
     }
   }
 
   function clearTimer(): void {
-    if (cancelTimer) {
-      cancelTimer();
-      cancelTimer = null;
+    if (!cancelTimer) {
+      return;
     }
+
+    cancelTimer();
+    cancelTimer = null;
   }
 
   function scheduleNext(): void {
     clearTimer();
+
     // Nothing to poll with no active project, and no timer at all while suspended — a later
     // setActiveProject()/refreshNow()/setSuspended(false) restarts the cycle.
     if (!activeProjectId || suspended) {
       return;
     }
+
     // Background/unreachable are floors, so a cadence slower than the floor stays user-chosen.
     const pollMs = ports.getPollIntervalMs();
     const delay = lastPollReachable ? (foreground ? pollMs : Math.max(pollMs, BACKGROUND_MS)) : Math.max(pollMs, UNREACHABLE_MS);
+
     cancelTimer = ports.schedule(() => {
       void runCycle();
     }, delay);
@@ -219,11 +240,15 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
   /** Poll now (coalescing concurrent triggers) then schedule the next tick. */
   async function runCycle(): Promise<void> {
     clearTimer();
+
     if (polling) {
       queuedImmediate = true;
+
       return;
     }
+
     polling = true;
+
     try {
       do {
         queuedImmediate = false;
@@ -232,6 +257,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     } finally {
       polling = false;
     }
+
     scheduleNext();
   }
 
@@ -240,6 +266,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     activeProjectId = id;
     notifyActiveProject();
     lastPollReachable = true; // reset backoff so a switch polls promptly
+
     if (latest && latest.projectId !== id) {
       latest = null; // drop a stale cache so getLatest() never returns another project's graph
     }
@@ -251,7 +278,9 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (id === activeProjectId) {
       return;
     }
+
     repoint(id);
+
     if (started) {
       void runCycle();
     }
@@ -266,10 +295,13 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (value === foreground) {
       return;
     }
+
     foreground = value;
+
     if (!started || suspended) {
       return;
     }
+
     if (value) {
       void runCycle(); // became visible: immediate fresh poll + fast re-arm
     } else {
@@ -285,10 +317,13 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (value === suspended) {
       return;
     }
+
     suspended = value;
+
     if (!started) {
       return;
     }
+
     if (value) {
       clearTimer(); // asleep: stop polling entirely
     } else {
@@ -302,19 +337,25 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     if (activeProjectId !== projectId) {
       repoint(projectId);
     }
+
     if (latest && latest.projectId === projectId) {
       return latest.graph;
     }
+
     const project = ports.getProject(projectId);
+
     if (!project) {
       throw new Error(`project not found: ${projectId}`);
     }
+
     // getAndWatch() returns graphs directly to topology:get, so the merge must happen here
     // too — not only in the poll path — or a fresh mount would miss the pending state.
     const graph = withLiveState(projectId, await buildOnce(projectId, project));
+
     if (activeProjectId === projectId) {
       applyGraph(projectId, project.name, graph);
     }
+
     return graph;
   }
 
@@ -323,6 +364,7 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
       if (started) {
         return;
       }
+
       started = true;
       activeProjectId = ports.getInitialActiveProjectId();
       notifyActiveProject();
@@ -339,10 +381,12 @@ export function createTopologyService(ports: TopologyServicePorts): TopologyServ
     getActiveProjectId: () => activeProjectId,
     subscribe(fn) {
       subscribers.add(fn);
+
       return () => subscribers.delete(fn);
     },
     subscribeActiveProject(fn) {
       activeProjectSubscribers.add(fn);
+
       return () => activeProjectSubscribers.delete(fn);
     },
   };
@@ -361,6 +405,7 @@ function connectorFor(connectionString: string): DisposableConnector {
     void cachedConnector?.connector.end().catch(() => {});
     cachedConnector = { connectionString, connector: createPooledConnector(connectionString, { queryTimeoutMs: QUERY_TIMEOUT_MS }) };
   }
+
   return cachedConnector.connector;
 }
 
@@ -393,6 +438,7 @@ function topologyDepsFor(project: ProjectConfig): TopologyDeps {
   const connectionString = project.baseConnectionString;
   const connector = connectorFor(connectionString);
   const adapter = withCachedApplied(buildMigrationAdapter(project.migration, connectionString), connectionString);
+
   return {
     naming: project.naming,
     adapter,
@@ -424,6 +470,7 @@ const defaultService = createTopologyService({
   notifyDown: (projectName) => notifyDbDown(projectName),
   schedule: (fn, ms) => {
     const handle = setTimeout(fn, ms);
+
     return () => clearTimeout(handle);
   },
 });
@@ -432,12 +479,14 @@ export const start = (): void => defaultService.start();
 export const setActiveProject = (id: string | null): void => defaultService.setActiveProject(id);
 export const setForeground = (value: boolean): void => defaultService.setForeground(value);
 export const setSuspended = (value: boolean): void => defaultService.setSuspended(value);
+
 export const refreshNow = (): void => {
   // An explicit refresh (Refresh button, action start/finish) must requery every
   // DB's applied migrations, not serve the poll's 30s-TTL cache.
   clearAppliedMigrationsCache();
   defaultService.refreshNow();
 };
+
 export const getAndWatch = (projectId: string): Promise<TopologyGraph> => defaultService.getAndWatch(projectId);
 export const getLatest = (): TopologyUpdate | null => defaultService.getLatest();
 export const getActiveProjectId = (): string | null => defaultService.getActiveProjectId();

@@ -21,9 +21,11 @@ const AVATAR_TILE_CLASSES = [
 
 function hashName(name: string): number {
   let hash = 0;
+
   for (const char of name) {
     hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
   }
+
   return hash;
 }
 
@@ -35,15 +37,19 @@ function hashName(name: string): number {
 export function avatarTileClasses(projects: readonly { id: string; name: string }[]): Map<string, string> {
   const taken = new Set<number>();
   const byId = new Map<string, string>();
+
   for (const project of projects) {
     let index = hashName(project.name) % AVATAR_TILE_CLASSES.length;
+
     if (taken.size < AVATAR_TILE_CLASSES.length) {
       while (taken.has(index)) {
         index = (index + 1) % AVATAR_TILE_CLASSES.length;
       }
     }
+
     taken.add(index);
     byId.set(project.id, AVATAR_TILE_CLASSES[index]);
   }
+
   return byId;
 }

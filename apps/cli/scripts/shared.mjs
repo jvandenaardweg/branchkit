@@ -35,16 +35,20 @@ export function bundledLicenses(inputs) {
   const dirs = new Set(
     Object.keys(inputs).flatMap((input) => resolve(input).match(/^.*\/node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0] ?? [])
   );
+
   return [...dirs]
     .map((dir) => {
       const { author, license, name, version } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
       const file = readdirSync(dir).find((entry) => /^licen[cs]e/i.test(entry));
+
       if (!(file || license)) {
         throw new Error(`${name} ${version} has no license: it can't go into the bundle`);
       }
+
       const text = file
         ? readFileSync(join(dir, file), "utf8").trim()
         : `By ${author?.name ?? author ?? "its authors"}, without a license file.`;
+
       return `${name} ${version} (${license})\n\n${text}`;
     })
     .toSorted()

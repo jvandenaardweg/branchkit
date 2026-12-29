@@ -10,9 +10,16 @@ import type { Doubt } from "@branchkit/core/orphans";
 import type { MigrationStatus, SnapshotDrift } from "@branchkit/core/promote-presentation";
 import { snapshotDataFreshness, type SnapshotDataFreshness } from "@branchkit/core/snapshot-freshness";
 import type { DbWithMeta } from "@branchkit/core/worktree-link";
-import { type MigrationReference, readMigrationStatus, snapshotDrift } from "@branchkit/core/worktree-migrations";
+import {
+  assessMigrationStatus,
+  type MigrationAssessment,
+  type MigrationReference,
+  readMigrationStatus,
+  snapshotDrift,
+} from "@branchkit/core/worktree-migrations";
 import { isBackupDbName, isWorktreeCloneDbName, type NamingConfig, parseBackupTimestamp } from "@branchkit/core/worktree-naming";
 import { type CheckpointInfo, type DbMeta, kindOf, listCheckpoints, listStartCopies, parseDbMeta } from "@branchkit/core/worktree-ops";
+import { type BranchWork, readBranchWork } from "@branchkit/node/branch-work";
 import { type Checkout, type CheckoutCatalog, judgeCheckout, listHolders } from "@branchkit/node/checkout";
 import { askingGitOnce } from "@branchkit/node/exec-git";
 import { leftOverDbs } from "@branchkit/node/left-over";
@@ -21,11 +28,12 @@ import { databaseSizeBytes, listDatabases, serverMajorVersion } from "@branchkit
 import { pgConnectionParams, serverAddressOf } from "@branchkit/node/pg-connection-url";
 import { readWorktreeIdentity } from "@branchkit/node/worktree-link";
 
+import { type About, nameRows, type RepoWork } from "./about";
 import { type CliContext, mainBranch } from "./context";
 import { escaped, tilde } from "./output/text";
 
 /** A linked worktree, and the database it works on. */
-export interface WorktreeUse {
+interface WorktreeUse {
   branch: string | null;
   /** Its own database; null when it has none. */
   database: string | null;
@@ -41,6 +49,8 @@ export const worktreeRowName = (path: string): string => `worktree:${path}`;
 export const rowLabel = (db: TreeDb): string => db.checkpoint ?? (db.role === "worktree" ? escaped(db.branch ?? "(detached)") : db.name);
 
 export interface TreeDb {
+  /** What the branch is about; null when nothing says so, and for a row that is no branch's. */
+  about: About | null;
   /** When it was created: cloned, saved, backed up, or (snapshot) last refreshed. Null for base. */
   at: string | null;
   branch: string | null;
@@ -54,13 +64,17 @@ export interface TreeDb {
   freshness: SnapshotDataFreshness | null;
   /** What there is no more of a branch database that is left over, as text. Undefined for every other row. */
   gone?: string;
+  /** The branch that a branch database was made for, by its name of now, also when that branch is gone. Undefined when that was not recorded. */
+  hadBranch?: string;
+  /** A row whose branch is not merged as a pull request, and has no commits that the main branch has not. */
+  idle?: boolean;
   /** Provenance: the database it was copied from, even when that one is gone. */
   from: string | null;
   /** A branch database only: how many rows the last merge into the base left only there. Undefined when none. */
   leftBehind?: string;
   /** The snapshot only: migrations it lacks (behind) or has beyond (ahead) base; null when unknown or another role. */
   snapshotDrift: SnapshotDrift | null;
-  /** Null when there is nothing to compare: no worktree, or no migration tool. */
+  /** Null when there is nothing to compare: no worktree, or no migration tool. The base only has it while the primary checkout is on the main branch. */
   migrations: MigrationStatus | null;
   name: string;
   /** A branch database whose worktree or branch is gone for certain, as `prune` judges it. */
@@ -93,6 +107,7 @@ export function worktreeOf({ name, path }: TreeDb): string {
   if (path === null) {
     throw new Error(`no worktree uses ${name}`);
   }
+
   return path;
 }
 
@@ -129,10 +144,12 @@ export function worktreeUses(
   sharing: ReadonlySet<string> = new Set()
 ): WorktreeUse[] {
   const dbByPath = new Map([...assigned].map(([dbName, worktree]) => [worktree.path, dbName] as const));
+
   return worktrees
     .filter((worktree) => !worktree.isMain)
     .map(({ branch, path }) => {
       const database = dbByPath.get(path) ?? null;
+
       return { branch, database, path, usesBase: database === null && sharing.has(path) };
     });
 }
@@ -145,16 +162,20 @@ export function worktreeUses(
  */
 function resolveParents(branches: TreeDb[], root: string): void {
   const byName = new Map(branches.map((db) => [db.name, db]));
+
   for (const db of branches) {
     db.parent = db.from !== null && db.from !== db.name && byName.has(db.from) ? db.from : root;
   }
+
   for (const db of branches) {
     const seen = new Set([db.name]);
     let parent = byName.get(String(db.parent));
+
     while (parent && !seen.has(parent.name)) {
       seen.add(parent.name);
       parent = byName.get(String(parent.parent));
     }
+
     if (parent?.name === db.name) {
       db.parent = root;
     }
@@ -174,6 +195,7 @@ export function buildTree({
   worktrees,
 }: TreeInput): TreeDb[] {
   const row = (name: string, role: TreeDb["role"], fields: Partial<TreeDb>): TreeDb => ({
+    about: null,
     at: null,
     branch: null,
     checkpoint: null,
@@ -196,14 +218,17 @@ export function buildTree({
 
   // While the primary checkout is on a branch with a database of its own, none has the base.
   const primary = worktrees.find((w) => w.isMain && (w.token ?? null) === null);
+
   const base = row(naming.baseDbName, "base", {
     branch: primary?.branch ?? null,
     path: primary?.path ?? null,
     sizeBytes: catalog.find((db) => db.name === naming.baseDbName)?.sizeBytes ?? null,
   });
+
   const backups = catalog
     .filter((db) => isBackupDbName(db.name, naming))
     .map((db) => row(db.name, "backup", { at: parseBackupTimestamp(db.name, naming), parent: base.name, sizeBytes: db.sizeBytes }));
+
   const snapshots = catalog
     .filter((db) => db.name === naming.snapshotDbName)
     .map((db) =>
@@ -214,6 +239,7 @@ export function buildTree({
         sizeBytes: db.sizeBytes,
       })
     );
+
   const root = snapshots[0]?.name ?? base.name;
 
   const branches = catalog
@@ -225,7 +251,9 @@ export function buildTree({
       const doubt = isUsed ? null : (leftOver?.get(db.name) ?? null);
       const gone = orphan || doubt?.reason === "switched" ? goneOf(db.meta, localBranches) : undefined;
       const branch = orphan || doubt !== null ? undefined : branchNow(db.meta, localBranches);
+
       return row(db.name, "branch", {
+        about: db.meta.about === undefined ? null : { number: null, source: "description", text: db.meta.about },
         at: db.meta.clonedAt ?? null,
         // Also when it is not checked out, as long as it is there.
         branch: branch !== undefined && localBranches?.has(branch) ? branch : null,
@@ -234,15 +262,18 @@ export function buildTree({
         leftBehind: db.meta.leftBehind,
         orphan,
         gone,
+        hadBranch: branchNow(db.meta, localBranches),
         pinned: Boolean(db.meta.protectedAt),
         sizeBytes: db.sizeBytes,
         ...(holder && { branch: holder.branch, path: holder.path }),
       });
     })
     .sort((a, b) => Number(a.orphan) - Number(b.orphan) || a.name.localeCompare(b.name));
+
   resolveParents(branches, root);
 
   const branchNames = new Set(branches.map((db) => db.name));
+
   const saved = checkpoints
     .map((c) =>
       row(c.dbName, "checkpoint", {
@@ -254,7 +285,9 @@ export function buildTree({
       })
     )
     .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+
   const shown = new Set(branches.map((db) => db.path));
+
   const without = worktreeUses(worktrees, holders, sharing)
     .filter((use) => !shown.has(use.path))
     .map((use) =>
@@ -266,18 +299,22 @@ export function buildTree({
         usesBase: use.usesBase,
       })
     );
+
   return [base, ...without, ...backups, ...snapshots, ...saved, ...branches];
 }
 
 /** What there is no more of a branch database that is left over: its branch, or only the worktree that had it. */
 function goneOf(meta: DbMeta, branches: LocalBranches | undefined): string {
   const branch = branchNow(meta, branches);
+
   if (branch === undefined || branches === undefined) {
     return "its worktree is gone";
   }
+
   if (branches.has(branch)) {
     return `the worktree of ${branch} is gone`;
   }
+
   return `${branch} ${wasDeleted(meta, branches) ? "is gone" : "was deleted or renamed"}`;
 }
 
@@ -301,43 +338,87 @@ async function listedCheckout(worktreePath: string, catalog: CheckoutCatalog): P
   }
 }
 
-/** Fill in each worktree database's migration state, judged exactly as a promote judges it. */
-export async function assessBranches(context: CliContext, dbs: TreeDb[]): Promise<void> {
+/**
+ * What the base lacks of the main branch's migrations, or has beyond them. Null while the primary checkout is on another branch:
+ * its files are not main's then, and Drizzle and Prisma 8 need those to tell which migration a database has run.
+ */
+async function assessBase(
+  context: CliContext,
+  { branch }: TreeDb,
+  { mainOnDisk = [], originMigrations }: MigrationReference
+): Promise<MigrationAssessment | null> {
+  if (branch === null || branch !== (await mainBranch(context))) {
+    return null;
+  }
+
+  const { ctx, mainWorktreeRoot, naming } = context;
+  const applied = await ctx.migrations.listAppliedMigrations(ctx.connector, naming.baseDbName, [mainWorktreeRoot]);
+
+  return assessMigrationStatus({
+    applied,
+    mainOnDisk,
+    // One that only origin has is for after a pull, unless a branch ran it here already.
+    originMigrations: originMigrations?.filter((name) => applied?.includes(name)),
+    worktreeOnDisk: mainOnDisk,
+  });
+}
+
+/** Fill in the migration state of each worktree database, judged exactly as a promote judges it, and of the base. */
+export async function assessMigrations(context: CliContext, dbs: TreeDb[]): Promise<void> {
   const { ctx, mainWorktreeRoot } = context;
+
   if (!ctx.migrations.guardsPromote) {
     return;
   }
+
   const [mainOnDisk, { mainBranch: main, migrations: originMigrations }] = await Promise.all([
     ctx.migrations.listOnDiskMigrations(mainWorktreeRoot),
     resolveOriginMigrations(ctx.migrations, mainWorktreeRoot),
   ]);
+
   const reference: MigrationReference = { mainBranch: main, mainOnDisk, mainWorktreePath: mainWorktreeRoot, originMigrations };
+
   await Promise.all(
     dbs.map(async (db) => {
-      if (db.role !== "branch" || db.path === null) {
+      if (db.role !== "base" && (db.role !== "branch" || db.path === null)) {
         return;
       }
-      const assessment = await readMigrationStatus(ctx, db.name, db.path, reference);
+
+      const assessment = await (db.role === "base"
+        ? assessBase(context, db, reference)
+        : readMigrationStatus(ctx, db.name, worktreeOf(db), reference));
+
       // Unreadable history: say nothing rather than guess.
-      if (assessment.state !== "unknown") {
+      if (assessment !== null && assessment.state !== "unknown") {
         db.migrations = { ...assessment, guarded: true };
       }
     })
   );
 }
 
+/** Say what the rows are about. After {@link assessMigrations}: a migration can be what says it. */
+export const nameBranches = (
+  { ctx, naming }: CliContext,
+  rows: TreeDb[],
+  known: { dbs: readonly DbWithMeta[]; work: RepoWork }
+): Map<string, BranchWork> => nameRows(rows, { ...known, naming, randomNames: ctx.migrations.randomNames === true });
+
 /** Compare the snapshot's applied migrations with base's, as the desktop app does. */
 async function assessSnapshot(context: CliContext, dbs: TreeDb[]): Promise<void> {
   const { connector, migrations } = context.ctx;
   const snapshot = dbs.find((db) => db.role === "snapshot");
+
   if (!(snapshot && migrations.guardsPromote)) {
     return;
   }
+
   const journal = [context.mainWorktreeRoot];
+
   const [base, applied] = await Promise.all([
     migrations.listAppliedMigrations(connector, context.naming.baseDbName, journal),
     migrations.listAppliedMigrations(connector, snapshot.name, journal),
   ]);
+
   if (base !== null && applied !== null) {
     snapshot.snapshotDrift = snapshotDrift(base, applied);
   }
@@ -355,6 +436,8 @@ export interface LoadedTree {
   server: string;
   /** The databases without a row: old snapshots that branches began with. */
   startCopies: StartCopyRow[];
+  /** What git knows of the branch of each row, by the name of the row, for a search. */
+  works: ReadonlyMap<string, BranchWork>;
   /** Every linked worktree, with the database it works on. */
   worktrees: WorktreeUse[];
 }
@@ -362,22 +445,29 @@ export interface LoadedTree {
 /** The project's databases, each in its place: `ls` without what takes a look at each of them. `checkout`: null when it can't be told. */
 export async function placeTree(
   context: CliContext
-): Promise<Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null }> {
+): Promise<
+  Pick<LoadedTree, "branchWithoutDb" | "currentDb" | "databases" | "worktrees"> & { checkout: Checkout | null; dbs: DbWithMeta[] }
+> {
   const { connector } = context.ctx;
   const { mainWorktreeRoot, naming, worktreePath } = context;
+
   const catalog = listDatabases(connector, naming, { sizes: false }).then((dbs) =>
     dbs.map(({ comment, name, writes }) => ({ meta: parseDbMeta(comment), name, sizeBytes: null, writes }))
   );
+
   const [listing, checkpoints] = await Promise.all([listHolders(mainWorktreeRoot, naming, catalog), listCheckpoints(connector, naming)]);
   const { dbs, holders, worktrees } = listing;
   const sharing = new Set(worktrees.filter(({ choseBase }) => choseBase).map(({ path }) => path));
+
   const [checkout, main, leftOver] = await Promise.all([
     listedCheckout(worktreePath, listing),
     mainBranch(context),
     leftOverDbs(mainWorktreeRoot, naming, dbs, (path) => tilde(path, homedir())),
   ]);
+
   const currentDb = checkout && (checkout.dbName ?? naming.baseDbName);
   const branch = checkout?.state === "primary" ? checkout.identity.branch : null;
+
   const databases = buildTree({
     catalog: dbs,
     checkpoints: checkpoints.map((c) => ({ ...c, sizeBytes: null })),
@@ -390,11 +480,13 @@ export async function placeTree(
     sharing,
     worktrees,
   });
+
   return {
     branchWithoutDb: branch === main ? null : branch,
     checkout,
     currentDb,
     databases,
+    dbs,
     worktrees: worktreeUses(worktrees, holders, sharing),
   };
 }
@@ -402,33 +494,43 @@ export async function placeTree(
 /** Everything `ls` shows: the project's databases, placed and assessed. Shared with the interactive view. */
 export const loadTree = askingGitOnce(async (context: CliContext): Promise<LoadedTree> => {
   const { connector } = context.ctx;
-  const [{ checkout: _, ...placed }, starts, major, measured] = await Promise.all([
+
+  const [{ checkout: _, dbs, ...placed }, work, starts, major, measured] = await Promise.all([
     placeTree(context),
+    readBranchWork(context.mainWorktreeRoot),
     listStartCopies(connector, context.naming),
     serverMajorVersion(connector),
     // Last, as there is one connection: Postgres adds a size up from all of a database's files, and git is asked meanwhile.
     listDatabases(connector, context.naming),
   ]);
+
   const { databases } = placed;
   const sizes = new Map(measured.map(({ name, sizeBytes }) => [name, sizeBytes]));
+
   for (const db of databases) {
     db.sizeBytes = sizes.get(db.name) ?? null;
   }
+
   const measure = async (db: TreeDb): Promise<void> => {
     db.sizeBytes = await databaseSizeBytes(connector, db.name);
   };
+
   await Promise.all([
     ...databases.filter((db) => db.role === "checkpoint").map(measure),
-    assessBranches(context, databases),
+    assessMigrations(context, databases),
     assessSnapshot(context, databases),
   ]);
+
+  const works = nameBranches(context, databases, { dbs, work });
   const address = serverAddressOf(pgConnectionParams(context.connectionStringForDb("postgres")));
+
   return {
     ...placed,
     project: basename(context.mainWorktreeRoot),
     startCopies: await Promise.all(
       starts.map(async ({ dbName, usedBy }) => ({ name: dbName, sizeBytes: await databaseSizeBytes(connector, dbName), usedBy }))
     ),
+    works,
     server: `${address}${major === null ? "" : `  ·  PostgreSQL ${major}`}`,
   };
 });

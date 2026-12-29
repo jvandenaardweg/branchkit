@@ -23,6 +23,7 @@ describe("integrations FS wiring", () => {
     const repo = await tmpRepo();
 
     const before = getIntegrationsStatus(repo);
+
     expect(before.tools.map((t) => [t.tool, t.state])).toEqual([
       ["claude", "not-configured"],
       ["cursor", "not-configured"],
@@ -30,14 +31,17 @@ describe("integrations FS wiring", () => {
     ]);
 
     const preview = previewIntegration(repo, "claude");
+
     expect(preview.exists).toBe(false);
     expect(preview.changed).toBe(true);
     expect(preview.after).toContain("WorktreeCreate");
 
     const after = applyIntegration(repo, "claude");
+
     expect(after.tools.find((t) => t.tool === "claude")?.state).toBe("configured");
 
     const written = await readFile(join(repo, ".claude", "settings.json"), "utf8");
+
     expect(written).toBe(preview.after);
     // Portable across machines: the unexpanded $HOME reference, never an absolute path.
     expect(written).toContain(PORTABLE_SHIM.replaceAll('"', '\\"'));
@@ -49,12 +53,14 @@ describe("integrations FS wiring", () => {
   it("apply merges into a pre-existing file without losing foreign keys", async () => {
     const repo = await tmpRepo();
     const claudeDir = join(repo, ".claude");
+
     await mkdir(claudeDir);
     await writeFile(join(claudeDir, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } }, null, 2));
 
     applyIntegration(repo, "claude");
 
     const merged = JSON.parse(await readFile(join(claudeDir, "settings.json"), "utf8"));
+
     expect(merged.permissions).toEqual({ allow: ["Bash(ls:*)"] });
     expect(merged.hooks.WorktreeCreate).toHaveLength(1);
   });
@@ -62,8 +68,10 @@ describe("integrations FS wiring", () => {
   it("cursor apply creates .cursor/worktrees.json and detection sees it", async () => {
     const repo = await tmpRepo();
     const after = applyIntegration(repo, "cursor");
+
     expect(after.tools.find((t) => t.tool === "cursor")?.state).toBe("configured");
     const written = JSON.parse(await readFile(join(repo, ".cursor", "worktrees.json"), "utf8"));
+
     expect(written["setup-worktree"]).toHaveLength(1);
     expect(written["setup-worktree"][0]).toContain("ensure --worktree");
   });
@@ -71,8 +79,10 @@ describe("integrations FS wiring", () => {
   it("codex apply creates .codex/hooks.json and detection sees it", async () => {
     const repo = await tmpRepo();
     const after = applyIntegration(repo, "codex");
+
     expect(after.tools.find((t) => t.tool === "codex")?.state).toBe("configured");
     const written = JSON.parse(await readFile(join(repo, ".codex", "hooks.json"), "utf8"));
+
     expect(written.hooks.SessionStart).toHaveLength(1);
     expect(written.hooks.SessionStart[0].hooks[0].command).toContain("codex-setup");
   });
@@ -87,6 +97,7 @@ describe("removeIntegrationConfig", () => {
   it("strips our hooks after an apply, preserving foreign keys", async () => {
     const repo = await tmpRepo();
     const claudeDir = join(repo, ".claude");
+
     await mkdir(claudeDir);
     await writeFile(join(claudeDir, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } }, null, 2));
     applyIntegration(repo, "claude");
@@ -95,6 +106,7 @@ describe("removeIntegrationConfig", () => {
 
     expect(status.tools.find((t) => t.tool === "claude")?.state).toBe("not-configured");
     const remaining = JSON.parse(await readFile(join(claudeDir, "settings.json"), "utf8"));
+
     expect(remaining.permissions).toEqual({ allow: ["Bash(ls:*)"] });
     expect(JSON.stringify(remaining)).not.toContain("WorktreeCreate");
   });
@@ -113,16 +125,20 @@ describe("a config that a link leads out of the repo", () => {
   it.each(["folder", "file"])("is never changed: a link to a %s", async (kind) => {
     const [repo, home] = [await tmpRepo(), await tmpRepo()];
     const settings = join(home, "settings.json");
+
     await writeFile(settings, "{}");
+
     if (kind === "folder") {
       await symlink(home, join(repo, ".claude"));
     } else {
       await mkdir(join(repo, ".claude"));
       await symlink(settings, join(repo, ".claude", "settings.json"));
     }
+
     for (const change of [previewIntegration, applyIntegration, removeIntegrationConfig]) {
       expect(() => change(repo, "claude")).toThrow("it is a link to a file outside this repo");
     }
+
     expect(await readFile(settings, "utf8")).toBe("{}");
     expect(await readdir(home)).toEqual(["settings.json"]);
     expect(getIntegrationsStatus(repo).tools).toHaveLength(3);
@@ -130,6 +146,7 @@ describe("a config that a link leads out of the repo", () => {
 
   it("can be a link inside the repo", async () => {
     const repo = await tmpRepo();
+
     await mkdir(join(repo, "shared"));
     await symlink("shared", join(repo, ".claude"));
     applyIntegration(repo, "claude");
@@ -140,9 +157,11 @@ describe("a config that a link leads out of the repo", () => {
 describe("integration detection (repo has the tool's config dir)", () => {
   it("detects only the tool whose config dir exists", async () => {
     const repo = await tmpRepo();
+
     await mkdir(join(repo, ".claude"));
 
     const status = getIntegrationsStatus(repo);
+
     expect(status.tools.find((t) => t.tool === "claude")?.detected).toBe(true);
     expect(status.tools.find((t) => t.tool === "cursor")?.detected).toBe(false);
   });

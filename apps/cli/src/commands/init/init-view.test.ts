@@ -15,6 +15,7 @@ const base: NonNullable<Summary["base"]> = {
   sizeBytes: 1024,
   source: "dotenv",
 };
+
 const summary: Summary = {
   base,
   branchPattern: "shop_dev_<branch>",
@@ -31,6 +32,7 @@ const summary: Summary = {
   project: "shop",
   toolsIssue: null,
 };
+
 const text = (overrides: Partial<Summary> = {}): string => summaryLines({ ...summary, ...overrides }, false, 100).join("\n");
 
 describe("the summary", () => {
@@ -55,6 +57,7 @@ describe("the summary", () => {
 
   it("does not offer to save what can't work", () => {
     const broken = { ...base, problem: "Could not connect" };
+
     expect(text({ base: broken })).toMatch(/✗ Could not connect[\s\S]*\[Enter\] try again/);
     expect(text({ base: null })).toMatch(/not found[\s\S]*Which database do branches start from\?/);
     expect(text({ envFileProblem: ".env is tracked by git" })).toMatch(/env file needs another choice/);
@@ -62,6 +65,7 @@ describe("the summary", () => {
 
   it("names the other settings that lead to the base", () => {
     const alsoRedirected = { files: [".env", "apps/web/.env"], keys: ["DIRECT_URL", "SHADOW_URL"] };
+
     expect(text({ alsoRedirected })).toMatch(
       /\n {2}Variable +DATABASE_URL\n +\+ DIRECT_URL, SHADOW_URL +also lead to the base, in \.env, apps\/web\/\.env\n/
     );
@@ -69,6 +73,7 @@ describe("the summary", () => {
 
   it("announces missing pg tools before the step that fixes them", () => {
     const toolsIssue = { found: "only 15 found", install: null, message: "", serverMajor: 16 };
+
     expect(text({ toolsIssue })).toContain("! needs pg_dump 16, fixed in the next step");
   });
 });
@@ -77,6 +82,7 @@ describe("drawing", () => {
   it("scrolls a long list around the selection", () => {
     const choices = Array.from({ length: 30 }, (_, i) => ({ label: `db${i}`, value: i }));
     const lines = choiceLines("Pick", [], choices, 20, false);
+
     expect(lines).toContain("❯ db20");
     expect(lines).toContain("  (21/30)");
     expect(lines.filter((line) => /db\d+$/.test(line))).toHaveLength(10);
@@ -84,6 +90,7 @@ describe("drawing", () => {
 
   it("keeps the end of a long value, where the cursor is, in view", () => {
     const line = inputLines("URL", `postgres://${"x".repeat(100)}/shop`, null, false, 40)[2];
+
     expect(line).toMatch(/^ {2}…x+\/shop $/);
     expect(line.length).toBeLessThanOrEqual(40);
   });
@@ -105,6 +112,7 @@ describe("drawing", () => {
 
   it("clips to the visible width without losing colour codes", () => {
     const clipped = clip("\u001B[31mhello world\u001B[39m", 5);
+
     expect(stripVTControlCharacters(clipped)).toBe("hello");
     expect(clipped.endsWith("\u001B[39m")).toBe(true);
   });
@@ -160,6 +168,7 @@ describe("names from the files of a project", () => {
       false,
       200
     );
+
     expect(lines.join("")).toMatch(plain);
     expect(lines.join("\n")).toContain(String.raw`Base database   shop\x1b[2K\r\x07`);
   });
@@ -169,6 +178,7 @@ describe("names from the files of a project", () => {
       ...choiceLines(name, [name], [{ label: name, note: name, value: 1 }], 0, false),
       ...inputLines("URL", "", name, false, 200),
     ];
+
     expect(lines.join("")).toMatch(plain);
     expect(lines).toContain(String.raw`❯ shop\x1b[2K\r\x07  shop\x1b[2K\r\x07`);
   });
@@ -181,6 +191,7 @@ describe("leftBehindText", () => {
     expect(leftBehindText({ ...nothing, branches: 2, bytes: 4.4 * 1024 ** 3, checkpoints: 1, snapshot: "shop_snapshot" })).toBe(
       "shop_snapshot, 2 branch databases and 1 checkpoint (4.4 GB)"
     );
+
     expect(leftBehindText({ ...nothing, backups: 2, bytes: 1024 })).toBe("2 backups (1.0 KB)");
     expect(leftBehindText({ ...nothing, branches: 1, bytes: 1024, startCopies: 1 })).toBe("1 branch database and 1 kept snapshot (1.0 KB)");
   });
@@ -193,6 +204,7 @@ describe("leftBehindText", () => {
 describe("movedText", () => {
   it("names the file while the worktrees share it", () => {
     const line = (from: string): MovedLine => ({ from: { file: from, key: "DATABASE_URL" }, to: { file: ".env.mine", key: "DB_URL" } });
+
     expect(movedText([line(".env"), line(".env")])).toEqual({ from: "DATABASE_URL in .env", to: "DB_URL in .env.mine" });
     expect(movedText([line(".env"), line(".env.local")]).from).toBe("DATABASE_URL in their env file");
   });
@@ -206,6 +218,7 @@ describe("the summary on a narrow terminal", () => {
       "  Base database   shop_development   localhost:5432, 1.0 KB",
       "                                     from your env file",
     ]);
+
     expect(Math.max(...lines.slice(0, -1).map((line) => line.length))).toBeLessThanOrEqual(70);
   });
 });

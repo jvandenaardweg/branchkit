@@ -22,6 +22,7 @@ export function SidebarWorktreeList({
   if (items === null) {
     return <SidebarWorktreesSkeleton />;
   }
+
   return (
     <div className="mt-0.5 mb-1 ml-3.5 flex flex-col gap-0.5 border-border border-l pl-1.5">
       {items.length === 0 ? <p className="px-2 py-1 text-faint text-xs">No worktrees</p> : null}

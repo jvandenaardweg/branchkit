@@ -1,7 +1,7 @@
 {
   "name": "branchkit",
   "private": true,
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Branchkit — per-worktree Postgres database manager (monorepo).",
   "license": "Apache-2.0",
   "author": "Jordy van den Aardweg",
@@ -23,6 +23,9 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@stylistic/eslint-plugin": "^6.1.1",
+    "eslint-plugin-unicorn": "^81.0.2",
+    "fallow": "^4.1.0",
     "lefthook": "^2.3.3",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",

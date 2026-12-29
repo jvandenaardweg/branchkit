@@ -61,12 +61,15 @@ function worstTone(worktrees: TrayWorktreeRow[], snapshotTone: StatusTone | null
   if (worktrees.some((w) => w.promote.tone === "red")) {
     return "red";
   }
+
   if (worktrees.some((w) => w.promote.tone === "amber") || snapshotTone === "amber" || basePending > 0 || pullNeeded) {
     return "amber";
   }
+
   if (worktrees.some((w) => w.promote.tone === "green")) {
     return "green";
   }
+
   return "muted";
 }
 
@@ -85,6 +88,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       builtAt: null,
     };
   }
+
   if (!graph) {
     return {
       reachable: false,
@@ -99,6 +103,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
       builtAt: null,
     };
   }
+
   if (!graph.reachable) {
     return {
       reachable: false,
@@ -120,6 +125,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
     .map((w) => {
       // Native menu text: recompose the glyph the renderer now draws as an icon.
       const label = migrationPillLabel(w.migrations);
+
       return {
         branch: w.branch ?? "(detached)",
         path: w.path,
@@ -129,6 +135,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
         promote: promoteSafety(w.migrations, w.dbExists),
       };
     });
+
   // Red-only attention: only a `red` promote tone (migrations ahead / missing) counts —
   // amber (pending / stale / unverified) and muted (no database) do NOT light the icon.
   const redCount = worktrees.filter((w) => w.promote.tone === "red").length;
@@ -144,11 +151,13 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
         : graph.snapshot
           ? (() => {
               const drift = snapshotDriftStatus(graph.snapshot.drift, graph.snapshot.dataFreshness);
+
               return { label: drift.short, tone: drift.tone };
             })()
           : null;
 
   const baseMigration = graph.baseMigrationStatus;
+
   const base: TrayModel["base"] = baseMigration
     ? {
         canMigrate: baseMigration.canMigrate,
@@ -160,6 +169,7 @@ export function buildTrayModel(graph: TopologyGraph | null, project: ProjectSumm
   // Only the actionable "pull main" state earns a tray line; in-sync/local-only stay quiet.
   const checkoutStatus = graph.mainCheckoutStatus ? mainCheckoutDriftStatus(graph.mainCheckoutStatus.drift) : null;
   const fetchAge = graph.mainCheckoutStatus ? fetchAgeLabel(graph.mainCheckoutStatus.lastFetchedAt, builtAt ?? 0) : null;
+
   const mainCheckout: TrayModel["mainCheckout"] =
     checkoutStatus?.pullNeeded === true
       ? { label: fetchAge ? `${checkoutStatus.label} (${fetchAge})` : checkoutStatus.label, tone: checkoutStatus.tone }
@@ -187,13 +197,18 @@ export function relativeTime(builtAtMs: number | null, nowMs: number = Date.now(
   if (builtAtMs === null) {
     return "never";
   }
+
   const seconds = Math.max(0, Math.round((nowMs - builtAtMs) / 1000));
+
   if (seconds < 60) {
     return `${seconds}s ago`;
   }
+
   const minutes = Math.round(seconds / 60);
+
   if (minutes < 60) {
     return `${minutes}m ago`;
   }
+
   return `${Math.round(minutes / 60)}h ago`;
 }

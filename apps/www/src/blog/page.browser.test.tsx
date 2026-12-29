@@ -9,10 +9,11 @@ import "../styles/app.css";
 import "../home/home.css";
 
 import { INSTALL, PROMPT } from "../home/commands";
+import { FromBlog } from "../home/from-blog";
 import { $, $$ } from "../home/stage";
-import { ARTICLES, type Article } from "./articles";
+import { ALL, ARTICLES, AUTHOR, AUTHOR_PATH, type Article } from "./articles";
 import { articleMarkdown } from "./markdown";
-import { ArticlePage, BlogPage } from "./page";
+import { ArticlePage, AuthorPage, BlogPage } from "./page";
 import * as text from "./postgres-database-per-git-worktree.mdx";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -24,9 +25,11 @@ let counted: string[];
 /** The block of commands that starts with `command`. */
 const block = (command: string): HTMLElement => {
   const found = $$(".code:not(.out)").find(({ textContent }) => textContent.startsWith(command));
+
   if (!found) {
     throw new Error(`No block starts with ${command}`);
   }
+
   return found;
 };
 
@@ -40,8 +43,10 @@ const made = (count: number): Article[] =>
     first: i === 2,
     updated: ARTICLES.worktrees.published,
   }));
+
 const titles = (selector = ".a-card"): string[] => $$(`${selector} :is(h2, h3)`).map(({ textContent }) => textContent);
 const show = (node: ReactNode) => act(() => root.render(node));
+
 /** As in a browser that doesn't let the page copy anything. */
 function blockCopying(): void {
   vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
@@ -53,14 +58,19 @@ beforeEach(async () => {
   // Also stops a smooth scroll that the test before this one started.
   scrollTo({ top: 0, behavior: "instant" });
   const real = window.fetch.bind(window);
+
   vi.spyOn(window, "fetch").mockImplementation((address, options) => {
     if (!String(address).startsWith("/c/")) {
       return real(address, options);
     }
+
     counted.push(String(address));
+
     return Promise.resolve(new Response());
   });
+
   const place = document.createElement("div");
+
   document.body.append(place);
   root = createRoot(place);
   await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
@@ -78,6 +88,7 @@ afterEach(async () => {
 it("copies a block of commands as it is written, and says so for two seconds", async () => {
   const commands = block("git worktree add");
   const button = $(".copy", commands);
+
   await userEvent.click(button);
   await expect.poll(() => button.classList.contains("copied")).toBe(true);
   expect(await navigator.clipboard.readText()).toBe("git worktree add -b fix-tax ../shop-fix-tax\ncp .env ../shop-fix-tax/.env");
@@ -95,6 +106,7 @@ describe("the box to install Branchkit", () => {
     ["install", INSTALL, "Command copied, ready to run in your terminal."],
   ])("copies the %s, which is what it shows", async (kind, copied, said) => {
     const label = button(kind).textContent;
+
     await userEvent.click(button(kind));
     await expect.poll(() => button(kind).textContent).toBe("Copied");
     expect(await navigator.clipboard.readText()).toBe(copied);
@@ -118,6 +130,7 @@ describe("the box to install Branchkit", () => {
 it("selects the commands when copying does not work, and says so", async () => {
   blockCopying();
   const button = $(".copy", block("branchkit init"));
+
   await userEvent.click(button);
   await expect.poll(() => $("#live").textContent).toBe("Copying did not work. The text is selected, so you can copy it yourself.");
   expect(button.classList.contains("copied")).toBe(false);
@@ -129,17 +142,15 @@ it("has nothing to copy on what a terminal prints", () => {
   expect($$(".code.out .copy")).toEqual([]);
 });
 
-it.each([
-  ["prompt", PROMPT],
-  ["install", INSTALL],
-])("copies the %s with the big button, and counts it for the blog", async (kind, copied) => {
-  await userEvent.click($(`[data-copy=${kind}][data-place=blog]`));
-  await expect.poll(() => navigator.clipboard.readText()).toBe(copied);
-  expect(counted).toEqual([`/c/${kind}-blog`]);
+it("copies the command with the big button, and counts it for the blog", async () => {
+  await userEvent.click($("[data-place=blog]"));
+  await expect.poll(() => navigator.clipboard.readText()).toBe(INSTALL);
+  expect(counted).toEqual(["/c/install-blog"]);
 });
 
 it("names the column of every cell in the table, for phones", () => {
   const [, ...columns] = $$("thead th").map(({ textContent }) => textContent);
+
   for (const row of $$("tbody tr")) {
     expect($$("td", row).map(({ dataset }) => dataset.name)).toEqual(columns);
   }
@@ -147,6 +158,7 @@ it("names the column of every cell in the table, for phones", () => {
 
 it("keeps a name in the text on one line, and lets a command go on at the next word", () => {
   const code = (words: string): Element | undefined => $$(".prose p code, .prose li code").find(({ textContent }) => textContent === words);
+
   expect(code("add-sale")?.className).toBe("whole");
   expect(code("branchkit merge --undo")?.className).toBe("");
 });
@@ -154,6 +166,7 @@ it("keeps a name in the text on one line, and lets a command go on at the next w
 describe("a heading", () => {
   it("has a link to itself, which also copies its address", async () => {
     const link = $("#merge .to-here");
+
     await expect.element(page.getByRole("link", { name: "Copy link to: Merge your code and your data" })).toBeInTheDocument();
     await userEvent.click(link);
     await expect.poll(() => link.classList.contains("copied")).toBe(true);
@@ -212,8 +225,10 @@ describe("the figures", () => {
   it("have one drawing for a phone and one for a desktop, which say the same", () => {
     expect($$(".fig")).toHaveLength(3);
     const words = (drawing: Element) => $$("text", drawing as HTMLElement).map(({ textContent }) => textContent);
+
     for (const figure of $$(".fig")) {
       const [phone, desktop] = $$(".pic", figure);
+
       expect(words(phone).length).toBeGreaterThan(5);
       expect(words(phone).toSorted()).toEqual(words(desktop).toSorted());
       // And in words, for who can't see it.
@@ -224,11 +239,15 @@ describe("the figures", () => {
   it.each([320, 390, 1280])("have all their text in the picture on a screen of %d pixels", async (width) => {
     await page.viewport(width, 800);
     const drawings = $$(".plate .pic").filter((drawing) => drawing.checkVisibility());
+
     expect(drawings).toHaveLength(3);
+
     for (const drawing of drawings) {
       const frame = drawing.getBoundingClientRect();
+
       for (const line of $$("text", drawing)) {
         const { left, right } = line.getBoundingClientRect();
+
         expect(left).toBeGreaterThan(frame.left);
         expect(right).toBeLessThan(frame.right);
       }
@@ -237,13 +256,17 @@ describe("the figures", () => {
 
   it("have their colors on paper, also when nobody scrolled to them", async () => {
     const last = $$(".fig .pic .g").at(-1) as HTMLElement;
+
     const colorOn = async (media: string) => {
       await cdp().send("Emulation.setEmulatedMedia", { media });
+
       return getComputedStyle(last).color;
     };
+
     expect(last.closest(".in")).toBeNull();
     const waiting = await colorOn("screen");
     const onPaper = await colorOn("print");
+
     await colorOn("");
     // The green of the stylesheet for paper, and not the gray of a figure that waits.
     expect(onPaper).toBe("rgb(0, 125, 72)");
@@ -255,16 +278,19 @@ describe("the contents of an article", () => {
   /** A smooth scroll through the whole article takes about a second. */
   const SCROLL = { timeout: 4000 };
   const names = text.contents.map(({ name }) => name);
+
   /** What is marked as read, and where the reader is. */
   const marked = (nav: string) => ({
     past: $$(`${nav} .past`).map(({ textContent }) => textContent),
     now: $$(`${nav} [aria-current]`).map(({ textContent }) => textContent),
   });
+
   const read = () => Number($(".graph").style.getPropertyValue("--read"));
 
   it("follow the reader on a large screen", async () => {
     expect(marked(".graph")).toEqual({ past: [], now: [] });
     expect(read()).toBe(0);
+
     for (const at of [0, 4, names.length - 1]) {
       $$(".graph a")[at].click();
       // Where `scroll-padding-top` puts it. A click before that gets lost here, though not on the website.
@@ -272,12 +298,14 @@ describe("the contents of an article", () => {
       await expect.poll(() => marked(".graph")).toEqual({ past: names.slice(0, at), now: [names[at]] });
       expect(read()).toBeGreaterThan(at / names.length);
     }
+
     scrollTo(0, document.documentElement.scrollHeight);
     await expect.poll(read, SCROLL).toBe(1);
   });
 
   it("scroll smoothly only after a click, so that Safari can bring the reader back after a reload", () => {
     const html = document.documentElement;
+
     html.classList.remove("smooth");
     expect(getComputedStyle(html).scrollBehavior).toBe("auto");
     expect(history.scrollRestoration).toBe("auto");
@@ -294,7 +322,9 @@ describe("the contents of an article", () => {
   it("are a bar that says where the reader is on a phone", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");
+
     expect(button.textContent).toBe("In this article: In this article");
+
     for (const at of [1, 3, names.length - 1]) {
       await userEvent.click(button);
       expect(button.getAttribute("aria-expanded")).toBe("true");
@@ -304,6 +334,7 @@ describe("the contents of an article", () => {
       expect(button.getAttribute("aria-expanded")).toBe("false");
       // The heading is right below the bar, not under it.
       const gap = $(`#${text.contents[at].id}`).getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+
       expect(gap).toBeGreaterThan(0);
     }
   });
@@ -312,10 +343,13 @@ describe("the contents of an article", () => {
     await page.viewport(390, 700);
     const [bar, list] = [$(".where"), $(".where .list")];
     const links = $$(".where a");
+
     const isInView = (link: HTMLElement) => {
       const [a, b] = [link, list].map((part) => part.getBoundingClientRect());
+
       return a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
     };
+
     expect(bar.getBoundingClientRect().top).toBeGreaterThan(300);
     await userEvent.click($(".where button"));
     await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
@@ -327,7 +361,8 @@ describe("the contents of an article", () => {
     expect(isInView(links.at(-1) as HTMLElement)).toBe(true);
     // A tap next to the list closes it, and does nothing to what is behind it.
     const behind = document.elementFromPoint(20, innerHeight - 4);
-    expect(behind).toBe(bar);
+
+    expect(behind).toBe($(".with-side"));
     behind?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     await expect.poll(() => list.hidden).toBe(true);
     // Next time it opens at the part the reader is in.
@@ -338,10 +373,42 @@ describe("the contents of an article", () => {
     location.hash = "";
   });
 
+  // Otherwise Safari on an iPhone stops showing the page behind its own bar, also after the list closes.
+  it("keep what sticks off the bottom of the screen", async () => {
+    await page.viewport(390, 700);
+    const [bar, list] = [$(".where"), $(".where .list")];
+    const position = () => getComputedStyle(bar).position;
+
+    // The bar itself, halfway over the bottom edge.
+    scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
+    // The page hears of the scroll a moment later.
+    await expect.poll(position).toBe("relative");
+    scrollTo({ top: 0, behavior: "instant" });
+    // While the bar moves up, the list has only the room below it.
+    const seen: number[] = [];
+    const look = () => seen.push(list.getBoundingClientRect().bottom);
+
+    addEventListener("scroll", look);
+    await userEvent.click($(".where button"));
+    look();
+    await expect.poll(() => bar.getBoundingClientRect().top, SCROLL).toBeCloseTo($(".top").offsetHeight, 0);
+    removeEventListener("scroll", look);
+    expect(position()).toBe("sticky");
+    expect(Math.max(...seen)).toBeLessThan(innerHeight);
+    expect(list.clientHeight).toBeGreaterThan(400);
+    // The layer over the page does reach the bottom, and is not in the bar.
+    expect(getComputedStyle(bar, "::before").content).toBe("none");
+    expect(document.elementFromPoint(20, innerHeight - 4)).toBe($(".with-side"));
+    // A tablet that is turned has the contents next to the text, so there is no open list any more.
+    await page.viewport(1194, 834);
+    expect(getComputedStyle($(".with-side"), "::before").content).toBe("none");
+  });
+
   it("close with Escape and with a tap on something else", async () => {
     await page.viewport(390, 800);
     const button = $(".where button");
     const isOpen = () => button.getAttribute("aria-expanded") === "true";
+
     await userEvent.click(button);
     $$(".where a")[2].focus();
     await userEvent.keyboard("{Shift}");
@@ -367,18 +434,230 @@ describe("the picture of an article", () => {
   it("is on its card and at the top of its page", async () => {
     const [first, ...others] = made(2);
     const articles = [{ ...first, cover }, ...others];
+
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover .cover")).toHaveLength(1);
+    expect($$(".with-cover canvas")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
     expect($$(".a-card").map((card) => card.querySelectorAll(".panel .cover").length)).toEqual([1, 0]);
   });
 
   it("leaves no empty place when there is none", async () => {
     const articles = made(2);
+
     await show(<ArticlePage article={articles[0]} text={text} articles={articles} />);
     expect($$(".with-cover, .cover, .panel")).toHaveLength(0);
     await show(<BlogPage articles={articles} />);
     expect($$(".cover, .panel")).toHaveLength(0);
+  });
+});
+
+describe("the green squares", () => {
+  const motion = (value: "reduce" | "no-preference") =>
+    cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+
+  /** How much of a part of the canvas is green, from 0 to 1. Without a part: all of it. */
+  const drawn = (canvas: HTMLCanvasElement, box: DOMRect = canvas.getBoundingClientRect()) => {
+    const at = canvas.getBoundingClientRect();
+    const [left, top] = [Math.max(box.left, at.left), Math.max(box.top, at.top)];
+    const [width, height] = [Math.min(box.right, at.right) - left, Math.min(box.bottom, at.bottom) - top];
+
+    if (width < 1 || height < 1) {
+      return 0;
+    }
+
+    const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+    const { data } = context.getImageData(left - at.left, top - at.top, width, height);
+
+    return data.filter((value, i) => i % 4 === 3 && value > 0).length / (data.length / 4);
+  };
+
+  const canvases = () => $$(".a-card canvas") as HTMLCanvasElement[];
+
+  /** At least this much of the canvas is green, and none of it is behind a text or a button of the same place. */
+  async function expectClear(canvas: HTMLCanvasElement, least = 0.01) {
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(least);
+    const range = document.createRange();
+
+    for (const part of $$(":is(h1, h2, h3, p, .btn)", canvas.parentElement as HTMLElement)) {
+      range.selectNodeContents(part);
+
+      for (const box of part.matches(".btn") ? [part.getBoundingClientRect()] : range.getClientRects()) {
+        expect(drawn(canvas, box as DOMRect)).toBe(0);
+      }
+    }
+  }
+
+  afterEach(() => motion("no-preference"));
+
+  it.each([320, 390, 700, 1280])("are never behind the text or the button of a card on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+
+    for (const articles of [undefined, made(7)]) {
+      await show(<BlogPage articles={articles} />);
+      await document.fonts.ready;
+      expect(canvases()).toHaveLength(titles().length);
+
+      for (const canvas of canvases()) {
+        await expectClear(canvas);
+      }
+    }
+  });
+
+  it.each([320, 390, 700, 1000, 1280])("are never behind the text of a card on the homepage on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    const long = made(3).map((article, i) => ({ ...article, title: "A long title about databases ".repeat(i + 1) }));
+
+    for (const articles of [undefined, made(1), long]) {
+      await show(null);
+      await show(<FromBlog articles={articles} />);
+      await document.fonts.ready;
+      const cards = $$(".from-blog li a");
+
+      expect(cards.length).toBeGreaterThan(0);
+
+      for (const card of cards) {
+        // The subject with the date, and the title: what expectClear looks at.
+        expect($$(":is(p, h3)", card)).toHaveLength(2);
+        await expectClear($("canvas", card) as HTMLCanvasElement);
+      }
+    }
+  });
+
+  it("stay clear of the title on the homepage when the screen gets narrower", async () => {
+    await motion("reduce");
+    await page.viewport(1440, 800);
+    await show(null);
+    // Two cards: with three, the canvas gets narrower along with them.
+    await show(<FromBlog articles={ALL.slice(0, 2)} />);
+    await document.fonts.ready;
+    const canvas = $(".from-blog canvas") as HTMLCanvasElement;
+
+    await expectClear(canvas);
+    const before = [canvas.toDataURL(), canvas.width];
+
+    await page.viewport(1200, 800);
+    await expect.poll(() => canvas.toDataURL()).not.toBe(before[0]);
+    // The canvas itself is as large as it was.
+    expect(canvas.width).toBe(before[1]);
+    // The screen can get there in more than one step.
+    await vi.waitFor(() => expectClear(canvas), { timeout: 4000 });
+  });
+
+  it.each([320, 390, 700, 820, 1280])("are never behind the text at the top of an article on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+
+    const long = {
+      ...ARTICLES.worktrees,
+      slug: "long",
+      title: "A long title about databases ".repeat(5),
+      description: "More about it. ".repeat(20),
+    };
+
+    for (const article of [...Object.values(ARTICLES), long]) {
+      await show(<ArticlePage article={article} text={text} />);
+      await document.fonts.ready;
+      await expectClear($(".a-head canvas") as HTMLCanvasElement);
+    }
+  });
+
+  it.each([320, 390, 641, 820, 1280])("come off the photo of the author on a screen of %d pixels", async (width) => {
+    await motion("reduce");
+    await page.viewport(width, 800);
+    await show(<AuthorPage />);
+    await document.fonts.ready;
+    const canvas = $(".about canvas") as HTMLCanvasElement;
+
+    await expectClear(canvas, 0.004);
+    // The photo is round, so there can be a square in a corner of the box around it.
+    const { x, y, width: size } = $(".about .author").getBoundingClientRect();
+
+    expect(drawn(canvas, new DOMRect(x + size * 0.15, y + size * 0.15, size * 0.7, size * 0.7))).toBe(0);
+    // They are close to it and end before the edge of the screen. None is on the line below the strip.
+    expect(drawn(canvas, new DOMRect(x + size, y, size, size))).toBeGreaterThan(0.1);
+    const { right, top } = $(".person").getBoundingClientRect();
+
+    expect(drawn(canvas, new DOMRect(right - 9, 0, 9, innerHeight))).toBe(0);
+    expect(drawn(canvas, new DOMRect(0, top, right, 1))).toBe(0);
+  });
+
+  it("stay the same around the photo when the screen gets wider", async () => {
+    await motion("reduce");
+
+    const around = async (width: number) => {
+      await page.viewport(width, 800);
+      await show(null);
+      await show(<AuthorPage />);
+      const canvas = $(".about canvas") as HTMLCanvasElement;
+
+      await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+
+      return [...(canvas.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, 600, 320).data].join("");
+    };
+
+    expect(await around(1440)).toBe(await around(1280));
+  });
+
+  it("are different for every article, and the same every time", async () => {
+    await motion("reduce");
+
+    const pictures = async () => {
+      await show(<BlogPage articles={made(4)} />);
+      await expect.poll(() => canvases().every((canvas) => drawn(canvas) > 0)).toBe(true);
+
+      return canvases().map((canvas) => canvas.toDataURL());
+    };
+
+    const first = await pictures();
+
+    expect(new Set(first).size).toBe(4);
+    await show(null);
+    expect(await pictures()).toEqual(first);
+  });
+
+  it("come in once the card is in view", async () => {
+    const open = async () => {
+      await show(null);
+      await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+
+      return canvases()[0];
+    };
+
+    await motion("reduce");
+    const still = await open();
+
+    await expect.poll(() => drawn(still)).toBeGreaterThan(0);
+    const finished = drawn(still);
+
+    await motion("no-preference");
+    const canvas = await open();
+
+    await expect.poll(() => canvas.width).toBe(still.width);
+    expect(drawn(canvas)).toBe(0);
+    canvas.scrollIntoView({ behavior: "instant" });
+    await expect.poll(() => drawn(canvas)).toBeGreaterThan(0);
+    expect(drawn(canvas)).toBeLessThan(finished);
+
+    // After about a second nothing moves any more, and it is the same picture as without motion.
+    const isStill = async () => {
+      const before = canvas.toDataURL();
+
+      await new Promise((resolve) => setTimeout(resolve, 250));
+
+      return canvas.toDataURL() === before;
+    };
+
+    await expect.poll(isStill, { timeout: 4000 }).toBe(true);
+    expect(drawn(canvas)).toBeCloseTo(finished, 2);
+  });
+
+  it("are left out when the browser doesn't let the page draw", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    await show(<BlogPage articles={made(2)} />);
+    expect(titles()).toEqual(["Article 1", "Article 2"]);
   });
 });
 
@@ -390,6 +669,7 @@ describe("below an article", () => {
 
   it("are at most three others, first the ones about the same subject", async () => {
     const [article, ...others] = made(6);
+
     await show(<ArticlePage article={article} text={text} articles={[article, ...others]} />);
     expect(titles()).toEqual(["Article 3", "Article 5", "Article 2"]);
     expect($$(".three .a-card")).toHaveLength(3);
@@ -401,6 +681,7 @@ describe("below an article", () => {
 
   it("says when the article was updated, only if that was on a later day", async () => {
     const published = "2027-01-12T00:30:00+01:00";
+
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-01-12T23:30:00+01:00" }} text={text} />);
     expect($(".strip .meta p:last-child").textContent).toBe("Creator of Branchkit · Published on 12 January 2027 ");
     await show(<ArticlePage article={{ ...ARTICLES.worktrees, published, updated: "2027-05-20T23:30:00-05:00" }} text={text} />);
@@ -408,11 +689,29 @@ describe("below an article", () => {
   });
 });
 
+it("has the author's profiles at the end of an article, not at the top", async () => {
+  await show(<ArticlePage article={ARTICLES.worktrees} text={text} />);
+  expect($$(".strip .by a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR_PATH]);
+  expect($$(".written-by .profiles a").map((link) => link.getAttribute("href"))).toEqual([AUTHOR.url, AUTHOR.linkedin]);
+});
+
+describe("the page of the author", () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("lists all %i articles, newest first, without a gap in the last row", async (count) => {
+    await show(<AuthorPage articles={made(count)} />);
+    expect(titles()).toEqual(made(count).map(({ title }) => title));
+    const last = $$(".a-card").at(-1) as HTMLElement;
+
+    expect(Math.abs($(".grid").getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
+  });
+});
+
 describe("the overview", () => {
   it.each([3, 5, 6, 7])("has no gap in its last row with %i articles", async (count) => {
     await show(<BlogPage articles={made(count)} />);
+
     for (const grid of $$(".grid")) {
       const last = $$(".a-card", grid).at(-1) as HTMLElement;
+
       expect(Math.abs(grid.getBoundingClientRect().right - last.getBoundingClientRect().right)).toBeLessThan(2);
     }
   });
@@ -434,6 +733,7 @@ describe("the overview", () => {
   it("shows the articles about one subject", async () => {
     await show(<BlogPage articles={made(7)} />);
     const [all, branches, data, ...rest] = $$(".filter button");
+
     expect(rest).toEqual([]);
     expect($(".filter .sr").textContent).toBe("All 7 articles");
     await userEvent.click(data);

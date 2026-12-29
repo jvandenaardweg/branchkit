@@ -40,6 +40,7 @@ function isPrismaMigrationsDir(name: string, entries: DirEntry[]): boolean {
   if (entries.some((entry) => !entry.isDirectory && entry.name === "migration_lock.toml")) {
     return true;
   }
+
   return name === "migrations" && entries.some((entry) => entry.isDirectory && DATED_MIGRATION_DIR_PATTERN.test(entry.name));
 }
 
@@ -59,9 +60,11 @@ export async function findPrismaMigrationsPath(
   // every hook-triggered ensure, and the walk visits up to 2000 directories.
   // The probe applies the exact matcher the walk would.
   const conventional = await list(join(repoDir, DEFAULT_PRISMA_MIGRATIONS_PATH));
+
   if (isPrismaMigrationsDir("migrations", conventional)) {
     return DEFAULT_PRISMA_MIGRATIONS_PATH;
   }
+
   return findRepoDir(repoDir, list, (name, entries) => isPrismaMigrationsDir(name, entries), isListed);
 }
 
@@ -75,16 +78,18 @@ export async function findPrismaMigrationsPath(
 export async function detectPrismaMigrations(connector: PgConnector, dbName: string, schema?: string): Promise<boolean> {
   try {
     await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM ${migrationsTable(schema)} LIMIT 1;`));
+
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
       return false;
     }
+
     throw error;
   }
 }
 
-export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
+const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
   "migrate-deploy": "npx prisma migrate deploy",
   "migrate-dev": "npx prisma migrate dev",
   "db-push": "npx prisma db push",
@@ -95,7 +100,7 @@ export const PRISMA_COMMANDS: Record<PrismaMigrateStrategy, string> = {
  * `migrationsRelativePath` is the migrations dir relative to a worktree root (e.g.
  * `"prisma/migrations"`) — the desktop app points this at any repo's migrations dir.
  */
-export async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
+async function listOnDiskMigrations(worktreePath: string, migrationsRelativePath: string): Promise<string[]> {
   return (await readDirEntries(join(worktreePath, migrationsRelativePath)))
     .filter((entry) => entry.isDirectory && PRISMA_MIGRATION_DIR_PATTERN.test(entry.name))
     .map((entry) => entry.name)
@@ -133,6 +138,7 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
     const names = await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath);
+
     return names.filter((n) => PRISMA_MIGRATION_DIR_PATTERN.test(n)).sort();
   }
 
@@ -147,6 +153,7 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
     if (!isSafeMigrationName(name) || !PRISMA_MIGRATION_DIR_PATTERN.test(name)) {
       return null;
     }
+
     try {
       return await readFile(join(this.migrationsDir(worktreeDir), name, "migration.sql"), "utf8");
     } catch {
@@ -160,6 +167,7 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
         const { rows } = await client.query<{ migration_name: string }>(
           `SELECT migration_name FROM ${migrationsTable(this.schema)} WHERE finished_at IS NOT NULL ORDER BY migration_name;`
         );
+
         return rows.map((row) => row.migration_name);
       });
     } catch (error) {
@@ -168,6 +176,7 @@ export class PrismaMigrationAdapter implements MigrationAdapter {
       if (isMissingRelationError(error)) {
         return [];
       }
+
       return null;
     }
   }

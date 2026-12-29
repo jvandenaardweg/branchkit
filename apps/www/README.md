@@ -12,7 +12,12 @@ The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, a
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
 drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a script, or for visitors
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
-copy buttons, and `from-blog.tsx` shows the newest articles.
+copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
+
+`top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
+words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
+a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
+are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
@@ -49,9 +54,13 @@ the text itself, and uses these:
 
 Figures draw themselves when they come into view. An article can also have a `cover` in `articles.ts`: the picture
 on its card and at the top of its page, which never moves. It is data: things, the lines between them, and the
-number of each thing. No article has one now, and without it both places have only text.
+number of each thing. No article has one now. Without it, both places have green squares in the corner, as in the
+image for link previews. They come from the article's slug, so there is nothing to draw (`green-squares.tsx`).
 
-Every page under `/blog` is also there in plain markdown: `/blog.md`, and `/blog/<slug>.md` for an article. Both
+`/blog/author` says who writes the articles and lists all of them, newest first. The author's name in every article links
+to it. Its text is `AUTHOR` in `articles.ts`, and its green squares come off the photo.
+
+Every page under `/blog` is also there in plain markdown, at its own address with `.md` behind it. Both
 versions of an article come from its `.mdx` file, and `markdown.ts` writes the plain one. That's also what the button
 “Copy page” copies. It ends with the same articles under “Read next” as the page, and a link to `/blog.md`. A new
 component needs its own lines in `markdown.ts`: the tests fail when the markdown misses some of the text.
@@ -60,10 +69,14 @@ To add an article, write the file, add it at the top of `articles.ts`, give it t
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
 every article by itself. Then make its image. Run every command before you publish it.
 
+After a real change to the text of an article, set its `updated` in `articles.ts`. The sitemap has that date for
+the article. `/blog` and `/blog/author` get a new date when there is a new article.
+
 ### The image of an article
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
-The overview has `public/og/blog.png`, with its description and without the author. `pnpm article-images` makes them all
+The overview has `public/og/blog.png`, with its description and without the author. The author's page has
+`public/og/author.png`, with the drawing in `scripts/scenes`. `pnpm article-images` makes them all
 (it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
 new image and commit it. The build fails when an image is missing or has another text. The design is in
 `scripts/article-images.mjs`.
@@ -91,12 +104,19 @@ Cloudflare's free plan. Past that, the homepage answers with an error until the 
 
 ## Counting clicks on the copy buttons
 
-Each click on a copy button also asks for a small file at an address of its own: `/c/prompt-header`,
-`/c/prompt-hero`, `/c/prompt-skill`, `/c/install-hero` or `/c/install-end`, and on the pages under
-`/blog` `/c/prompt-blog` or `/c/install-blog`, or `/c/prompt-article` and `/c/install-article` in the text of an
-article. Cloudflare counts the requests to every
-address, so its analytics for branchkit.dev, by path, show the clicks. The Free plan keeps those for
-about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Each click on a copy button also asks for a small file at an address of its own. It starts with `/c/prompt-` or
+`/c/install-`, for what was copied, and ends with where the button is:
+
+| Address ends with | Where the button is |
+|---|---|
+| `header` | the top bar of the homepage, and its menus |
+| `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
+| `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
+| `article` | the text of an article |
+| `blog` | the end of the pages under `/blog` |
+
+Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
+Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
 
 ## Keeping our own tests out of the numbers
 

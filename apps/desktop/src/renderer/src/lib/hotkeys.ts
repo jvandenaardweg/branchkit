@@ -17,10 +17,13 @@ export interface HotkeyEventLike {
 export function hotkeyIndex(event: HotkeyEventLike, isMac: boolean): number | null {
   const primary = isMac ? event.metaKey : event.ctrlKey;
   const otherPrimary = isMac ? event.ctrlKey : event.metaKey;
+
   if (!primary || otherPrimary || event.altKey || event.shiftKey) {
     return null;
   }
+
   const match = /^Digit([1-9])$/.exec(event.code);
+
   return match ? Number(match[1]) - 1 : null;
 }
 
@@ -29,7 +32,9 @@ export function isEditableTarget(target: unknown): boolean {
   if (!target || typeof target !== "object") {
     return false;
   }
+
   const el = target as { isContentEditable?: boolean; tagName?: string };
+
   return el.isContentEditable === true || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
 }
 

@@ -13,11 +13,13 @@ describe("splitSqlStatements", () => {
 
   it("keeps a whole $$ dollar-quoted body with semicolons as one statement", () => {
     const sql = "CREATE FUNCTION f() RETURNS void AS $$ BEGIN raise notice 'x;y'; END; $$ LANGUAGE plpgsql;";
+
     expect(splitSqlStatements(sql)).toEqual(["CREATE FUNCTION f() RETURNS void AS $$ BEGIN raise notice 'x;y'; END; $$ LANGUAGE plpgsql"]);
   });
 
   it("handles $tag$ dollar-quoting", () => {
     const sql = "DO $body$ BEGIN perform 1; END $body$;";
+
     expect(splitSqlStatements(sql)).toEqual(["DO $body$ BEGIN perform 1; END $body$"]);
   });
 
@@ -27,6 +29,7 @@ describe("splitSqlStatements", () => {
 
   it("strips drizzle's `--> statement-breakpoint` separator like any other line comment", () => {
     const sql = "CREATE TABLE a (id int);\n--> statement-breakpoint\nCREATE TABLE b (id int);";
+
     expect(splitSqlStatements(sql)).toEqual(["CREATE TABLE a (id int)", "CREATE TABLE b (id int)"]);
   });
 
@@ -105,6 +108,7 @@ describe("scanMigrationSql classification", () => {
 
   it.each(cases)("sees $name also when it is written over several lines", ({ expected, severity, sql }) => {
     const { statements } = scanMigrationSql(sql.replaceAll(" ", " \n\t "));
+
     expect(statements).toMatchObject([{ kind: expected, severity }]);
   });
 
@@ -124,6 +128,7 @@ describe("scanMigrationSql classification", () => {
 
   it("sees what comes after a string, an identifier or a dollar quote, and nothing that is in one", () => {
     const kind = (sql: string) => scanMigrationSql(sql).statements.map((statement) => statement.kind);
+
     expect(kind(`ALTER TABLE "a""b" ALTER COLUMN c SET DEFAULT 'it''s', DROP COLUMN d`)).toEqual(["drop_column"]);
     expect(kind("ALTER TABLE a ALTER COLUMN c SET DEFAULT $x$ , DROP COLUMN $x$, DROP CONSTRAINT d")).toEqual(["drop_constraint"]);
     expect(kind("ALTER TABLE a ALTER COLUMN c SET DEFAULT $1, DROP COLUMN d")).toEqual(["drop_column"]);
@@ -133,6 +138,7 @@ describe("scanMigrationSql classification", () => {
 
   it("does not split a clause on a comma between parentheses", () => {
     const kind = (sql: string) => scanMigrationSql(sql).statements[0].kind;
+
     // The default belongs to the column that follows on `(10, 2)`.
     expect(kind("ALTER TABLE t ADD COLUMN a numeric(10, 2) NOT NULL DEFAULT 0")).toBe("other");
     expect(kind("ALTER TABLE t ADD COLUMN a numeric(f(1, 2), 2) NOT NULL DEFAULT 0")).toBe("other");
@@ -145,6 +151,7 @@ describe("scanMigrationSql classification", () => {
 
   it("sees a change of a column whose name has no quotes", () => {
     const kind = (sql: string) => scanMigrationSql(sql).statements[0].kind;
+
     expect(kind("ALTER TABLE t ALTER COLUMN email SET NOT NULL")).toBe("set_not_null");
     expect(kind("ALTER TABLE t ALTER COLUMN email TYPE text")).toBe("alter_column_type");
     expect(kind("ALTER TABLE t ALTER COLUMN email SET DATA TYPE text")).toBe("alter_column_type");
@@ -162,6 +169,7 @@ describe("scanMigrationSql classification", () => {
 
   it("rolls up counts across statements", () => {
     const { counts } = scanMigrationSql('DROP TABLE "a"; DROP INDEX "i"; CREATE INDEX "j" ON "a" ("x"); SELECT 1; SELECT 2;');
+
     expect(counts).toEqual({ destructive: 1, total: 5, warn: 1 });
   });
 });
@@ -201,6 +209,7 @@ describe("isSafeMigrationName", () => {
 
 describe("buildMigrationDiff", () => {
   const assessment = { ahead: ["m_ahead"], behind: ["m_behind"], pending: ["m_pending"] };
+
   const sqlByDirName: Record<string, string> = {
     "/wt\0m_ahead": 'DROP TABLE "gone";',
     "/wt\0m_pending": 'CREATE INDEX "i" ON "t" ("x");',
@@ -209,12 +218,14 @@ describe("buildMigrationDiff", () => {
 
   it("orders ahead → pending → behind and reads each set from the right dir", async () => {
     const reads: Array<{ dir: string; name: string }> = [];
+
     const diff = await buildMigrationDiff({
       assessment,
       mainDir: "/main",
       worktreeDir: "/wt",
       readMigrationSql: (dir, name) => {
         reads.push({ dir, name });
+
         return Promise.resolve(sqlByDirName[`${dir}\0${name}`] ?? null);
       },
     });
@@ -224,6 +235,7 @@ describe("buildMigrationDiff", () => {
       ["m_pending", "pending"],
       ["m_behind", "behind"],
     ]);
+
     // ahead + pending read from /wt, behind read from /main.
     expect(reads).toContainEqual({ dir: "/wt", name: "m_ahead" });
     expect(reads).toContainEqual({ dir: "/wt", name: "m_pending" });
@@ -238,6 +250,7 @@ describe("buildMigrationDiff", () => {
       worktreeDir: "/wt",
       readMigrationSql: () => Promise.resolve(null),
     });
+
     expect(diff.migrations).toHaveLength(1);
     expect(diff.migrations[0].unreadable).toBe(true);
     expect(diff.counts).toEqual({ destructive: 0, total: 0, warn: 0 });
@@ -250,6 +263,7 @@ describe("buildMigrationDiff", () => {
       worktreeDir: "/wt",
       readMigrationSql: (dir, name) => Promise.resolve(sqlByDirName[`${dir}\0${name}`] ?? "DROP TABLE never_read;"),
     });
+
     expect(diff.migrations.at(-1)).toEqual({
       counts: { destructive: 0, total: 0, warn: 0 },
       migration: "m_origin",
@@ -257,20 +271,24 @@ describe("buildMigrationDiff", () => {
       statements: [],
       unreadable: true,
     });
+
     expect(diff.migrations).toHaveLength(4);
   });
 
   it("does not invoke the reader for behind entries when mainDir is null", async () => {
     let called = 0;
+
     const diff = await buildMigrationDiff({
       assessment: { ahead: [], behind: ["m_behind"], pending: [] },
       mainDir: null,
       worktreeDir: "/wt",
       readMigrationSql: () => {
         called += 1;
+
         return Promise.resolve("SELECT 1;");
       },
     });
+
     expect(called).toBe(0);
     expect(diff.migrations[0].unreadable).toBe(true);
     expect(diff.migrations[0].relation).toBe("behind");
@@ -280,6 +298,7 @@ describe("buildMigrationDiff", () => {
 describe("maskLiterals via scanMigrationSql", () => {
   it("masks an escaped '' quote inside a string literal", () => {
     const { statements, counts } = scanMigrationSql("COMMENT ON TABLE t IS 'a''drop table b';");
+
     expect(statements[0].severity).toBe("info");
     expect(counts.destructive).toBe(0);
   });

@@ -44,6 +44,7 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
   const done: AgentSetup = { allowedIn: null, noteIn: [], skill: null };
   const targets = noteTargets(setup.worktreePath);
   const files = targets.map((target) => target.file).join(" and ");
+
   if (!(skillInstalled() && commandsAllowed())) {
     const picked = await screen.choose<"all" | "no" | "skill">(
       "Do you use an AI coding agent?",
@@ -58,13 +59,17 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
         { label: "No", note: "`branchkit skill install` does it later", value: "no" },
       ]
     );
+
     if (picked !== "all" && picked !== "skill") {
       return done;
     }
+
     done.skill = installSkill().path;
+
     if (picked === "skill") {
       return done;
     }
+
     try {
       done.allowedIn = allowCommands();
     } catch {
@@ -73,7 +78,9 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
   } else if (targets.length === 0 || !(await offerNote(targets, files, screen))) {
     return done;
   }
+
   done.noteIn = writeNote(setup.worktreePath);
+
   return done;
 }
 
@@ -84,20 +91,26 @@ export async function offerAgentSetup(setup: Setup, screen: Screen): Promise<Age
 export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
   const file = setup.envFileShown();
   const repos = reposNotIgnoring(setup.worktreePath, file);
+
   if (repos.length === 0) {
     return null;
   }
+
   const excludes: string[] = [];
+
   for (const { file: inRepo, repo } of repos) {
     const git = ["-C", repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"];
     const path = (await execGit(git)).stdout.trim();
     // A folder such as `[id]` is a pattern to git otherwise.
     const rule = `/${inRepo.replace(/[\\*?[\]]/g, "\\$&")}`;
+
     mkdirSync(dirname(path), { recursive: true });
     const rules = existsSync(path) ? readFileSync(path, "utf8") : "";
+
     appendFileSync(path, `${rules === "" || rules.endsWith("\n") ? "" : "\n"}${rule}\n`);
     excludes.push(path);
   }
+
   // A rule in .gitignore that takes the file along goes before one in the exclude file.
   return isIgnored(setup.worktreePath, file)
     ? `Git now ignores ${file}, by a line in ${excludes.join(" and ")}`
@@ -110,10 +123,13 @@ export async function ignoreEnvFile(setup: Setup): Promise<string | null> {
  */
 export async function offerMove(setup: Setup, screen: Screen): Promise<Moved | null> {
   const lines = await setup.oldEnvLines();
+
   if (lines.length === 0) {
     return null;
   }
+
   const { from, to } = movedText(lines);
+
   const go = await screen.choose(
     `Remove the old ${from.replace(" in ", " line from ")}?`,
     [
@@ -125,6 +141,8 @@ export async function offerMove(setup: Setup, screen: Screen): Promise<Moved | n
       { label: "No, leave it", note: "nothing in the worktrees changes", value: false },
     ]
   );
+
   const moved = go ? await setup.moveEnvLines(lines) : 0;
+
   return { kept: go ? lines.length - moved : 0, moved, to };
 }

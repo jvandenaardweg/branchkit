@@ -397,6 +397,7 @@ export function WindowBlock({ icon = "lock" }: { icon?: IconName }) {
 /** More of the same, and they know each other. */
 export function RowBlock({ icon = "database" }: { icon?: IconName }) {
   const columns = [82, 206, 330];
+
   return (
     <Picture size={SIZE}>
       <Appear at={0.8}>
@@ -533,6 +534,7 @@ export function StackBlock({ missing }: { missing?: boolean }) {
 /** Data, and the one row it is about. */
 export function TableBlock() {
   const rows = [34, 76, 118, 160, 202];
+
   return (
     <Picture size={SIZE}>
       <path

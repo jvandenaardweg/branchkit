@@ -103,6 +103,7 @@ export function messageOf(error: unknown): string {
   if (error instanceof AggregateError && error.message === "") {
     return [...new Set(error.errors.map(messageOf))].join("; ");
   }
+
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -113,6 +114,7 @@ export function isRefusalError(error: unknown): boolean {
 /** The code of any error: `POSTGRES_ERROR` for what the server says, and `FAILED` for what nobody here gave a code. */
 export function codeOf(error: unknown): ErrorCode {
   const { code, severity } = (error ?? {}) as { code?: unknown; severity?: unknown };
+
   // Node and Postgres have a `code` of their own on their errors.
   return ERROR_CODES.find((known) => known === code) ?? (severity === undefined ? "FAILED" : "POSTGRES_ERROR");
 }

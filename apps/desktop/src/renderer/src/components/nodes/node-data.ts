@@ -8,7 +8,7 @@ import type {
 } from "@shared/domain";
 import type { Node } from "@xyflow/react";
 
-export interface BaseLikeNodeData {
+interface BaseLikeNodeData {
   /** Base role only: turns the status dot amber while the mismatch is unrepaired. */
   collationMismatch?: CollationMismatch | null;
   connections: number;
@@ -32,7 +32,7 @@ export interface BaseLikeNodeData {
   [key: string]: unknown;
 }
 
-export interface WorktreeNodeData {
+interface WorktreeNodeData {
   /** This worktree's DB is being promoted into base right now — show the sending state. */
   promoting?: boolean;
   worktree: WorktreeNode;

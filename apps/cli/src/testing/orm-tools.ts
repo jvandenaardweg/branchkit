@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import type { Computer } from "./computer";
 
-export interface OrmTool {
+interface OrmTool {
   /** Fails unless the database that DATABASE_URL leads to is exactly what the code says. */
   check(computer: Computer, path: string, prefix?: string): Promise<void>;
   /** What a new project has, by path. */
@@ -49,6 +49,7 @@ model Customer {
 /** `prisma migrate dev` wants somebody at a terminal. */
 async function inTerminal(computer: Computer, path: string, line: string): Promise<void> {
   const { code, out } = await computer.sit(path, line, "120x40").ended;
+
   if (code !== 0) {
     throw new Error(`${line} ended with ${code}:\n${out}`);
   }
@@ -119,9 +120,11 @@ export default definePrismaConfig({
   async settle(computer, path) {
     computer.git(path, "checkout", "--ours", ".");
     await computer.ok(path, "npx prisma contract emit");
+
     const [other] = computer
       .git(path, "diff", "--name-only", "--diff-filter=A", "HEAD", "--", "migrations/app/*/migration.json")
       .split("\n");
+
     await computer.ok(path, "npx prisma migration plan --name with_main");
     await computer.ok(path, `npx prisma migration plan --name for_main --from ${other.replace("/migration.json", "")}`);
   },
@@ -134,6 +137,7 @@ interface Journal {
 const drizzle: OrmTool = {
   async check(computer, path, prefix = "") {
     const said = await computer.ok(path, `${prefix}npx drizzle-kit push --verbose`);
+
     if (!said.includes("No changes detected")) {
       throw new Error(`the database was not what the code says:\n${said}`);
     }
@@ -175,12 +179,15 @@ export const customer = pgTable("customer", {
     const meta = join(path, "drizzle", "meta");
     const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
     const { entries: ours } = JSON.parse(computer.git(path, "show", "HEAD:drizzle/meta/_journal.json")) as Journal;
+
     computer.git(path, "checkout", "--theirs", "drizzle/meta");
     const theirs = read(join(meta, "_journal.json")) as Journal;
     const { id } = read(join(meta, "0001_snapshot.json")) as { id: string };
+
     await computer.ok(path, "npx drizzle-kit generate --dialect postgresql --schema src/db/schema.ts --out ../merged");
     const merged = read(join(path, "..", "merged", "meta", "0000_snapshot.json")) as object;
     const entries = [...theirs.entries, { ...ours[1], idx: 2 }];
+
     writeFileSync(join(meta, "_journal.json"), JSON.stringify({ ...theirs, entries }, null, 2));
     writeFileSync(join(meta, "0002_snapshot.json"), JSON.stringify({ ...merged, prevId: id }, null, 2));
   },
@@ -191,6 +198,7 @@ export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle];
 /** What `npm install` does in a checkout. */
 export function installIn(path: string, { fixture }: OrmTool): void {
   const root = join(import.meta.dirname, "..", "..", "..", "..");
+
   symlinkSync(join(root, "tests", "fixtures", fixture, "node_modules"), join(path, "node_modules"));
 }
 
@@ -200,5 +208,6 @@ export function addColumn(path: string, { schema }: OrmTool, table: "customer" |
   const text = readFileSync(file, "utf8");
   const [at, last] = table === "product" ? [0, /^( +)price\b.*$/m] : [text.search(/customer/i), /^( +)name\b.*$/m];
   const added = text.slice(at).replace(last, (line, indent: string) => `${line}\n${indent}${schema.column(name)}`);
+
   writeFileSync(file, text.slice(0, at) + added);
 }

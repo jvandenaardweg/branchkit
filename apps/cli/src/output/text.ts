@@ -11,15 +11,19 @@ export const tilde = (path: string, home: string): string =>
 
 export function formatAge(iso: string, now: number): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+
   if (Number.isNaN(minutes)) {
     return "at an unknown time";
   }
+
   if (minutes < 1) {
     return "just now";
   }
+
   if (minutes < 60) {
     return `${minutes}m ago`;
   }
+
   return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
 }
 
@@ -28,7 +32,9 @@ export function shorten(text: string, width: number): string {
   if (textWidth(text) <= width) {
     return text;
   }
+
   const tail = Math.ceil((width - 1) / 2);
+
   return `${takeStart(text, width - 1 - tail)}…${takeEnd(text, tail)}`;
 }
 
@@ -41,6 +47,10 @@ export const escaped = (text: string): string =>
   text.replaceAll(/\p{Cc}/gu, (char) => CONTROL[char] ?? `\\x${char.codePointAt(0)?.toString(16).padStart(2, "0")}`);
 
 /** The same for a message, which can have lines of its own. */
+/** What to say once a description was recorded, or taken away. */
+export const describedText = (dbName: string, description: string | null): string =>
+  description === null ? `${dbName} has no description any more` : `described ${dbName} as "${escaped(description)}"`;
+
 export const escapedLines = (text: string): string => text.split("\n").map(escaped).join("\n");
 
 /** `value` as a shell takes it. */
@@ -48,6 +58,7 @@ export function quoted(value: string): string {
   if (/^[\w.:@%+=/-]+$/.test(value)) {
     return value;
   }
+
   // bash and zsh read what `escaped` writes only in $'…'.
   return /\p{Cc}/u.test(value)
     ? `$'${escaped(value.replaceAll(/[\\']/g, String.raw`\$&`))}'`
@@ -64,14 +75,17 @@ export const keyLine = (color: boolean, ...pairs: Array<readonly [key: string, l
 /** Break `text` at spaces into lines of at most `width` (a longer word gets its own line). */
 export function wrap(text: string, width: number): string[] {
   const lines: string[] = [];
+
   for (const word of text.split(/\s+/)) {
     const line = lines.at(-1);
+
     if (line !== undefined && textWidth(line) + 1 + textWidth(word) <= width) {
       lines[lines.length - 1] = `${line} ${word}`;
     } else {
       lines.push(word);
     }
   }
+
   return lines;
 }
 
@@ -81,14 +95,18 @@ export function clip(line: string, width: number): string {
   // The colour codes are the odd parts.
   // eslint-disable-next-line no-control-regex
   const parts = line.split(/(\u001B\[[0-9;]*m)/);
+
   return parts
     .map((part, index) => {
       if (index % 2 === 1) {
         return part;
       }
+
       const shown = takeStart(part, room);
+
       // Once something is cut, nothing after it may fill the column a wide character left free.
       room = shown === part ? room - textWidth(part) : 0;
+
       return shown;
     })
     .join("");
@@ -102,6 +120,8 @@ export function leftBehindText(dbName: string, { leftBehind }: Pick<DbMeta, "lef
   if (leftBehind === undefined) {
     return null;
   }
+
   const isOne = leftBehind === "1";
+
   return `${leftBehind} ${isOne ? "row is" : "rows are"} only in ${dbName}: the last merge into ${base} left ${isOne ? "it" : "them"} behind`;
 }

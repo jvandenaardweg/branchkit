@@ -11,9 +11,11 @@ import type { WorktreeNode } from "@shared/domain";
 export function orderWorktreesByRecency(worktrees: WorktreeNode[]): WorktreeNode[] {
   return [...worktrees].sort((a, b) => {
     const delta = (b.lastCommitAt ?? 0) - (a.lastCommitAt ?? 0);
+
     if (delta !== 0) {
       return delta;
     }
+
     return (a.branch ?? a.path).localeCompare(b.branch ?? b.path) || a.path.localeCompare(b.path);
   });
 }

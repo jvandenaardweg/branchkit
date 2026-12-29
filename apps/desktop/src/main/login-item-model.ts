@@ -21,6 +21,7 @@ export function shouldStartHidden({ argv, env, wasOpenedAtLogin }: StartHiddenIn
   if (env.BRANCHKIT_SMOKE === "1") {
     return false;
   }
+
   return wasOpenedAtLogin || argv.includes("--hidden") || env.BRANCHKIT_START_HIDDEN === "1";
 }
 
@@ -41,5 +42,6 @@ export function toLoginItemState(settings: { openAtLogin: boolean; status?: stri
   if (settings.status === "requires-approval") {
     return { status: "pending-approval" };
   }
+
   return { status: settings.openAtLogin ? "on" : "off" };
 }

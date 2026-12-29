@@ -28,10 +28,12 @@ export async function resolveOriginMigrations(adapter: MigrationAdapter, mainWor
   if (!adapter.guardsPromote) {
     return UNRESOLVED;
   }
+
   const [origin, mainBranch] = await Promise.all([
     resolveOrigin(adapter, mainWorktreePath).catch(() => UNRESOLVED),
     resolveMainBranch(adapter, mainWorktreePath),
   ]);
+
   return { ...origin, mainBranch };
 }
 
@@ -46,15 +48,19 @@ export async function promoteRequest(
   resolve: typeof resolveOriginMigrations = resolveOriginMigrations
 ): Promise<PromoteRequest> {
   const { defaultBranch, mainBranch, migrations } = await resolve(adapter, mainWorktreePath);
+
   return { defaultBranch, mainBranch, mainWorktreePath, originMigrations: migrations, source, worktreePath };
 }
 
 async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations> {
   const [defaultBranch, lastFetchedAt] = await Promise.all([defaultBranchRef(mainWorktreePath), lastFetchAt(mainWorktreePath)]);
+
   if (!defaultBranch) {
     return { ...UNRESOLVED, lastFetchedAt };
   }
+
   const migrations = await adapter.listMigrationsOnRef({ listTreeDirectories, readTreeFile }, mainWorktreePath, defaultBranch);
+
   return { defaultBranch, lastFetchedAt, migrations };
 }
 
@@ -64,11 +70,15 @@ async function resolveOrigin(adapter: MigrationAdapter, mainWorktreePath: string
  */
 export async function resolveMainBranch(adapter: MigrationAdapter, mainWorktreePath: string): Promise<OriginMigrations["mainBranch"]> {
   const identity = await readWorktreeIdentity(mainWorktreePath).catch(() => null);
+
   if (identity === null || identity.token === null) {
     return undefined;
   }
+
   const main = await findMainBranch(mainWorktreePath);
+
   const migrations =
     main && (await adapter.listMigrationsOnRef({ listTreeDirectories, readTreeFile }, mainWorktreePath, main.ref).catch(() => []));
+
   return { migrations: migrations ?? [], name: main?.name ?? "main" };
 }

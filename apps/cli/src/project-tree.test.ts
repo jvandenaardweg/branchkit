@@ -68,15 +68,24 @@ describe("buildTree", () => {
     const worktrees = [worktree("main", "/home/me/s\u001B[2Jhop", true), worktree("a\u009B2Jb", "/home/me/w\u001B[2Jx")];
     const dbs = treeOf(input({ worktrees }));
     const shown = { ...options, project: "s\u001B[2Jhop" };
+
+    for (const row of dbs.filter(({ role }) => role === "worktree")) {
+      row.about = { number: null, source: "commit", text: "Add\u001B[2J a sale" };
+    }
+
     const view = tableView(dbs, { ...shown, columns: 200 });
     const odd = dbs.find((row) => row.role === "worktree") as ListedRow;
     const details = detailLines(odd, dbs, { env: null, home: "/home/me", now: NOW, url: "" });
     const texts = [renderList(dbs, shown), view.rows.map(({ text }) => text).join("\n"), details.map(({ value }) => value).join("\n")];
+
+    expect(texts[1]).toContain(String.raw`Add\x1b[2J a sale`);
+    expect([texts[0], texts[2]]).toEqual([0, 2].map(() => expect.stringContaining(String.raw`~/w\x1b[2Jx`)));
+
     for (const text of texts) {
-      expect(text).toContain(String.raw`~/w\x1b[2Jx`);
       expect(text).toContain(String.raw`a\x9b2Jb`);
       expect(text).not.toMatch(/[^\P{Cc}\n]/u);
     }
+
     expect(texts[0].split("\n")[0]).toContain(String.raw`s\x1b[2Jhop`);
     expect(odd).toMatchObject({ path: "/home/me/w\u001B[2Jx" });
   });
@@ -94,6 +103,7 @@ describe("buildTree", () => {
         ],
       })
     );
+
     const text = renderList(dbs, options);
 
     expect(parents(dbs)).toMatchObject({
@@ -102,6 +112,7 @@ describe("buildTree", () => {
       shop_dev_c: "shop_dev_b",
       shop_dev_self: "shop_snapshot",
     });
+
     for (const name of ["shop_dev_a ", "shop_dev_b ", "shop_dev_c ", "shop_dev_self "]) {
       expect(text.split("\n").filter((line) => line.includes(`● ${name}`) || line.includes(`○ ${name}`))).toHaveLength(1);
     }
@@ -109,6 +120,7 @@ describe("buildTree", () => {
 
   it("draws what is known when Postgres or a database's own record leaves something out", () => {
     const dbs = treeOf(input({ catalog: [db("shop_snapshot"), db("shop_dev_a")], checkpoints: [], worktrees: [] }));
+
     expect(dbs.map(({ at, from, name, parent, path, sizeBytes }) => ({ at, from, name, parent, path, sizeBytes }))).toEqual([
       { at: null, from: null, name: "shop_development", parent: null, path: null, sizeBytes: null },
       { at: null, from: null, name: "shop_snapshot", parent: "shop_development", path: null, sizeBytes: 400 * MB },
@@ -118,6 +130,7 @@ describe("buildTree", () => {
 
   it("only takes a directory from a row that has one", () => {
     const [base] = treeOf(input());
+
     expect(worktreeOf(base)).toBe("/home/me/shop");
     expect(() => worktreeOf({ ...base, path: null })).toThrow("no worktree uses shop_development");
   });
@@ -167,6 +180,7 @@ describe("buildTree", () => {
     const clone = { message: "made for a worktree of another clone: /code/x", reason: "clone" } as const;
     const older = { message: "nothing records which clone it was made in", reason: "older" } as const;
     const switched = { message: "its worktree is still there: /code/y", reason: "switched" } as const;
+
     const dbs = treeOf(
       input({
         catalog: [
@@ -184,6 +198,7 @@ describe("buildTree", () => {
         ]),
       })
     );
+
     const text = renderList(dbs, options);
 
     expect(dbs.filter((row) => row.role === "branch").map((row) => [row.name, row.orphan, row.doubt])).toEqual([
@@ -192,6 +207,7 @@ describe("buildTree", () => {
       ["shop_dev_theirs", false, clone],
       ["shop_dev_unjudged", false, null],
     ]);
+
     expect(lineOf(text, "shop_dev_theirs")).toMatch(/no worktree here · created 5m ago +other clone$/);
     expect(lineOf(text, "shop_dev_older")).toMatch(/no worktree here · created 5m ago +unclear$/);
     expect(lineOf(text, "shop_dev_switched")).toMatch(/search was deleted or renamed · created 5m ago +left over$/);
@@ -202,6 +218,7 @@ describe("buildTree", () => {
 describe("a branch with a database of its own in the primary checkout", () => {
   const ID = "br_aaaaaaaaaaaa@/home/me/shop/.git";
   const made = { worktreeBranch: "search", worktreeBranchId: ID, worktreePath: "/home/me/shop", worktreeToken: ID };
+
   const tree = (branch: string, token: string | null, branches = ["main", "search"]): TreeDb[] =>
     treeOf(
       input({
@@ -224,6 +241,7 @@ describe("a branch with a database of its own in the primary checkout", () => {
 
   it("is not checked out while the checkout is on another one, and an orphan once it is deleted", () => {
     const text = renderList(tree("main", null), options);
+
     expect(lineOf(text, "shop_dev_search")).toMatch(/search · not checked out$/);
     expect(lineOf(text, "shop_development")).toContain("main · ~/shop");
 
@@ -275,6 +293,7 @@ describe("worktrees without a database of their own", () => {
       ["spike/search", "shop_development", false, false],
       [null, "shop_development", false, false],
     ]);
+
     // No database can have such a name: core refuses it before any SQL is built from it.
     for (const row of rows) {
       expect(() => assertSafeIdentifier("database", row.name)).toThrow(/invalid database/);
@@ -300,8 +319,8 @@ describe("worktrees without a database of their own", () => {
   it("say what they use in the view's status column", () => {
     const { rows } = tableView(tree(), { ...options, columns: 100 });
 
-    expect(rows.find((row) => row.db.branch === "fix/typo")?.text).toMatch(/├─ ○ fix\/typo +– +– +uses base +~\/shop-typo$/);
-    expect(rows.find((row) => row.db.branch === "spike/search")?.text).toMatch(/○ spike\/search +– +– +not chosen yet +~\/shop-spike$/);
+    expect(rows.find((row) => row.db.branch === "fix/typo")?.text).toMatch(/├─ ○ fix\/typo +– +– +uses base +–$/);
+    expect(rows.find((row) => row.db.branch === "spike/search")?.text).toMatch(/○ spike\/search +– +– +not chosen yet +–$/);
   });
 
   it("are listed with every other linked worktree, each with its database", () => {
@@ -319,7 +338,7 @@ describe("worktrees without a database of their own", () => {
 });
 
 describe("renderList", () => {
-  const full = (): TreeDb[] => {
+  const full = (onBase = ["1"]): TreeDb[] => {
     const dbs = treeOf({
       catalog: [
         db("shop_development", {}, 412),
@@ -342,8 +361,10 @@ describe("renderList", () => {
         worktree("hotfix", "/srv/shop-hotfix"),
       ],
     });
+
     const migrated = (name: string, applied: string[]): void => {
       const target = dbs.find((row) => row.name === name);
+
       if (target) {
         target.migrations = {
           ...assessMigrationStatus({ applied, mainOnDisk: ["1"], worktreeOnDisk: ["1"] }),
@@ -351,8 +372,11 @@ describe("renderList", () => {
         };
       }
     };
+
+    migrated("shop_development", onBase);
     migrated("shop_dev_feature_add_sale", ["1"]);
     migrated("shop_dev_hotfix", ["1", "2"]);
+
     return dbs;
   };
 
@@ -374,22 +398,35 @@ describe("renderList", () => {
     );
   });
 
+  it("says of the base only what is wrong with its migrations", () => {
+    const base = (applied: string[]) => lineOf(renderList(full(applied), options), "shop_development ");
+
+    expect(base(["1"])).toMatch(/~\/shop$/);
+    expect(base([])).toMatch(/~\/shop +⚠ 1 pending$/);
+    expect(base(["1", "2"])).toMatch(/~\/shop +▲ 1 not on main$/);
+  });
+
   it("counts the databases it doesn't list, and says below the list what they take", () => {
     const startCopies = [
       { name: "start_shop_development_1a2b", sizeBytes: 100 * 1024 ** 2, usedBy: ["shop_dev_feature_add_sale", "shop_dev_old"] },
       { name: "start_shop_development_3c4d", sizeBytes: null, usedBy: [] },
     ];
+
     const lines = renderList(full(), { ...options, startCopies }).split("\n");
+
     expect(lines[0]).toMatch(/ 8 databases, 2 checkpoints {2}· {2}2\.9 GB$/);
     expect(lines.at(-1)).toBe("Not listed: shop_snapshot and 2 more copies (512 MB), which Branchkit needs for new databases and merges");
     const one = renderList(full(), { ...options, startCopies: startCopies.slice(0, 1) });
+
     expect(one.split("\n").at(-1)).toContain("shop_snapshot and 1 more copy (512 MB)");
   });
 
   it("knows a snapshot that base has written rows past", () => {
     const at = { baseWrites: "100", snapshotAt: ago(120) };
+
     const tree = (baseWrites: string) =>
       treeOf(input({ catalog: [{ ...db("shop_development"), writes: baseWrites }, db("shop_snapshot", at)] }));
+
     const snapshot = (rows: TreeDb[]) => rows.find((row) => row.role === "snapshot");
 
     expect(snapshot(tree("100"))?.freshness).toMatchObject({ state: "fresh" });

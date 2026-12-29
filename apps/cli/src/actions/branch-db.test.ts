@@ -29,14 +29,18 @@ let events: string[];
 
 const git = (...args: string[]): string => {
   const out = execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+
   clearGitCaches();
+
   return out;
 };
+
 const here = (path = repo): Promise<Checkout> => readCheckout(context.ctx, path);
 const env = (path: string, file = ".env"): string => readFileSync(join(path, file), "utf8");
 
 function worktree(name: string): string {
   git("worktree", "add", "-q", "-b", name, join(dir, name));
+
   return join(dir, name);
 }
 
@@ -50,6 +54,7 @@ beforeEach(() => {
   pg = new FakePg();
   pg.dbs.add("shop_development");
   events = [];
+
   context = {
     allowRemote: false,
     connectionStringForDb: urlOf,
@@ -75,6 +80,7 @@ describe("createBranchDb", () => {
   it("makes one for a worktree and points its env file there, and says when it was there already", async () => {
     const path = worktree("feat");
     const made = await createBranchDb(context, await here(path));
+
     expect(made).toMatchObject({ database: "shop_dev_feat", existing: null, needsHook: false, url: urlOf("shop_dev_feat") });
     expect(await here(path)).toMatchObject({ dbName: "shop_dev_feat", state: "own" });
     expect(env(path, ".env.local")).toContain(urlOf("shop_dev_feat"));
@@ -100,10 +106,13 @@ describe("createBranchDb", () => {
     const refusal = `refusing to use "shop_dev_fix_tax": it belongs to the worktree at ${first} (fix/tax), whose branch derives the same name`;
     // Both saw that there was none yet.
     const [one, two] = [await here(first), await here(second)];
+
     const withLock = async <T>(_key: string, fn: () => Promise<T>): Promise<T> => {
       await createBranchDb(context, one, opts);
+
       return fn();
     };
+
     await expect(createBranchDb({ ...context, ctx: { ...context.ctx, withLock } }, two)).rejects.toThrow(refusal);
     await expect(createBranchDb(context, two)).rejects.toThrow(refusal);
     expect(existsSync(join(second, ".env.local"))).toBe(false);
@@ -111,8 +120,10 @@ describe("createBranchDb", () => {
 
   it.each(["new", "reset"])("%s takes over the database of a worktree that is gone, for another one on its branch", async (verb) => {
     const path = worktree("feat");
+
     await createBranchDb(context, await here(path));
     const before = pg.comments.get("shop_dev_feat")?.worktreeToken;
+
     git("worktree", "remove", "--force", path);
     git("worktree", "add", "-q", path, "feat");
 
@@ -126,6 +137,7 @@ describe("createBranchDb", () => {
 
   const BASE_LINE = `DATABASE_URL=${urlOf("shop_development")}\n`;
   const OTHER_LINE = "DATABASE_URL=postgresql://example.com:5432/other\n";
+
   it.each([
     ["a plain .env", { ".env": BASE_LINE }, ".env"],
     ["a .env that git tracks", { ".env": BASE_LINE }, ".env.local", ".env"],
@@ -139,12 +151,15 @@ describe("createBranchDb", () => {
       for (const [file, text] of Object.entries(files)) {
         writeFileSync(join(repo, file), text);
       }
+
       if (tracked) {
         git("add", "-f", tracked);
       }
+
       git("switch", "-q", "-c", "feat");
       expect(await envFileFor(context)).toBe(expected);
       const { envFile } = await createBranchDb(context, await here());
+
       expect(envFile).toBe(join(repo, expected));
       expect(env(repo, expected)).toContain(urlOf("shop_dev_feat"));
       expect(await envFileFor(context)).toBe(expected);
@@ -163,6 +178,7 @@ describe("createBranchDb", () => {
   it("leaves a branch in the primary checkout on the base when it fails", async () => {
     git("switch", "-q", "-c", "feat");
     const checkout = await here();
+
     await expect(createBranchDb(context, checkout, { from: "shop_dev_gone" })).rejects.toThrow();
     expect(await here()).toMatchObject({ dbName: null, state: "primary" });
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
@@ -197,6 +213,7 @@ describe("what is done to one that is there", () => {
 
   it("is refused once that was dropped, so that a reset does not undo a choice for the base", async () => {
     const path = worktree("feat");
+
     await createBranchDb(context, await here(path));
     await dropBranchDb(context, "shop_dev_feat");
     await expect(resetBranchDb(context, "shop_dev_feat", path)).rejects.toThrow("does not use shop_dev_feat any more");
@@ -213,10 +230,13 @@ describe("what is done to one that is there", () => {
   ])("leaves a database of the user alone that is named like a branch's, in %s", async (_where, copied, comment) => {
     const path = worktree("feat");
     const mine = `DATABASE_URL=${urlOf("shop_dev_old")}\nDIRECT_URL=${urlOf("shop_development")}\nTEST_DATABASE_URL=${urlOf("shop_dev_test")}\n`;
+
     pg.dbs.add("shop_dev_test");
+
     if (comment !== null) {
       pg.comments.set("shop_dev_test", comment);
     }
+
     writeFileSync(join(copied ? path : repo, ".env"), mine);
     const pointed = (): string => env(path, copied ? ".env" : ".env.local");
 
@@ -228,6 +248,7 @@ describe("what is done to one that is there", () => {
 
     await dropBranchDb(context, "shop_dev_feat");
     const { changed, left } = await chooseBase(context, await here(path));
+
     expect([...changed.flatMap(({ keys }) => keys), ...left.map(({ key }) => key)]).not.toContain("TEST_DATABASE_URL");
     expect(pointed()).toContain(`DIRECT_URL=${urlOf("shop_development")}\n`);
     expect(env(path, ".env.local")).not.toContain("TEST_DATABASE_URL");
@@ -237,12 +258,14 @@ describe("what is done to one that is there", () => {
   it("leaves a test database alone that a test run still has to make, and not a dropped branch database", async () => {
     const path = worktree("feat");
     const tests = `DATABASE_URL=${urlOf("shop_dev_test")}\nDIRECT_URL=${urlOf("shop_development")}\nOLD_URL=${urlOf("shop_dev_old")}\n`;
+
     writeFileSync(join(path, ".env.test"), tests);
     writeFileSync(join(path, ".env"), `TEST_DATABASE_URL=${urlOf("shop_dev_test_2")}\n`);
     writeFileSync(join(path, ".env.local"), `DATABASE_URL=${urlOf("shop_dev_old")}\n`);
 
     await createBranchDb(context, await here(path));
     const own = urlOf("shop_dev_feat");
+
     expect(env(path, ".env.test")).toBe(`DATABASE_URL=${urlOf("shop_dev_test")}\nDIRECT_URL=${own}\nOLD_URL=${own}\n`);
     expect(env(path)).toBe(`TEST_DATABASE_URL=${urlOf("shop_dev_test_2")}\n`);
     expect(env(path, ".env.local")).toBe(`DATABASE_URL=${own}\n`);
@@ -261,9 +284,11 @@ describe("what is done to one that is there", () => {
 
   it("a reset does not touch the snapshot when the env file can't be written", async () => {
     const path = worktree("feat");
+
     await createBranchDb(context, await here(path));
     git("-C", path, "add", "-f", ".env.local");
     const before = pg.sqlLog.length;
+
     await expect(resetBranchDb(context, "shop_dev_feat", path, { fresh: true })).rejects.toThrow("refusing to write the connection string");
     expect(pg.sqlLog.slice(before).filter((sql) => /CREATE|DROP|RENAME/.test(sql))).toEqual([]);
   });
@@ -289,6 +314,7 @@ describe("what is done to one that is there", () => {
 
   it("choosing the base is refused while there is one", async () => {
     const path = worktree("feat");
+
     await chooseBase(context, await here(path));
     expect(await here(path)).toMatchObject({ state: "base" });
     await createBranchDb(context, await here(path));
@@ -299,11 +325,13 @@ describe("what is done to one that is there", () => {
 describe("in a repository that was moved, after the branch of a database was renamed", () => {
   beforeEach(async () => {
     const path = worktree("feat");
+
     await createBranchDb(context, await here(path));
     git("worktree", "remove", "--force", path);
     git("branch", "-m", "feat", "login");
     git("branch", "-c", "login", "copy");
   });
+
   const move = (): void => {
     renameSync(repo, join(dir, "repo-2"));
     repo = join(dir, "repo-2");
@@ -314,7 +342,9 @@ describe("in a repository that was moved, after the branch of a database was ren
     git("branch", "-D", "copy");
     move();
     const path = worktree("next");
+
     writeFileSync(join(path, ".env.local"), `DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
+
     expect((await otherSettings({ ...context, worktreePath: path }, "shop_dev_next")).settings).toMatchObject([
       { branch: "login", database: "shop_dev_feat" },
     ]);
@@ -323,6 +353,7 @@ describe("in a repository that was moved, after the branch of a database was ren
   // Nothing tells which of the two was renamed: that must stay so when one of them gets a database.
   it.each(["a worktree", "the primary checkout"])("does not give it to a copy of that branch when that gets one in %s", async (where) => {
     move();
+
     if (where === "a worktree") {
       git("worktree", "add", "-q", join(dir, "login"), "login");
       expect(await createBranchDb(context, await here(join(dir, "login")))).toMatchObject({ database: "shop_dev_login" });
@@ -330,6 +361,7 @@ describe("in a repository that was moved, after the branch of a database was ren
       git("switch", "-q", "login");
       await expect(createBranchDb(context, await here())).rejects.toThrow("could not record the database of login");
     }
+
     git("worktree", "add", "-q", join(dir, "copy"), "copy");
     expect(await here(join(dir, "copy"))).toMatchObject({ dbName: "shop_dev_copy", state: "undecided" });
   });

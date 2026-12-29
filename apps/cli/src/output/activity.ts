@@ -31,29 +31,38 @@ export function applyEvent(activity: Activity, event: WorktreeOpEvent): boolean 
     case "step:start":
       activity.steps.push({ done: false, id: event.step ?? event.data, label: event.data });
       activity.progress = null;
+
       return true;
     case "step:done": {
       const step = activity.steps.findLast((candidate) => candidate.id === (event.step ?? event.data) && !candidate.done);
+
       if (step) {
         step.done = true;
       }
+
       activity.progress = null;
+
       return true;
     }
     case "progress":
       activity.progress = { bytes: event.bytes ?? 0, text: event.data, totalBytes: event.totalBytes ?? null };
+
       return true;
     case "error":
       activity.failure = event.data;
+
       return false;
     default:
       if (/^(?:warning|note):/.test(event.data)) {
         activity.warning = event.data;
+
         return true;
       }
+
       if (/^pg_(dump|restore): error: /.test(event.data)) {
         activity.toolError = event.data;
       }
+
       return false;
   }
 }
@@ -63,11 +72,12 @@ const BAR_WIDTH = 20;
 /** `████████░░░░░░░░░░░░`, never full before the copy is done (the total is an estimate). */
 export function progressBar(bytes: number, totalBytes: number): string {
   const filled = Math.min(BAR_WIDTH - 1, Math.floor((bytes / totalBytes) * BAR_WIDTH));
+
   return `${"█".repeat(filled)}${"░".repeat(BAR_WIDTH - filled)}`;
 }
 
 /** At most this many running actions get a busy line each; the rest are counted on the last. */
-export const MAX_BUSY_LINES = 4;
+const MAX_BUSY_LINES = 4;
 
 /** How far the current step of an action is, as far as that is known: `████░░ 12 MB / ~40 MB (30%)`, `table 12 of 64: orders`. */
 export function howFar({ progress }: Activity): string {
@@ -79,6 +89,7 @@ function busyLine(activity: Activity, now: number): string {
   const step = activity.steps.findLast((candidate) => !candidate.done)?.label ?? activity.title;
   const far = howFar(activity);
   const warning = activity.warning ? `  ${activity.warning}` : "";
+
   return `${loadingLine(far === "" ? step : `${step}  ${far}`, activity.startedAt, now)}${warning}`;
 }
 
@@ -86,9 +97,11 @@ function busyLine(activity: Activity, now: number): string {
 export function busyLines(activities: Activity[], now: number): string[] {
   const shown = activities.length > MAX_BUSY_LINES ? activities.slice(0, MAX_BUSY_LINES - 1) : activities;
   const lines = shown.map((activity) => busyLine(activity, now));
+
   if (shown.length < activities.length) {
     lines.push(`  (+${activities.length - shown.length} more running)`);
   }
+
   return lines;
 }
 
@@ -97,5 +110,6 @@ export function failureText(error: unknown, activity: Activity = startActivity("
   const message = messageOf(error);
   const reason = activity.toolError && /exited with code/.test(message) ? ` — ${activity.toolError}` : "";
   const recovery = activity.failure === null ? "" : ` — ${activity.failure}`;
+
   return escapedLines(`error: ${message}${reason}${recovery}`);
 }

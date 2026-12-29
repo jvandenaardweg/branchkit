@@ -5,11 +5,13 @@ import { waitForApp } from "./check";
 
 describe("waitForApp", () => {
   const soon = (): number => Date.now() + 5000;
+
   /** What it ends on when it sees these, one after the other, and how many of them it looked at. */
   async function after(states: Verdict["state"][], deadline = soon()): Promise<[Verdict["state"], number]> {
     let looks = 0;
     const look = (): Promise<Verdict> => Promise.resolve({ clients: [], state: states[looks++], wrong: [] });
     const { state } = await waitForApp(look, deadline);
+
     return [state, looks];
   }
 

@@ -14,7 +14,7 @@ export const SHOP = `
 /** What `merge` sends before it moves the counters, for what an earlier one left, and right after that. */
 export const SETTLES = /DELETE FROM branchkit_merge\.reserving/;
 
-export interface Shops {
+interface Shops {
   /** Run `sql` in the server's own database. */
   admin(sql: string): Promise<Row[]>;
   server: { url: string };
@@ -44,6 +44,7 @@ export function useShops(): Shops {
   return {
     async admin(sql) {
       const client = await connect(server.url, "postgres");
+
       try {
         return (await client.query<Row>(sql)).rows;
       } finally {
@@ -53,7 +54,9 @@ export function useShops(): Shops {
     server,
     async shop(schema = "") {
       const databases = await MergeDatabases.create(server.url, `merge_${process.pid}_${made.length}`, SHOP + schema);
+
       made.push(databases);
+
       return databases;
     },
   };

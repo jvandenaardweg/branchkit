@@ -17,7 +17,7 @@ import { escaped, plural } from "../output/text";
 import { decidedDb, holderOf, onBranch, pointBack, sameBranch } from "./target";
 
 /** Every connection to the server, as both ends of it see them now. */
-export interface Connections {
+interface Connections {
   backends: Backend[];
   sockets: ClientSocket[];
 }
@@ -26,10 +26,12 @@ export interface Connections {
 export async function lookAtConnections({ connectionStringForDb, ctx, naming }: CliContext): Promise<Connections> {
   const baseUrl = connectionStringForDb(naming.baseDbName);
   const targets = connectionTargets(baseUrl) as ConnectionTargets;
+
   const [sockets, backends] = await Promise.all([
     listClientSockets(pgConnectionParams(baseUrl).port, isLocalTargets(targets)),
     listBackends(ctx.connector),
   ]);
+
   return { backends, sockets };
 }
 
@@ -41,9 +43,12 @@ export async function judgeApps(
   { backends, sockets }: Connections
 ): Promise<Verdict> {
   const { naming, worktreePath } = context;
+
   const isBranchName = (database: string): boolean =>
     database !== expected && database !== naming.baseDbName && isProjectDb(naming, database);
+
   const others = await othersOf(context, backends.map(({ database }) => database).filter(isBranchName));
+
   return judge({
     backends,
     checkouts: [worktreePath, ...checkouts],
@@ -59,15 +64,18 @@ const CHECK_INTERVAL_MS = 250;
 /** What `look` sees once an app has connected, or at `deadline`. */
 export async function waitForApp(look: () => Promise<Verdict>, deadline: number): Promise<Verdict> {
   let seen = await look();
+
   while (seen.state === "none" && Date.now() < deadline) {
     await sleep(CHECK_INTERVAL_MS);
     seen = await look();
   }
+
   if (seen.state === "unknown" || seen.state === "wrong") {
     // It can be connecting right now, and only after that the server says to what.
     await sleep(CHECK_INTERVAL_MS);
     seen = await look();
   }
+
   return seen;
 }
 
@@ -82,10 +90,13 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
     const expected = await decidedDb(target, io);
     const deadline = Date.now() + (opts.wait ?? 0) * 1000;
     const listed = listWorktreesWithTokens(mainWorktreeRoot).then((worktrees) => worktrees.map(({ path }) => path));
+
     const look = async (): Promise<Verdict> => {
       const [connections, checkouts] = await Promise.all([lookAtConnections(target), listed]);
+
       return judgeApps(target, expected, checkouts, connections);
     };
+
     const looked = opts.wait
       ? whileLoading(
           io,
@@ -93,16 +104,19 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
           () => waitForApp(look, deadline)
         )
       : look();
+
     // What the env files say, for the next app that starts: an earlier one may have been told otherwise. They can be changed during a wait.
     const said = opts.wait ? looked.then(() => otherSettings(target, expected)) : otherSettings(target, expected);
     const [verdict, { here, settings }] = await Promise.all([looked, said]);
     const holder = holderOf(target);
+
     const answer = {
       none: `nothing in ${worktree} is connected to this server — start your app, or open a page of it that reads the database: an app can run without a connection until it needs one. \`${sameBranch("check", target)} --wait 30\` waits for that`,
       ok: `${expected} is what ${holder} really uses`,
       unknown: `${holder} is connected, but the server hides which connection is whose (Postgres in a container does) and ${expected} is not the only database in use — stop the other apps, or start this one with \`branchkit run <command>\``,
       wrong: `${holder} uses ${verdict.wrong.join(", ")}, not ${expected} — run \`${sameBranch(expected === naming.baseDbName ? "use-base" : "new", target)}\` and restart the app, or start it with \`branchkit run <command>\``,
     }[verdict.state];
+
     const lines = [
       `${verdict.state === "ok" ? "✓" : "✗"} ${escaped(answer)}`,
       ...verdict.clients.map(
@@ -112,12 +126,14 @@ export function runCheck(globals: Globals, io: Io, name: string | undefined, opt
       ...otherBranchLines(here, settings, name).map((line) => `  ${escaped(line)} — ${pointBack(expected, naming.baseDbName, target)}`),
       ...settings.filter((ref) => ref.branch === null).map((ref) => escaped(`  ${ref.key} in ${ref.file} leads to ${ref.database}`)),
     ];
+
     print(
       globals,
       io,
       { clients: verdict.clients, database: expected, settings, state: verdict.state, wrong: verdict.wrong },
       lines.join("\n")
     );
+
     return verdict.state === "ok" ? 0 : 1;
   });
 }

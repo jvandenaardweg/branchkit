@@ -115,6 +115,7 @@ function Button({
 }: ButtonProps) {
   const resolvedSize = square && size && size in SQUARE_SIZES ? SQUARE_SIZES[size as keyof typeof SQUARE_SIZES] : size;
   const spinnerSize = resolvedSize ? SPINNER_SIZES[resolvedSize] : undefined;
+
   return (
     <ButtonPrimitive
       aria-busy={loading || undefined}

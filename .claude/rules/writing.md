@@ -35,7 +35,8 @@ Everything else has one home, and the other places link to it:
 | How to do one thing, with an example | a page in `docs/` |
 | Commands that people use every day | `docs/commands.md` |
 | Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
-| Building and releasing | `CONTRIBUTING.md` |
+| Working on the code, the commit format and releasing | `CONTRIBUTING.md` |
+| Building the CLI or the desktop app | `apps/cli/README.md` or `apps/desktop/README.md` |
 
 - **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
   those are hard to read on a phone. To add something, move something else to `docs/`. It changes only when the

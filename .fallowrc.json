@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "entry": ["apps/desktop/src/cli/index.ts", "apps/www/cloudflare.config.ts", "scripts/demo/*.mjs"],
+  "ignorePatterns": ["tests/fixtures/**"],
+  "includeEntryExports": true,
+  "ignoreExports": [
+    { "file": "packages/ui/src/components/**", "exports": ["*"] },
+    { "file": "**/*.gen.ts", "exports": ["*"] },
+    { "file": "apps/www/cloudflare.config.ts", "exports": ["default"] },
+    { "file": "apps/desktop/src/shared/api.ts", "exports": ["AssertContractKeysAreIpcChannels"] },
+    { "file": "apps/desktop/src/renderer/src/routes/**", "exports": ["*"] }
+  ],
+  "health": { "maxCognitive": 25 },
+  "rules": {
+    "unused-file": "error",
+    "high-cognitive-complexity": "error",
+    "high-cyclomatic-complexity": "off",
+    "high-crap-score": "off"
+  },
+  "audit": { "gate": "new-only", "duplication": false, "css": false }
+}

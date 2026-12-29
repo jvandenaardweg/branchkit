@@ -25,7 +25,6 @@ import { getConfigStore } from "./store";
 // The file-shape contract lives in @branchkit/node (the CLI reads it there); only the
 // electron-dependent writer lives here.
 export { CLI_PROJECTS_FILENAME };
-export type { CliProjectEntry, CliProjectsFile } from "@branchkit/node/cli-projects";
 
 /** Pure projection of project summaries to the CLI file shape (no secrets by construction). */
 export function buildCliProjectsFile(projects: ProjectSummary[]): CliProjectsFile {
@@ -45,6 +44,7 @@ export function buildCliProjectsFile(projects: ProjectSummary[]): CliProjectsFil
 export function syncCliProjectsFile(): void {
   try {
     const file = buildCliProjectsFile(getConfigStore().list());
+
     writeFileSync(join(app.getPath("userData"), CLI_PROJECTS_FILENAME), `${JSON.stringify(file, null, 2)}\n`);
   } catch (error) {
     // A failed export must never break a project mutation; the CLI falls back to

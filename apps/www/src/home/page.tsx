@@ -7,7 +7,7 @@ import { Demo } from "./demo";
 import { FromBlog } from "./from-blog";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
-import { CopyButton, DOCS, External, Footer, Install, Logo } from "./parts";
+import { CopyButton, DOCS, External, Footer, Install } from "./parts";
 import {
   AskPicture,
   CheckPicture,
@@ -25,6 +25,7 @@ import {
   SkillPicture,
 } from "./pictures";
 import { startHome } from "./start";
+import { TopBar } from "./top-bar";
 
 const SKILL = `${REPO}/blob/main/apps/cli/skill/SKILL.md`;
 
@@ -293,30 +294,16 @@ function Skill() {
   );
 }
 
-/** The markup is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
+/** The markup under the top bar is static: `startHome` plays the pictures and handles the buttons, and React never renders it again. */
 export function HomePage() {
   useEffect(startHome, []);
+
   return (
     <>
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="top at-top">
-        <a className="brand" href="#top" aria-label="Branchkit, back to top">
-          <Logo />
-          Branchkit
-        </a>
-        <External className="gh docs" href={DOCS}>
-          Docs
-        </External>
-        <a className="nav" href="/blog">
-          Blog
-        </a>
-        <External className="gh" href={REPO}>
-          <span>View on&nbsp;</span>GitHub
-        </External>
-        <CopyButton kind="prompt" place="header" />
-      </header>
+      <TopBar path="/" />
       <main id="main">
         <Hero />
         <div className="body">

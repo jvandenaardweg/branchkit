@@ -71,7 +71,7 @@ export interface ActionServicePorts {
   snapshotRuns: Pick<typeof snapshotRuns, "fail" | "start" | "succeed">;
 }
 
-export interface RunProjectActionArgs {
+interface RunProjectActionArgs {
   /**
    * Overrides the default per-kind completion notification (auto-provision runs
    * bring their own copy). Return null to stay silent for that outcome.
@@ -98,9 +98,12 @@ export function createActionService(ports: ActionServicePorts): ActionService {
   async function runProjectActionImpl({ projectId, runId, request, onEvent, notify }: RunProjectActionArgs): Promise<ActionResult> {
     const notifier = notify ?? ((result: ActionResult) => ports.notificationFor(request.kind, result.code));
     const project = ports.getProject(projectId);
+
     if (!project) {
       const error = `project not found: ${projectId}`;
+
       emitFailure(onEvent, error);
+
       return { code: 1, error };
     }
 
@@ -114,16 +117,21 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     const conflict = isGitOnly(request.kind)
       ? undefined
       : [...runControllers.values()].find((run) => run.projectId === projectId && !isGitOnly(run.kind));
+
     if (conflict) {
       const error = `another action (${conflict.kind}) is already running for this project — wait for it to finish`;
+
       emitFailure(onEvent, error);
       const result: ActionResult = { code: 1, error };
+
       ports.showNotification(notifier(result));
+
       return result;
     }
 
     const connectionString = project.baseConnectionString;
     const controller = new AbortController();
+
     runControllers.set(runId, { controller, kind: request.kind, projectId });
 
     // Pre-abort any running data-diff compute: a promote/drop terminates its
@@ -137,11 +145,13 @@ export function createActionService(ports: ActionServicePorts): ActionService {
     // alone would show it as missing mid-rebuild), and re-push immediately — the poll
     // is 8s. Which kinds qualify is decided once, in snapshotRebuildKind.
     const rebuildKind = snapshotRebuildKind(request.kind);
+
     if (rebuildKind) {
       // Promote carries its source so the canvas can animate worktree → base.
       ports.snapshotRuns.start(projectId, rebuildKind, runId, request.kind === "promote" ? request.worktreePath : undefined);
       ports.refreshTopology();
     }
+
     // Flipped by core the moment the snapshot DB is actually dropped for rebuild.
     // Failures before that (connection probe, promote safety refusals, a promote dying
     // while replacing base) leave the snapshot intact — they must not be recorded as a
@@ -177,6 +187,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
           await client.query("SELECT 1;");
         });
       }
+
       const deps: RunActionDeps = {
         ctx,
         injection: project.injection,
@@ -187,15 +198,21 @@ export function createActionService(ports: ActionServicePorts): ActionService {
         connectionStringForDb: (database) => ports.connectionStringForDb(connectionString, database),
         fetchOrigin: () => ports.fetchOriginForProject(project.id, project.repoDir),
       };
+
       await ports.runAction(deps, request, onEvent, controller.signal);
+
       if (rebuildKind) {
         ports.snapshotRuns.succeed(projectId, runId);
       }
+
       const result: ActionResult = { code: 0 };
+
       ports.showNotification(notifier(result));
+
       return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : "action failed";
+
       if (rebuildKind) {
         if (snapshotMutationStarted) {
           ports.snapshotRuns.fail(projectId, runId, message);
@@ -205,9 +222,12 @@ export function createActionService(ports: ActionServicePorts): ActionService {
           ports.snapshotRuns.succeed(projectId, runId);
         }
       }
+
       emitFailure(onEvent, message);
       const result: ActionResult = { code: 1, error: message };
+
       ports.showNotification(notifier(result));
+
       return result;
     } finally {
       runControllers.delete(runId);
@@ -216,6 +236,7 @@ export function createActionService(ports: ActionServicePorts): ActionService {
       // Success AND failure: even a failed promote may have mutated databases,
       // so the poll must requery applied migrations instead of serving its TTL cache.
       ports.clearAppliedMigrationsCache();
+
       if (rebuildKind) {
         ports.refreshTopology();
       }

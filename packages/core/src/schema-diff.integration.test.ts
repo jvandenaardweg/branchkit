@@ -27,8 +27,10 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
     container = await startPostgres(18);
     ({ connector } = serverIn(container));
     const postgres = new URL(container.getConnectionUri()).pathname.slice(1);
+
     for (const db of [BASE, BRANCH]) {
       await run(postgres, `CREATE DATABASE "${db}"`);
+
       await run(
         db,
         `CREATE TYPE status AS ENUM ('open', 'paid');
@@ -43,14 +45,18 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
          CREATE TABLE _prisma_migrations (id int)`
       );
     }
+
     // Settings of the base alone: they change how Postgres writes types, keys and defaults, not what they are.
     await run(BASE, `ALTER DATABASE "${BASE}" SET search_path = app, public; ALTER DATABASE "${BASE}" SET TimeZone = 'Asia/Tokyo'`);
+
     // The same key under another name, and the same column in another place: neither is a difference.
     await run(
       BASE,
       "ALTER TABLE users RENAME CONSTRAINT users_email_key TO users_email_unique; ALTER TABLE users ADD phone text, ADD age int"
     );
+
     await run(BRANCH, "ALTER TABLE users ADD age int, ADD phone text");
+
     await run(
       BRANCH,
       `ALTER TYPE status ADD VALUE 'refunded';
@@ -62,6 +68,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
        CREATE TABLE lines (order_id bigint REFERENCES orders, n int, PRIMARY KEY (order_id, n));
        ALTER TABLE _prisma_migrations ADD extra text`
     );
+
     result = await computeSchemaDiff(connector, BASE, BRANCH);
   }, 120_000);
 
@@ -71,7 +78,9 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
 
   it("reads columns with their type, default and nullability, in table order", () => {
     const orders = table("orders");
+
     expect(orders?.change).toBe("changed");
+
     expect(orders?.columns).toEqual([
       {
         base: { default: null, notNull: false, type: "character varying(80)" },
@@ -95,6 +104,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
       { change: "added", columns: ["user_id"], definition: "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE" },
       { change: "added", columns: ["gross"], definition: "CHECK ((gross > (0)::numeric))" },
     ]);
+
     expect(table("orders")?.indexes).toEqual([
       { change: "added", definition: "btree (lower(note))", unique: true },
       { change: "added", definition: "btree (user_id) WHERE (note <> ''::text)", unique: false },
@@ -122,6 +132,7 @@ suite("schema-diff against a real Postgres (testcontainers)", () => {
     expect(result.diff.enums).toEqual([
       { change: "changed", name: "status", schema: "public", valuesOnlyInBase: [], valuesOnlyInBranch: ["refunded"] },
     ]);
+
     expect(result.tables.map((ref) => ref.table).sort()).toEqual(["lines", "notes", "orders", "parts", "replies", "users"]);
   });
 });

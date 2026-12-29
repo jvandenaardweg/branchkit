@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 
-import { INSTALL, INSTALLS, REPO } from "./commands";
+import { INSTALL, INSTALLS, REPO, WAYS_TO_INSTALL } from "./commands";
 import type { CopyKind } from "./commands";
+import { Glyph } from "./drawing";
 
 export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
 
@@ -20,11 +21,10 @@ export function CopyButton({ kind, place, className }: CopyButtonProps) {
   );
 }
 
-export function External({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+export function External({ children, ...link }: ComponentProps<"a">) {
   return (
     // The referrer stays on: GitHub shows the repo's owner where visitors came from.
-    // oxlint-disable-next-line react/jsx-no-target-blank
-    <a className={className} target="_blank" rel="noopener" href={href}>
+    <a target="_blank" rel="noopener" {...link}>
       {children}
     </a>
   );
@@ -41,9 +41,10 @@ export function Logo() {
 }
 
 /** The install command. Inside its address, it only goes on at the next line after the last slash. */
-export function Command() {
+function Command() {
   const [program, flag, address, ...rest] = INSTALL.split(" ");
   const file = address.lastIndexOf("/") + 1;
+
   return (
     <>
       <span className="program">{program}</span> <span className="stay flag">{flag}</span> {address.slice(0, file)}
@@ -52,6 +53,31 @@ export function Command() {
     </>
   );
 }
+
+/** A flag in the prompt stays in one piece. */
+const Prompt = ({ text }: { text: string }) =>
+  text.split(/(-fsSL)/).map((part, i) =>
+    i % 2 ? (
+      <span className="stay" key={part}>
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
+
+/** The prompt for a coding agent and the command, each with a button to copy it. */
+export const InstallWays = ({ place }: { place: string }) =>
+  WAYS_TO_INSTALL.map((kind) => (
+    <div key={kind}>
+      <p>
+        <Glyph name={kind === "prompt" ? "bot" : "prompt"} />
+        {INSTALLS[kind].name}
+      </p>
+      <code>{kind === "prompt" ? <Prompt text={INSTALLS.prompt.text} /> : <Command />}</code>
+      <CopyButton kind={kind} place={place} className={kind === "install" ? "line" : undefined} />
+    </div>
+  ));
 
 /** How to install it, near the end of every page. */
 export function Install({ place }: { place: string }) {

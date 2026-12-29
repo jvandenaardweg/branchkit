@@ -32,6 +32,7 @@ describe("what is typed", () => {
     ["checkpoint --worktree remove delete x", "checkpoint --worktree remove rm x"],
   ])("%s is %s", (typed, meant) => {
     const { argv, note } = understood(typed.split(" "));
+
     expect(argv.join(" ")).toBe(meant);
     expect(note).toMatch(/^`.*` is the same as `.*`$/);
   });

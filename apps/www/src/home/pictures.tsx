@@ -38,6 +38,7 @@ function OverviewWide() {
       <Dash d="M620 0V141M620 382V470M-144 235H526M1384 235H714M330 0V70M330 208V296M330 470V436M910 0V70M910 208V296M910 470V436" />
       {SPOTS.map(({ app, x, y, side, at }) => {
         const [start, near, far, page] = [620 + side * 94, x - side * 52, x + side * 52, x + side * 158];
+
         return (
           <g key={app}>
             <Wire
@@ -163,12 +164,14 @@ export function SharedDatabase() {
         const edge = i === 1 ? 184.7 : 186;
         const down = `M${x} 120C${x} 162 ${end} 140 ${end} ${edge}`;
         const breaks = 1.6 + i * 0.15;
+
         const before = (
           <>
             <Branch name={name} x={x} />
             <Wire d={down} ink="w" at={0.2 + i * 0.15} takes={0.4} />
           </>
         );
+
         return i === 0 ? (
           <g key={name}>
             {before}
@@ -327,6 +330,7 @@ export function DiffPicture() {
         {PRODUCTS.map(({ name, price, sale }, i) => {
           const y = 78 + 37 * i;
           const at = 0.5 + (i - 1) * 0.7;
+
           return (
             <g key={name}>
               {sale && (
@@ -396,6 +400,7 @@ export function MergePicture() {
           const y = 83 + 32 * i;
           const at = 0.55 + (i - 1) * 0.8;
           const before = <Product name={name} price={price} y={y} ink="w" />;
+
           return sale ? (
             <g key={name}>
               <Gone at={at}>{before}</Gone>
@@ -426,6 +431,7 @@ const TASKS = [
   { name: "fix-tax", y: 140 },
   { name: "new-cart", y: 220 },
 ];
+
 const Answer = ({ own, shared }: { own: ReactNode; shared: ReactNode }) => (
   <>
     <g className="if-own">{own}</g>
@@ -439,6 +445,7 @@ export function AskPicture() {
     TASKS.map(({ name, y }) => (
       <Wire key={name} d={`M280 ${from}C348 ${from} 336 ${y} 404 ${y}H412`} ink={ink} at={1.2} takes={132 / PACE} />
     ));
+
   return (
     <figure className="ask">
       <Picture size={[412, 280]}>
@@ -520,6 +527,7 @@ const End = ({ y, ink, at }: { y: number; ink: "g" | "r"; at: number }) => (
     </Appear>
   </>
 );
+
 const Broken = ({ x, size, at }: { x: number; size: number; at: number }) => (
   <>
     <Lit at={at} ink="r">
@@ -590,6 +598,7 @@ function SkillLines({ size, className, x, to, tile }: { size: [number, number]; 
   const middle = size[1] / 2;
   const [start, end] = [x + tile / 2, to - 20];
   const bend = (end - start) * 0.55;
+
   return (
     <Picture size={size} className={className}>
       <Dash d={`M-108 ${middle}H${x - tile / 2}M${x} 0V${middle - tile / 2}M${x} ${middle + tile / 2 + 34}V${size[1]}`} />
@@ -598,6 +607,7 @@ function SkillLines({ size, className, x, to, tile }: { size: [number, number]; 
         const takes = Math.hypot(end - start, y - middle) / PACE;
         const at = 0.3 + takes;
         const [w, h] = [width * 0.56, height * 0.56];
+
         return (
           <g key={name}>
             <Wire d={`M${start} ${middle}C${start + bend} ${middle} ${end - bend} ${y} ${end} ${y}`} ink="w" at={0.3} takes={takes} />
@@ -625,4 +635,105 @@ export const SkillPicture = () => (
     <SkillLines className="wide" size={[826, 356]} x={200} to={516} tile={96} />
     <SkillLines className="narrow" size={[358, 336]} x={58} to={190} tile={72} />
   </>
+);
+
+/* ---------- In the menu Product of the top bar. They don't move, and their dashed lines go on to the sides of a wider cell. ---------- */
+
+const MENU: [number, number] = [300, 184];
+
+/** One dev database, and a copy for two branches. */
+export const BranchesInMenu = () => (
+  <Picture size={MENU} still>
+    <Dash d="M-200 78H20M52 -60V46M52 138V260M222 -60V12M222 168V260M246 36H500M246 120H500" />
+    {[36, 120].map((y) => (
+      <path key={y} className="g" d={`M84 78C146 78 136 ${y} 198 ${y}`} />
+    ))}
+    <DatabaseTile x={52} y={78} size={64} ink="w" />
+    <Dot x={84} y={78} ink="w" />
+    <Label x={52} y={130} ink="w">
+      main
+    </Label>
+    {[
+      { name: "add-sale", y: 36 },
+      { name: "new-cart", y: 120 },
+    ].map(({ name, y }) => (
+      <g key={name}>
+        <DatabaseTile x={222} y={y} size={48} ink="g" />
+        <Dot x={198} y={y} ink="g" />
+        <Label x={222} y={y + 40} ink="w">
+          {name}
+        </Label>
+      </g>
+    ))}
+  </Picture>
+);
+
+/** Three agents at work, each on a database of its own. */
+export const AgentsInMenu = () => (
+  <Picture size={MENU} still>
+    {TASKS.map(({ name }, i) => {
+      const x = 50 + i * 100;
+
+      return (
+        <g key={name}>
+          <Dash d={`M${x} -60V16M${x} 170V260`} />
+          <path className="g" d={`M${x} 60V94`} />
+          <IconTile icon="bot" x={x} y={38} size={44} ink="w" />
+          <DatabaseTile x={x} y={118} size={48} ink="g" />
+          <Dot x={x} y={60} ink="w" />
+          <Dot x={x} y={94} ink="g" />
+          <Label x={x} y={162} ink="w">
+            {name}
+          </Label>
+        </g>
+      );
+    })}
+  </Picture>
+);
+
+/** The price that a branch changed goes into the dev database. */
+export const MergeInMenu = () => (
+  <Picture size={MENU} still>
+    <Dash d="M-200 92H14M286 92H500M104 -60V27M104 161V260M257 -60V63M257 161V260" />
+    <path className="g" d="M194 92H228" />
+    <rect className="g tile" x={14} y={27} width={180} height={104} rx={8} />
+    <rect className="g band" x={15} y={79} width={178} height={26} />
+    <path className="q" d="M15 53H193M15 79H193M15 105H193" />
+    <g className="bare">
+      <Label x={26} y={45} ink="w" anchor="start">
+        products
+      </Label>
+      <Label x={26} y={71} anchor="start">
+        Pencil
+      </Label>
+      <Label x={182} y={71} anchor="end">
+        3.00
+      </Label>
+      <Label x={26} y={97} ink="w" anchor="start">
+        Notebook
+      </Label>
+      <Label x={136} y={97} ink="r" anchor="end">
+        15.00
+      </Label>
+      <path className="r" d="M95 92.5H138" />
+      <Label x={182} y={97} ink="g" anchor="end">
+        12.00
+      </Label>
+      <Label x={26} y={123} anchor="start">
+        Tape
+      </Label>
+      <Label x={182} y={123} anchor="end">
+        2.00
+      </Label>
+    </g>
+    <DatabaseTile x={257} y={92} size={58} ink="w" />
+    <Dot x={194} y={92} ink="g" />
+    <Dot x={228} y={92} ink="g" />
+    <Label x={104} y={153} ink="w">
+      add-sale
+    </Label>
+    <Label x={257} y={153} ink="w">
+      main
+    </Label>
+  </Picture>
 );

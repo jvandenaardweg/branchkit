@@ -47,8 +47,9 @@ const DAY_MS = 24 * 60 * 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 
 /** Where releases are served; null for a build from source, which has nothing to update to. */
-export function releasesUrl(): string | null {
+function releasesUrl(): string | null {
   const url = process.env.BRANCHKIT_INSTALL_URL || (typeof __BRANCHKIT_RELEASES_URL__ === "string" ? __BRANCHKIT_RELEASES_URL__ : "");
+
   return /^https?:\/\//.test(url) ? url : null;
 }
 
@@ -60,23 +61,29 @@ export function mayCheck(): boolean {
 export function isNewer(candidate: string, current: string): boolean {
   const [a, b] = [candidate, current].map((version) => version.split(".").map(Number));
   const at = a.findIndex((part, index) => part !== b[index]);
+
   return at !== -1 && a[at] > b[at];
 }
 
 /** latest.json, refused unless it is exactly what a release writes: its version becomes part of a URL and of terminal output. */
 export function parseRelease(json: string): Release {
   let value: unknown;
+
   try {
     value = JSON.parse(json);
   } catch {
     // Not JSON at all, such as the sign-in page of a public Wi-Fi: refused below.
   }
+
   const { changelog, programs, sha256, version } = (value ?? {}) as Partial<Record<keyof Release, unknown>>;
+
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) || typeof sha256 !== "string" || !SHA256.test(sha256)) {
     throw new CodedError("the release file is not one Branchkit can read", { code: "UPDATE_FAILED" });
   }
+
   // Whole escape sequences first, then any control character left: a split one could join up once Markdown is taken out.
   const text = typeof changelog === "string" ? stripVTControlCharacters(changelog).replace(/(?!\n)\p{Cc}/gu, "") : "";
+
   return {
     changelog: text,
     // None in 0.2.0 and older.
@@ -88,24 +95,30 @@ export function parseRelease(json: string): Release {
 
 async function download(url: string, timeoutMs: number): Promise<Buffer> {
   let response: Response | undefined;
+
   try {
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+
     if (response.ok) {
       return Buffer.from(await response.arrayBuffer());
     }
   } catch (error) {
     const problem = response ? "lost the connection to" : "could not reach";
+
     throw new CodedError(`${problem} ${new URL(url).host} — nothing was changed`, { cause: error, code: "UPDATE_FAILED" });
   }
+
   throw new CodedError(`${url} answered ${response.status} — nothing was changed`, { code: "UPDATE_FAILED" });
 }
 
 /** The current release, asked for now. */
 export async function fetchLatest(): Promise<Release> {
   const url = releasesUrl();
+
   if (url === null) {
     throw new RefusalError("this branchkit was built from source, so there is no release to update it to", { code: "CANT_UPDATE" });
   }
+
   return parseRelease((await download(`${url}/latest/download/latest.json`, CHECK_TIMEOUT_MS)).toString("utf8"));
 }
 
@@ -136,6 +149,7 @@ export function assertManaged(): void {
 export function systemName(): string {
   // A Node for Intel runs on an ARM Mac too, in Rosetta. The program doesn't have to.
   const inRosetta = process.platform === "darwin" && cpus()[0]?.model.includes("Apple");
+
   return `${process.platform}-${inRosetta ? "arm64" : process.arch}`;
 }
 
@@ -145,6 +159,7 @@ function programIn({ programs }: Release): { file: string; sha256: string } | nu
   // Those for Linux need glibc, which Alpine Linux does not have. This is where they look for it.
   const loader = process.arch === "x64" ? "/lib64/ld-linux-x86-64.so.2" : "/lib/ld-linux-aarch64.so.1";
   const canStart = isProgram() || process.platform !== "linux" || existsSync(loader);
+
   return canStart && Object.hasOwn(programs, target) ? { file: `branchkit-${target}.tar.gz`, sha256: programs[target] } : null;
 }
 
@@ -156,26 +171,31 @@ export function canBecomeProgram(release: Release): boolean {
   if (release.version !== VERSION || isProgram() || !isManaged() || programIn(release) === null) {
     return false;
   }
+
   return !(existsSync(failedFile()) && readFileSync(failedFile(), "utf8") === VERSION);
 }
 
 async function downloadChecked(release: Release, file: string, sha256: string): Promise<Buffer> {
   const bytes = await download(`${releasesUrl()}/download/v${release.version}/${file}`, DOWNLOAD_TIMEOUT_MS);
+
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
     throw new CodedError(`branchkit ${release.version} did not match its checksum — nothing was changed`, { code: "UPDATE_FAILED" });
   }
+
   return bytes;
 }
 
 /** Run a downloaded Branchkit. What a new version says about updates would be lost here, so it says nothing. */
 function start(file: string, ...args: string[]) {
   const [command, ...rest] = file.endsWith(".cjs") ? [process.execPath, file, ...args] : [file, ...args];
+
   return spawnSync(command, rest, { encoding: "utf8", env: { ...process.env, BRANCHKIT_NO_UPDATE_CHECK: "1" }, timeout: 20_000 });
 }
 
 /** Why a downloaded Branchkit does not start as `version`; null when it does. */
 function problemWith(file: string, version: string): string | null {
   const { error, stderr, stdout } = start(file, "--version");
+
   return stdout?.trim() === version ? null : error?.message || stderr?.trim().split("\n").at(-1) || "it does not say its version";
 }
 
@@ -195,9 +215,11 @@ function keepInstalled(staging: string): void {
 /** Put `name` from `staging` in its place in one step, and the old one beside it as `branchkit.previous` (.cjs for Node). */
 function swap(staging: string, name: Installed): void {
   const previous = join(staging, previousName(name));
+
   if (existsSync(previous)) {
     renameSync(previous, installedFile(previousName(name)));
   }
+
   renameSync(join(staging, name), installedFile(name));
 }
 
@@ -211,22 +233,27 @@ async function installProgram(
   // -o: for root, tar would keep the owner that the files had where they were made.
   execFileSync("tar", ["-xzof", join(staging, file), "-C", staging], { stdio: "pipe" });
   const problem = problemWith(join(staging, "branchkit"), release.version);
+
   if (problem === null) {
     renameSync(join(staging, "LICENSES.txt"), installedFile("LICENSES.txt"));
     swap(staging, "branchkit");
   }
+
   return problem;
 }
 
 async function installForNode(release: Release, staging: string): Promise<void> {
   const file = join(staging, "branchkit.cjs");
+
   writeFileSync(file, await downloadChecked(release, "branchkit.cjs", release.sha256), { mode: 0o755 });
   const problem = problemWith(file, release.version);
+
   if (problem !== null) {
     throw new CodedError(`branchkit ${release.version} does not start with Node ${process.version} (${problem}) — nothing was changed`, {
       code: "UPDATE_FAILED",
     });
   }
+
   swap(staging, "branchkit.cjs");
 }
 
@@ -234,45 +261,59 @@ async function installForNode(release: Release, staging: string): Promise<void> 
 async function replaceWith(release: Release, staging: string): Promise<{ notes: string[]; updated: boolean }> {
   keepInstalled(staging);
   const program = programIn(release);
+
   if (program === null) {
     if (isProgram()) {
       throw new CodedError(`branchkit ${release.version} has no program for this system — nothing was changed`, { code: "UPDATE_FAILED" });
     }
+
     await installForNode(release, staging);
+
     return { notes: [], updated: true };
   }
+
   const problem = await installProgram(release, program, staging);
+
   if (isProgram()) {
     if (problem !== null) {
       throw new CodedError(`branchkit ${release.version} does not start (${problem}) — nothing was changed`, { code: "UPDATE_FAILED" });
     }
+
     return { notes: [], updated: true };
   }
+
   if (problem === null) {
     // Whatever leads to the old file, such as the command itself, then finds the program.
     symlinkSync("branchkit", join(staging, "branchkit.cjs"));
     swap(staging, "branchkit.cjs");
+
     return {
       notes: ["Branchkit is a program of its own now: it needs no Node any more, and has pg_dump and pg_restore in it"],
       updated: true,
     };
   }
+
   writeFileSync(failedFile(), release.version);
   const updated = release.version !== VERSION;
+
   if (updated) {
     await installForNode(release, staging);
   }
+
   return { notes: [`the program that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
 }
 
 /** Remove the folders of installs and updates that were killed: over a day old, and with nothing in them but what those put there. */
 function removeLeftovers(): void {
   const folder = dirname(managedFile());
+
   for (const name of readdirSync(folder).filter((entry) => /^new[-.]\w{6}$/.test(entry))) {
     const left = join(folder, name);
+
     try {
       const found = lstatSync(left);
       const old = found.isDirectory() && found.mtimeMs < Date.now() - DAY_MS;
+
       if (old && readdirSync(left).every((file) => /^(?:branchkit.*|LICENSES\.txt)$/.test(file))) {
         rmSync(left, { force: true, recursive: true });
       }
@@ -290,21 +331,27 @@ export async function installRelease(release: Release): Promise<{ notes: string[
   assertManaged();
   // Asked before the swap: afterwards the installed skill is an older version's either way.
   const refreshSkill = skillInstalled();
+
   removeLeftovers();
   const staging = mkdtempSync(installedFile("new-"));
   const clean = (): void => rmSync(staging, { force: true, recursive: true });
   const stop = (): never => process.exit(130);
+
   process.once("exit", clean).once("SIGINT", stop).once("SIGTERM", stop).once("SIGHUP", stop);
+
   const { notes, updated } = await replaceWith(release, staging).finally(() => {
     process.off("exit", clean).off("SIGINT", stop).off("SIGTERM", stop).off("SIGHUP", stop);
     clean();
   });
+
   if (updated && refreshSkill) {
     // The real file: the one for Node can be a link to the program by now.
     const { status } = start(realpathSync(managedFile()), "skill", "install");
+
     notes.push(status === 0 ? "updated the agent skill too" : "the agent skill could not be updated — run `branchkit skill install`");
   } else if (updated && existsSync(skillPath(homedir()))) {
     notes.push("the agent skill differs from the one Branchkit installed, so it was left alone — `branchkit skill install` replaces it");
   }
+
   return { notes, updated };
 }

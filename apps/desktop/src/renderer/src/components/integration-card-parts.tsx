@@ -26,7 +26,7 @@ const BRAND_ICONS: Record<IntegrationStatus["tool"], ReactNode> = {
 };
 
 /** Rounded tile holding the tool's brand mark — Claude's spark in orange, Codex/Cursor mono. */
-export function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
+function BrandChip({ tool }: { tool: IntegrationStatus["tool"] }) {
   return <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2">{BRAND_ICONS[tool]}</span>;
 }
 
@@ -39,14 +39,17 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unavailable = status.cli.state === "unavailable";
+
   const install = async () => {
     setBusy(true);
     setError(null);
+
     try {
       // install() reports failure by RETURNING a status (not throwing), and a re-fetched
       // status can't carry that attempt's error — so read the result here and surface it,
       // rather than call onInstalled() and re-render the same banner with no feedback.
       const result = await window.api.cli.install();
+
       if (result.state === "installed") {
         onInstalled();
       } else {
@@ -58,6 +61,7 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
       setBusy(false);
     }
   };
+
   return (
     <Notice className="flex items-start justify-between gap-3" size="lg" tone="amber">
       <span className="text-xs">
@@ -78,7 +82,7 @@ export function CliBanner({ status, onInstalled }: { onInstalled: () => void; st
 }
 
 /** The merge-preview inset pane (scrollable mono block of the file we'd write). */
-export function IntegrationPreviewPane({ after }: { after: string }) {
+function IntegrationPreviewPane({ after }: { after: string }) {
   return (
     <Card padding="none" variant="inset">
       <pre className="max-h-64 overflow-auto p-3 font-mono text-foreground text-xs">{after}</pre>
@@ -112,6 +116,7 @@ export function HookToolRow({
   const setUp = async () => {
     setBusy(true);
     setError(null);
+
     try {
       onApplied(await window.api.integrations.apply(projectId, status.tool));
       setPreview(null);
@@ -125,6 +130,7 @@ export function HookToolRow({
   const remove = async () => {
     setBusy(true);
     setError(null);
+
     try {
       onApplied(await window.api.integrations.remove(projectId, status.tool));
       setPreview(null);
@@ -138,9 +144,12 @@ export function HookToolRow({
   const togglePreview = async () => {
     if (preview) {
       setPreview(null);
+
       return;
     }
+
     setError(null);
+
     try {
       setPreview(await window.api.integrations.preview(projectId, status.tool));
     } catch (err) {
@@ -209,9 +218,10 @@ export function HookToolRow({
  * manual state: the config file can't be merged safely (hand-managed/unparseable, or
  * Cursor's script-path form). Points the user at the terminal snippet with a copy button.
  */
-export function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
+function ManualSetupNotice({ tool }: { tool: IntegrationStatus["tool"] }) {
   const snippet = `branchkit-desktop hook ${tool}`;
   const { copied, copy } = useCopiedFlash();
+
   return (
     <Notice tone="amber">
       This file can't be merged automatically (hand-managed or unparseable). Run <span className="font-mono">{snippet}</span> in a terminal

@@ -7,8 +7,10 @@ import type { WorktreeInfo } from "@branchkit/node/git";
  */
 export function requireLinkedWorktree<W extends WorktreeInfo>(worktrees: W[], worktreePath: string, what: string): W {
   const target = worktrees.find((wt) => wt.path === worktreePath && !wt.isMain);
+
   if (!target) {
     throw new Error(`refusing ${what} for "${worktreePath}" — not a linked worktree of this project`);
   }
+
   return target;
 }

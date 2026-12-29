@@ -41,6 +41,7 @@ async function fileOf({ sha256, version }: Release): Promise<string> {
   const dir = join(import.meta.dirname, "..", "..", "node_modules", ".cache", "branchkit-releases");
   const file = join(dir, `${version}.cjs`);
   const isRight = (body: Buffer): boolean => createHash("sha256").update(body).digest("hex") === sha256;
+
   try {
     if (isRight(readFileSync(file))) {
       return file;
@@ -48,13 +49,16 @@ async function fileOf({ sha256, version }: Release): Promise<string> {
   } catch {
     // Not here yet.
   }
+
   const url = `https://github.com/jvandenaardweg/branchkit/releases/download/v${version}/branchkit.cjs`;
   const download = `${file}.${process.pid}`;
+
   mkdirSync(dir, { recursive: true });
   // The Macs of GitHub can't always reach a server the first time.
   await promisify(execFile)("curl", ["-fsSL", "--connect-timeout", "20", "--retry", "5", "--retry-all-errors", "-o", download, url]);
   expect(isRight(readFileSync(download)), `what GitHub gave is not ${version}`).toBe(true);
   renameSync(download, file);
+
   return file;
 }
 
@@ -66,6 +70,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
   beforeAll(() => {
     tmp = realpathSync(mkdtempSync(join(tmpdir(), "branchkit-earlier-")));
   });
+
   afterAll(() => {
     rmSync(tmp, { force: true, recursive: true });
   });
@@ -87,16 +92,20 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       const isFirst = version === "0.1.1";
       const older = `exec ${quoted(process.execPath)} ${quoted(await fileOf(release))}`;
       const help = await ok(main, "branchkit --help");
+
       install(PROGRAM === null ? older : `PATH=${quoted(TOOLS_OF_PROGRAM)}:"$PATH" ${older}`);
       expect(await ok(main, "branchkit --version")).toContain(version);
       await ok(main, "branchkit init");
+
       for (const path of [sale, tax, login]) {
         git(main, "worktree", "add", "-q", "-b", path.replace(`${dir}/`, ""), path);
       }
+
       await ok(sale, "branchkit new");
       await ok(tax, "branchkit new --from add-sale");
       await ok(login, "branchkit use-base");
       await sql(saleDb, "UPDATE product SET name = 'small lamp' WHERE id = 1");
+
       if (!isFirst) {
         await ok(main, "branchkit hook install");
         git(main, "switch", "-q", "-c", "new-cart");
@@ -104,6 +113,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
         git(main, "switch", "-q", "main");
         await ok(main, "branchkit merge add-sale --yes");
       }
+
       await ok(sale, "branchkit checkpoint save before");
       await sql(saleDb, "INSERT INTO product (name) VALUES ('rug')");
       await sql(base, "UPDATE product SET name = 'big chair' WHERE id = 2");
@@ -112,9 +122,11 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       install();
       expect(await ok(main, "branchkit --help")).toBe(help);
       const { databases } = await json(main, "tree");
+
       expect((databases as { name: string }[]).map(({ name }) => name)).toEqual(
         expect.arrayContaining([base, saleDb, taxDb, `ckpt_${saleDb}_before`, `${base}_snapshot`])
       );
+
       for (const [path, database] of [
         [main, base],
         [sale, saleDb],
@@ -123,6 +135,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       ]) {
         expect(await json(path, "status")).toMatchObject({ database });
       }
+
       if (!isFirst) {
         git(main, "switch", "-q", "new-cart");
         expect(readFileSync(join(main, ".env"), "utf8")).toBe(`DATABASE_URL=${uriFor(cartDb)}\n`);
@@ -136,6 +149,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await sql(saleDb, "INSERT INTO product (name) VALUES ('desk')");
       const merged = "1 small lamp, 2 big chair, 3 desk";
       const merge = await run(main, "branchkit merge add-sale --yes");
+
       if (isFirst) {
         // It kept nothing of what the branch began with.
         expect(merge).toMatchObject({ code: 2, err: expect.stringContaining("there is no record of the data") });
@@ -155,6 +169,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       await sql(taxDb, "UPDATE product SET name = 'old lamp' WHERE id = 1");
       const promoted = await rows(taxDb);
       const { backup } = await json(tax, "promote --yes");
+
       expect(await rows(base)).toBe(promoted);
       expect(await json(login, "new")).toMatchObject({ database: `${base}_dev_add_login` });
       expect(await rows(`${base}_dev_add_login`)).toBe(promoted);
@@ -162,6 +177,7 @@ describe.skipIf(major === null)("a project from an earlier release", () => {
       for (const path of [sale, tax, login]) {
         git(main, "worktree", "remove", "--force", path);
       }
+
       git(main, "branch", "-q", "-D", ...(isFirst ? ["add-login"] : ["add-login", "new-cart"]));
       await ok(main, "branchkit prune --yes");
       expect(await dbNames()).toEqual([base, backup, `${base}_snapshot`]);

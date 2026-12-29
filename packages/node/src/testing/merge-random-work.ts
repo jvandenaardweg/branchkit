@@ -143,20 +143,26 @@ export const ORACLE_SCHEMA: OracleSchema = {
 /** The same numbers for the same seed (mulberry32). */
 export function createRandom(seed: number): { below(n: number): number; chance(share: number): boolean; pick<T>(from: T[]): T } {
   let state = seed;
+
   const next = (): number => {
     state = (state + 0x6d_2b_79_f5) >>> 0;
     let t = state;
+
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+
     return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
   };
+
   const below = (n: number): number => Math.floor(next() * n);
+
   return { below, chance: (share) => next() < share, pick: (from) => from[below(from.length)] };
 }
 
 export type Random = ReturnType<typeof createRandom>;
 
 const uuid = (n: number): string => `'00000000-0000-0000-0000-0000000000${10 + n}'`;
+
 const newest = (table: string, r: Random, among = 8): string =>
   `(SELECT id FROM ${table} ORDER BY id DESC OFFSET ${r.below(among)} LIMIT 1)`;
 

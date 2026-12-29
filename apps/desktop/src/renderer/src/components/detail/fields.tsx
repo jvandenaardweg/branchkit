@@ -67,6 +67,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
 /** The ghost copy icon shared by {@link PathField} and {@link CopyField}; flips to a check after a successful copy. */
 function CopyButton({ label, value }: { label: string; value: string }) {
   const { copied, copy } = useCopiedFlash();
+
   return (
     <Tooltip content={label}>
       <Button aria-label={label} className="-my-1.5 shrink-0" onClick={() => copy(value)} size="icon-xs" variant="ghost">

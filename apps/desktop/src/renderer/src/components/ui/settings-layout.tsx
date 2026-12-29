@@ -91,6 +91,7 @@ export function SettingsNav({
 
 function SettingsNavRow({ item, active, onNavigate }: { item: SettingsNavItem; active: boolean; onNavigate: (value: string) => void }) {
   const Icon = item.icon;
+
   return (
     // The nav variant keys the selected fill off aria-current: surface-3 (brighter than the
     // surface-2 hover), so the active section never looks merely hovered.
@@ -130,6 +131,7 @@ export function SettingRow({ label, description, control, footer, layout = "inli
   const controlId = `${uid}-control`;
   const labelId = `${uid}-label`;
   const descriptionId = `${uid}-description`;
+
   const labelBlock =
     label || description ? (
       <div className="min-w-0">
@@ -174,9 +176,11 @@ export function SaveStatus({ state }: { state: SaveState }) {
   if (state === "idle") {
     return null;
   }
+
   if (state === "saving") {
     return <span className="shrink-0 text-faint text-xs">Saving…</span>;
   }
+
   if (state === "saved") {
     return (
       <Badge tone="green">
@@ -185,5 +189,6 @@ export function SaveStatus({ state }: { state: SaveState }) {
       </Badge>
     );
   }
+
   return <Badge tone="red">Couldn't save</Badge>;
 }

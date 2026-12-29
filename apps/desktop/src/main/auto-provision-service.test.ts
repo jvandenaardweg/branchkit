@@ -6,6 +6,7 @@ import type { ProjectConfig, ProvisioningSettings, TopologyGraph } from "../shar
 // Every collaborator of auto-provision-service.ts is a module-level import, so each is mocked here.
 const h = vi.hoisted(() => {
   const fn = () => vi.fn();
+
   return {
     // ./action-service
     isBusy: fn(),
@@ -23,11 +24,13 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("./action-service", () => ({ isBusy: h.isBusy, runProjectAction: h.runProjectAction }));
+
 vi.mock("./auto-provision-model", () => ({
   planAutoProvision: h.planAutoProvision,
   ensureNotification: h.ensureNotification,
   dropNotification: h.dropNotification,
 }));
+
 vi.mock("./store", () => ({ getConfigStore: h.getConfigStore }));
 vi.mock("./topology-service", () => ({ subscribe: h.subscribe, refreshNow: h.refreshNow }));
 
@@ -39,6 +42,7 @@ type UpdateCallback = (update: TopologyUpdate) => void;
 function subscribeCallback(): UpdateCallback {
   startAutoProvisionService();
   const calls = h.subscribe.mock.calls;
+
   return calls[calls.length - 1][0] as UpdateCallback;
 }
 
@@ -90,6 +94,7 @@ beforeEach(() => {
 describe("startAutoProvisionService", () => {
   it("subscribes to topology updates and returns the unsubscribe", () => {
     const unsub = vi.fn();
+
     h.subscribe.mockReturnValue(unsub);
     expect(startAutoProvisionService()).toBe(unsub);
     expect(h.subscribe).toHaveBeenCalledTimes(1);
@@ -133,10 +138,13 @@ describe("handleUpdate no-ops", () => {
 describe("handleUpdate planning", () => {
   it("passes the graph, provisioning, attempt state, and current time to the planner", () => {
     const project = makeProject({ autoEnsure: true });
+
     useProject(project);
     const graph = makeGraph();
+
     subscribeCallback()(makeUpdate(graph));
     const [g, settings, state, now] = h.planAutoProvision.mock.calls[0];
+
     expect(g).toBe(graph);
     expect(settings).toBe(project.provisioning);
     expect(typeof state).toBe("object");
@@ -147,6 +155,7 @@ describe("handleUpdate planning", () => {
 describe("handleUpdate ensures", () => {
   it("runs an ensure per planned worktree, resolving the branch label with a path fallback", async () => {
     const project = makeProject({ autoEnsure: true }, { mode: "file", targetFile: ".env.local", key: "DATABASE_URL" });
+
     useProject(project);
     h.planAutoProvision.mockReturnValue({ ensures: ["/wt/a", "/wt/missing"], drops: [], nextState: {} });
     h.ensureNotification.mockImplementation((_settings, _injection, label) => `ensure-notify:${label}`);
@@ -158,6 +167,7 @@ describe("handleUpdate ensures", () => {
     expect(h.runProjectAction).toHaveBeenCalledTimes(2);
 
     const first = h.runProjectAction.mock.calls[0][0];
+
     expect(first.projectId).toBe("p1");
     expect(first.request).toEqual({ kind: "ensure", worktreePath: "/wt/a" });
     expect(first.notify).toBe("ensure-notify:feature/a");
@@ -166,6 +176,7 @@ describe("handleUpdate ensures", () => {
     expect(first.onEvent()).toBeUndefined();
 
     const second = h.runProjectAction.mock.calls[1][0];
+
     expect(second.request).toEqual({ kind: "ensure", worktreePath: "/wt/missing" });
     // No matching worktree in the graph -> branchLabel falls back to the path.
     expect(second.notify).toBe("ensure-notify:/wt/missing");
@@ -187,6 +198,7 @@ describe("handleUpdate drops", () => {
 
     expect(h.runProjectAction).toHaveBeenCalledTimes(1);
     const call = h.runProjectAction.mock.calls[0][0];
+
     expect(call.request).toEqual({ kind: "dropOrphan", dbName: "app_dev_wt_gone", unattended: true });
     expect(call.notify).toBe("drop-notify:app_dev_wt_gone");
     expect(call.runId).toMatch(/^auto_\d+$/);
@@ -200,12 +212,15 @@ describe("handleUpdate re-entrancy", () => {
   it("ignores overlapping updates while an auto-run is already in flight", async () => {
     useProject(makeProject({ autoEnsure: true }));
     h.planAutoProvision.mockReturnValue({ ensures: ["/wt/a"], drops: [], nextState: {} });
+
     let resolveRun: (result: { code: 0 | 1 }) => void = () => {};
+
     h.runProjectAction.mockReturnValue(
       new Promise((resolve) => {
         resolveRun = resolve;
       })
     );
+
     const graph = makeGraph([{ branch: "feature/a", path: "/wt/a" }]);
     const cb = subscribeCallback();
 

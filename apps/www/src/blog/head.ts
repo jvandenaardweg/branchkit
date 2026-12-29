@@ -1,11 +1,21 @@
 import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
-import { articlePath, AUTHOR, BLOG, markdownPath } from "./articles";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
+import photo from "./author-large.jpg";
 
 /** Made by scripts/article-images.mjs. */
 const imageOf = (name: string) => `${SITE}/og/${name}.png`;
 const BLOG_ID = { "@id": `${SITE}/blog#blog` };
+
+/** A page under the blog, for the path that Google shows above its title. */
+const underBlog = (name: string) => ({
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: BLOG.title, item: `${SITE}/blog` },
+    { "@type": "ListItem", position: 2, name },
+  ],
+});
 
 export const blogHead = () =>
   pageHead({
@@ -27,9 +37,36 @@ export const blogHead = () =>
     ],
   });
 
+export const authorHead = () =>
+  pageHead({
+    path: AUTHOR_PATH,
+    title: `${AUTHOR.name}, creator of Branchkit`,
+    description: AUTHOR.description,
+    type: "profile",
+    image: { url: imageOf("author"), alt: `${AUTHOR.name}, creator of Branchkit` },
+    markdown: markdownPath(AUTHOR_PATH),
+    about: [
+      {
+        "@type": "ProfilePage",
+        url: `${SITE}${AUTHOR_PATH}`,
+        isPartOf: WEBSITE,
+        mainEntity: { ...PERSON, alternateName: AUTHOR.handle, description: AUTHOR.role, image: `${SITE}${photo}` },
+        hasPart: ALL.map(({ slug, title, published }) => ({
+          "@type": "BlogPosting",
+          headline: title,
+          url: `${SITE}${articlePath(slug)}`,
+          datePublished: published,
+          author: { "@id": PERSON["@id"] },
+        })),
+      },
+      underBlog(AUTHOR.name),
+    ],
+  });
+
 export function articleHead({ slug, title, description, published, updated }: Article) {
   const path = articlePath(slug);
   const image = imageOf(slug);
+
   return pageHead({
     path,
     title,
@@ -40,7 +77,7 @@ export function articleHead({ slug, title, description, published, updated }: Ar
     more: [
       { property: "article:published_time", content: published },
       { property: "article:modified_time", content: updated },
-      { property: "article:author", content: AUTHOR.url },
+      { property: "article:author", content: `${SITE}${AUTHOR_PATH}` },
     ],
     about: [
       {
@@ -55,13 +92,7 @@ export function articleHead({ slug, title, description, published, updated }: Ar
         author: PERSON,
         publisher: PUBLISHER,
       },
-      {
-        "@type": "BreadcrumbList",
-        itemListElement: [
-          { "@type": "ListItem", position: 1, name: BLOG.title, item: `${SITE}/blog` },
-          { "@type": "ListItem", position: 2, name: title },
-        ],
-      },
+      underBlog(title),
     ],
   });
 }

@@ -47,18 +47,25 @@ export async function startReleases(version: string): Promise<Releases> {
   const requests: string[] = [];
   let hangs = false;
   let cutsOff = false;
+
   const server = createServer((request, response) => {
     requests.push(String(request.url));
+
     if (hangs) {
       return;
     }
+
     const body = files.get(request.url);
+
     if (cutsOff) {
       response.writeHead(200, { "content-length": 1000 }).write("half of it", () => response.destroy());
+
       return;
     }
+
     response.writeHead(body === undefined ? 404 : 200).end(body);
   });
+
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
@@ -66,22 +73,27 @@ export async function startReleases(version: string): Promise<Releases> {
   for (const name of ["BRANCHKIT_NO_UPDATE_CHECK", "CI", "XDG_CACHE_HOME", "XDG_DATA_HOME", ...AGENT_VARIABLES]) {
     vi.stubEnv(name, undefined);
   }
+
   vi.stubEnv("BRANCHKIT_INSTALL_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   vi.stubEnv("HOME", home);
   const installed = managedFile();
+
   mkdirSync(dirname(installed), { recursive: true });
   writeFileSync(installed, cliFile(version));
   const [, running] = process.argv;
+
   process.argv[1] = installed;
 
   return {
     addProgram(script, system = systemName()) {
       const dir = mkdtempSync(join(home, "program-"));
+
       writeFileSync(join(dir, "branchkit"), script, { mode: 0o755 });
       writeFileSync(join(dir, "LICENSES.txt"), "of what is in it");
       execFileSync("tar", ["-czf", join(dir, "archive"), "-C", dir, "branchkit", "LICENSES.txt"]);
       const archive = readFileSync(join(dir, "archive"));
       const latest = JSON.parse(String(files.get(LATEST))) as { version: string };
+
       files.set(LATEST, JSON.stringify({ ...latest, programs: { [system]: sumOf(archive) } }));
       files.set(`/download/v${latest.version}/branchkit-${system}.tar.gz`, archive);
     },
@@ -89,9 +101,11 @@ export async function startReleases(version: string): Promise<Releases> {
       process.argv[1] = running;
       vi.unstubAllEnvs();
       server.closeAllConnections();
+
       await new Promise((resolve) => {
         server.close(resolve);
       });
+
       rmSync(home, { force: true, recursive: true });
     },
     cutOff() {

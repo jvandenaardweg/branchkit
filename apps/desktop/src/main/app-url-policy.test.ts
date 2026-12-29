@@ -6,6 +6,7 @@ const PACKAGED = {
   packagedIndexPath: "/Applications/Branchkit.app/Contents/Resources/app.asar/out/renderer/index.html",
   rendererDevUrl: undefined,
 };
+
 const DEV = { packagedIndexPath: PACKAGED.packagedIndexPath, rendererDevUrl: "http://localhost:5173/" };
 
 describe("isAppRendererUrl (packaged)", () => {
@@ -61,6 +62,7 @@ describe("isAppRendererUrl (hostile input)", () => {
 describe("appUrlPolicy", () => {
   it("resolves this bundle's packaged renderer entry and carries the module's dev URL", () => {
     const policy = appUrlPolicy();
+
     expect(policy.packagedIndexPath).toMatch(/renderer[/\\]index\.html$/);
     expect(policy.rendererDevUrl).toBe(rendererDevUrl);
   });

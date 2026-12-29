@@ -13,6 +13,7 @@ const electronMock = vi.hoisted(() => {
   const nativeThemeHandlers: Record<string, () => void> = {};
   const nativeTheme = { shouldUseDarkColors: false, on: vi.fn((event: string, cb: () => void) => (nativeThemeHandlers[event] = cb)) };
   const trayState = { throwOnConstruct: false };
+
   class FakeTray {
     handlers: Record<string, () => void> = {};
     setToolTip = vi.fn();
@@ -24,9 +25,11 @@ const electronMock = vi.hoisted(() => {
       if (trayState.throwOnConstruct) {
         throw new Error("no status area");
       }
+
       trayInstances.push(this as unknown as FakeTrayLike);
     }
   }
+
   return {
     trayState,
     trayInstances,
@@ -51,6 +54,7 @@ interface FakeTrayLike {
 }
 
 const fsMock = vi.hoisted(() => ({ isDirectory: true }));
+
 vi.mock("node:fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:fs")>()),
   existsSync: vi.fn(() => true),
@@ -73,10 +77,12 @@ const topoMock = vi.hoisted(() => {
     latest: null,
     activeId: null,
   };
+
   return {
     state,
     subscribe: vi.fn((fn: (u: TopologyUpdate) => void) => {
       state.subscribeCb = fn;
+
       return () => {};
     }),
     getLatest: vi.fn(() => state.latest),
@@ -96,6 +102,7 @@ vi.mock("./topology-service", () => ({
 
 const actionMock = vi.hoisted(() => {
   const state = { busy: false, runImpl: (_args: unknown) => Promise.resolve({}) as Promise<unknown> };
+
   return {
     state,
     isBusy: vi.fn(() => state.busy),
@@ -110,11 +117,13 @@ vi.mock("@branchkit/node/pg-client", () => ({ connectionStringForDb: vi.fn((conn
 const storeMock = vi.hoisted(() => {
   const setLastActiveProjectId = vi.fn();
   const state: { projects: Record<string, unknown>[] } = { projects: [] };
+
   const configStore = {
     list: () => state.projects,
     get: (id: string) => state.projects.find((p) => p.id === id) ?? null,
     setLastActiveProjectId,
   };
+
   return { state, setLastActiveProjectId, getConfigStore: vi.fn(() => configStore) };
 });
 
@@ -128,10 +137,12 @@ const updaterMock = vi.hoisted(() => {
     statusCb: null,
     installResult: { ok: true },
   };
+
   return {
     state,
     onUpdaterStatus: vi.fn((cb: (status: unknown) => void) => {
       state.statusCb = cb;
+
       return () => {};
     }),
     installDownloadedUpdate: vi.fn(() => Promise.resolve(state.installResult)),
@@ -237,12 +248,15 @@ function lastTemplate(): MenuItemConstructorOptions[] {
 
 function flatten(items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
   const out: MenuItemConstructorOptions[] = [];
+
   for (const item of items) {
     out.push(item);
+
     if (Array.isArray(item.submenu)) {
       out.push(...flatten(item.submenu as MenuItemConstructorOptions[]));
     }
   }
+
   return out;
 }
 
@@ -257,6 +271,7 @@ function findByPrefix(prefix: string, items = lastTemplate()): MenuItemConstruct
 function deferred<T>(): { promise: Promise<T>; resolve: (v: T) => void } {
   let resolve!: (v: T) => void;
   const promise = new Promise<T>((r) => (resolve = r));
+
   return { promise, resolve };
 }
 
@@ -326,6 +341,7 @@ describe("rendering from a topology update", () => {
       snapshot: snapshotNode({ ahead: 0, behind: 0 }),
       orphans: [orphan({ name: "o1" }), orphan({ name: "o2", meta: { protectedAt: "2026-01-01" } })],
     });
+
     withPlatform("darwin", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
 
     expect(findByPrefix("green-wt")).toBeDefined();
@@ -359,6 +375,7 @@ describe("rendering from a topology update", () => {
         worktree({ path: "/repo/b", branch: "b", dbName: "db_b", migrations: migrations({ ahead: ["m2"] }) }),
       ],
     });
+
     currentTray().setTitle.mockClear(); // drop the initTray render (host platform)
     withPlatform("linux", () => topoMock.state.subscribeCb?.(makeUpdate(g)));
     expect(currentTray().setToolTip).toHaveBeenLastCalledWith("Branchkit — 2 need attention");
@@ -383,12 +400,15 @@ describe("rendering from a topology update", () => {
     electronMock.dialog.showMessageBoxSync.mockReturnValueOnce(1);
     topoMock.state.activeId = "p1";
     const g = graph({ orphans: [orphan({ name: "o1" }), orphan({ name: "o2" })] });
+
     topoMock.state.latest = makeUpdate(g);
     topoMock.state.subscribeCb?.(makeUpdate(g));
     findItem("Sweep orphaned databases…")?.click?.(undefined as never, undefined as never, undefined as never);
+
     expect(electronMock.dialog.showMessageBoxSync).toHaveBeenLastCalledWith(
       expect.objectContaining({ message: expect.stringContaining("Drop 2 orphaned databases") })
     );
+
     await flush();
   });
 
@@ -415,9 +435,11 @@ describe("rendering from a topology update", () => {
 
 describe("worktree submenu actions", () => {
   let g: TopologyGraph;
+
   beforeEach(() => {
     storeMock.state.projects = [project("p1")];
     initTray({ showMainWindow });
+
     g = graph({
       worktrees: [
         worktree({ branch: "wt", dbExists: true, path: "/repo/wt", dbName: "db_wt" }),
@@ -426,6 +448,7 @@ describe("worktree submenu actions", () => {
       snapshot: snapshotNode({ ahead: 2, behind: 0 }),
       orphans: [orphan()],
     });
+
     topoMock.state.subscribeCb?.(makeUpdate(g));
     // Keep the cached model available for the post-action re-render (renderFromLatest).
     topoMock.state.activeId = "p1";
@@ -466,6 +489,7 @@ describe("worktree submenu actions", () => {
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
     await flush();
     expect(actionMock.runProjectAction).toHaveBeenCalledTimes(1);
+
     expect(actionMock.runProjectAction.mock.calls[0][0]).toMatchObject({
       projectId: "p1",
       request: { kind: "ensure", worktreePath: "/repo/nodb" },
@@ -509,9 +533,11 @@ describe("worktree submenu actions", () => {
 
 describe("runTrayAction lifecycle and guards", () => {
   let g: TopologyGraph;
+
   beforeEach(() => {
     storeMock.state.projects = [project("p1")];
     initTray({ showMainWindow });
+
     g = graph({
       worktrees: [
         worktree({ branch: "wt", dbExists: false, path: "/repo/wt" }),
@@ -519,6 +545,7 @@ describe("runTrayAction lifecycle and guards", () => {
       ],
       snapshot: snapshotNode({ ahead: 0, behind: 0 }),
     });
+
     topoMock.state.activeId = "p1";
     topoMock.state.latest = makeUpdate(g);
     topoMock.state.subscribeCb?.(makeUpdate(g));
@@ -526,6 +553,7 @@ describe("runTrayAction lifecycle and guards", () => {
 
   it("shows a 'Running …' row while in-flight and blocks a second concurrent action", async () => {
     const d = deferred<unknown>();
+
     actionMock.state.runImpl = () => d.promise;
 
     findItem("Create database")?.click?.(undefined as never, undefined as never, undefined as never);
@@ -561,6 +589,7 @@ describe("base pending migrations", () => {
   it("renders the pending row and runs migrateBase behind a confirm", async () => {
     electronMock.dialog.showMessageBoxSync.mockReturnValueOnce(1);
     const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: "/repo/main", pending: ["m1", "m2"] } });
+
     topoMock.state.activeId = "p1";
     topoMock.state.latest = makeUpdate(g);
     topoMock.state.subscribeCb?.(makeUpdate(g));
@@ -572,6 +601,7 @@ describe("base pending migrations", () => {
     expect(electronMock.dialog.showMessageBoxSync).toHaveBeenLastCalledWith(
       expect.objectContaining({ message: expect.stringContaining("Apply 2 pending migrations") })
     );
+
     expect(actionMock.runProjectAction.mock.calls[0][0]).toMatchObject({
       projectId: "p1",
       request: { kind: "migrateBase", worktreePath: "/repo/main" },
@@ -580,6 +610,7 @@ describe("base pending migrations", () => {
 
   it("singularises the row and omits the run item when no default-branch worktree exists", () => {
     const g = graph({ baseMigrationStatus: { canMigrate: true, defaultBranchWorktreePath: null, pending: ["m1"] } });
+
     topoMock.state.subscribeCb?.(makeUpdate(g));
 
     expect(findItem("Base: 1 pending migration")).toBeDefined();
@@ -599,6 +630,7 @@ describe("updater status row", () => {
     updaterMock.state.statusCb?.({ state: "available", version: "9.9.9", releaseNotes: null });
 
     const row = findItem("Update available: v9.9.9");
+
     expect(row).toBeDefined();
     expect(row?.enabled).toBe(false);
     expect(row?.click).toBeUndefined();
@@ -636,9 +668,11 @@ describe("project switcher", () => {
 
   it("switches active project, persists it, and broadcasts to live windows only", () => {
     const liveSend = vi.fn();
+
     electronMock.BrowserWindow.getAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send: liveSend } }]);
     const switcher = findItem("Project");
     const p2 = (switcher?.submenu as MenuItemConstructorOptions[] | undefined)?.find((i) => i.label === "Project p2");
+
     p2?.click?.(undefined as never, undefined as never, undefined as never);
 
     expect(storeMock.setLastActiveProjectId).toHaveBeenCalledWith("p2");
@@ -652,6 +686,7 @@ describe("project switcher", () => {
     electronMock.nativeThemeHandlers.updated?.();
     const switcher = findItem("Project");
     const items = switcher?.submenu as MenuItemConstructorOptions[];
+
     expect(items.find((i) => i.label === "Project p2")?.checked).toBe(true);
     expect(items.find((i) => i.label === "Project p1")?.checked).toBe(false);
   });

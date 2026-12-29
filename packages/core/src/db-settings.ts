@@ -17,8 +17,10 @@ const LIST_SQL = `SELECT r.rolname AS role, split_part(item, '=', 1) AS name, su
 export async function copyDbSettings(connector: PgConnector, fromDb: string, toDb: string, warn: (message: string) => void): Promise<void> {
   await connector.withClient("postgres", async (client) => {
     const { rows } = await client.query<{ name: string; role: string | null; value: string }>(LIST_SQL, [fromDb]);
+
     for (const { name, role, value } of rows) {
       const scope = `${role === null ? "" : `ROLE ${quoteIdent(role)} IN `}DATABASE ${quoteIdent(toDb)}`;
+
       try {
         // By way of the session: the value is then read as Postgres wrote it, also a list like that of search_path.
         await client.query("BEGIN");
@@ -28,6 +30,7 @@ export async function copyDbSettings(connector: PgConnector, fromDb: string, toD
       } catch (error) {
         await client.query("ROLLBACK");
         const whose = role === null ? "" : ` of role ${role}`;
+
         warn(`${toDb} does not have the setting ${name}${whose} that ${fromDb} has: ${messageOf(error)}`);
       }
     }

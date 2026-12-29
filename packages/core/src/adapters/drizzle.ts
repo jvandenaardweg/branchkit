@@ -25,7 +25,7 @@ const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at FROM "drizzle"."${DRIZZLE
 // Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
 const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
 
-export const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
+const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
   migrate: "npx drizzle-kit migrate",
   // `drizzle-kit push` diffs the schema straight onto the DB and records nothing in
   // `__drizzle_migrations` — same accepted "untracked but allowed" semantics as
@@ -51,14 +51,17 @@ interface DrizzleJournalEntry {
  */
 function parseDrizzleJournal(text: string): DrizzleJournalEntry[] {
   let data: unknown;
+
   try {
     data = JSON.parse(text);
   } catch {
     return [];
   }
+
   if (!(data && typeof data === "object") || !Array.isArray((data as { entries?: unknown }).entries)) {
     return [];
   }
+
   return (data as { entries: unknown[] }).entries
     .filter(
       (entry): entry is { idx: number; tag: string; when: number } =>
@@ -110,25 +113,35 @@ export function clearDrizzleAdapterCaches(): void {
  */
 async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: string, parse: (text: string) => T): Promise<T | null> {
   let stats: { mtimeMs: number; size: number };
+
   try {
     stats = await stat(path);
   } catch {
     cache.delete(path);
+
     return null;
   }
+
   const cached = cache.get(path);
+
   if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
     return cached.value;
   }
+
   let text: string;
+
   try {
     text = await readFile(path, "utf8");
   } catch {
     cache.delete(path);
+
     return null;
   }
+
   const value = parse(text);
+
   cache.set(path, { mtimeMs: stats.mtimeMs, size: stats.size, value });
+
   return value;
 }
 
@@ -154,6 +167,7 @@ async function isDrizzleMigrationsDir(
   if (!entries.some((entry) => entry.isDirectory && entry.name === "meta")) {
     return false;
   }
+
   return (await listChild("meta")).some((entry) => !entry.isDirectory && entry.name === "_journal.json");
 }
 
@@ -173,6 +187,7 @@ export async function findDrizzleMigrationsPath(
   // every hook-triggered ensure, and the walk visits up to 2000 directories.
   // The probe applies the exact matcher the walk would.
   const conventional = await list(join(repoDir, DEFAULT_DRIZZLE_MIGRATIONS_PATH));
+
   if (
     await isDrizzleMigrationsDir(DEFAULT_DRIZZLE_MIGRATIONS_PATH, conventional, (rel) =>
       list(join(repoDir, DEFAULT_DRIZZLE_MIGRATIONS_PATH, rel))
@@ -180,6 +195,7 @@ export async function findDrizzleMigrationsPath(
   ) {
     return DEFAULT_DRIZZLE_MIGRATIONS_PATH;
   }
+
   return findRepoDir(repoDir, list, isDrizzleMigrationsDir, isListed);
 }
 
@@ -192,11 +208,13 @@ export async function findDrizzleMigrationsPath(
 export async function detectDrizzleMigrations(connector: PgConnector, dbName: string): Promise<boolean> {
   try {
     await connector.withClient(dbName, (client) => client.query(`SELECT 1 FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" LIMIT 1;`));
+
     return true;
   } catch (error) {
     if (isMissingRelationError(error)) {
       return false;
     }
+
     throw error;
   }
 }
@@ -211,12 +229,14 @@ async function readApplied(connector: PgConnector, dbName: string): Promise<Appl
     if (isMissingRelationError(error)) {
       return [];
     }
+
     throw error;
   }
 }
 
 export class DrizzleMigrationAdapter implements MigrationAdapter {
   readonly guardsPromote = true;
+  readonly randomNames = true;
   readonly migrateCommand: string;
   readonly migrationsRelativePath: string;
 
@@ -231,6 +251,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
 
   async listOnDiskMigrations(worktreeDir: string): Promise<string[]> {
     const entries = await readJournal(join(this.migrationsDir(worktreeDir), "meta", "_journal.json"));
+
     return entries === null ? [] : entries.map((entry) => entry.tag);
   }
 
@@ -242,9 +263,11 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
     const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
+
     if (text === null) {
       return [];
     }
+
     return parseDrizzleJournal(text).map((entry) => entry.tag);
   }
 
@@ -256,6 +279,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     if (!isSafeMigrationName(name) || !DRIZZLE_MIGRATION_TAG_PATTERN.test(name)) {
       return null;
     }
+
     try {
       return await readFile(join(this.migrationsDir(worktreeDir), `${name}.sql`), "utf8");
     } catch {
@@ -279,6 +303,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
    */
   async listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs: readonly string[] = []): Promise<string[] | null> {
     const rows = await readApplied(connector, dbName).catch(() => null);
+
     if (rows === null) {
       return null;
     }
@@ -290,16 +315,22 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     const parsed = await Promise.all(
       journalDirs.map((dir) => readJournal(join(dir, this.migrationsRelativePath, "meta", "_journal.json")))
     );
+
     const whenMap = new Map<string, string>();
     const journals: Array<{ dir: string; entries: DrizzleJournalEntry[] }> = [];
+
     for (const [i, dir] of journalDirs.entries()) {
       const entries = parsed[i];
+
       if (entries === null) {
         continue;
       }
+
       journals.push({ dir, entries });
+
       for (const entry of entries) {
         const whenKey = String(entry.when);
+
         if (!whenMap.has(whenKey)) {
           whenMap.set(whenKey, entry.tag);
         }
@@ -311,20 +342,25 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
     // topology poll tick) the whenMap answers everything from one journal stat per dir,
     // and the fallback itself costs one stat per .sql file once its hash is cached.
     const named = rows.map((row) => whenMap.get(row.created_at));
+
     if (named.every((name) => name !== undefined)) {
       return named as string[];
     }
+
     const files = journals.flatMap(({ dir, entries }) => entries.map((entry) => ({ dir, tag: entry.tag })));
     const hashes = await Promise.all(files.map(({ dir, tag }) => sqlFileHash(join(dir, this.migrationsRelativePath, `${tag}.sql`))));
     const hashMap = new Map<string, string>();
+
     for (const [i, { tag }] of files.entries()) {
       const hash = hashes[i];
+
       // A null hash means this entry's .sql can't be read — no hash mapping for it;
       // its whenMap entry still stands. First journal-order claim of a hash wins.
       if (hash !== null && !hashMap.has(hash)) {
         hashMap.set(hash, tag);
       }
     }
+
     return rows.map((row, i) => named[i] ?? hashMap.get(row.hash) ?? row.hash);
   }
 
@@ -335,10 +371,12 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   async listPassedOver(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]> {
     const newest = Number((await readApplied(connector, dbName)).at(-1)?.created_at ?? -1);
     const passed = new Map<string, PassedOver>();
+
     for (const dir of journalDirs) {
       for (const { tag, when } of (await readJournal(join(this.migrationsDir(dir), "meta", "_journal.json"))) ?? []) {
         const hash =
           names.includes(tag) && !passed.has(tag) && when <= newest ? await sqlFileHash(join(this.migrationsDir(dir), `${tag}.sql`)) : null;
+
         if (hash !== null) {
           passed.set(tag, {
             file: `${this.migrationsRelativePath}/${tag}.sql`,
@@ -348,6 +386,7 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
         }
       }
     }
+
     return [...passed.values()];
   }
 }

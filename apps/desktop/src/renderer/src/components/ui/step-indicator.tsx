@@ -3,7 +3,7 @@ import { Fragment } from "react";
 
 import { CheckIcon } from "../icons";
 
-export interface Step {
+interface Step {
   id: string;
   label: string;
 }
@@ -16,10 +16,12 @@ export interface Step {
  */
 export function StepIndicator({ steps, current }: { steps: Step[]; current: string }) {
   const currentIndex = steps.findIndex((step) => step.id === current);
+
   return (
     <div className="flex items-center gap-2" role="list">
       {steps.map((step, index) => {
         const status = currentIndex >= 0 && index < currentIndex ? "done" : index === currentIndex ? "current" : "upcoming";
+
         return (
           <Fragment key={step.id}>
             {index > 0 ? <span aria-hidden className="h-px flex-1 bg-border" /> : null}
@@ -54,6 +56,7 @@ function Marker({ status }: { status: "current" | "done" | "upcoming" }) {
       </span>
     );
   }
+
   if (status === "current") {
     return (
       <span className="flex size-4 shrink-0 items-center justify-center rounded-full border-2 border-foreground bg-background">
@@ -61,5 +64,6 @@ function Marker({ status }: { status: "current" | "done" | "upcoming" }) {
       </span>
     );
   }
+
   return <span className="size-4 shrink-0 rounded-full border border-border-strong bg-background" />;
 }
