@@ -8,7 +8,7 @@ database, the one your main branch uses. It uses the Postgres you already run on
 
 Open your coding agent in your project, and paste this:
 
-```text
+```markdown
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.

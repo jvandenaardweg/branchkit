@@ -13,7 +13,7 @@ The [install script](install.md) adds a skill, a file with instructions that age
 Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot. If you don't have Branchkit yet, paste this into
 your agent, and it does the rest:
 
-```text
+```markdown
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.

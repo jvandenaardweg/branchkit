@@ -104,7 +104,7 @@ the title and description for search engines, and the day of its last change. Se
 - The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
 - ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
-  scrolls sideways where it doesn't fit.
+  scrolls sideways where it doesn't fit. ` ```markdown ` is a prompt to paste into a coding agent, with a copy button.
 - A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
   `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
   `/docs/images/merge.svg`, for the Markdown version.

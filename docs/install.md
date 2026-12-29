@@ -33,7 +33,7 @@ Then [give your first branch its own database](README.md#give-a-branch-its-own-d
 
 Your agent can do this for you. Open it in your project, and paste this:
 
-```text
+```markdown
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.

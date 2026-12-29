@@ -148,7 +148,7 @@ export function docs(): Plugin {
         {
           ...highlight,
           transformers: [...(highlight.transformers ?? []), scrolls],
-          langs: ["sh", "json", "sql", "toml"],
+          langs: ["sh", "json", "sql", "toml", "markdown"],
           fallbackLanguage: "text",
         },
       ],
