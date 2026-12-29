@@ -134,7 +134,7 @@ More is on the [author page](https://branchkit.dev/blog/author).
 | Picture | Size | For |
 |---|---|---|
 | [Share image](https://branchkit.dev/og.png) | 1200 × 630 | A post, or a form that asks for a cover |
-| [Terminal](docs/images/terminal.png) | 3200 × 1800 | A form that asks for a screenshot, or a post with room for one |
+| [Terminal](marketing/terminal.png) | 3200 × 1800 | A form that asks for a screenshot, or a post with room for one |
 | [Icon](https://branchkit.dev/favicon.svg) | Any, it is an SVG | A form that asks for a logo |
 | [Icon as PNG](https://branchkit.dev/apple-touch-icon.png) | 180 × 180 | A form that doesn’t take an SVG |
 
