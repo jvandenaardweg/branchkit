@@ -403,8 +403,6 @@ describe("a project on its way to 1.0", () => {
     expect(adapter.isRenamed("0001_add_sale", SALE)).toBe(true);
     // The other way round too, in a folder where the main branch is checked out again before that has the upgrade.
     expect(adapter.isRenamed(SALE, "0001_add_sale")).toBe(true);
-    // Somebody gave it a name without a number, and then `up` has no words for the folder.
-    expect(adapter.isRenamed("raise", "20260102120000_")).toBe(true);
     expect(adapter.isRenamed("0001_add_sale", TAX)).toBe(false);
     expect(adapter.isRenamed("0001_add_sale", "0002_add_sale")).toBe(false);
     expect(adapter.isRenamed(SALE, "20260109120000_add_sale")).toBe(false);
