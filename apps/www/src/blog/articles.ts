@@ -57,8 +57,8 @@ export const ARTICLES = {
       "A new git worktree has no .env and no packages, and it shares your port and database. Set it up by hand, with one script, or in Claude Code and Codex.",
     summary: "What a new worktree is missing, and how to set it up: by hand, with one script, or in Claude Code and Codex.",
     subject: "Branches",
-    published: "2026-12-27T22:30:00+01:00",
-    updated: "2026-12-27T22:30:00+01:00",
+    published: "2026-12-29T08:22:00+01:00",
+    updated: "2026-12-29T08:22:00+01:00",
   },
   prismaReset: {
     slug: "prisma-reset-keep-your-data",

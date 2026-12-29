@@ -124,7 +124,7 @@ Copy the env file, install the packages, and give the worktree a port and a data
 
 Our guide about [a database for every worktree](/blog/postgres-database-per-git-worktree) has more about step 6: what to do when the copy fails, how much disk space it takes, and how to get data back from it.
 
-You could link `node_modules` to the one in your main folder instead of step 3. Then both branches use the same packages, even when one of them needs another version. In our test with npm 11, the first `npm install` replaced that link with a real folder anyway.
+You could link `node_modules` to the one in your main folder instead of step 3. Then both branches use the same packages, even when one of them needs another version. In our test with npm 12, the first `npm install` replaced that link with a real folder anyway.
 
 <H3 id="script">Use one script for .env, the packages and the port</H3>
 
@@ -239,7 +239,7 @@ It does nothing for `git worktree add`, which is why the script copies `.env` to
 
 <H3 id="hook">Run the script when a session starts</H3>
 
-A `SessionStart` hook runs the script in each new worktree, before Claude begins.
+A `SessionStart` hook runs the script when you start a session in a new worktree, before Claude begins.
 
 1. Add this to `.claude/settings.json`:
 
@@ -267,7 +267,7 @@ A `SessionStart` hook runs the script in each new worktree, before Claude begins
 
 3. Commit all of it on your main branch, and push. Claude Code starts a new worktree from the main branch on your remote, not from what’s only on your computer.
 
-4. Start Claude Code with `claude --worktree add-sale`. It makes a worktree in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`.
+4. Start Claude Code with `claude --worktree add-sale`. It makes a worktree in `.claude/worktrees/add-sale`, on the branch `worktree-add-sale`. If you’ve never used Claude Code in this project, run `claude` there once first, and accept that you trust the folder.
 
 5. Ask Claude which port the worktree uses. It sees what the script prints, so it knows the port if the hook worked.
 
@@ -284,7 +284,7 @@ The app may seem to work without its own packages, because these worktrees are i
 
 <H2 id="codex">Set up Codex worktrees automatically</H2>
 
-Codex in the ChatGPT desktop app reads the same `.worktreeinclude`, and has a setting for [the script](#script). These steps come from its documentation of 27 December 2026. We haven’t run them in the app. Here too, the database is a separate step.
+Codex in the ChatGPT desktop app reads the same `.worktreeinclude`, and has a setting for [the script](#script). These steps come from its documentation of 29 December 2026. We haven’t run them in the app. Here too, the database is a separate step.
 
 1. Create `.worktreeinclude`, as for Claude Code.
 2. Select Codex in the app, open the settings, and add a [local environment](https://learn.chatgpt.com/docs/environments/local-environment) for your project.
@@ -411,4 +411,4 @@ Set it up by hand if you rarely have more than one worktree, or if your app has 
   ]}
 />
 
-We tested this on 27 December 2026, on a Mac with git 2.54, Node 26.15, npm 11, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.322 and Branchkit 0.8.1. What we say about the Codex app, the Claude Code desktop app, and how both clean up worktrees, comes from their documentation.
+We tested this on 29 December 2026, on a Mac with git 2.54, Node 26.15, npm 12, Postgres 18.4, Docker Compose 5.5, Claude Code 2.1.358 and Branchkit 0.9.0. What we say about the Codex app, the Claude Code desktop app, and how both clean up worktrees, comes from their documentation.
