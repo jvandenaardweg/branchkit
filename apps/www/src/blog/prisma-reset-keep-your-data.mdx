@@ -269,7 +269,7 @@ Branchkit is open source. You need macOS or Linux, and Postgres 13 or newer. Pos
    branchkit init
    ```
 
-3. Let `.env` follow when you switch branches:
+3. Let `.env` follow when you [switch branches](/docs/switch-branches):
 
    ```sh
    branchkit hook install
@@ -281,7 +281,7 @@ Every copy starts from your dev database, so that one has to work first. If it s
 
 <H3 id="new">Start a branch with its own database</H3>
 
-Your agents do this by themselves. Before the first migration on a branch, the agent asks you: a branched database, or the shared one? Pick the branched one, and it runs `branchkit new`. If you’re away and can’t answer, it takes a branched one too.
+Your agents do this by themselves. Before the first migration on a branch, [the agent asks you](/docs/ai-agents#when-it-asks-you): a branched database, or the shared one? Pick the branched one, and it runs `branchkit new`. If you’re away and can’t answer, it takes a branched one too.
 
 On a branch of your own, you run it once, before the first migration. This is the shop again, with you on `add-sale`:
 
@@ -317,7 +317,7 @@ A changed file, a `db push` or a failed migration can still happen on a branch w
 
 Prisma’s own reset leaves you with empty tables. After `branchkit reset`, all 240 rows were there again, and Prisma ran the corrected migration on them.
 
-To keep that data too, run `branchkit checkpoint save before-tax` before a migration you don’t trust. `branchkit checkpoint restore before-tax` takes the branch back to that moment.
+To keep that data too, run `branchkit checkpoint save before-tax` before a migration you don’t trust. `branchkit checkpoint restore before-tax` takes the branch [back to that moment](/docs/checkpoints).
 
 <H2 id="compare">Fixing it by hand and Branchkit compared</H2>
 
