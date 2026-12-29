@@ -139,7 +139,8 @@ function squares() {
 
   let drawn = "";
 
-  for (let y = 0; y < HEIGHT; y += SIZE) {
+  // The height is not a whole number of squares. What is left over is at the top, where there are none.
+  for (let y = HEIGHT % SIZE; y < HEIGHT; y += SIZE) {
     for (let x = 0; x < WIDTH; x += SIZE) {
       const corner = Math.max(0, (y - 520) / 380) * Math.max(0, (x - 500) / 1100) * 1.9;
       const edge = Math.max(0, (y - 800) / 100) * 0.25;
