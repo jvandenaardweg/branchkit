@@ -127,7 +127,7 @@ time and its time zone.
   `/docs/images/merge.svg`, for the Markdown version.
 - A row of a table with only a first cell is a heading for the rows below it.
 
-The squares at the top are those of the blog in gray, so that the two look different.
+The green squares at the top are those of the blog. Every page has its own.
 
 Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
 add it to `pages.ts`, give it a route next to the others in `src/routes` and list it in `public/index.md`. Then add its command to

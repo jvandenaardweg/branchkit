@@ -524,7 +524,7 @@ describe("the squares at the top", () => {
 
   afterEach(() => motion("no-preference"));
 
-  it.each([320, 390, 640, 768, 1000, 1100, 1280, 1440])("are gray and never behind the text on a screen of %i px", async (width) => {
+  it.each([320, 390, 640, 768, 1000, 1100, 1280, 1440])("are green and never behind the text on a screen of %i px", async (width) => {
     await motion("reduce");
 
     for (const [what, text] of [
@@ -535,11 +535,10 @@ describe("the squares at the top", () => {
       await open(what, text, { width, height: 800 });
       await document.fonts.ready;
       await expect.poll(() => drawn().length).toBeGreaterThan(300);
-      // On green squares, green would be far above red.
       const strong = drawn().filter(({ alpha }) => alpha > 100);
 
       expect(strong.length).toBeGreaterThan(0);
-      expect(strong.every(({ color }) => Math.max(...color) - Math.min(...color) < 20)).toBe(true);
+      expect(strong.every(({ color }) => color[1] - color[0] > 60)).toBe(true);
       const range = document.createRange();
 
       for (const part of $$(".a-head :is(h1, p)")) {
