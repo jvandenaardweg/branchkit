@@ -20,7 +20,7 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-The script downloads one program for your system, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
+The script downloads Branchkit for your system as one file, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
 
 ## Get started
 
@@ -75,7 +75,7 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 
 ## More
 
-- [Full documentation](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/README.md): every command, setup options, uninstall, known limits
+- [Full documentation](https://branchkit.dev/docs.md): every command, setup options, uninstall, known limits
 - [Agent skill](https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/skills/branchkit/SKILL.md): what `branchkit skill` prints
 - [A separate Postgres database for every git worktree](https://branchkit.dev/blog/postgres-database-per-git-worktree.md): an article that shows how to do it by hand, and how to do it with Branchkit
 - [Prisma wants to reset your database: how to keep your data](https://branchkit.dev/blog/prisma-reset-keep-your-data.md): an article about the five causes, with how to fix each one by hand, and how Branchkit keeps other branches from causing it

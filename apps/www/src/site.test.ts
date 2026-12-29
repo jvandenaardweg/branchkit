@@ -91,12 +91,12 @@ describe("a page", () => {
   });
 
   it("has links in the top bar that work without a script", async () => {
-    for (const path of ["/", "/blog"]) {
+    for (const path of ["/", "/blog", "/docs"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
       const found = [...links.matchAll(/href="(.*?)">(.*?)</g)].map(([, href, name]) => [name, href]);
 
       expect(found).toEqual([
-        ["Docs", expect.stringContaining(REPO)],
+        ["Docs", "/docs"],
         ["Blog", "/blog"],
         ["GitHub", REPO],
       ]);
@@ -264,7 +264,7 @@ describe("the docs", () => {
   const folder = `${import.meta.dirname}/../../../docs`;
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
   const textOf = (html: string) => html.split(/<[^>]*>/).join("");
-  const idsOf = (html: string) => [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
+  const idsOf = (html: string, headings = /<h[234] id="(.*?)"/g) => [...html.matchAll(headings)].map(([, id]) => id);
   /** Every page is made once, as each time takes a new copy of the whole website. */
   const pages = new Map<string, Promise<string>>();
 
@@ -321,7 +321,8 @@ describe("the docs", () => {
     // What the contents link to is there.
     const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
 
-    expect(idsOf(html)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
+    // A smaller heading is not in the contents.
+    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
   });
 
   it("only link to pages, headings and files that exist", async () => {
@@ -351,7 +352,9 @@ describe("the docs", () => {
   });
 
   it("have the headings that other pages and older releases link to", async () => {
-    expect(idsOf(await htmlOf("/docs/commands"))).toEqual(expect.arrayContaining(["keep-jobs-from-running-twice", "bring-the-data-back"]));
+    expect(idsOf(await htmlOf("/docs/merge"))).toContain("keep-jobs-from-running-twice");
+    expect(idsOf(await htmlOf("/docs/install"))).toContain("uninstall-branchkit");
+    expect(idsOf(await htmlOf("/docs/settings"))).toContain("share-the-settings-with-your-team");
   });
 
   it("send a link to another file to GitHub, and leave any other address as it is", () => {
@@ -362,12 +365,20 @@ describe("the docs", () => {
     expect(linkOf("./merge.md")).toBe("/docs/merge");
     expect(linkOf("#here")).toBe("#here");
     expect(linkOf(`${SITE}/blog`)).toBe("/blog");
+    expect(linkOf(`${SITE}/install.sh`)).toBe(`${SITE}/install.sh`);
+  });
+
+  it("have tables that name the column of each cell, and a heading in every row", async () => {
+    const html = await htmlOf("/docs/json-output");
+
+    expect(html).toContain('<tr><th scope="row"><span><code class="whole">USAGE</code></span></th><td data-name="What it means">');
+    expect(html).toMatch(/<tr class="group"><th scope="row"><span><strong>Your Postgres/);
   });
 
   it("have curly quotes in the text and straight ones in commands", async () => {
-    const text = textOf(await htmlOf("/docs/commands"));
+    const text = textOf(await htmlOf("/docs/find-branches"));
 
-    expect(text).toContain("the branch you’re on");
+    expect(text).toContain("When you haven’t".toLowerCase());
     expect(text).toContain("branchkit describe &quot;Add a sale price&quot;");
   });
 
@@ -392,6 +403,7 @@ describe("the docs", () => {
     expect(inMarkdown("README.md")).toBe(`(${SITE}/docs.md)`);
     expect(inMarkdown("merge.md#look")).toBe(`(${SITE}/docs/merge.md#look)`);
     expect(inMarkdown(`${SITE}/blog`)).toBe(`(${SITE}/blog.md)`);
+    expect(inMarkdown('images/merge.svg "Two sides"')).toBe(`(${SITE}/docs/images/merge.svg "Two sides")`);
     // Links with their address somewhere else in the file would stay as they are.
     expect(files.filter((file) => /^\[[^\]]+\]: /m.test(source(file)))).toEqual([]);
   });
@@ -416,8 +428,44 @@ describe("the docs", () => {
     expect((await ask("/docs/{$page}.md", "nowhere")).status).toBe(404);
   });
 
+  it("draw the pictures in the page, for a desktop and for a phone, and say in words what is in them", async () => {
+    const used = new Set<string>();
+
+    for (const page of ALL_PAGES) {
+      const html = await htmlOf(page.path);
+      const pictures = [...source(fileOf(page)).matchAll(/^!\[(.*?)\]\(images\/(.*?)\.svg "(.*?)"\)$/gm)];
+
+      // One that is written in another way would not be found here.
+      expect(source(fileOf(page)).split("![").length - 1, page.path).toBe(pictures.length);
+      expect(html).not.toContain('<img src="images');
+
+      for (const [, alt, name, caption] of pictures) {
+        used.add(`${name}.svg`).add(`${name}-phone.svg`);
+        expect(html).toContain(`<div role="img" aria-label="${curly(alt)}">`);
+        expect(html).toContain(`<figcaption>${curly(caption)}</figcaption>`);
+        expect(html).toContain(readFileSync(`${folder}/images/${name}.svg`, "utf-8").trim());
+        expect(html).toContain(readFileSync(`${folder}/images/${name}-phone.svg`, "utf-8").trim());
+      }
+    }
+
+    expect([...used].toSorted()).toEqual(readdirSync(`${folder}/images`).toSorted());
+  });
+
+  it.each(readdirSync(`${folder}/images`))("have a picture in %s that can be read, on GitHub too", (file) => {
+    const picture = readFileSync(`${folder}/images/${file}`, "utf-8");
+
+    // An id or a style would also count for the rest of the page.
+    expect(picture).not.toMatch(/<style| (?:id|class|style)="/);
+    expect(picture).toContain(`viewBox="0 0 ${file.endsWith("-phone.svg") ? 350 : 600} `);
+    expect(Math.min(...[...picture.matchAll(/font-size="(.*?)"/g)].map(([, size]) => Number(size)))).toBeGreaterThanOrEqual(12);
+  });
+
   it("say how to install it as the rest of the website does", () => {
-    expect(source("README.md")).toContain(INSTALL);
+    for (const file of ["README.md", "install.md"]) {
+      expect(source(file)).toContain(INSTALL);
+    }
+
+    expect(source("ai-agents.md").replaceAll(/\s+/g, " ")).toContain(PROMPT.replaceAll(/\s+/g, " "));
   });
 });
 

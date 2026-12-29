@@ -70,7 +70,7 @@ A command works on the branch you're on. Where the table has a `[branch]`, you c
 | `changelog [version]` | What the last update brought, or what changed in every version after the one you name. | no |
 | `feedback [message]` | Write a GitHub issue about Branchkit and open it in your browser. Branchkit itself sends nothing: you see the whole text first, and submit it on GitHub yourself. It holds what you typed and the versions of Branchkit, Node, your system and Postgres. | no |
 | `config` | The setup every command uses and where each value comes from (saved, [`branchkit.json`](#settings-for-your-team), a flag, `$DATABASE_URL`, an env file, detected). Works with the server down, never prints the connection string. | no |
-| `config set <setting> <on\|off>` | Turn a setting on or off. `auto-prune` has `new` [drop left-over databases](#left-over-databases) by itself. `shared-ids` has new branch databases take their [ids](../../docs/merge.md#share-ids-between-branches) from the base, which is experimental. `init` changes the rest of the setup. | no |
+| `config set <setting> <on\|off>` | Turn a setting on or off. `auto-prune` has `new` [drop left-over databases](#left-over-databases) by itself. `shared-ids` has new branch databases take their [ids](../../docs/shared-ids.md) from the base, which is experimental. `init` changes the rest of the setup. | no |
 | `config share` | Put what a team can share in [`branchkit.json`](#settings-for-your-team). | no |
 
 ### If you know git
@@ -788,7 +788,7 @@ refused (exit 2) or failed (exit 1).
 - `reset` → `{database, url, envFile, changed, left, snapshot}`; `use-base` → `{database, changed, left}`.
 - `status` → `{state, database, base, branch, about: {source, text, number}, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
   `about` is as in `ls`, and null without a database of its own. `migrations` are those of `database`: null without a migration tool, and for the base also while the primary checkout is not on the main branch.
-  `sharedIds` is false when the database gives out [ids](../../docs/merge.md#share-ids-between-branches) by itself, and null without a database of its own or
+  `sharedIds` is false when the database gives out [ids](../../docs/shared-ids.md) by itself, and null without a database of its own or
   when that has no counters. `state` is `own`, `base` (the user chose the base), `undecided` (nobody chose yet; `database` is null) or `primary` (the primary
   checkout, on the base); `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those
   `promote` refuses; `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen). `worktree` is null for a branch that no folder has checked out.
@@ -1075,7 +1075,7 @@ to `dist/`.
   stops then, such as one with a `pg.Pool` without an `error` listener. A client that
   connects right then is disconnected too. If Postgres refuses the copy all the same, nothing has changed: try again.
 - **A branch gets the waiting jobs too**, when your app keeps its queue in Postgres. A worker on the branch can then do them
-  a second time. [Keep jobs from running twice](../../docs/commands.md#keep-jobs-from-running-twice) says how to prevent that.
+  a second time. [Keep jobs from running twice](../../docs/merge.md#keep-jobs-from-running-twice) says how to prevent that.
 - **A reset or a restore needs room for both copies for a moment.** The new copy is finished before
   the old database goes, so when it fails, the database is still as it was. Copies that share files take no room.
 - **Without worktrees, an app has to start again after a switch.** [`run` does that for you](#branches-without-worktrees); an app

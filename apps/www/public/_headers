@@ -9,7 +9,7 @@
 /
   Vary: Accept
   Link: </llms.txt>; rel="describedby"; type="text/markdown"
-  Link: <https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/README.md>; rel="service-doc"
+  Link: </docs.md>; rel="service-doc"; type="text/markdown"
 # Search engines should list the page, not its markdown version, which has two addresses (_redirects).
 /index.md
   Vary: Accept

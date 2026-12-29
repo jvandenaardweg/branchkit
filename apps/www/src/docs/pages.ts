@@ -23,9 +23,64 @@ export const PAGES = {
     name: "Get started",
     title: "Branchkit documentation: install and get started",
     description:
-      "Install Branchkit, give a git branch its own copy of your local Postgres database, and see where to read on about merging and AI agents.",
+      "Install Branchkit, set up your project, and run your first commands. With links to every page: merge, compare, env files, AI agents and all commands.",
     updated: "2026-12-29",
     article: ARTICLES.worktrees,
+  },
+  install: {
+    path: "/docs/install",
+    name: "Install and update",
+    title: "Install, update or uninstall Branchkit",
+    description:
+      "Install Branchkit on macOS or Linux with one command, check what the script does, update it, or remove it with everything it made.",
+    updated: "2026-12-29",
+  },
+  envFiles: {
+    path: "/docs/env-files",
+    name: "Env files",
+    title: "Point DATABASE_URL to your git branch’s database",
+    description:
+      "Start your app and migrations on the Postgres database of your git branch, and see what Branchkit changes in your env files and which one it uses.",
+    updated: "2026-12-29",
+  },
+  settings: {
+    path: "/docs/settings",
+    name: "Settings",
+    title: "Branchkit settings: set up a project, share with a team",
+    description:
+      "Set up Branchkit for your project, share the settings with your team in branchkit.json, and see how it finds your local dev database.",
+    updated: "2026-12-29",
+  },
+  switch: {
+    path: "/docs/switch-branches",
+    name: "Switch branches",
+    title: "Switch your Postgres database with your git branch",
+    description:
+      "Give a git branch its own local Postgres database, and have your env file and app follow when you switch branches in one folder.",
+    updated: "2026-12-29",
+  },
+  find: {
+    path: "/docs/find-branches",
+    name: "Find a branch",
+    title: "See which Postgres database a git branch uses",
+    description:
+      "List every branch database with its size, migrations and what the branch is about, and check which one your running app really uses.",
+    updated: "2026-12-29",
+  },
+  checkpoints: {
+    path: "/docs/checkpoints",
+    name: "Checkpoints and reset",
+    title: "Undo changes in a local Postgres database",
+    description: "Save your local Postgres database before a risky migration, go back to that moment, or start again with a fresh copy.",
+    updated: "2026-12-29",
+  },
+  compare: {
+    path: "/docs/compare-databases",
+    name: "Compare databases",
+    title: "Compare a branch’s Postgres database: schema and rows",
+    description:
+      "See which tables, columns and rows a git branch changed in its local Postgres database, with one command that only reads: branchkit diff.",
+    updated: "2026-12-29",
   },
   merge: {
     path: "/docs/merge",
@@ -33,6 +88,30 @@ export const PAGES = {
     title: "Merge a branch’s data into your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
+    updated: "2026-12-29",
+  },
+  promote: {
+    path: "/docs/promote",
+    name: "Promote a branch",
+    title: "Replace your dev database with a branch’s database",
+    description:
+      "Replace your local dev database with the Postgres database of a git branch, see first what you would lose, and go back to the backup.",
+    updated: "2026-12-29",
+  },
+  sharedIds: {
+    path: "/docs/shared-ids",
+    name: "Shared ids",
+    title: "Avoid duplicate ids between Postgres branch databases",
+    description:
+      "Let every branch database take its new ids from one counter, so rows from several git branches never clash when you merge their data.",
+    updated: "2026-12-29",
+  },
+  cleanUp: {
+    path: "/docs/clean-up",
+    name: "Clean up",
+    title: "Drop the databases of deleted git branches",
+    description:
+      "Find the local Postgres databases of deleted branches and worktrees, drop them safely, and protect the ones you want to keep.",
     updated: "2026-12-29",
   },
   agents: {
@@ -43,20 +122,40 @@ export const PAGES = {
       "Let every coding agent work on its own copy of your local Postgres database, and see when it asks you before it changes data.",
     updated: "2026-12-29",
   },
+  json: {
+    path: "/docs/json-output",
+    name: "JSON and error codes",
+    title: "JSON output and error codes | Branchkit docs",
+    description:
+      "What every Branchkit command prints with --json, its exit codes, and what each error code means, for scripts and coding agents.",
+    updated: "2026-12-29",
+  },
   commands: {
     path: "/docs/commands",
-    name: "Everyday commands",
-    title: "Everyday Branchkit commands, with examples",
+    name: "Every command",
+    title: "Branchkit commands: every command and option",
+    description: "All Branchkit commands with what they do and which ones drop data, and the git command that each one is like.",
+    updated: "2026-12-29",
+  },
+  how: {
+    path: "/docs/how-it-works",
+    name: "How it works",
+    title: "How database branching works on local Postgres",
     description:
-      "See all your branch databases, find a branch again, try something risky, compare a branch with your dev database, and clean up.",
+      "How Branchkit copies a local Postgres database for every git branch, what it keeps on your server, how long a copy takes, and its limits.",
     updated: "2026-12-29",
   },
 } satisfies Record<string, DocPage>;
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.commands] },
-  { name: "More", pages: [PAGES.agents, PAGES.merge] },
+  { name: "Start", pages: [PAGES.start, PAGES.install, PAGES.envFiles, PAGES.settings] },
+  {
+    name: "Work on branches",
+    pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],
+  },
+  { name: "Agents and scripts", pages: [PAGES.agents, PAGES.json] },
+  { name: "Reference", pages: [PAGES.commands, PAGES.how] },
 ];
 
 export const ALL_PAGES: DocPage[] = MENU.flatMap(({ pages }) => pages);
@@ -67,14 +166,19 @@ export const fileOf = ({ path }: DocPage) => (path === "/docs" ? "README.md" : `
 /** The name of its image for link previews: docs, docs-merge. */
 export const imageName = ({ path }: DocPage) => path.slice(1).replace("/", "-");
 
-/** Where a link in one of the files goes on the website: to a page here, or else to the file on GitHub. */
+/** Where a link in one of the files goes on the website: to a page or a picture here, or else to the file on GitHub. */
 export function linkOf(href: string): string {
-  if (href.startsWith(`${SITE}/`)) {
+  // The install script is no page: that address leads to a file on GitHub.
+  if (href.startsWith(`${SITE}/`) && !href.endsWith(".sh")) {
     return href.slice(SITE.length);
   }
 
   if (/^(?:#|[a-z]+:)/.test(href)) {
     return href;
+  }
+
+  if (/^images\/.*\.svg$/.test(href)) {
+    return `/docs/${href}`;
   }
 
   const [file, part] = href.replace(/^\.\//, "").split("#");
@@ -95,17 +199,17 @@ export const curly = (text: string, before = "") =>
 /** The file as it is, with links that work from anywhere. */
 export const markdownOf = ({ path }: DocPage, source: string) =>
   source
-    .replaceAll(/\]\(([^)\s]+)\)/g, (_, href: string) => {
+    .replaceAll(/\]\(([^)\s]+)( "[^"]*")?\)/g, (_, href: string, caption = "") => {
       const to = linkOf(href);
 
       if (to.startsWith("#")) {
-        return `](${SITE}${path}${to})`;
+        return `](${SITE}${path}${to}${caption})`;
       }
 
       const [address, part] = to.split("#");
       // Another page of the docs and the blog is there in Markdown too.
-      const inMarkdown = /^\/(?:docs|blog)\b/.test(address) ? markdownPath(address) : address;
+      const inMarkdown = /^\/(?:docs|blog)\b(?!.*\.svg$)/.test(address) ? markdownPath(address) : address;
 
-      return `](${to.startsWith("/") ? SITE : ""}${inMarkdown}${part ? `#${part}` : ""})`;
+      return `](${to.startsWith("/") ? SITE : ""}${inMarkdown}${part ? `#${part}` : ""}${caption})`;
     })
     .replace("\n\n", `\n\nFrom ${SITE}${path}\n\n`);

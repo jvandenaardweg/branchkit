@@ -25,6 +25,21 @@ async function markdownAt(path: string) {
   return answer.text();
 }
 
+/** A picture from docs/images. `wide` and `narrow` are the same one, drawn for two widths: docs.css shows one of them. */
+const Drawing = ({ alt, title, ...drawn }: { alt: string; title: string; wide: string; narrow: string }) => (
+  <figure className="drawing not-prose">
+    <div role="img" aria-label={alt}>
+      {(["wide", "narrow"] as const).map((width) => (
+        // oxlint-disable-next-line react/no-danger -- a file of this repo, put in the page while the site is built
+        <div className={width} key={width} dangerouslySetInnerHTML={{ __html: drawn[width] }} />
+      ))}
+    </div>
+    <figcaption>{title}</figcaption>
+  </figure>
+);
+
+const PARTS = { ...MARKDOWN, figure: Drawing };
+
 /** Every page, by group. The one the reader is on is marked. */
 const Pages = ({ page }: { page: DocPage }) =>
   MENU.map(({ name, pages }) => (
@@ -124,7 +139,7 @@ export function DocsPage({ page, text }: { page: DocPage; text: typeof import("*
           </div>
           <WithContents parts={contents} label="On this page">
             <div id="text" className="cell text prose prose-invert max-w-none md:prose-lg">
-              <Text components={MARKDOWN} />
+              <Text components={PARTS} />
               {article && (
                 <p className="related">
                   From the blog: <a href={articlePath(article.slug)}>{article.title}</a>

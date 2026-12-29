@@ -8,8 +8,8 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "../home/home.css";
 
-import * as agents from "../../../../docs/ai-agents.md";
 import * as commands from "../../../../docs/commands.md";
+import * as compare from "../../../../docs/compare-databases.md";
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
 import { ARTICLES, articlePath } from "../blog/articles";
@@ -141,9 +141,9 @@ describe("the way through the docs", () => {
     const around = () => $$(".around a").map((link) => link.getAttribute("href"));
 
     await open(PAGES.start, start);
-    expect(around()).toEqual(["/docs/commands"]);
+    expect(around()).toEqual(["/docs/install"]);
     await open(PAGES.merge, merge);
-    expect(around()).toEqual(["/docs/ai-agents"]);
+    expect(around()).toEqual(["/docs/compare-databases", "/docs/promote"]);
   });
 
   it("starts at the docs, except on that page itself", async () => {
@@ -196,7 +196,7 @@ it("skips the menu and the contents with the first link", async () => {
 });
 
 it("scrolls what a terminal prints with the keyboard, and not a block of commands", async () => {
-  await open(PAGES.commands, commands);
+  await open(PAGES.merge, merge);
   const [output, block] = [$(".code.out pre"), $(".code:not(.out) pre")];
 
   expect(output.tabIndex).toBe(0);
@@ -227,7 +227,7 @@ describe("the squares at the top", () => {
 
     for (const [what, text] of [
       [PAGES.start, start],
-      [PAGES.agents, agents],
+      [PAGES.compare, compare],
       [PAGES.merge, merge],
     ] as const) {
       await open(what, text, { width, height: 800 });
@@ -266,6 +266,28 @@ describe("the squares at the top", () => {
     shifts.disconnect();
   });
 });
+
+it.each([360, 390, 768, 1280, 1440])(
+  "shows a picture that fits a screen of %i pixels, with letters of 12 pixels or more",
+  async (width) => {
+    await open(PAGES.merge, merge, { width, height: 800 });
+    await expect.element(page.getByRole("img", { name: /^The same products table in two databases/ })).toBeVisible();
+    const [shown, ...others] = $$(".drawing svg").filter((svg) => svg.getClientRects().length > 0);
+
+    expect(others).toEqual([]);
+    expect(shown.closest(width < 768 ? ".narrow" : ".wide")).not.toBeNull();
+    const { left, right, width: size } = shown.getBoundingClientRect();
+    const scale = size / Number(shown.getAttribute("width"));
+
+    for (const text of $$("text", shown)) {
+      const box = text.getBoundingClientRect();
+
+      expect(Number(text.getAttribute("font-size")) * scale).toBeGreaterThanOrEqual(11.9);
+      expect(box.left).toBeGreaterThanOrEqual(left);
+      expect(box.right).toBeLessThanOrEqual(right);
+    }
+  }
+);
 
 it("counts a copied install command for the docs", async () => {
   await open(PAGES.start, start);
