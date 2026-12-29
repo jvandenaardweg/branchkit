@@ -370,7 +370,7 @@ describe("the docs", () => {
     }
 
     // The menu has every page, and says which one this is.
-    const [, menu] = html.match(/<nav class="doc-menu"(.*?)<\/nav>/) ?? [];
+    const [, menu] = html.match(/<nav class="doc-menu fades"(.*?)<\/nav>/) ?? [];
 
     expect([...menu.matchAll(/<a href="(.*?)"/g)].map(([, href]) => href)).toEqual(ALL_PAGES.map((other) => other.path));
     expect(menu.match(/<a href="([^"]*)" aria-current="page">/)?.[1]).toBe(path);
