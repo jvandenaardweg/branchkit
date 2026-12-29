@@ -140,11 +140,11 @@ and run your migrations as you always do, on the database of the branch:
 branchkit run -- npx prisma migrate dev
 ```
 
-This only works when your migration tool [reads the connection from the
-environment](env-files.md#start-migrations-on-the-right-database).
+Prisma 8 and Drizzle have [other commands](prisma-and-drizzle.md#get-the-migration-on-your-other-branches), and that page also
+says what to do when both branches have a migration. With another migration tool, everything works except this column.
 
-On Prisma 8 that is `branchkit run -- npx prisma db migrate`. With another migration tool, everything works except this
-column.
+This only works when your migration tool [reads the address from the
+environment](prisma-and-drizzle.md#check-your-config-once).
 
 ## Do it all from one screen
 

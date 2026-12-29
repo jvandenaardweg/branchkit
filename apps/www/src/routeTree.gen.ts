@@ -36,6 +36,7 @@ import { Route as DocsHowItWorksRouteImport } from './routes/docs_.how-it-works'
 import { Route as DocsInstallRouteImport } from './routes/docs_.install'
 import { Route as DocsJsonOutputRouteImport } from './routes/docs_.json-output'
 import { Route as DocsMergeRouteImport } from './routes/docs_.merge'
+import { Route as DocsPrismaAndDrizzleRouteImport } from './routes/docs_.prisma-and-drizzle'
 import { Route as DocsPromoteRouteImport } from './routes/docs_.promote'
 import { Route as DocsSettingsRouteImport } from './routes/docs_.settings'
 import { Route as DocsSharedIdsRouteImport } from './routes/docs_.shared-ids'
@@ -181,6 +182,11 @@ const DocsMergeRoute = DocsMergeRouteImport.update({
   path: '/docs/merge',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsPrismaAndDrizzleRoute = DocsPrismaAndDrizzleRouteImport.update({
+  id: '/docs_/prisma-and-drizzle',
+  path: '/docs/prisma-and-drizzle',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsPromoteRoute = DocsPromoteRouteImport.update({
   id: '/docs_/promote',
   path: '/docs/promote',
@@ -236,6 +242,7 @@ export interface FileRoutesByFullPath {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs/promote': typeof DocsPromoteRoute
   '/docs/settings': typeof DocsSettingsRoute
   '/docs/shared-ids': typeof DocsSharedIdsRoute
@@ -270,6 +277,7 @@ export interface FileRoutesByTo {
   '/docs/install': typeof DocsInstallRoute
   '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs/promote': typeof DocsPromoteRoute
   '/docs/settings': typeof DocsSettingsRoute
   '/docs/shared-ids': typeof DocsSharedIdsRoute
@@ -305,6 +313,7 @@ export interface FileRoutesById {
   '/docs_/install': typeof DocsInstallRoute
   '/docs_/json-output': typeof DocsJsonOutputRoute
   '/docs_/merge': typeof DocsMergeRoute
+  '/docs_/prisma-and-drizzle': typeof DocsPrismaAndDrizzleRoute
   '/docs_/promote': typeof DocsPromoteRoute
   '/docs_/settings': typeof DocsSettingsRoute
   '/docs_/shared-ids': typeof DocsSharedIdsRoute
@@ -341,6 +350,7 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/prisma-and-drizzle'
     | '/docs/promote'
     | '/docs/settings'
     | '/docs/shared-ids'
@@ -375,6 +385,7 @@ export interface FileRouteTypes {
     | '/docs/install'
     | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/prisma-and-drizzle'
     | '/docs/promote'
     | '/docs/settings'
     | '/docs/shared-ids'
@@ -409,6 +420,7 @@ export interface FileRouteTypes {
     | '/docs_/install'
     | '/docs_/json-output'
     | '/docs_/merge'
+    | '/docs_/prisma-and-drizzle'
     | '/docs_/promote'
     | '/docs_/settings'
     | '/docs_/shared-ids'
@@ -444,6 +456,7 @@ export interface RootRouteChildren {
   DocsInstallRoute: typeof DocsInstallRoute
   DocsJsonOutputRoute: typeof DocsJsonOutputRoute
   DocsMergeRoute: typeof DocsMergeRoute
+  DocsPrismaAndDrizzleRoute: typeof DocsPrismaAndDrizzleRoute
   DocsPromoteRoute: typeof DocsPromoteRoute
   DocsSettingsRoute: typeof DocsSettingsRoute
   DocsSharedIdsRoute: typeof DocsSharedIdsRoute
@@ -642,6 +655,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsMergeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/prisma-and-drizzle': {
+      id: '/docs_/prisma-and-drizzle'
+      path: '/docs/prisma-and-drizzle'
+      fullPath: '/docs/prisma-and-drizzle'
+      preLoaderRoute: typeof DocsPrismaAndDrizzleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/promote': {
       id: '/docs_/promote'
       path: '/docs/promote'
@@ -710,6 +730,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocsInstallRoute: DocsInstallRoute,
   DocsJsonOutputRoute: DocsJsonOutputRoute,
   DocsMergeRoute: DocsMergeRoute,
+  DocsPrismaAndDrizzleRoute: DocsPrismaAndDrizzleRoute,
   DocsPromoteRoute: DocsPromoteRoute,
   DocsSettingsRoute: DocsSettingsRoute,
   DocsSharedIdsRoute: DocsSharedIdsRoute,

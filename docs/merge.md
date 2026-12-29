@@ -25,7 +25,8 @@ If you do want to keep data, it depends on where that data is:
 In this example, the branch `add-sale` lowered two prices and added a product. You want those in your dev database,
 `shop_dev`.
 
-1. Merge the code of `add-sale` into your main branch, and run its migrations there. Both databases need the same migrations.
+1. Merge the code of `add-sale` into your main branch, and [run its
+   migrations](prisma-and-drizzle.md#bring-the-migration-to-your-main-branch) there. Both databases need the same migrations.
    If one lacks any, `merge` stops and gives you the command to run.
 
 2. Stay on your main branch, and name the branch whose data you want:

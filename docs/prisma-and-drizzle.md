@@ -1,0 +1,182 @@
+# Use Branchkit with Prisma and Drizzle
+
+When branches share one database, a migration on one of them gets in the way of the others. With Branchkit, each branch has
+its own database with its own list of migrations. So you can run a migration on your branch, and the other branches don't
+notice.
+
+This works with Prisma 7, Prisma 8 and Drizzle. You keep using their own commands, and you don't have to add anything to
+your project.
+
+## Check your config once
+
+Your config has to read the address of the database from the environment, because Branchkit gives each branch another one.
+Most projects do that already:
+
+| You use | Look in | For this |
+|---|---|---|
+| Prisma 7 | `prisma.config.ts` or `prisma7.config.ts` | `url: process.env["DATABASE_URL"]` |
+| Prisma 8 | `prisma.config.ts` | `connection: process.env["DATABASE_URL"]!` |
+| Drizzle | `drizzle.config.ts` | `url: process.env.DATABASE_URL!` |
+
+**If the address itself is in that file, every migration runs on that database**, also when you start it with
+`branchkit run`. That is usually your dev database, the one your main branch uses.
+
+## Run a migration on a branch
+
+Make a branch, and give it its own database:
+
+```bash
+git checkout -b add-sale
+branchkit new
+```
+
+Now change your schema as you always do. Then make the migration and run it, with `branchkit run --` before the command that
+changes the database.
+
+With Prisma 7, one command does both:
+
+```bash
+branchkit run -- npx prisma migrate dev --name add_sale
+```
+
+With Prisma 8, the first two commands write the migration, and the last one runs it:
+
+```bash
+npx prisma contract emit
+npx prisma migration plan --name add_sale
+branchkit run -- npx prisma db migrate
+```
+
+With Drizzle, the first command writes the migration, and the second one runs it:
+
+```bash
+npx drizzle-kit generate --name add_sale
+branchkit run -- npx drizzle-kit migrate
+```
+
+`branchkit run` first says which database it uses:
+
+```text
+npx runs on shop_dev_add_sale (DATABASE_URL, PGDATABASE)
+```
+
+To see what the migration did, run `branchkit diff`. It compares the branch with your dev database, which it calls `base`:
+
+```text
+add-sale compared with base
+
+  TABLE     COLUMNS  ROWS
+  products  1 new    same
+
+  Migration  0001_add_sale is new
+```
+
+A coding agent does all of this by itself. It first asks you which database to use, before it changes your schema.
+
+## Undo a migration
+
+A migration can delete a column with everything in it, and Prisma and Drizzle can't bring that back. So save a
+[checkpoint](checkpoints.md) before a migration that you aren't sure about:
+
+```bash
+branchkit checkpoint save before-migration
+```
+
+If it goes wrong, go back to it:
+
+```bash
+branchkit checkpoint restore before-migration
+```
+
+Your tables, your rows and the list of migrations are now as they were. The files of the migration are still in your code. If
+you didn't commit them yet:
+
+1. Delete the new files of the migration. `git status` lists them.
+2. With Prisma 8 and Drizzle, also put back the files that were there already, with `git checkout -- migrations` for Prisma 8
+   or `git checkout -- drizzle` for Drizzle.
+3. Correct your schema, and make the migration again.
+
+## Bring the migration to your main branch
+
+First merge the code, in the folder you cloned:
+
+```bash
+git checkout main
+git merge add-sale
+```
+
+Then run the migration on your dev database. On the main branch, `branchkit run` uses that one:
+
+| You use | Run this |
+|---|---|
+| Prisma 7 | `branchkit run -- npx prisma migrate dev` |
+| Prisma 8 | `branchkit run -- npx prisma db migrate` |
+| Drizzle | `branchkit run -- npx drizzle-kit migrate` |
+
+That brings over the change to your tables, and not the rows that you added or changed on the branch. If you want those too,
+[merge the data](merge.md) after this.
+
+## Get the migration on your other branches
+
+`branchkit ls` shows which branches don't have it yet, with `▼ 1 missing` in the last column. [The other words
+there](find-branches.md#see-which-branch-is-missing-a-migration) are explained on another page.
+
+Get the code into such a branch with `git merge main`, and run the command from the table above again. The branch keeps its own
+rows.
+
+### When both branches have a migration
+
+If the other branch has a migration of its own, `git merge main` can report a conflict in your schema. Solve that one by
+hand: normally you keep the changes of both.
+
+With Prisma 7, that is all. Run `branchkit run -- npx prisma migrate dev`, and it adds only the migration that was missing.
+
+With Prisma 8 and Drizzle, each migration builds on the one before it, so git also reports conflicts in the files that they
+make. Don't solve those by hand. Take the ones of your main branch, and make your own migration again:
+
+1. Replace your migrations by those of your main branch. This also deletes your own. With Prisma 8:
+
+   ```bash
+   git checkout --no-overlay main -- migrations src/prisma/contract.json src/prisma/contract.d.ts
+   ```
+
+   With Drizzle:
+
+   ```bash
+   git checkout --no-overlay main -- drizzle
+   ```
+
+2. Check with `branchkit ls` that your dev database isn't missing a migration. If it says `⚠ 1 pending`, [run that one
+   first](#bring-the-migration-to-your-main-branch).
+3. Run `branchkit reset`. It replaces the database of your branch with a new copy of your dev database, so you lose the rows
+   that you changed on the branch.
+4. [Make and run your migration](#run-a-migration-on-a-branch) again, and commit the merge.
+
+## Details
+
+### Changes without a migration
+
+`prisma db push`, `prisma db update` and `drizzle-kit push` change the tables without a migration. You can use them on a branch
+with `branchkit run`. `branchkit diff` then shows the changed tables, but no command can tell you which branch is missing the
+change.
+
+### The shadow database of Prisma 7
+
+`prisma migrate dev` makes an empty database for a moment, to try your migrations. By default each run makes its own, so
+branches don't get in each other's way.
+
+If you set one yourself with `shadowDatabaseUrl`, all branches use that same one, as Branchkit leaves the setting alone. Two
+migrations at the same time then fail with an error such as `P3006`. Take the setting out if you can, or run them one after the
+other.
+
+### Versions
+
+We tested this page with Prisma 7.10.1, Prisma 8.0.1 and Drizzle Kit 0.31.11. Prisma 8 itself needs Postgres 15 or newer.
+
+Drizzle Kit 1.0, which is in beta, keeps its migrations in another way. You can use it on a branch, but Branchkit can't
+compare its migrations yet. So `ls` and `diff` don't name them.
+
+### Another migration tool
+
+Any tool that reads the address from the environment works, with `branchkit run --` before its command. Branchkit then can't
+tell which branch is missing a migration.
