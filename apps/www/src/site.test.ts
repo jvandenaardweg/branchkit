@@ -31,6 +31,8 @@ async function render(path: string): Promise<string> {
   return renderToString(createElement(RouterProvider, { router }));
 }
 
+const textOf = (html: string) => html.split(/<[^>]*>/).join("");
+
 /** What a page tells search engines about itself. */
 function structured(html: string): Record<string, unknown>[] {
   const [, data] = html.match(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/) ?? [];
@@ -93,6 +95,14 @@ describe("a page", () => {
     const [, links] = html.match(/<footer class="cell foot"><span>Branchkit<\/span><nav aria-label="Footer">(.*?)<\/nav><\/footer>/) ?? [];
 
     expect(links).toContain('<a href="/blog">Blog</a>');
+  });
+
+  it("keeps the two answers to the question of an agent apart, for who reads only the text", async () => {
+    const [, agents] = (await render("/")).match(/<section id="agents"(.*?)<\/section>/s) ?? [];
+    const text = textOf(agents);
+
+    expect(text).toContain("They work side by side. They share one.");
+    expect(text).toContain("One can fail. One fails, all stop.");
   });
 
   it("has links in the top bar that work without a script", async () => {
@@ -317,7 +327,6 @@ it("has every page in the sitemap, and says when an article last changed and whe
 describe("the docs", () => {
   const folder = `${import.meta.dirname}/../../../docs`;
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
-  const textOf = (html: string) => html.split(/<[^>]*>/).join("");
   const idsOf = (html: string, headings = /<h[234] id="(.*?)"/g) => [...html.matchAll(headings)].map(([, id]) => id);
   /** Every page is made once, as each time takes a new copy of the whole website. */
   const pages = new Map<string, Promise<string>>();
@@ -438,6 +447,17 @@ describe("the docs", () => {
           expect(id === undefined || idsOf(await htmlOf(to)).includes(id), `${path} links to ${link}`).toBe(true);
         }
       }
+    }
+  });
+
+  it("have the pages and headings that the homepage links to", async () => {
+    const [, main] = (await htmlOf("/")).match(/<main id="main">(.*?)<\/main>/s) ?? [];
+    const links = [...main.matchAll(/<p class="more"><a href="(.*?)"/g)].map(([, href]) => href.split("#"));
+
+    expect(links.map(([path]) => path)).toEqual([PAGES.checkpoints, PAGES.find, PAGES.compare, PAGES.merge].map(({ path }) => path));
+
+    for (const [path, id] of links) {
+      expect(id === undefined || idsOf(await htmlOf(path)).includes(id), `${path}#${id}`).toBe(true);
     }
   });
 
