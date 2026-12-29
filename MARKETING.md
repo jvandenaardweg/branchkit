@@ -77,8 +77,7 @@ And its text:
 > migration, and you can go back to it if things go wrong.
 >
 > When you’re done, diff the clone with your dev database to see which tables, columns and rows are different. If you want to
-> keep some of that data, merge those rows back. Merging is still experimental, so Branchkit shows what it will do before it
-> writes anything.
+> keep some of that data, merge those rows back. Branchkit shows what a merge will do before it writes anything.
 >
 > Your AI agents can do all of this too. Branchkit comes with a skill that teaches them how, and to ask you before they touch
 > your shared database. And when there are many branches, you can see which one has which database, check which database your
