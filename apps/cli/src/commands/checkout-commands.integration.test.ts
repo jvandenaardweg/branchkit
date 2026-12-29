@@ -304,6 +304,28 @@ suite("the commands of a checkout when something is off", () => {
       expect(readFileSync(seen, "utf8")).toBe(`${uriFor("shop_dev_prices")}\n${uriFor("shop_dev_other")}\n`);
     }, 60_000);
 
+    it("warns when it starts the command again on a branch without a database", async () => {
+      git("switch", "-q", "-c", "prices");
+      await ok("new", "--worktree", project.repo);
+      git("branch", "other");
+      vi.stubEnv("DATABASE_URL", undefined);
+      const seen = join(project.tmp, "seen");
+      const code = `require("node:fs").appendFileSync(${JSON.stringify(seen)}, "started\\n"); if (process.env.DATABASE_URL) setInterval(() => {}, 1000);`;
+      const running = cli(["run", "--worktree", project.repo, "--", process.execPath, "-e", code]);
+
+      await vi.waitFor(() => expect(readFileSync(seen, "utf8")).toContain("started"), { timeout: 10_000 });
+      // As the git hook does.
+      writeFileSync(join(project.repo, ".env"), `DATABASE_URL=${uriFor("shop")}\n`);
+      git("switch", "-q", "other");
+
+      expect(await running).toMatchObject({
+        code: 0,
+        err: expect.stringMatching(
+          /branchkit: other uses another database, so .* is started again\nwarning: other has no database of its own/
+        ),
+      });
+    }, 60_000);
+
     it("leads psql to the base in the primary checkout, as that reads no env file, unless the shell says where to", async () => {
       const seen = join(project.tmp, "seen");
       const bin = programsIn(join(project.tmp, "bin"), { psql: `echo "$PGDATABASE $PGPORT" > '${seen}'` });

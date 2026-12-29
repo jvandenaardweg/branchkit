@@ -102,13 +102,14 @@ async function assertNotSwitched({ branch, path }: Place, instead: string): Prom
  * What ties `dbName` to the checkout of `place`. Refuses when that is on another branch by now, and when another worktree made
  * the database after this one was given its name.
  */
-async function claimDb(context: CliContext, dbName: string, place: Place): Promise<{ isPrimary: boolean; link?: WorktreeLink }> {
+async function claimDb(context: CliContext, dbName: string, place: Place): Promise<WorktreeLink | undefined> {
   const dbs = await listBranchDbs(context.ctx.connector, context.naming, place.path);
-  const { isPrimary } = await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
+
+  await assertNotSwitched(place, "nothing was cloned. Switch back and run it again");
 
   await readCheckout(context.ctx, place.path);
 
-  return { isPrimary, link: (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined };
+  return (await worktreeLinkAt(place.path, dbs, dbName)) ?? undefined;
 }
 
 /**
@@ -117,7 +118,7 @@ async function claimDb(context: CliContext, dbName: string, place: Place): Promi
  */
 async function provisionAt(context: CliContext, dbName: string, place: Place, destructive: boolean): Promise<Provisioned> {
   const { path } = place;
-  const { isPrimary, link } = await claimDb(context, dbName, place);
+  const link = await claimDb(context, dbName, place);
 
   const { connectionString: url } = await provisionWorktreeDb(context.ctx, dbName, {
     connectionStringForDb: context.connectionStringForDb,
@@ -131,9 +132,7 @@ async function provisionAt(context: CliContext, dbName: string, place: Place, de
   await assertNotSwitched(place, madeAlready(dbName));
   const pointed = await pointWorktreeAt(context, dbName, path);
 
-  if (!isPrimary) {
-    await forgetBaseChoice(path);
-  }
+  await forgetBaseChoice(path);
 
   return { database: dbName, url, ...pointed };
 }
@@ -258,7 +257,7 @@ async function makeDb(
   const existing = from === undefined ? (await readDbMetas(ctx.connector, [dbName])).get(dbName) : undefined;
 
   if (from !== undefined) {
-    await forkWorktreeDb(ctx, from, dbName, (await claimDb(context, dbName, place)).link);
+    await forkWorktreeDb(ctx, from, dbName, await claimDb(context, dbName, place));
     await assertNotSwitched(place, madeAlready(dbName));
   } else if (fresh) {
     if (existing) {
@@ -322,8 +321,11 @@ export async function dropBranchDb(context: CliContext, dbName: string): ReturnT
 /** `identity` as if its worktree had chosen the base already: what is in the way of a database of its own is none for that. */
 export const onBaseAnyhow = (identity: WorktreeIdentityInfo): WorktreeIdentityInfo => ({ ...identity, choseBase: true });
 
-/** Keep `checkout` on the base: remember that, and point its env files there. */
-export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult> {
+/**
+ * Keep `checkout` on the base: remember that, and point its env files there. `isRemembered`: false in the primary checkout for
+ * the main branch and a detached HEAD, which are always on it, and when git's config can't be written.
+ */
+export async function chooseBase(context: CliContext, checkout: Checkout): Promise<RedirectResult & { isRemembered: boolean }> {
   const { branch, isPrimary, path } = checkout.identity;
   const { baseDbName } = context.naming;
 
@@ -334,13 +336,12 @@ export async function chooseBase(context: CliContext, checkout: Checkout): Promi
   }
 
   // Not its state: that is not "primary" while the branch still has a record of a database that is gone.
-  if (isPrimary) {
-    if (branch !== null) {
-      await forgetBranchDb(path, branch);
-    }
-  } else {
-    await recordBaseChoice(path);
+  if (isPrimary && branch !== null) {
+    await forgetBranchDb(path, branch);
   }
 
-  return redirectWorktree(context, baseDbName, path);
+  const main = await mainBranch(context);
+  const isRemembered = (!isPrimary || ![null, main].includes(branch)) && (await recordBaseChoice(path));
+
+  return { ...(await redirectWorktree(context, baseDbName, path)), isRemembered };
 }
