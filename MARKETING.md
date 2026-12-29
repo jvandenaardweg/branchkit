@@ -67,26 +67,28 @@ And its text:
 > that clones your dev database per git branch or worktree, data included, so you and your AI agents can change, diff and merge
 > data back without breaking each other’s work.
 >
-> Git gives every branch its own version of the code, but on most computers all those branches still share one development
-> database. A git worktree has its own files, but it uses that same database too. So when you run a migration on one branch, the
-> code on the others can break. With a few AI coding agents at work it gets worse: one agent renames a column, and another goes
-> looking for a bug that isn’t in its code.
+> Git gives every branch its own code, but on most computers all those branches still share one dev database. A git worktree has
+> its own files, but it uses that same database too. So when you run a migration on one branch, the code on the others can
+> break. With a few AI agents at work it gets worse: one agent renames a column, and another goes looking for a bug that isn’t
+> in its code.
 >
-> With Branchkit, each branch can have a database of its own. It makes a full copy of your development database and points your
-> env file to it, so whatever you do next stays on that branch. Save a checkpoint before a risky migration, and you can go back
-> to it if things go wrong. When you’re done, compare the two databases to see which tables, columns and rows are different. If
-> you want to keep the data, merge the changed rows back into your development database. Merging is still experimental, so
-> Branchkit shows what it will do before it writes anything.
+> With Branchkit, a branch gets its own clone of that database. Each clone is a full copy on the Postgres server you already
+> run, and your env file points to it, so whatever you change there stays on that branch. Save a checkpoint before a risky
+> migration, and you can go back to it if things go wrong.
 >
-> With more branches, it also helps you keep track of them. You can see which branch has which database, check which one your
+> When you’re done, diff the clone with your dev database to see which tables, columns and rows are different. If you want to
+> keep some of that data, merge those rows back. Merging is still experimental, so Branchkit shows what it will do before it
+> writes anything.
+>
+> Your AI agents can do all of this too. Branchkit comes with a skill that teaches them how, and to ask you before they touch
+> your shared database. And when there are many branches, you can see which one has which database, check which database your
 > running app really uses, and clean up after branches that are gone. If you use Prisma or Drizzle, you also see which branch is
-> missing a migration. Your AI agents can do all of this too. Branchkit comes with a skill that teaches them to ask you first,
-> before they change your shared database.
+> missing a migration.
 >
-> The copies are on the Postgres server you already run, and it needs no extension or background service. Branchkit makes them
-> with `CREATE DATABASE ... TEMPLATE`, which doesn’t work while your app is connected to the original. That’s why it keeps an
-> idle copy, brings it up to date and copies that one instead, so your app stays connected. On Postgres 18 and later, with a
-> disk that uses APFS, XFS or Btrfs, a new copy takes no extra space at first.
+> Branchkit needs no extension and no background service. It makes the clones with `CREATE DATABASE ... TEMPLATE`, which doesn’t
+> work while your app is connected to the original. That’s why it keeps an idle copy, brings it up to date and clones that one
+> instead, so your app stays connected. On Postgres 18 and later, with a disk that uses APFS, XFS or Btrfs, a new clone takes no
+> extra space at first.
 >
 > Branchkit works with Postgres 13 through 19, also in Docker, on macOS and Linux. It is made for local development, not for
 > production. You don’t need an account, and the license is Apache 2.0.
