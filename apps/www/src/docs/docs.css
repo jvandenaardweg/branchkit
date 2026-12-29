@@ -38,6 +38,8 @@
 }
 @media (min-width: 641px) { .docs .text tbody th { width: 27%; } .docs .text td[data-name="Drops data"] { width: 104px; } }
 .docs .graph a { padding-block: 5px; line-height: 1.2; }
+/* A name can take two lines here, and then the line has to be longer. */
+.docs .graph svg { height: 100%; }
 @media (max-width: 359px) { .docs .strip { flex-wrap: wrap; } }
 /* With only two columns, the second one needs no name on a phone. */
 @media (max-width: 640px) { .docs .text tbody td:only-of-type { display: block; } .docs .text tbody td:only-of-type::before { display: none; } .docs .text .group td:only-of-type { display: none; } }

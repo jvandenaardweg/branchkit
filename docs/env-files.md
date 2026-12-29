@@ -32,9 +32,11 @@ eval "$(branchkit env)"
   in `.env.test`, or a second URL without a role or without `sslmode`. A command that is `psql` or `pg_dump` itself always
   gets them.
 - `run` passes the exit code on, and sets `PGAPPNAME` unless you did.
-- On your main branch, and on a branch that uses your dev database, `run` starts the command unchanged. So you can put it in the
-  `package.json` that you share. Only `psql`, `pg_dump` and the like, which read no env file, are led to your dev database there,
+- In the folder you cloned, `run` starts the command unchanged on your main branch, and on a branch that uses your dev database. So
+  you can put it in the `package.json` that you share. Only `psql`, `pg_dump` and the like, which read no env file, are led to your dev database there,
   unless your shell sets `PGDATABASE` or `PGSERVICE`.
+- In a worktree, `run` always sets the variables, also when it uses your dev database. They then win over `.env.test` too, with a warning when
+  that names another database.
 
 ## What `new` changes in your env files
 

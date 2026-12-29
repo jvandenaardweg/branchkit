@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 import mdx from "@mdx-js/rollup";
 import rehypeShiki from "@shikijs/rehype";
+import type { RehypeShikiOptions } from "@shikijs/rehype";
 import GithubSlugger from "github-slugger";
 import remarkGfm from "remark-gfm";
 import type { Plugin } from "vite";
@@ -93,6 +94,15 @@ function forWebsite(tree: Node) {
   return { heading: curly(plain(heading)), contents };
 }
 
+/** What a terminal prints is too wide for some screens. Safari only scrolls it with the keyboard when it can have the focus. */
+const scrolls: NonNullable<RehypeShikiOptions["transformers"]>[number] = {
+  pre(node) {
+    if (this.options.lang === "text") {
+      node.properties.tabIndex = 0;
+    }
+  },
+};
+
 export function docs(): Plugin {
   const found = new Map<string, ReturnType<typeof forWebsite>>();
 
@@ -103,7 +113,15 @@ export function docs(): Plugin {
       () =>
         (tree: object, { path }: { path: string }) =>
           void found.set(path, forWebsite(tree as Node)),
-      [rehypeShiki, { ...highlight, langs: ["sh", "json", "sql", "toml"], fallbackLanguage: "text" }],
+      [
+        rehypeShiki,
+        {
+          ...highlight,
+          transformers: [...(highlight.transformers ?? []), scrolls],
+          langs: ["sh", "json", "sql", "toml"],
+          fallbackLanguage: "text",
+        },
+      ],
     ],
   });
 

@@ -171,6 +171,29 @@ it.each([1440, 1100, 1099, 768, 641, 640, 390, 320])("fits on a screen of %i px"
   }
 });
 
+it("draws the line of the contents to the next dot, also past a name on two lines", async () => {
+  await open(PAGES.merge, merge);
+  const parts = $$(".graph li");
+  const heights = parts.map((part) => part.offsetHeight);
+
+  expect(Math.max(...heights)).toBeGreaterThan(Math.min(...heights));
+
+  for (const [i, part] of parts.slice(0, -1).entries()) {
+    const line = $("svg", part).getBoundingClientRect();
+
+    // Both start halfway the first line of their row.
+    expect(line.bottom - line.top).toBeCloseTo(parts[i + 1].getBoundingClientRect().top - part.getBoundingClientRect().top, 0);
+  }
+});
+
+it("scrolls what a terminal prints with the keyboard, and not a block of commands", async () => {
+  await open(PAGES.merge, merge);
+  const [output, block] = [$(".code.out pre"), $(".code:not(.out) pre")];
+
+  expect(output.tabIndex).toBe(0);
+  expect(block.tabIndex).toBe(-1);
+});
+
 describe("the squares at the top", () => {
   const motion = (value: "reduce" | "no-preference") =>
     cdp().send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });

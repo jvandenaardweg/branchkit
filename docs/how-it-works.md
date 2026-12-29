@@ -57,8 +57,8 @@ Branchkit has no files or server of its own to remember things. What it knows ab
 
 - **A worktree** has a random code in git's own folder for it, and its database has the same code. So the database stays with the worktree when you rename the branch or move the folder with `git worktree move`. When you remove the
   worktree the code goes too, and `prune` knows that nothing uses the database any more.
-- **A branch** has an id in the git config of your clone, once it has a database. Git moves it along when you rename the branch, and removes it when you delete the branch. So a new branch with the name of a deleted one doesn't get
-  its database.
+- **A branch** has an id in the git config of your clone, once it has a database. Git moves it along when you rename the branch, and removes it when you delete the branch. So after a rename, a new
+  branch with the old name doesn't get its database.
 - **A worktree on a detached HEAD** gets a database that is named after its folder, such as `shop_dev_wt_shop_try`. During a rebase it keeps the database of the branch.
 
 Branchkit never takes a database that it has no record of. If `shop_dev_test` is your own test database, and you make a branch called `test`, the commands on that branch refuse until you rename one of the two. `use-base` does work. They also refuse a
