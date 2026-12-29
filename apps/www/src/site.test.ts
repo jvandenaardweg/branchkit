@@ -243,31 +243,28 @@ describe("the feed", () => {
   it("has every article, newest first, for feed readers", async () => {
     const feed = await fileAt("/feed.xml", "application/rss+xml; charset=utf-8");
     const items = [...feed.matchAll(/<item>(.*?)<\/item>/gs)].map(([, item]) => item);
-    const valueOf = (item: string, tag: string) => item.match(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`))?.[1];
+    const tags = ["title", "link", "guid", "description", "category", "dc:creator", "pubDate"];
 
     expect(feed).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0"/);
     expect(feed).toContain(`<atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml"/>`);
 
-    expect(items.map((item) => ["title", "link", "guid", "description", "dc:creator"].map((tag) => valueOf(item, tag)))).toEqual(
-      ALL.map(({ slug, title, description }) => {
+    expect(items.map((item) => tags.map((tag) => item.match(new RegExp(`<${tag}>(.*?)</${tag}>`))?.[1]))).toEqual(
+      ALL.map(({ slug, title, description, subject, published }) => {
         const url = `${SITE}/blog/${slug}`;
 
-        return [title, url, url, description, author.name];
+        return [title, url, url, description, subject, author.name, new Date(published).toUTCString()];
       })
     );
-
-    for (const [i, item] of items.entries()) {
-      const date = valueOf(item, "pubDate") ?? "";
-
-      expect(date).toMatch(/^\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT$/);
-      expect(Date.parse(date)).toBe(Date.parse(ALL[i].published));
-    }
   });
 
   it("stays valid with characters that mean something in XML", async () => {
     const { feedOf } = await import("./blog/feed");
 
-    expect(feedOf([{ ...ARTICLES.worktrees, title: "A <b> & a > c" }])).toContain("<title>A &lt;b&gt; &amp; a &gt; c</title>");
+    const text = "A <b> & a > c";
+    const feed = feedOf([{ ...ARTICLES.worktrees, title: text, description: text }]);
+
+    expect(feed).toContain("<title>A &lt;b&gt; &amp; a &gt; c</title>");
+    expect(feed).toContain("<description>A &lt;b&gt; &amp; a &gt; c</description>");
   });
 
   it("is linked from the head of every page", async () => {
