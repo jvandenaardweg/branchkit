@@ -9,15 +9,24 @@ longer breaks the others, and you and your agents can work on several branches a
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
+## Set up your project
+
+Run this once in your project. It finds your dev database, the one your main branch uses, and makes the copy that your
+branches start from:
+
+```bash
+branchkit init
+```
+
 ## Give a branch its own database
 
 ```bash
 git checkout -b add-sale
 branchkit new
-branchkit run npm run dev
+branchkit run -- npm run dev
 ```
 
-`branchkit new` copies your dev database, the one your main branch uses, and points your env file to the copy. `branchkit run` starts your
+`branchkit new` copies your dev database and points your env file to the copy. `branchkit run` starts your
 app on it. With git worktrees, run `branchkit new` in the worktree instead.
 
 ## Read on
