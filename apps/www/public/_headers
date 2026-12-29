@@ -1,6 +1,9 @@
 # The homepage is HTML or markdown, depending on what the request asks for (src/worker.ts).
+# The links tell agents where to read on, without parsing the page.
 /
   Vary: Accept
+  Link: </llms.txt>; rel="describedby"; type="text/markdown"
+  Link: <https://raw.githubusercontent.com/jvandenaardweg/branchkit/main/apps/cli/README.md>; rel="service-doc"
 # Search engines should list the page, not its markdown version, which has two addresses (_redirects).
 /index.md
   Vary: Accept
