@@ -88,13 +88,8 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
 
 ## Docs, website and research
 
-- **Start every post about Branchkit somewhere else from this text**, such as a news post, a mail or an entry in a list. Where
-  only one sentence fits, use the first. In a first announcement it is "a new, free and open source command-line tool".
-
-  > Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch
-  > or worktree can have its own copy of your database, data included, which you and your AI agents can change, diff and merge
-  > back without breaking each other’s work.
-
+- **Read `MARKETING.md` before you promote Branchkit somewhere else**, such as in a news post, a mail or an entry in a list. It
+  has the short description, a title and a full post to start from.
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
   the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
   `docs/`, read `.claude/rules/docs-pages.md` too.
