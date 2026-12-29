@@ -358,7 +358,7 @@ export function Figure({ of, title, children }: { of: keyof typeof FIGURES; titl
   const { Drawing, heights } = FIGURES[of];
 
   return (
-    <figure className="fig">
+    <figure className="fig not-prose">
       <div className="plate">
         {[NARROW, WIDE].map((size, i) => (
           <Picture size={[size.width, heights[i]]} className={size.wide ? "on-wide" : "on-narrow"} key={size.width}>

@@ -1,7 +1,8 @@
 # @branchkit/www
 
 Marketing landing page for **Branchkit**, built with [TanStack Start](https://tanstack.com/start)
-(React 19 + Vite), styled with plain CSS, and deployed to **Cloudflare Workers**.
+(React 19 + Vite), styled with plain CSS (the text of an article
+with the `prose` classes of Tailwind on top), and deployed to **Cloudflare Workers**.
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
