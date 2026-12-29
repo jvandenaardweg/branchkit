@@ -28,6 +28,7 @@ import type { RedirectResult } from "../env-refs";
 import { confirmed, folderOf, type Globals, type Io, progress, silent } from "../io";
 import { folderOfBranch, isBranch, notCheckedOut } from "../named-branch";
 import { escaped, leftBehindText, quoted } from "../output/text";
+import { railsTestNotes } from "../rails";
 import { newBranch } from "../words";
 
 /** The branch that a command was given; undefined when it is about the checkout it runs in. */
@@ -344,9 +345,19 @@ export function reportRedirect(result: RedirectResult, dbName: string, io: Io): 
   }
 }
 
+/** What to change in a Rails project, so that its tests stay off the database this checkout uses. */
+export function reportRailsTests({ settings, worktreePath }: Target, io: Io): void {
+  for (const note of railsTestNotes(worktreePath, settings.at(worktreePath).envKey.value)) {
+    io.err(escaped(`note: ${note}`));
+  }
+}
+
 /** {@link reportRedirect} for a database that was made for this checkout, and a warning when a commit would take its URL along. */
-export function reportMade({ worktreePath }: Target, made: Provisioned, io: Io): void {
+export function reportMade(target: Target, made: Provisioned, io: Io): void {
+  const { worktreePath } = target;
+
   reportRedirect(made, made.database, io);
+  reportRailsTests(target, io);
   const file = writtenFile(worktreePath, relative(worktreePath, made.envFile));
 
   if (!isIgnored(worktreePath, file)) {

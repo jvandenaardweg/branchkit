@@ -49,6 +49,58 @@ eval "$(branchkit env)"
 Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the
 branch too. In a few cases [they leave those out](#which-variables-run-and-env-set).
 
+### With Rails
+
+Rails uses `DATABASE_URL` for your tests too, and tests replace the rows in the database that they get. So give them an address of
+their own first, with a `url` under `test:` in `config/database.yml`:
+
+```yaml
+test:
+  <<: *default
+  database: shop_test
+  url: postgresql:///shop_test
+```
+
+The host, the user and the password still come from `default`. **Without that line, your tests can erase the data of your branch, or
+of your dev database.** `branchkit new` reminds you of it. For a command that only runs tests, such as `bin/rails test` or `rspec`,
+`branchkit run` leaves your database out, and it refuses when they would find the address in `.env`. But it can't tell when a script
+such as `bin/ci` starts your tests.
+
+A new Rails project has no `DATABASE_URL`, so give Branchkit the address of your dev database once:
+
+```bash
+branchkit init --url postgres://postgres:postgres@localhost:5432/shop_dev
+```
+
+After that, start your app and your migrations with `branchkit run`:
+
+```bash
+branchkit run -- bin/rails server
+branchkit run -- bin/rails db:migrate
+```
+
+### With Phoenix
+
+A new Phoenix project has the name of its database typed in, so it doesn't look at `DATABASE_URL`. Add the `url` line to
+`config/dev.exs`, or your migrations still change your dev database:
+
+```elixir
+config :shop, Shop.Repo,
+  database: "shop_dev",
+  url: System.get_env("DATABASE_URL"),
+```
+
+Also add `.env.local` to `.gitignore`, because `branchkit new` writes the address of your branch's database there. Give Branchkit the
+address of your dev database with `branchkit init --url`, as with Rails. Then start your app and your migrations with
+`branchkit run`:
+
+```bash
+branchkit run -- mix phx.server
+branchkit run -- mix ecto.migrate
+```
+
+`mix test` keeps using the database in `config/test.exs`.
+
 ## What `new` changes in your env files
 
 `branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting that leads
@@ -111,7 +163,7 @@ In a worktree, `run` always sets the variables, also for your dev database.
 
 Real variables win over `.env.test`. So on a branch with its own database, and in every worktree, tests that you start with
 `branchkit run` don't use the database in that file. `run` warns you when `.env.test` names another database. To have your
-tests use the database in `.env.test`, start them without `run`.
+tests use the database in `.env.test`, start them without `run`. In Rails, [the tests keep their own database](#with-rails).
 
 ### Packages with a database of their own
 

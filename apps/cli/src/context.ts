@@ -189,13 +189,16 @@ export async function savedEnvContext(place: RepoPlace): Promise<EnvContext | nu
  * The base by the saved setup or an env file, without the server; null when neither names one that Branchkit can work with. Not by
  * $DATABASE_URL: that can be a branch's, and only the server tells.
  */
-export async function baseByFiles(opts: { allowRemote?: boolean; url?: string }, place: RepoPlace): Promise<string | null> {
+export async function baseByFiles(
+  opts: { allowRemote?: boolean; url?: string },
+  place: RepoPlace
+): Promise<{ name: string; url: string } | null> {
   const settings = await loadSettings(place);
   const candidates = await connectionCandidates({ url: opts.url }, place.mainWorktreeRoot, settings);
-  const found = candidates.find(({ source }) => source !== "env");
+  const url = candidates.find(({ source }) => source !== "env")?.url;
 
   try {
-    return found === undefined ? null : assertBaseUrl(found.url, Boolean(opts.allowRemote || settings.saved?.allowRemote));
+    return url === undefined ? null : { name: assertBaseUrl(url, Boolean(opts.allowRemote || settings.saved?.allowRemote)), url };
   } catch {
     return null;
   }

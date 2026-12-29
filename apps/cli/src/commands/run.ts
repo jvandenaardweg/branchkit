@@ -4,17 +4,22 @@
 import { realpathSync } from "node:fs";
 
 import { messageOf, RefusalError } from "@branchkit/core/errors";
+import { defaultNamingForBase } from "@branchkit/core/worktree-naming";
 
 import { chooseBase, createBranchDb } from "../actions/branch-db";
 import { familyAt, strays } from "../actions/env-files";
 import { checkoutOf, runTag } from "../connections";
 import { baseByFiles, type EnvContext, locateRepo, mainBranch, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
-import { envFor, familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
+import { databaseOf, envFor, familyOf, findVariables, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
+import { dotenvTestUrl, isRailsTest, ownUrlLine, railsConfig } from "../rails";
 import { runCommand, runInPrimary } from "../run-command";
 import { decidedDb, envWarnings, pointBack, reportMade, reportRedirect, sameBranch, withTarget } from "./target";
+
+/** The folder that a command started here works in, seen from the worktree at `root`: the root itself when it is not in there. */
+const folderIn = (root: string): string => (checkoutOf(process.cwd(), [root]) === null ? root : realpathSync(process.cwd()));
 
 /** The variables that lead a command started here to `dbName`. `known`: its program, and what the caller has read already. */
 async function branchEnv(
@@ -24,11 +29,10 @@ async function branchEnv(
   known: { command?: string; family?: LookedAt } = {}
 ): Promise<Record<string, string>> {
   const { worktreePath } = target;
-  const cwd = process.cwd();
 
   const { env, kept, overridden } = envFor({
     command: known.command,
-    cwd: checkoutOf(cwd, [worktreePath]) === null ? worktreePath : realpathSync(cwd),
+    cwd: folderIn(worktreePath),
     database: dbName,
     environment: process.env,
     family: known.family ?? (await familyAt(target, dbName)),
@@ -116,7 +120,7 @@ async function warnOnBase(globals: Globals & { place: RepoPlace }, io: Io): Prom
   if (main !== null && branch !== main && base !== null) {
     io.err(
       escaped(
-        `warning: ${branch} has no database of its own, so it works on the base database ${base}. \`${sameBranch("new", globals)}\` gives it one, \`${sameBranch("use-base", globals)}\` keeps it on the base without this warning`
+        `warning: ${branch} has no database of its own, so it works on the base database ${base.name}. \`${sameBranch("new", globals)}\` gives it one, \`${sameBranch("use-base", globals)}\` keeps it on the base without this warning`
       )
     );
   }
@@ -169,16 +173,56 @@ async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command
 }
 
 /**
+ * The environment for tests of the Rails project of `config`: as it is, without what leads them to the database of a branch or the
+ * base. Refuses when they would find that in an env file: nothing in their environment can say that they have none.
+ */
+async function railsTestEnv(globals: Globals, place: RepoPlace, config: string): Promise<NodeJS.ProcessEnv> {
+  const base = await baseByFiles(globals, place);
+
+  if (base === null) {
+    return process.env;
+  }
+
+  const family = familyOf(base.url, defaultNamingForBase(base.name));
+  // Any other variable can be the one that `database.yml` reads for the tests.
+  const left = findVariables(process.env, family).filter(({ key }) => ["DATABASE_URL", "PGDATABASE"].includes(key));
+  const env = { ...process.env, ...Object.fromEntries(left.map(({ key }) => [key, undefined])) };
+  const url = env.DATABASE_URL ? null : dotenvTestUrl(config);
+  const database = url === null ? null : databaseOf("DATABASE_URL", url, new Map(), family);
+
+  if (database !== null) {
+    throw new RefusalError(
+      escaped(
+        `these tests would replace the rows in ${database}: Rails runs them on the DATABASE_URL in .env. Add ${ownUrlLine(place.worktreePath, config)}, and they keep their own database`
+      ),
+      { code: "TESTS_REPLACE_ROWS" }
+    );
+  }
+
+  return env;
+}
+
+/**
  * `run -- <command>` — start a command with every variable that leads to this project's
  * database leading to the one this worktree uses. While that is undecided it asks (own,
  * shared, or not now: the base this once), and refuses when there is no terminal to ask on. In the primary checkout it starts the
  * command as it is while that works on the base (see {@link baseEnv}), so a shared script can always use it, and starts it again after a
- * switch to a branch with another database.
+ * switch to a branch with another database. Tests of Rails get no database: they would replace its rows (see `rails.ts`).
  * Resolves to the command's own exit code.
  */
 export async function runRun(globals: Globals, io: Io, command: string[]): Promise<number> {
   const dir = folderOf(globals);
   const place = await locateRepo(dir);
+
+  const config = isRailsTest(command, process.env) ? railsConfig(place.worktreePath, folderIn(place.worktreePath)) : null;
+
+  if (config !== null) {
+    const env = await railsTestEnv(globals, place, config);
+
+    io.err(`${command[0]} runs with its own settings: tests in Rails replace the rows of the database they get`);
+
+    return runCommand(command, env);
+  }
 
   if (!place.inPrimary) {
     return runCommand(command, await ownEnv({ ...globals, place }, io, command));

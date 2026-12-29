@@ -107,7 +107,8 @@ knows Prisma 7 and 8, and Drizzle Kit 1.0 and the versions before it, also in a 
 - Without worktrees, [your app has to start again](switch-branches.md#switch-to-another-branch) after you switch branches.
   `branchkit run` does that for you.
 - `branchkit run` also overrides [the settings of your tests](env-files.md#tests-with-their-own-database), as real variables
-  win over `.env.test`. It warns you when that file names another database.
+  win over `.env.test`. It warns you when that file names another database. It leaves [the tests of a Rails
+  project](env-files.md#with-rails) alone.
 - An encrypted connection, a Postgres after 19 and the version for Node need [`pg_dump` and
   `pg_restore`](install.md#pg_dump-and-pg_restore) on your computer.
 - [Merging data](merge.md) is experimental.

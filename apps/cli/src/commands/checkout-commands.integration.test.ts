@@ -287,6 +287,83 @@ suite("the commands of a checkout when something is off", () => {
       expect(err).not.toContain("DIRECT_URL in");
     }, 60_000);
 
+    describe("in a Rails project", () => {
+      const tests = "runs with its own settings: tests in Rails replace the rows of the database they get";
+
+      /** The database variables that `bin/rails <task>` gets in the worktree of `feature`. */
+      async function railsGets(...task: string[]): Promise<{ err: string; got: string }> {
+        const out = join(project.tmp, "got");
+        const rails = join(project.feature, "bin", "rails");
+
+        for (const dir of ["bin", "config"]) {
+          mkdirSync(join(project.feature, dir), { recursive: true });
+        }
+
+        writeFileSync(join(project.feature, "config", "database.yml"), "test:\n  database: shop_test\n");
+        writeFileSync(rails, `#!/bin/sh\necho "$DATABASE_URL $PGDATABASE $TEST_DATABASE_URL" > '${out}'\n`, { mode: 0o755 });
+        const { err } = await ok("run", "--worktree", project.feature, "--", rails, ...task);
+
+        return { err, got: readFileSync(out, "utf8").trim() };
+      }
+
+      it("keeps the tests off the database of the branch, also when the shell leads there", async () => {
+        expect((await railsGets("server")).got).toBe(`${uriFor(own)} ${own}`);
+
+        const plain = await railsGets("test");
+
+        expect(plain.got).toBe("");
+        expect(plain.err).toContain(tests);
+
+        vi.stubEnv("DATABASE_URL", uriFor(own));
+        vi.stubEnv("TEST_DATABASE_URL", uriFor("shop_dev_test"));
+        expect((await railsGets("test")).got).toBe(uriFor("shop_dev_test"));
+
+        // Not this project's, so whoever set it meant it.
+        vi.stubEnv("DATABASE_URL", uriFor("shop_test"));
+        expect((await railsGets("test")).got).toBe(`${uriFor("shop_test")}  ${uriFor("shop_dev_test")}`);
+      }, 60_000);
+
+      it("keeps them off the base, and starts them where nothing is set up", async () => {
+        await ok("rm", own, "--yes", "--worktree", project.feature);
+        await ok("use-base", "--worktree", project.feature);
+        expect((await railsGets("server")).got).toBe(`${uriFor("shop")} shop`);
+        expect((await railsGets("test")).got).toBe("");
+
+        rmSync(join(project.repo, ".git", "branchkit.json"), { force: true });
+        rmSync(join(project.repo, ".env"));
+        expect((await railsGets("test")).err).toContain(tests);
+      }, 60_000);
+
+      it("refuses when they would find it in .env", async () => {
+        writeFileSync(join(project.feature, "Gemfile.lock"), "GEM\n  specs:\n    dotenv (3.2.0)\n");
+        await railsGets("server");
+        const test = ["run", "--worktree", project.feature, "--", join(project.feature, "bin", "rails"), "test"];
+        const refused = await cli(test);
+
+        expect(refused.code).toBe(2);
+
+        expect(refused.err).toBe(
+          `error: these tests would replace the rows in ${own}: Rails runs them on the DATABASE_URL in .env. Add \`url: postgresql:///shop_test\` under \`test:\` in config/database.yml, and they keep their own database`
+        );
+
+        // Then `.env` is not read for it.
+        vi.stubEnv("DATABASE_URL", uriFor("shop_test"));
+        expect((await cli(test)).code).toBe(0);
+        vi.stubEnv("DATABASE_URL", "");
+        writeFileSync(join(project.feature, ".env"), `DATABASE_URL=${uriFor("shop_test")}\n`);
+        expect((await cli(test)).code).toBe(0);
+      }, 60_000);
+
+      it("says how to keep every other test off it", async () => {
+        const line = "note: Rails uses DATABASE_URL for your tests too";
+
+        await railsGets("server");
+        expect((await ok("new", "--worktree", project.feature)).err).toContain(line);
+        await ok("rm", own, "--yes", "--worktree", project.feature);
+        expect((await ok("use-base", "--worktree", project.feature)).err).toContain(line);
+      }, 60_000);
+    });
+
     it("starts the command again when the primary checkout goes to a branch with another database", async () => {
       for (const branch of ["other", "prices"]) {
         git("switch", "-q", "-c", branch);
