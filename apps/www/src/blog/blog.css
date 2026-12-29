@@ -59,9 +59,11 @@
 .filter button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: none; color: var(--quiet); font-size: 16px; }
 .filter [aria-pressed=true] { background: #232321; color: var(--ink); } @media (hover: hover) { .filter button:hover { color: var(--ink); } }
 
-.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > .cell { margin: 0 -1px -1px 0; }
+.grid { display: grid; margin-top: -1px; padding: 0 1px 1px 0; } .grid > * { margin: 0 -1px -1px 0; }
+/* In a list, a card fills its place. A place that is wider than the others sets --way, for a card with its parts next to each other. */
+.grid :is(li, article) { display: grid; min-width: 0; }
 .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.a-card { display: flex; flex-direction: column; text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
+.a-card { display: flex; flex-direction: var(--way, column); text-decoration: none; } .a-card:focus-visible { z-index: 4; outline-offset: -3px; }
 .a-card .panel { padding: 14px calc(var(--in) - 9px); border-bottom: 1px solid var(--line); }
 .a-card .txt { flex: 1; display: flex; flex-direction: column; padding: 26px var(--in); }
 .a-card :is(h2, h3) { font-size: 22px; line-height: 1.25; letter-spacing: -.02em; }
@@ -227,7 +229,7 @@
 @media (min-width: 900px) {
   .three { grid-template-columns: repeat(6, minmax(0, 1fr)); } .three > * { grid-column: span 2; }
   .three > :is(:nth-child(3n + 1):nth-last-child(2), :nth-child(3n + 2):last-child) { grid-column: span 3; }
-  .three > :nth-child(3n + 1):last-child { grid-column: 1 / -1; flex-direction: row; } .three > :nth-child(3n + 1):last-child .panel { flex: 0 0 50%; border-bottom: 0; border-right: 1px solid var(--line); }
+  .three > :nth-child(3n + 1):last-child { grid-column: 1 / -1; --way: row; } .three > :nth-child(3n + 1):last-child .panel { flex: 0 0 50%; border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (min-width: 1100px) {
   .two > :not(:only-child) .panel { padding: 14px 90px; }
@@ -236,7 +238,7 @@
 }
 @media (min-width: 641px) {
   /* A card of its own: the picture on the left, the text on the right. */
-  .two > :only-child { grid-column: 1 / -1; flex-direction: row; } .two > :only-child .panel { flex: 0 0 50%; padding: 14px; border-bottom: 0; border-right: 1px solid var(--line); }
+  .two > :only-child { grid-column: 1 / -1; --way: row; } .two > :only-child .panel { flex: 0 0 50%; padding: 14px; border-bottom: 0; border-right: 1px solid var(--line); }
 }
 
 /* ---------- Smaller screens ---------- */
@@ -264,7 +266,7 @@
   .person { grid-template-columns: minmax(0, 1fr); } .person > :first-child { padding-bottom: 36px; } .person .tale { max-width: 720px; padding-top: 0; }
 }
 @media (min-width: 641px) and (max-width: 899px) {
-  .three > :last-child:nth-child(odd) { grid-column: span 2; flex-direction: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
+  .three > :last-child:nth-child(odd) { grid-column: span 2; --way: row; } .three > :last-child:nth-child(odd) .panel { flex: 0 0 calc(50% + .5px); border-bottom: 0; border-right: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
   .a-head .sub { margin-top: 16px; font-size: 17px; } .a-head canvas { --pile: opening-small; }
