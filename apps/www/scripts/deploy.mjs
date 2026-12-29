@@ -13,9 +13,9 @@ const built = (path) => readFileSync(new URL(path, assets), "utf-8");
 /** What a visitor reads, and the title and description. The rest of the HTML has file names that change with every build. */
 function textOf(html) {
   const description = html.match(/<meta name="description" content="([^"]*)"/)?.[1];
-  const text = html.replaceAll(/<(script|style)\b.*?<\/\1>/gs, "").replaceAll(/<[^>]*>/g, " ");
+  const pieces = [...html.matchAll(/<(script|style)\b.*?<\/\1>|<[^>]*>|(?<text>[^<]+)/gs)].map(({ groups }) => groups.text ?? " ");
 
-  return `${description} ${text.replaceAll(/\s+/g, " ").trim()}`;
+  return `${description} ${pieces.join("").replaceAll(/\s+/g, " ").trim()}`;
 }
 
 async function live(url) {
