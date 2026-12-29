@@ -20,7 +20,7 @@ export function FromBlog({ articles = ALL }: { articles?: Article[] }) {
               <GreenSquares slug={slug} />
               <p>
                 {subject} <time dateTime={published}>{shortDayOf(published)}</time>
-              </p>
+              </p>{" "}
               <h3>{title}</h3>
             </a>
           </li>

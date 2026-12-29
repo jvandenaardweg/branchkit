@@ -101,8 +101,7 @@ const Around = ({ page }: { page: DocPage }) => {
         ({ side, other }) =>
           other && (
             <a className="cell" href={other.path} key={side}>
-              <small>{side}</small>
-              <b>{other.name}</b>
+              <small>{side}</small> <b>{other.name}</b>
             </a>
           )
       )}

@@ -38,8 +38,7 @@ const Product = ({ home, open }: { home: boolean; open: boolean }) =>
   ].map(({ part, name, text, picture }) => (
     <a href={`${home ? "" : "/"}#${part}`} key={part}>
       {open && picture}
-      <b>{name}</b>
-      <small>{text}</small>
+      <b>{name}</b> <small>{text}</small>
       <Sign />
     </a>
   ));
@@ -55,8 +54,7 @@ const Docs = () =>
   DOC_PAGES.map(({ href, icon, name, text }) => (
     <a href={href} key={name}>
       <Glyph name={icon} />
-      <b>{name}</b>
-      <small>{text}</small>
+      <b>{name}</b> <small>{text}</small>
     </a>
   ));
 

@@ -12,8 +12,7 @@ const Way = ({ icon, name, children }: { icon: keyof typeof ICONS; name: string;
   <>
     <Glyph name={icon} />
     <span>
-      <b>{name}</b>
-      {children}
+      <b>{name}</b> {children}
     </span>
   </>
 );
