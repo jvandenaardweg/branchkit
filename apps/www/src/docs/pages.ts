@@ -24,7 +24,7 @@ export const PAGES = {
     title: "Branchkit documentation: install and get started",
     description:
       "Install Branchkit yourself or let your coding agent do it, give a git branch its own Postgres database, and work with several AI agents at once.",
-    updated: "2026-12-29T14:00:00+01:00",
+    updated: "2026-12-29T14:44:00+01:00",
     article: ARTICLES.worktrees,
   },
   install: {
