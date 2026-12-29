@@ -828,7 +828,9 @@ suite("merge when something is off", () => {
       for (const at of [project.repo, project.feature]) {
         expect(await merge(at, at === project.repo ? ["feature"] : ["main"])).toMatchObject({
           code: 2,
-          err: expect.stringContaining(`as it doesn't know their folder\nonly on ${own}: add_sale\nRun them on the other database too`),
+          err: expect.stringContaining(
+            `as it doesn't know their folder\nonly on ${own}: add_sale\nIf that folder is not on the main branch yet`
+          ),
         });
       }
 

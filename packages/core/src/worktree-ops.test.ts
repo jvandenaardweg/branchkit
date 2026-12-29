@@ -2063,9 +2063,13 @@ describe("promoteWorktreeDb — success", () => {
   });
 
   it("does not promote what Drizzle ran on only one of the two databases when it does not know the folder", async () => {
-    const [init, sale, tax] = ["a", "b", "c"].map((letter) => ({ created_at: "1", hash: letter.repeat(64) }));
+    const [init, sale, tax] = ["a", "b", "c"].map((letter, at) => ({ created_at: String(at), hash: letter.repeat(64) }));
 
-    const promote = async (base: object[], branch: object[] | null, hasBase = true): Promise<string | null> => {
+    const promote = async (
+      base: object[],
+      branch: object[] | null,
+      { hasBase = true, later, migrations = new NoneAdapter() }: { hasBase?: boolean; later?: object[]; migrations?: MigrationAdapter } = {}
+    ): Promise<string | null> => {
       const pg = new FakePg();
 
       pg.dbs.add("app_dev_wt_x");
@@ -2076,21 +2080,39 @@ describe("promoteWorktreeDb — success", () => {
 
       pg.drizzleApplied.set("app_dev", base as never).set("app_dev_wt_x", (branch ?? "missing") as never);
 
-      return promoteWorktreeDb(makeCtx(pg, new NoneAdapter()).ctx, paths);
+      if (later) {
+        // What the branch runs once the copy of it is made.
+        const { dumpRestore } = pg;
+
+        pg.dumpRestore = async (from, to) => {
+          await dumpRestore.call(pg, from, to);
+          pg.drizzleApplied.set(from, later as never);
+        };
+      }
+
+      return promoteWorktreeDb(makeCtx(pg, migrations).ctx, paths);
     };
 
     await expect(promote([init, sale], [init, { ...tax, name: "20260103120000_fix_tax" }])).rejects.toMatchObject({
       code: "MIGRATIONS_DIFFER",
       message:
-        "refusing to promote: Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder\nonly on app_dev: bbbbbbbbbbbb\nonly on app_dev_wt_x: 20260103120000_fix_tax\nRun them on the other database too. If the main checkout has their folder, set it as the project's migrations path",
+        "Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder\nonly on app_dev: bbbbbbbbbbbb\nonly on app_dev_wt_x: 20260103120000_fix_tax\nIf that folder is not on the main branch yet, merge the code first. If it is, set it as the project's migrations path, or run them on the other database too",
     });
 
-    await expect(promote([init], null)).rejects.toThrow(/folder\nonly on app_dev: a{12}\nRun/);
+    await expect(promote([init], null)).rejects.toThrow(/folder\nonly on app_dev: a{12}\nIf/);
     // Two migrations can have the same SQL.
-    await expect(promote([init], [init, init])).rejects.toThrow(/folder\nonly on app_dev_wt_x: a{12}\nRun/);
+    await expect(promote([init], [init, init])).rejects.toThrow(/folder\nonly on app_dev_wt_x: a{12}\nIf/);
     // The same ones, of which only one of the two databases has the names.
     expect(await promote([init, sale], [sale, { ...init, name: "20260101120000_init" }])).toMatch(/_bak_/);
-    expect(await promote([], [init], false)).toBeNull();
+    // What becomes the base is the copy.
+    expect(await promote([init], [init], { later: [init, sale] })).toMatch(/_bak_/);
+    // Somebody added a comment to the file in between.
+    expect(await promote([init, { ...sale, hash: "edited" }], [init, sale])).toMatch(/_bak_/);
+    expect(await promote([], [init], { hasBase: false })).toBeNull();
+    // Another tool is checked: then a log that Drizzle left behind says nothing.
+    const migrations = new FakeAdapter({ "/main": ["m1"], "/wt": ["m1"] }, { app_dev_wt_x: ["m1"], app_snap_next: ["m1"] });
+
+    expect(await promote([init], null, { migrations })).toMatch(/_bak_/);
   });
 });
 

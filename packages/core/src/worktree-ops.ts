@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { MigrationAdapter } from "./adapters/adapter";
-import { compareDrizzleLogs, DrizzleMigrationAdapter } from "./adapters/drizzle";
+import { compareDrizzleLogs } from "./adapters/drizzle";
 import { isStartInUse, listCheckpoints, listManagedDbs, listStartCopies, type StartCopy, startUse } from "./db-catalog";
 import { keepDatabaseGrants, keepGrants } from "./db-grants";
 import {
@@ -1465,15 +1465,14 @@ export interface PromoteRequest extends Omit<MigrationReference, "mainOnDisk"> {
 }
 
 /**
- * Refuse when Drizzle ran something on only one of the base and `database`, in a project whose folder of it was not found. Without
- * that folder nothing else notices, and a migration that was run on one of the two then gets lost or runs twice.
+ * Refuse when Drizzle ran something on only one of the base and `database`, in a project where no migrations were found. Nothing else
+ * notices then, and a migration that was run on one of the two gets lost or runs twice.
  */
 export async function assertSameDrizzleLog(
   { connector, migrations, naming: { baseDbName } }: WorktreeOpsContext,
-  database: string,
-  what: "merge" | "promote"
+  database: string
 ): Promise<void> {
-  if (migrations instanceof DrizzleMigrationAdapter || !(await databaseExists(connector, baseDbName))) {
+  if (migrations.guardsPromote || !(await databaseExists(connector, baseDbName))) {
     return;
   }
 
@@ -1487,9 +1486,9 @@ export async function assertSameDrizzleLog(
   if (lines.length > 0) {
     throw new RefusalError(
       [
-        `refusing to ${what}: Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder`,
+        "Drizzle ran migrations on only one of the two databases, and Branchkit can't check them, as it doesn't know their folder",
         ...lines,
-        "Run them on the other database too. If the main checkout has their folder, set it as the project's migrations path",
+        "If that folder is not on the main branch yet, merge the code first. If it is, set it as the project's migrations path, or run them on the other database too",
       ].join("\n"),
       { code: "MIGRATIONS_DIFFER" }
     );
@@ -1505,10 +1504,8 @@ export async function assertSameDrizzleLog(
  * `copy` is the copy of the source to judge in its place, once there is one.
  */
 export async function assertPromoteSafe(ctx: WorktreeOpsContext, request: PromoteRequest, copy: string = request.source): Promise<void> {
-  await assertSameDrizzleLog(ctx, copy, "promote");
-
   if (!ctx.migrations.guardsPromote) {
-    return;
+    return assertSameDrizzleLog(ctx, copy);
   }
 
   const { defaultBranch, mainBranch, mainWorktreePath, source, worktreePath } = request;

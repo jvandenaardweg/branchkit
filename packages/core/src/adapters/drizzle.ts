@@ -338,7 +338,8 @@ const isUpgraded = (rows: AppliedRow[]): boolean => rows.some(({ name }) => name
 
 /**
  * What Drizzle ran on only one of two databases, for a project whose folder of it is not known. By what is in a migration, which
- * stays the same in an upgrade; called by its name where that is noted, else by the start of the hash.
+ * stays the same in an upgrade, or by when it was made, which stays the same when somebody edits it. Called by its name where that is
+ * noted, else by the start of the hash.
  */
 export async function compareDrizzleLogs(
   connector: PgConnector,
@@ -348,13 +349,13 @@ export async function compareDrizzleLogs(
   const [inBase, inBranch] = await Promise.all([base, branch].map((database) => readApplied(connector, database)));
 
   const beyond = (rows: AppliedRow[], others: AppliedRow[]): string[] => {
-    const left = others.map(({ hash }) => hash);
+    const left = [...others];
 
-    return rows.flatMap(({ hash, name }) => {
-      const at = left.indexOf(hash);
+    return rows.flatMap(({ created_at: at, hash, name }) => {
+      const same = left.findIndex((other) => other.hash === hash || (other.created_at === at && other.name === name));
 
       // Two can have the same SQL, so each counts once.
-      return at === -1 ? [name || hash.slice(0, 12)] : (left.splice(at, 1), []);
+      return same === -1 ? [name || hash.slice(0, 12)] : (left.splice(same, 1), []);
     });
   };
 

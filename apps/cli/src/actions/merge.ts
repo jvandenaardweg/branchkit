@@ -50,7 +50,7 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
     throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
   }
 
-  await assertSameDrizzleLog(ctx, branchDb, "merge");
+  await assertSameDrizzleLog(ctx, branchDb);
   const migrations = await compareMigrations(context, branchDb, journals);
 
   if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
