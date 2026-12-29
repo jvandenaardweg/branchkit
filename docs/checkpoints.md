@@ -1,7 +1,7 @@
 # Go back to an earlier state of your database
 
-Save a checkpoint before a migration, a seed or a big update. If it goes wrong, one command brings you back to that moment. And
-if you don't have a checkpoint, you can still give the branch a fresh copy of your dev database.
+Save a checkpoint before a migration, a seed or a big update. If it goes wrong, one command brings you back to that moment.
+And if you don't have a checkpoint, you can still give the branch a fresh copy of your dev database.
 
 All of this is about the database of the branch you're on. Your dev database and other branches stay as they are.
 
@@ -17,8 +17,10 @@ branchkit checkpoint save before-rename
 saved checkpoint "before_rename" of shop_dev_fix_tax
 ```
 
-The checkpoint is a full copy, kept beside the database, and you can save as many as you like. It has only the database and not
-your code, so it helps to commit your code first.
+Branchkit writes the name with an underscore, because it becomes part of the name of a database. You can type it either way.
+
+The checkpoint is a full copy, kept beside the database, and you can save as many as you like. It has only the database and
+not your code, so it helps to commit your code first.
 
 To see which ones you have, run `branchkit checkpoint ls`:
 
@@ -33,20 +35,20 @@ before_rename  just now
 branchkit checkpoint restore before-rename
 ```
 
-It asks first, because it replaces what is in the database now:
+This replaces what is in the database now, so it asks first. After your yes it says:
 
 ```text
 restored shop_dev_fix_tax to checkpoint "before_rename"
 ```
 
-The tables, the rows and the list of migrations that were run are now as they were. The checkpoint stays, so you can go back to
-it again.
+The tables, the rows and the list of migrations that were run are now as they were. The checkpoint stays, so you can go back
+to it again.
 
-If you added a migration file in the meantime, that file is still in your code. `branchkit status` then says that it is pending.
-Change or delete the file, and run your migrations again.
+If you added a migration file in the meantime, that file is still in your code. `branchkit status` then says that it is
+pending. Change or delete the file, and run your migrations again.
 
-If you are here because Prisma wants to reset your database, read
-[how to keep your data](https://branchkit.dev/blog/prisma-reset-keep-your-data).
+If you are here because Prisma wants to reset your database, read [how to keep your
+data](https://branchkit.dev/blog/prisma-reset-keep-your-data).
 
 ## Drop a checkpoint
 
@@ -56,7 +58,7 @@ When you don't need it any more:
 branchkit checkpoint rm before-rename
 ```
 
-Its checkpoints also go when you drop the database of a branch, with `rm` or `prune`. A `reset` keeps them.
+When you drop the database of a branch with `rm` or `prune`, Branchkit drops its checkpoints too. A `reset` keeps them.
 
 ## Start again with a fresh copy
 
@@ -64,8 +66,9 @@ Its checkpoints also go when you drop the database of a branch, with `rm` or `pr
 branchkit reset
 ```
 
-This replaces the database of the branch with a new copy of your dev database. Everything the branch did to its data is then gone,
-so it asks first. You get your dev database as it is now, not as it was when the branch began.
+This replaces the database of the branch with a new copy of your dev database. Everything the branch did to its data is then
+gone, so it asks first. You get your dev database as it is now, not as it was when the branch began. Your app loses its
+connection to the branch's database, so you may have to start it again.
 
 For another branch, name it: `branchkit reset add-sale`.
 
@@ -101,26 +104,27 @@ To put a backup back or to drop it, press `enter` on the backup in that same lis
 
 ### Apps that are connected
 
-Postgres can't copy a database that is in use. So saving a checkpoint, going back to one and `new --from` close the connections to
-that database for a moment.
+Postgres can't copy a database that is in use. So saving a checkpoint, going back to one, `reset` and `new --from` close the
+connections to that database for a moment. The page on how it works has [all commands that
+do](how-it-works.md#which-commands-close-connections).
 
-An app that can't handle that stops, such as one with a `pg.Pool` without an `error` listener. Start it again. If something connects
-at that very moment and Postgres refuses, nothing has changed, and you can try again.
+An app that can't handle that stops, such as one with a `pg.Pool` without an `error` listener. Start it again. If something
+connects at that very moment and Postgres refuses, nothing has changed, and you can try again.
 
 ### Room on your disk
 
-A checkpoint takes as much room as the database. On Postgres 18 with a disk that can
-[share files between copies](how-it-works.md#how-long-a-copy-takes), it takes none until something changes.
+A checkpoint takes as much room as the database. On Postgres 18 with a disk that can [share files between
+copies](how-it-works.md#how-long-a-copy-takes), it takes none until something changes.
 
-A `reset` or a restore needs room for both copies for a moment. The new one is finished before the old one goes, so when it fails,
-your database is still as it was.
+A `reset` or a restore needs room for both copies for a moment. The new one is finished before the old one goes, so when it
+fails, your database is still as it was.
 
 ### Copy everything again
 
-Branchkit normally [copies only the rows that changed](how-it-works.md#why-there-is-a-snapshot) since its last copy. To copy all of
-your dev database again, use `branchkit reset --fresh` or `branchkit new --fresh`.
+Branchkit normally [copies only the rows that changed](how-it-works.md#why-there-is-a-snapshot) since its last copy. To copy
+all of your dev database again, use `branchkit reset --fresh` or `branchkit new --fresh`.
 
 ### With the desktop app
 
-The desktop app doesn't know about checkpoints. When you drop a branch there, its checkpoints stay behind. Drop them in the list that
-`branchkit` opens.
+The desktop app doesn't know about checkpoints. When you drop a branch there, its checkpoints stay behind. Drop them in the
+list that `branchkit` opens.

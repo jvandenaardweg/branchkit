@@ -1,7 +1,7 @@
-# Clean up left-over databases
+# Clean up the databases of deleted branches
 
-When you delete a branch or a worktree, its database stays on your server. `branchkit prune` finds those databases, and drops them
-after a yes.
+When you delete a branch or a worktree, its database stays on your server. `branchkit prune` finds those databases, and drops
+them after a yes.
 
 ## Drop what deleted branches left behind
 
@@ -15,8 +15,7 @@ branchkit prune
 1 database whose worktree or branch is gone:
 
   shop_dev_new_cart
-    7.8 MB · created just now · branch new-cart still exists
-    worktree was ~/code/shop-new-cart
+    7.8 MB · created just now · branch new-cart is gone
     with its 1 checkpoint: before_seed
 
 Left alone:
@@ -25,9 +24,15 @@ Left alone:
 This DROPS 1 database and 1 checkpoint. There is no backup of them. Continue? [y/N]
 ```
 
-It asks once, for all of them. If one has data that you want to keep, say no and [merge it](merge.md) first.
+It asks once, for all of them. If one has data that you want to keep, say no. On your main branch, you can still [merge
+it](merge.md) by the name of the deleted branch:
 
-To look without the question, use `branchkit prune --dry-run`. To drop only some, name them: `branchkit prune shop_dev_new_cart`.
+```bash
+branchkit merge new-cart
+```
+
+To look without the question, use `branchkit prune --dry-run`. To drop only some, name them:
+`branchkit prune shop_dev_new_cart`.
 
 ## Drop the database of one branch
 
@@ -57,8 +62,8 @@ branchkit protect
 protected shop_dev_add_sale: nothing drops or replaces it until `branchkit unprotect`
 ```
 
-`rm`, `reset`, `prune`, `checkpoint restore` and a merge into it now all refuse. `branchkit ls` and `branchkit status` show a 🔒 after
-its name. For another branch, name it: `branchkit protect add-sale`.
+`rm`, `reset`, `prune`, `checkpoint restore` and a merge into it now all refuse. `branchkit ls` and `branchkit status` show a
+🔒 after its name. For another branch, name it: `branchkit protect add-sale`.
 
 ## Let `new` clean up by itself
 
@@ -83,8 +88,8 @@ If you check the branch out again within those days, `new` gives you the same da
 
 ### What `prune` leaves alone
 
-It only drops a database that was made for a worktree or branch of this clone, when git no longer has that. It leaves a database alone,
-and says why, when:
+It only drops a database that was made for a worktree or branch of this clone, when git no longer has that. It leaves a
+database alone, and says why, when:
 
 - it is protected, or something is connected to it
 - it was made in another clone of the project, or is also used there
@@ -93,36 +98,39 @@ and says why, when:
 - its branch is deleted, but its worktree goes on with another branch
 - an old version of Branchkit made it, and didn't record which clone it belongs to
 
-The app in a worktree that went on with another branch can still use the old database. `prune` says where that is, and drops the database
-only when you name it. For a database of an old version, run `branchkit new` in its worktree to record the clone.
+The app in a worktree that went on with another branch can still use the old database. `prune` says where that is, and drops
+the database only when you name it. For a database of an old version, run `branchkit new` in its worktree to record the
+clone.
 
 A copy that you made of a dropped database, with `new --from`, is a full copy, so it stays.
 
-To drop a database that `prune` leaves alone, or a checkpoint that stayed behind, run `branchkit`, select it and press `enter`.
+To drop a database that `prune` leaves alone, or a checkpoint that stayed behind, run `branchkit`, select it and press
+`enter`.
 
 ### When you deleted the folder of a worktree
 
-Git still has a record of a worktree whose folder you deleted by hand. Run `git worktree prune` first, and then `branchkit prune` finds
-its database.
+Git still has a record of a worktree whose folder you deleted by hand. Run `git worktree prune` first, and then
+`branchkit prune` finds its database.
 
 ### When you moved or renamed something
 
-After you move the folder of a worktree, run `git worktree repair` in it, and Branchkit finds it again. After you move the whole repo, run
-`branchkit new` in its worktrees again, because a copy at another place counts as another clone.
+After you move the folder of a worktree, run `git worktree repair` in it, and Branchkit finds it again. After you move the
+whole repo, run `branchkit new` in its worktrees again, because a copy at another place counts as another clone.
 
-When you renamed the branch, `prune` says so: `branch add-login still exists (it was called add-sale)`. A branch that is not there
-`is gone too`, or `was deleted or renamed` when Branchkit can't tell which.
+When you renamed the branch, `prune` says so: `branch add-login still exists (it was called add-sale)`. When the worktree and
+the branch are both gone, it says `branch new-cart is gone too`. When Branchkit can't tell whether a branch was deleted or
+got another name, it says `was deleted or renamed`.
 
 ### What `new` leaves alone
 
-With `auto-prune` on, `new` leaves alone whatever `prune` leaves alone. It also keeps a database with rows that the last merge left behind,
-which only `prune` drops. When you deleted the folder of a worktree by hand, it only names the database, until you run
-`git worktree prune`.
+With `auto-prune` on, `new` leaves alone whatever `prune` leaves alone. It also keeps a database with rows that the last
+merge left behind, which only `prune` drops. When you deleted the folder of a worktree by hand, it only names the database,
+until you run `git worktree prune`.
 
-The 7 days start again for a database that was in use. Nothing runs in the background, so without a `new` nothing is dropped. While
-`auto-prune` is off, `new` only says how many databases are left over.
+The 7 days start again for a database that was in use. Nothing runs in the background, so without a `new` nothing is dropped.
+While `auto-prune` is off, `new` only says how many databases `prune` would list.
 
 ### While `prune` runs
 
-It looks again right before each drop, skips a database that changed since you saw the list, and never disconnects anybody. When one drop
-fails, it goes on with the others, names the one that failed and exits with 1.
+It looks again right before each drop, skips a database that changed since you saw the list, and never disconnects anybody.
+When one drop fails, it goes on with the others, names the one that failed and exits with 1.

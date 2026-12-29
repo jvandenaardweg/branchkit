@@ -36,6 +36,18 @@ is fast. Next, [give a branch its own database](README.md#give-a-branch-its-own-
 
 To change the setup later, run `branchkit init` again.
 
+## When your app reads another variable
+
+If your app reads `POSTGRES_URL`, for example, and not `DATABASE_URL`, tell Branchkit once. Press `e` in `init` and change
+the variable, or name it:
+
+```bash
+branchkit init --env-key POSTGRES_URL
+```
+
+Branchkit needs that name because git ignores env files, so a new worktree has none. `branchkit new` then makes one, and has
+to know which variable to write.
+
 ## See the setup
 
 ```bash
@@ -60,12 +72,12 @@ shop  setup saved in .git/branchkit.json
 The last column says where each value comes from. This works while your server is down, and it never shows the connection
 string.
 
-You change the last two with `branchkit config set`: [auto-prune](clean-up.md#let-new-clean-up-by-itself) and
-[shared ids](shared-ids.md).
+You change the last two with `branchkit config set`: [auto-prune](clean-up.md#let-new-clean-up-by-itself) and [shared
+ids](shared-ids.md).
 
 ## Share the settings with your team
 
-If your app reads another variable than `DATABASE_URL`, everyone who clones the project needs to know that. Put it in a file
+The variable you chose is only in your own setup. So that your colleagues don't have to choose it too, put it in a file
 called `branchkit.json`, in the top folder of the project, and commit it:
 
 ```json
@@ -74,8 +86,8 @@ called `branchkit.json`, in the top folder of the project, and commit it:
 }
 ```
 
-`branchkit new` then works for your whole team. If you already set Branchkit up for yourself, it can write the file for you.
-What is there already stays:
+`branchkit new` then works for your whole team. You can also have Branchkit write your own settings to that file. It keeps
+what the file already has:
 
 ```bash
 branchkit config share
@@ -114,8 +126,8 @@ Connections are encrypted when the connection string asks for it, by the same ru
 | Nothing about it | `$PGSSLMODE` decides. |
 
 `sslrootcert`, `sslcert` and `sslkey` name the files with the certificates. When the server can't do what is asked, Branchkit
-stops. A full copy over an encrypted connection needs
-[`pg_dump` on your computer](install.md#encrypted-connections-and-pg_dump).
+stops. A full copy over an encrypted connection needs [`pg_dump` on your
+computer](install.md#encrypted-connections-and-pg_dump).
 
 ## Set up without questions
 
@@ -169,13 +181,13 @@ After you switch to another dev database, the databases of the old one stay on t
 more. `init` names them.
 
 After you switch to another env file or variable, `init` offers to move the URL in the worktrees that you have. It writes the
-new line first and then removes the old one, and a file that held nothing else. A variable that another env file still sets is
-left alone, and so is a line that leads to another database.
+new line first and then removes the old one. If the old file is empty after that, it removes the file too. A variable that
+another env file still sets is left alone, and so is a line that leads to another database.
 
 It asks this only at the switch, so after a no the old lines are yours to remove.
 
-Without questions, `init` never edits the env file of a worktree. It names the lines that stay on stderr. Run `new` in a
-worktree to write the new line, and remove the old one yourself.
+When `init` runs without questions, it never edits the env file of a worktree. It prints a note on stderr with the lines that
+you still have to change. Run `new` in such a worktree to write the new line, and remove the old one yourself.
 
 ### Which settings win
 
@@ -188,8 +200,8 @@ copy on your main branch, so nobody else's branch decides which database that is
 
 ### What can't be in `branchkit.json`
 
-The file only has facts about the code. Your connection string, `--allow-remote`, `auto-prune`, `shared-ids` and the folder of
-the tools are your own. In the file they do nothing, and a warning says so. The same goes for a setting that your version
+The file only has facts about the code. Your connection string, `--allow-remote`, `auto-prune`, `shared-ids` and the folder
+of the tools are your own. In the file they do nothing, and a warning says so. The same goes for a setting that your version
 doesn't know.
 
 A value that can't be used is refused. That is so for an env file outside the project or in `.git`, and for a variable
@@ -205,5 +217,5 @@ The desktop app doesn't read `branchkit.json`.
 
 ### Connection strings that lead to two servers
 
-The host and port have to be in the URL itself. Branchkit always refuses a string whose `?host=` or `?port=`, or your `$PGHOST`
-or `$PGPORT`, would send its commands and `pg_dump` to different servers.
+The host and port have to be in the URL itself. Branchkit always refuses a string whose `?host=` or `?port=`, or your
+`$PGHOST` or `$PGPORT`, would send its commands and `pg_dump` to different servers.

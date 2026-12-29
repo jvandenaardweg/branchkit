@@ -1,7 +1,8 @@
 # Compare a branch's database with your dev database
 
-`branchkit diff` shows what is different in the database of a branch: new tables, other columns, and rows that were added, changed or
-deleted. Use it to check your own work, or to see what an agent did. It only reads, so you can run it at any moment.
+`branchkit diff` shows what is different in the database of a branch: new tables, other columns, and rows that were added,
+changed or deleted. Use it to check your own work, or to see what an agent did. It only reads, so you can run it at any
+moment.
 
 It compares with your dev database, the one your main branch uses. In the output that is called `base`.
 
@@ -24,7 +25,8 @@ Not compared: views, functions, triggers, sequences, row level security
 One table: branchkit diff products
 ```
 
-Here the branch `add-sale` added a product and lowered two prices. To see which prices, go on to the table, and then to one row.
+Here the branch `add-sale` added a product and lowered two prices. To see which prices, go on to the table, and then to one
+row.
 
 ## See what changed in one table
 
@@ -48,7 +50,7 @@ products compared with base
   4    changed  net_price
 ```
 
-`diff` also works without a migration tool. With Prisma or Drizzle, it names the migration that did it: `Migration  0005_rename_price is new`.
+With Prisma or Drizzle, it also names the migration that did it: `Migration  0005_rename_price is new`.
 
 It lists 10 rows of each kind. For more, run `branchkit`, choose the branch and open the table there.
 
@@ -84,8 +86,8 @@ On your main branch you always name one, because your main branch uses the dev d
 
 ## When rows are only in your dev database
 
-`diff` compares both databases as they are now, so it also shows what changed on the other side. A row that is `only in base` was
-deleted on the branch, or came into your dev database after the branch was made.
+`diff` compares both databases as they are now, so it also shows what changed on the other side. A row that is `only in base`
+was deleted on the branch, or came into your dev database after the branch was made.
 
 - To bring such new rows into the branch, use [`branchkit sync`](merge.md#bring-your-dev-databases-changes-into-a-branch).
 - To see only what the branch itself changed, run `branchkit merge --dry-run`.
@@ -97,6 +99,11 @@ rows of each kind, and the values are only in the step for one row. It exits wit
 
 ## Details
 
+### Without a migration tool
+
+`diff` compares the databases themselves, so it also works without Prisma or Drizzle. It then only leaves out the names of
+the migrations.
+
 ### What it doesn't compare
 
 - Views, functions, triggers, sequences, partitions, collations and row level security.
@@ -107,13 +114,13 @@ The output ends with a line about the main ones, so that you don't take "No diff
 
 ### Tables where it only counts
 
-It doesn't compare the rows of a table without a primary key, with another primary key in each database, or with more than 500,000
-rows. It then says how many rows both have, such as `5,006 instead of 5,000`.
+It doesn't compare the rows of a table without a primary key, with another primary key in each database, or with more than
+500,000 rows. It then says how many rows both have, such as `5,006 instead of 5,000`.
 
 ### Which rows count as changed
 
-A row also counts as changed when it has a value in a column that only the branch has. The value that a new column gave every row by
-default doesn't count, because otherwise a new `NOT NULL DEFAULT 0` would list the whole table.
+A row also counts as changed when it has a value in a column that only the branch has. The value that a new column gave every
+row by default doesn't count, because otherwise a new `NOT NULL DEFAULT 0` would list the whole table.
 
 `diff` can't tell which side is newer. Two new rows that got the same id in both databases show up as one changed row.
 [Merging](merge.md#when-new-rows-have-the-same-id) does tell them apart.
@@ -124,4 +131,5 @@ default doesn't count, because otherwise a new `NOT NULL DEFAULT 0` would list t
 
 ### Large databases
 
-It reads every table of both databases, so it can take a minute when they are large. On a terminal it shows which table it is at.
+It reads every table of both databases, so it can take a minute when they are large. On a terminal it shows which table it is
+at.

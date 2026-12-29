@@ -1,6 +1,7 @@
 # Every Branchkit command
 
-This page lists every command and option, by what you want to do. The links go to the pages that explain them. The ones that can lose data say so.
+This page lists every command and option, by what you want to do. The links go to the pages that explain them. The ones that
+can lose data say so.
 
 `branchkit help <command>` explains one command in your terminal. In what Branchkit prints, "the base" is your dev database,
 the one your main branch uses.
@@ -81,7 +82,7 @@ most of this with the arrow keys.
 
 | Option | What it does |
 |---|---|
-| `--worktree <path>` | Work in another folder, or on the branch you name here. |
+| `--worktree <path>` | Work on [another branch](#name-another-branch) than the one you're on. Give its folder, or its name. |
 | `--url <connection-string>` | Use this dev database, instead of [the one it finds](settings.md#how-it-finds-your-dev-database). |
 | `--allow-remote` | Accept [a server on another computer](settings.md#a-server-on-another-computer). |
 | `--json` | Print the result as [one JSON object](json-output.md). |
@@ -122,7 +123,8 @@ branchkit checkpoint ls --worktree add-sale
 
 `merge <branch>` is the exception. It has to run on your main branch, or with `--worktree main`.
 
-When no folder has the branch checked out, you can still name it for `status`, `diff`, `describe`, `merge`, `sync`, `protect`, `unprotect` and `rm`.
+For most commands, the branch you name has to be checked out in a folder. These also work without that: `status`, `diff`,
+`describe`, `merge`, `sync`, `protect`, `unprotect` and `rm`.
 
 ## Exit codes
 

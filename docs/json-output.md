@@ -13,7 +13,8 @@ branchkit describe add-sale "Add a sale price" --json
 
 Nothing is asked. A command that would ask first refuses without `--yes`, so pass that once your user has agreed.
 
-In these objects, `database` is the name of the database that the command is about, and `base` is your dev database, the one your main branch uses.
+In these objects, `database` is the name of the database that the command is about, and `base` is your dev database, the one
+your main branch uses.
 
 ## When something goes wrong
 
@@ -63,7 +64,7 @@ A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--hel
 | `created` | False when the database was already there. |
 | `left` | The settings in files that could not be changed, and the file that overrides each. |
 | `description` | What `--about` recorded, or null without it. |
-| `dropped` | The left-over databases that it dropped now. |
+| `dropped` | The databases of deleted branches and worktrees that it dropped now. |
 | `leftOver` | The databases whose worktree or branch is gone, and when `new` drops each. `dropsAt` is null when only `prune` does. |
 
 #### `describe`
@@ -136,7 +137,7 @@ A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--hel
 {database, checkpoints: [{name, savedAt}]}
 ```
 
-`database` is null when this checkout has none of its own.
+`database` is null when this folder has none of its own.
 
 ### Looking
 
@@ -233,7 +234,8 @@ In `row`, `base` or `branch` is null for a side without the row. Long values are
 | `worktrees` | Every linked worktree. One with `database: null` and `usesBase: false` has a user who has not chosen yet. |
 | `about` | [What the branch is about](find-branches.md#what-a-branch-is-about), or null. It is also in each of `databases`. |
 
-The `source` of `about` is `description`, `pull_request`, `migration` or `commit`. `number` is that of the pull request, such as `#12`.
+The `source` of `about` is `description`, `pull_request`, `migration` or `commit`. `number` is that of the pull request, such
+as `#12`.
 
 Each of `databases` has these too:
 
@@ -241,6 +243,7 @@ Each of `databases` has these too:
 |---|---|
 | `role` | `base`, `branch`, `checkpoint`, `backup` or `snapshot`. |
 | `from` | The database it was copied from. |
+| `pinned` | True for a [protected](clean-up.md#keep-a-database-whatever-happens) database. |
 | `parent` | The one it is under in the list, which differs from `from` once that one is dropped. |
 | `orphan` | True when its worktree or branch is gone for certain. |
 | `doubt` | `{reason, message}` when no worktree here uses it, but something else may. |
@@ -267,6 +270,7 @@ You get the same object on the exit 2 of an open conflict.
 | `tables` | What was `inserted`, `updated` and `deleted` in each table. |
 | `conflicts` | The open conflicts, see below. |
 | `stayed` | The rows that did not come over, and the `reason`. With `isNew: false` a row is in both databases, and its change stayed behind. |
+| `heldBack` | Rows that are in both databases, and still point at the same row as before, because the new row that they should point at stayed behind. |
 
 Each of `conflicts` has what you need to settle it:
 
@@ -297,7 +301,8 @@ The newest is first. It has the merges in both directions.
 {database, base, backup, diff}
 ```
 
-`diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup. `diff` is null when the comparison failed.
+`diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup. `diff` is null when the
+comparison failed.
 
 #### `promote --undo`
 
@@ -350,7 +355,7 @@ the installed version only.
 
 ## Error codes
 
-An error can get another text, and its `code` never gets another name or meaning. New ones can be added.
+The text of an error can change, but its `code` keeps the same name and meaning. There can be new codes.
 
 | Code | What it means |
 |---|---|
@@ -359,7 +364,7 @@ An error can get another text, and its `code` never gets another name or meaning
 | `UNDECIDED` | This worktree has no database of its own yet, and nobody chose: `new` or `use-base`. |
 | `NOT_FOUND` | There is no such branch, folder, table, column, row or conflict. |
 | `NOT_CHECKED_OUT` | No folder has that branch checked out, and this needs one. |
-| `WRONG_CHECKOUT` | It has to run in another checkout, which the error names. |
+| `WRONG_CHECKOUT` | It has to run in another folder, which the error names. |
 | **Your repo and setup** | |
 | `NO_REPOSITORY` | This folder is not in a git repository. |
 | `DETACHED_HEAD` | A branch has to be checked out for this. |
@@ -379,8 +384,8 @@ An error can get another text, and its `code` never gets another name or meaning
 | `MISSING_RIGHTS` | The user of the connection string may not do this. |
 | `POSTGRES_ERROR` | Postgres refused something. The error is what it said. |
 | **Databases** | |
-| `NO_DATABASE` | This checkout or that branch has no database, or it is gone. |
-| `PRIMARY_CHECKOUT` | This checkout works on your dev database, so it has no database of its own for this. |
+| `NO_DATABASE` | The branch has no database, or it is gone. |
+| `PRIMARY_CHECKOUT` | The folder you cloned works on your dev database now, so there is no database of a branch for this. |
 | `NOT_A_BRANCH_DATABASE` | It only works on the database of a branch, and this is another one. |
 | `HAS_OWN_DATABASE` | This worktree has a database of its own, which has to go first. |
 | `ALREADY_EXISTS` | That database or checkpoint is already there. |
@@ -396,7 +401,7 @@ An error can get another text, and its `code` never gets another name or meaning
 | **Migrations** | |
 | `MIGRATIONS_AHEAD` | The branch's database has migrations that your main branch lacks. |
 | `MIGRATIONS_BEHIND` | Your main branch has migrations that the branch's database lacks. |
-| `MIGRATIONS_PENDING` | Not all migrations of the checkout were run on its database. |
+| `MIGRATIONS_PENDING` | The code has migrations that were not run on its database yet. |
 | `MAIN_BEHIND_ORIGIN` | Your main branch has to be pulled first. |
 | `MIGRATIONS_DIFFER` | The two databases of a merge don't have the same migrations. |
 | `MIGRATIONS_UNCHECKED` | The repo has migration folders that Branchkit doesn't check. |
