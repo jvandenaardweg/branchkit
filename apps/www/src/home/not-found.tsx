@@ -3,17 +3,17 @@ import type { CSSProperties } from "react";
 
 import { startCopy } from "./copy";
 import { Dash, Dot, Fade, Glyph, Line, Lit, Picture, round, Wire } from "./drawing";
-import { DOCS, External, Footer } from "./parts";
+import { Footer } from "./parts";
 import { $$, startAll } from "./stage";
 import type { Stage } from "./stage";
 import { isTap, replay } from "./start";
-import { Out, TopBar } from "./top-bar";
+import { TopBar } from "./top-bar";
 
 type Point = [x: number, y: number];
 
 const PAGES = [
   { name: "Homepage", text: "What Branchkit does, and how to install it.", href: "/" },
-  { name: "Docs", text: "Every command, flag and setting.", href: DOCS },
+  { name: "Docs", text: "How to use it, and every command and setting.", href: "/docs" },
   { name: "Blog", text: "Guides about git branches, migrations and coding agents.", href: "/blog" },
 ];
 
@@ -258,15 +258,14 @@ export function NotFoundPage() {
           </div>
           {PAGES.map(({ name, text, href }, i) => {
             const last = i === PAGES.length - 1;
-            const Link = href === DOCS ? External : "a";
 
             return (
-              <Link className="cell exit" href={href} key={name}>
+              <a className="cell exit" href={href} key={name}>
                 <Rail at={0.28 + i * 0.17} takes={last ? 0.085 : 0.17} dot last={last} />
                 <b>{name}</b>
                 <span>{text}</span>
-                {href === DOCS ? <Out /> : <Glyph name="next" />}
-              </Link>
+                <Glyph name="next" />
+              </a>
             );
           })}
         </div>

@@ -9,7 +9,7 @@ import { External, InstallWays, Logo } from "./parts";
 import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 
 /** An arrow, for a link that opens in a new tab. */
-export const Out = () => (
+const Out = () => (
   <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M8 16 16 8M9.500 8H16v6.500" />
   </svg>
@@ -221,7 +221,7 @@ export function TopBar({ path }: { path?: string }) {
             <li>
               <a
                 href="/docs"
-                aria-current={path === "/docs" ? "page" : path.startsWith("/docs/") ? "true" : undefined}
+                aria-current={path === "/docs" ? "page" : path?.startsWith("/docs/") ? "true" : undefined}
                 {...hover("Docs")}
                 // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
                 aria-expanded={isOpen("Docs") || undefined}
