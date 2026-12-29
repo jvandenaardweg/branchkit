@@ -23,7 +23,7 @@ function useReader(parts: Part[]) {
   useEffect(() => {
     const read = () => {
       const starts = parts.map(({ id }) => $(`[id="${id}"]`).getBoundingClientRect().top);
-      const ends = [...starts.slice(1), $(".prose").getBoundingClientRect().bottom];
+      const ends = [...starts.slice(1), $(".text").getBoundingClientRect().bottom];
       const shares = starts.map((start, i) => Math.min(1, Math.max(0, (REACHED - start) / (ends[i] - start))));
       const total = shares.reduce((sum, share) => sum + share, 0) / parts.length;
 
