@@ -106,9 +106,9 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/` and for every address that doesn't exist. Those count towards the 10 million requests
-a month of Cloudflare's Workers Paid plan. Past that they cost a little extra, and the site keeps working. The domain itself
-is on the Free plan.
+The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
 
