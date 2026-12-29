@@ -16,6 +16,9 @@ const start = vi.hoisted(() => ({ fetch: vi.fn<(request: Request) => Promise<Res
 
 vi.mock("@tanstack/react-start/server-entry", () => ({ default: start }));
 
+/** With the time and its zone, as search engines read it. */
+const DATE = /^\d{4}(-\d\d){2}T\d\d(:\d\d){2}[+-]\d\d:\d\d$/;
+
 async function render(path: string): Promise<string> {
   vi.resetModules();
   const { getRouter } = await import("./router");
@@ -129,7 +132,7 @@ describe("a page", () => {
     expect(html).toContain(`<meta property="og:image" content="${image}"/>`);
 
     for (const date of [published, updated]) {
-      expect(date).toMatch(/^\d{4}(-\d\d){2}T\d\d(:\d\d){2}[+-]\d\d:\d\d$/);
+      expect(date).toMatch(DATE);
     }
 
     expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse(published));
@@ -346,6 +349,8 @@ describe("the docs", () => {
     const { path, name, title, description, updated } = page;
     const html = await htmlOf(path);
     const [, heading] = source(fileOf(page)).match(/^# (.+)/) ?? [];
+
+    expect(updated).toMatch(DATE);
 
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html.match(/<h1>(.*?)<\/h1>/)?.[1]).toBe(heading.replaceAll("'", "’"));

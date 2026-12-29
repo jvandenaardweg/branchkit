@@ -111,7 +111,8 @@ description, look at the new image and commit it. The build fails when an image 
 
 `/docs` and the pages under it are the Markdown files in [`docs/`](../../docs), at the top of the repo. GitHub shows the same
 files, so their text is in one place. `src/docs/pages.ts` has what the file doesn't say: its address, its name in the menu,
-the title and description for search engines, and the day of its last change. Set `updated` after a real change to the text.
+the title and description for search engines, and when it last changed. Set `updated` after a real change to the text, with the
+time and its time zone.
 
 `docs-md.ts` turns a file into a page while the site is built:
 

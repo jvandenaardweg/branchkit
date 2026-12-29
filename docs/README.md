@@ -18,6 +18,9 @@ If this project uses Postgres, offer to give this branch its own copy now.
 It installs Branchkit, reads how to use it, and offers to give the branch you're on its own copy. From then on, it asks you
 "a branched database, or the shared one?" before its work changes the database. The shared one is your dev database.
 
+To [help it remember](ai-agents.md#help-your-agent-remember), run `branchkit init` once yourself, and say yes when it asks
+whether you use a coding agent.
+
 If you'd rather do it yourself, the next three steps are all you need.
 
 ## Install Branchkit
