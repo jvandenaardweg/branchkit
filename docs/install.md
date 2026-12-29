@@ -9,8 +9,8 @@ that can create databases. You don't need Node, `pg_dump` or anything else.
 
 ## What the script does
 
-- It downloads the program for your system, 34 to 46 MB, and checks its sha256.
-- It puts the program at `~/.local/share/branchkit/branchkit`, and links `~/.local/bin/branchkit` to it.
+- It downloads Branchkit for your system, 34 to 46 MB, and checks its sha256.
+- It puts it at `~/.local/share/branchkit/branchkit`, and links `~/.local/bin/branchkit` to that.
 - It installs the [skill for coding agents](ai-agents.md), and adds `~/.local/bin` to your `PATH`.
 
 [The script](https://branchkit.dev/install.sh) never uses sudo. It never replaces a `branchkit` that it did not install, such as the one an early
@@ -36,7 +36,7 @@ it shows what and asks first. Where nobody can answer, or with `--json`, it then
   everything since 0.8.0.
 - In the list that `branchkit` opens, press `v` when there is a newer version. It shows the changes and asks.
 
-The download has to match its checksum and start once before it replaces the old program. The old one stays
+The download has to match its checksum and start once before it replaces the old version. The old one stays
 beside it as `branchkit.previous`, or `branchkit.previous.cjs` for the version for Node. The agent skill is updated
 too, unless you changed it. A `branchkit` that the install script did not install is left to whatever did.
 
@@ -85,7 +85,7 @@ folder you cloned, for each repo:
 rm -f .git/branchkit.json .git/branchkit-repo-id
 ```
 
-And the program with its skill:
+And Branchkit itself, with its skill:
 
 ```bash
 rm -r ~/.local/bin/branchkit ~/.local/share/branchkit ~/.cache/branchkit
@@ -100,7 +100,7 @@ the `PATH` line that the script put in your shell's startup file.
 ## pg_dump and pg_restore
 
 Branchkit uses these two to make a full copy of a database, also when your Postgres runs in Docker. It also asks
-`pg_dump` whether the tables of your dev database changed. The program has its own, which work with Postgres 13
+`pg_dump` whether the tables of your dev database changed. Branchkit has its own copies, which work with Postgres 13
 to 19. It writes them to `~/.cache/branchkit/own-tools` when it first needs them, or to a temporary folder
 where a sandbox keeps that one closed.
 
@@ -125,16 +125,16 @@ Commands that make a full copy stop and say what to install.
   ```
 
 - **Anywhere else**: name the folder with the tools in `branchkit init`, or set `BRANCHKIT_PG_DIR` to a folder that
-  holds them as `16/bin/pg_dump`. Such a folder goes before the program's own tools.
+  holds them as `16/bin/pg_dump`. Such a folder goes before Branchkit's own tools.
 
 ## The version for Node
 
-Alpine Linux and other systems without glibc have no program. There the script installs the same Branchkit as one
+The normal version of Branchkit doesn't run on Alpine Linux and other systems without glibc. There the script installs it as one
 JavaScript file, `~/.local/share/branchkit/branchkit.cjs`. It needs Node 22 or newer, and it always uses the
 [`pg_dump` and `pg_restore`](#pg_dump-and-pg_restore) on your computer.
 
 - It runs on the Node that is active in the folder you are in. Where a project uses one older than 20, it
   says so and stops. Use a newer one for that command, such as `nvm exec 22 branchkit new`.
-- Versions 0.2.0 and older were this file on every system. On a system that has a program, two updates bring you there: the
-  first one installs the newest version for Node, the second one the program. Running the install script again does it at once.
+- Versions 0.2.0 and older were this file on every system. Where the normal version runs, two updates bring you to it: the
+  first one installs the newest version for Node, the second one the normal version. Running the install script again does it at once.
 - The licenses of the packages in the file are at its end.

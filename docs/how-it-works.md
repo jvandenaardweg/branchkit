@@ -5,7 +5,7 @@ runs in the background.
 
 ## The databases on your server
 
-Their names come from your dev database, which the program calls the base:
+Their names come from your dev database, which Branchkit calls the base:
 
 | Name | What it is |
 |---|---|
