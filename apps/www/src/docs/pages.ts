@@ -154,7 +154,8 @@ export const imageName = ({ path }: DocPage) => path.slice(1).replace("/", "-");
 
 /** Where a link in one of the files goes on the website: to a page here, or else to the file on GitHub. */
 export function linkOf(href: string): string {
-  if (href.startsWith(`${SITE}/`)) {
+  // The install script is no page: that address leads to a file on GitHub.
+  if (href.startsWith(`${SITE}/`) && !href.endsWith(".sh")) {
     return href.slice(SITE.length);
   }
 
