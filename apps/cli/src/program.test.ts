@@ -343,6 +343,11 @@ describe("on the terminal that it is started from", () => {
     expect(seen()).toEqual({ color: false, columns: 120, interactive: true, moves: true });
   });
 
+  it("takes a terminal without a size for one of 80 columns", () => {
+    tty = fakeTty({ columns: 0 });
+    expect(defaultIo().columns).toBe(80);
+  });
+
   it("picks one of a few with the arrow keys, below what is there already", async () => {
     tty = fakeTty();
 
