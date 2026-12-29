@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/jvandenaardweg/branchkit/compare/v0.11.1...v0.11.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cli:** find drizzle's migrations in a table with another name ([#267](https://github.com/jvandenaardweg/branchkit/issues/267)) ([d499554](https://github.com/jvandenaardweg/branchkit/commit/d499554f1bce0dd07d092cb429b660aa3032fed0))
+
 ## [0.11.1](https://github.com/jvandenaardweg/branchkit/compare/v0.11.0...v0.11.1) (2026-12-29)
 
 
