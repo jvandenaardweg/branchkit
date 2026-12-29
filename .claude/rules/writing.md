@@ -16,7 +16,7 @@ The database that every copy starts from has one name per place. Don't mix them:
 - **"your dev database"** in sentences, on the website, in the root README and in `docs/`. Say once that it is the
   one the main branch uses.
 - **`main`** as its label in a picture, because the other databases there have the name of their branch.
-- **"the base"** in the CLI, its README and its skill, which say once what that is.
+- **"the base"** in what the CLI prints and in its skill, which say once what that is. The docs do too, where they explain that output.
 - **"the shared one"** only in the question an agent asks: "a branched database, or the shared one?"
 
 Never just "dev", which looks like a branch, or "main database", which sounds like production. The
@@ -34,15 +34,16 @@ Everything else has one home, and the other places link to it:
 | What Branchkit is, installing it, the first commands | `README.md` |
 | How to do one thing, with an example | a page in `docs/`, which is also a page under branchkit.dev/docs |
 | Every command and option in one list | `docs/commands.md` |
-| Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |
+| The limits, and how it works inside | `docs/how-it-works.md` |
+| What `--json` prints, and the error codes | `docs/json-output.md` |
 | Working on the code, the commit format and releasing | `CONTRIBUTING.md` |
 | Building the CLI or the desktop app | `apps/cli/README.md` or `apps/desktop/README.md` |
 
 - **Keep the README at 500 words or less** (`wc -w README.md`), without tables, flags or terminal output:
   those are hard to read on a phone. To add something, move something else to `docs/`. It changes only when the
   install, the first commands or what Branchkit is changes.
-- **Keep the headings of `apps/cli/README.md` that others link to.** The website, `docs/` and every released
-  `install.sh` (`#uninstall`) do. Search for the anchor before you rename one.
+- **Keep the headings of `apps/cli/README.md`.** Released versions link to them, such as every `install.sh` to `#uninstall`.
+  The text itself is in `docs/`, so don't add any there.
 
 ## How we write
 

@@ -1,6 +1,6 @@
 # apps/cli
 
-The `branchkit` CLI. What each command does for its user is in `README.md`, what an agent is told in
+The `branchkit` CLI. What each command does for its user is in `docs/`, at the top of the repo, what an agent is told in
 `skills/branchkit/SKILL.md`. Most files say at the top what they are for.
 
 ## What goes where
@@ -19,16 +19,16 @@ that.
 
 ## Rules
 
-- A new command or flag goes into `README.md` and `docs/commands.md` in the same change, and into the page in `docs/` about what it
-  does. `docs.test.ts` fails when `commands.md` misses one, or when a page names one that doesn't exist.
+- A new command or flag goes into `docs/commands.md` in the same change, and into the page in `docs/` about what it does.
+  `docs.test.ts` fails when `commands.md` misses one, or when a page names one that doesn't exist.
 - Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
   branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
 - After a question, check that the database is still the one that was shown: another terminal can have replaced it. Ask with
   `askAbout` in `commands/target.ts`, which does that, or call `assertSameDbs`. `prune` and `merge` have a check of their own.
-- With `--json`, nothing is asked and stdout is one object. When that is about one database, `database` is its name. "JSON output" in
-  `README.md` has the keys of the commands that a script reads, and the integration tests fail when a result has others.
+- With `--json`, nothing is asked and stdout is one object. When that is about one database, `database` is its name. `docs/json-output.md`
+  has the keys of the commands that a script reads, and the integration tests fail when a result has others.
 - An error that a script can get is a `RefusalError` or a `CodedError` with a code of `ERROR_CODES` in core's `errors.ts`. A script
-  goes by it, so a code keeps its name and meaning. "Error codes" in `README.md` has them all, and `error-codes.test.ts` checks that.
+  goes by it, so a code keeps its name and meaning. `docs/json-output.md` has them all, and `error-codes.test.ts` checks that.
 - Anyone who can push a branch can change a project's `branchkit.json`, so it only has facts about the code. Nothing in it may
   connect to another server, drop anything or run a command, and the base is looked up with the main branch's copy.
 - The program that people install runs on Bun, and the file for systems without one on Node 22, which CI checks. The tests run on Node

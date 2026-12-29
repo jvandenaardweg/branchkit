@@ -174,7 +174,7 @@ export function otherLines({ migrations, schema }: Pick<BranchDiff, "migrations"
   ];
 }
 
-/** What a comparison leaves out, so that nobody takes it for the same. The README has the rest of the list. */
+/** What a comparison leaves out, so that nobody takes it for the same. docs/compare-databases.md has the rest of the list. */
 export const NOT_COMPARED = ["views", "functions", "triggers", "sequences", "row level security"];
 export const NOT_COMPARED_LINE = `Not compared: ${NOT_COMPARED.join(", ")}`;
 export const NO_DIFFERENCES = "No differences in tables, rows, enums or migrations.";

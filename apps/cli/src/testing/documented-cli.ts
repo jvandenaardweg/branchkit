@@ -1,5 +1,5 @@
 /**
- * The real `runCli()`, which with --json also holds what a command prints against what the README says it prints.
+ * The real `runCli()`, which with --json also holds what a command prints against what docs/json-output.md says it prints.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,12 +10,12 @@ import type { Io } from "../io";
 import * as program from "../program";
 import { PROGRAM, runProgram } from "./one-file";
 
-/** The keys of an object, or of every object in a list; null where the README says no more. */
+/** The keys of an object, or of every object in a list; null where docs/json-output.md says no more. */
 interface Shape {
   [key: string]: Shape | null;
 }
 
-/** `{a, b: [{c}], d: {e}}`, as the README writes it. */
+/** `{a, b: [{c}], d: {e}}`, as docs/json-output.md writes it. */
 function parseShape(text: string): Shape {
   let at = 0;
 
@@ -28,7 +28,7 @@ function parseShape(text: string): Shape {
       const [, key, open] = /^[,\s]*(\w+)(?:: (\[?(?=\{)))?/.exec(text.slice(at)) ?? [];
 
       if (key === undefined) {
-        throw new Error(`the README has a shape that can't be read: ${text}`);
+        throw new Error(`docs/json-output.md has a shape that can't be read: ${text}`);
       }
 
       at += (/^[,\s]*\w+(?:: \[?(?=\{))?/.exec(text.slice(at)) as RegExpExecArray)[0].length;
@@ -44,11 +44,11 @@ function parseShape(text: string): Shape {
   return read();
 }
 
-const readme = readFileSync(join(import.meta.dirname, "..", "..", "README.md"), "utf8").replaceAll(/\n +/g, " ");
+const page = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "docs", "json-output.md"), "utf8").replaceAll(/\n +/g, " ");
 
 /** By command, with its arguments: `diff <table>`. One can have several names: `checkpoint save` and `checkpoint rm`. */
 export const documented = new Map(
-  [...readme.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
+  [...page.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
     [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
   )
 );
@@ -67,7 +67,7 @@ function mismatches(shape: Shape, value: unknown, path = ""): string[] {
 
   return [
     ...Object.keys(shape).flatMap((key) => (key in object ? [] : [`${path}.${key} is missing`])),
-    ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in the README`])),
+    ...Object.keys(object).flatMap((key) => (key in shape ? [] : [`${path}.${key} is not in docs/json-output.md`])),
     ...Object.entries(shape).flatMap(([key, inner]) => (inner && key in object ? mismatches(inner, object[key], `${path}.${key}`) : [])),
   ];
 }
@@ -75,7 +75,7 @@ function mismatches(shape: Shape, value: unknown, path = ""): string[] {
 /** The documented commands whose result was seen. */
 export const seen = new Set<string>();
 
-/** Throws when `text`, which `argv` printed, is not what the README says. */
+/** Throws when `text`, which `argv` printed, is not what docs/json-output.md says. */
 function check(argv: string[], code: number, printed: string[]): void {
   const said = `${argv.join(" ")} printed ${printed.join("\n") || "nothing"}`;
 
@@ -106,7 +106,7 @@ function check(argv: string[], code: number, printed: string[]): void {
   const wrong = shapes.map(([name, shape]) => ({ found: mismatches(shape, result), name }));
 
   if (shapes.length === 0 && !words.some((word) => FOR_PEOPLE.has(word))) {
-    throw new Error(`the README does not say what this prints: ${said}`);
+    throw new Error(`docs/json-output.md does not say what this prints: ${said}`);
   }
 
   const fits = wrong.find(({ found }) => found.length === 0);
@@ -114,12 +114,14 @@ function check(argv: string[], code: number, printed: string[]): void {
   if (fits) {
     seen.add(fits.name);
   } else if (shapes.length > 0) {
-    throw new Error(`not what the README says: ${wrong.map(({ found, name }) => `${name}: ${found.join(", ")}`).join("; ")}. ${said}`);
+    throw new Error(
+      `not what docs/json-output.md says: ${wrong.map(({ found, name }) => `${name}: ${found.join(", ")}`).join("; ")}. ${said}`
+    );
   }
 }
 
 const VERBS = new Set([...documented.keys()].map((name) => name.split(" ")[0]));
-/** A script has no use for what these print, so the README leaves it out. */
+/** A script has no use for what these print, so docs/json-output.md leaves it out. */
 const FOR_PEOPLE = new Set(["config", "feedback", "hook"]);
 /** Their stdout is not theirs, or not a result. */
 const OTHER_OUTPUT = new Set(["run", "skill"]);
