@@ -1,8 +1,8 @@
 # Point your app to the right database
 
-Your app finds its database in a variable, usually `DATABASE_URL` in an env file. `branchkit new` points that variable to the
-database of your branch, so most apps need no other change. This page shows how to start your app on that database, and what
-`new` changes in your files.
+Your app finds its Postgres database in a variable, usually `DATABASE_URL` in an env file. `branchkit new` points that
+variable to the database of your branch, so most apps need no other change. This page shows how to start your app on that
+database, and what `new` changes in your files.
 
 ## Start your app on the right database
 

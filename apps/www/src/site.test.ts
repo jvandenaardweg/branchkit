@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import config from "../cloudflare.config";
 import { ABOUT } from "./about/about";
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
 import { ALL_PAGES, curly, fileOf, imageName, linkOf, markdownOf, PAGES } from "./docs/pages";
@@ -761,7 +762,7 @@ describe("the Worker", () => {
     return { ASSETS: { fetch } };
   }
 
-  const site = { "/": "the page", "/index.md": "the markdown" };
+  const site = { "/": "the page", "/index.md": "the markdown", "/docs/merge": "the docs", "/docs/merge.md": "the docs in markdown" };
 
   const ask = async (path: string, accept?: string, files: Record<string, string> = site): Promise<string> => {
     start.fetch.mockResolvedValue(new Response("rendered"));
@@ -770,18 +771,47 @@ describe("the Worker", () => {
     return (await worker.fetch(request, assets(files))).text();
   };
 
-  it("answers the homepage in HTML, and in markdown for who asks for that", async () => {
+  it("answers a page in HTML, and in markdown for who asks for that", async () => {
     expect(await ask("/")).toBe("the page");
     expect(await ask("/", "text/html,application/xhtml+xml,*/*;q=0.8")).toBe("the page");
     // As Claude Code asks.
     expect(await ask("/", "text/markdown, text/html, */*")).toBe("the markdown");
     expect(await ask("/?ref=x", "text/markdown")).toBe("the markdown");
+    expect(await ask("/docs/merge", "text/html")).toBe("the docs");
+    expect(await ask("/docs/merge?ref=x", "text/markdown, text/html, */*")).toBe("the docs in markdown");
     expect(start.fetch).not.toHaveBeenCalled();
   });
 
-  it("renders the homepage while the build has no file for it yet, and any other path", async () => {
+  it("answers in HTML when there is no markdown", async () => {
+    expect(await ask("/docs/merge", "text/markdown", { "/docs/merge": "the docs" })).toBe("the docs");
+  });
+
+  it("renders a page while the build has no file for it yet, and any other path", async () => {
     expect(await ask("/", undefined, {})).toBe("rendered");
+    expect(await ask("/docs/merge", undefined, {})).toBe("rendered");
     expect(await ask("/nowhere", "text/markdown")).toBe("rendered");
+  });
+
+  it("runs for every page, and caches are told that its answer depends on what the request asks for", async () => {
+    const { runWorkerFirst } = config.worker.assets;
+    const matches = (pattern: string, path: string) => new RegExp(`^${pattern.replaceAll("*", ".*")}$`).test(path);
+
+    const varying = [...readFileSync("public/_headers", "utf-8").matchAll(/^(\/.*)\n {2}Vary: Accept$/gm)].map(([, path]) => path);
+
+    const pages = [...(await fileAt("/sitemap.xml", "application/xml")).matchAll(/<loc>(.*?)<\/loc>/g)].map(
+      ([, url]) => new URL(url).pathname
+    );
+
+    expect(pages).toContain("/docs/merge");
+
+    for (const path of pages) {
+      for (const patterns of [runWorkerFirst, varying]) {
+        expect(
+          patterns.filter((pattern) => matches(pattern, path)),
+          path
+        ).not.toEqual([]);
+      }
+    }
   });
 });
 

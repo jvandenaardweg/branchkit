@@ -1,8 +1,8 @@
 # How Branchkit works
 
-When you give a branch its own database, Branchkit has Postgres copy your dev database, the one your main branch uses. Then
-it points your env file to the copy. All databases are on the one Postgres server that you already run. There is no other
-service, and nothing runs in the background.
+Database branching means that every git branch can have its own copy of the database. When you give a branch one, Branchkit
+has Postgres copy your dev database, the one your main branch uses. Then it points your env file to the copy. All databases
+are on the one Postgres server that you already run. There is no other service, and nothing runs in the background.
 
 ## From your dev database to a branch
 

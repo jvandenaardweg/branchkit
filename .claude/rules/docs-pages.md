@@ -72,9 +72,11 @@ Somebody who does the normal thing should be able to read from the top and stop 
 
 ## Titles and headings
 
-- **The title in search results and the heading on the page may differ.** The title, in `apps/www/src/docs/pages.ts`, has the
-  words that somebody searches for who may not know Branchkit: "Switch your Postgres database with your git branch". The heading is for
-  somebody who is already here: "Switch databases when you switch branches".
+- **The title in search results names Branchkit or the command**, in at most 60 characters: "branchkit merge: bring a branch's
+  rows to your dev database". It is in `apps/www/src/docs/pages.ts`. Somebody who searches for Branchkit or a command should land
+  on that page. A search for the problem itself, such as "compare two Postgres databases", belongs to an article: with the same
+  title, the two would compete.
+- **The heading on the page may differ.** It is for somebody who is already here: "Switch databases when you switch branches".
 - **Keep a heading that others link to.** The tests know the links between the docs, and not those in an article or an issue.
 
 ## Pictures
