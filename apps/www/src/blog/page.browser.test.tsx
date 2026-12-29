@@ -710,10 +710,10 @@ describe("the page of the author", () => {
 });
 
 it.each([
-  ["overview", <BlogPage articles={made(5)} key="blog" />],
-  ["page of the author", <AuthorPage articles={made(5)} key="author" />],
-])("has every card on the %s as an article in a list", async (_, node) => {
-  await show(node);
+  ["overview", BlogPage],
+  ["page of the author", AuthorPage],
+])("has every card on the %s as an article in a list", async (_, Page) => {
+  await show(<Page articles={made(5)} />);
   expect($$(".grid > li > article > .a-card")).toHaveLength(5);
   expect($$("article")).toHaveLength(5);
 });

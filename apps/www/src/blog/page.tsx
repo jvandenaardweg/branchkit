@@ -79,7 +79,8 @@ const Card = ({ article, big, next }: CardProps) => (
 
 /** A list of articles, with a card for each of them. */
 const Cards = ({ articles, big }: { articles: Article[]; big?: boolean }) => (
-  <ul className={big ? "grid two" : "grid three"}>
+  // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- without it, Safari hides from screen readers that this is a list
+  <ul className={big ? "grid two" : "grid three"} role="list">
     {articles.map((article) => (
       <li key={article.slug}>
         <article>
