@@ -207,8 +207,8 @@
 .code pre { margin: 0; padding: 18px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--mono); letter-spacing: -.02em; }
 /* A long line goes on under itself, a little to the right, so nobody has to scroll sideways. */
 .code .line { display: inline-block; width: 100%; padding-left: 2ch; text-indent: -2ch; vertical-align: top; } .text .whole { white-space: nowrap; }
-/* A long word goes to the next line as a whole, and only breaks where it is longer than a line. Then its lines are close together, on one background. */
-.text .long { display: inline-block; max-width: 100%; border-radius: 3px; background: inherit; line-height: 1.3; }
+/* A long word, such as the path of a file, goes to the next line as a whole. On a phone it can be longer than a line, and then it breaks. */
+.text .long { white-space: nowrap; } @container (max-width: 400px) { .text .long { white-space: normal; } }
 /* A word in a command stays in one piece, unless it is longer than a line on a phone, such as the path of a file. */
 .code .whole { display: inline-block; max-width: 100%; text-indent: 0; white-space: pre-wrap; }
 .code:not(.out) .line:first-child { padding-right: 40px; }   /* room for the button */

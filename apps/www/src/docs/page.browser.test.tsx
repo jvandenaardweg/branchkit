@@ -343,6 +343,17 @@ describe("what a terminal prints", () => {
     wide.scrollLeft = 10_000;
     await expect.poll(() => fade(wide)).toBe("0");
   });
+
+  it("is all there on paper, where nothing scrolls", async () => {
+    await open(PAGES.find, find, { width: 720, height: 900 });
+    const wide = blocks().find(scrolls) as HTMLElement;
+
+    await cdp().send("Emulation.setEmulatedMedia", { media: "print" });
+    const [cutOff, fade] = [scrolls(wide), getComputedStyle(wide.parentElement as HTMLElement, "::after").display];
+
+    await cdp().send("Emulation.setEmulatedMedia", { media: "" });
+    expect([cutOff, fade]).toEqual([false, "none"]);
+  });
 });
 
 it.each([1440, 1180, 768, 390, 320])("breaks a command in the text only between two words, on a screen of %i px", async (width) => {

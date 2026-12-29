@@ -85,4 +85,4 @@
   @media (max-width: 1099px) { .doc-columns { display: flex; flex-direction: column-reverse; } .doc-side { display: block; } }
 }
 @media (forced-colors: active) { .doc-menu [aria-current] { outline: 2px solid Highlight; outline-offset: -4px; } }
-@media print { .docs .out .columns { white-space: pre-wrap; } }
+@media print { .docs .out .columns { white-space: pre-wrap; } .docs .out::after { display: none; } }
