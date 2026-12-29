@@ -10,7 +10,7 @@ import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
-import { ALL_PAGES, imageName } from "../src/docs/pages.ts";
+import { ALL_PAGES, curly, fileOf, imageName } from "../src/docs/pages.ts";
 
 const { resolve } = createRequire(import.meta.url);
 const FOLDER = join(import.meta.dirname, "../public/og");
@@ -149,17 +149,18 @@ function textChunk({ title, description }) {
 }
 
 /** The heading of a page of the docs, with the quotes that the website has. */
-const headingOf = (file) => {
-  const [, heading] = readFileSync(join(import.meta.dirname, "../../../docs", file), "utf-8").match(/^# (.+)/);
-
-  return heading.replaceAll("'", "’");
-};
+const headingOf = (page) =>
+  curly(
+    readFileSync(join(import.meta.dirname, "../../../docs", fileOf(page)), "utf-8")
+      .split("\n", 1)[0]
+      .slice("# ".length)
+  );
 
 const images = [
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
-  ...ALL_PAGES.map((page) => ({ name: imageName(page), look: "doc", title: headingOf(page.file), description: "Docs" })),
+  ...ALL_PAGES.map((page) => ({ name: imageName(page), look: "doc", title: headingOf(page), description: "Docs" })),
 ];
 
 const pathOf = (name) => join(FOLDER, `${name}.png`);

@@ -1,9 +1,9 @@
 /** The pages under /docs. Their text is plain Markdown in /docs, at the top of the repository, which GitHub shows too. */
+import { ARTICLES, markdownPath } from "../blog/articles.ts";
+import type { Article } from "../blog/articles.ts";
 import { REPO, SITE } from "../home/commands.ts";
 
 export interface DocPage {
-  /** In /docs, at the top of the repository. Its first heading is the one on the page. */
-  file: string;
   path: string;
   /** In the menu. */
   name: string;
@@ -13,23 +13,21 @@ export interface DocPage {
   /** Set it by hand after a real change to the text. The sitemap and the page have it. */
   updated: string;
   /** An article that goes with it. */
-  article?: { href: string; title: string };
+  article?: Article;
 }
 
 /** Each one also has a route in src/routes, and an image for link previews that `pnpm article-images` makes. */
 export const PAGES = {
   start: {
-    file: "README.md",
     path: "/docs",
     name: "Get started",
     title: "Branchkit documentation: install and get started",
     description:
       "Install Branchkit, set up your project, and run your first commands. With links to every page: merge, compare, env files, AI agents and all commands.",
     updated: "2026-12-29",
-    article: { href: "/blog/postgres-database-per-git-worktree", title: "A separate Postgres database for every git worktree" },
+    article: ARTICLES.worktrees,
   },
   install: {
-    file: "install.md",
     path: "/docs/install",
     name: "Install and update",
     title: "Install, update or uninstall Branchkit",
@@ -38,7 +36,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   envFiles: {
-    file: "env-files.md",
     path: "/docs/env-files",
     name: "Env files and settings",
     title: "DATABASE_URL per git branch: env files and settings",
@@ -47,7 +44,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   switch: {
-    file: "switch-branches.md",
     path: "/docs/switch-branches",
     name: "Switch branches",
     title: "Switch your Postgres database with your git branch",
@@ -56,7 +52,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   find: {
-    file: "find-branches.md",
     path: "/docs/find-branches",
     name: "Find a branch",
     title: "See which Postgres database a git branch uses",
@@ -65,7 +60,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   checkpoints: {
-    file: "checkpoints.md",
     path: "/docs/checkpoints",
     name: "Checkpoints and reset",
     title: "Undo changes in a local Postgres database",
@@ -73,7 +67,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   compare: {
-    file: "compare-databases.md",
     path: "/docs/compare-databases",
     name: "Compare databases",
     title: "Compare a branch’s Postgres database: schema and rows",
@@ -82,7 +75,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   merge: {
-    file: "merge.md",
     path: "/docs/merge",
     name: "Merge data",
     title: "Merge a branch’s data into your dev database",
@@ -91,7 +83,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   cleanUp: {
-    file: "clean-up.md",
     path: "/docs/clean-up",
     name: "Clean up",
     title: "Drop the databases of deleted git branches",
@@ -100,7 +91,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   agents: {
-    file: "ai-agents.md",
     path: "/docs/ai-agents",
     name: "AI agents",
     title: "A Postgres database for every AI coding agent",
@@ -109,7 +99,6 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   json: {
-    file: "json-output.md",
     path: "/docs/json-output",
     name: "JSON and error codes",
     title: "JSON output and error codes | Branchkit docs",
@@ -118,15 +107,13 @@ export const PAGES = {
     updated: "2026-12-29",
   },
   commands: {
-    file: "commands.md",
     path: "/docs/commands",
     name: "Every command",
     title: "Branchkit commands: every command and option",
-    description: "All commands of the Branchkit CLI with what they do and which ones drop data, and the git command that each one is like.",
+    description: "All Branchkit commands with what they do and which ones drop data, and the git command that each one is like.",
     updated: "2026-12-29",
   },
   how: {
-    file: "how-it-works.md",
     path: "/docs/how-it-works",
     name: "How it works",
     title: "How database branching works on local Postgres",
@@ -149,6 +136,9 @@ export const MENU: { name: string; pages: DocPage[] }[] = [
 
 export const ALL_PAGES: DocPage[] = MENU.flatMap(({ pages }) => pages);
 
+/** In /docs, at the top of the repository. Its first heading is the one on the page. */
+export const fileOf = ({ path }: DocPage) => (path === "/docs" ? "README.md" : `${path.slice("/docs/".length)}.md`);
+
 /** The name of its image for link previews: docs, docs-merge. */
 export const imageName = ({ path }: DocPage) => path.slice(1).replace("/", "-");
 
@@ -163,12 +153,20 @@ export function linkOf(href: string): string {
     return href;
   }
 
-  const [file, part] = href.split("#");
-  const page = ALL_PAGES.find((other) => other.file === file);
+  const [file, part] = href.replace(/^\.\//, "").split("#");
+  const page = ALL_PAGES.find((other) => fileOf(other) === file);
   const address = page?.path ?? `${REPO}/blob/main/${file.startsWith("../") ? file.slice(3) : `docs/${file}`}`;
 
   return part ? `${address}#${part}` : address;
 }
+
+/** Quotes as in the rest of the website. The files have straight ones, which are easier to type. `before` is what the text comes after. */
+export const curly = (text: string, before = "") =>
+  (before + text)
+    .replaceAll("'", "’")
+    .replaceAll(/(^|[\s(])"/g, "$1“")
+    .replaceAll('"', "”")
+    .slice(before.length);
 
 /** The file as it is, with links that work from anywhere. */
 export const markdownOf = ({ path }: DocPage, source: string) =>
@@ -180,7 +178,10 @@ export const markdownOf = ({ path }: DocPage, source: string) =>
         return `](${SITE}${path}${to})`;
       }
 
-      // Another page of the site is there in Markdown too.
-      return `](${to.startsWith("/") ? SITE + to.replace(/(?=#|$)/, ".md") : to})`;
+      const [address, part] = to.split("#");
+      // Another page of the docs and the blog is there in Markdown too.
+      const inMarkdown = /^\/(?:docs|blog)\b/.test(address) ? markdownPath(address) : address;
+
+      return `](${to.startsWith("/") ? SITE : ""}${inMarkdown}${part ? `#${part}` : ""})`;
     })
     .replace("\n\n", `\n\nFrom ${SITE}${path}\n\n`);
