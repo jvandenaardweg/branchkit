@@ -239,6 +239,44 @@ it("has every page in the sitemap, and says when an article last changed and whe
   ]);
 });
 
+describe("the feed", () => {
+  it("has every article, newest first, for feed readers", async () => {
+    const feed = await fileAt("/feed.xml", "application/rss+xml; charset=utf-8");
+    const items = [...feed.matchAll(/<item>(.*?)<\/item>/gs)].map(([, item]) => item);
+    const valueOf = (item: string, tag: string) => item.match(new RegExp(`<${tag}\\b[^>]*>(.*?)</${tag}>`))?.[1];
+
+    expect(feed).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<rss version="2\.0"/);
+    expect(feed).toContain(`<atom:link href="${SITE}/feed.xml" rel="self" type="application/rss+xml"/>`);
+
+    expect(items.map((item) => ["title", "link", "guid", "description", "dc:creator"].map((tag) => valueOf(item, tag)))).toEqual(
+      ALL.map(({ slug, title, description }) => {
+        const url = `${SITE}/blog/${slug}`;
+
+        return [title, url, url, description, author.name];
+      })
+    );
+
+    for (const [i, item] of items.entries()) {
+      const date = valueOf(item, "pubDate") ?? "";
+
+      expect(date).toMatch(/^\w{3}, \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT$/);
+      expect(Date.parse(date)).toBe(Date.parse(ALL[i].published));
+    }
+  });
+
+  it("stays valid with characters that mean something in XML", async () => {
+    const { feedOf } = await import("./blog/feed");
+
+    expect(feedOf([{ ...ARTICLES.worktrees, title: "A <b> & a > c" }])).toContain("<title>A &lt;b&gt; &amp; a &gt; c</title>");
+  });
+
+  it("is linked from the head of every page", async () => {
+    for (const path of ["/", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+      expect(await render(path)).toContain('<link rel="alternate" type="application/rss+xml" title="Branchkit blog" href="/feed.xml"/>');
+    }
+  });
+});
+
 describe("a page under /blog in markdown", () => {
   const markdownOf = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
 

@@ -1,4 +1,4 @@
-import { AUTHOR, AUTHOR_PATH } from "./blog/articles";
+import { AUTHOR, AUTHOR_PATH, BLOG_NAME, FEED_PATH } from "./blog/articles";
 import { REPO, SITE } from "./home/commands";
 
 /** What the website and Branchkit itself are called in the data for search engines. */
@@ -56,6 +56,8 @@ export function pageHead({ path, title, description, type, image, about, markdow
     links: [
       { rel: "canonical", href: url },
       { rel: "alternate", type: "text/markdown", href: markdown },
+      // On every page, so a feed reader finds the feed at any address that someone gives it.
+      { rel: "alternate", type: "application/rss+xml", title: BLOG_NAME, href: FEED_PATH },
     ],
     scripts: [{ type: "application/ld+json", children: JSON.stringify({ "@context": "https://schema.org", "@graph": about }) }],
   };
