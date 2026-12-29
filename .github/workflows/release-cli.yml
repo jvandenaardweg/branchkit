@@ -110,6 +110,19 @@ jobs:
           gh release upload "$TAG" --clobber "dist/download/$TAG"/* dist/latest/download/install.sh dist/latest/download/latest.json
           gh release edit "$TAG" --prerelease=false --latest
 
+      # For who finds the release on GitHub and doesn't know Branchkit. It comes after the build, which copies the text of the
+      # release into latest.json: Branchkit 0.2.0 and older show that in the terminal. When a tag is published again the line is
+      # there already, so build-cli.yml leaves it out. Both know it by its end, so change that in both.
+      - name: Say what Branchkit is
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE: "Branchkit gives every git worktree or branch its own copy of your local Postgres database. Docs: https://branchkit.dev/docs"
+        run: |
+          notes="$(gh release view "$TAG" --json body --jq .body)"
+          if ! grep -qE 'Docs: https://branchkit\.dev/docs[[:space:]]*$' <<< "$notes"; then
+            printf '%s\n\n%s\n' "$notes" "$LINE" | gh release edit "$TAG" --notes-file -
+          fi
+
   check:
     needs: publish
     runs-on: ${{ matrix.runner }}
