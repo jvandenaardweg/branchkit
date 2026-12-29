@@ -11,7 +11,9 @@ This is what happens when you run `branchkit new` on the branch `add-sale`:
 2. Postgres copies the snapshot to a new database, `shop_dev_add_sale`.
 3. Branchkit writes the address of the new database to your env file.
 
-From then on, the two databases have nothing to do with each other. What you change on the branch stays there, until you [merge it](merge.md) or drop it.
+From then on, the two databases are separate. Only with [shared ids](shared-ids.md), which are off by default, does the
+branch still ask your dev database for each new id. What you change on the branch stays there, until you [merge it](merge.md)
+or drop it.
 
 ### Why there is a snapshot
 
@@ -52,7 +54,7 @@ If you look at your server, you see a few more databases than branches. Their na
 | `shop_dev_bak_20261229081843` | A backup of your dev database, made before a promote. |
 | `start_shop_dev_ffc9973dd9c7` | The data that a branch began with, which a [merge](merge.md) needs. It goes with the last database that began with it. |
 
-`branchkit ls` lists them, and says how much room the last kind takes.
+`branchkit ls` lists them. The snapshot and the `start_` copies are together on the last line, with the room they take.
 
 ## Migrations
 
@@ -70,7 +72,7 @@ Branchkit can tell you [which branch is missing a migration](find-branches.md#se
 - Your Postgres has to be version 13 or newer, with a role that can create databases.
 - [Saving a checkpoint or copying another branch](checkpoints.md#apps-that-are-connected) closes the connections to that database for a moment.
 - Without worktrees, [your app has to start again](switch-branches.md#switch-to-another-branch) after you switch branches. `branchkit run` does that for you.
-- `branchkit run` also overrides [the settings of your tests](env-files.md#run-on-a-branch-without-its-own-database), as real variables win over `.env.test`. It warns you when that file names another database.
+- `branchkit run` also overrides [the settings of your tests](env-files.md#tests-with-their-own-database), as real variables win over `.env.test`. It warns you when that file names another database.
 - An encrypted connection, a Postgres after 19 and the version for Node need [`pg_dump` and `pg_restore`](install.md#pg_dump-and-pg_restore) on your computer.
 - [Merging data](merge.md) is experimental.
 - There is no command yet for a backup, for names of your own, for a shadow database, or for a database that drops itself on a date. The list that `branchkit` opens can make a backup.
@@ -142,7 +144,7 @@ Two branches can also make the same name, such as `fix/tax` and `fix-tax`. Then 
 ### Databases that aren't Branchkit's
 
 Branchkit never takes a database that it has no record of. If `shop_dev_test` is your own test database, and you make a branch called `test`, the commands on that branch refuse until you rename one of the two.
-Only `use-base` works there.
+Only `use-base` and `ls` work there.
 
 They also refuse a database that another clone or project still uses, until that clone or its worktree is gone.
 

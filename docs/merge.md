@@ -15,7 +15,7 @@ with `branchkit rm`.
 If you do want to keep data, it depends on where that data is:
 
 - When several branches have some, or your dev database has new data too, use `merge`. It adds only what the branch changed.
-- When only one branch has data to keep, [`branchkit promote`](promote.md) is simpler. It replaces your dev database with a copy of the
+- When only one branch has data to keep, [`branchkit promote`](promote.md) is simpler. What only your dev database had is gone from it then, as it replaces that with a copy of the
   branch's database.
 
 ## Merge a branch
@@ -120,8 +120,8 @@ To get the row over now, add it to your dev database again, by hand or with your
 
 To prevent it next time, you have two options:
 
-- Run `branchkit sync` on the branch before you add rows. New rows then get ids that your dev database has not used yet. This works as long as
-  your dev database gets no new rows in the same tables before you merge.
+- Run `branchkit sync` on the branch before you add rows, so that they get ids that your dev database hasn't used. It has to get no new rows in
+  the same tables until you merge.
 - With several branches side by side, let them [share ids](shared-ids.md). No two databases then give out the same one.
 
 Tables with UUIDs don't have this problem.
@@ -307,8 +307,9 @@ behind only when the row it points at does.
 
 ### New rows that are in both databases
 
-Two new rows with the same id and the same values count as one row, unless other new rows point at them. That is also how a row that a migration added to
-both databases counts as one. If such rows got different ids, a warning says that one of the databases can have them twice.
+Two new rows with the same id and the same values count as one row, unless other new rows point at them. Rows that a
+migration added to both databases also count as one when they got the same id. If they got different ids, a warning says that
+one of the databases can have them twice.
 
 ### Migrations that were skipped
 
