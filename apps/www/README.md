@@ -121,7 +121,7 @@ curl -H "Accept: text/markdown" https://branchkit.dev
 ```
 
 The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
-(`describedby`) and to the reference of the CLI (`service-doc`).
+(`describedby`) and to the docs in Markdown (`service-doc`).
 
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.

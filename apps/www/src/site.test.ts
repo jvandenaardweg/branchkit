@@ -81,12 +81,12 @@ describe("a page", () => {
   });
 
   it("has links in the top bar that work without a script", async () => {
-    for (const path of ["/", "/blog"]) {
+    for (const path of ["/", "/blog", "/docs"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
       const found = [...links.matchAll(/href="(.*?)">(.*?)</g)].map(([, href, name]) => [name, href]);
 
       expect(found).toEqual([
-        ["Docs", expect.stringContaining(REPO)],
+        ["Docs", "/docs"],
         ["Blog", "/blog"],
         ["GitHub", REPO],
       ]);
@@ -321,7 +321,8 @@ describe("the docs", () => {
   });
 
   it("have the headings that other pages and older releases link to", async () => {
-    expect(idsOf(await render("/docs/commands"))).toEqual(expect.arrayContaining(["keep-jobs-from-running-twice", "bring-the-data-back"]));
+    expect(idsOf(await render("/docs/merge"))).toContain("keep-jobs-from-running-twice");
+    expect(idsOf(await render("/docs/install"))).toContain("uninstall-branchkit");
   });
 
   it("send a link to another file to GitHub, and leave any other address as it is", () => {
@@ -333,10 +334,17 @@ describe("the docs", () => {
     expect(linkOf(`${SITE}/blog`)).toBe("/blog");
   });
 
-  it("have curly quotes in the text and straight ones in commands", async () => {
-    const text = textOf(await render("/docs/commands"));
+  it("have tables that name the column of each cell, and a heading in every row", async () => {
+    const html = await render("/docs/json-output");
 
-    expect(text).toContain("the branch you’re on");
+    expect(html).toContain('<tr><th scope="row"><span><code class="whole">USAGE</code></span></th><td data-name="What it means">');
+    expect(html).toMatch(/<tr class="group"><th scope="row"><span><strong>Your Postgres/);
+  });
+
+  it("have curly quotes in the text and straight ones in commands", async () => {
+    const text = textOf(await render("/docs/find-branches"));
+
+    expect(text).toContain("When you haven’t".toLowerCase());
     expect(text).toContain("branchkit describe &quot;Add a sale price&quot;");
   });
 
@@ -369,7 +377,11 @@ describe("the docs", () => {
   });
 
   it("say how to install it as the rest of the website does", () => {
-    expect(source("README.md")).toContain(INSTALL);
+    for (const file of ["README.md", "install.md"]) {
+      expect(source(file)).toContain(INSTALL);
+    }
+
+    expect(source("ai-agents.md").replaceAll(/\s+/g, " ")).toContain(PROMPT.replaceAll(/\s+/g, " "));
   });
 });
 

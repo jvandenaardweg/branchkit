@@ -23,8 +23,17 @@ import { Route as BlogPostgresDatabasePerGitWorktreeDotmdRouteImport } from './r
 import { Route as BlogPrismaResetKeepYourDataRouteImport } from './routes/blog_.prisma-reset-keep-your-data'
 import { Route as BlogPrismaResetKeepYourDataDotmdRouteImport } from './routes/blog_.prisma-reset-keep-your-data[.]md'
 import { Route as DocsAiAgentsRouteImport } from './routes/docs_.ai-agents'
+import { Route as DocsCheckpointsRouteImport } from './routes/docs_.checkpoints'
+import { Route as DocsCleanUpRouteImport } from './routes/docs_.clean-up'
 import { Route as DocsCommandsRouteImport } from './routes/docs_.commands'
+import { Route as DocsCompareDatabasesRouteImport } from './routes/docs_.compare-databases'
+import { Route as DocsEnvFilesRouteImport } from './routes/docs_.env-files'
+import { Route as DocsFindBranchesRouteImport } from './routes/docs_.find-branches'
+import { Route as DocsHowItWorksRouteImport } from './routes/docs_.how-it-works'
+import { Route as DocsInstallRouteImport } from './routes/docs_.install'
+import { Route as DocsJsonOutputRouteImport } from './routes/docs_.json-output'
 import { Route as DocsMergeRouteImport } from './routes/docs_.merge'
+import { Route as DocsSwitchBranchesRouteImport } from './routes/docs_.switch-branches'
 import { Route as DocsChar123pageChar125DotmdRouteImport } from './routes/docs_.{$page}[.]md'
 
 const IndexRoute = IndexRouteImport.update({
@@ -101,14 +110,59 @@ const DocsAiAgentsRoute = DocsAiAgentsRouteImport.update({
   path: '/docs/ai-agents',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsCheckpointsRoute = DocsCheckpointsRouteImport.update({
+  id: '/docs_/checkpoints',
+  path: '/docs/checkpoints',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsCleanUpRoute = DocsCleanUpRouteImport.update({
+  id: '/docs_/clean-up',
+  path: '/docs/clean-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsCommandsRoute = DocsCommandsRouteImport.update({
   id: '/docs_/commands',
   path: '/docs/commands',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsCompareDatabasesRoute = DocsCompareDatabasesRouteImport.update({
+  id: '/docs_/compare-databases',
+  path: '/docs/compare-databases',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsEnvFilesRoute = DocsEnvFilesRouteImport.update({
+  id: '/docs_/env-files',
+  path: '/docs/env-files',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsFindBranchesRoute = DocsFindBranchesRouteImport.update({
+  id: '/docs_/find-branches',
+  path: '/docs/find-branches',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsHowItWorksRoute = DocsHowItWorksRouteImport.update({
+  id: '/docs_/how-it-works',
+  path: '/docs/how-it-works',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsInstallRoute = DocsInstallRouteImport.update({
+  id: '/docs_/install',
+  path: '/docs/install',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsJsonOutputRoute = DocsJsonOutputRouteImport.update({
+  id: '/docs_/json-output',
+  path: '/docs/json-output',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DocsMergeRoute = DocsMergeRouteImport.update({
   id: '/docs_/merge',
   path: '/docs/merge',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsSwitchBranchesRoute = DocsSwitchBranchesRouteImport.update({
+  id: '/docs_/switch-branches',
+  path: '/docs/switch-branches',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsChar123pageChar125DotmdRoute =
@@ -133,8 +187,17 @@ export interface FileRoutesByFullPath {
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
+  '/docs/checkpoints': typeof DocsCheckpointsRoute
+  '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
+  '/docs/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs/env-files': typeof DocsEnvFilesRoute
+  '/docs/find-branches': typeof DocsFindBranchesRoute
+  '/docs/how-it-works': typeof DocsHowItWorksRoute
+  '/docs/install': typeof DocsInstallRoute
+  '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRoutesByTo {
@@ -152,8 +215,17 @@ export interface FileRoutesByTo {
   '/blog/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs/ai-agents': typeof DocsAiAgentsRoute
+  '/docs/checkpoints': typeof DocsCheckpointsRoute
+  '/docs/clean-up': typeof DocsCleanUpRoute
   '/docs/commands': typeof DocsCommandsRoute
+  '/docs/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs/env-files': typeof DocsEnvFilesRoute
+  '/docs/find-branches': typeof DocsFindBranchesRoute
+  '/docs/how-it-works': typeof DocsHowItWorksRoute
+  '/docs/install': typeof DocsInstallRoute
+  '/docs/json-output': typeof DocsJsonOutputRoute
   '/docs/merge': typeof DocsMergeRoute
+  '/docs/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRoutesById {
@@ -172,8 +244,17 @@ export interface FileRoutesById {
   '/blog_/prisma-reset-keep-your-data': typeof BlogPrismaResetKeepYourDataRoute
   '/blog_/prisma-reset-keep-your-data.md': typeof BlogPrismaResetKeepYourDataDotmdRoute
   '/docs_/ai-agents': typeof DocsAiAgentsRoute
+  '/docs_/checkpoints': typeof DocsCheckpointsRoute
+  '/docs_/clean-up': typeof DocsCleanUpRoute
   '/docs_/commands': typeof DocsCommandsRoute
+  '/docs_/compare-databases': typeof DocsCompareDatabasesRoute
+  '/docs_/env-files': typeof DocsEnvFilesRoute
+  '/docs_/find-branches': typeof DocsFindBranchesRoute
+  '/docs_/how-it-works': typeof DocsHowItWorksRoute
+  '/docs_/install': typeof DocsInstallRoute
+  '/docs_/json-output': typeof DocsJsonOutputRoute
   '/docs_/merge': typeof DocsMergeRoute
+  '/docs_/switch-branches': typeof DocsSwitchBranchesRoute
   '/docs_/{$page}.md': typeof DocsChar123pageChar125DotmdRoute
 }
 export interface FileRouteTypes {
@@ -193,8 +274,17 @@ export interface FileRouteTypes {
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
     | '/docs/ai-agents'
+    | '/docs/checkpoints'
+    | '/docs/clean-up'
     | '/docs/commands'
+    | '/docs/compare-databases'
+    | '/docs/env-files'
+    | '/docs/find-branches'
+    | '/docs/how-it-works'
+    | '/docs/install'
+    | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/switch-branches'
     | '/docs/{$page}.md'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -212,8 +302,17 @@ export interface FileRouteTypes {
     | '/blog/prisma-reset-keep-your-data'
     | '/blog/prisma-reset-keep-your-data.md'
     | '/docs/ai-agents'
+    | '/docs/checkpoints'
+    | '/docs/clean-up'
     | '/docs/commands'
+    | '/docs/compare-databases'
+    | '/docs/env-files'
+    | '/docs/find-branches'
+    | '/docs/how-it-works'
+    | '/docs/install'
+    | '/docs/json-output'
     | '/docs/merge'
+    | '/docs/switch-branches'
     | '/docs/{$page}.md'
   id:
     | '__root__'
@@ -231,8 +330,17 @@ export interface FileRouteTypes {
     | '/blog_/prisma-reset-keep-your-data'
     | '/blog_/prisma-reset-keep-your-data.md'
     | '/docs_/ai-agents'
+    | '/docs_/checkpoints'
+    | '/docs_/clean-up'
     | '/docs_/commands'
+    | '/docs_/compare-databases'
+    | '/docs_/env-files'
+    | '/docs_/find-branches'
+    | '/docs_/how-it-works'
+    | '/docs_/install'
+    | '/docs_/json-output'
     | '/docs_/merge'
+    | '/docs_/switch-branches'
     | '/docs_/{$page}.md'
   fileRoutesById: FileRoutesById
 }
@@ -251,8 +359,17 @@ export interface RootRouteChildren {
   BlogPrismaResetKeepYourDataRoute: typeof BlogPrismaResetKeepYourDataRoute
   BlogPrismaResetKeepYourDataDotmdRoute: typeof BlogPrismaResetKeepYourDataDotmdRoute
   DocsAiAgentsRoute: typeof DocsAiAgentsRoute
+  DocsCheckpointsRoute: typeof DocsCheckpointsRoute
+  DocsCleanUpRoute: typeof DocsCleanUpRoute
   DocsCommandsRoute: typeof DocsCommandsRoute
+  DocsCompareDatabasesRoute: typeof DocsCompareDatabasesRoute
+  DocsEnvFilesRoute: typeof DocsEnvFilesRoute
+  DocsFindBranchesRoute: typeof DocsFindBranchesRoute
+  DocsHowItWorksRoute: typeof DocsHowItWorksRoute
+  DocsInstallRoute: typeof DocsInstallRoute
+  DocsJsonOutputRoute: typeof DocsJsonOutputRoute
   DocsMergeRoute: typeof DocsMergeRoute
+  DocsSwitchBranchesRoute: typeof DocsSwitchBranchesRoute
   DocsChar123pageChar125DotmdRoute: typeof DocsChar123pageChar125DotmdRoute
 }
 
@@ -356,6 +473,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsAiAgentsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/checkpoints': {
+      id: '/docs_/checkpoints'
+      path: '/docs/checkpoints'
+      fullPath: '/docs/checkpoints'
+      preLoaderRoute: typeof DocsCheckpointsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/clean-up': {
+      id: '/docs_/clean-up'
+      path: '/docs/clean-up'
+      fullPath: '/docs/clean-up'
+      preLoaderRoute: typeof DocsCleanUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/commands': {
       id: '/docs_/commands'
       path: '/docs/commands'
@@ -363,11 +494,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsCommandsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs_/compare-databases': {
+      id: '/docs_/compare-databases'
+      path: '/docs/compare-databases'
+      fullPath: '/docs/compare-databases'
+      preLoaderRoute: typeof DocsCompareDatabasesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/env-files': {
+      id: '/docs_/env-files'
+      path: '/docs/env-files'
+      fullPath: '/docs/env-files'
+      preLoaderRoute: typeof DocsEnvFilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/find-branches': {
+      id: '/docs_/find-branches'
+      path: '/docs/find-branches'
+      fullPath: '/docs/find-branches'
+      preLoaderRoute: typeof DocsFindBranchesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/how-it-works': {
+      id: '/docs_/how-it-works'
+      path: '/docs/how-it-works'
+      fullPath: '/docs/how-it-works'
+      preLoaderRoute: typeof DocsHowItWorksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/install': {
+      id: '/docs_/install'
+      path: '/docs/install'
+      fullPath: '/docs/install'
+      preLoaderRoute: typeof DocsInstallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/json-output': {
+      id: '/docs_/json-output'
+      path: '/docs/json-output'
+      fullPath: '/docs/json-output'
+      preLoaderRoute: typeof DocsJsonOutputRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/docs_/merge': {
       id: '/docs_/merge'
       path: '/docs/merge'
       fullPath: '/docs/merge'
       preLoaderRoute: typeof DocsMergeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs_/switch-branches': {
+      id: '/docs_/switch-branches'
+      path: '/docs/switch-branches'
+      fullPath: '/docs/switch-branches'
+      preLoaderRoute: typeof DocsSwitchBranchesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs_/{$page}.md': {
@@ -397,8 +577,17 @@ const rootRouteChildren: RootRouteChildren = {
   BlogPrismaResetKeepYourDataRoute: BlogPrismaResetKeepYourDataRoute,
   BlogPrismaResetKeepYourDataDotmdRoute: BlogPrismaResetKeepYourDataDotmdRoute,
   DocsAiAgentsRoute: DocsAiAgentsRoute,
+  DocsCheckpointsRoute: DocsCheckpointsRoute,
+  DocsCleanUpRoute: DocsCleanUpRoute,
   DocsCommandsRoute: DocsCommandsRoute,
+  DocsCompareDatabasesRoute: DocsCompareDatabasesRoute,
+  DocsEnvFilesRoute: DocsEnvFilesRoute,
+  DocsFindBranchesRoute: DocsFindBranchesRoute,
+  DocsHowItWorksRoute: DocsHowItWorksRoute,
+  DocsInstallRoute: DocsInstallRoute,
+  DocsJsonOutputRoute: DocsJsonOutputRoute,
   DocsMergeRoute: DocsMergeRoute,
+  DocsSwitchBranchesRoute: DocsSwitchBranchesRoute,
   DocsChar123pageChar125DotmdRoute: DocsChar123pageChar125DotmdRoute,
 }
 export const routeTree = rootRouteImport

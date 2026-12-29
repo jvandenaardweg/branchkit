@@ -23,8 +23,8 @@ export default defineConfig({
     tanstackStart({
       // The styles are part of the page, so the browser can draw it without waiting for another file.
       server: { build: { inlineCss: true } },
-      // No page links to these.
-      pages: [{ path: "/sitemap.xml" }, { path: "/docs" }],
+      // No page links to it.
+      pages: [{ path: "/sitemap.xml" }],
       prerender: {
         enabled: true,
         crawlLinks: true,

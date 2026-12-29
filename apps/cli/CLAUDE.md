@@ -19,7 +19,8 @@ that.
 
 ## Rules
 
-- A new command or flag goes into `README.md` in the same change, and into `docs/commands.md` when people use it every day.
+- A new command or flag goes into `README.md` and `docs/commands.md` in the same change, and into the page in `docs/` about what it
+  does. `docs.test.ts` fails when `commands.md` misses one, or when a page names one that doesn't exist.
 - Which database a checkout uses is decided in `@branchkit/node/checkout`. What has to work without the server goes by the
   branch's record in git instead: the git hook (`commands/follow.ts`), and `run` and `env` while the primary checkout is on the base.
 - After a question, check that the database is still the one that was shown: another terminal can have replaced it. Ask with

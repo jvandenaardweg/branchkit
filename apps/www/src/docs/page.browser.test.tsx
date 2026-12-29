@@ -8,8 +8,8 @@ import { cdp, page, userEvent } from "vitest/browser";
 import "../styles/app.css";
 import "../home/home.css";
 
-import * as agents from "../../../../docs/ai-agents.md";
 import * as commands from "../../../../docs/commands.md";
+import * as compare from "../../../../docs/compare-databases.md";
 import * as merge from "../../../../docs/merge.md";
 import * as start from "../../../../docs/README.md";
 import { INSTALL } from "../home/commands";
@@ -140,9 +140,9 @@ describe("the way through the docs", () => {
     const around = () => $$(".around a").map((link) => link.getAttribute("href"));
 
     await open(PAGES.start, start);
-    expect(around()).toEqual(["/docs/commands"]);
+    expect(around()).toEqual(["/docs/install"]);
     await open(PAGES.merge, merge);
-    expect(around()).toEqual(["/docs/ai-agents"]);
+    expect(around()).toEqual(["/docs/compare-databases", "/docs/clean-up"]);
   });
 
   it("starts at the docs, except on that page itself", async () => {
@@ -195,7 +195,7 @@ describe("the squares at the top", () => {
 
     for (const [what, text] of [
       [PAGES.start, start],
-      [PAGES.agents, agents],
+      [PAGES.compare, compare],
       [PAGES.merge, merge],
     ] as const) {
       await open(what, text, { width, height: 800 });

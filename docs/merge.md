@@ -10,17 +10,6 @@ merge back. Still, read what it shows before you say yes.
 The examples are from a shop. Its dev database is `shop_dev`, and the branch `add-sale` has a copy
 of it.
 
-- [Do you need a merge?](#do-you-need-a-merge)
-- [Merge a branch](#merge-a-branch)
-- [When both sides changed a row](#when-both-sides-changed-a-row)
-- [When new rows have the same id](#when-new-rows-have-the-same-id)
-- [Share ids between branches](#share-ids-between-branches)
-- [Take a merge back](#take-a-merge-back)
-- [Bring your dev database's changes into a branch](#bring-your-dev-databases-changes-into-a-branch)
-- [Leave tables out](#leave-tables-out)
-- [Ids without a foreign key](#ids-without-a-foreign-key)
-- [Good to know](#good-to-know)
-
 ## Do you need a merge?
 
 Often you don't. Migrations are part of your code, so they come along when you merge that. If the
@@ -28,13 +17,11 @@ branch only has test data, drop its database with `branchkit rm`.
 
 If you do want to keep data, there are two ways:
 
-- **Only one branch has data to keep:** run `branchkit promote` on it. A copy of its database
-  replaces your dev database. This is the simple way, but what only your dev database had is gone
-  from it. Branchkit first shows what you would lose, and keeps the old database as a backup, which
-  `branchkit promote --undo` puts back.
 - **Several branches have data to keep, or your dev database has new data too:** use
-  `branchkit merge`. A second `promote` would replace what the first one brought in. A merge keeps
-  that.
+  `branchkit merge`. It adds only what the branch changed.
+- **Only one branch has data to keep:** use [`branchkit promote`](#when-only-one-branch-has-data-to-keep).
+  A copy of its database replaces your dev database. That is simpler, but what only your dev database
+  had is gone from it.
 
 ## Merge a branch
 
@@ -58,37 +45,50 @@ shop_dev_add_sale into shop_dev
   products  1 new · 2 changed
 
 This writes these changes to shop_dev. `branchkit merge --undo` takes them back.
-… Continue? [y/N]
+Merge is experimental. Continue? [y/N]
 ```
 
-After your yes, and when everything came over, it also gives you the command that drops the branch's
-database, for when you are done with it.
-
-With `--dry-run` it only shows this, and gives you a code for it:
+After your yes, it says what came over. When that was everything, it also gives you the command that
+drops the branch's database:
 
 ```text
-With --plan 1a5522cc, a merge does only this: it stops when something in it changed since
+merged shop_dev_add_sale into shop_dev
+
+  TABLE     ROWS
+  products  1 new · 2 changed
+Done with this branch? `branchkit rm` drops its database.
 ```
 
-Use that code to look first and merge later, or to let an agent merge what it showed you:
+Branchkit kept the data that the branch began with. It compares both databases with that, so it
+knows which side changed what. Suppose `add-sale` lowered the price of the notebook, and you gave it
+another name in your dev database. After the merge you have the new price and the new name.
+
+You can merge the same branch as often as you like. Each merge starts where the last one ended.
+
+### Look first and merge later
+
+With `--dry-run` it only shows what it would do, and gives you a code for it:
+
+```text
+With --plan 4254fcc3, a merge does only this: it stops when something in it changed since
+```
+
+Use that code to merge later, or to let an agent merge what it showed you:
 
 ```bash
-branchkit merge --yes --plan 1a5522cc
+branchkit merge --yes --plan 4254fcc3
 ```
 
 Suppose somebody deletes a product on the branch in the meantime. Then this writes nothing. It shows
-what the merge would do now, with a new code. The code stays the same when your dev database changes
-something else. With `--yes` alone, you get whatever there is to merge at that moment.
+what the merge would do now, with a new code, and exits with 2. The code stays the same when your dev
+database changes something else. With `--yes` alone, you get whatever there is to merge at that moment.
+A yes on a terminal is also only for what was on the screen.
 
-When there is a [conflict](#when-both-sides-changed-a-row), add your choice to the same command:
-`--yes --plan 1a5522cc --take branch`. Your choice can bring up something new. With the branch's price
-comes its SKU, for example, and another product has that one already. Then the merge stops too, and shows you that first.
-
-Branchkit kept the data that the branch began with. It compares both databases with that, so it
-knows which side changed what. Suppose `add-sale` lowered two prices, and you gave a lamp another
-name in your dev database. After the merge you have the new prices and the new name.
-
-You can merge the same branch as often as you like. Each merge starts where the last one ended.
+A merge that waits for your choice in a [conflict](#when-both-sides-changed-a-row) gives you a code too, and so
+does one without `--yes` where nobody can answer. Add your choice to the same command:
+`--yes --plan 7b060e73 --take branch`. If you used `--skip`, pass that again. Your choice can bring up something
+new. With the branch's price comes its SKU, for example, and another product has that one already. Then the
+merge stops too, and shows you that first.
 
 ## When both sides changed a row
 
@@ -100,23 +100,25 @@ shop_dev_add_sale into shop_dev: nothing is merged yet
 
 1 conflict. Merge again and say which side wins:
 
-  products 1: both changed it
+  products 2: both changed it
     COLUMN  BEFORE  BASE   BRANCH
-    price   12.00   13.00  11.00
-    --take products:1=base  or  --take products:1=branch
+    price   15.00   14.00  12.00
+    --take products:2=base  or  --take products:2=branch
+
+  For a whole table: --take products=base. For everything: --take base, or --take branch
 ```
 
 `base` is your dev database. Run the merge again with your choice:
 
 ```bash
-branchkit merge --take products:1=branch
+branchkit merge --take products:2=branch
 ```
 
 - `--take products=base` settles a whole table, and `--take branch` settles everything. You can
-  combine them: `--take products=base,orders=branch`.
+  combine them: `--take products=base,products:2=branch`.
 - Nothing is written while a conflict is open.
 - It is also a conflict when one side deleted a row that the other changed, or when both have a row
-  with the same email and only one may have that.
+  with the same SKU and only one may have that.
 - In a date column like `updated_at`, the later time wins without a question.
 - If you leave out a new row this way, it stays in the branch. A later merge brings it over by
   itself, once nothing is in its way.
@@ -124,13 +126,13 @@ branchkit merge --take products:1=branch
 ## When new rows have the same id
 
 Many tables count their ids: 1, 2, 3. A branch is a copy, so it goes on counting from the same
-number as your dev database. Add a row to both, and both get id 6:
+number as your dev database. Add a product to both, and both get id 5:
 
 ```text
-nothing merged from shop_dev_add_sale into shop_dev: 0 of 1 new row came over
+nothing merged from shop_dev_fix_tax into shop_dev: 0 of 1 new row came over
 
-1 new row stays in shop_dev_add_sale: an id never changes, and shop_dev gave out the number already
-  products 6  its number is taken
+1 new row stays in shop_dev_fix_tax: an id never changes, and shop_dev gave out the number already
+  products 5  its number is taken
 ```
 
 Branchkit never changes an id, because it can be in places that it can't see, like a link or a file
@@ -204,7 +206,7 @@ None of it shows up in a schema dump, or in a migration that Prisma or Drizzle m
 - `branchkit status` warns you when a branch counts for itself while the setting is on.
 
 `branchkit config set shared-ids off` turns it off for the branch databases that you make after that.
-The function and the role stay until you [remove them](../apps/cli/README.md#uninstall).
+The function and the role stay until you [remove them](install.md#uninstall-branchkit).
 
 ## Take a merge back
 
@@ -222,14 +224,14 @@ changed a price and you changed the name after that, the price goes back and the
 When a value that the merge wrote changed again, it changes nothing and says which one:
 
 ```text
-error: what the merge wrote changed again after it, so undoing it would lose that: products 1 (price)
+error: what the merge wrote changed again after it, so undoing it would lose that: products 2 (price)
 ```
 
 In a table without a primary key, Branchkit can't tell which row became which. There it stops as soon
 as there are more or fewer of a row than the merge left, also when you put one back yourself.
 
-It also stops when something new needs a row that would go, such as an order of a customer that the
-merge added.
+It also stops when something new needs a row that would go, such as a row in another table that
+points at a product the merge added.
 
 ### Take back an older one
 
@@ -242,8 +244,8 @@ branchkit merge --list
 
 ```text
   WHEN      FROM               INTO      ROWS
-  just now  shop_dev_fix_tax   shop_dev  2 changed
-  just now  shop_dev_add_sale  shop_dev  1 new · 1 changed
+  just now  shop_dev_fix_tax   shop_dev  1 changed
+  just now  shop_dev_add_sale  shop_dev  1 new · 2 changed
 ```
 
 ```bash
@@ -281,8 +283,11 @@ The branch gets what your dev database got since, and keeps its own changes. It 
 direction, so everything on this page goes for it too: it shows what it will do and asks first, it has
 the same options, and `branchkit sync --undo` takes it back.
 
-From another folder, name the branch: `branchkit sync add-sale`. `branchkit merge main`, which did this
-before there was a `sync`, still works.
+From another folder, name the branch: `branchkit sync add-sale`.
+
+On a branch, `branchkit merge main` and `branchkit sync main` do the same. `branchkit merge` with the name of a third
+branch refuses there. Git would merge that one into your branch, and here it would go into your dev
+database. Merge it into your dev database first, then run `branchkit sync`.
 
 ## Leave tables out
 
@@ -291,13 +296,85 @@ branchkit merge --skip sessions,audit
 ```
 
 New rows that point at a new row in one of those tables stay behind too. This is for one merge. To
-leave the tables out of every merge, name them in the [settings of your project](commands.md#share-settings-with-your-team):
+leave the tables out of every merge, name them in the [settings of your project](env-files.md#share-the-settings-with-your-team):
 
 ```json
 {
   "merge": { "skip": ["sessions", "audit"] }
 }
 ```
+
+`merge` reads that file on your main branch, so commit it there. Branchkit 0.7.0 and older remembered the tables of `--skip`
+in your own setup. Those still count, and every merge says so, until you take `merge` out of `.git/branchkit.json`.
+
+## Keep jobs from running twice
+
+Some apps keep a queue of jobs in Postgres, such as emails to send. A branch's database is a full copy,
+so it has the jobs that were waiting too. If you start your worker on the branch, it can do them a second
+time and send the same email twice.
+
+The simplest is not to start the worker on a branch. If you need it there, first delete the waiting jobs
+from the copy. `branchkit status` has to say that the branch has its own database. Then, for a table
+called `jobs` with a `done_at` column:
+
+```bash
+branchkit run -- psql -c "DELETE FROM jobs WHERE done_at IS NULL"
+```
+
+After that, `merge` would also delete those jobs from your dev database, and `sync` would bring new ones
+into the branch. To have both leave the table alone, add it to `skip` as above: `"skip": ["jobs"]`. Until
+that is on your main branch, add `--skip jobs` to each merge.
+
+## When only one branch has data to keep
+
+Merge the code first, and run its migrations on your main branch. Then run this on the branch:
+
+```bash
+branchkit promote
+```
+
+Your dev database is replaced with a copy of the branch's database. It shows the tables that differ and what you
+would lose, and asks:
+
+```text
+add-sale compared with base
+
+  TABLE     COLUMNS  ROWS
+  products  same     1 changed · 1 only in base
+
+Data: 1 table differs · 1 base row will be overwritten · 1 base row will be lost
+This REPLACES shop_dev with a copy of shop_dev_add_sale and disconnects its clients. shop_dev is backed up first. Continue? [y/N]
+```
+
+The `Data` line also names tables whose rows were not counted, and every column that only your dev database has.
+
+The old one is kept as a backup:
+
+```text
+promoted shop_dev_add_sale into shop_dev
+  the old shop_dev is kept as shop_dev_bak_20261229081843
+  To go back to it: branchkit promote --undo
+```
+
+`branchkit promote --undo` puts it back, and first makes a backup of what your dev database is by then. To put an
+older one back, or to drop a backup, run `branchkit`, select it and press `enter`. With several branches, a second
+`promote` would replace what the first one brought in, so use `merge` then.
+
+### What to know before a promote
+
+- It refuses, also with `--yes`, while the migrations of the branch's database are not those of your main branch: one that isn't
+  merged yet, one that is missing, one that was not run, or one that is on origin and not pulled. When Branchkit finds no
+  Prisma or Drizzle there is nothing to check, and it says so.
+- It can check only one folder with migrations. In a project with several it refuses and names them. Folders that git ignores
+  don't count, nor do those for another database than Postgres, such as SQLite. Use `merge` there.
+- Your dev database stays in use while the copy is made, and is then replaced in one step. Its connections close for a moment, about
+  0.1 seconds. What was written while the copy was made is only in the backup. When a promote fails or you stop it before
+  that step, nothing has changed. After it, `ctrl+c` first waits for the snapshot to match, and pressing it again quits at once.
+- What is in both databases keeps its owner and permissions (`GRANT`), and what the branch granted is added. What only
+  a superuser can set is named in a warning. A `REVOKE` or a change of owner on the branch does not come along: run it
+  again on your dev database. Foreign servers, languages and large objects belong to the role that promotes, without the
+  permissions they had.
+- The branch keeps its database, and other branches stay as they are. The next `new` starts from the new dev database.
 
 ## Ids without a foreign key
 
@@ -356,5 +433,4 @@ GRANT SET ON PARAMETER session_replication_role, deadlock_timeout TO <role>;
 - A branch database that an older Branchkit made, as it has no record of the data it began with.
   `branchkit reset` gives it one, and drops its changes.
 
-Scripts and agents can use `--json`. The [reference](../apps/cli/README.md#json-output) has the
-keys.
+Scripts and agents can use [`--json`](json-output.md).

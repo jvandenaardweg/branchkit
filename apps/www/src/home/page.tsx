@@ -7,7 +7,7 @@ import { Demo } from "./demo";
 import { FromBlog } from "./from-blog";
 import drizzle from "./logos/drizzle.svg?inline";
 import prisma from "./logos/prisma.svg?inline";
-import { CopyButton, DOCS, External, Footer, Install } from "./parts";
+import { CopyButton, External, Footer, Install } from "./parts";
 import {
   AskPicture,
   CheckPicture,
@@ -183,7 +183,7 @@ function Migrations() {
       </div>
       <div className="cell row">
         <p>
-          Forks, a tree of every database and more are in <External href={DOCS}>the docs</External>.
+          Forks, a tree of every database and more are in <a href="/docs">the docs</a>.
         </p>
       </div>
     </section>
