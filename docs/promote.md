@@ -1,17 +1,17 @@
 # Replace your dev database with a branch's database
 
 `branchkit promote` replaces your dev database, the one your main branch uses, with a copy of a branch's database. It is the
-simplest way to keep the data
-of a branch, when that is the only one with data to keep.
+simplest way to keep the data of a branch, when that is the only one with data to keep.
 
-**What only your dev database had is gone from it afterwards.** Branchkit makes a backup first, so you can go back. If your dev database or another branch
-has data that you want to keep too, [merge the branch](merge.md) instead.
+**What only your dev database had is gone from it afterwards.** Branchkit makes a backup first, so you can go back. If your
+dev database or another branch has data that you want to keep too, [merge the branch](merge.md) instead.
 
 ## Promote a branch
 
-1. Merge the code first, and run its migrations on your main branch.
+1. Merge the code of the branch into your main branch first. Its migrations don't have to run on your dev database, because
+   the copy already has them.
 
-2. Run this on the branch:
+2. Go back to the branch, with `git checkout add-sale` or in the folder of its worktree, and run this there:
 
    ```bash
    branchkit promote
@@ -39,7 +39,8 @@ has data that you want to keep too, [merge the branch](merge.md) instead.
      To go back to it: branchkit promote --undo
    ```
 
-The branch keeps its database, and other branches stay as they are. The next `branchkit new` starts from the new dev database.
+The branch keeps its database, and other branches stay as they are. The next `branchkit new` starts from the new dev
+database.
 
 ## Take a promote back
 
@@ -47,36 +48,37 @@ The branch keeps its database, and other branches stay as they are. The next `br
 branchkit promote --undo
 ```
 
-This puts the backup back, and first makes a backup of what your dev database is by then.
+This puts the backup back, and first makes a backup of what your dev database is by then. Like the promote itself, it closes
+the connections to your dev database for a moment.
 
 To put an older one back, or to drop a backup, run `branchkit`, select it and press `enter`.
 
 ## When it refuses
 
 A promote brings the tables of the branch along, so the branch's database has to have the same migrations as your main
-branch. It refuses, also with `--yes`,
-when a migration:
+branch. It refuses, also with `--yes`, when a migration:
 
 - is not merged yet
 - is missing in the branch's database
 - was not run yet
 - is on origin, and not pulled
 
-Merge, pull or run the migration first, and promote again. When Branchkit finds no Prisma or Drizzle there is nothing to check, and it says so.
+Merge, pull or run the migration first, and promote again. When Branchkit finds no Prisma or Drizzle there is nothing to
+check, and it says so.
 
-It can check only one folder with migrations, so in a project with several it refuses and names them. Use [`merge`](merge.md) there.
+It can check only one folder with migrations, so in a project with several it refuses and names them. Use [`merge`](merge.md)
+there.
 
 ## Details
 
 ### While it runs
 
 Your dev database stays in use while the copy is made, and is then replaced in one step. Its connections close for a moment,
-about 0.1 seconds. What was written
-while the copy was made is only in the backup.
+about 0.1 seconds. What was written while the copy was made is only in the backup.
 
-When a promote fails or you stop it before that step, nothing has changed. After it, `ctrl+c` first waits for the snapshot to
-match, and pressing it again quits at
-once.
+When a promote fails or you stop it before that step, nothing has changed. After that step, Branchkit still has to renew [the
+idle copy](how-it-works.md#why-there-is-a-snapshot) that new branches start from. `ctrl+c` waits for that, and a second
+`ctrl+c` quits at once.
 
 ### Owners and permissions
 
@@ -84,15 +86,17 @@ What is in both databases keeps its owner and permissions (`GRANT`), and what th
 superuser can set is named in a warning.
 
 A `REVOKE` or a change of owner on the branch does not come along, so run it again on your dev database. Foreign servers,
-languages and large objects belong to the
-role that promotes, without the permissions they had.
+languages and large objects belong to the role that promotes, without the permissions they had.
 
 ### Which migrations it compares with
 
-In the folder you cloned, it compares with the migrations that are committed on your main branch, because the files there are those of your branch.
+In the folder you cloned, it compares with the migrations that are committed on your main branch, because the files there are
+those of your branch.
 
-Folders that git ignores don't count as a second folder with migrations. Those for another database than Postgres, such as SQLite, don't either.
+Folders that git ignores don't count as a second folder with migrations. Those for another database than Postgres, such as
+SQLite, don't either.
 
 ### With several branches
 
-A second `promote` would replace what the first one brought in. So with several branches that have data to keep, use [`merge`](merge.md).
+A second `promote` would replace what the first one brought in. So with several branches that have data to keep, use
+[`merge`](merge.md).

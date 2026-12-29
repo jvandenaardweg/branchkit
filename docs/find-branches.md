@@ -23,8 +23,8 @@ Not listed: shop_snapshot and 1 more copy (15.6 MB), which Branchkit needs for n
 ```
 
 The first one is your dev database, the one your main branch uses. Every other database is under the one it was copied from.
-Behind its name you see its size, its branch, [what that branch is about](#what-a-branch-is-about) and the folder it is in. The
-last column [compares its migrations](#see-which-branch-is-missing-a-migration) with your main branch.
+Behind its name you see its size, its branch, [what that branch is about](#what-a-branch-is-about) and the folder it is in.
+The last column [compares its migrations](#see-which-branch-is-missing-a-migration) with your main branch.
 
 A worktree without a database of its own is in the list too, here `add-login`. It says `not chosen yet` when you haven't
 [decided](switch-branches.md#when-a-worktree-has-no-database-yet) which database it uses.
@@ -67,7 +67,7 @@ Here the app still runs on your dev database, and `check` says what to do about 
   DATABASE_URL in .env leads to shop_dev
 ```
 
-After a restart it is right:
+After you ran `branchkit new` and started the app again, it is right:
 
 ```text
 ✓ shop_dev_add_sale is what this worktree really uses
@@ -132,16 +132,18 @@ branch:
 | `▼ 1 missing` | Your main branch has a migration that this database doesn't have. |
 | `⚠ 1 pending` | The code in that folder has a migration that was not run on its database yet. |
 
-Branchkit never runs your migrations. So when one is missing or pending, get it into the branch with git if it isn't there, and
-run your migrations as you always do, on the database of the branch:
+Branchkit never runs your migrations. So when one is missing or pending, get it into the branch with git if it isn't there,
+and run your migrations as you always do, on the database of the branch:
 
 ```bash
 branchkit run -- npx prisma migrate dev
 ```
 
-This only works when your migration tool [reads the connection from the environment](env-files.md#start-migrations-on-the-right-database).
+This only works when your migration tool [reads the connection from the
+environment](env-files.md#start-migrations-on-the-right-database).
 
-On Prisma 8 that is `branchkit run -- npx prisma db migrate`. With another migration tool, everything works except this column.
+On Prisma 8 that is `branchkit run -- npx prisma db migrate`. With another migration tool, everything works except this
+column.
 
 ## Do it all from one screen
 
@@ -152,9 +154,8 @@ branchkit
 ```
 
 Select a database with the arrow keys. The panel below shows its folder, its migrations, its checkpoints, whether the env
-file points to it, and its connection string with the password. Press `enter` to choose what to do with it. Every choice has
-the name of the command that does the
-same:
+file points to it, and its connection string with the password. Press `enter` to choose what to do with it. Most choices have
+the name of the command that does the same:
 
 | Row | What you can do |
 |---|---|
@@ -187,13 +188,12 @@ In place of the migrations, or behind the branch, a row can also say:
 | Text | What it means |
 |---|---|
 | `is gone` | Its branch or its worktree was removed. `branchkit prune` [drops it](clean-up.md). |
-| `left over` | Its branch was deleted, and the worktree goes on with another branch. |
+| `left over` | Its branch was deleted, but the worktree is still there, on another branch. `branchkit prune` drops it only when you name it. |
 | `other clone` or `unclear` | Nothing here uses it, but it may still be in use. Select it after `branchkit` to read why. |
 | `forked from …` | The database it was copied from is dropped, so it is listed under your dev database. |
 
 `shop_snapshot` is an idle copy of your dev database, which new branch databases are made from. [How it
-works](how-it-works.md#why-there-is-a-snapshot)
-explains why. `tree` does the same as `ls`.
+works](how-it-works.md#why-there-is-a-snapshot) explains why. `tree` does the same as `ls`.
 
 The colors are only there on a terminal. Set `NO_COLOR` to leave them out.
 
@@ -210,30 +210,31 @@ In the last case, `check` can only tell for sure when one database is in use, or
 
 A description can have 200 characters. It is kept with the database, also through a `reset`, and an empty text takes it away.
 
-Branchkit reads everything else from the git history on your computer. It asks GitHub nothing and fetches nothing, so it knows
-about a merge once you pulled it. The title of a pull request comes from the merge commit that GitHub or GitLab makes. After a
-squash or a rebase there is none, and the migration or the commit is shown.
+Branchkit reads everything else from the git history on your computer. It asks GitHub nothing and fetches nothing, so it
+knows about a merge once you pulled it. The title of a pull request comes from the merge commit that GitHub or GitLab makes.
+After a squash or a rebase there is none, and the migration or the commit is shown.
 
-Drizzle makes up the names of migrations, so there a migration only counts when the branch has no commits. When a branch was made
-from another branch, only what that one doesn't have counts.
+Drizzle makes up the names of migrations, so there a migration only counts when the branch has no commits. When a branch was
+made from another branch, only what that one doesn't have counts.
 
 ### When migrations are compared
 
-For your dev database, the list says something only when a migration of your main branch was not run on it, or when it has one
-that isn't on main. That works while the folder you cloned is on the main branch.
+For your dev database, the list says something only when a migration of your main branch was not run on it, or when it has
+one that isn't on main. That works while the folder you cloned is on the main branch.
 
 ### More about the full screen
 
-You can also move with `j` and `k`. The search takes letters that are not next to each other: `adsa` finds `shop_dev_add_sale`.
+You can also move with `j` and `k`. The search takes letters that are not next to each other: `adsa` finds
+`shop_dev_add_sale`.
 
-`new` and `new from this` are only there while the worktree or branch you are in has no database. A worktree without a database
-has `copy url` and `write env file` once you chose your dev database for it. A conflict in a merge can't be settled here, but the
-view shows the command that does.
+`new` and `new from this` are only there while the worktree or branch you are in has no database. A worktree without a
+database has `copy url` and `write env file` once you chose your dev database for it. A conflict in a merge can't be settled
+here, but the view shows the command that does.
 
 `copy url` uses the clipboard of your computer, or else the one of your terminal, which also works over SSH. `write env file`
 writes [the same file as `new`](env-files.md#which-env-file-it-writes-to).
 
-While something runs, you can go on with other databases, but what needs the same database has to wait. `q` doesn't quit then.
-`ctrl+c` does, once a copy that can't stop halfway is finished.
+While something runs, you can go on with other databases, but what needs the same database has to wait. `q` doesn't quit
+then. `ctrl+c` does, once a copy that can't stop halfway is finished.
 
 In a script, or with `--json`, `branchkit` prints the same as `branchkit ls`.
