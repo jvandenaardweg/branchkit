@@ -6,7 +6,7 @@
 
 - [Get started](https://branchkit.dev/docs): install it, and give a branch its own database
 - [Every command](https://branchkit.dev/docs/commands), with its options
-- [Env files and settings](https://branchkit.dev/docs/env-files): point your app to the right database
+- [Env files](https://branchkit.dev/docs/env-files) and [settings](https://branchkit.dev/docs/settings): point your app to the right database
 - [Checkpoints and reset](https://branchkit.dev/docs/checkpoints), [compare](https://branchkit.dev/docs/compare-databases) and [merge](https://branchkit.dev/docs/merge)
 - [How it works](https://branchkit.dev/docs/how-it-works), with the known limits
 
@@ -18,7 +18,7 @@ Work in one folder, and your env file follows when you [switch branches](https:/
 
 ## Settings for your team
 
-What a `branchkit.json` in your repo can say is in [Share the settings with your team](https://branchkit.dev/docs/env-files#share-the-settings-with-your-team).
+What a `branchkit.json` in your repo can say is in [Share the settings with your team](https://branchkit.dev/docs/settings#share-the-settings-with-your-team).
 
 ## Agent skill
 

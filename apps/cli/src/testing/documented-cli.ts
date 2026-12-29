@@ -15,7 +15,7 @@ interface Shape {
   [key: string]: Shape | null;
 }
 
-/** `{a, b: [{c}], d: {e}}`, as docs/json-output.md writes it. */
+/** `{a, b: [{c}], d: {e}}`, as docs/json-output.md writes it, on one or more lines. */
 function parseShape(text: string): Shape {
   let at = 0;
 
@@ -44,11 +44,11 @@ function parseShape(text: string): Shape {
   return read();
 }
 
-const page = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "docs", "json-output.md"), "utf8").replaceAll(/\n +/g, " ");
+const page = readFileSync(join(import.meta.dirname, "..", "..", "..", "..", "docs", "json-output.md"), "utf8");
 
-/** By command, with its arguments: `diff <table>`. One can have several names: `checkpoint save` and `checkpoint rm`. */
+/** The block below the heading of a command, by its name with its arguments: `diff <table>`. One heading can name several commands. */
 export const documented = new Map(
-  [...page.matchAll(/((?:`[a-z][^`]*`(?:, | and )?)+) → `(\{[^`]*\})`/g)].flatMap(([, names, shape]) =>
+  [...page.matchAll(/^#### (.+)\n\n```text\n(\{[^`]*\})\n```$/gm)].flatMap(([, names, shape]) =>
     [...names.matchAll(/`([^`]+)`/g)].map(([, name]) => [name, parseShape(shape)] as const)
   )
 );
