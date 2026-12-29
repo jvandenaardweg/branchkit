@@ -171,9 +171,10 @@ describe("DrizzleMigrationAdapter.listPassedOver", () => {
     fake.dbs.add("db");
     fake.dbs.add("empty");
 
+    // The newest one is not always the last that was run.
     fake.drizzleApplied.set("db", [
-      { created_at: "10", hash: "a" },
       { created_at: "30", hash: "b" },
+      { created_at: "10", hash: "a" },
     ]);
 
     const adapter = new DrizzleMigrationAdapter("db/drizzle");

@@ -1061,12 +1061,15 @@ suite("the start of a branch, and migrations", () => {
       await bringAlong(db, new DrizzleMigrationAdapter());
       expect(await totals()).toEqual([{ sum: 82_000 }]);
 
-      // `drizzle-kit up`, and then a migration with the same words in its name.
+      // `drizzle-kit up`, and then an older migration with the same words in its name, of a branch that was merged later.
       await rm(drizzle, { recursive: true });
 
-      for (const name of ["20260201120000_raise", "20260202120000_raise"]) {
+      for (const [name, sql] of [
+        ["20260201120000_raise", raise],
+        ["20260131120000_raise", "UPDATE orders SET total = total + 1"],
+      ]) {
         await mkdir(join(drizzle, name), { recursive: true });
-        await writeFile(join(drizzle, name, "migration.sql"), raise);
+        await writeFile(join(drizzle, name, "migration.sql"), sql);
       }
 
       await both(
@@ -1077,12 +1080,49 @@ suite("the start of a branch, and migrations", () => {
       expect(await totals()).toEqual([{ sum: 82_000 }]);
 
       await both(
-        `${raise}; INSERT INTO drizzle.__drizzle_migrations (hash, created_at, name) VALUES ('two', 1770033600000, '20260202120000_raise')`
+        `UPDATE orders SET total = total + 1; INSERT INTO drizzle.__drizzle_migrations (hash, created_at, name) VALUES ('two', 1769860800000, '20260131120000_raise')`
       );
 
       await bringAlong(db, new DrizzleMigrationAdapter());
       await bringAlong(db, new DrizzleMigrationAdapter());
-      expect(await totals()).toEqual([{ sum: 820_000 }]);
+      expect(await totals()).toEqual([{ sum: 82_040 }]);
+    } finally {
+      await rm(drizzle, { force: true, recursive: true });
+    }
+  });
+
+  it("runs migrations in the order in which they were run, also when one was generated before the other", async () => {
+    const db = await create(
+      "CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial, hash text, created_at bigint, name text);"
+    );
+
+    const drizzle = join(dir, "drizzle");
+
+    try {
+      for (const [name, sql] of [
+        ["20260202120000_raise", "UPDATE orders SET total = total * 2"],
+        ["20260201120000_add", "UPDATE orders SET total = total + 10"],
+      ]) {
+        await mkdir(join(drizzle, name), { recursive: true });
+        await writeFile(join(drizzle, name, "migration.sql"), sql);
+
+        for (const side of ["base", "branch"] as const) {
+          await db.run(side, sql);
+
+          await db.run(
+            side,
+            `INSERT INTO drizzle.__drizzle_migrations (hash, created_at, name) VALUES ('${name}', ${name.slice(0, 8)}, '${name}')`
+          );
+        }
+      }
+
+      await db.run("branch", "UPDATE orders SET total = 7 WHERE id = 1");
+      await bringAlong(db, new DrizzleMigrationAdapter());
+
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: [{ deleted: 0, inserted: 0, table: "orders", updated: 1 }],
+      });
     } finally {
       await rm(drizzle, { force: true, recursive: true });
     }

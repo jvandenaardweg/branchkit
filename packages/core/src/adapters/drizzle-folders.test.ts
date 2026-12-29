@@ -226,9 +226,12 @@ describe("what 1.0 ran on a database", () => {
     expect(
       await adapter.listPassedOver(databaseWith(oldRow(TAX)), "db", ["0001_add_sale"], [await older(SALE), await upgraded(TAX)])
     ).toEqual([]);
+  });
 
-    // The statement that notes it for an older version has no name, and then 1.0 would run it again.
-    expect(await adapter.listPassedOver(pg, "db", ["0001_add_sale"], [await older(SALE)])).toEqual([]);
+  it("is passed over while the code is on an older version, as after a try of 1.0", async () => {
+    expect(
+      await adapter.listPassedOver(databaseWith(row(INIT), row(TAX)), "db", ["0001_add_sale"], [await older(INIT, SALE, TAX)])
+    ).toMatchObject([{ name: "0001_add_sale" }]);
   });
 });
 

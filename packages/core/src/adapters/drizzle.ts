@@ -20,8 +20,11 @@ import {
 /** Drizzle's migration bookkeeping table (in the `drizzle` schema). */
 export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 
-/** `name` is null in the table of a version before 1.0, which has no such column. */
-const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at, to_jsonb(m) ->> 'name' AS name FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" m ORDER BY created_at, id;`;
+/**
+ * `name` is null in the table of a version before 1.0, which has no such column. In the order in which they were run: 1.0 runs an older
+ * migration after a newer one when its branch is merged later.
+ */
+const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at, to_jsonb(m) ->> 'name' AS name FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" m ORDER BY id;`;
 
 /**
  * Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. Of one
@@ -316,7 +319,7 @@ type AppliedRow = Record<"created_at" | "hash", string> & {
   name?: string | null;
 };
 
-/** What Drizzle recorded in a database, oldest migration first; empty when it never ran there. */
+/** What Drizzle recorded in a database, the first that it ran first; empty when it never ran there. */
 async function readApplied(connector: PgConnector, dbName: string): Promise<AppliedRow[]> {
   try {
     return await connector.withClient(dbName, async (client) => (await client.query<AppliedRow>(DRIZZLE_APPLIED_QUERY)).rows);
@@ -486,17 +489,17 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   /**
    * Before 1.0, Drizzle only looks at the newest migration that a database has, and runs those that were generated after it. An
    * older one, of a branch that was merged later, is never run: `drizzle-kit migrate` says that all is well, and leaves it out. 1.0
-   * runs whatever a database lacks, so there is none once one of the checkouts or the database is on that.
+   * runs whatever a database lacks, so there is none once one of the checkouts is on that.
    */
   async listPassedOver(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]> {
     const applied = await readApplied(connector, dbName);
     const inDirs = await Promise.all(journalDirs.map((dir) => this.readMigrations(dir)));
 
-    if (applied.some(({ name }) => name) || inDirs.some((migrations) => migrations?.some(({ when }) => when === null))) {
+    if (inDirs.some((migrations) => migrations?.some(({ when }) => when === null))) {
       return [];
     }
 
-    const newest = Number(applied.at(-1)?.created_at ?? -1);
+    const newest = Math.max(-1, ...applied.map((row) => Number(row.created_at)));
     const passed = new Map<string, PassedOver>();
 
     for (const [index, dir] of journalDirs.entries()) {
