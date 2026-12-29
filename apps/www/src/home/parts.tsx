@@ -90,7 +90,7 @@ export function Install({ place }: { place: string }) {
         <CopyButton kind="install" place={place} />
       </div>
       <p className="needs">
-        Works on macOS and Linux with the Postgres you already run, in Docker too.
+        Works on macOS and Linux with the Postgres you already run (13 or newer), in Docker too.
         <br />
         Free and open source (Apache-2.0), with no account and no telemetry.
       </p>

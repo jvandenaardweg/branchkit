@@ -12,7 +12,7 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 ## Requirements
 
 - macOS or Linux, with git
-- A local Postgres, also when it runs in Docker
+- A local Postgres 13 or newer, also when it runs in Docker
 
 ## Install
 

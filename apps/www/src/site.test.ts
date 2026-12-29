@@ -95,6 +95,14 @@ describe("a page", () => {
     expect(links).toContain('<a href="/blog">Blog</a>');
   });
 
+  it("keeps the two answers to the question of an agent apart, for who reads only the text", async () => {
+    const [, agents] = (await render("/")).match(/<section id="agents"(.*?)<\/section>/s) ?? [];
+    const text = agents.replaceAll(/<[^>]*>/g, "");
+
+    expect(text).toContain("They work side by side. They share one.");
+    expect(text).toContain("One can fail. One fails, all stop.");
+  });
+
   it("has links in the top bar that work without a script", async () => {
     for (const path of ["/", "/blog", "/docs"]) {
       const [, links] = (await render(path)).match(/<noscript>(.*?)<\/noscript>/) ?? [];
@@ -404,6 +412,17 @@ describe("the docs", () => {
           expect(id === undefined || idsOf(await htmlOf(to)).includes(id), `${path} links to ${link}`).toBe(true);
         }
       }
+    }
+  });
+
+  it("have the pages and headings that the homepage links to", async () => {
+    const [, main] = (await htmlOf("/")).match(/<main id="main">(.*?)<\/main>/s) ?? [];
+    const links = [...main.matchAll(/<p class="more"><a href="(.*?)"/g)].map(([, href]) => href.split("#"));
+
+    expect(links.map(([path]) => path)).toEqual([PAGES.checkpoints, PAGES.find, PAGES.compare, PAGES.merge].map(({ path }) => path));
+
+    for (const [path, id] of links) {
+      expect(id === undefined || idsOf(await htmlOf(path)).includes(id), `${path}#${id}`).toBe(true);
     }
   });
 
