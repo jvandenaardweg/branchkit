@@ -6,7 +6,7 @@
 #   3. Adds a skill for your AI agents
 #   4. Adds ~/.local/bin to your PATH
 #
-# Uninstall: https://github.com/jvandenaardweg/branchkit/tree/main/apps/cli#uninstall
+# Uninstall: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md#uninstall
 set -eu
 
 # The one version this copy installs, and the checksums of its files. In the repository these

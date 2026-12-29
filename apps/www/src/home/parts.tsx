@@ -4,7 +4,7 @@ import { INSTALL, INSTALLS, REPO, WAYS_TO_INSTALL } from "./commands";
 import type { CopyKind } from "./commands";
 import { Glyph } from "./drawing";
 
-export const DOCS = `${REPO}/tree/main/apps/cli#readme`;
+export const DOCS = `${REPO}/blob/main/apps/cli/README.md`;
 
 interface CopyButtonProps {
   kind: CopyKind;
