@@ -187,7 +187,7 @@ function available(seen: Seen, isAgent: boolean, color: boolean): string | null 
 
   if (release === null) {
     // Versions up to 0.2.0 can only install the file for Node.
-    const text = `Branchkit ${VERSION} is also a program that needs no Node, with pg_dump and pg_restore in it: \`branchkit update\` installs that.`;
+    const text = `Branchkit ${VERSION} also comes in a version that needs no Node, with pg_dump and pg_restore in it: \`branchkit update\` installs that.`;
 
     return seen.release && canBecomeProgram(seen.release) ? painter(color && !isAgent)("green", text) : null;
   }
