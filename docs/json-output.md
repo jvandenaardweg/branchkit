@@ -38,6 +38,8 @@ when it could not drop one.
 
 ## What each command prints
 
+`hook`, `feedback` and `skill` are not in this list, as a script has no use for what they print.
+
 ### Databases
 
 - `new` → `{database, url, envFile, created, changed, left, from, description, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
@@ -98,8 +100,6 @@ when it could not drop one.
 - `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
 - `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
 - `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one before the last update, or null when that is not known: `changes` then has the installed version only.
-- `hook install` and `hook remove` → `{message}`.
-- `feedback` → `{body, title, url}`, and it opens no browser.
 
 ## Error codes
 
