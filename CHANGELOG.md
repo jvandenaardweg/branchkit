@@ -5,8 +5,13 @@
 
 ### Features
 
-* **cli:** show the changelog with headings and colors, and scroll it ([#256](https://github.com/jvandenaardweg/branchkit/issues/256)) ([5f4db83](https://github.com/jvandenaardweg/branchkit/commit/5f4db83918bb4513547960b8441c25ac3fdd19a6))
-* **cli:** support drizzle kit 1.0 beside the older versions ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
+* **cli:** show what changed with headings and colors on a terminal, in `branchkit changelog` and `branchkit update`. In the interactive view you can scroll through it ([#256](https://github.com/jvandenaardweg/branchkit/issues/256)) ([5f4db83](https://github.com/jvandenaardweg/branchkit/commit/5f4db83918bb4513547960b8441c25ac3fdd19a6))
+* **cli:** support Drizzle Kit 1.0 beside the versions before it, also while a project moves from one to the other. Tested with 1.0.0-rc.6, as 1.0 itself is not out yet ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
+
+
+### Bug Fixes
+
+* **cli:** `merge`, `sync` and `promote` refuse when Drizzle ran a migration on only one of the two databases and Branchkit found no migrations in the project. Before, `promote` only warned ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
 
 ## [0.10.0](https://github.com/jvandenaardweg/branchkit/compare/v0.9.0...v0.10.0) (2026-12-29)
 
