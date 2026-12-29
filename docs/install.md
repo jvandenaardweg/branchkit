@@ -57,8 +57,9 @@ again what the last update brought, and `branchkit changelog 0.8.0` shows everyt
 
 ### How you hear about a new version
 
-Once a day, a command of yours also looks whether there is a newer version. If there is, it ends with a few lines that
-say how much changed. A coding agent gets one line, and its skill has it tell you when it is done. It updates only
+Once a day, a command of yours also looks whether there is a newer version. If there is, it ends with a few lines on stderr
+that say how much changed, also with `--json`. A coding agent gets one line, and its skill has it tell you when it is done.
+It updates only
 after your yes.
 
 To turn this off, set `BRANCHKIT_NO_UPDATE_CHECK=1`.

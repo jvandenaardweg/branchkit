@@ -1,6 +1,7 @@
 # Replace your dev database with a branch's database
 
-`branchkit promote` replaces your dev database, the one your main branch uses, with a copy of a branch's database. It is the simplest way to keep the data
+`branchkit promote` replaces your dev database, the one your main branch uses, with a copy of a branch's database. It is the
+simplest way to keep the data
 of a branch, when that is the only one with data to keep.
 
 **What only your dev database had is gone from it afterwards.** Branchkit makes a backup first, so you can go back. If your dev database or another branch
@@ -52,7 +53,8 @@ To put an older one back, or to drop a backup, run `branchkit`, select it and pr
 
 ## When it refuses
 
-A promote brings the tables of the branch along, so the branch's database has to have the same migrations as your main branch. It refuses, also with `--yes`,
+A promote brings the tables of the branch along, so the branch's database has to have the same migrations as your main
+branch. It refuses, also with `--yes`,
 when a migration:
 
 - is not merged yet
@@ -68,17 +70,21 @@ It can check only one folder with migrations, so in a project with several it re
 
 ### While it runs
 
-Your dev database stays in use while the copy is made, and is then replaced in one step. Its connections close for a moment, about 0.1 seconds. What was written
+Your dev database stays in use while the copy is made, and is then replaced in one step. Its connections close for a moment,
+about 0.1 seconds. What was written
 while the copy was made is only in the backup.
 
-When a promote fails or you stop it before that step, nothing has changed. After it, `ctrl+c` first waits for the snapshot to match, and pressing it again quits at
+When a promote fails or you stop it before that step, nothing has changed. After it, `ctrl+c` first waits for the snapshot to
+match, and pressing it again quits at
 once.
 
 ### Owners and permissions
 
-What is in both databases keeps its owner and permissions (`GRANT`), and what the branch granted is added. What only a superuser can set is named in a warning.
+What is in both databases keeps its owner and permissions (`GRANT`), and what the branch granted is added. What only a
+superuser can set is named in a warning.
 
-A `REVOKE` or a change of owner on the branch does not come along, so run it again on your dev database. Foreign servers, languages and large objects belong to the
+A `REVOKE` or a change of owner on the branch does not come along, so run it again on your dev database. Foreign servers,
+languages and large objects belong to the
 role that promotes, without the permissions they had.
 
 ### Which migrations it compares with

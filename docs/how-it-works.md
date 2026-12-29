@@ -1,6 +1,7 @@
 # How Branchkit works
 
-When you give a branch its own database, Branchkit has Postgres copy your dev database, the one your main branch uses. Then it points your env file to the copy. All databases are on the one Postgres
+When you give a branch its own database, Branchkit has Postgres copy your dev database, the one your main branch uses. Then
+it points your env file to the copy. All databases are on the one Postgres
 server that you already run. There is no other service, and nothing runs in the background.
 
 ## From your dev database to a branch
@@ -17,15 +18,19 @@ or drop it.
 
 ### Why there is a snapshot
 
-Postgres can only copy a database when nothing is connected to it, and your app is connected to your dev database all day. So Branchkit keeps an idle copy, and makes the databases of branches from that one.
+Postgres can only copy a database when nothing is connected to it, and your app is connected to your dev database all day. So
+Branchkit keeps an idle copy, and makes the databases of branches from that one.
 
-Because every `new` and `reset` first brings the snapshot up to date, a branch still starts with your data as it is at that moment. Your app stays connected and can keep writing.
+Because every `new` and `reset` first brings the snapshot up to date, a branch still starts with your data as it is at that
+moment. Your app stays connected and can keep writing.
 
 ### What a branch gets
 
-A branch gets all your tables and rows, and the settings of the database, such as a `search_path`. It doesn't get what `GRANT` gave on the database itself.
+A branch gets all your tables and rows, and the settings of the database, such as a `search_path`. It doesn't get what
+`GRANT` gave on the database itself.
 
-It also gets the jobs that were waiting, when your app keeps its queue in Postgres. To prevent that an email is sent twice, see [Keep jobs from running twice](merge.md#keep-jobs-from-running-twice).
+It also gets the jobs that were waiting, when your app keeps its queue in Postgres. To prevent that an email is sent twice,
+see [Keep jobs from running twice](merge.md#keep-jobs-from-running-twice).
 
 ## How long a copy takes
 
@@ -38,7 +43,8 @@ On a database of 5 GB:
 | A full copy while nothing is connected to your dev database | Seconds |
 | A full copy while your app is connected | 40 seconds to 2 minutes |
 
-How much room a copy takes depends on your disk. On Postgres 18 and later, with a disk that can share files between copies (APFS, XFS or Btrfs), a copy takes no extra room at first, and grows with what
+How much room a copy takes depends on your disk. On Postgres 18 and later, with a disk that can share files between copies
+(APFS, XFS or Btrfs), a copy takes no extra room at first, and grows with what
 you change. Elsewhere every branch has a full copy, so the time and the room grow with your database.
 
 ## The databases on your server
@@ -58,13 +64,16 @@ If you look at your server, you see a few more databases than branches. Their na
 
 ## Migrations
 
-Branchkit never changes your tables itself, and never runs your migrations. `branchkit diff` shows how the tables of two databases differ. The migration that brings them together is yours, made with the
+Branchkit never changes your tables itself, and never runs your migrations. `branchkit diff` shows how the tables of two
+databases differ. The migration that brings them together is yours, made with the
 tool that you use.
 
-A database per branch helps here because each one has its own migration history. On a shared database, the migration of one branch changes the tables and the history for every other branch. Prisma 7 then
+A database per branch helps here because each one has its own migration history. On a shared database, the migration of one
+branch changes the tables and the history for every other branch. Prisma 7 then
 reports drift and wants a reset, which wipes your local data. Prisma 8 has no reset, but won't migrate until the changes of the other branch are undone, with the data in them.
 
-Branchkit can tell you [which branch is missing a migration](find-branches.md#see-which-branch-is-missing-a-migration). It knows Prisma 7 and 8, also a project that is moving between them, and Drizzle.
+Branchkit can tell you [which branch is missing a migration](find-branches.md#see-which-branch-is-missing-a-migration). It
+knows Prisma 7 and 8, also a project that is moving between them, and Drizzle.
 
 ## Known limits
 
@@ -79,7 +88,8 @@ Branchkit can tell you [which branch is missing a migration](find-branches.md#se
 
 ## Compared with other ways
 
-Many tools can give a branch its own database. Branchkit also shows whether the migrations of that branch match main, and checks which database your running app really uses.
+Many tools can give a branch its own database. Branchkit also shows whether the migrations of that branch match main, and
+checks which database your running app really uses.
 
 | Capability | A hosted database | Other local tools | Branchkit |
 |---|---|---|---|
@@ -108,43 +118,53 @@ The new copy is made beside the snapshot and takes its place when it is done. If
 
 ### How a branch keeps its database
 
-Branchkit doesn't keep a list of databases. What it knows about a database is in the comment of that database, and the rest it reads from git. Only your
+Branchkit doesn't keep a list of databases. What it knows about a database is in the comment of that database, and the rest
+it reads from git. Only your
 [setup](settings.md#where-the-setup-is-saved) is in a file.
 
-A branch has an id in the git config of your clone, once it has a database. Git moves that along when you rename the branch, and removes it when you delete the branch. So the database follows a rename, and a
+A branch has an id in the git config of your clone, once it has a database. Git moves that along when you rename the branch,
+and removes it when you delete the branch. So the database follows a rename, and a
 new branch with the old name doesn't get it.
 
-A worktree has a random code in git's own folder for it, and its database has the same code. So the database also stays with the worktree when you move that with `git worktree move`. When you remove the
+A worktree has a random code in git's own folder for it, and its database has the same code. So the database also stays with
+the worktree when you move that with `git worktree move`. When you remove the
 worktree the code goes too, and `prune` knows that nothing uses the database any more.
 
 ### When you rename a branch
 
 Rename it with `git branch -m`. A new branch and a delete of the old one look like a deleted branch.
 
-A rename counts once you ran a command such as `run` or `env` on the renamed branch. If you delete the branch before that, a new branch with the old name does get the database. When the git config can't be
+A rename counts once you ran a command such as `run` or `env` on the renamed branch. If you delete the branch before that, a
+new branch with the old name does get the database. When the git config can't be
 written, Branchkit goes by the code of the worktree and the name only.
 
 ### After you delete a branch
 
-`status`, `run` and `new` say where its database is. `branchkit new --from <database>` copies it for the branch you are on, and `branchkit prune <database>` drops it. If you make the same branch again, it goes
+`status`, `run` and `new` say where its database is. `branchkit new --from <database>` copies it for the branch you are on,
+and `branchkit prune <database>` drops it. If you make the same branch again, it goes
 on with that database.
 
 ### On a detached HEAD
 
-A worktree on a detached HEAD gets a database that is named after its folder, such as `shop_dev_wt_shop_try`. During a rebase it keeps the database of the branch. If it already has databases of several
+A worktree on a detached HEAD gets a database that is named after its folder, such as `shop_dev_wt_shop_try`. During a rebase
+it keeps the database of the branch. If it already has databases of several
 branches, Branchkit refuses there.
 
 ### How names are made
 
-The name of a branch is written in lower case, with an underscore for everything that is not a letter or a digit. Postgres allows 63 characters. A longer name is cut and ends in a short code, so two long
+The name of a branch is written in lower case, with an underscore for everything that is not a letter or a digit. Postgres
+allows 63 characters. A longer name is cut and ends in a short code, so two long
 names that start the same still get a database each.
 
-Two branches can also make the same name, such as `fix/tax` and `fix-tax`. Then the second one is refused, and the database of the first stays as it is.
+Two branches can also make the same name, such as `fix/tax` and `fix-tax`. Then the second one is refused, and the database
+of the first stays as it is.
 
 ### Databases that aren't Branchkit's
 
-Branchkit never takes a database that it has no record of. If `shop_dev_test` is your own test database, and you make a branch called `test`, the commands on that branch refuse until you rename one of the two.
-Only `use-base` and `ls` work there.
+Branchkit never takes a database that it has no record of. If `shop_dev_test` is your own test database, and you make a
+branch called `test`, `new`, `diff` and the other commands that need a database for that branch refuse until you rename one
+of the two.
+The branch can still work on your dev database, with `use-base`.
 
 They also refuse a database that another clone or project still uses, until that clone or its worktree is gone.
 

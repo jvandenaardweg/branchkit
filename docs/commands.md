@@ -2,7 +2,8 @@
 
 This page lists every command and option, by what you want to do. The links go to the pages that explain them. The ones that can lose data say so.
 
-`branchkit help <command>` explains one command in your terminal. In what Branchkit prints, "the base" is your dev database, the one your main branch uses.
+`branchkit help <command>` explains one command in your terminal. In what Branchkit prints, "the base" is your dev database,
+the one your main branch uses.
 
 ## Start
 
@@ -70,9 +71,11 @@ This page lists every command and option, by what you want to do. The links go t
 | `changelog [version]` | Show what the last update brought, or what changed after the version you name. |
 | `feedback [message]` | Write a GitHub issue and open it in your browser. |
 
-`feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the versions of Branchkit, Node, your system and Postgres.
+`feedback` sends nothing itself. You see the whole text first, and submit it on GitHub. It has what you typed, and the
+versions of Branchkit, Node, your system and Postgres.
 
-`branchkit` without a command opens [the list of all databases](find-branches.md#do-it-all-from-one-screen), where you can do most of this with the arrow keys.
+`branchkit` without a command opens [the list of all databases](find-branches.md#do-it-all-from-one-screen), where you can do
+most of this with the arrow keys.
 
 ## Options for every command
 
@@ -110,7 +113,8 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 
 ## Name another branch
 
-A command works on the branch you're on. Where it says `[branch]`, you can name another one and stay where you are: `branchkit status add-sale`. For `run`, `env`, `use-base` and `checkpoint`, write that as an option:
+A command works on the branch you're on. Where it says `[branch]`, you can name another one and stay where you are:
+`branchkit status add-sale`. For `run`, `env`, `use-base` and `checkpoint`, write that as an option:
 
 ```bash
 branchkit checkpoint ls --worktree add-sale
@@ -128,7 +132,8 @@ When no folder has the branch checked out, you can still name it for `status`, `
 | `1` | It failed. |
 | `2` | It was typed wrong, or Branchkit refused, for example because it needs a yes. |
 
-A few commands have [a meaning of their own](json-output.md#when-something-goes-wrong) for 1 and 2, such as a conflict in a merge. `run` gives the exit code of the command that it started.
+A few commands have [a meaning of their own](json-output.md#when-something-goes-wrong) for 1 and 2, such as a conflict in a
+merge. `run` gives the exit code of the command that it started.
 
 ## If you know git
 
