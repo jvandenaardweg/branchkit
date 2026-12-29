@@ -242,7 +242,7 @@ export function TopBar({ path }: { path?: string }) {
               {drop("Docs", "quarters", <Docs />)}
             </li>
             <li>
-              <a href="/blog" aria-current={path === "/blog" ? "page" : path && !home ? "true" : undefined}>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : path?.startsWith("/blog/") ? "true" : undefined}>
                 Blog
                 <Sign />
               </a>

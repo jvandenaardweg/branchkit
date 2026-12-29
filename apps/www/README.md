@@ -21,15 +21,15 @@ makes this page for every such visit, with status 404.
 `top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
-are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
+are in that file: when a part of the homepage or of the docs gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
 The image in link previews, `public/og.png`, has the title and the first sentence of the page, which are `HERO` in
 `commands.ts`, above a drawing in `scripts/scenes`. After changing those texts, run `pnpm article-images home`, look at the new
-image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article). GitHub's social preview
-is the same image, and has to be uploaded by hand in the settings of the repository.
+image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article), which a page of the docs
+has too. GitHub's social preview is the same image, and has to be uploaded by hand in the settings of the repository.
 
 ## The blog
 
@@ -91,7 +91,27 @@ The overview has `public/og/blog.png`, with its description and without the auth
 `public/og/author.png`, with a drawing in `scripts/scenes`. `pnpm article-images` makes them all, and the one of the
 homepage (it needs Google Chrome). With the name of an image, such as `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's description, look at the
 new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`.
+`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file.
+
+## The docs
+
+`/docs` and the pages under it are the Markdown files in [`docs/`](../../docs), at the top of the repo. GitHub shows the same
+files, so their text is in one place. `src/docs/pages.ts` has what the file doesn't say: its address, its name in the menu,
+the title and description for search engines, and the day of its last change. Set `updated` after a real change to the text.
+
+`docs-md.ts` turns a file into a page while the site is built:
+
+- The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
+- A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
+- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
+  scrolls sideways where it doesn't fit.
+- A row of a table with only a first cell is a heading for the rows below it.
+
+The squares at the top are those of the blog in gray, so that the two look different.
+
+Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
+add it to `pages.ts` and give it a route next to the others in `src/routes`. Then run `pnpm article-images` for its image. The
+tests fail when a file has no page, or when a link or its heading doesn't exist.
 
 ## Fonts
 
@@ -130,10 +150,10 @@ Each click on a copy button also asks for a small file at an address of its own.
 |---|---|
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
-| `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
+| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and its menus. Until December 2026 this was `prompt-blog` |
 | `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
-| `blog` | the end of the pages under `/blog` |
+| `blog`, `docs` | the end of the pages under `/blog`, and of those under `/docs` |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
 Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.

@@ -32,6 +32,7 @@ Everything else has one home, and the other places link to it:
 | What | Its home |
 |---|---|
 | What Branchkit is, installing it, the first commands | `README.md` |
+| The first commands with what they print, and a list of the pages | `docs/README.md`, with the same steps as `README.md` |
 | How to do one thing, with an example | a page in `docs/` |
 | Commands that people use every day | `docs/commands.md` |
 | Every command, flag, setting and limit | `apps/cli/README.md`, with the details of `merge` in `docs/merge.md` |

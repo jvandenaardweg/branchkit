@@ -1,8 +1,9 @@
 // Makes the images that link previews show: public/og.png for the homepage, from its text in src/home/commands.ts, and in
 // public/og one for each article, <slug>.png, for the overview, blog.png, and for the author's page, author.png, from their
-// texts in src/blog/articles.ts. Run `pnpm article-images` after adding an article or changing one of these texts, look at the
-// new image and commit it. With names, such as `pnpm article-images home`, it makes only those. Needs Google Chrome. With
-// --check, the build fails when an image is missing or has another text.
+// texts in src/blog/articles.ts, and for each page of the docs, docs-<name>.png, from the heading of its file in /docs. Run
+// `pnpm article-images` after adding an article or a page, or changing one of these texts, look at the new image and commit
+// it. With names, such as `pnpm article-images home`, it makes only those. Needs Google Chrome. With --check, the build fails
+// when an image is missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
+import { ALL_PAGES, curly, fileOf as sourceOf, imageName } from "../src/docs/pages.ts";
 import { HERO } from "../src/home/commands.ts";
 
 const { resolve } = createRequire(import.meta.url);
@@ -35,7 +37,9 @@ const STYLE = `
   .overview .text { width: 690px; gap: 24px; }
   .overview h1 { line-height: 1; letter-spacing: -0.04em; }
   .overview p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; text-wrap: balance; }
-  .overview .author, .article p { display: none; }
+  .overview .author, .article p, .doc .author { display: none; }
+  .doc .text { gap: 22px; }
+  .doc p { order: -1; font: 500 30px Geist; letter-spacing: -0.015em; color: #b5b4ac; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
   /* The author's page has a scene and a large photo. */
   .profile { background: ${scene("road")}; }
@@ -132,7 +136,7 @@ async function setText({ look = "article", title, description = "" }) {
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
 
-  for (let size = { article: 68, overview: 108, profile: 64, home: 64 }[look]; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64, home: 64, doc: 76 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
 
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
@@ -156,11 +160,20 @@ function textChunk({ title, description }) {
   return chunk;
 }
 
+/** The heading of a page of the docs, with the quotes that the website has. */
+const headingOf = (page) =>
+  curly(
+    readFileSync(join(import.meta.dirname, "../../../docs", sourceOf(page)), "utf-8")
+      .split("\n", 1)[0]
+      .slice("# ".length)
+  );
+
 const images = [
   { name: "home", look: "home", title: HERO.title.join("\n"), description: HERO.sentence },
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
+  ...ALL_PAGES.map((page) => ({ name: imageName(page), look: "doc", title: headingOf(page), description: "Docs" })),
 ];
 
 const fileOf = (name) => (name === "home" ? "og.png" : `og/${name}.png`);
@@ -181,7 +194,9 @@ if (process.argv.includes("--check")) {
     }
   }
 
-  console.log("The homepage, the overview, the author and every article have an image with their text for link previews");
+  console.log(
+    "The homepage, the overview, the author, every article and every page of the docs have an image with their text for link previews"
+  );
 } else {
   const names = process.argv.slice(2);
   const unknown = names.find((name) => !images.some((image) => image.name === name));

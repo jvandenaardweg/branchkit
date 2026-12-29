@@ -8,8 +8,8 @@ import { join } from "node:path";
 import subsetFont from "subset-font";
 
 const ASCII = Array.from({ length: 95 }, (_, i) => String.fromCodePoint(32 + i)).join("");
-/** None of the fonts has the last two. They are here because the pages use them: they always show in a font of the visitor's own. */
-const CHARACTERS = `${ASCII}\u00A0·×–—‘’“”•…←↑→↓✓❯`;
+/** None of the fonts has the last ones, from ✓. They are here because the pages use them: they always show in a font of the visitor's own. */
+const CHARACTERS = `${ASCII}\u00A0·×–—‘’“”•…←↑→↓─│└├▲▼○●✓❯◆✗⚠🔒`;
 
 const { resolve } = createRequire(import.meta.url);
 

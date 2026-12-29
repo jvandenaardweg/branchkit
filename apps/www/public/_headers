@@ -23,6 +23,12 @@
 /blog/:article.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://branchkit.dev/blog/:article>; rel="canonical"
+/docs.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://branchkit.dev/docs>; rel="canonical"
+/docs/:page.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://branchkit.dev/docs/:page>; rel="canonical"
 # Without this it would be plain XML.
 /feed.xml
   Content-Type: application/rss+xml; charset=utf-8

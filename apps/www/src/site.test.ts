@@ -1,5 +1,5 @@
 /** The site as the build renders it, and what the Worker answers. */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { createElement } from "react";
@@ -7,6 +7,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
+import { ALL_PAGES, curly, fileOf, imageName, linkOf, markdownOf, PAGES } from "./docs/pages";
 import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -254,8 +255,170 @@ it("has every page in the sitemap, and says when an article last changed and whe
     [`${SITE}/`, undefined],
     [`${SITE}/blog`, newest],
     [`${SITE}/blog/author`, newest],
+    ...ALL_PAGES.map(({ path, updated }) => [SITE + path, updated]),
     ...ALL.map(({ slug, updated }) => [`${SITE}/blog/${slug}`, updated]),
   ]);
+});
+
+describe("the docs", () => {
+  const folder = `${import.meta.dirname}/../../../docs`;
+  const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
+  const textOf = (html: string) => html.split(/<[^>]*>/).join("");
+  const idsOf = (html: string) => [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
+  /** Every page is made once, as each time takes a new copy of the whole website. */
+  const pages = new Map<string, Promise<string>>();
+
+  const htmlOf = (path: string) => {
+    const html = pages.get(path) ?? render(path);
+
+    pages.set(path, html);
+
+    return html;
+  };
+
+  const files = readdirSync(folder).filter((file) => file.endsWith(".md") && file !== "license.md");
+
+  it("have every file in docs/ but the license, once", () => {
+    expect(ALL_PAGES.map(fileOf).toSorted()).toEqual(files.toSorted());
+    expect(Object.values(PAGES)).toHaveLength(ALL_PAGES.length);
+
+    // As much as a result in Google shows.
+    for (const { path, title, description } of ALL_PAGES) {
+      expect(title.length, path).toBeLessThanOrEqual(60);
+      expect(description.length, path).toBeGreaterThan(100);
+      expect(description.length, path).toBeLessThanOrEqual(158);
+    }
+
+    expect(new Set(ALL_PAGES.map(({ title }) => title)).size).toBe(ALL_PAGES.length);
+  });
+
+  it.each(ALL_PAGES)("say what $path is, and where it is in the docs", async (page) => {
+    const { path, name, title, description, updated } = page;
+    const html = await htmlOf(path);
+    const [, heading] = source(fileOf(page)).match(/^# (.+)/) ?? [];
+
+    expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
+    expect(html.match(/<h1>(.*?)<\/h1>/)?.[1]).toBe(heading.replaceAll("'", "’"));
+    expect(html).toContain(`<link rel="canonical" href="${SITE}${path}"/>`);
+    expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${path}.md"/>`);
+    expect(html).toContain(`<a href="${path}.md">Markdown</a>`);
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/og/${imageName(page)}.png"/>`);
+    const [article, breadcrumbs] = structured(html);
+
+    expect(article).toMatchObject({ "@type": "TechArticle", headline: title, description, dateModified: updated, publisher });
+
+    if (page === PAGES.start) {
+      expect(breadcrumbs).toBeUndefined();
+    } else {
+      expect(breadcrumbs).toMatchObject({ "@type": "BreadcrumbList", itemListElement: [{ name: "Docs", item: `${SITE}/docs` }, { name }] });
+    }
+
+    // The menu has every page, and says which one this is.
+    const [, menu] = html.match(/<nav class="doc-menu"(.*?)<\/nav>/) ?? [];
+
+    expect([...menu.matchAll(/<a href="(.*?)"/g)].map(([, href]) => href)).toEqual(ALL_PAGES.map((other) => other.path));
+    expect(menu.match(/<a href="([^"]*)" aria-current="page">/)?.[1]).toBe(path);
+    // What the contents link to is there.
+    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+
+    expect(idsOf(html)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
+  });
+
+  it("only link to pages, headings and files that exist", async () => {
+    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/"]);
+    const articles = new Set(ALL.map(({ slug }) => `/blog/${slug}`));
+
+    for (const { path } of ALL_PAGES) {
+      const [, text] = (await htmlOf(path)).split('class="cell text prose');
+      const links = [...text.split("</article>")[0].matchAll(/<a [^>]*href="(.*?)"/g)].map(([, href]) => href);
+
+      for (const link of links) {
+        const [address, id] = link.split("#");
+        const [, inRepo] = address.match(/\/(?:blob|edit)\/main\/(.*)$/) ?? [];
+
+        if (inRepo) {
+          expect(existsSync(`${folder}/../${inRepo}`), `${path} links to ${link}`).toBe(true);
+          // A page of the docs is on the website, and only its last link is to the file.
+          expect(link.includes("/edit/") || !files.some((file) => inRepo === `docs/${file}`), `${path} links to ${link}`).toBe(true);
+        } else if (!address.startsWith("https://")) {
+          const to = address || path;
+
+          expect(known.has(to) || articles.has(to), `${path} links to ${link}`).toBe(true);
+          expect(id === undefined || idsOf(await htmlOf(to)).includes(id), `${path} links to ${link}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("have the headings that other pages and older releases link to", async () => {
+    expect(idsOf(await htmlOf("/docs/commands"))).toEqual(expect.arrayContaining(["keep-jobs-from-running-twice", "bring-the-data-back"]));
+  });
+
+  it("send a link to another file to GitHub, and leave any other address as it is", () => {
+    expect(linkOf("license.md")).toBe(`${REPO}/blob/main/docs/license.md`);
+    expect(linkOf("../apps/cli/README.md#releasing")).toBe(`${REPO}/blob/main/apps/cli/README.md#releasing`);
+    expect(linkOf("merge.md#take-a-merge-back")).toBe("/docs/merge#take-a-merge-back");
+    expect(linkOf("https://example.com")).toBe("https://example.com");
+    expect(linkOf("./merge.md")).toBe("/docs/merge");
+    expect(linkOf("#here")).toBe("#here");
+    expect(linkOf(`${SITE}/blog`)).toBe("/blog");
+  });
+
+  it("have curly quotes in the text and straight ones in commands", async () => {
+    const text = textOf(await htmlOf("/docs/commands"));
+
+    expect(text).toContain("the branch you’re on");
+    expect(text).toContain("branchkit describe &quot;Add a sale price&quot;");
+  });
+
+  it.each(ALL_PAGES)("are there in Markdown at $path.md, with links that work from anywhere", async (page) => {
+    const { path } = page;
+    const { docsMarkdown } = await import("./docs/markdown");
+    const answer = await docsMarkdown(path);
+
+    expect(answer.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    const markdown = await answer.text();
+    const [heading] = source(fileOf(page)).split("\n");
+
+    expect(markdown.startsWith(`${heading}\n\nFrom ${SITE}${path}\n\n`)).toBe(true);
+    expect([...markdown.matchAll(/\]\(([^)]*)\)/g)].map(([, href]) => href).filter((href) => !href.startsWith("https://"))).toEqual([]);
+    expect(markdown).not.toContain(".md.md");
+  });
+
+  it("give a link its place in Markdown only where there is one", () => {
+    const inMarkdown = (link: string) => markdownOf(PAGES.merge, `# Merge\n\n[It](${link})`).split("[It]")[1];
+
+    expect(inMarkdown(`${SITE}/`)).toBe(`(${SITE}/)`);
+    expect(inMarkdown("README.md")).toBe(`(${SITE}/docs.md)`);
+    expect(inMarkdown("merge.md#look")).toBe(`(${SITE}/docs/merge.md#look)`);
+    expect(inMarkdown(`${SITE}/blog`)).toBe(`(${SITE}/blog.md)`);
+    // Links with their address somewhere else in the file would stay as they are.
+    expect(files.filter((file) => /^\[[^\]]+\]: /m.test(source(file)))).toEqual([]);
+  });
+
+  it("have quotes that open and close, also around code", () => {
+    expect(curly(`"It's" ("new")`)).toBe("“It’s” (“new”)");
+    expect(curly('" now', "new")).toBe("” now");
+  });
+
+  it("answer for their own addresses only, with one route for all pages", async () => {
+    const { getRouter } = await import("./router");
+
+    const routes = getRouter().routesByPath as unknown as Record<
+      string,
+      { options: { server: { handlers: { GET: (_: object) => Promise<Response> } } } }
+    >;
+
+    const ask = (route: string, page?: string) => routes[route].options.server.handlers.GET({ params: { page } });
+
+    expect(await (await ask("/docs.md")).text()).toMatch(/^# Get started/);
+    expect(await (await ask("/docs/{$page}.md", "merge")).text()).toMatch(/^# Merge/);
+    expect((await ask("/docs/{$page}.md", "nowhere")).status).toBe(404);
+  });
+
+  it("say how to install it as the rest of the website does", () => {
+    expect(source("README.md")).toContain(INSTALL);
+  });
 });
 
 describe("the feed", () => {
@@ -287,14 +450,14 @@ describe("the feed", () => {
   });
 
   it("is linked from the head of every page", async () => {
-    for (const path of ["/", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
+    for (const path of ["/", "/docs", "/docs/merge", "/blog", "/blog/author", ...ALL.map(({ slug }) => `/blog/${slug}`)]) {
       expect(await render(path)).toContain('<link rel="alternate" type="application/rss+xml" title="Branchkit blog" href="/feed.xml"/>');
     }
   });
 });
 
 describe("a page under /blog in markdown", () => {
-  const markdownOf = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
+  const markdownAt = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
 
   /** The words, without tags, or without what makes it markdown. */
   const wordsOf = (html: string) =>
@@ -322,7 +485,7 @@ describe("a page under /blog in markdown", () => {
   });
 
   it.each(["/blog.md", "/blog/author.md"])("lists every article in %s", async (path) => {
-    const markdown = await markdownOf(path);
+    const markdown = await markdownAt(path);
 
     for (const { slug, title, summary } of ALL) {
       expect(markdown).toContain(`## [${title}](${SITE}/blog/${slug}.md)`);
@@ -331,18 +494,18 @@ describe("a page under /blog in markdown", () => {
   });
 
   it("says who the author is, and links to that from an article", async () => {
-    const markdown = await markdownOf("/blog/author.md");
+    const markdown = await markdownAt("/blog/author.md");
 
     expect(markdown).toMatch(/^# Jordy van den Aardweg\n\nCreator of Branchkit · \[GitHub\]\(.*?\) · \[LinkedIn\]\(.*?\)\n/);
     const [, story] = (await render("/blog/author")).match(/<p class="tale">(.*?)<\/p>/) ?? [];
 
     expect(story.length).toBeGreaterThan(100);
     expect(unmarked(markdown)).toContain(wordsOf(story));
-    expect(await markdownOf(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
+    expect(await markdownAt(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
   });
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
-    const markdown = await markdownOf(`/blog/${slug}.md`);
+    const markdown = await markdownAt(`/blog/${slug}.md`);
 
     expect(markdown.split("\n").slice(0, 4)).toEqual([`# ${title}`, "", description, ""]);
     const html = await render(`/blog/${slug}`);
@@ -382,7 +545,7 @@ describe("a page under /blog in markdown", () => {
     const next = [...cards.matchAll(/ a-card" href="\/blog\/([^"]+)"/g)].map(([, found]) => ALL.find((other) => other.slug === found));
 
     expect(next.length).toBeGreaterThan(0);
-    const markdown = await markdownOf(`/blog/${slug}.md`);
+    const markdown = await markdownAt(`/blog/${slug}.md`);
     const [, end] = markdown.split("\n\n## Read next\n\n");
     const lines = end.trimEnd().split("\n");
 
