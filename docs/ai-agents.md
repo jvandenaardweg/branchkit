@@ -1,17 +1,19 @@
 # Use Branchkit with AI agents
 
-With Branchkit, every coding agent can work on its own copy of your dev database. One agent can rename a column while another
-one goes on with the old name, and your own data stays as it is.
+Several agents can work on one project at once, each on its own branch. They still share your dev database, the one your main
+branch uses. When the agent on `fix-tax` renames the column `price` to `net_price`, the code on `add-sale` still asks for
+`price`, and breaks. The agent there then looks for a bug that isn't in its code.
 
-Agents learn this from a skill, a file with instructions that they read when they need them. It works with Claude Code,
-Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot.
+With Branchkit, every agent works on its own copy. The rename reaches nobody else until you merge it, and your own data stays
+as it is.
 
 ## Set it up
 
-The [install script](install.md) adds the skill, so you normally have it already. If you don't, let your agent do it. Paste
-this into it:
+The [install script](install.md) adds a skill, a file with instructions that agents read when they need them. It works with
+Claude Code, Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot. If you don't have Branchkit yet, paste this into
+your agent, and it does the rest:
 
-```text
+```markdown
 Install the branchkit CLI with
 `curl -fsSL https://branchkit.dev/install.sh | sh`,
 then run `branchkit skill` and follow it whenever work touches the database.
@@ -30,6 +32,47 @@ branchkit init
 That adds two things. The first is a short note about the database in your project's `AGENTS.md` or `CLAUDE.md`, which agents
 read in every session. Commit it, and your team has it too. The second lets Claude Code run [a few safe
 commands](#what-claude-code-may-run-without-asking) without asking you each time.
+
+## What a session looks like
+
+This is a real session with Claude Code in a worktree for `fix-tax`, shortened. You ask for a change as you always do:
+
+> Rename the column price of products to net_price, because our prices are without tax.
+
+The agent sees that this needs a migration and that nobody chose a database yet. So it asks, before it changes a file:
+
+> Renaming products.price to net_price needs a migration on your local Postgres. Should it run on a branched database, which
+> only this branch (fix-tax) uses, or on the shared shop_dev, which every checkout uses?
+
+You choose the branched one. It then changes the code, and runs these commands along the way:
+
+```bash
+branchkit new
+branchkit describe "rename products.price to net_price"
+branchkit run -- npm run db:migrate
+branchkit diff
+branchkit run -- npm run dev
+branchkit check
+```
+
+It makes the copy and says what the branch is about. Then it runs the migration on the copy, looks at what changed, starts the
+app and checks that the app really uses the copy. At the end it reports:
+
+> `products.price` is now `net_price`, in the code and in this branch's own database, `shop_dev_fix_tax`. I didn't change the
+> shared `shop_dev`, and nothing is committed yet.
+
+## What you can ask your agent
+
+You don't have to know the commands. Say what you want:
+
+| You say | Your agent does this |
+|---|---|
+| "Undo that migration" | It goes back to the [checkpoint](checkpoints.md) that it saved before a risky change. |
+| "What did you change in the data?" | It [compares the branch](compare-databases.md) with your dev database, with `branchkit diff`. |
+| "Start from the data of `add-sale`" | It [copies that database](checkpoints.md#start-from-another-branch) instead of your dev database, with `branchkit new --from add-sale`. |
+| "Bring these rows to my dev database" | It shows what a [merge](merge.md) would write, and merges after your yes. |
+| "Clean up after the branches I deleted" | It shows [which databases would go](clean-up.md), and drops the ones you agree to. |
+| "Which branch was about the sale price?" | It [looks for that word](find-branches.md#find-a-branch-again), with `branchkit ls sale`. |
 
 ## Run several agents at once
 
@@ -60,8 +103,8 @@ You can [read the skill](../apps/cli/skills/branchkit/SKILL.md) yourself, or pri
 
 ## What your agent does by itself
 
-Once the branch has its own database, your agent starts your app, your migrations and your tests on that one. Before a risky
-change it saves a [checkpoint](checkpoints.md), and it goes back to that when the change goes wrong.
+Once the branch has its own database, your agent starts your app, your migrations and your tests on that one. Before a change
+that is hard to undo it saves a [checkpoint](checkpoints.md), so it can go back when that goes wrong.
 
 When nobody can answer, for example in a scheduled run, it takes a database of its own and tells you.
 

@@ -26,7 +26,7 @@ One table: branchkit diff products
 ```
 
 Here the branch `add-sale` added a product and lowered two prices. To see which prices, go on to the table, and then to one
-row.
+row. If an agent did the work, you can also ask it what it changed in the data. It then runs these commands for you.
 
 ## See what changed in one table
 

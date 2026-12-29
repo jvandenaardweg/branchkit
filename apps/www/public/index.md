@@ -78,6 +78,7 @@ Add `--json` for one JSON object on stdout. Exit codes: 0 done, 1 failed, 2 refu
 Each page is about one thing. `branchkit help <command>` has the options of one command.
 
 - [Get started](https://branchkit.dev/docs.md): the first commands with what they print
+- [AI agents](https://branchkit.dev/docs/ai-agents.md): a real session, what to ask an agent, what it asks first, what to do when it can't reach Postgres
 - [Install and update](https://branchkit.dev/docs/install.md): what the script does, `pg_dump`, updates, the version for Node, uninstall
 - [Env files](https://branchkit.dev/docs/env-files.md): how your app, migrations and tests get the right `DATABASE_URL`
 - [Settings](https://branchkit.dev/docs/settings.md): `init`, sharing `branchkit.json` with a team, how the dev database is found
@@ -89,9 +90,8 @@ Each page is about one thing. `branchkit help <command>` has the options of one 
 - [Promote a branch](https://branchkit.dev/docs/promote.md): what you lose, and how to go back to the backup
 - [Shared ids](https://branchkit.dev/docs/shared-ids.md): give branches ids that don't clash in a merge
 - [Clean up](https://branchkit.dev/docs/clean-up.md): databases of deleted branches, dropping them automatically, protecting one
-- [AI agents](https://branchkit.dev/docs/ai-agents.md): the skill, what an agent asks first, what to do when it can't reach Postgres
-- [JSON and error codes](https://branchkit.dev/docs/json-output.md): the keys of every result, exit codes, what each error code means
 - [Every command](https://branchkit.dev/docs/commands.md): all commands and options in one list
+- [JSON and error codes](https://branchkit.dev/docs/json-output.md): the keys of every result, exit codes, what each error code means
 - [How it works](https://branchkit.dev/docs/how-it-works.md): what is on your server, which commands close connections, speed, limits
 
 ## More

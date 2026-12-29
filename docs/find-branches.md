@@ -105,7 +105,8 @@ To make a branch easy to find later, give it a description. You can do that when
 branchkit new --about "Add a sale price"
 ```
 
-Or at any later moment, on the branch or from elsewhere with its name:
+Your coding agent does this by itself, with a few words about its task. You can also add or change one at any later moment,
+on the branch or from elsewhere with its name:
 
 ```bash
 branchkit describe "Add a sale price"

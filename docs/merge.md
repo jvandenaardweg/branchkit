@@ -64,6 +64,9 @@ In this example, the branch `add-sale` lowered two prices and added a product. Y
 
 You can also keep the database and merge the same branch again later. Each merge starts where the last one ended.
 
+A coding agent only merges when you ask for it. It first shows you what would change and waits for your yes. When both sides
+changed a row, it shows both values and you choose.
+
 ### How it knows what the branch changed
 
 Branchkit kept the data that the branch began with. It compares both databases with that, so it knows which side changed

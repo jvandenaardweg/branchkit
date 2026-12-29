@@ -137,6 +137,8 @@
 .text { --tw-prose-invert-body: #d6d5cd; --tw-prose-invert-headings: var(--ink); --tw-prose-invert-bold: var(--ink); --tw-prose-invert-links: var(--ink); --tw-prose-invert-code: var(--ink); --tw-prose-invert-counters: var(--faint); --tw-prose-invert-bullets: var(--faint); --tw-prose-invert-th-borders: var(--line); --tw-prose-invert-td-borders: var(--line); }
 .text :is(h2, h3) { font-weight: 480; letter-spacing: -.022em; }
 .text :is(p, li) { text-wrap: pretty; }
+/* What somebody said, such as a coding agent. The plugin makes it bold and italic, with quotes around it. */
+.text blockquote { margin-inline: 0; padding-left: 18px; border-left: 2px solid #4a4a45; font-weight: 400; font-style: normal; color: var(--ink); quotes: none; }
 .text a:where(:not(.not-prose, .not-prose *)) { font-weight: 400; text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 @media (hover: hover) { .text a:where(:not(.not-prose, .not-prose *)):hover { text-decoration-color: currentColor; } }
 .text :not(pre) > code:where(:not(.not-prose, .not-prose *), .fig *) { padding: 2px 5px; border-radius: 3px; background: #20201e; font-weight: 400; letter-spacing: -.02em; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
