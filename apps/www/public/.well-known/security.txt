@@ -1,0 +1,6 @@
+# Report a security problem in Branchkit in private, on GitHub.
+Contact: https://github.com/jvandenaardweg/branchkit/security/advisories/new
+Policy: https://github.com/jvandenaardweg/branchkit/blob/main/SECURITY.md
+Canonical: https://branchkit.dev/.well-known/security.txt
+Preferred-Languages: en
+Expires: 2027-12-28T00:00:00Z

@@ -102,6 +102,9 @@ curl -H "Accept: text/markdown" https://branchkit.dev
 The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
 (`describedby`) and to the reference of the CLI (`service-doc`).
 
+[`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
+end date, at most a year ahead: move it before it passes, or the file no longer counts.
+
 The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
 Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
 
