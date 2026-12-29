@@ -15,6 +15,9 @@ drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a scrip
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
+`not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
+makes this page for every such visit, with status 404.
+
 `top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
@@ -106,8 +109,9 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
-Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
+The Worker runs for every visit to `/` and for every address that doesn't exist. Those count towards the 10 million requests
+a month of Cloudflare's Workers Paid plan. Past that they cost a little extra, and the site keeps working. The domain itself
+is on the Free plan.
 
 ## Counting clicks on the copy buttons
 
@@ -119,6 +123,7 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
 | `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
+| `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
 | `blog` | the end of the pages under `/blog` |
 
