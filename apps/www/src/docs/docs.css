@@ -13,8 +13,7 @@
 :is(.doc-menu, .all-pages) p { padding: 0 14px 6px; font: 14px/1.4 var(--mono); letter-spacing: -.02em; color: var(--quiet); }
 :is(.doc-menu, .all-pages) li > a { display: flex; align-items: center; padding: 0 14px; border-radius: 4px; font-size: 16px; color: var(--quiet); text-decoration: none; }
 :is(.doc-menu, .all-pages) li > a[aria-current] { background: #232321; color: var(--ink); } @media (hover: hover) { :is(.doc-menu, .all-pages) li > a:hover { color: var(--ink); } }
-/* All pages fit on the screen of a small laptop. A finger needs higher rows. */
-.doc-menu div + div { margin-top: 20px; } .doc-menu li > a { min-height: 30px; } @media (pointer: coarse) { .doc-menu li > a { min-height: 40px; } }
+.doc-menu div + div { margin-top: 26px; } .doc-menu li > a { min-height: 36px; }
 
 /* ---------- The bar of small screens: all pages, and the contents of this one ---------- */
 .docs .all-pages { display: none; } .docs .all-pages button { gap: 10px; width: auto; padding: 0 18px 0 var(--in); border-right: 1px solid var(--line); font-size: 16px; white-space: nowrap; }

@@ -202,8 +202,11 @@ describe("the way through the docs", () => {
     // Only as far as it has to.
     await open(PAGES.start, start, { width: 1440, height: 500 });
     expect($(".doc-menu").scrollTop).toBe(0);
-    // All of them fit on a small laptop.
+    // The last ones are below the edge on a small laptop, and the menu fades out there.
     await page.viewport(1440, 790);
+    await expect.poll(() => getComputedStyle($(".doc-menu"), "::after").opacity).toBe("1");
+    await page.viewport(1440, 900);
+    await expect.poll(() => getComputedStyle($(".doc-menu"), "::after").opacity).toBe("0");
     expect($$(".doc-menu a").every(isShown)).toBe(true);
   });
 
