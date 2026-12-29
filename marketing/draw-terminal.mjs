@@ -17,6 +17,7 @@ const LEFT_OUT = [
   /^Switched to/,
   /^→/,
   /^\.env:/,
+  /^ {2}a copy of/,
   /Restart your app/,
   /^Not compared/,
   /^One table/,
