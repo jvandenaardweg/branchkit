@@ -139,6 +139,8 @@ run your migrations as you always do, on the database of the branch:
 branchkit run -- npx prisma migrate dev
 ```
 
+This only works when your migration tool [reads the connection from the environment](env-files.md#start-migrations-on-the-right-database).
+
 On Prisma 8 that is `branchkit run -- npx prisma db migrate`. With another migration tool, everything works except this column.
 
 ## Do it all from one screen
@@ -169,6 +171,7 @@ These keys help you around:
 | `/` | Finds a database, by some letters of its name in the right order or by a word of its work. |
 | `enter` | Opens what is selected. In a `diff`, that is a table, and then a row with its old and new values. |
 | `Esc` | Goes back a step. |
+| `v` | Shows a newer version of Branchkit, and asks to install it. |
 | `?` | Lists all keys. |
 | `ctrl+r` | Reads the databases again. |
 | `q` | Quits. |
@@ -215,9 +218,6 @@ from another branch, only what that one doesn't have counts.
 
 For your dev database, the list says something only when a migration of your main branch was not run on it, or when it has one
 that isn't on main. That works while the folder you cloned is on the main branch.
-
-Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as
-`process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
 
 ### More about the full screen
 

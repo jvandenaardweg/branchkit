@@ -105,7 +105,7 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 | `--skip <tables>` | `merge`, `sync` | [Leave these tables alone](merge.md#leave-tables-out). |
 | `--plan <code>` | `merge`, `sync` | Do only [what was shown with this code](merge.md#look-first-and-merge-later). |
 | `--list` | `merge`, `sync` | Show what can be undone. |
-| `--undo` | `merge`, `sync`, `promote` | [Take it back](merge.md#take-a-merge-back). |
+| `--undo` | `merge`, `sync`, `promote` | Take back [a merge or sync](merge.md#take-a-merge-back), or [a promote](promote.md#take-a-promote-back). |
 | `--check` | `update` | Show what changed, without installing it. |
 
 ## Name another branch

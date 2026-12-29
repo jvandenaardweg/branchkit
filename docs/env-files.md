@@ -13,13 +13,19 @@ branchkit run -- npm run dev
 ```
 
 `run` starts the command with the variables of the database that this branch uses. Those win over your env files, so it also
-works when your app reads another file than you think. Migrations have to go to the same database, so use it for those too:
+works when your app reads another file than you think.
+
+### Start migrations on the right database
+
+Migrations have to go to the same database, so start those with `run` too:
 
 ```bash
 branchkit run -- npx prisma migrate dev
 ```
 
 On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
+
+Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as `process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
 
 ### With a tool that brings in secrets
 
@@ -37,18 +43,17 @@ If you want the variables in the shell itself, for example from an `.envrc`, use
 eval "$(branchkit env)"
 ```
 
-Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the
-branch too.
+Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the branch too. In a few cases [they leave those out](#which-variables-run-and-env-set).
 
 ## What `new` changes in your env files
 
-`branchkit new` looks through the env files of the folder you are in, also those of packages in a monorepo. Every setting
+`branchkit new` looks through all env files of your worktree, also those of packages in a monorepo. Every setting
 that leads to your dev database, or to the database of another branch, then leads to the database of this branch.
 
 It goes by the value and not by the name. So it finds a URL under any name, and also separate parts such as `PGDATABASE` or
 `DB_NAME`. Passwords, parameters, quotes and comments stay as they are.
 
-A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
+A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`. But [`run` overrides `.env.test`](#tests-with-their-own-database).
 
 ### Files that it doesn't write
 
@@ -93,8 +98,12 @@ the `package.json` that you share with your team.
 Commands such as `psql` and `pg_dump` read no env file. There `run` does lead those to your dev database, unless your shell
 sets `PGDATABASE` or `PGSERVICE`.
 
-In a worktree, `run` always sets the variables, also for your dev database. They then win over `.env.test` too, and `run`
-warns you when that file names another database.
+In a worktree, `run` always sets the variables, also for your dev database.
+
+### Tests with their own database
+
+Real variables win over `.env.test`. So tests that you start with `branchkit run` use the database of the branch, and not the one in that file. `run` warns you when
+the file names another database. Start such tests without `run`.
 
 ### Packages with a database of their own
 

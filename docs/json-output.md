@@ -1,6 +1,6 @@
 # JSON output and error codes
 
-Every command takes `--json`, so a script or a coding agent can read the result. Then stdout is exactly one JSON object, and what goes on meanwhile is on stderr:
+With `--json`, a script or a coding agent can read the result of a command. Then stdout is exactly one JSON object, and what goes on meanwhile is on stderr:
 
 ```bash
 branchkit describe add-sale "Add a sale price" --json
@@ -34,16 +34,17 @@ Go by the [`code`](#error-codes) and not by the text, which can change. The exit
 | `1` | `false` | It failed. |
 | `2` | `true` | It was typed wrong, or Branchkit refused. |
 
-Some commands also end with 1 or 2 when they did work. They then print their normal result, and no `error`:
+Some commands also end with 1 or 2 without an `error`. They then print their normal result, which says what is left to do:
 
 - `check` ends with 1 when your app doesn't use the right database, when no app is connected, or when it can't tell.
 - `prune` ends with 1 when it could not drop one of the databases.
-- `merge` and `sync` end with 2 when a conflict is open.
-- `update` ends with 2 for a version that breaks something.
+- `merge` and `sync` end with 2 when a conflict is open. Nothing is written then.
+- `update` ends with 2 for a version that breaks something. Nothing is installed until you pass `--yes`.
 
 ## What each command prints
 
-A name in `[{…}]` is a list of objects with those keys. `run`, `--help` and `--version` print text. `hook`, `feedback` and `skill` are not here, as a script has no use for what they print.
+A name in `[{…}]` is a list of objects with those keys. `run`, `skill`, `--help` and `--version` always print text, and
+`--version` gives a script only the number. `hook` and `feedback` are not here, as a script has no use for what they print.
 
 ### Databases
 
@@ -243,7 +244,7 @@ Each of `databases` has these too:
 | `doubt` | `{reason, message}` when no worktree here uses it, but something else may. |
 | `found` | Only when you look for words: the commits, titles and migrations that have a word which its name and `about` don't have. |
 
-With the `reason` `switched` in `doubt`, the worktree that made the database is on another branch now that its own was deleted. Otherwise it is another clone that may use it.
+With the `reason` `switched` in `doubt`, the worktree that made the database is on another branch now that its own was deleted. The `message` explains it for every `reason`.
 
 ### Merging
 

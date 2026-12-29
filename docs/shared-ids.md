@@ -27,7 +27,7 @@ You don't have to change your code. It works for every `serial` and identity col
 
 ## What you notice
 
-Ids can skip numbers, because those of a branch that you drop are not used again. An insert takes a fraction of a millisecond longer.
+In each database the ids skip numbers, as other branches took those. The ids of a branch that you drop are not used again. An insert takes a fraction of a millisecond longer.
 
 An insert never fails because the branch can't reach your dev database. The branch then counts for itself, and your dev database can give out the same id.
 `branchkit status` warns you when a branch counts for itself while the setting is on.

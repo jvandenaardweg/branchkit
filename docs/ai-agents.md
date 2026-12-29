@@ -8,7 +8,7 @@ Grok Build, Antigravity and GitHub Copilot.
 
 ## Set it up
 
-The [install script](install.md) adds the skill, so if you have Branchkit, you have the skill too. If you don't, let your agent do it. Paste
+The [install script](install.md) adds the skill, so you normally have it already. If you don't, let your agent do it. Paste
 this into it:
 
 ```text

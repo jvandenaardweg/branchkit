@@ -120,7 +120,7 @@ default doesn't count, because otherwise a new `NOT NULL DEFAULT 0` would list t
 
 ### A branch and a table with the same name
 
-`diff` then takes the table. To compare that table on another branch, write `--table products`.
+`diff` then takes the table. To compare the table on another branch, write `branchkit diff add-sale --table products`.
 
 ### Large databases
 

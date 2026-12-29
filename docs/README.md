@@ -86,7 +86,7 @@ What you do next depends on how the work went:
 | Start again | `branchkit reset` gives the branch a fresh copy of your dev database. |
 | Go back to a moment you chose | Save a [checkpoint](checkpoints.md) before a risky change, and restore it. |
 | Know what the branch did | [Compare it](compare-databases.md) with your dev database. |
-| Keep its data | [Merge it](merge.md) into your dev database, or [replace that](promote.md) with the branch's. |
+| Keep its data | [Merge it](merge.md) into your dev database, or [replace all of that](promote.md) with the branch's. |
 | Drop its database | `branchkit rm` does that, and the branch itself stays. |
 | Clean up after deleted branches | `branchkit prune` [drops the databases](clean-up.md) they left behind. |
 
