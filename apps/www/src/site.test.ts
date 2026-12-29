@@ -239,7 +239,7 @@ it("has every page in the sitemap, and says when an article last changed and whe
 describe("the docs", () => {
   const folder = `${import.meta.dirname}/../../../docs`;
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
-  const textOf = (html: string) => html.replaceAll(/<[^>]*>/g, "");
+  const textOf = (html: string) => html.split(/<[^>]*>/).join("");
   const idsOf = (html: string) => [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
   const files = readdirSync(folder).filter((file) => file.endsWith(".md") && file !== "license.md");
 
