@@ -188,10 +188,12 @@ export async function migrateStart(
 
     const known = await queryRows<{ name: string }>(client, `SELECT name FROM ${S}.migrations`);
 
-    const missing = missingFrom(
-      known.map(({ name }) => name),
-      await listMissing()
-    );
+    // An upgrade of the tool can have given one another name since. Each counts once: a later one can have the same words in its name.
+    const missing = (await listMissing()).filter((name) => {
+      const at = known.findIndex((before) => before.name === name || adapter.isRenamed?.(before.name, name));
+
+      return at === -1 || known.splice(at, 1).length === 0;
+    });
 
     if (missing.length === 0) {
       return start;

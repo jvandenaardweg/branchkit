@@ -204,20 +204,21 @@ export async function baseByFiles(opts: { allowRemote?: boolean; url?: string },
 /** The migration tool of a repo, with the folder that gave it away. */
 type FoundMigrations = { type: "none" } | (Exclude<MigrationSettings, { type: "none" }> & { migrationsPath: string });
 
-/** What in a migration folder names the database that it is for: Prisma's lock file, and Drizzle's journal. */
-const DATABASE_OF: Record<string, RegExp> = {
-  "_journal.json": /"dialect"\s*:\s*"([^"]+)"/,
-  "migration_lock.toml": /^\s*provider\s*=\s*"([^"]+)"/m,
-};
+/** How a migration folder names the database that it is for: in Prisma's lock file, or in Drizzle's journal or snapshots. */
+const DATABASE = /(?:^\s*provider\s*=|"dialect"\s*:)\s*"([^"]+)"/m;
 
 /** What Prisma and Drizzle call Postgres. */
 const POSTGRES = new Set(["pg", "postgres", "postgresql"]);
 
 /** Whether the folder at `path`, with `entries`, says that its migrations are for another database than Postgres, such as SQLite. */
 async function isForOtherDatabase(path: string, entries: DirEntry[]): Promise<boolean> {
-  for (const { name } of entries.filter((entry) => !entry.isDirectory && Object.hasOwn(DATABASE_OF, entry.name))) {
+  const files = entries.filter(({ isDirectory, name }) => !isDirectory && ["_journal.json", "migration_lock.toml"].includes(name));
+  // Since 1.0, Drizzle has it in the snapshot of each migration. They are all for the same one.
+  const migration = entries.find(({ isDirectory, name }) => isDirectory && /^\d{14}_/.test(name));
+
+  for (const file of [...files.map(({ name }) => name), ...(migration ? [`${migration.name}/snapshot.json`] : [])]) {
     // One that can't be read says nothing.
-    const database = DATABASE_OF[name].exec(await readFile(join(path, name), "utf8").catch(() => ""))?.[1];
+    const database = DATABASE.exec(await readFile(join(path, file), "utf8").catch(() => ""))?.[1];
 
     if (database !== undefined && !POSTGRES.has(database)) {
       return true;
@@ -236,14 +237,14 @@ export const listForPostgres =
     return (await isForOtherDatabase(path, entries)) ? [] : entries;
   };
 
-type FindMigrations = (repoDir: string, list: ListDirEntries) => Promise<string | null>;
+type FindMigrations = (repoDir: string, list: ListDirEntries, isListed?: boolean) => Promise<string | null>;
 
 /** `find` in `folder` of the repo alone, however deep that is. */
 async function findInFolder(find: FindMigrations, repoDir: string, folder: string, list: ListDirEntries): Promise<string | null> {
   // Some are told by the folder that theirs is in: Prisma 8 has them in `migrations/app`.
   const start = folder.split("/").slice(0, -2).join("/");
 
-  const found = await find(join(repoDir, start), async (path) => {
+  const listOnTheWay = async (path: string): Promise<DirEntry[]> => {
     const at = relative(repoDir, path);
 
     if (at === folder || at.startsWith(`${folder}/`)) {
@@ -257,7 +258,9 @@ async function findInFolder(find: FindMigrations, repoDir: string, folder: strin
       .split("/")[0];
 
     return isOnTheWay ? (await list(path)).filter(({ name }) => name === next) : [];
-  });
+  };
+
+  const found = await find(join(repoDir, start), listOnTheWay, true);
 
   return found && posix.join(start, found);
 }

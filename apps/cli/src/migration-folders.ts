@@ -3,7 +3,7 @@
  * a project comes from. What is in any other says nothing in `status`, and must not go unnoticed at a promote.
  */
 import { existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 import type { DirEntry, ListDirEntries } from "@branchkit/core/adapters/adapter";
 import { findDrizzleMigrationsPath } from "@branchkit/core/adapters/drizzle";
@@ -13,31 +13,30 @@ import { askGit } from "@branchkit/node/git";
 
 import { type CliContext, listForPostgres } from "./context";
 
-/** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal. */
-const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json"];
+/** What the tools are told by: Prisma's lock file and migrations, Prisma 8's migrations, and Drizzle's journal, or its snapshots since 1.0. */
+const TELLTALES = ["migration_lock.toml", "migration.sql", "migration.json", "_journal.json", "snapshot.json"];
 
 /** The directories that `files` are in, listed as from disk. */
-const listing =
-  (root: string, files: string[]): ListDirEntries =>
-  (path) => {
-    const entries = new Map<string, DirEntry>();
-    const inside = path === root ? "" : `${relative(root, path)}/`;
+function listing(root: string, files: string[]): ListDirEntries {
+  const dirs = new Map<string, Map<string, DirEntry>>();
 
-    for (const file of files.filter((name) => name.startsWith(inside))) {
-      const [name, ...rest] = file.slice(inside.length).split("/");
+  for (const file of files) {
+    for (let [path, isDirectory] = [file, false]; path !== "."; [path, isDirectory] = [dirname(path), true]) {
+      const entries = dirs.get(dirname(path)) ?? new Map<string, DirEntry>();
 
-      entries.set(name, { isDirectory: rest.length > 0, name });
+      dirs.set(dirname(path), entries.set(basename(path), { isDirectory, name: basename(path) }));
     }
+  }
 
-    return [...entries.values()];
-  };
+  return (path) => [...(dirs.get(relative(root, path) || ".")?.values() ?? [])];
+}
 
 /** Every migration folder for Postgres in the checkout at `root` that git does not ignore. Git doesn't look into another worktree inside it either. */
 async function foldersIn(root: string): Promise<string[]> {
   const patterns = TELLTALES.map((name) => `:(glob)**/${name}`);
   const listed = await askGit(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns);
-  // Without those that were deleted: git lists them until that is committed.
-  let files = (listed ?? "").split("\0").filter((file) => file !== "" && existsSync(join(root, file)));
+  // Without those in a hidden folder, and those that were deleted: git lists them until that is committed.
+  let files = (listed ?? "").split("\0").filter((file) => file !== "" && !/(^|[/])[.]/.test(file) && existsSync(join(root, file)));
   const folders: string[] = [];
   const list = (): ListDirEntries => listForPostgres(listing(root, files));
 

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -65,6 +66,29 @@ describe("resolveOriginMigrations", () => {
       mainBranch: { migrations: ["20260101000000_init"], name: "trunk" },
       migrations: ON_ORIGIN,
     });
+  });
+
+  it("knows that the main branch is not on Drizzle Kit 1.0 yet, while the primary checkout is", async () => {
+    const drizzle = new DrizzleMigrationAdapter();
+    const [journal, folder] = [join(main, "drizzle/meta"), join(main, "drizzle/20260101120000_init")];
+    const entries = [{ idx: 0, tag: "0000_init", when: Date.UTC(2026, 0, 1, 12, 0, 0, 5) }];
+
+    mkdirSync(journal, { recursive: true });
+    writeFileSync(join(journal, "_journal.json"), JSON.stringify({ entries }));
+    git(main, "add", "-A");
+    git(main, "commit", "-q", "-m", "init");
+    git(main, "switch", "-q", "-c", "upgrade");
+    rmSync(journal, { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "migration.sql"), "SELECT 1;");
+    git(main, "add", "-A");
+    git(main, "commit", "-q", "-m", "upgrade");
+    await recordBranchDb(main, "upgrade", [], "app_dev_upgrade");
+    const mainBranch = async () => (await resolveOriginMigrations(drizzle, main)).mainBranch;
+
+    expect(await mainBranch()).toEqual({ lacksUpgrade: true, migrations: ["20260101120000_init"], name: "trunk" });
+    git(main, "branch", "-f", "trunk", "upgrade");
+    expect(await mainBranch()).toEqual({ lacksUpgrade: false, migrations: ["20260101120000_init"], name: "trunk" });
   });
 
   it("counts nothing as merged when the main branch is not known, or its migrations can't be read", async () => {

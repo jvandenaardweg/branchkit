@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
+import { DrizzleMigrationAdapter } from "@branchkit/core/adapters/drizzle";
 import { NoneAdapter } from "@branchkit/core/adapters/none";
 import { PrismaMigrationAdapter } from "@branchkit/core/adapters/prisma";
+import { writeFiles } from "@branchkit/core/testing/write-files";
 import type { MergeStart } from "@branchkit/core/worktree-ops";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -1041,6 +1043,74 @@ suite("the start of a branch, and migrations", () => {
       await migrate(db, ["base", "branch"], "20260210000000_key", sql);
       await bringAlong(db);
       expect(await db.merge("branch")).toMatchObject({ conflicts: [], tables: [] });
+    });
+  });
+
+  describe("with Drizzle", () => {
+    const LOG = "drizzle.__drizzle_migrations";
+    const CREATE_LOG = `CREATE SCHEMA drizzle; CREATE TABLE ${LOG} (id serial, hash text, created_at bigint, name text);`;
+    const RAISE = "UPDATE orders SET total = total * 10";
+    const when = Date.UTC(2026, 1, 1, 12, 0, 0, 345);
+    const before = { "0000_raise.sql": RAISE, "meta/_journal.json": JSON.stringify({ entries: [{ idx: 0, tag: "0000_raise", when }] }) };
+    const after = { "20260201120000_raise/migration.sql": RAISE };
+    const totals = (db: MergeDatabases): Promise<unknown> => db.run("start", "SELECT sum(total)::int AS sum FROM orders");
+
+    const both = async (db: MergeDatabases, sql: string): Promise<unknown> =>
+      Promise.all((["base", "branch"] as const).map((which) => db.run(which, sql)));
+
+    /** Merges with nothing but `files` in Drizzle's folder. */
+    async function bringWith(db: MergeDatabases, files: Record<string, string>): Promise<void> {
+      await rm(join(dir, "drizzle"), { force: true, recursive: true });
+      await writeFiles(join(dir, "drizzle"), files);
+      await bringAlong(db, new DrizzleMigrationAdapter());
+    }
+
+    it("does not run a migration again that has another name since Drizzle Kit was upgraded", async () => {
+      const db = await create(`CREATE SCHEMA drizzle; CREATE TABLE ${LOG} (id serial, hash text, created_at bigint);`);
+
+      await both(db, `${RAISE}; INSERT INTO ${LOG} (hash, created_at) VALUES ('one', ${when})`);
+      await bringWith(db, before);
+      expect(await totals(db)).toEqual([{ sum: 82_000 }]);
+
+      // `drizzle-kit up`, and then an older migration with the same words in its name, of a branch that was merged later.
+      const files = { ...after, "20260131120000_raise/migration.sql": "UPDATE orders SET total = total + 1" };
+
+      await both(db, `ALTER TABLE ${LOG} ADD COLUMN name text; UPDATE ${LOG} SET name = '20260201120000_raise'`);
+      await bringWith(db, files);
+      expect(await totals(db)).toEqual([{ sum: 82_000 }]);
+
+      await both(
+        db,
+        `UPDATE orders SET total = total + 1; INSERT INTO ${LOG} (hash, created_at, name) VALUES ('two', 1769860800000, '20260131120000_raise')`
+      );
+
+      await bringWith(db, files);
+      await bringWith(db, files);
+      expect(await totals(db)).toEqual([{ sum: 82_040 }]);
+    });
+
+    it("runs migrations in the order in which they were run, also when one was generated before the other", async () => {
+      const db = await create(CREATE_LOG);
+      const [raise, add] = ["UPDATE orders SET total = total * 2", "UPDATE orders SET total = total + 10"];
+
+      await both(db, `${raise}; INSERT INTO ${LOG} (hash, created_at, name) VALUES ('one', 20260202, '20260202120000_raise')`);
+      await both(db, `${add}; INSERT INTO ${LOG} (hash, created_at, name) VALUES ('two', 20260201, '20260201120000_add')`);
+      await db.run("branch", "UPDATE orders SET total = 7 WHERE id = 1");
+      await bringWith(db, { "20260201120000_add/migration.sql": add, "20260202120000_raise/migration.sql": raise });
+
+      expect(await db.merge("branch")).toMatchObject({
+        conflicts: [],
+        tables: [{ deleted: 0, inserted: 0, table: "orders", updated: 1 }],
+      });
+    });
+
+    it("does not run a migration again when a main branch without the upgrade is checked out once more", async () => {
+      const db = await create(CREATE_LOG);
+
+      await both(db, `${RAISE}; INSERT INTO ${LOG} (hash, created_at, name) VALUES ('one', ${when}, '20260201120000_raise')`);
+      await bringWith(db, after);
+      await bringWith(db, before);
+      expect(await totals(db)).toEqual([{ sum: 82_000 }]);
     });
   });
 

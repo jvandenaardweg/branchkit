@@ -339,9 +339,9 @@ one of the databases can have them twice.
 
 ### Migrations that were skipped
 
-`drizzle-kit migrate` skips a migration that is older than the newest one a database has, without saying so. That happens
-when you merge the code of two branches in another order than you made them. `merge` does tell you, and gives you a command
-that runs it. You need `psql` for that.
+Before version 1.0, `drizzle-kit migrate` skips a migration that is older than the newest one a database has, without saying so.
+That happens when you merge the code of two branches in another order than you made them. `merge` does tell you, and gives you a
+command that runs it. You need `psql` for that.
 
 If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables. The same
 goes for a migration of [another tool than Prisma or Drizzle](prisma-and-drizzle.md#another-migration-tool), because Branchkit

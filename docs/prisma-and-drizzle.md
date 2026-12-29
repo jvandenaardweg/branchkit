@@ -13,8 +13,8 @@ That makes a difference for these commands:
 | [`branchkit merge`](merge.md) and `sync` | Bring rows from one database to the other, also after a migration. | Stop when the tables changed since you made the branch's database. |
 | [`branchkit promote`](promote.md) | Refuses to replace your dev database when the migrations of the branch don't match your main branch. | Warns that it can't check this. |
 
-Branchkit finds your migrations by itself, so there is nothing to add to your project. It knows Prisma 7, Prisma 8 and Drizzle,
-and you keep running your migrations with their own commands.
+Branchkit finds your migrations by itself, so there is nothing to add to your project. It knows Prisma 7, Prisma 8, and
+[Drizzle Kit 1.0 and the versions before it](#versions). You keep running your migrations with their own commands.
 
 ## Check your config once
 
@@ -84,6 +84,8 @@ add-sale compared with base
   Migration  0001_add_sale is new
 ```
 
+Drizzle Kit 1.0 puts the date in that name instead of a number, such as `20261229104215_add_sale`.
+
 A coding agent does all of this by itself. It first asks you which database to use, before it changes your schema.
 
 ## Undo a migration
@@ -105,8 +107,8 @@ Your tables, your rows and the list of migrations are now as they were. The file
 take those out too:
 
 1. Delete the new files of the migration. `git status` lists them.
-2. With Prisma 8 and Drizzle, also put back the files that were there already, with `git checkout -- migrations` for Prisma 8
-   or `git checkout -- drizzle` for Drizzle.
+2. With Prisma 8 and with Drizzle Kit before 1.0, also put back the files that were there already, with
+   `git checkout -- migrations` for Prisma 8 or `git checkout -- drizzle` for Drizzle.
 3. Correct your schema, and make the migration again.
 
 Without a checkpoint, `branchkit reset` [gives the branch a new copy](checkpoints.md#start-again-with-a-fresh-copy) of your
@@ -153,11 +155,14 @@ now](#bring-the-migration-to-your-main-branch).
 Then go back to `fix-tax`, and run `git merge main` there. When git reports a conflict in your schema, solve that one by hand:
 normally you keep the changes of both.
 
-With Prisma 7, that is all. Run `branchkit run -- npx prisma migrate dev`, and it adds only the migration that was missing.
+With Prisma 7 and Drizzle Kit 1.0, that is all. Run `branchkit run -- npx prisma migrate dev` or
+`branchkit run -- npx drizzle-kit migrate`, and it adds only the migration that was missing. When Drizzle Kit 1.0
+stops and says that the two migrations conflict, for example because both add the same column, follow the steps below. The
+command that it prints also deletes the migration that already ran on your dev database.
 
-With Prisma 8 and Drizzle, each migration builds on the one before it, so git also reports conflicts in the files that they
-make. Don't solve those by hand, because the migrations could end up in the wrong order. Take the ones of your main branch, and
-make the migration of `fix-tax` again:
+With Prisma 8 and with Drizzle Kit before 1.0, each migration builds on the one before it, so git also reports conflicts in the
+files that they make. Don't solve those by hand, because the migrations could end up in the wrong order. Take the ones of your
+main branch, and make the migration of `fix-tax` again:
 
 1. If you added SQL of your own to the migration of `fix-tax`, copy it first.
 2. Replace the migrations of `fix-tax` by those of your main branch. If your config names other folders, use those. With
@@ -210,13 +215,32 @@ If you set one yourself with `shadowDatabaseUrl`, all branches use that same one
 migrations at the same time then fail with an error such as `P3006`. Take the setting out if you can, or run them one after the
 other.
 
+### Upgrade to Drizzle Kit 1.0
+
+Drizzle Kit 1.0 keeps each migration in a folder of its own. After you install it, `npx drizzle-kit up` moves the migrations that
+you have into such folders, and that gives them other names. Branchkit knows which ones are the same, so you don't have to upgrade
+all branches at once.
+
+Once your main branch is upgraded, a branch without a new migration only needs `git merge main`, and then an install of your
+packages, such as `npm install`. A branch that does have one gets conflicts in git that way. So on that branch, do the upgrade
+first:
+
+1. Install the same version as on your main branch, and run `npx drizzle-kit up`.
+2. Commit that, and run `git merge main`. The migrations that both branches have are now the same files.
+3. Run `branchkit run -- npx drizzle-kit migrate`.
+
+Once 1.0 has run migrations on a database, don't run any there with an older version. The older version doesn't write down their
+names, and 1.0 then runs them a second time. The same goes for every copy of that database. So when your dev database is on 1.0,
+upgrade an older branch before you run `branchkit new` or `branchkit reset` there. If it happened anyway, `promote` refuses, and
+`merge` still brings over your rows once the migration ran on your dev database.
+
+When 1.0 has run migrations on the database of a branch, and your main branch isn't upgraded yet, `branchkit ls` counts the
+upgrade as a migration that is not on main. `promote` refuses until it is.
+
 ### Versions
 
-We tested this page with Prisma 7.10.1, Prisma 8.0.1 and Drizzle Kit 0.31.11. Prisma 8 itself needs Postgres 15 or newer.
-
-Drizzle Kit 1.0, which is in beta, keeps its migrations in another way. You can use it on a branch, but Branchkit can't read
-its migrations yet. In a folder called `drizzle`, they count as those of [another migration tool](#another-migration-tool). In
-a folder called `migrations`, Branchkit takes them for Prisma's. It then says that they are pending, and `promote` refuses.
+We tested this page with Prisma 7.10.1, Prisma 8.0.1, Drizzle Kit 0.31.11 and Drizzle Kit 1.0.0-rc.6. That last one is a release
+candidate, so 1.0 itself can still turn out different. Prisma 8 needs Postgres 15 or newer.
 
 ### Another migration tool
 

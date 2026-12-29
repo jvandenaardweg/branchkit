@@ -124,6 +124,30 @@ describe("detectMigration", () => {
     }
   });
 
+  it("finds the folders of Drizzle Kit 1.0, also in one that is called as Prisma's, and none for another database", async () => {
+    const root = mkdtempSync(join(tmpdir(), "branchkit-context-"));
+
+    const add = (folder: string, dialect: string): void => {
+      mkdirSync(join(root, folder, "20260101000000_init"), { recursive: true });
+      writeFileSync(join(root, folder, "20260101000000_init", "migration.sql"), "");
+      writeFileSync(join(root, folder, "20260101000000_init", "snapshot.json"), `{ "version": "10", "dialect": "${dialect}" }`);
+    };
+
+    try {
+      // Not taken for Prisma's either.
+      add("cache/migrations", "sqlite");
+      expect(await detectMigration(root)).toEqual({ type: "none" });
+      add("apps/web/db/migrations", "postgres");
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "apps/web/db/migrations", type: "drizzle" });
+      add("db/changes", "postgres");
+      expect(await detectMigration(root)).toEqual({ migrationsPath: "db/changes", type: "drizzle" });
+      expect(await detectMigration(root, "apps/web/db/migrations")).toEqual({ migrationsPath: "apps/web/db/migrations", type: "drizzle" });
+      expect(await detectMigration(root, "cache/migrations")).toEqual({ type: "none" });
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  });
+
   it("tells Prisma 7, Prisma 8 and an upgraded project apart", async () => {
     const prisma7 = { migrationsPath: "prisma/migrations", type: "prisma" } as const;
     const prisma8 = { migrationsPath: "migrations/app", type: "prisma", version: 8 } as const;

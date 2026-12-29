@@ -2,12 +2,12 @@
  * Prisma and Drizzle, for a test that works on a project with the real ones: what their own init writes, how somebody makes a
  * migration with them, and what they say of a database. They are installed in tests/fixtures.
  */
-import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Computer } from "./computer";
 
-interface OrmTool {
+export interface OrmTool {
   /** Fails unless the database that DATABASE_URL leads to is exactly what the code says. */
   check(computer: Computer, path: string, prefix?: string): Promise<void>;
   /** What a new project has, by path. */
@@ -193,12 +193,19 @@ export const customer = pgTable("customer", {
   },
 };
 
-export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle];
+/** Since 1.0, two branches don't write the same file, so there is nothing to settle. */
+const drizzle1: OrmTool = { ...drizzle, fixture: "drizzle-1-app", name: "Drizzle 1", settle: undefined };
 
-/** What `npm install` does in a checkout. */
+export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle, drizzle1];
+
+/** The same project before and after an upgrade that gives the migrations other names. */
+export const DRIZZLE_UPGRADE = { after: drizzle1, before: drizzle };
+
+/** What `npm install` does in a checkout, also over another version. */
 export function installIn(path: string, { fixture }: OrmTool): void {
   const root = join(import.meta.dirname, "..", "..", "..", "..");
 
+  rmSync(join(path, "node_modules"), { force: true });
   symlinkSync(join(root, "tests", "fixtures", fixture, "node_modules"), join(path, "node_modules"));
 }
 

@@ -524,7 +524,7 @@ describe("withCachedApplied", () => {
         return Promise.resolve(applied);
       },
       listMigrationsOnRef: () => Promise.resolve(["on-ref"]),
-      listOnDiskMigrations: () => Promise.resolve(["on-disk"]),
+      listOnDiskMigrations: (dir, nameDir) => Promise.resolve(["on-disk", dir, String(nameDir)]),
       hasMigrationsSource: () => Promise.resolve(true),
       migrationsDir: (dir) => `${dir}/prisma/migrations`,
       readMigrationSql: () => Promise.resolve("SELECT 1;"),
@@ -573,8 +573,28 @@ describe("withCachedApplied", () => {
     expect(cached.migrateCommand).toBe("npx prisma migrate deploy");
     expect(cached.migrationsRelativePath).toBe("prisma/migrations");
     expect(cached.migrationsDir("/wt")).toBe("/wt/prisma/migrations");
-    expect(await cached.listOnDiskMigrations("/wt")).toEqual(["on-disk"]);
+    expect(await cached.listOnDiskMigrations("/wt", "/main")).toEqual(["on-disk", "/wt", "/main"]);
     expect(await cached.listMigrationsOnRef({} as never, "/repo", "origin/HEAD")).toEqual(["on-ref"]);
     expect(await cached.readMigrationSql("/wt", "m1")).toBe("SELECT 1;");
+    expect(await cached.lacksUpgrade?.("/main")).toBe(false);
+  });
+
+  it("knows of an upgrade of the migration tool, also what it does to the migrations of a promote", async () => {
+    const adapter: MigrationAdapter = {
+      ...countingAdapter([]).adapter,
+      lacksUpgrade: (dir, on) => Promise.resolve(dir === "/main" && on?.ref === "trunk"),
+      listAppliedMigrations: (_connector, _database, _dirs, onto) => Promise.resolve(onto?.lacksUpgrade ? ["upgrade"] : []),
+    };
+
+    const cached = withCachedApplied(adapter, "postgres://u@h/base");
+
+    expect(await cached.lacksUpgrade?.("/main", { reader: {} as never, ref: "trunk" })).toBe(true);
+    expect(await cached.lacksUpgrade?.("/main")).toBe(false);
+
+    for (const lacksUpgrade of [true, false]) {
+      const onto = { baseDbName: "base", lacksUpgrade, migrations: [] };
+
+      expect(await cached.listAppliedMigrations(connector, "db", ["/main"], onto)).toEqual(lacksUpgrade ? ["upgrade"] : []);
+    }
   });
 });

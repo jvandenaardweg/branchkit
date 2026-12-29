@@ -1,10 +1,14 @@
 import type { MigrationAdapter } from "./adapters/adapter";
 import type { PgConnector } from "./pg-ports";
+import type { NamingConfig } from "./worktree-naming";
 
 type MigrationState = "ahead" | "behind" | "behind_origin" | "in_sync" | "pending" | "unknown";
 
 export interface MigrationAssessment {
-  /** Applied in the worktree DB but missing from the main checkout on disk — blocks promote. */
+  /**
+   * Applied in the worktree DB but missing from the main checkout on disk — blocks promote. An upgrade of the migration tool
+   * that main lacks is one of these too: what the older version there runs on the new base, the newer one can run once more.
+   */
   ahead: string[];
   /**
    * Subset of `ahead` that is already committed on origin's default branch (as last
@@ -171,9 +175,9 @@ export function assessMigrationStatus({
 export interface MigrationReference {
   /**
    * What is committed on the main branch, when the primary checkout has a branch with a database of its own checked
-   * out: its files are that branch's then. Null or absent when they are what the base goes by.
+   * out: its files are that branch's then. Null or absent when they are what the base goes by. `lacksUpgrade`: as the adapter's.
    */
-  mainBranch?: { migrations: string[]; name: string } | null;
+  mainBranch?: { lacksUpgrade?: boolean; migrations: string[]; name: string } | null;
   /** What is on the primary checkout's disk, for a caller that has read it: the same for every worktree. */
   mainOnDisk?: string[];
   mainWorktreePath: string | null;
@@ -187,17 +191,24 @@ export interface MigrationReference {
  * applied migrations can't be read.
  */
 export async function readMigrationStatus(
-  { connector, migrations }: { connector: PgConnector; migrations: MigrationAdapter },
+  { connector, migrations, naming }: { connector: PgConnector; migrations: MigrationAdapter; naming: Pick<NamingConfig, "baseDbName"> },
   database: string | null,
   worktreePath: string,
   { mainBranch, mainOnDisk, mainWorktreePath, originMigrations }: MigrationReference
 ): Promise<MigrationAssessment> {
-  const journalDirs = mainWorktreePath === null ? [worktreePath] : [worktreePath, mainWorktreePath];
+  // The primary checkout first: what `mainOnDisk` and the others have is named as it is there.
+  const journalDirs = mainWorktreePath === null ? [worktreePath] : [mainWorktreePath, worktreePath];
 
-  const [applied, main, worktreeOnDisk] = await Promise.all([
-    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs),
+  const [main, lacksUpgrade = false] = await Promise.all([
     mainBranch?.migrations ?? mainOnDisk ?? (mainWorktreePath === null ? [] : migrations.listOnDiskMigrations(mainWorktreePath)),
-    migrations.listOnDiskMigrations(worktreePath),
+    mainBranch ? mainBranch.lacksUpgrade : mainWorktreePath !== null && migrations.lacksUpgrade?.(mainWorktreePath),
+  ]);
+
+  const onto = { baseDbName: naming.baseDbName, lacksUpgrade, migrations: main };
+
+  const [applied, worktreeOnDisk] = await Promise.all([
+    database === null ? null : migrations.listAppliedMigrations(connector, database, journalDirs, onto),
+    migrations.listOnDiskMigrations(worktreePath, journalDirs[0]),
   ]);
 
   return assessMigrationStatus({

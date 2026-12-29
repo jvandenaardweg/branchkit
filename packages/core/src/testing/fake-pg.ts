@@ -4,7 +4,7 @@ import type { PgConnector, PgToolRunner, SqlClient } from "../pg-ports";
 type AppliedState = string[] | "missing" | "error";
 
 /** Sentinel values for a DB's drizzle applied-migrations rows in {@link FakePg}. */
-type DrizzleAppliedState = Array<{ created_at: string; hash: string }> | "missing" | "error";
+type DrizzleAppliedState = Array<{ created_at: string; hash: string; name?: string | null }> | "missing" | "error";
 
 /** Reverse of db-catalog's escapeLikePrefix: LIKE pattern back to a literal prefix. */
 function unescapeLikePrefix(pattern: string): string {

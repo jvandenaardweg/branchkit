@@ -34,3 +34,10 @@ overrides:
   "@prisma/config>deepmerge-ts": ^8.0.0
   "@prisma/config>effect": ^3.22.1
   mysql2: ^3.25.0
+
+# Drizzle Kit before 1.0 doesn't say that it reads the project's Drizzle ORM. Without this it gets whichever of the two versions in
+# tests/fixtures pnpm puts first, and refuses the newer one.
+packageExtensions:
+  "drizzle-kit@<1":
+    peerDependencies:
+      drizzle-orm: "*"

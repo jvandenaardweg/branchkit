@@ -24,6 +24,15 @@ export interface PassedOver {
   record: string;
 }
 
+/** What a promote would replace, and the main branch that goes with it. */
+export interface PromoteTarget {
+  baseDbName: string;
+  /** As {@link MigrationAdapter.lacksUpgrade} has it for that branch. */
+  lacksUpgrade: boolean;
+  /** The migrations of that branch. */
+  migrations: string[];
+}
+
 export interface MigrationAdapter {
   /**
    * Whether this adapter enforces the promote guard + snapshot drift checks.
@@ -41,7 +50,7 @@ export interface MigrationAdapter {
    * {@link listOnDiskMigrations} and {@link readMigrationSql}, because
    * {@link ./worktree-migrations.assessMigrationStatus} correlates them by exact string.
    * Prisma stores migration *names*, so this is a direct query; a hash-based tracker
-   * (e.g. Drizzle's `__drizzle_migrations`, which records content hashes) instead needs
+   * (e.g. Drizzle's `__drizzle_migrations`, which records only content hashes before 1.0) instead needs
    * `journalDirs` — worktree roots whose on-disk migration journals may be needed to map
    * hash-tracked applied rows back to migration names (earlier dirs win; rows no journal
    * can name come back as raw hashes). Name-tracked adapters (Prisma) ignore it.
@@ -49,17 +58,31 @@ export interface MigrationAdapter {
    * Invariant: callers comparing two databases' applied lists (e.g. via
    * {@link ./worktree-migrations.missingFrom}) must pass the SAME journalDirs to
    * both calls so both lists live in one namespace.
+   *
+   * With `onto`, as the main branch has to see it once `dbName` is promoted: an upgrade of the tool that it lacks counts as one
+   * more migration, and a migration that the upgraded tool would run again counts as not run.
    */
-  listAppliedMigrations(connector: PgConnector, dbName: string, journalDirs?: readonly string[]): Promise<string[] | null>;
+  listAppliedMigrations(
+    connector: PgConnector,
+    dbName: string,
+    journalDirs?: readonly string[],
+    onto?: PromoteTarget
+  ): Promise<string[] | null>;
   /**
    * Migration names committed on `ref` — same namespace as {@link listOnDiskMigrations}.
    * `[]` when the ref/path is unreadable or the adapter tracks nothing.
    */
   listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]>;
-  /** Migration folder names committed on disk in a worktree (sorted). */
-  listOnDiskMigrations(worktreeDir: string): Promise<string[]>;
   /**
-   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal)
+   * Migration folder names committed on disk in a worktree (sorted). `nameDir`: the worktree root whose names count, for a
+   * tool that gave its migrations other names in an upgrade that is not on every branch yet. The names of
+   * {@link listMigrationsOnRef} are those of its `repoDir` for the same reason.
+   */
+  listOnDiskMigrations(worktreeDir: string, nameDir?: string): Promise<string[]>;
+  /** Whether an upgrade of the tool gave the migration `one` the name `other`, or the other way round. Not there for a tool that never does that. */
+  isRenamed?(one: string, other: string): boolean;
+  /**
+   * Whether the worktree's migrations source (Prisma's directory, Drizzle's journal or folders)
    * exists and is readable. {@link listOnDiskMigrations} returns `[]` both for "no
    * migrations yet" and for a missing/misconfigured path; the promote guard uses this
    * to refuse the latter instead of failing open.
@@ -70,6 +93,11 @@ export interface MigrationAdapter {
    * that runs whatever a database lacks. `journalDirs`: as in {@link listAppliedMigrations}.
    */
   listPassedOver?(connector: PgConnector, dbName: string, names: string[], journalDirs: readonly string[]): Promise<PassedOver[]>;
+  /**
+   * Whether the migrations of the checkout at `repoDir`, or those `on` a git ref of it, are from before an upgrade that changed how
+   * the tool notes what it ran. Not there for a tool that never changed that.
+   */
+  lacksUpgrade?(repoDir: string, on?: { reader: RefTreeReader; ref: string }): Promise<boolean>;
   /** The shell command to apply pending migrations, or `null` when unavailable. */
   readonly migrateCommand: string | null;
   /**
@@ -158,8 +186,8 @@ const SEARCH_MAX_DIRS = 2000;
  * wins; depth/size capped to stay fast on huge trees. Returns the repo-relative path,
  * or null when the repo has none. `listChild` passed to `isMatch` lists entries of a
  * path relative to the directory under consideration, for matchers that need to
- * inspect subdirectories. `isListed`: `list` knows its folders without a disk, so there is
- * nothing to stay fast for, and no folder is too deep or one too many.
+ * inspect subdirectories. `isListed`: `list` has nothing but the folders to look in, so none of
+ * them is too deep, one too many or hidden.
  */
 export async function findRepoDir(
   repoDir: string,
@@ -187,7 +215,7 @@ export async function findRepoDir(
       }
 
       for (const entry of entries) {
-        if (entry.isDirectory && !entry.name.startsWith(".") && !SEARCH_SKIP_DIRS.has(entry.name)) {
+        if (entry.isDirectory && (isListed || !entry.name.startsWith(".")) && !SEARCH_SKIP_DIRS.has(entry.name)) {
           level.push({ name: entry.name, rel: rel ? `${rel}/${entry.name}` : entry.name });
         }
       }

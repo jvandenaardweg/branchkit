@@ -1,8 +1,8 @@
 /**
  * Tier 2 — Drizzle toolchain conformance. Runs the REAL `drizzle-kit migrate` against
  * the container, then asserts the Drizzle adapter maps the resulting
- * `drizzle.__drizzle_migrations` rows (content hash + `created_at` == journal `when`)
- * back to the committed journal tags, and that the full CLI loop behaves on that
+ * `drizzle.__drizzle_migrations` rows (content hash + `created_at` == journal `when`, and
+ * since 1.0 the name of the folder) back to the committed migrations, and that the full CLI loop behaves on that
  * ledger. This is the pin that goes red if a drizzle-kit bump changes the ledger
  * schema or the hash/when the adapter depends on.
  *
@@ -20,7 +20,6 @@ import { containerMajorFor, resolvePgTools } from "./pg-tools-fixture";
 import { stageFixture } from "./toolchain-fixture";
 
 const BASE_DB = "e2e_base";
-const EXPECTED = ["0000_init", "0001_add_gadget"];
 
 const tools = hasDocker() ? resolvePgTools() : null;
 const suite = tools ? describe : describe.skip;
@@ -59,34 +58,41 @@ suite("Drizzle toolchain conformance (real drizzle-kit migrate)", () => {
     rmTmp(tmp);
   });
 
-  it("the adapter maps a real drizzle-kit ledger back to journal tags, and the CLI loop promotes a toolchain-migrated dev DB", async () => {
-    const { repo, runToolchain } = stageFixture("drizzle-app", tmp);
+  it.each([
+    ["drizzle-app", ["0000_init", "0001_add_gadget"]],
+    ["drizzle-1-app", ["20261229150535_init", "20261229150538_add_gadget"]],
+  ])(
+    "the adapter maps a real drizzle-kit ledger back to the migrations of %s, and the CLI loop promotes a toolchain-migrated dev DB",
+    async (fixture, expected) => {
+      const { repo, runToolchain } = stageFixture(fixture, tmp);
 
-    await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
+      await server.run("postgres", `CREATE DATABASE "${BASE_DB}"`);
 
-    // The real toolchain writes drizzle.__drizzle_migrations into base.
-    runToolchain("drizzle-kit", ["migrate"], server.uriFor(BASE_DB));
+      // The real toolchain writes drizzle.__drizzle_migrations into base.
+      runToolchain("drizzle-kit", ["migrate"], server.uriFor(BASE_DB));
 
-    // Conformance pin: hash/when rows resolve to the committed tags, in order.
-    const adapter = new DrizzleMigrationAdapter("drizzle");
-    const connector = createConnector(server.uriFor(BASE_DB));
+      // Conformance pin: the rows resolve to the committed migrations, in order.
+      const adapter = new DrizzleMigrationAdapter("drizzle");
+      const connector = createConnector(server.uriFor(BASE_DB));
 
-    expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(EXPECTED);
-    expect(await adapter.listOnDiskMigrations(repo.root)).toEqual(EXPECTED);
+      expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(expected);
+      expect(await adapter.listOnDiskMigrations(repo.root)).toEqual(expected);
 
-    // Full CLI loop over the toolchain-written ledger.
-    const wt = repo.addWorktree("feat-a");
-    const url = server.uriFor(BASE_DB);
+      // Full CLI loop over the toolchain-written ledger.
+      const wt = repo.addWorktree("feat-a");
+      const url = server.uriFor(BASE_DB);
 
-    expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
+      expect((await cli(["ensure", "--worktree", wt, "--url", url])).code).toBe(0);
 
-    const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
+      const status = parseJsonLine((await cli(["status", "--json", "--worktree", wt, "--url", url])).out);
 
-    expect(status.guarded).toBe(true);
-    expect(status.migrations.state).toBe("in_sync");
-    expect(status.migrations.promotable).toBe(true);
+      expect(status.guarded).toBe(true);
+      expect(status.migrations.state).toBe("in_sync");
+      expect(status.migrations.promotable).toBe(true);
 
-    expect((await cli(["promote", "--yes", "--worktree", wt, "--url", url])).code).toBe(0);
-    expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(EXPECTED);
-  }, 240_000);
+      expect((await cli(["promote", "--yes", "--worktree", wt, "--url", url])).code).toBe(0);
+      expect(await adapter.listAppliedMigrations(connector, BASE_DB, [repo.root])).toEqual(expected);
+    },
+    240_000
+  );
 });
