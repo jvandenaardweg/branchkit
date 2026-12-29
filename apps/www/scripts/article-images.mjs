@@ -1,7 +1,8 @@
-// Makes the image that link previews show for each article, public/og/<slug>.png, for the overview, public/og/blog.png,
-// and for the author's page, public/og/author.png, from their texts in src/blog/articles.ts. Run `pnpm article-images`
-// after adding an article or changing a title or the overview's description, look at the new image and commit it. Needs
-// Google Chrome. With --check, the build fails when an image is missing or has another text.
+// Makes the images that link previews show: public/og.png for the homepage, from its text in src/home/commands.ts, and in
+// public/og one for each article, <slug>.png, for the overview, blog.png, and for the author's page, author.png, from their
+// texts in src/blog/articles.ts. Run `pnpm article-images` after adding an article or changing one of these texts, look at the
+// new image and commit it. With names, such as `pnpm article-images home`, it makes only those. Needs Google Chrome. With
+// --check, the build fails when an image is missing or has another text.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -10,10 +11,12 @@ import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 import { ALL, AUTHOR, BLOG } from "../src/blog/articles.ts";
+import { HERO } from "../src/home/commands.ts";
 
 const { resolve } = createRequire(import.meta.url);
-const FOLDER = join(import.meta.dirname, "../public/og");
+const PUBLIC = join(import.meta.dirname, "../public");
 const base64 = (path) => readFileSync(path).toString("base64");
+const scene = (name) => `url(data:image/webp;base64,${base64(join(import.meta.dirname, `scenes/${name}.webp`))})`;
 
 const font = (name, path) =>
   `@font-face { font-family: ${name}; src: url(data:font/woff2;base64,${base64(resolve(path))}); font-weight: 100 900; }`;
@@ -35,13 +38,21 @@ const STYLE = `
   .overview .author, .article p { display: none; }
   .author img { width: 56px; height: 56px; border-radius: 50%; }
   /* The author's page has a scene and a large photo. */
-  .profile { background: url(data:image/webp;base64,${base64(join(import.meta.dirname, "scenes/road.webp"))}); }
+  .profile { background: ${scene("road")}; }
   .profile canvas { display: none; }
   .profile .text { width: 560px; gap: 20px; }
   .profile .author { order: -1; margin-bottom: 10px; font-size: 0; }
   .profile .author img { width: 112px; height: 112px; }
   .profile h1 { line-height: 1.04; }
   .profile p { font: 400 32px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
+  /* The homepage has its text in the center, above a scene. */
+  .home { background: ${scene("floor")}; }
+  .home :is(canvas, .author) { display: none; }
+  .home .brand { left: 0; right: 0; top: 38px; justify-content: center; font-size: 28px; }
+  .home .brand svg { width: 38px; height: 38px; }
+  .home .text { left: 0; top: 98px; width: 100%; height: auto; gap: 16px; text-align: center; }
+  .home h1 { line-height: 1.06; white-space: pre-line; }
+  .home p { font: 400 27px/1.36 Geist; letter-spacing: -0.015em; color: #b5b4ac; }
 `;
 
 const PAGE = `<!doctype html><style>${STYLE}</style><canvas width="1200" height="630"></canvas>
@@ -121,7 +132,7 @@ async function setText({ look = "article", title, description = "" }) {
   heading.textContent = title.replaceAll(/\b(a|an|the|for|to|of|by|in|on|van|den) /gi, "$1\u00A0");
   await document.fonts.ready;
 
-  for (let size = { article: 68, overview: 108, profile: 64 }[look]; size >= 44; size -= 2) {
+  for (let size = { article: 68, overview: 108, profile: 64, home: 64 }[look]; size >= 44; size -= 2) {
     heading.style.fontSize = `${size}px`;
 
     if (heading.offsetHeight <= 300 && heading.scrollWidth <= heading.clientWidth) {
@@ -146,12 +157,14 @@ function textChunk({ title, description }) {
 }
 
 const images = [
+  { name: "home", look: "home", title: HERO.title.join("\n"), description: HERO.sentence },
   { name: "blog", look: "overview", ...BLOG },
   { name: "author", look: "profile", title: AUTHOR.name, description: AUTHOR.role },
   ...ALL.map(({ slug, title }) => ({ name: slug, title })),
 ];
 
-const pathOf = (name) => join(FOLDER, `${name}.png`);
+const fileOf = (name) => (name === "home" ? "og.png" : `og/${name}.png`);
+const pathOf = (name) => join(PUBLIC, fileOf(name));
 
 if (process.argv.includes("--check")) {
   for (const { name, ...text } of images) {
@@ -160,16 +173,23 @@ if (process.argv.includes("--check")) {
     try {
       image = readFileSync(pathOf(name));
     } catch {
-      throw new Error(`public/og/${name}.png, an image for link previews, is missing. Run \`pnpm article-images\` and commit it.`);
+      throw new Error(`public/${fileOf(name)}, an image for link previews, is missing. Run \`pnpm article-images\` and commit it.`);
     }
 
     if (!image.includes(textChunk(text))) {
-      throw new Error(`public/og/${name}.png has another text than its page. Run \`pnpm article-images\` and commit the new image.`);
+      throw new Error(`public/${fileOf(name)} has another text than its page. Run \`pnpm article-images\` and commit the new image.`);
     }
   }
 
-  console.log("The overview, the author and every article have an image with their text for link previews");
+  console.log("The homepage, the overview, the author and every article have an image with their text for link previews");
 } else {
+  const names = process.argv.slice(2);
+  const unknown = names.find((name) => !images.some((image) => image.name === name));
+
+  if (unknown) {
+    throw new Error(`There is no page ${unknown}. Choose from: ${images.map(({ name }) => name).join(", ")}`);
+  }
+
   // Chrome's software renderer gives the same picture on every computer.
   const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader"] });
 
@@ -178,9 +198,9 @@ if (process.argv.includes("--check")) {
 
     await page.setContent(PAGE);
     await page.evaluate(drawPixels);
-    mkdirSync(FOLDER, { recursive: true });
+    mkdirSync(join(PUBLIC, "og"), { recursive: true });
 
-    for (const { name, ...text } of images) {
+    for (const { name, ...text } of images.filter((image) => !names.length || names.includes(image.name))) {
       if (!(await page.evaluate(setText, text))) {
         throw new Error(`The title of ${name} is too long for its image: ${text.title}`);
       }
@@ -188,7 +208,7 @@ if (process.argv.includes("--check")) {
       const image = await page.screenshot();
 
       writeFileSync(pathOf(name), Buffer.concat([image.subarray(0, -12), textChunk(text), image.subarray(-12)]));
-      console.log(`Made public/og/${name}.png`);
+      console.log(`Made public/${fileOf(name)}`);
     }
   } finally {
     await browser.close();

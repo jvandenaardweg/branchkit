@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import { AGENTS } from "./agents";
-import { REPO } from "./commands";
+import { HERO, REPO } from "./commands";
 import { Demo } from "./demo";
 import { FromBlog } from "./from-blog";
 import drizzle from "./logos/drizzle.svg?inline";
@@ -61,10 +61,10 @@ function Hero() {
     <section className="hero" id="top" aria-labelledby="h-hero">
       <div className="hero-in">
         <h1 id="h-hero">
-          <span>Git branches your code.</span> <span>Branchkit branches your database.</span>
+          <span>{HERO.title[0]}</span> <span>{HERO.title[1]}</span>
         </h1>
         <p className="lede">
-          <span>Free, open source database branching for your local Postgres.</span>{" "}
+          <span>{HERO.sentence}</span>{" "}
           <span>Give every branch or git worktree its own copy, so one AI agent can’t break the others’ work.</span>
         </p>
         <div className="duo">
