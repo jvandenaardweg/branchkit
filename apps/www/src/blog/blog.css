@@ -45,10 +45,10 @@
 .meta { font-size: 16px; color: var(--quiet); } .meta :is(time, .whole) { white-space: nowrap; } .meta i { font-style: normal; }
 .author { flex: none; border-radius: 50%; }
 .strip .name { white-space: nowrap; } .strip .name b { font-size: 17px; } .by b { font-weight: 500; color: var(--ink); } .by b a { padding-block: 10px; }
-.blog :is(.fig, .written-by, .meta, .over, .tale) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
+.blog :is(.fig, .written-by, .meta, .over) a { color: var(--ink); text-decoration: underline #6d6d67 1px; text-underline-offset: 4px; }
 /* The name at the top of an article is calmer: its line only shows with a mouse on it. */
 .blog .strip .name a { text-decoration-color: transparent; }
-@media (hover: hover) { .blog :is(.fig, .written-by, .meta, .over, .tale, .strip .name) a:hover { text-decoration-color: currentColor; } }
+@media (hover: hover) { .blog :is(.fig, .written-by, .meta, .over, .strip .name) a:hover { text-decoration-color: currentColor; } }
 
 /* ---------- The picture of an article: complete and in color right away. A tap on it opens the article. ---------- */
 .cover { max-width: 640px; margin: auto; } .cover .num text { font: 500 15px var(--sans); }
