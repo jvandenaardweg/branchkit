@@ -14,7 +14,7 @@ declare const __BRANCHKIT_SKILL__: string | undefined;
 export function skillMarkdown(): string {
   return typeof __BRANCHKIT_SKILL__ === "string"
     ? __BRANCHKIT_SKILL__
-    : readFileSync(join(import.meta.dirname, "..", "skill", "SKILL.md"), "utf8");
+    : readFileSync(join(import.meta.dirname, "..", "skills", "branchkit", "SKILL.md"), "utf8");
 }
 
 export const skillPath = (home: string): string => join(home, ".claude", "skills", "branchkit", "SKILL.md");

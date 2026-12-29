@@ -3,7 +3,7 @@ paths:
   - "README.md"
   - "docs/**"
   - "apps/cli/README.md"
-  - "apps/cli/skill/**"
+  - "apps/cli/skills/**"
   - "apps/www/**"
 ---
 

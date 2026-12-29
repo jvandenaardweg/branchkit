@@ -1,7 +1,7 @@
 # apps/cli
 
-The `branchkit` CLI. What each command does for its user is in `README.md`, what an agent is told in `skill/SKILL.md`. Most
-files say at the top what they are for.
+The `branchkit` CLI. What each command does for its user is in `README.md`, what an agent is told in
+`skills/branchkit/SKILL.md`. Most files say at the top what they are for.
 
 ## What goes where
 
