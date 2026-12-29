@@ -105,7 +105,8 @@ The overview has `public/og/blog.png`, with its description and without the auth
 `pnpm article-images` makes them all, and the one of the homepage (it needs Google Chrome). With the name of an image, such as
 `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's
 description, look at the new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file.
+`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file
+and the command that the page is about, from `COMMANDS` in the script.
 
 ## The docs
 
@@ -129,7 +130,8 @@ time and its time zone.
 The squares at the top are those of the blog in gray, so that the two look different.
 
 Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
-add it to `pages.ts`, give it a route next to the others in `src/routes` and list it in `public/index.md`. Then run `pnpm article-images` for its image. The
+add it to `pages.ts`, give it a route next to the others in `src/routes` and list it in `public/index.md`. Then add its command to
+`COMMANDS` in `scripts/article-images.mjs` and run `pnpm article-images` for its image. The
 tests fail when a file has no page, or when a link or its heading doesn't exist.
 
 ## Fonts
