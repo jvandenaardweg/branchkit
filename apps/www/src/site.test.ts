@@ -151,7 +151,7 @@ describe("a page", () => {
     ]);
 
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
     const links = [...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id);
     const headings = [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
 
@@ -259,7 +259,7 @@ describe("a page", () => {
     const html = await render("/nowhere");
 
     expect(html).toContain("This page doesn’t exist.");
-    expect(html).toContain("<title>Branchkit</title>");
+    expect(html).toContain("<title>Page not found | Branchkit</title>");
     expect(html).not.toContain("canonical");
 
     // Without a script too, there is a way on.
@@ -370,15 +370,49 @@ describe("the docs", () => {
     }
 
     // The menu has every page, and says which one this is.
-    const [, menu] = html.match(/<nav class="doc-menu"(.*?)<\/nav>/) ?? [];
+    const [, menu] = html.match(/<nav class="doc-menu fades"(.*?)<\/nav>/) ?? [];
 
     expect([...menu.matchAll(/<a href="(.*?)"/g)].map(([, href]) => href)).toEqual(ALL_PAGES.map((other) => other.path));
     expect(menu.match(/<a href="([^"]*)" aria-current="page">/)?.[1]).toBe(path);
     // What the contents link to is there.
-    const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
+    const [, contents] = html.match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
 
     // A smaller heading is not in the contents.
-    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
+    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([
+      ...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id),
+      // How to install it is only at the end of the first page.
+      ...(page === PAGES.start ? ["h-close"] : []),
+    ]);
+  });
+
+  it("keep code in the contents as code", async () => {
+    const [, contents] = (await htmlOf("/docs/clean-up")).match(/<nav class="graph fades"(.*?)<\/nav>/) ?? [];
+
+    expect(contents).toContain("<span>Let <code>new</code> clean up by itself</span>");
+  });
+
+  it("let a sentence from a terminal go on below itself, and not a line with columns", async () => {
+    const lineOf = (html: string, text: string) => html.match(new RegExp(`<span class="(line[^"]*)"[^>]*>(?:<span[^>]*>)?${text}`))?.[1];
+    const html = await htmlOf("/docs/find-branches");
+
+    expect(lineOf(html, "├─ ● shop_dev_add_sale")).toBe("line columns");
+    expect(lineOf(html, "Not listed:")).toBe("line");
+    // What starts to the right goes on to the right of that.
+    expect(await htmlOf("/docs/json-output")).toContain('<span class="line" style="--starts:1ch">');
+  });
+
+  it("link to every command from the top of the part about its JSON", () => {
+    const [, part] = source("json-output.md").match(/\n## What each command prints\n(.*?)\n## /s) ?? [];
+    const [top, ...groups] = part.split("\n### ");
+
+    const commands = groups.flatMap((group) =>
+      [...group.matchAll(/^#### (.*)$/gm)].flatMap(([, heading]) =>
+        [...heading.matchAll(/`(.*?)`/g)].map(([, command]) => `${command} #${heading.replaceAll(/[^\w -]/g, "").replaceAll(" ", "-")}`)
+      )
+    );
+
+    expect(commands.length).toBeGreaterThan(30);
+    expect([...top.matchAll(/\[`(.*?)`\]\((.*?)\)/g)].map(([, command, link]) => `${command} ${link}`)).toEqual(commands);
   });
 
   it("only link to pages, headings and files that exist, as do the articles", async () => {
@@ -427,7 +461,10 @@ describe("the docs", () => {
   it("have tables that name the column of each cell, and a heading in every row", async () => {
     const html = await htmlOf("/docs/json-output");
 
-    expect(html).toContain('<tr><th scope="row"><span><code class="whole">USAGE</code></span></th><td data-name="What it means">');
+    expect(html).toContain(
+      '<tr><th scope="row"><span><code><span class="whole">USAGE</span></code></span></th><td data-name="What it means">'
+    );
+
     expect(html).toMatch(/<tr class="group"><th scope="row"><span><strong>Your Postgres/);
   });
 

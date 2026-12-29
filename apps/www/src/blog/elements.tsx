@@ -1,10 +1,11 @@
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { ICONS } from "../home/drawing";
 import { External } from "../home/parts";
 import { $ } from "../home/stage";
 import { useCopy } from "./use-copy";
+import { useMore } from "./use-more";
 
 const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -15,16 +16,18 @@ const CopyIcon = ({ name }: { name: "copy" | "link" }) => (
 
 /**
  * A block of code, which Shiki already colored (highlight.ts). The button copies it as it is written, without the line breaks that a
- * narrow screen adds. What a terminal prints is not there to copy.
+ * narrow screen adds. What a terminal prints is not there to copy. Where that is too wide, Safari only scrolls it with the keyboard
+ * when it can have the focus.
  */
 function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<"pre"> & { "data-lang"?: string }) {
   const id = useId();
+  const { part, more } = useMore<HTMLPreElement>();
   const { result, copy } = useCopy("Copying did not work. The text is selected, so you can copy it yourself.");
   const output = lang === "ansi" || lang === "text";
 
   return (
-    <div className={output ? "code out not-prose" : "code not-prose"}>
-      <pre {...pre} id={id}>
+    <div className={output ? "code out not-prose" : "code not-prose"} data-more={more}>
+      <pre {...pre} id={id} tabIndex={more ? 0 : undefined} ref={part}>
         {children}
       </pre>
       {!output && (
@@ -49,15 +52,35 @@ function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<
   );
 }
 
-/** A name in the text, such as add-sale, stays on one line, and so does something short. A command may go on at the next word. */
-const InlineCode = ({ children, ...code }: ComponentPropsWithoutRef<"code">) => (
-  <code className={typeof children === "string" && (!children.includes(" ") || children.length < 12) ? "whole" : undefined} {...code}>
-    {children}
-  </code>
-);
+/** From how many letters on a word can be longer than a line on a phone, such as the path of a file. */
+const LONG = 24;
+
+/**
+ * A name in the text, such as add-sale, stays on one line, and so does something short. A command may go on at the next word, never in the
+ * middle of an option.
+ */
+function InlineCode({ children, ...code }: ComponentPropsWithoutRef<"code">) {
+  // Shiki made the ones in a block of code.
+  if (typeof children !== "string") {
+    return <code {...code}>{children}</code>;
+  }
+
+  const words = children.length < 12 ? [children] : children.split(" ");
+
+  return (
+    <code {...code}>
+      {words.map((word, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span className={word.length > LONG ? "long" : "whole"}>{word}</span>
+        </Fragment>
+      ))}
+    </code>
+  );
+}
 
 /** A heading with a link to itself on its left, which shows when you point at the heading. A click on it also copies its address. */
-const heading = (Tag: "h2" | "h3") =>
+const heading = (Tag: "h2" | "h3" | "h4") =>
   function Heading({ id, children }: { id: string; children: ReactNode }) {
     const { result, copy } = useCopy();
 
@@ -83,4 +106,4 @@ const TextLink = ({ href, children }: { href: string; children: ReactNode }) =>
   href.startsWith("http") ? <External href={href}>{children}</External> : <a href={href}>{children}</a>;
 
 /** What the parts of a text look like, in an article and in the docs. */
-export const MARKDOWN = { a: TextLink, code: InlineCode, pre: Code, h2: heading("h2"), h3: heading("h3") };
+export const MARKDOWN = { a: TextLink, code: InlineCode, pre: Code, h2: heading("h2"), h3: heading("h3"), h4: heading("h4") };

@@ -137,7 +137,7 @@ export const PAGES = {
     title: "JSON output and error codes | Branchkit docs",
     description:
       "What every Branchkit command prints with --json, its exit codes, and what each error code means, for scripts and coding agents.",
-    updated: "2026-12-29T13:45:00+01:00",
+    updated: "2026-12-29T14:10:00+01:00",
   },
   commands: {
     path: "/docs/commands",

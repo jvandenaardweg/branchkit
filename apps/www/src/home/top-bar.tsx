@@ -45,7 +45,7 @@ const Product = ({ home, open }: { home: boolean; open: boolean }) =>
 
 const DOC_PAGES: { href: string; icon: keyof typeof ICONS; name: string; text: string }[] = [
   { href: "/docs", icon: "prompt", name: "Get started", text: "Install it, or let your coding agent do it." },
-  { href: "/docs/ai-agents", icon: "bot", name: "With AI agents", text: "A real session, and what you can ask your agent." },
+  { href: "/docs/ai-agents", icon: "bot", name: "AI agents", text: "A real session, and what you can ask your agent." },
   { href: "/docs/merge", icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
   { href: "/docs/commands", icon: "page", name: "Every command", text: "All commands and options." },
 ];

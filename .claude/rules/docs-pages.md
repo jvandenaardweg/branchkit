@@ -58,7 +58,7 @@ Somebody who does the normal thing should be able to read from the top and stop 
   marks every command that can lose data.
 - **Don't fold text closed**, so that somebody who searches in the page finds it.
 - **A `json` block has one field per line.** A command whose output is shown that way ends with `| jq`.
-- **In `docs/json-output.md`, every command is a `####` heading with a block for its keys.** The CLI tests read those.
+- **In `docs/json-output.md`, every command is a `####` heading with a block for its keys**, and has a link in the list above them. The tests read those.
 
 ## Facts
 
