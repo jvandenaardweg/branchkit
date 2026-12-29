@@ -19,7 +19,7 @@ const page = built("index.html")
 
 const markdown = readFileSync(new URL("public/index.md", root), "utf-8").replaceAll("`", "");
 
-const facts = [/Apache-[\d.]+/].map((fact) => {
+const facts = [/Apache-[\d.]+/, /\d+ or newer/].map((fact) => {
   const [found] = page.match(fact) ?? [];
 
   if (!found) {

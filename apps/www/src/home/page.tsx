@@ -41,8 +41,8 @@ function Section({ id, title, sub, children }: { id: string; title: ReactNode; s
   );
 }
 
-/** A picture with a command under it. */
-function Card({ picture, command, children }: { picture: ReactNode; command: string; children: ReactNode }) {
+/** A picture with a command under it. `more` is a link to the page of the docs about it. */
+function Card({ picture, command, more, children }: { picture: ReactNode; command: string; more?: ReactNode; children: ReactNode }) {
   return (
     <li className="cell card">
       {picture}
@@ -51,6 +51,7 @@ function Card({ picture, command, children }: { picture: ReactNode; command: str
           <code>{command}</code>
         </h3>
         <p>{children}</p>
+        {more && <p className="more">{more}</p>}
       </div>
     </li>
   );
@@ -86,13 +87,22 @@ function Hero() {
   );
 }
 
-function Step({ picture, title, own, children }: { picture: ReactNode; title: ReactNode; own?: boolean; children: ReactNode }) {
+interface StepProps {
+  picture: ReactNode;
+  title: ReactNode;
+  own?: boolean;
+  more?: ReactNode;
+  children: ReactNode;
+}
+
+function Step({ picture, title, own, more, children }: StepProps) {
   return (
     <li className={own ? "cell card own" : "cell card"}>
       {picture}
       <div>
         <h3>{title}</h3>
         <p>{children}</p>
+        {more && <p className="more">{more}</p>}
       </div>
     </li>
   );
@@ -195,13 +205,21 @@ function Keep() {
   return (
     <Section id="keep" title="See what a branch changed. Then merge it." sub="Review the data your agent changed, just like its code.">
       <ul className="cards">
-        <Card picture={<CheckPicture />} command="branchkit check">
+        <Card
+          picture={<CheckPicture />}
+          command="branchkit check"
+          more={<a href="/docs/find-branches#check-which-database-your-app-really-uses">How to check your app</a>}
+        >
           Asks Postgres which database your running app uses.
         </Card>
-        <Card picture={<DiffPicture />} command="branchkit diff add-sale">
+        <Card
+          picture={<DiffPicture />}
+          command="branchkit diff add-sale"
+          more={<a href="/docs/compare-databases">How to compare a branch</a>}
+        >
           Shows what the branch changed, down to a single row.
         </Card>
-        <Card picture={<MergePicture />} command="branchkit merge add-sale">
+        <Card picture={<MergePicture />} command="branchkit merge add-sale" more={<a href="/docs/merge">How to merge a branch’s data</a>}>
           Experimental. Brings only the rows the branch changed into your dev database. The rest stays.
         </Card>
       </ul>
@@ -227,11 +245,13 @@ function Cli() {
   );
 }
 
-/** Two texts in one place: the answer to the agent's question decides which one shows. The place fits both, so nothing moves. */
+/**
+ * Two texts in one place: the answer to the agent's question decides which one shows. The place fits both, so nothing moves.
+ * The space between them doesn't show. It is for programs that read only the text of the page, which get both.
+ */
 const Either = ({ own, shared }: { own: string; shared: string }) => (
   <span className="either">
-    <span className="if-own">{own}</span>
-    <span className="if-shared">{shared}</span>
+    <span className="if-own">{own}</span> <span className="if-shared">{shared}</span>
   </span>
 );
 
@@ -258,7 +278,11 @@ function Agents() {
             shared="Every branch on one database. What one agent changes, the others have to live with."
           />
         </Step>
-        <Step picture={<OneFailsPicture />} title={<Either own="One can fail." shared="One fails, all stop." />}>
+        <Step
+          picture={<OneFailsPicture />}
+          title={<Either own="One can fail." shared="One fails, all stop." />}
+          more={<a href="/docs/checkpoints">How to save a checkpoint</a>}
+        >
           <Either
             own="It goes back to its checkpoint and tries again. The others never notice."
             shared="Going back would also undo the work of the others."

@@ -29,8 +29,8 @@ If you'd rather do it yourself, the next three steps are all you need.
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, git and a local Postgres. The script also adds a skill, which teaches your coding agent
-to use Branchkit. [Install and update](install.md) says what else the script does.
+You need macOS or Linux, git and a local Postgres 13 or newer. The script also adds a skill, which teaches your coding
+agent to use Branchkit. [Install and update](install.md) says what else the script does.
 
 ## Set up your project
 

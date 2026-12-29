@@ -141,6 +141,9 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .steps .card > div { padding: 14px 44px 48px; }
 .steps .card h3 { font-size: clamp(17px, 6.4cqi, 24px); line-height: 1.25; letter-spacing: -.024em; }   /* the longest title fits on one line, except on very small screens */
 .steps .card p { margin-top: 12px; font-size: clamp(16px, 6cqi, 17.5px); line-height: 1.55; }
+/* The link to the docs. In a row, the links are at the same height, however long the text above them is. */
+.cards .card .more { margin-top: 0; padding-top: 18px; } .card .more a { padding-block: 12px; }
+@media (min-width: 1000px) { .card:has(.more), .card:has(.more) > div { display: flex; flex-direction: column; } .card:has(.more) > div { flex: 1; } .cards .card .more { margin-top: auto; } .card:has(.more) .pic { flex: none; } }
 .own { --panel: var(--green); --line: var(--green); --ink: #fff; --quiet: #e4f5eb; --wire: #6db996; --wait: #46a47b; }
 
 /* ---------- One-line rows ---------- */
@@ -346,7 +349,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .said-head { container-type: inline-size; display: flex; gap: 10px; padding: 12px 42px 12px 20px; border-bottom: 1px solid var(--edge); }
 .said-head b { font-weight: 400; white-space: nowrap; }
 /* Always on one line, so a narrow panel shows less of the sentence. Screen readers get all of it. */
-@container (max-width: 449px) { .most { display: none; } } @container (max-width: 299px) { .said-head b { font-size: 15px; } } @container (max-width: 251px) { .more { display: none; } } @container (max-width: 179px) { .said-head b { font-size: 14px; } }
+@container (max-width: 449px) { .most { display: none; } } @container (max-width: 299px) { .said-head b { font-size: 15px; } } @container (max-width: 251px) { .said-head .more { display: none; } } @container (max-width: 179px) { .said-head b { font-size: 14px; } }
 .said-head svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--leaf); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .said-body { padding: 16px 20px 18px; }
 .said-text { display: block; font-size: 14.5px; line-height: 1.6; letter-spacing: -.02em; color: #d9d8d1; white-space: pre-wrap; overflow-wrap: anywhere; }
