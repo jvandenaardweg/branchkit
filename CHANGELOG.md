@@ -5,7 +5,7 @@
 
 ### Bug Fixes
 
-* **cli:** say how to keep rails tests off your dev data ([#266](https://github.com/jvandenaardweg/branchkit/issues/266)) ([8dc84db](https://github.com/jvandenaardweg/branchkit/commit/8dc84dbb9b6ee9ed0c6e410baa23975f8b90bda7))
+* **cli:** `branchkit new` and `branchkit use-base` now warn that Rails runs your tests on `DATABASE_URL`, where they replace the rows, and show the line for `config/database.yml` that prevents it ([#266](https://github.com/jvandenaardweg/branchkit/issues/266)) ([8dc84db](https://github.com/jvandenaardweg/branchkit/commit/8dc84dbb9b6ee9ed0c6e410baa23975f8b90bda7))
 
 ## [0.11.0](https://github.com/jvandenaardweg/branchkit/compare/v0.10.0...v0.11.0) (2026-12-29)
 
