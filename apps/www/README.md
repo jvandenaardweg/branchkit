@@ -150,8 +150,9 @@ of the docs.
 curl -H "Accept: text/markdown" https://branchkit.dev/docs/merge
 ```
 
-A page that isn't under `/blog` or `/docs` needs two more lines: one in `runWorkerFirst` in `cloudflare.config.ts` and one
-with `Vary: Accept` in `public/_headers`. The tests fail without them.
+Every new page needs a Markdown version, with a route of its own next to that of the page. Only the pages under `/docs` share
+one. A page that isn't under `/blog` or `/docs` also needs a place in the sitemap, a line in `runWorkerFirst` in
+`cloudflare.config.ts` and one with `Vary: Accept` in `public/_headers`. The build or the tests fail when one of these is missing.
 
 The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
 (`describedby`) and to the docs in Markdown (`service-doc`).

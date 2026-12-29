@@ -1,6 +1,6 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
 // when it misses an article, a page of the docs or the page about Branchkit, or when the build didn't write the sitemap, the feed or the markdown version of a page.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { ABOUT } from "../src/about/about.ts";
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, FEED_PATH } from "../src/blog/articles.ts";
@@ -8,7 +8,8 @@ import { ALL_PAGES, fileOf } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
-const built = (path) => readFileSync(new URL(`.cloudflare/output/v1/workers/default/assets/${path}`, root), "utf-8");
+const assets = new URL(".cloudflare/output/v1/workers/default/assets/", root);
+const built = (path) => readFileSync(new URL(path, assets), "utf-8");
 
 const page = built("index.html")
   .split("<")
@@ -36,13 +37,27 @@ if (missing.length > 0) {
 
 // A page that moved or is gone.
 for (const [, path] of markdown.matchAll(/\(https:\/\/branchkit\.dev\/([^)]+\.md)\)/g)) {
-  if (!existsSync(new URL(`.cloudflare/output/v1/workers/default/assets/${path}`, root))) {
+  if (!existsSync(new URL(path, assets))) {
     throw new Error(`public/index.md links to ${SITE}/${path}, which the build doesn't write`);
   }
 }
 
 const sitemap = built("sitemap.xml");
 const feed = built(FEED_PATH.slice(1));
+
+// Every page, also one of a new kind. The tests check that the Worker runs for what is in the sitemap.
+for (const file of readdirSync(assets, { recursive: true }).filter((name) => name.endsWith(".html"))) {
+  const path = file.replace(/(index)?\.html$/, "");
+
+  if (!existsSync(new URL(`${path || "index"}.md`, assets))) {
+    throw new Error(`/${path} has no markdown version. Give it a route for /${path}.md, next to that of the page.`);
+  }
+
+  if (!sitemap.includes(`<loc>${SITE}/${path}</loc>`)) {
+    throw new Error(`The sitemap misses /${path}`);
+  }
+}
+
 const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), heading: `# ${title}` }));
 
 const docs = ALL_PAGES.map((doc) => ({
@@ -68,7 +83,7 @@ for (const { path, heading } of [...articles, ...docs, ...others]) {
 
   // It has the addresses of the pictures too.
   for (const [, picture] of built(`${path.slice(1)}.md`).matchAll(/!\[[^\]]*\]\((\S+)/g)) {
-    if (!existsSync(new URL(`.cloudflare/output/v1/workers/default/assets${picture.replace(SITE, "")}`, root))) {
+    if (!existsSync(new URL(picture.replace(`${SITE}/`, ""), assets))) {
       throw new Error(`${path}.md has the picture ${picture}, which the build should write`);
     }
   }
