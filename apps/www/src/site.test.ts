@@ -84,7 +84,9 @@ describe("a page", () => {
     const [, steps] = html.match(/<section id="start".*?<ol class="cards" role="list">(.*?)<\/ol>/s) ?? [];
 
     expect([...steps.matchAll(/<code>branchkit (\w+)/g)].map(([, command]) => command)).toEqual(["init", "new", "run"]);
-    expect(html).toMatch(/<footer class="cell foot"><span>Branchkit<\/span><nav aria-label="Footer">(?:<a .*?<\/a>)+<\/nav><\/footer>/);
+    const [, links] = html.match(/<footer class="cell foot"><span>Branchkit<\/span><nav aria-label="Footer">(.*?)<\/nav><\/footer>/) ?? [];
+
+    expect(links).toContain('<a href="/blog">Blog</a>');
   });
 
   it("has links in the top bar that work without a script", async () => {
