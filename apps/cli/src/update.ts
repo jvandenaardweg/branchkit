@@ -264,7 +264,7 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
 
   if (program === null) {
     if (isProgram()) {
-      throw new CodedError(`branchkit ${release.version} has no program for this system — nothing was changed`, { code: "UPDATE_FAILED" });
+      throw new CodedError(`branchkit ${release.version} has no version for this system — nothing was changed`, { code: "UPDATE_FAILED" });
     }
 
     await installForNode(release, staging);
@@ -288,7 +288,7 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
     swap(staging, "branchkit.cjs");
 
     return {
-      notes: ["Branchkit is a program of its own now: it needs no Node any more, and has pg_dump and pg_restore in it"],
+      notes: ["Branchkit needs no Node any more, and has pg_dump and pg_restore in it"],
       updated: true,
     };
   }
@@ -300,7 +300,7 @@ async function replaceWith(release: Release, staging: string): Promise<{ notes: 
     await installForNode(release, staging);
   }
 
-  return { notes: [`the program that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
+  return { notes: [`the version that needs no Node does not start here (${problem}), so this is still the version for Node`], updated };
 }
 
 /** Remove the folders of installs and updates that were killed: over a day old, and with nothing in them but what those put there. */

@@ -161,7 +161,7 @@ Get started, in your project:
     rmSync(join(home, ".local"), { recursive: true });
     const { err } = install({ programs: { node: "exit 127", uname: ON_MAC } });
 
-    expect(err).toContain("branchkit install: the program for this system does not start here. Branchkit can run on Node.js 22");
+    expect(err).toContain("branchkit install: the ready-made Branchkit does not start on this system. Branchkit can run on Node.js 22");
   });
 
   it("keeps the installed one when the download is not the file it should be", () => {
@@ -279,12 +279,12 @@ if (process.argv[2] === "skill") { console.error("error: no room"); process.exit
     [
       "an old Node",
       { programs: { node: 'case "$1" in -p) echo 20 ;; *) echo v20.1.0 ;; esac' } },
-      "there is no program for this system. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: v20.1.0",
+      "there is no ready-made Branchkit for this system. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: v20.1.0",
     ],
     [
       "no Node",
       { programs: { node: "exit 127" } },
-      "there is no program for this system. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: none",
+      "there is no ready-made Branchkit for this system. Branchkit can run on Node.js 22 or newer here (https://nodejs.org), found: none",
     ],
     ["a download that fails", { script: SCRIPT.replace("download/v", "nowhere/v") }, "the download failed, so nothing was changed."],
   ])("installs nothing with %s", (_case, given: Given, message) => {

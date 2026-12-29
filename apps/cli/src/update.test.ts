@@ -401,7 +401,7 @@ describe("installRelease, with a program for this system", () => {
     const damaged = Object.fromEntries(Object.keys(release.programs).map((system) => [system, "0".repeat(64)]));
 
     await expect(installRelease({ ...release, programs: damaged })).rejects.toThrow("did not match its checksum");
-    await expect(installRelease({ ...release, programs: {} })).rejects.toThrow("no program for this system");
+    await expect(installRelease({ ...release, programs: {} })).rejects.toThrow("no version for this system");
     releases.addProgram("#!/bin/sh\nexit 1\n");
     await expect(installRelease(await fetchLatest())).rejects.toThrow("does not start (it does not say its version)");
 
