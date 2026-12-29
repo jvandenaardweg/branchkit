@@ -11,7 +11,7 @@ import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
 const GUIDES = `${REPO}/blob/main/docs`;
 
 /** An arrow, for a link that opens in a new tab. */
-const Out = () => (
+export const Out = () => (
   <svg className="out" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M8 16 16 8M9.500 8H16v6.500" />
   </svg>
@@ -107,9 +107,10 @@ interface Shown {
 
 /**
  * The bar on top of every page. Product and the button to install open a menu. The other words are links. Docs has a menu too, only for a mouse
- * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
+ * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on, and
+ * a page that doesn't exist has none.
  */
-export function TopBar({ path }: { path: string }) {
+export function TopBar({ path }: { path?: string }) {
   const home = path === "/";
   const { box, button, open, setOpen } = useDisclosure<HTMLDivElement, HTMLElement>();
   const [shown, setShown] = useState<Shown>({});
@@ -122,7 +123,7 @@ export function TopBar({ path }: { path: string }) {
     timer.current = window.setTimeout(then, ms);
   };
 
-  const place = home ? "header" : "blog-header";
+  const place = home ? "header" : path ? "blog-header" : "lost-header";
 
   const show = (next: Shown, opener: HTMLElement) => {
     clearTimeout(timer.current);
@@ -241,7 +242,7 @@ export function TopBar({ path }: { path: string }) {
               {drop("Docs", "quarters", <Docs />)}
             </li>
             <li>
-              <a href="/blog" aria-current={path === "/blog" ? "page" : path.startsWith("/blog/") ? "true" : undefined}>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : path?.startsWith("/blog/") ? "true" : undefined}>
                 Blog
                 <Sign />
               </a>

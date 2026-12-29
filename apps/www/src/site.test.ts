@@ -199,6 +199,11 @@ describe("a page", () => {
     expect(html).toContain("This page doesn’t exist.");
     expect(html).toContain("<title>Branchkit</title>");
     expect(html).not.toContain("canonical");
+
+    // Without a script too, there is a way on.
+    for (const href of ["/", "/blog"]) {
+      expect(html).toContain(`<a class="cell exit" href="${href}">`);
+    }
   });
 
   it("shows the library on the dev server only", async () => {

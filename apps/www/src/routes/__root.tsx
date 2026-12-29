@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
 import geistMono from "../assets/fonts/GeistMono.woff2?url";
+import { NotFoundPage } from "../home/not-found";
 
 import "../styles/app.css";
 import "../home/home.css";
@@ -27,19 +28,8 @@ export const Route = createRootRoute({
     scripts: [{ children: LOAD_FONTS }],
   }),
   component: RootDocument,
-  notFoundComponent: NotFound,
+  notFoundComponent: NotFoundPage,
 });
-
-function NotFound() {
-  return (
-    <main className="lost">
-      <h1>This page doesn’t exist.</h1>
-      <a className="btn" href="/">
-        Go to the homepage
-      </a>
-    </main>
-  );
-}
 
 function RootDocument() {
   return (

@@ -15,6 +15,9 @@ drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a scrip
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
+`not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
+makes this page for every such visit, with status 404.
+
 `top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
@@ -126,8 +129,9 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
-Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
+The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
 
@@ -139,11 +143,18 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
 | `blog-header` | the top bar of the pages under `/blog` and `/docs`, and its menus. Until December 2026 this was `prompt-blog` |
+| `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
 | `blog`, `docs` | the end of the pages under `/blog`, and of those under `/docs` |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
-Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
+
+## Counting visits
+
+Cloudflare's Web Analytics shows page views, which sites visitors come from and how fast the pages load for them. It is turned on
+in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
+in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
 
 ## Keeping our own tests out of the numbers
 
@@ -159,6 +170,7 @@ In Playwright, add it to the end of the browser's normal user agent, with the `u
 
 To leave the tests out, query Cloudflare's GraphQL API for `httpRequestsAdaptiveGroups` with
 `userAgent_notlike: "%branchkit-test%"` in the filter. The Free plan allows one day per query.
+Web Analytics can't filter on the user agent, so a test in a real browser counts there as a visit.
 
 ## Develop
 
