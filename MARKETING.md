@@ -41,10 +41,10 @@ with it.
 > database per git branch or worktree, data included, so you and your AI agents can change, diff and merge data back without
 > breaking each other’s work.
 >
-> Save a checkpoint before a risky change, and go back to it if things go wrong. See which tables, columns and rows are
-> different, and merge the changed rows back when you want to keep them. Merging is still experimental. Branchkit uses the
-> Postgres server you already run, version 13 through 19, also in Docker, on macOS and Linux. It is made for local development,
-> not for production.
+> Each clone is a full copy on the Postgres server you already run, and your env file points to it. Change what you like there,
+> and save a checkpoint before a risky migration. Diff it with your dev database to see which tables, columns and rows are
+> different, and merge the rows you want to keep. Your AI agents get a skill that teaches them to do the same, and to ask you
+> before they touch your shared database. For local development with Postgres 13 through 19, on macOS and Linux.
 
 ## Write a post
 
