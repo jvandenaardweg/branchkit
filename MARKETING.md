@@ -17,7 +17,8 @@ we write.
 
 ## Describe it
 
-Take the longest one that fits.
+Take the longest one that fits. Each one repeats the one before it and adds something, so when you change one, change the others
+with it.
 
 **A tagline**
 
@@ -30,19 +31,20 @@ Take the longest one that fits.
 
 **A short description**, for most places
 
-> Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch or
-> worktree can have its own copy of your database, data included, which you and your AI agents can change, diff and merge back
-> without breaking each other’s work.
+> Branchkit is free, open source database branching for your local Postgres. It’s a command-line tool that clones your dev
+> database per git branch or worktree, data included, so you and your AI agents can change, diff and merge data back without
+> breaking each other’s work.
 
 **A longer description**, for a catalogue
 
-> Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch or
-> worktree can have its own copy of your database, data included. You and your AI agents can work on several branches at the
-> same time, and a migration on one doesn’t break the code on the others.
+> Branchkit is free, open source database branching for your local Postgres. It’s a command-line tool that clones your dev
+> database per git branch or worktree, data included, so you and your AI agents can change, diff and merge data back without
+> breaking each other’s work.
 >
-> Save a checkpoint before a risky change, see which tables, columns and rows are different, and merge the changed rows back
-> when you want to keep them. Merging is still experimental. Branchkit uses the Postgres server you already run, version 13
-> through 19, also in Docker, on macOS and Linux. It is made for local development, not for production.
+> Save a checkpoint before a risky change, and go back to it if things go wrong. See which tables, columns and rows are
+> different, and merge the changed rows back when you want to keep them. Merging is still experimental. Branchkit uses the
+> Postgres server you already run, version 13 through 19, also in Docker, on macOS and Linux. It is made for local development,
+> not for production.
 
 ## Write a post
 
@@ -61,9 +63,9 @@ This is a full post, for readers of any kind. Its title:
 
 And its text:
 
-> [Branchkit](https://branchkit.dev) is a free, open source command-line tool that brings database branching to your local
-> Postgres. Every git branch or worktree can have its own copy of your database, data included, which you and your AI agents can
-> change, diff and merge back without breaking each other’s work.
+> [Branchkit](https://branchkit.dev) is free, open source database branching for your local Postgres. It’s a command-line tool
+> that clones your dev database per git branch or worktree, data included, so you and your AI agents can change, diff and merge
+> data back without breaking each other’s work.
 >
 > Git gives every branch its own version of the code, but on most computers all those branches still share one development
 > database. A git worktree has its own files, but it uses that same database too. So when you run a migration on one branch, the
