@@ -128,7 +128,6 @@ const join = (parts: string[]) => `${parts.join("\n\n")}\n`;
 
 /** The address of the markdown of an article. */
 const addressOf = ({ slug }: Article) => SITE + markdownPath(articlePath(slug));
-const STORY = AUTHOR.story.join(`[${AUTHOR.company.name}](${AUTHOR.company.url})`);
 
 /** What the card of an article says. */
 const card = (article: Article) =>
@@ -148,7 +147,7 @@ export function articleMarkdown(article: Article, text: typeof import("*.mdx")) 
     `From ${url}`,
     ...blocks(content, url),
     `## Written by ${AUTHOR.name}`,
-    STORY,
+    AUTHOR.story,
     "## Read next",
     [
       ...nextAfter(article, ALL).map((other) => `- [${other.title}](${addressOf(other)}): ${other.summary}`),
@@ -164,7 +163,7 @@ export const authorMarkdown = () =>
     `# ${AUTHOR.name}`,
     `${AUTHOR.role} · [GitHub](${AUTHOR.url}) · [LinkedIn](${AUTHOR.linkedin})`,
     `From ${SITE}${AUTHOR_PATH}`,
-    STORY,
+    AUTHOR.story,
     ...ALL.map(card),
   ]);
 
