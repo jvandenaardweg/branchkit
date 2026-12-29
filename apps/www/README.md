@@ -244,6 +244,10 @@ pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
 ```
 
+A deploy takes up to a minute to reach every server of Cloudflare. In that time a new page can ask a server for a script that only
+the new version has. `src/client.tsx` starts a page only once all of its scripts are there, so a reader keeps the prerendered page. A
+page that is new itself can still answer with a 404 in that minute.
+
 ### Telling search engines
 
 A deploy also tells Bing and other search engines which pages have a new text, through
