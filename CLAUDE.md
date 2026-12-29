@@ -92,8 +92,8 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
   only one sentence fits, use the first. In a first announcement it is "a new, free and open source command-line tool".
 
   > Branchkit is a free, open source command-line tool that brings database branching to your local Postgres. Every git branch
-  > or worktree can have its own copy of your database, data included, so you and your AI agents can work on several branches at
-  > once without breaking each other’s work. When a branch is done, you can see what changed and merge its data back.
+  > or worktree can have its own copy of your database, data included, which you and your AI agents can change, diff and merge
+  > back without breaking each other’s work.
 
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
   the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
