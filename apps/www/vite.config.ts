@@ -4,6 +4,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import { docs } from "./docs-md.ts";
 import { articles } from "./mdx.ts";
 
 export default defineConfig({
@@ -11,6 +12,7 @@ export default defineConfig({
   server: { allowedHosts: [".local"] },
   plugins: [
     articles,
+    docs(),
     tailwindcss(),
     // `viteEnvironment: { name: "ssr" }` hands TanStack Start's SSR/server-entry code to
     // the Cloudflare Workers runtime (workerd) instead of Node.

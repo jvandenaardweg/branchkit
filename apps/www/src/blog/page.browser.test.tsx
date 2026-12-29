@@ -381,7 +381,6 @@ describe("the contents of an article", () => {
 
     // The bar itself, halfway over the bottom edge.
     scrollBy({ top: bar.getBoundingClientRect().top - innerHeight + 20, behavior: "instant" });
-    // The page hears of the scroll a moment later.
     await expect.poll(position).toBe("relative");
     scrollTo({ top: 0, behavior: "instant" });
     // While the bar moves up, the list has only the room below it.

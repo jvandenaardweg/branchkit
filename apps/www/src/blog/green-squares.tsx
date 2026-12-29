@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { $, $$, attempt } from "../home/stage";
 import { paint, squaresAround, squaresOf } from "./squares";
-import type { AroundPile, Box, Pile, Square } from "./squares";
+import type { AroundPile, Box, Color, Pile, Square } from "./squares";
 
 /** How long it takes until all squares are there, in milliseconds. */
 const TAKES = 1100;
@@ -22,8 +22,13 @@ function textsOf(place: HTMLElement): Box[] {
   });
 }
 
+interface Look {
+  slug?: string;
+  color?: Color;
+}
+
 /** The squares for a canvas as large as it is now. */
-function squaresFor(canvas: HTMLCanvasElement, slug?: string) {
+function squaresFor(canvas: HTMLCanvasElement, { slug, color }: Look) {
   const { left, top, width, height } = canvas.getBoundingClientRect();
   const place = canvas.parentElement as HTMLElement;
   const inCanvas = (box: Box) => ({ left: box.left - left, top: box.top - top, right: box.right - left, bottom: box.bottom - top });
@@ -36,11 +41,11 @@ function squaresFor(canvas: HTMLCanvasElement, slug?: string) {
     return squaresAround({ pile: pile as AroundPile, width, photo, line: below.top });
   }
 
-  return squaresOf({ slug, pile: pile as Pile, width, height, texts: textsOf(place).map(inCanvas) });
+  return squaresOf({ slug, color, pile: pile as Pile, width, height, texts: textsOf(place).map(inCanvas) });
 }
 
 /** Draws the squares. They come in once, when the canvas comes into view. */
-function start(canvas: HTMLCanvasElement, slug?: string) {
+function start(canvas: HTMLCanvasElement, look: Look) {
   const context = canvas.getContext("2d");
 
   // Some browsers don't let a page draw, against tracking. The page is complete without the squares.
@@ -61,7 +66,7 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
   const measure = () => {
     const { width, height } = canvas.getBoundingClientRect();
 
-    squares = squaresFor(canvas, slug);
+    squares = squaresFor(canvas, look);
     canvas.width = Math.round(width * devicePixelRatio);
     canvas.height = Math.round(height * devicePixelRatio);
     context.scale(devicePixelRatio, devicePixelRatio);
@@ -113,12 +118,12 @@ function start(canvas: HTMLCanvasElement, slug?: string) {
 
 /**
  * Green squares in the corner of a card, here and on the homepage, and at the top of an article, behind the text. Every article has its own.
- * Without a slug they come off the photo of the author, on the author's page.
+ * Without a slug they come off the photo of the author, on the author's page. At the top of a page of the docs they are gray.
  */
-export function GreenSquares({ slug }: { slug?: string }) {
+export function GreenSquares({ slug, color }: Look) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
-  useEffect(() => attempt("squares", () => start(canvas.current as HTMLCanvasElement, slug)), [slug]);
+  useEffect(() => attempt("squares", () => start(canvas.current as HTMLCanvasElement, { slug, color })), [slug, color]);
 
   return <canvas ref={canvas} aria-hidden="true" />;
 }

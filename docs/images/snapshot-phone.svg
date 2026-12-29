@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="486" viewBox="0 0 350 486" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<rect x=".5" y=".5" width="349" height="485" rx="8" fill="#151514" stroke="#2a2a28" stroke-width="1"/>
+<g font-family="Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">
+<rect x="12" y="20" width="108" height="84" rx="8" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M12 40h108"/>
+<circle cx="23" cy="30" r="2.2" fill="#5a5953" stroke="none"/>
+<circle cx="32" cy="30" r="2.2" fill="#5a5953" stroke="none"/>
+<circle cx="41" cy="30" r="2.2" fill="#5a5953" stroke="none"/>
+<rect x="24" y="52" width="23.3" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<rect x="54.3" y="52" width="23.3" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<rect x="84.6" y="52" width="23.3" height="38" rx="3" fill="#151514" stroke="#5a5953"/>
+<path stroke="#f1f0ea" d="M120 62H192"/>
+<rect x="192" y="24" width="76" height="76" rx="10" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#f1f0ea" d="M211 51A19 6.5 0 0 1 249 51A19 6.5 0 0 1 211 51V73A19 6.5 0 0 0 249 73V51M211 58.3A19 6.5 0 0 0 249 58.3M211 65.7A19 6.5 0 0 0 249 65.7"/>
+<circle cx="120" cy="62" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<circle cx="192" cy="62" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="66" y="124" font-size="13" fill="#9c9b94" stroke="none">your app</text>
+<text x="276" y="60" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">main</text>
+<text x="276" y="77" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">database</text>
+<path stroke="#f1f0ea" d="M230 100V190M225 181L230 188L235 181"/>
+<text x="216" y="154" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">only the changed rows</text>
+<rect x="192" y="190" width="76" height="76" rx="10" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#f1f0ea" d="M211 217A19 6.5 0 0 1 249 217A19 6.5 0 0 1 211 217V239A19 6.5 0 0 0 249 239V217M211 224.3A19 6.5 0 0 0 249 224.3M211 231.7A19 6.5 0 0 0 249 231.7"/>
+<circle cx="230" cy="100" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="180" y="226" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">snapshot</text>
+<text x="180" y="243" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">idle copy</text>
+<path stroke="#2fbf7d" d="M230 266C230 310 60 300 60 350"/>
+<path stroke="#2fbf7d" d="M230 266C230 310 175 300 175 350"/>
+<path stroke="#2fbf7d" d="M230 266C230 310 290 300 290 350"/>
+<rect x="24" y="350" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M42 375.6A18 6.1 0 0 1 78 375.6A18 6.1 0 0 1 42 375.6V396.4A18 6.1 0 0 0 78 396.4V375.6M42 382.5A18 6.1 0 0 0 78 382.5M42 389.5A18 6.1 0 0 0 78 389.5"/>
+<circle cx="60" cy="350" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="60" y="444" font-size="13" fill="#f1f0ea" stroke="none">add-sale</text>
+<text x="60" y="461" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<rect x="139" y="350" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M157 375.6A18 6.1 0 0 1 193 375.6A18 6.1 0 0 1 157 375.6V396.4A18 6.1 0 0 0 193 396.4V375.6M157 382.5A18 6.1 0 0 0 193 382.5M157 389.5A18 6.1 0 0 0 193 389.5"/>
+<circle cx="175" cy="350" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="175" y="444" font-size="13" fill="#f1f0ea" stroke="none">new-cart</text>
+<text x="175" y="461" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<rect x="254" y="350" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M272 375.6A18 6.1 0 0 1 308 375.6A18 6.1 0 0 1 272 375.6V396.4A18 6.1 0 0 0 308 396.4V375.6M272 382.5A18 6.1 0 0 0 308 382.5M272 389.5A18 6.1 0 0 0 308 389.5"/>
+<circle cx="290" cy="350" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<text x="290" y="444" font-size="13" fill="#f1f0ea" stroke="none">fix-tax</text>
+<text x="290" y="461" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<circle cx="230" cy="266" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<text x="76" y="298" font-size="13" fill="#f1f0ea" stroke="none">a full copy</text>
+</g>
+</svg>

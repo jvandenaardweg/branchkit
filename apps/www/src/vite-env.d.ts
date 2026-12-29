@@ -10,3 +10,9 @@ declare module "*.mdx" {
   export default Text;
   export const contents: import("./blog/contents").Part[];
 }
+
+/** A page of /docs, made by docs-md.ts. */
+declare module "*.md" {
+  export { contents, default } from "*.mdx";
+  export const heading: string;
+}

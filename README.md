@@ -34,7 +34,7 @@ curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
 You need macOS or Linux, git and a local Postgres. You can
-[read the script first](apps/cli/install.sh), and [uninstall](apps/cli/README.md#uninstall) later.
+[read the script first](apps/cli/install.sh), and [uninstall](https://branchkit.dev/docs/install#uninstall-branchkit) later.
 
 ## Get started
 
@@ -57,7 +57,7 @@ Say yes to its git hook: then your env file follows when you switch branches. Wi
 run `branchkit new` in the worktree instead.
 
 When you're done with the branch, `branchkit rm` drops its database. You can
-[merge your changes back](docs/commands.md#bring-the-data-back) first.
+[merge your changes back](https://branchkit.dev/docs/merge) first.
 
 ## Use it with AI agents
 
@@ -76,11 +76,11 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Documentation
 
-- [Everyday commands](docs/commands.md): undo a bad migration, compare a branch, clean up
-- [Merge the data of a branch](docs/merge.md): bring the data of several branches together
-- [AI agents](docs/ai-agents.md): what the skill does, and how to share it with your team
-- [Working without worktrees](apps/cli/README.md#branches-without-worktrees): switching branches in one folder
-- [Full reference](apps/cli/README.md): every command and setting, and the known limits
+- [Get started](https://branchkit.dev/docs): the first commands, and where to read on
+- [Switch branches](https://branchkit.dev/docs/switch-branches): work in one folder, without worktrees
+- [Merge the data of a branch](https://branchkit.dev/docs/merge): bring the data of several branches together
+- [AI agents](https://branchkit.dev/docs/ai-agents): what the skill does, and how to share it with your team
+- [Every command](https://branchkit.dev/docs/commands): what each one does, with its options
 
 ## Contributing
 

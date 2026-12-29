@@ -1,8 +1,9 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it misses an article, or when the build didn't write the sitemap, the feed or the markdown version of a page of the blog.
-import { readFileSync } from "node:fs";
+// when it misses an article or the docs, or when the build didn't write the sitemap, the feed or the markdown version of a page.
+import { existsSync, readFileSync } from "node:fs";
 
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, FEED_PATH } from "../src/blog/articles.ts";
+import { ALL_PAGES, fileOf, PAGES } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -34,21 +35,32 @@ if (missing.length > 0) {
 
 const sitemap = built("sitemap.xml");
 const feed = built(FEED_PATH.slice(1));
-const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), title }));
+const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), heading: `# ${title}` }));
 
-for (const { path, title } of [...articles, { path: AUTHOR_PATH, title: AUTHOR.name }]) {
+const docs = ALL_PAGES.map((doc) => ({
+  path: doc.path,
+  heading: readFileSync(new URL(`../../docs/${fileOf(doc)}`, root), "utf-8").split("\n", 1)[0],
+}));
+
+/** The start page of the docs links to the others. */
+const linked = new Set([...articles.map(({ path }) => path), PAGES.start.path]);
+
+for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, heading: `# ${AUTHOR.name}` }]) {
   const url = SITE + path;
 
-  if (!built(`${path.slice(1)}.md`).startsWith(`# ${title}\n`)) {
+  if (!built(`${path.slice(1)}.md`).startsWith(`${heading}\n`)) {
     throw new Error(`The build should write ${path}.md. Does it have a route?`);
   }
 
-  if (path !== AUTHOR_PATH && !markdown.includes(`${url}.md`)) {
+  if (linked.has(path) && !markdown.includes(`${url}.md`)) {
     throw new Error(`public/index.md should link to ${url}.md`);
   }
 
-  if (path !== AUTHOR_PATH && !feed.includes(`<link>${url}</link>`)) {
-    throw new Error(`The build should write ${FEED_PATH} with ${url}`);
+  // It has the addresses of the pictures too.
+  for (const [, picture] of built(`${path.slice(1)}.md`).matchAll(/!\[[^\]]*\]\((\S+)/g)) {
+    if (!existsSync(new URL(`.cloudflare/output/v1/workers/default/assets${picture.replace(SITE, "")}`, root))) {
+      throw new Error(`${path}.md has the picture ${picture}, which the build should write`);
+    }
   }
 
   if (!sitemap.includes(`<loc>${url}</loc>`)) {
@@ -56,4 +68,12 @@ for (const { path, title } of [...articles, { path: AUTHOR_PATH, title: AUTHOR.n
   }
 }
 
-console.log("public/index.md matches the homepage, and the sitemap has every article and the author, which are there in markdown too");
+for (const { path } of articles) {
+  if (!feed.includes(`<link>${SITE}${path}</link>`)) {
+    throw new Error(`The build should write ${FEED_PATH} with ${SITE}${path}`);
+  }
+}
+
+console.log(
+  "public/index.md matches the homepage, and the sitemap has every article, the author and every page of the docs, which are there in markdown too"
+);

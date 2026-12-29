@@ -383,7 +383,7 @@ We tested this with two Claude Code agents at the same time, both in a worktree 
 - Both apps worked, each on its own port and its own database.
 - `shop_dev` still had its old columns.
 
-Codex starts a worktree without a branch. We ran `branchkit new` in such a worktree ourselves, and it works. If an agent’s sandbox can’t reach your Postgres, Branchkit says so, and its reference has [the setting for Codex](https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/README.md#agent-skill).
+Codex starts a worktree without a branch. We ran `branchkit new` in such a worktree ourselves, and it works. If an agent’s sandbox can’t reach your Postgres, Branchkit says so, and its docs have [the setting for Codex](/docs/ai-agents#if-your-agent-cant-reach-postgres).
 
 <H3 id="prune">Delete the copies of worktrees that are gone</H3>
 
@@ -393,7 +393,7 @@ A database stays when its worktree goes, also when you didn’t remove the folde
 branchkit prune
 ```
 
-It lists the databases whose worktree or branch is gone, and asks before it deletes them. Read that list first, because there’s no backup of what’s only in those copies. An agent has to ask you too before it runs this. The copies you made with `createdb` aren’t on the list.
+It lists [the databases whose worktree or branch is gone](/docs/clean-up), and asks before it deletes them. Read that list first, because there’s no backup of what’s only in those copies. An agent has to ask you too before it runs this. The copies you made with `createdb` aren’t on the list.
 
 <H2 id="compare">Setting up a worktree by hand and with Branchkit</H2>
 
