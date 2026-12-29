@@ -113,7 +113,7 @@ The [author page](https://branchkit.dev/blog/author) has more.
 | Picture | Size | Use it for |
 |---|---|---|
 | [Share image](https://branchkit.dev/og.png) | 1200 × 630 | The cover of a post |
-| [Terminal](marketing/terminal.png) | 3200 × 1800 | A screenshot |
+| [Terminal](https://branchkit.dev/screenshots/terminal.png) | 3200 × 1800 | A screenshot |
 | [Icon](https://branchkit.dev/favicon.svg) | SVG, any size | A logo |
 | [Icon as PNG](https://branchkit.dev/apple-touch-icon.png) | 180 × 180 | A logo, where an SVG isn’t accepted |
 
