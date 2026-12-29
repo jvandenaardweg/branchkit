@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+  BRANCH_BASE_KEY,
   BRANCH_DB_KEY,
   BRANCH_ID_KEY,
   branchById,
@@ -146,7 +147,7 @@ export async function readRepoId(commonDir: string): Promise<string | null> {
 export interface WorktreeIdentityInfo extends WorktreeIdentity {
   /** In the primary checkout, the database recorded for the branch it is on ({@link recordBranchDb}); null while that works on the base. */
   branchDb: string | null;
-  /** This linked worktree uses the base on purpose ({@link recordBaseChoice}). */
+  /** This linked worktree, or in the primary checkout its branch, uses the base on purpose ({@link recordBaseChoice}). */
   choseBase: boolean;
   /** The git dir all worktrees of the clone share. */
   commonDir: string;
@@ -170,7 +171,9 @@ export async function readWorktreeIdentity(worktreePath: string): Promise<Worktr
   return {
     branch: location.branch,
     branchDb: own?.dbName ?? null,
-    choseBase: !isPrimary && existsSync(join(location.gitDir, BASE_CHOICE_FILE)),
+    choseBase: isPrimary
+      ? own === null && records.get(location.branch ?? "")?.choseBase === true
+      : existsSync(join(location.gitDir, BASE_CHOICE_FILE)),
     commonDir: location.commonDir,
     isPrimary,
     path: location.root,
@@ -182,15 +185,38 @@ export async function readWorktreeIdentity(worktreePath: string): Promise<Worktr
   };
 }
 
-const baseChoiceFile = async (worktreePath: string): Promise<string> => join((await gitLocation(worktreePath)).gitDir, BASE_CHOICE_FILE);
+/** Where the choice for the base is: a file for a linked worktree, and a variable of the branch in the primary checkout, null when that is on none. */
+async function baseChoiceAt(worktreePath: string): Promise<{ file: string } | { variable: string | null }> {
+  const { branch, commonDir, gitDir } = await gitLocation(worktreePath);
 
-/** The linked worktree at `worktreePath` uses the base from now on, and that is no question any more. */
-export async function recordBaseChoice(worktreePath: string): Promise<void> {
-  await writeFile(await baseChoiceFile(worktreePath), "");
+  if (gitDir !== commonDir) {
+    return { file: join(gitDir, BASE_CHOICE_FILE) };
+  }
+
+  return { variable: branch && `branch.${branch}.${BRANCH_BASE_KEY}` };
+}
+
+/** The linked worktree at `worktreePath`, or the branch in the primary checkout there, uses the base from now on, and that is no question any more. False when a branch can't be given that (a sandboxed agent): it is on the base anyhow. */
+export async function recordBaseChoice(worktreePath: string): Promise<boolean> {
+  const place = await baseChoiceAt(worktreePath);
+
+  if ("file" in place) {
+    await writeFile(place.file, "");
+
+    return true;
+  }
+
+  return place.variable !== null && (await writeConfig(worktreePath, ["--replace-all", place.variable, "true"]));
 }
 
 export async function forgetBaseChoice(worktreePath: string): Promise<void> {
-  await rm(await baseChoiceFile(worktreePath), { force: true });
+  const place = await baseChoiceAt(worktreePath);
+
+  if ("file" in place) {
+    await rm(place.file, { force: true });
+  } else if (place.variable !== null) {
+    await writeConfig(worktreePath, ["--unset-all", place.variable]);
+  }
 }
 
 /** 12 random base32 characters. */
@@ -334,7 +360,7 @@ async function scanLiveWorktrees(repoDir: string): Promise<LiveWorktree[]> {
 
 /** The records in the clone's git config, by branch: also of branches that are gone. Throws when it can't be read. */
 async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): Promise<Map<string, BranchRecord>> {
-  const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY})$`;
+  const keys = String.raw`^branch\..*\.(${BRANCH_ID_KEY}|${BRANCH_DB_KEY}|${BRANCH_BASE_KEY})$`;
 
   const [commonDir, stdout] = await Promise.all([
     knownCommonDir ?? readCommonDir(repoDir),
@@ -364,6 +390,8 @@ async function readAllBranchRecords(repoDir: string, knownCommonDir?: string): P
       const [dbName = null, recordedAs = null] = value.split(" ");
 
       records.set(branch, { ...record, dbName, recordedAs });
+    } else if (variable === BRANCH_BASE_KEY) {
+      records.set(branch, { ...record, choseBase: true });
     } else if (isBranchId(value)) {
       records.set(branch, { ...record, ids: [...record.ids, `${value}@${clone}`] });
     }

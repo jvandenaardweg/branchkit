@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -309,6 +309,22 @@ describe("what is done to one that is there", () => {
     expect(await here()).toMatchObject({ state: "undecided" });
     await chooseBase(context, await here());
     expect(await here()).toMatchObject({ dbName: null, state: "primary" });
+    expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
+  });
+
+  it("choosing the base points the env files there, also when git's config can't be written", async () => {
+    git("switch", "-q", "-c", "feat");
+    writeFileSync(join(repo, ".env"), `DATABASE_URL=${urlOf("shop_dev_feat")}\n`);
+    const checkout = await here();
+
+    chmodSync(join(repo, ".git"), 0o500);
+
+    try {
+      expect(await chooseBase(context, checkout)).toMatchObject({ isRemembered: false });
+    } finally {
+      chmodSync(join(repo, ".git"), 0o700);
+    }
+
     expect(env(repo)).toBe(`DATABASE_URL=${urlOf("shop_development")}\n`);
   });
 

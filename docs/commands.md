@@ -14,7 +14,7 @@ the one your main branch uses.
 | `new [branch]` | Make the database of the branch when it isn't there yet, and [point the env files to it](env-files.md#what-new-changes-in-your-env-files). Drops data only with [`auto-prune`](clean-up.md#let-new-clean-up-by-itself). |
 | `new --from <branch>` | The same, but [start with a copy](checkpoints.md#start-from-another-branch) of another branch's database. |
 | `run <command>` | [Start a command](env-files.md) on the database of this branch, with or without a `--` before it. In the folder you cloned it [starts again](switch-branches.md#switch-to-another-branch) when you switch branches. |
-| `use-base` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. |
+| `use-base` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. In the folder you cloned, it does that [for the branch](switch-branches.md#branches-that-dont-need-a-database). |
 | `env` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. |
 
 ## Look

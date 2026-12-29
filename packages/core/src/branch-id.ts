@@ -16,10 +16,15 @@ export const BRANCH_ID_KEY = "branchkitid";
  */
 export const BRANCH_DB_KEY = "branchkitdb";
 
+/** The variable for a branch that stays on the base in the primary checkout, as `use-base` chose. A copy with `git branch -c` stays there too. */
+export const BRANCH_BASE_KEY = "branchkitbase";
+
 export const isBranchId = (value: string): boolean => /^br_[a-z0-9]{12}$/.test(value);
 
 /** What the git config has on a branch. */
 export interface BranchRecord {
+  /** It uses the base on purpose in the primary checkout. */
+  choseBase?: true;
   /** The database recorded for the primary checkout, also on a copy of the branch it was made for: {@link holdersOf} tells. */
   dbName: string | null;
   /**

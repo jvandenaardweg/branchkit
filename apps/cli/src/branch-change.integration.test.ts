@@ -600,7 +600,11 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
 
       expect(envFile()).toBe(before);
       expect((await cli(["rm", "--yes", "--worktree", repo])).out).toContain("nothing to drop");
-      expect(await databaseOfRun()).toMatchObject({ database: null, err: "" });
+
+      expect(await databaseOfRun()).toMatchObject({
+        database: null,
+        err: expect.stringMatching(/^warning: feature\/a has no database of its own, so it works on the base database [^\n]*$/),
+      });
     }, 60_000);
 
     it("promote and merge go by what is on the main branch, not by the files in the folder", async () => {
@@ -686,7 +690,12 @@ suite("a branch that is renamed or switched, against a real Postgres", () => {
       await json("new", "--worktree", repo);
       git(repo, "branch", "-c", "feature/a", "other");
       expect(await switchTo("other")).toContain("branchkit: other uses shop_development.");
-      expect(await databaseOfRun()).toEqual({ database: null, err: "" });
+
+      expect(await databaseOfRun()).toEqual({
+        database: null,
+        err: expect.stringMatching(/^warning: other has no database of its own, so it works on the base database [^\n]*$/),
+      });
+
       expect((await cli(["status", "--worktree", repo])).out).toContain("works on the base database");
       git(repo, "switch", "-q", "feature/a");
       git(repo, "branch", "-q", "-D", "other");

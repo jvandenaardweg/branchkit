@@ -8,13 +8,13 @@ import { messageOf, RefusalError } from "@branchkit/core/errors";
 import { chooseBase, createBranchDb } from "../actions/branch-db";
 import { familyAt, strays } from "../actions/env-files";
 import { checkoutOf, runTag } from "../connections";
-import { type EnvContext, locateRepo, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
+import { baseByFiles, type EnvContext, locateRepo, mainBranch, placeOf, type RepoPlace, savedEnvContext, withContext } from "../context";
 import { onBaseLines, otherBranchLines, otherSettings } from "../env-owner";
 import { envFor, familyOf, isLibpqTool, lookForEnvFiles, type LookedAt } from "../env-refs";
 import { folderOf, type Globals, type Io, print, progress } from "../io";
 import { escaped } from "../output/text";
 import { runCommand, runInPrimary } from "../run-command";
-import { decidedDb, envWarnings, pointBack, reportMade, reportRedirect, withTarget } from "./target";
+import { decidedDb, envWarnings, pointBack, reportMade, reportRedirect, sameBranch, withTarget } from "./target";
 
 /** The variables that lead a command started here to `dbName`. `known`: its program, and what the caller has read already. */
 async function branchEnv(
@@ -98,6 +98,30 @@ async function leftBehind(
   };
 }
 
+/**
+ * Says that the branch in the primary checkout works on the base, for who forgot `new`. Not where nobody can have forgotten it: on
+ * the main branch or a detached HEAD, after `use-base`, and in a project without a base.
+ */
+async function warnOnBase(globals: Globals & { place: RepoPlace }, io: Io): Promise<void> {
+  const { identity } = globals.place;
+  const { branch, choseBase } = identity;
+
+  if (branch === null || choseBase) {
+    return;
+  }
+
+  const [main, base] = await Promise.all([mainBranch(globals.place), baseByFiles(globals, globals.place)]);
+
+  // `new` refuses while git doesn't say which branch is the main one.
+  if (main !== null && branch !== main && base !== null) {
+    io.err(
+      escaped(
+        `warning: ${branch} has no database of its own, so it works on the base database ${base}. \`${sameBranch("new", globals)}\` gives it one, \`${sameBranch("use-base", globals)}\` keeps it on the base without this warning`
+      )
+    );
+  }
+}
+
 /** What `command` gets that is led to `dbName` by `env`. */
 function commandEnv(env: Record<string, string>, dbName: string, command: string): NodeJS.ProcessEnv {
   // Unless the user named it: lets `check` recognize its connections on a server in a container.
@@ -113,6 +137,7 @@ function commandEnv(env: Record<string, string>, dbName: string, command: string
  * An app finds the base in its env file. `psql` and the like read none, and would go to the database that is called like the user.
  */
 async function baseEnv(globals: Globals & { place: RepoPlace }, io: Io, [command]: string[]): Promise<NodeJS.ProcessEnv> {
+  await warnOnBase(globals, io);
   const left = await leftBehind(globals, io, command);
 
   if (left !== null) {
