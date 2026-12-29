@@ -3,7 +3,7 @@
 A command works on the branch you're on. Where it says `[branch]`, you can name another branch and stay where you are: `branchkit status add-sale`. For `run`, `env`, `use-base` and
 `checkpoint`, write that as `--worktree add-sale`. When no folder has the branch checked out, you can still name it for `status`, `diff`, `merge`, `sync`, `protect` and `rm`.
 
-`branchkit help <command>` explains one command. In what the program prints, "the base" is your dev database.
+`branchkit help <command>` explains one command. In what Branchkit prints, "the base" is your dev database.
 
 ## Start
 

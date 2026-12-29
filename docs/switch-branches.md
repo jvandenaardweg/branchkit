@@ -123,7 +123,7 @@ worktree to the database of the branch it is on now. It makes that when there is
   (PATH="$PATH:$HOME/.local/bin"; [ "$3" = 0 ] || ! command -v branchkit >/dev/null || branchkit hook post-checkout "$@" || true)
   ```
 
-- It also works in git apps that don't have your shell's `PATH`, because it remembers where the program is. For
+- It also works in git apps that don't have your shell's `PATH`, because it remembers where Branchkit is. For
   [the version for Node](install.md#the-version-for-node) it remembers the Node it was installed with. When you removed that one, run `hook install` again.
 - On a detached HEAD it leaves the env file as it is, and `run` uses your dev database.
 

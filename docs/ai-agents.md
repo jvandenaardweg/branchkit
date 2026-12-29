@@ -59,7 +59,7 @@ branchkit skill install
 ```
 
 This writes the skill to `~/.claude/skills/branchkit/`, and links that folder into `~/.agents/skills/`, which Codex, OpenCode, Grok Build, Antigravity and GitHub Copilot read. When Codex or OpenCode is installed, it also
-links it into their own folders. The skill is part of the program, so it always fits the version that you have, and `branchkit update` updates it too.
+links it into their own folders. The skill is part of Branchkit, so it always fits the version that you have, and `branchkit update` updates it too.
 
 ### Share the skill with your team
 

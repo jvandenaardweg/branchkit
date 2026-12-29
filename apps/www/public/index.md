@@ -20,7 +20,7 @@ Git worktrees keep files apart, but they share one local Postgres. When one bran
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-The script downloads one program for your system, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
+The script downloads Branchkit for your system as one file, checks its sha256, and puts `branchkit` in `~/.local/bin`. It also adds that folder to `PATH` and installs the agent skill; run it with `| sh -s -- --cli-only` to skip both. It never uses sudo. To read it first: https://github.com/jvandenaardweg/branchkit/blob/main/apps/cli/install.sh
 
 ## Get started
 
