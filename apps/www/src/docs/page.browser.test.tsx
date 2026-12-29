@@ -187,7 +187,7 @@ it("draws the line of the contents to the next dot, also past a name on two line
 });
 
 it("scrolls what a terminal prints with the keyboard, and not a block of commands", async () => {
-  await open(PAGES.commands, commands);
+  await open(PAGES.merge, merge);
   const [output, block] = [$(".code.out pre"), $(".code:not(.out) pre")];
 
   expect(output.tabIndex).toBe(0);
