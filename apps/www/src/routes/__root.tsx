@@ -1,6 +1,8 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 
 import geistMono from "../assets/fonts/GeistMono.woff2?url";
+import { BLOG_NAME, FEED_PATH } from "../blog/articles";
+import { NotFoundPage } from "../home/not-found";
 
 import "../styles/app.css";
 import "../home/home.css";
@@ -22,24 +24,15 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon.png" },
       { rel: "icon", type: "image/svg+xml", sizes: "any", href: "/favicon.svg" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      // On every page, so a feed reader finds the feed at any address that someone gives it.
+      { rel: "alternate", type: "application/rss+xml", title: BLOG_NAME, href: FEED_PATH },
       { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "anonymous", href: geistMono },
     ],
     scripts: [{ children: LOAD_FONTS }],
   }),
   component: RootDocument,
-  notFoundComponent: NotFound,
+  notFoundComponent: NotFoundPage,
 });
-
-function NotFound() {
-  return (
-    <main className="lost">
-      <h1>This page doesn’t exist.</h1>
-      <a className="btn" href="/">
-        Go to the homepage
-      </a>
-    </main>
-  );
-}
 
 function RootDocument() {
   return (

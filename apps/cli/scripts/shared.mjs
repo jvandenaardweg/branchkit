@@ -26,7 +26,7 @@ export const archiveName = (target) => `branchkit-${target}.tar.gz`;
 export const bakedIn = {
   __BRANCHKIT_CHANGELOG__: JSON.stringify(changelog),
   __BRANCHKIT_RELEASES_URL__: JSON.stringify(RELEASES_URL),
-  __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skill", "SKILL.md"), "utf8")),
+  __BRANCHKIT_SKILL__: JSON.stringify(readFileSync(join(root, "skills", "branchkit", "SKILL.md"), "utf8")),
   __BRANCHKIT_VERSION__: JSON.stringify(pkg.version),
 };
 

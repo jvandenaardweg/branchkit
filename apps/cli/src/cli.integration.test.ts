@@ -2957,7 +2957,7 @@ warning: ${stayBehind}`,
     rmSync(settingsFile());
   }, 60_000);
 
-  it("has run every command that the README gives the JSON of", () => {
+  it("has run every command that docs/json-output.md gives the JSON of", () => {
     // These have a test elsewhere.
     expect([...documented.keys()].filter((name) => !seenCommands.has(name))).toEqual(["describe", "prune", "update", "changelog"]);
   });

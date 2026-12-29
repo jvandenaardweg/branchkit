@@ -11,6 +11,7 @@ export default defineConfig({
     env: { ASSETS: bindings.assets() },
     // The first deploy puts the site live here: Cloudflare adds the DNS record and certificate.
     domains: ["branchkit.dev"],
-    observability: { enabled: true },
+    // Issues groups the Worker's errors, so that an alert can report them. A deploy turns it off when it isn't set here.
+    observability: { enabled: true, issues: { enabled: true } },
   },
 });

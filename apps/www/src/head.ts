@@ -23,6 +23,19 @@ export const PUBLISHER = {
   logo: `${SITE}/apple-touch-icon.png`,
   sameAs: [REPO],
 };
+
+/** Made by scripts/article-images.mjs. */
+export const imageOf = (name: string) => `${SITE}/og/${name}.png`;
+
+/** The path that Google shows above the title of a page. */
+export const breadcrumbs = (parent: string, path: string, name: string) => ({
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: parent, item: SITE + path },
+    { "@type": "ListItem", position: 2, name },
+  ],
+});
+
 interface PageHead extends Record<"path" | "title" | "description" | "type", string> {
   image: { url: string; alt: string };
   markdown: string;

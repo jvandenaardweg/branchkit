@@ -83,7 +83,7 @@ const Way = ({ to, picture, title, text, own }: WayProps) => (
 
 /** Right after the introduction: the two ways through the article. The one with Branchkit is green, as on the homepage. */
 export const Ways = ({ byHand, branchkit }: { byHand: WayProps; branchkit: Omit<WayProps, "to"> }) => (
-  <nav className="ways" aria-label="Two ways">
+  <nav className="ways not-prose" aria-label="Two ways">
     <Way {...byHand} />
     <Way {...branchkit} to="#branchkit" own />
   </nav>
@@ -92,7 +92,7 @@ export const Ways = ({ byHand, branchkit }: { byHand: WayProps; branchkit: Omit<
 /** Around the heading and the first paragraph of the part about Branchkit. */
 export const Opening = ({ children }: { children: ReactNode }) => (
   <div className="opening own">
-    <p className="name">
+    <p className="name not-prose">
       <Logo />
       Branchkit
     </p>

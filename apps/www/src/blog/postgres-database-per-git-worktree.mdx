@@ -229,7 +229,7 @@ shop_dev_add_sale into shop_dev
 
 After your yes, it ends with `merged shop_dev_add_sale into shop_dev`. What was added to your dev database in the meantime stays there. If both sides changed the same price, you choose which one to keep. And if you change your mind, `branchkit merge --undo` takes the merge back.
 
-Merging data is still experimental. A new row can stay behind, for example, when your dev database already used its id for another one. The [documentation about merging](https://github.com/jvandenaardweg/branchkit/blob/main/docs/merge.md) says what to do then.
+Merging data is still experimental. A new row can stay behind, for example, when your dev database already used its id for another one. The [documentation about merging](/docs/merge) says what to do then.
 
 <Figure of="changed-rows" title="Only the rows you changed">
 
@@ -253,7 +253,8 @@ It shows you what it found, and asks before it deletes anything. It skips the co
 Copying by hand is enough if you rarely work on two branches at the same time. Use Branchkit if you do that often, if several agents work for you, or if you want the data of a branch back in your dev database.
 
 <Table
-  caption="What you do for every branch"
+  caption="Copying by hand and Branchkit, step by step"
+  firstColumn="What you do for every branch"
   head={["By hand", "With Branchkit"]}
   rows={[
     [

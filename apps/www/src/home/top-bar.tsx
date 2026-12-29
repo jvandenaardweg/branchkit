@@ -5,10 +5,8 @@ import { REPO } from "./commands";
 import { useDisclosure } from "./disclosure";
 import { Glyph } from "./drawing";
 import type { ICONS } from "./drawing";
-import { DOCS, External, InstallWays, Logo } from "./parts";
+import { External, InstallWays, Logo } from "./parts";
 import { AgentsInMenu, BranchesInMenu, MergeInMenu } from "./pictures";
-
-const GUIDES = `${REPO}/blob/main/docs`;
 
 /** An arrow, for a link that opens in a new tab. */
 const Out = () => (
@@ -47,19 +45,19 @@ const Product = ({ home, open }: { home: boolean; open: boolean }) =>
   ));
 
 const DOC_PAGES: { href: string; icon: keyof typeof ICONS; name: string; text: string }[] = [
-  { href: `${GUIDES}/commands.md`, icon: "prompt", name: "Everyday commands", text: "The ones you use all the time, with examples." },
-  { href: `${GUIDES}/ai-agents.md`, icon: "bot", name: "With AI agents", text: "What the skill does, and when your agent asks you." },
-  { href: `${GUIDES}/merge.md`, icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
-  { href: DOCS, icon: "page", name: "Every command", text: "All commands, flags and settings." },
+  { href: "/docs", icon: "prompt", name: "Get started", text: "Install it, and give a branch its own database." },
+  { href: "/docs/ai-agents", icon: "bot", name: "With AI agents", text: "What the skill does, and when your agent asks you." },
+  { href: "/docs/merge", icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
+  { href: "/docs/commands", icon: "page", name: "Every command", text: "All commands and options." },
 ];
 
 const Docs = () =>
   DOC_PAGES.map(({ href, icon, name, text }) => (
-    <External href={href} key={name}>
+    <a href={href} key={name}>
       <Glyph name={icon} />
       <b>{name}</b>
       <small>{text}</small>
-    </External>
+    </a>
   ));
 
 /**
@@ -107,9 +105,10 @@ interface Shown {
 
 /**
  * The bar on top of every page. Product and the button to install open a menu. The other words are links. Docs has a menu too, only for a mouse
- * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on.
+ * that rests on it, or with the arrow down. On a phone the words are all in one menu, which fills the screen. `path` is the page it is on, and
+ * a page that doesn't exist has none.
  */
-export function TopBar({ path }: { path: string }) {
+export function TopBar({ path }: { path?: string }) {
   const home = path === "/";
   const { box, button, open, setOpen } = useDisclosure<HTMLDivElement, HTMLElement>();
   const [shown, setShown] = useState<Shown>({});
@@ -122,7 +121,7 @@ export function TopBar({ path }: { path: string }) {
     timer.current = window.setTimeout(then, ms);
   };
 
-  const place = home ? "header" : "blog-header";
+  const place = home ? "header" : path ? "blog-header" : "lost-header";
 
   const show = (next: Shown, opener: HTMLElement) => {
     clearTimeout(timer.current);
@@ -220,8 +219,9 @@ export function TopBar({ path }: { path: string }) {
           <ul>
             <li>{menu("Product", "thirds", <Product home={home} open={isOpen("Product")} />)}</li>
             <li>
-              <External
-                href={DOCS}
+              <a
+                href="/docs"
+                aria-current={path === "/docs" ? "page" : path?.startsWith("/docs/") ? "true" : undefined}
                 {...hover("Docs")}
                 // Not when it is closed: where nothing can hover there is no menu, and it would say that there is one.
                 aria-expanded={isOpen("Docs") || undefined}
@@ -236,12 +236,12 @@ export function TopBar({ path }: { path: string }) {
               >
                 Docs
                 <More />
-                <Out />
-              </External>
+                <Sign />
+              </a>
               {drop("Docs", "quarters", <Docs />)}
             </li>
             <li>
-              <a href="/blog" aria-current={path === "/blog" ? "page" : home ? undefined : "true"}>
+              <a href="/blog" aria-current={path === "/blog" ? "page" : path?.startsWith("/blog/") ? "true" : undefined}>
                 Blog
                 <Sign />
               </a>
@@ -257,7 +257,7 @@ export function TopBar({ path }: { path: string }) {
         <div className="get">{menu("Install", "ways-in", <InstallWays place={place} />, "btn")}</div>
         {/* Without a script nothing opens. These links, the footer and the page itself still work. */}
         <noscript>
-          <External href={DOCS}>Docs</External>
+          <a href="/docs">Docs</a>
           <a href="/blog">Blog</a>
           <External href={REPO}>GitHub</External>
         </noscript>

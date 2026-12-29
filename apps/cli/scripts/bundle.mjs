@@ -13,7 +13,7 @@
  * install or update never pairs one version's checksum with another version's file.
  *
  * The file for Node needs only `node` on PATH: pg is bundled in, and the agent skill
- * (skill/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
+ * (skills/branchkit/SKILL.md) is baked in so `branchkit skill install` always writes the skill that
  * matches the binary. So is CHANGELOG.md, for `branchkit changelog`.
  *
  * It starts with Branchkit's own license and source address, and ends with the licenses of

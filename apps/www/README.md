@@ -1,7 +1,8 @@
 # @branchkit/www
 
 Marketing landing page for **Branchkit**, built with [TanStack Start](https://tanstack.com/start)
-(React 19 + Vite), styled with plain CSS, and deployed to **Cloudflare Workers**.
+(React 19 + Vite), styled with plain CSS (the text of an article
+with the `prose` classes of Tailwind on top), and deployed to **Cloudflare Workers**.
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
@@ -14,17 +15,21 @@ drawings in `pictures.tsx`, made of the shapes in `drawing.tsx`. Without a scrip
 who asked for less motion, they are simply finished. `parts.tsx` has what the blog uses too, such as the
 copy buttons, and `from-blog.tsx` shows the newest articles, with a smaller version of the blog's green squares.
 
+`not-found.tsx` is what visitors see at an address that doesn't exist. One line draws the 404 and goes on to three links. The Worker
+makes this page for every such visit, with status 404.
+
 `top-bar.tsx` is the bar on top of every page, also of the blog. Product and the button to install open a menu. The other
 words are links. Docs has a menu too, which only shows to a mouse that hovers over it, so nothing may be only in there. On
 a phone the button stays in the bar, and the words are in one menu that fills the screen. The texts and links of the menus
-are in that file: when a part of the homepage or a page in `docs/` gets another name, change them there too.
+are in that file: when a part of the homepage or of the docs gets another name, change them there too.
 
 `/library` shows twenty more pictures to pick from, with the code to use each of them. They are in
 `blocks.tsx`, and the page also says how to add one. It is only there on the dev server.
 
-The image in link previews, `public/og.png`, is a picture of the top of the page. After changing that,
-run `pnpm og-image` (it needs Google Chrome), look at the new image and commit it. Its own styles are
-in `scripts/og-image.mjs`. An article has [an image of its own](#the-image-of-an-article).
+The image in link previews, `public/og.png`, has the title and the first sentence of the page, which are `HERO` in
+`commands.ts`, above a drawing in `scripts/scenes`. After changing those texts, run `pnpm article-images home`, look at the new
+image and commit it. It is made in the same way as [the image of an article](#the-image-of-an-article), which a page of the docs
+has too. GitHub's social preview is the same image, and has to be uploaded by hand in the settings of the repository.
 
 ## The blog
 
@@ -45,8 +50,9 @@ the text itself, and uses these:
 - `<Install />`: how to install Branchkit, with the prompt for a coding agent and the command, and a button to copy
   each. Every article has it. Both texts come from `src/home/commands.ts`, also on the homepage, so don't type them in an
   article: a test fails when you do.
-- `<Table caption head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
-  a row says what the row is about.
+- `<Table caption firstColumn head rows>`: such as causes with their fixes, or two ways of working next to each other. The first cell of
+  a row says what the row is about, and `firstColumn` is the name of that column. The caption says what the table is for. Only phones
+  and screen readers have it, and there it comes first.
 - `<Ways>`: right after the introduction, two links to the parts that do the job by hand and with Branchkit. Their
   small pictures are in `ways.tsx`.
 - `<Opening>`: around the heading `branchkit` and its first paragraph. Solid green is for Branchkit only, as on
@@ -67,19 +73,48 @@ component needs its own lines in `markdown.ts`: the tests fail when the markdown
 
 To add an article, write the file, add it at the top of `articles.ts`, give it two routes next to the others in `src/routes`,
 the page and its `.md`, and link to it in `public/index.md`. The build fails when that link is missing. The sitemap has
-every article by itself. Then make its image. Run every command before you publish it.
+every article by itself, and so does the feed. Then make its image. Run every command before you publish it.
 
 After a real change to the text of an article, set its `updated` in `articles.ts`. The sitemap has that date for
 the article. `/blog` and `/blog/author` get a new date when there is a new article.
+
+### The feed
+
+`/feed.xml` is an RSS feed of all articles, with their title, description and date. Every page has a link to it in its head, so someone
+can give a feed reader the address of any page. It comes from `articles.ts` (`src/routes/feed[.]xml.ts`). A reader knows an article by its
+address and shows one with a new address again, so don't change a slug.
 
 ### The image of an article
 
 Link previews show `public/og/<slug>.png` for an article: its title, the logo, the author and green pixels.
 The overview has `public/og/blog.png`, with its description and without the author. The author's page has
-`public/og/author.png`, with the drawing in `scripts/scenes`. `pnpm article-images` makes them all
-(it needs Google Chrome). Run it after adding an article or changing a title or the overview's description, look at the
+`public/og/author.png`, with a drawing in `scripts/scenes`. `pnpm article-images` makes them all, and the one of the
+homepage (it needs Google Chrome). With the name of an image, such as `pnpm article-images author`, it makes only that one. Run it after adding an article or changing a title or the overview's description, look at the
 new image and commit it. The build fails when an image is missing or has another text. The design is in
-`scripts/article-images.mjs`.
+`scripts/article-images.mjs`. It also makes one for each page of the docs, `public/og/docs-<name>.png`, with the first heading of the file.
+
+## The docs
+
+`/docs` and the pages under it are the Markdown files in [`docs/`](../../docs), at the top of the repo. GitHub shows the same
+files, so their text is in one place. `src/docs/pages.ts` has what the file doesn't say: its address, its name in the menu,
+the title and description for search engines, and the day of its last change. Set `updated` after a real change to the text.
+
+`docs-md.ts` turns a file into a page while the site is built:
+
+- The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
+- A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
+- ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
+  scrolls sideways where it doesn't fit.
+- A picture is `![what it shows, in words](images/merge.svg "The caption")` on a line of its own. The page draws the file from
+  `docs/images/` itself, and `merge-phone.svg` where there is less than 600 pixels for it. The site also has the file at
+  `/docs/images/merge.svg`, for the Markdown version.
+- A row of a table with only a first cell is a heading for the rows below it.
+
+The squares at the top are those of the blog in gray, so that the two look different.
+
+Every page is also there in Markdown, with `.md` behind its address, and “Copy page” copies that. To add a page, write the file,
+add it to `pages.ts` and give it a route next to the others in `src/routes`. Then run `pnpm article-images` for its image. The
+tests fail when a file has no page, or when a link or its heading doesn't exist.
 
 ## Fonts
 
@@ -99,8 +134,15 @@ fails when its install command or requirements differ from the page.
 curl -H "Accept: text/markdown" https://branchkit.dev
 ```
 
-The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
-Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
+The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
+(`describedby`) and to the docs in Markdown (`service-doc`).
+
+[`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
+end date, at most a year ahead: move it before it passes, or the file no longer counts.
+
+The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
 
@@ -111,12 +153,19 @@ Each click on a copy button also asks for a small file at an address of its own.
 |---|---|
 | `header` | the top bar of the homepage, and its menus |
 | `hero`, `skill`, `end` | the homepage: at the top, in the part about the skill and at the end |
-| `blog-header` | the top bar of the pages under `/blog`, and its menus. Until December 2026 this was `prompt-blog` |
+| `blog-header` | the top bar of the pages under `/blog` and `/docs`, and its menus. Until December 2026 this was `prompt-blog` |
+| `lost-header` | the top bar of the page for an address that doesn't exist, and its menus |
 | `article` | the text of an article |
-| `blog` | the end of the pages under `/blog` |
+| `blog`, `docs` | the end of the pages under `/blog`, and of those under `/docs` |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
-Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
+
+## Counting visits
+
+Cloudflare's Web Analytics shows page views, which sites visitors come from and how fast the pages load for them. It is turned on
+in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
+in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
 
 ## Keeping our own tests out of the numbers
 
@@ -132,6 +181,7 @@ In Playwright, add it to the end of the browser's normal user agent, with the `u
 
 To leave the tests out, query Cloudflare's GraphQL API for `httpRequestsAdaptiveGroups` with
 `userAgent_notlike: "%branchkit-test%"` in the filter. The Free plan allows one day per query.
+Web Analytics can't filter on the user agent, so a test in a real browser counts there as a visit.
 
 ## Develop
 
@@ -147,8 +197,7 @@ Or from this directory:
 ```bash
 pnpm dev            # dev server with HMR
 pnpm build          # prerender + build the Worker bundle into .cloudflare/output/
-pnpm og-image       # remake the link preview image from the page
-pnpm article-images # remake the link preview images of the blog
+pnpm article-images # remake the link preview images
 pnpm fonts          # remake the fonts, after adding a character or a weight
 pnpm preview        # preview the built app in the Workers runtime (workerd)
 pnpm type-check     # tsc --noEmit
@@ -172,6 +221,20 @@ From this directory:
 pnpm exec cf deploy --dry-run   # build and check, without an account
 pnpm exec cf auth login         # once, in the browser
 pnpm run deploy                 # build and put it live (`pnpm deploy` is a different, built-in command)
+```
+
+### Telling search engines
+
+A deploy also tells Bing and other search engines which pages have a new text, through
+[IndexNow](https://www.indexnow.org). [`scripts/deploy.mjs`](./scripts/deploy.mjs) compares the pages of the sitemap with what
+is live, so a deploy that only changes the design sends nothing. Google doesn't take part and finds changes by itself.
+When it can't reach IndexNow, it says so and the deploy goes on.
+
+The long name in `public` that ends in `.txt` is the key that shows the site is ours. It isn't a secret, and it has to stay
+there. To see what a deploy would send, after a build:
+
+```bash
+node scripts/deploy.mjs --dry-run
 ```
 
 ### GitHub Actions

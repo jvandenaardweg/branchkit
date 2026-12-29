@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="650" viewBox="0 0 350 650" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<rect x=".5" y=".5" width="349" height="649" rx="8" fill="#151514" stroke="#2a2a28" stroke-width="1"/>
+<g font-family="Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">
+<rect x="57" y="16" width="236" height="104" rx="8" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M71.5 40v-9.500h4.500l1.500 1.900h6.800v7.600z"/>
+<text x="92" y="38.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">~/code/shop</text>
+<path stroke="#5a5953" d="M57 52h236"/>
+<text x="71" y="76" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">branch</text>
+<text x="133" y="76" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">add-sale</text>
+<text x="71" y="101" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">.env</text>
+<text x="133" y="101" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">shop_dev_add_sale</text>
+<rect x="79" y="170" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#2fbf7d" d="M97 195.6A18 6.1 0 0 1 133 195.6A18 6.1 0 0 1 97 195.6V216.4A18 6.1 0 0 0 133 216.4V195.6M97 202.5A18 6.1 0 0 0 133 202.5M97 209.5A18 6.1 0 0 0 133 209.5"/>
+<text x="115" y="264" font-size="13" fill="#f1f0ea" stroke="none">add-sale</text>
+<text x="115" y="281" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<rect x="199" y="170" width="72" height="72" rx="10" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M217 195.6A18 6.1 0 0 1 253 195.6A18 6.1 0 0 1 217 195.6V216.4A18 6.1 0 0 0 253 216.4V195.6M217 202.5A18 6.1 0 0 0 253 202.5M217 209.5A18 6.1 0 0 0 253 209.5"/>
+<text x="235" y="264" font-size="13" fill="#9c9b94" stroke="none">main</text>
+<text x="235" y="281" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<path stroke="#2fbf7d" d="M115 120V170"/>
+<circle cx="115" cy="120" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<circle cx="115" cy="170" r="4.5" fill="#151514" stroke="#2fbf7d"/>
+<path stroke="#f1f0ea" d="M175 300V350M170 343L175 350L180 343"/>
+<text x="187" y="329" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">git checkout main</text>
+<rect x="57" y="366" width="236" height="104" rx="8" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M71.5 390v-9.500h4.500l1.500 1.900h6.800v7.600z"/>
+<text x="92" y="388.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">~/code/shop</text>
+<path stroke="#5a5953" d="M57 402h236"/>
+<text x="71" y="426" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">branch</text>
+<text x="133" y="426" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">main</text>
+<text x="71" y="451" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">.env</text>
+<text x="133" y="451" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">shop_dev</text>
+<rect x="79" y="520" width="72" height="72" rx="10" fill="#151514" stroke="#5a5953"/>
+<path stroke="#5a5953" d="M97 545.6A18 6.1 0 0 1 133 545.6A18 6.1 0 0 1 97 545.6V566.4A18 6.1 0 0 0 133 566.4V545.6M97 552.5A18 6.1 0 0 0 133 552.5M97 559.5A18 6.1 0 0 0 133 559.5"/>
+<text x="115" y="614" font-size="13" fill="#9c9b94" stroke="none">add-sale</text>
+<text x="115" y="631" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<rect x="199" y="520" width="72" height="72" rx="10" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#f1f0ea" d="M217 545.6A18 6.1 0 0 1 253 545.6A18 6.1 0 0 1 217 545.6V566.4A18 6.1 0 0 0 253 566.4V545.6M217 552.5A18 6.1 0 0 0 253 552.5M217 559.5A18 6.1 0 0 0 253 559.5"/>
+<text x="235" y="614" font-size="13" fill="#f1f0ea" stroke="none">main</text>
+<text x="235" y="631" font-size="13" fill="#9c9b94" stroke="none">database</text>
+<path stroke="#f1f0ea" d="M235 470V520"/>
+<circle cx="235" cy="470" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+<circle cx="235" cy="520" r="4.5" fill="#151514" stroke="#f1f0ea"/>
+</g>
+</svg>
