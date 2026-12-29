@@ -186,14 +186,24 @@ function Code({ children, "data-lang": lang, ...pre }: ComponentPropsWithoutRef<
   );
 }
 
+interface TableProps {
+  /** What the table is for. */
+  caption: string;
+  /** The name of the first column. Without one it is the caption. */
+  firstColumn?: string;
+  /** The names of the other columns. */
+  head: string[];
+  rows: ReactNode[][];
+}
+
 /** The first cell of a row says what the row is about. On phones the other cells go under it, each with the name of its column. */
-function Table({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+function Table({ caption, firstColumn = caption, head, rows }: TableProps) {
   return (
     <table>
       <caption>{caption}</caption>
       <thead>
         <tr>
-          {[caption, ...head].map((name) => (
+          {[firstColumn, ...head].map((name) => (
             <th scope="col" key={name}>
               {name}
             </th>

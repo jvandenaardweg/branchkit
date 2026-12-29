@@ -132,7 +132,8 @@ function Start() {
       title="Give a branch its database. Run your app on it."
       sub="Database branching on the Postgres you already run, with any ORM. No account, and your data stays on your machine."
     >
-      <ul className="cards">
+      {/* oxlint-disable-next-line jsx-a11y/no-redundant-roles -- without it, Safari hides from screen readers that this is a list */}
+      <ol className="cards" role="list">
         <Card picture={<InitPicture />} command="branchkit init">
           Once per repo. It finds the dev database your main branch uses, and makes the copy that every branch starts from.
         </Card>
@@ -142,7 +143,7 @@ function Start() {
         <Card picture={<RunPicture />} command="branchkit run -- npm run dev">
           Starts your app on the branch’s database.
         </Card>
-      </ul>
+      </ol>
     </Section>
   );
 }
