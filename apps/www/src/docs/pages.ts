@@ -23,7 +23,7 @@ export const PAGES = {
     name: "Get started",
     title: "Branchkit documentation: install and get started",
     description:
-      "Install Branchkit, set up your project, and run your first commands. With links to every page: merge, compare, env files, AI agents and all commands.",
+      "Install Branchkit yourself or let your coding agent do it, give a git branch its own Postgres database, and work with several AI agents at once.",
     updated: "2026-12-29",
     article: ARTICLES.worktrees,
   },
@@ -32,7 +32,7 @@ export const PAGES = {
     name: "Install and update",
     title: "Install, update or uninstall Branchkit",
     description:
-      "Install Branchkit on macOS or Linux with one command, check what the script does, update it, or remove it with everything it made.",
+      "Install Branchkit on macOS or Linux with one command, or let your coding agent do it. Update it, or remove it with everything it made.",
     updated: "2026-12-29",
   },
   envFiles: {
@@ -48,7 +48,7 @@ export const PAGES = {
     name: "Settings",
     title: "Branchkit settings: set up a project, share with a team",
     description:
-      "Set up Branchkit for your project, share the settings with your team in branchkit.json, and see how it finds your local dev database.",
+      "Set up Branchkit for your project and your coding agent, share the settings with your team, and see how it finds your local dev database.",
     updated: "2026-12-29",
   },
   switch: {
@@ -119,7 +119,7 @@ export const PAGES = {
     name: "AI agents",
     title: "A Postgres database for every AI coding agent",
     description:
-      "Let every coding agent work on its own copy of your local Postgres database, and see when it asks you before it changes data.",
+      "Give every coding agent its own copy of your local Postgres database. With a real session, what you can ask, and when your agent asks you.",
     updated: "2026-12-29",
   },
   json: {
@@ -149,13 +149,12 @@ export const PAGES = {
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.install, PAGES.envFiles, PAGES.settings] },
+  { name: "Start", pages: [PAGES.start, PAGES.agents, PAGES.install, PAGES.envFiles, PAGES.settings] },
   {
     name: "Work on branches",
     pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],
   },
-  { name: "Agents and scripts", pages: [PAGES.agents, PAGES.json] },
-  { name: "Reference", pages: [PAGES.commands, PAGES.how] },
+  { name: "Reference", pages: [PAGES.commands, PAGES.json, PAGES.how] },
 ];
 
 export const ALL_PAGES: DocPage[] = MENU.flatMap(({ pages }) => pages);

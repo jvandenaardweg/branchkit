@@ -475,7 +475,9 @@ describe("the docs", () => {
       expect(source(file)).toContain(INSTALL);
     }
 
-    expect(source("ai-agents.md").replaceAll(/\s+/g, " ")).toContain(PROMPT.replaceAll(/\s+/g, " "));
+    for (const file of ["README.md", "install.md", "ai-agents.md"]) {
+      expect(source(file).replaceAll(/\s+/g, " "), file).toContain(PROMPT.replaceAll(/\s+/g, " "));
+    }
   });
 });
 

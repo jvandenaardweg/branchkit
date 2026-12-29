@@ -141,7 +141,7 @@ describe("the way through the docs", () => {
     const around = () => $$(".around a").map((link) => link.getAttribute("href"));
 
     await open(PAGES.start, start);
-    expect(around()).toEqual(["/docs/install"]);
+    expect(around()).toEqual(["/docs/ai-agents"]);
     await open(PAGES.merge, merge);
     expect(around()).toEqual(["/docs/compare-databases", "/docs/promote"]);
   });

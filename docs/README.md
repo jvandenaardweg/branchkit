@@ -1,7 +1,24 @@
 # Get started with Branchkit
 
-Branchkit gives a git branch its own copy of your dev database, the one your main branch uses. You can change what you like
-in that copy, and your other branches keep working. It uses the Postgres you already run on your computer, also in Docker.
+The branches of a project normally share one dev database. When a coding agent renames a column on one branch, the code on the
+other branches breaks, also that of the agents that work there. Branchkit gives each branch its own copy of your dev
+database, the one your main branch uses. It uses the Postgres you already run on your computer, also in Docker.
+
+## Let your coding agent set it up
+
+Open your coding agent in your project, and paste this:
+
+```text
+Install the branchkit CLI with
+`curl -fsSL https://branchkit.dev/install.sh | sh`,
+then run `branchkit skill` and follow it whenever work touches the database.
+If this project uses Postgres, offer to give this branch its own copy now.
+```
+
+It installs Branchkit, reads how to use it, and offers to give the branch you're on its own copy. From then on, it asks you
+"a branched database, or the shared one?" before its work changes the database. The shared one is your dev database.
+
+If you'd rather do it yourself, the next three steps are all you need.
 
 ## Install Branchkit
 
@@ -9,8 +26,8 @@ in that copy, and your other branches keep working. It uses the Postgres you alr
 curl -fsSL https://branchkit.dev/install.sh | sh
 ```
 
-You need macOS or Linux, git and a local Postgres. The script also adds a skill, so your coding agent knows how to use
-Branchkit. [Install and update](install.md) says what else the script does.
+You need macOS or Linux, git and a local Postgres. The script also adds a skill, which teaches your coding agent
+to use Branchkit. [Install and update](install.md) says what else the script does.
 
 ## Set up your project
 
@@ -20,8 +37,8 @@ Run this once in your project:
 branchkit init
 ```
 
-It finds your dev database, shows what it found, and saves that when you press Enter. Then it makes the copy that your
-branches start from. If it finds the wrong thing, or for a whole team, see [Settings](settings.md).
+It finds your dev database, shows what it found, and saves that when you press Enter. Then it asks whether you use a coding
+agent, and makes the copy that your branches start from. If it finds the wrong thing, or for a whole team, see [Settings](settings.md).
 
 ## Give a branch its own database
 
@@ -48,16 +65,27 @@ Your env file now leads to the copy, so start your app again:
 branchkit run -- npm run dev
 ```
 
-## Work on several branches at once
+## Work with AI agents
 
-One folder uses one database at a time. If you want two branches open side by side, or an agent in each, give every branch a
-git worktree and run `branchkit new` in there:
+Ask your agent for a change as you always do. When it needs the database, it asks which one to use. Say "branched", and it
+runs `branchkit new` and works on that copy. Before you keep the result, look at what it did:
+
+```bash
+branchkit ls
+branchkit diff add-sale
+```
+
+`ls` shows every branch with its database and what it is about. `diff` shows the tables and rows that the branch changed.
+
+One folder uses one database at a time. So for several agents at once, give each one a git worktree, and start it in there:
 
 ```bash
 git worktree add -b fix-tax ../shop-fix-tax
 cd ../shop-fix-tax
-branchkit new
 ```
+
+For a worktree that you work in yourself, run `branchkit new` there. [Use Branchkit with AI agents](ai-agents.md) shows a whole
+session, and what else you can ask.
 
 ## See which database you use
 
@@ -101,6 +129,5 @@ other limits.
 
 ## Read on
 
-- [Use Branchkit with AI agents](ai-agents.md): what your agent does by itself, and when it asks you.
 - [Point your app to the right database](env-files.md): how your app finds the database of its branch.
 - [Every command](commands.md) with its options, and [the JSON output](json-output.md) for scripts.
