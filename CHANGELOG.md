@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/jvandenaardweg/branchkit/compare/v0.10.0...v0.11.0) (2026-12-29)
+
+
+### Features
+
+* **cli:** show the changelog with headings and colors, and scroll it ([#256](https://github.com/jvandenaardweg/branchkit/issues/256)) ([5f4db83](https://github.com/jvandenaardweg/branchkit/commit/5f4db83918bb4513547960b8441c25ac3fdd19a6))
+* **cli:** support drizzle kit 1.0 beside the older versions ([#259](https://github.com/jvandenaardweg/branchkit/issues/259)) ([777efdc](https://github.com/jvandenaardweg/branchkit/commit/777efdcf6caf1a2800d86fa74c8613777a55d33c))
+
 ## [0.10.0](https://github.com/jvandenaardweg/branchkit/compare/v0.9.0...v0.10.0) (2026-12-29)
 
 
