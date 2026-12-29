@@ -19,7 +19,7 @@ export async function runUpdate(globals: Globals, io: Io, { check }: { check?: b
   const becomesProgram = canBecomeProgram(release);
 
   if (!isNewer(release.version, VERSION) && (check || !becomesProgram)) {
-    const notes = becomesProgram ? ["`branchkit update` replaces it with the program that needs no Node"] : [];
+    const notes = becomesProgram ? ["`branchkit update` replaces it with the version that needs no Node"] : [];
 
     print(globals, io, { from: VERSION, to: VERSION, updated: false, changes: [], notes }, [newest, ...notes].join("\n\n"));
 
