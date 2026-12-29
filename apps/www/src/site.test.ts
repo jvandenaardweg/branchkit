@@ -384,6 +384,7 @@ describe("the docs", () => {
     expect(inMarkdown("README.md")).toBe(`(${SITE}/docs.md)`);
     expect(inMarkdown("merge.md#look")).toBe(`(${SITE}/docs/merge.md#look)`);
     expect(inMarkdown(`${SITE}/blog`)).toBe(`(${SITE}/blog.md)`);
+    expect(inMarkdown('images/merge.svg "Two sides"')).toBe(`(${SITE}/docs/images/merge.svg "Two sides")`);
     // Links with their address somewhere else in the file would stay as they are.
     expect(files.filter((file) => /^\[[^\]]+\]: /m.test(source(file)))).toEqual([]);
   });
@@ -406,6 +407,38 @@ describe("the docs", () => {
     expect(await (await ask("/docs.md")).text()).toMatch(/^# Get started/);
     expect(await (await ask("/docs/{$page}.md", "merge")).text()).toMatch(/^# Merge/);
     expect((await ask("/docs/{$page}.md", "nowhere")).status).toBe(404);
+  });
+
+  it("draw the pictures in the page, for a desktop and for a phone, and say in words what is in them", async () => {
+    const used = new Set<string>();
+
+    for (const page of ALL_PAGES) {
+      const html = await htmlOf(page.path);
+      const pictures = [...source(fileOf(page)).matchAll(/^!\[(.*?)\]\(images\/(.*?)\.svg "(.*?)"\)$/gm)];
+
+      // One that is written in another way would not be found here.
+      expect(source(fileOf(page)).split("![").length - 1, page.path).toBe(pictures.length);
+      expect(html).not.toContain('<img src="images');
+
+      for (const [, alt, name, caption] of pictures) {
+        used.add(`${name}.svg`).add(`${name}-phone.svg`);
+        expect(html).toContain(`<div role="img" aria-label="${curly(alt)}">`);
+        expect(html).toContain(`<figcaption>${curly(caption)}</figcaption>`);
+        expect(html).toContain(readFileSync(`${folder}/images/${name}.svg`, "utf-8").trim());
+        expect(html).toContain(readFileSync(`${folder}/images/${name}-phone.svg`, "utf-8").trim());
+      }
+    }
+
+    expect([...used].toSorted()).toEqual(readdirSync(`${folder}/images`).toSorted());
+  });
+
+  it.each(readdirSync(`${folder}/images`))("have a picture in %s that can be read, on GitHub too", (file) => {
+    const picture = readFileSync(`${folder}/images/${file}`, "utf-8");
+
+    // An id or a style would also count for the rest of the page.
+    expect(picture).not.toMatch(/<style| (?:id|class|style)="/);
+    expect(picture).toContain(`viewBox="0 0 ${file.endsWith("-phone.svg") ? 350 : 600} `);
+    expect(Math.min(...[...picture.matchAll(/font-size="(.*?)"/g)].map(([, size]) => Number(size)))).toBeGreaterThanOrEqual(12);
   });
 
   it("say how to install it as the rest of the website does", () => {

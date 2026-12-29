@@ -24,6 +24,11 @@
 /* A command on the page about JSON. */
 .docs .text h4 { margin: 44px 0 14px; font-size: 18px; } .docs .text h4 code { padding: 0; background: none; font-size: inherit; } .docs .text h3 + h4 { margin-top: 24px; }
 
+/* A picture, drawn for a phone and for the room there is on a desktop. Each is only made larger, so that its text can be read. */
+.drawing { margin: 32px 0; } .drawing svg { display: block; width: 100%; height: auto; } .drawing .wide { display: none; } .drawing .narrow { max-width: 420px; margin: auto; }
+@container (min-width: 600px) { .drawing .wide { display: block; } .drawing .narrow { display: none; } }
+.drawing figcaption { margin-top: 12px; font-size: 15.5px; line-height: 1.5; color: var(--quiet); text-wrap: pretty; }
+
 /* What a terminal prints keeps its columns: it scrolls sideways where it doesn't fit. */
 .docs .out pre { overflow-x: auto; white-space: pre; overflow-wrap: normal; font-family: "Geist Mono", ui-monospace, Menlo, monospace; } .docs .out .line { display: inline; padding: 0; text-indent: 0; } .docs .out .whole { display: inline; white-space: pre; }
 .docs .text table { font-size: 15.5px; } .docs .text td:last-child { color: var(--quiet); } .docs .text tbody th code { padding: 0; background: none; }

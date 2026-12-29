@@ -267,6 +267,28 @@ describe("the squares at the top", () => {
   });
 });
 
+it.each([360, 390, 768, 1280, 1440])(
+  "shows a picture that fits a screen of %i pixels, with letters of 12 pixels or more",
+  async (width) => {
+    await open(PAGES.merge, merge, { width, height: 800 });
+    await expect.element(page.getByRole("img", { name: /^The same products table in two databases/ })).toBeVisible();
+    const [shown, ...others] = $$(".drawing svg").filter((svg) => svg.getClientRects().length > 0);
+
+    expect(others).toEqual([]);
+    expect(shown.closest(width < 768 ? ".narrow" : ".wide")).not.toBeNull();
+    const { left, right, width: size } = shown.getBoundingClientRect();
+    const scale = size / Number(shown.getAttribute("width"));
+
+    for (const text of $$("text", shown)) {
+      const box = text.getBoundingClientRect();
+
+      expect(Number(text.getAttribute("font-size")) * scale).toBeGreaterThanOrEqual(11.9);
+      expect(box.left).toBeGreaterThanOrEqual(left);
+      expect(box.right).toBeLessThanOrEqual(right);
+    }
+  }
+);
+
 it("counts a copied install command for the docs", async () => {
   await open(PAGES.start, start);
   await userEvent.click($(".close [data-copy=install]"));

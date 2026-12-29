@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="570" viewBox="0 0 600 570" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+<rect x=".5" y=".5" width="599" height="569" rx="8" fill="#151514" stroke="#2a2a28" stroke-width="1"/>
+<g font-family="Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle">
+<text x="119" y="24" font-size="13" fill="#f1f0ea" stroke="none">main <tspan fill="#9c9b94">database</tspan></text>
+<text x="481" y="24" font-size="13" fill="#f1f0ea" stroke="none">add-sale <tspan fill="#9c9b94">database</tspan></text>
+<text x="119" y="42" font-size="12" fill="#9c9b94" stroke="none">products table</text>
+<text x="481" y="42" font-size="12" fill="#9c9b94" stroke="none">products table</text>
+<rect x="24" y="58" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#33322f" d="M24 84h190M24 110h190"/>
+<text x="38" y="75.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="205" y="75.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<text x="38" y="101.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Notebook</text>
+<text x="205" y="101.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">15.00</text>
+<rect x="29" y="117" width="3" height="12" rx="1.5" fill="#f1f0ea" stroke="none"/>
+<text x="38" y="127.5" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">Tape</text>
+<text x="205" y="127.5" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">2.50</text>
+<rect x="386" y="58" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#33322f" d="M386 84h190M386 110h190"/>
+<text x="400" y="75.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="567" y="75.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="391" y="91" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="400" y="101.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="567" y="101.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<text x="400" y="127.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Tape</text>
+<text x="567" y="127.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">2.00</text>
+<text x="300" y="101" font-size="14" fill="#f1f0ea" stroke="none">before</text>
+<rect x="24" y="162" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#33322f" d="M24 188h190M24 214h190"/>
+<text x="38" y="179.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="205" y="179.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="29" y="195" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="38" y="205.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="205" y="205.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<rect x="29" y="221" width="3" height="12" rx="1.5" fill="#f1f0ea" stroke="none"/>
+<text x="38" y="231.5" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">Tape</text>
+<text x="205" y="231.5" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">2.50</text>
+<rect x="386" y="162" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#33322f" d="M386 188h190M386 214h190"/>
+<text x="400" y="179.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="567" y="179.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="391" y="195" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="400" y="205.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="567" y="205.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<text x="400" y="231.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Tape</text>
+<text x="567" y="231.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">2.00</text>
+<path stroke="#2fbf7d" d="M214 201H386M224 196L217 201L224 206"/>
+<text x="300" y="190" font-size="14" fill="#f1f0ea" stroke="none">merge</text>
+<text x="300" y="223" font-size="12" fill="#9c9b94" stroke="none">the changed row</text>
+<rect x="24" y="266" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#33322f" d="M24 292h190M24 318h190"/>
+<text x="38" y="283.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="205" y="283.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<text x="38" y="309.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Notebook</text>
+<text x="205" y="309.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">15.00</text>
+<rect x="29" y="325" width="3" height="12" rx="1.5" fill="#f1f0ea" stroke="none"/>
+<text x="38" y="335.5" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">Tape</text>
+<text x="205" y="335.5" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">2.50</text>
+<rect x="386" y="266" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#33322f" d="M386 292h190M386 318h190"/>
+<text x="400" y="283.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="567" y="283.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="391" y="299" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="400" y="309.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="567" y="309.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<rect x="391" y="325" width="3" height="12" rx="1.5" fill="#f1f0ea" stroke="none"/>
+<text x="400" y="335.5" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">Tape</text>
+<text x="567" y="335.5" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">2.50</text>
+<path stroke="#f1f0ea" d="M214 305H386M376 300L383 305L376 310"/>
+<text x="300" y="294" font-size="14" fill="#f1f0ea" stroke="none">sync</text>
+<text x="300" y="327" font-size="12" fill="#9c9b94" stroke="none">the changed row</text>
+<rect x="24" y="370" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#f1f0ea"/>
+<path stroke="#33322f" d="M24 396h190M24 422h190"/>
+<text x="38" y="387.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="205" y="387.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="29" y="403" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="38" y="413.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="205" y="413.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<text x="38" y="439.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Tape</text>
+<text x="205" y="439.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">2.00</text>
+<rect x="386" y="370" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#2fbf7d"/>
+<path stroke="#33322f" d="M386 396h190M386 422h190"/>
+<text x="400" y="387.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="567" y="387.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<rect x="391" y="403" width="3" height="12" rx="1.5" fill="#2fbf7d" stroke="none"/>
+<text x="400" y="413.5" font-size="13" text-anchor="start" fill="#2fbf7d" stroke="none">Notebook</text>
+<text x="567" y="413.5" font-size="13" text-anchor="end" fill="#2fbf7d" stroke="none">12.00</text>
+<text x="400" y="439.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Tape</text>
+<text x="567" y="439.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">2.00</text>
+<path stroke="#2fbf7d" d="M214 409H386M224 404L217 409L224 414"/>
+<text x="300" y="398" font-size="14" fill="#f1f0ea" stroke="none">promote</text>
+<text x="300" y="431" font-size="12" fill="#9c9b94" stroke="none">everything</text>
+<path stroke="#5a5953" stroke-dasharray="5 7" opacity=".55" d="M8 149H592"/>
+<path stroke="#5a5953" stroke-dasharray="5 7" opacity=".55" d="M8 253H592"/>
+<path stroke="#5a5953" stroke-dasharray="5 7" opacity=".55" d="M8 357H592"/>
+<rect x="24" y="478" width="190" height="78" rx="7" fill="#0f0f0e" stroke="#5a5953" stroke-dasharray="4 5"/>
+<path stroke="#33322f" d="M24 504h190M24 530h190"/>
+<text x="38" y="495.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Pencil</text>
+<text x="205" y="495.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">3.00</text>
+<text x="38" y="521.5" font-size="13" text-anchor="start" fill="#9c9b94" stroke="none">Notebook</text>
+<text x="205" y="521.5" font-size="13" text-anchor="end" fill="#9c9b94" stroke="none">15.00</text>
+<rect x="29" y="537" width="3" height="12" rx="1.5" fill="#f1f0ea" stroke="none"/>
+<text x="38" y="547.5" font-size="13" text-anchor="start" fill="#f1f0ea" stroke="none">Tape</text>
+<text x="205" y="547.5" font-size="13" text-anchor="end" fill="#f1f0ea" stroke="none">2.50</text>
+<text x="24" y="468" font-size="12" text-anchor="start" fill="#f1f0ea" stroke="none">backup</text>
+<text x="228" y="512" font-size="12" text-anchor="start" fill="#9c9b94" stroke="none">how main was before</text>
+<text x="228" y="529" font-size="12" text-anchor="start" fill="#9c9b94" stroke="none">the promote</text>
+</g>
+</svg>

@@ -166,7 +166,7 @@ export const fileOf = ({ path }: DocPage) => (path === "/docs" ? "README.md" : `
 /** The name of its image for link previews: docs, docs-merge. */
 export const imageName = ({ path }: DocPage) => path.slice(1).replace("/", "-");
 
-/** Where a link in one of the files goes on the website: to a page here, or else to the file on GitHub. */
+/** Where a link in one of the files goes on the website: to a page or a picture here, or else to the file on GitHub. */
 export function linkOf(href: string): string {
   // The install script is no page: that address leads to a file on GitHub.
   if (href.startsWith(`${SITE}/`) && !href.endsWith(".sh")) {
@@ -175,6 +175,10 @@ export function linkOf(href: string): string {
 
   if (/^(?:#|[a-z]+:)/.test(href)) {
     return href;
+  }
+
+  if (/^images\/.*\.svg$/.test(href)) {
+    return `/docs/${href}`;
   }
 
   const [file, part] = href.replace(/^\.\//, "").split("#");
@@ -195,17 +199,17 @@ export const curly = (text: string, before = "") =>
 /** The file as it is, with links that work from anywhere. */
 export const markdownOf = ({ path }: DocPage, source: string) =>
   source
-    .replaceAll(/\]\(([^)\s]+)\)/g, (_, href: string) => {
+    .replaceAll(/\]\(([^)\s]+)( "[^"]*")?\)/g, (_, href: string, caption = "") => {
       const to = linkOf(href);
 
       if (to.startsWith("#")) {
-        return `](${SITE}${path}${to})`;
+        return `](${SITE}${path}${to}${caption})`;
       }
 
       const [address, part] = to.split("#");
       // Another page of the docs and the blog is there in Markdown too.
-      const inMarkdown = /^\/(?:docs|blog)\b/.test(address) ? markdownPath(address) : address;
+      const inMarkdown = /^\/(?:docs|blog)\b(?!.*\.svg$)/.test(address) ? markdownPath(address) : address;
 
-      return `](${to.startsWith("/") ? SITE : ""}${inMarkdown}${part ? `#${part}` : ""})`;
+      return `](${to.startsWith("/") ? SITE : ""}${inMarkdown}${part ? `#${part}` : ""}${caption})`;
     })
     .replace("\n\n", `\n\nFrom ${SITE}${path}\n\n`);
