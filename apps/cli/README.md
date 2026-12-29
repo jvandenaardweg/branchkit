@@ -46,11 +46,11 @@ pnpm --filter=@branchkit/cli bundle      # dist/, laid out as it is served, smok
 ```bash
 node apps/cli/scripts/one-file.mjs       # apps/cli/out/<system>/branchkit, for this computer
 BRANCHKIT_BIN="$PWD/apps/cli/out/darwin-arm64/branchkit" BRANCHKIT_TEST_PG=16 \
-  pnpm --filter=@branchkit/cli exec vitest run integration     # the tests on a real Postgres, with that program
+  pnpm --filter=@branchkit/cli exec vitest run integration     # the tests on a real Postgres, with that build
 ```
 
 The first build also makes `pg_dump` and `pg_restore`, from PostgreSQL's source ([pg-tools.sh](scripts/pg-tools.sh)): that takes
-half a minute and needs Xcode's command line tools on a Mac, or Docker for Linux. `bundle` adds every program that is in `out/`
+half a minute and needs Xcode's command line tools on a Mac, or Docker for Linux. `bundle` adds every build that is in `out/`
 to `dist/`.
 
 ### Install from a checkout
@@ -62,12 +62,12 @@ To install what is in a checkout instead: `node apps/cli/scripts/one-file.mjs` a
 ## Releasing
 
 Merging the release-please pull request tags `vX.Y.Z` and runs `release-cli.yml`, which
-attaches seven files to that GitHub Release: a program for each of the four systems (`branchkit-<system>.tar.gz`), `branchkit.cjs`,
+attaches seven files to that GitHub Release: Branchkit for each of the four systems (`branchkit-<system>.tar.gz`), `branchkit.cjs`,
 `install.sh` and `latest.json` (the version, the checksums, its notes and the changelog). `branchkit.cjs` has to stay:
 `branchkit update` in 0.2.0 and older knows no other file. The bundle script writes the version and checksums into
 `install.sh`. `build-cli.yml` builds it all, and does that for every change to the CLI, with the tests on each system.
 Pull requests leave out the ones on Apple silicon, as GitHub often has no such Mac free: those run on `main` and for a release.
 A job that got no computer is started again by `restart-lost-jobs.yml`.
-The programs for the Mac are not signed by Apple, which only matters for a file that a browser downloads. `https://branchkit.dev/install.sh` redirects to the
+The files for the Mac are not signed by Apple, which only matters for a file that a browser downloads. `https://branchkit.dev/install.sh` redirects to the
 latest `install.sh`, so the website must be live for the install line to work. The version is the CLI's: commits that only touch
 the desktop app, its UI package or the website release nothing.

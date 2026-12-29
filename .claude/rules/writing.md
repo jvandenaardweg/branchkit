@@ -23,6 +23,8 @@ Never just "dev", which looks like a branch, or "main database", which sounds li
 example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
 of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
 
+Our tool is **"Branchkit"**, never "the program". Say "the CLI" only to tell it apart from the desktop app, the website or the version for Node.
+
 ## Where each thing goes
 
 The root README is for someone who hears about Branchkit for the first time. In this order, it says what
