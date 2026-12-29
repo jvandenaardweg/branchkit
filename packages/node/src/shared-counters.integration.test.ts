@@ -342,6 +342,9 @@ suite("shared counters against a real Postgres (testcontainers)", () => {
 
       await client.query(`SELECT id, hash, created_at, name FROM ${schema}.${table}`);
       await client.query("BEGIN");
+      // An earlier migration of the same run, which adds nothing. What notes it has parameters, like the statement of an app.
+      await client.query("UPDATE users SET name = name");
+      await client.query(`INSERT INTO ${schema}.${table} (hash, created_at) VALUES ($1, $2)`, ["a", 1]);
       const added = await ids(client, TWO);
 
       await client.query("COMMIT");

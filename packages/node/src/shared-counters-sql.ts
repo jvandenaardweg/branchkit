@@ -21,7 +21,7 @@ export interface CounterRow {
   tableId: string;
 }
 
-// By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table: every database runs its migrations itself.
+// By their default or as their identity. A partition gets its triggers from its parent. Not Drizzle's own table, also with another name: every database runs its migrations itself.
 export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attname AS column, c.oid::text AS "tableId", format('%I.%I', n.nspname, c.relname) AS table,
     s.oid::text AS "sequenceId", format('%I.%I', sn.nspname, s.relname) AS sequence, q.seqincrement < 0 AS down,
     (q.seqstart::numeric - q.seqincrement)::text AS before, pg_sequence_last_value(s.oid)::text AS last,
@@ -36,6 +36,7 @@ export const FILLED_SQL = `SELECT DISTINCT ON (c.oid, a.attnum) a.attnum, a.attn
   JOIN pg_sequence q ON q.seqrelid = CASE WHEN d.classid = 'pg_attrdef'::regclass THEN d.refobjid ELSE d.objid END
   JOIN pg_class s ON s.oid = q.seqrelid JOIN pg_namespace sn ON sn.oid = s.relnamespace
   WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND NOT a.attisdropped AND n.nspname !~ '^(pg_|information_schema$)' AND c.relname <> '__drizzle_migrations'
+    AND NOT (${DRIZZLE_LOG_SHAPE_SQL})
   ORDER BY c.oid, a.attnum`;
 
 /**

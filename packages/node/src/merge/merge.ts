@@ -237,7 +237,7 @@ export function withMerge<T>(request: MergeRequest, fn: (merge: Merge) => Promis
     }
 
     const nameOf = (typed: string): string => findTable(catalog, typed).name;
-    const logNames = new Set(logs?.logs.map(dataDiffTableName));
+    const logNames = new Set(logs?.logs.flatMap((log) => [dataDiffTableName(log), `${log.schema}.${log.table}`]));
     // Drizzle's log is left out as it is. Until a migration in it was known, it had to be skipped by its name.
     const skipped = new Set([...skip.filter((typed) => !logNames.has(typed)).map(nameOf), ...known(remembered, nameOf)]);
     const loader = { source, start, target };

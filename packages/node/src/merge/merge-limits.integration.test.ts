@@ -273,9 +273,17 @@ suite("a merge of what is hard on a real Postgres", () => {
       });
 
       expect(await db.plan("branch", { logs, skip: ["audit.Log"] })).toMatchObject({ tables: [{ table: "orders" }] });
-      const found = { logs: logs.unsure, unsure: [] };
+    });
 
-      expect(await db.plan("branch", { logs: found, skip: ["audit.Log"] })).toMatchObject({ tables: [{ table: "orders" }] });
+    it("does nothing with a skipped table that is the one in which Drizzle notes its migrations", async () => {
+      const db = await shop("CREATE TABLE changes (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);");
+      const logs = { logs: [{ schema: "public", table: "changes" }], unsure: [] };
+
+      await db.run("branch", "UPDATE orders SET total = 0 WHERE id = 1");
+
+      for (const skip of [["changes"], ["public.changes"]]) {
+        expect(await db.plan("branch", { logs, skip })).toMatchObject({ tables: [{ table: "orders", updated: 1 }] });
+      }
     });
 
     it("stops when the tables change while somebody thinks about the plan", async () => {
