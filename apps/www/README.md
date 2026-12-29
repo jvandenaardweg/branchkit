@@ -6,8 +6,8 @@ with the `prose` classes of Tailwind on top), and deployed to **Cloudflare Worke
 
 The site is **statically prerendered** at build time (`tanstackStart({ prerender })` in
 `vite.config.ts`): every route is crawled from `/` and emitted as HTML, then served from
-Workers static assets. The Worker server entry stays as the fallback for anything not
-prerendered, so we can add dynamic routes later without changing the deploy model.
+Workers static assets. The Worker picks the HTML or [the Markdown](#the-markdown-version-for-agents) of a page, and
+renders anything not prerendered, so we can add dynamic routes later without changing the deploy model.
 
 The page is in `src/home`. `page.tsx` is static markup, `home.css` its styles, and `start.ts`
 plays the pictures and handles the buttons once the page has loaded. The pictures are SVG line
@@ -140,14 +140,18 @@ the list in `scripts/fonts.mjs`, run `pnpm fonts` and commit the new fonts.
 
 ## The markdown version for agents
 
-Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers `/` with
-[`public/index.md`](./public/index.md). The same file is at `/index.md`, linked in the footer, and at
-`/llms.txt`. It is written by hand: change it along with the page or the CLI's commands. The build
-fails when its install command or license differs from the page, or when it misses an article or a page of the docs.
+Coding agents such as Claude Code ask for `text/markdown`. For them, `src/worker.ts` answers every page with its Markdown
+version, at the address of the page itself. For `/` that is [`public/index.md`](./public/index.md), which is also at
+`/index.md`, linked in the footer, and at `/llms.txt`. It is written by hand: change it along with the page or the CLI's
+commands. The build fails when its install command or license differs from the page, or when it misses an article or a page
+of the docs.
 
 ```bash
-curl -H "Accept: text/markdown" https://branchkit.dev
+curl -H "Accept: text/markdown" https://branchkit.dev/docs/merge
 ```
+
+A page that isn't under `/blog` or `/docs` needs two more lines: one in `runWorkerFirst` in `cloudflare.config.ts` and one
+with `Vary: Accept` in `public/_headers`. The tests fail without them.
 
 The homepage also has `Link` response headers, in [`public/_headers`](./public/_headers), that point agents to `/llms.txt`
 (`describedby`) and to the docs in Markdown (`service-doc`).
@@ -155,8 +159,8 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
-Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+The Worker runs for every visit to a page and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that the pages answer with an
 error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
