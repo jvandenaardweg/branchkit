@@ -445,19 +445,28 @@ describe("drizzle adapter module caches", () => {
 });
 
 describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
-  it("reads a <tag>.sql file's content", async () => {
+  it("reads the file of a migration, whatever Drizzle is told to begin its name with", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
-
-    await writeSql(root, "drizzle", "0000_init", 'CREATE TABLE "users" (id int);');
+    const tags = ["0000_init", "20261229162143_raise", "1798561303_raise", "raise"];
     const adapter = new DrizzleMigrationAdapter();
 
-    expect(await adapter.readMigrationSql(root, "0000_init")).toBe('CREATE TABLE "users" (id int);');
+    await writeJournal(
+      root,
+      "drizzle",
+      tags.map((tag, idx) => ({ idx, tag, when: idx }))
+    );
+
+    for (const tag of tags) {
+      await writeSql(root, "drizzle", tag, `SELECT '${tag}'`);
+      expect(await adapter.readMigrationSql(root, tag)).toBe(`SELECT '${tag}'`);
+    }
   });
 
   it("returns null for a missing .sql file", async () => {
     const root = await mkdtemp(join(tmpdir(), "pg-wt-"));
     const adapter = new DrizzleMigrationAdapter();
 
+    await writeJournal(root, "drizzle", [{ idx: 0, tag: "0000_init", when: 1 }]);
     expect(await adapter.readMigrationSql(root, "0000_init")).toBeNull();
   });
 
@@ -467,24 +476,15 @@ describe("DrizzleMigrationAdapter.migrationsDir + readMigrationSql", () => {
 
     await writeFile(join(root, "0000_secret.sql"), "secret");
 
-    for (const name of ["notes", "x0000_init", "000_init"]) {
+    for (const name of ["notes", "0000_init"]) {
       await writeSql(root, "drizzle", name, "secret");
       expect(await adapter.readMigrationSql(root, name), name).toBeNull();
     }
 
     await mkdir(join(root, "drizzle", "0000_dir"));
 
-    for (const name of ["../0000_secret", "0000_dir/../../0000_secret"]) {
+    for (const name of ["../0000_secret", "0000_dir/../../0000_secret", "", sha256("secret")]) {
       expect(await adapter.readMigrationSql(root, name), name).toBeNull();
-    }
-  });
-
-  it("rejects unsafe, non-tag, or raw-hash names without reading", async () => {
-    const adapter = new DrizzleMigrationAdapter();
-    const rawHash = sha256("some migration content");
-
-    for (const bad of ["../../etc/passwd", "foo", "0000_ok/../../x", "", rawHash]) {
-      expect(await adapter.readMigrationSql("/wt", bad)).toBeNull();
     }
   });
 });
@@ -587,16 +587,11 @@ describe("DrizzleMigrationAdapter migrate command + paths", () => {
 });
 
 describe("DrizzleMigrationAdapter.listMigrationsOnRef", () => {
-  it("parses a journal returned by readTreeFile and never calls listTreeDirectories", async () => {
+  it("parses a journal returned by readTreeFile", async () => {
     const adapter = new DrizzleMigrationAdapter("drizzle");
-    let listTreeDirectoriesCalled = false;
 
     const reader: RefTreeReader = {
-      listTreeDirectories: () => {
-        listTreeDirectoriesCalled = true;
-
-        return Promise.resolve([]);
-      },
+      listTreeDirectories: () => Promise.resolve(["meta"]),
       readTreeFile: (repoDir, ref, filePath) => {
         expect(repoDir).toBe("/repo");
         expect(ref).toBe("origin/main");
@@ -614,7 +609,6 @@ describe("DrizzleMigrationAdapter.listMigrationsOnRef", () => {
     };
 
     expect(await adapter.listMigrationsOnRef(reader, "/repo", "origin/main")).toEqual(["0000_a", "0001_b"]);
-    expect(listTreeDirectoriesCalled).toBe(false);
   });
 
   it("returns [] when readTreeFile returns null", async () => {

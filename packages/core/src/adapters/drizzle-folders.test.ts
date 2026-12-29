@@ -136,8 +136,10 @@ describe("a folder of Drizzle Kit 1.0", () => {
     const root = await upgraded(SALE, INIT);
 
     // What git leaves of a migration that another branch has.
-    await write(root, { [`drizzle/${TAX}/.DS_Store`]: "", "drizzle/relations.ts": "", "drizzle/notes/migration.sql": "" });
-    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, SALE]);
+    await write(root, { [`drizzle/${TAX}/.DS_Store`]: "", "drizzle/relations.ts": "" });
+    // One made by hand: it only needs a time.
+    await write(root, { "drizzle/20260104120000-by-hand/migration.sql": "" });
+    expect(await adapter.listOnDiskMigrations(root)).toEqual([INIT, SALE, "20260104120000-by-hand"]);
     expect(await adapter.hasMigrationsSource(root)).toBe(true);
     expect(await adapter.readMigrationSql(root, SALE)).toBe(sqlOf(SALE));
     expect(await adapter.readMigrationSql(root, TAX)).toBeNull();
@@ -154,6 +156,41 @@ describe("a folder of Drizzle Kit 1.0", () => {
   it("is read from a git ref too", async () => {
     expect(await adapter.listMigrationsOnRef(refOf([SALE, INIT], true), await upgraded(INIT), "origin/main")).toEqual([INIT, SALE]);
     expect(await adapter.listMigrationsOnRef(refOf([], true), "/no/such/repo", "origin/main")).toEqual([]);
+  });
+});
+
+describe("a folder with a journal and folders of 1.0", () => {
+  it("has the migrations of both, on disk and on a git ref", async () => {
+    // What is left when a branch of before the upgrade is merged into one of after it, and its journal is kept.
+    const root = await older(INIT, SALE);
+
+    await write(root, { [`drizzle/${SALE}/migration.sql`]: sqlOf(SALE), [`drizzle/${TAX}/migration.sql`]: sqlOf(TAX) });
+    expect(await adapter.listOnDiskMigrations(root)).toEqual(["0000_init", "0001_add_sale", TAX]);
+    expect(await adapter.readMigrationSql(root, TAX)).toBe(sqlOf(TAX));
+    expect(await adapter.lacksUpgrade(root)).toBe(true);
+
+    const both: RefTreeReader = { ...refOf([INIT, SALE], false), listTreeDirectories: () => Promise.resolve(["meta", SALE, TAX]) };
+
+    expect(await adapter.listMigrationsOnRef(both, root, "origin/main")).toEqual(["0000_init", "0001_add_sale", TAX]);
+  });
+});
+
+describe("two migrations of an older version with the same words, made in the same second", () => {
+  it("stay two", async () => {
+    for (const [one, other] of [
+      ["0001_seed", "0002_seed"],
+      ["0001", "0002"],
+    ]) {
+      const when = OLD[SALE].when;
+      const entries = [one, other].map((tag, idx) => ({ idx, tag, when: when + idx }));
+      const root = await write(await empty(), { "drizzle/meta/_journal.json": JSON.stringify({ entries }) });
+      const rows = entries.map((entry) => ({ created_at: String(entry.when), hash: "" }));
+
+      clearDrizzleAdapterCaches();
+      expect(await adapter.listOnDiskMigrations(root)).toEqual([one, other]);
+      expect(await adapter.listAppliedMigrations(databaseWith(...rows), "db", [root])).toEqual([one, other]);
+      expect(await adapter.listAppliedMigrations(databaseWith(rows[0]), "db", [root])).toEqual([one]);
+    }
   });
 });
 

@@ -23,11 +23,11 @@ export const DRIZZLE_MIGRATIONS_TABLE = "__drizzle_migrations";
 /** `name` is null in the table of a version before 1.0, which has no such column. */
 const DRIZZLE_APPLIED_QUERY = `SELECT hash, created_at, to_jsonb(m) ->> 'name' AS name FROM "drizzle"."${DRIZZLE_MIGRATIONS_TABLE}" m ORDER BY created_at, id;`;
 
-// Drizzle migration files are `<4-digit sequence>_<name>.sql` (drizzle-kit's tag format).
-const DRIZZLE_MIGRATION_TAG_PATTERN = /^\d{4}_/;
-
-/** Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. */
-const DRIZZLE_FOLDER_PATTERN = /^\d{14}_/;
+/**
+ * Since 1.0, each migration has a folder `<time in UTC, to the second>_<name>`, with `migration.sql` and `snapshot.json` in it. Of one
+ * that somebody made by hand, Drizzle only wants the time.
+ */
+const DRIZZLE_FOLDER_PATTERN = /^\d{14}/;
 
 const DRIZZLE_COMMANDS: Record<DrizzleMigrateStrategy, string> = {
   migrate: "npx drizzle-kit migrate",
@@ -80,6 +80,16 @@ const firstBy = (migrations: DrizzleMigration[], keyOf: (migration: DrizzleMigra
   new Map(migrations.toReversed().map((migration) => [keyOf(migration), migration]));
 
 /**
+ * The migrations of a journal, and those of the folders beside it that it doesn't have. Both are there when a branch of before the
+ * upgrade to 1.0 was merged with one of after it, and somebody kept the journal.
+ */
+function together(journal: DrizzleMigration[], folders: DrizzleMigration[]): DrizzleMigration[] {
+  const known = new Set(journal.map(({ folder }) => folder));
+
+  return [...journal, ...folders.filter(({ folder }) => !known.has(folder))];
+}
+
+/**
  * Parse a Drizzle `meta/_journal.json`'s `entries` into migrations sorted by
  * `idx`. Tolerant by design (a hand-edited or partially-written journal must never
  * crash a status check): unparseable JSON, a missing/non-array `entries`, or an entry
@@ -102,7 +112,7 @@ function parseDrizzleJournal(text: string): DrizzleMigration[] {
     return [];
   }
 
-  return (data as { entries: unknown[] }).entries
+  const migrations = (data as { entries: unknown[] }).entries
     .filter(
       (entry): entry is { idx: number; tag: string; when: number } =>
         Boolean(entry) &&
@@ -114,6 +124,11 @@ function parseDrizzleJournal(text: string): DrizzleMigration[] {
     )
     .sort((a, b) => a.idx - b.idx)
     .map(({ tag, when }) => inJournal(tag, when));
+
+  const first = firstBy(migrations, ({ folder }) => folder);
+
+  // Two can have the same words and the same second. The time and the number say that they are not one.
+  return migrations.map((migration) => (first.get(migration.folder) === migration ? migration : { ...migration, folder: migration.name }));
 }
 
 // ---------------------------------------------------------------------------
@@ -190,13 +205,12 @@ async function readFileCached<T>(cache: Map<string, StatValidated<T>>, path: str
  * something else in it is no migration: Drizzle doesn't run that either.
  */
 async function readMigrations(dir: string): Promise<DrizzleMigration[] | null> {
-  const journal = await readFileCached(journalCache, join(dir, "meta", "_journal.json"), parseDrizzleJournal);
+  const [journal, entries] = await Promise.all([
+    readFileCached(journalCache, join(dir, "meta", "_journal.json"), parseDrizzleJournal),
+    readDirEntries(dir),
+  ]);
 
-  if (journal !== null) {
-    return journal;
-  }
-
-  const folders = inFolders((await readDirEntries(dir)).flatMap(({ isDirectory, name }) => (isDirectory ? [name] : [])));
+  const folders = inFolders(entries.flatMap(({ isDirectory, name }) => (isDirectory ? [name] : [])));
 
   const isThere = await Promise.all(
     folders.map(({ file }) =>
@@ -207,9 +221,12 @@ async function readMigrations(dir: string): Promise<DrizzleMigration[] | null> {
     )
   );
 
-  const migrations = folders.filter((_, index) => isThere[index]);
+  const migrations = together(
+    journal ?? [],
+    folders.filter((_, index) => isThere[index])
+  );
 
-  return migrations.length === 0 ? null : migrations;
+  return journal === null && migrations.length === 0 ? null : migrations;
 }
 
 /** sha256 hex of the `.sql` file at `sqlPath`, or null when it can't be read. */
@@ -374,11 +391,12 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   private async readMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<DrizzleMigration[]> {
     // Git tree paths are always POSIX, regardless of host OS — join with `/` directly
     // rather than node:path's join.
-    const text = await reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`);
+    const [journal, folders] = await Promise.all([
+      reader.readTreeFile(repoDir, ref, `${this.migrationsRelativePath}/meta/_journal.json`),
+      reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath),
+    ]);
 
-    return text === null
-      ? inFolders(await reader.listTreeDirectories(repoDir, ref, this.migrationsRelativePath))
-      : parseDrizzleJournal(text);
+    return together(parseDrizzleJournal(journal ?? ""), inFolders(folders));
   }
 
   async listMigrationsOnRef(reader: RefTreeReader, repoDir: string, ref: string): Promise<string[]> {
@@ -386,21 +404,9 @@ export class DrizzleMigrationAdapter implements MigrationAdapter {
   }
 
   async readMigrationSql(worktreeDir: string, name: string): Promise<string | null> {
-    // Two-layer name check: the shared traversal defense plus Drizzle's own patterns
-    // (`NNNN_name`, and a dated folder), so a crafted name can neither escape the dir nor
-    // point at a non-migration file — and a raw content hash (which fails both patterns)
-    // is rejected rather than read.
-    const isFolder = DRIZZLE_FOLDER_PATTERN.test(name);
+    const migration = (await this.readMigrations(worktreeDir))?.find((one) => one.name === name);
 
-    if (!isSafeMigrationName(name) || !(isFolder || DRIZZLE_MIGRATION_TAG_PATTERN.test(name))) {
-      return null;
-    }
-
-    try {
-      return await readFile(join(this.migrationsDir(worktreeDir), isFolder ? `${name}/migration.sql` : `${name}.sql`), "utf8");
-    } catch {
-      return null;
-    }
+    return migration ? readFile(join(this.migrationsDir(worktreeDir), migration.file), "utf8").catch(() => null) : null;
   }
 
   /**
