@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Branchkit in your home folder. No sudo.
 #
-#   1. Downloads the program for your system from GitHub and verifies its checksum
+#   1. Downloads Branchkit for your system from GitHub and verifies its checksum
 #   2. Links it as ~/.local/bin/branchkit
 #   3. Adds a skill for your AI agents
 #   4. Adds ~/.local/bin to your PATH
@@ -86,7 +86,7 @@ install_command() {
   trap 'exit 130' INT TERM HUP
 
   FILE=
-  why="there is no program for this system"
+  why="there is no ready-made Branchkit for this system"
   archive="branchkit-$(find_system).tar.gz"
   if [ -n "$(expected_checksum "$archive")" ]; then
     download "$archive"
@@ -98,7 +98,7 @@ install_command() {
       # What an older version of this script put here. Something can still lead to it.
       [ ! -e "$DIR/branchkit.cjs" ] || ln -sf branchkit "$DIR/branchkit.cjs"
     else
-      why="the program for this system does not start here"
+      why="the ready-made Branchkit does not start on this system"
     fi
   fi
   [ -n "$FILE" ] || install_for_node

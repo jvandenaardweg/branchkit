@@ -123,7 +123,7 @@ Bug Fixes:
     releases.publish("0.2.0", OLD);
     releases.addProgram(programFile("0.2.0"));
 
-    const hint = "`branchkit update` replaces it with the program that needs no Node";
+    const hint = "`branchkit update` replaces it with the version that needs no Node";
 
     expect((await cli(["update", "--check"])).out).toBe(`branchkit 0.2.0 is the newest version\n\n${hint}`);
     expect(JSON.parse((await cli(["update", "--check", "--json"])).out)).toMatchObject({ notes: [hint], updated: false });
