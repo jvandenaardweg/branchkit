@@ -105,13 +105,15 @@ export function Footer({ markdown = "/index.md" }: { markdown?: string }) {
   return (
     <footer className="cell foot">
       <span>Branchkit</span>
-      <External href={REPO}>GitHub</External>
-      <External href={DOCS}>Docs</External>
-      <a href="/blog">Blog</a>
-      <External href={`${REPO}/releases`}>Releases</External>
-      <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
-      <External href={`${REPO}/blob/main/LICENSE`}>License</External>
-      <a href={markdown}>Markdown</a>
+      <nav aria-label="Footer">
+        <External href={REPO}>GitHub</External>
+        <External href={DOCS}>Docs</External>
+        <a href="/blog">Blog</a>
+        <External href={`${REPO}/releases`}>Releases</External>
+        <External href={`${REPO}/issues/new/choose`}>Report a problem</External>
+        <External href={`${REPO}/blob/main/LICENSE`}>License</External>
+        <a href={markdown}>Markdown</a>
+      </nav>
     </footer>
   );
 }

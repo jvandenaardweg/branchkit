@@ -122,7 +122,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 
 /* ---------- Cards: a picture with a command under it ---------- */
 /* The cards share their borders and are exactly as wide as each other, so a line goes on at the same height. */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-right: 1px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0 1px 0 0; list-style: none; }
 .card { margin-right: -1px; }
 .card .pic { border-bottom: 1px solid var(--line); }
 .card > div { container-type: inline-size; padding: 28px 30px 32px; }
@@ -197,6 +197,7 @@ h2 { font-size: clamp(29px, 3.05vw, 44px); line-height: 1.12; letter-spacing: -.
 .install .btn { flex: none; min-width: 196px; }
 .close .needs { margin: 24px auto 0; max-width: 46em; font-size: 16px; color: var(--quiet); text-wrap: balance; transition: opacity .18s; }
 .foot { display: flex; align-items: center; gap: 6px 26px; min-height: 76px; margin: -1px var(--gutter) max(24px, calc(var(--gutter) / 2)); padding: 0 30px; font-size: 16px; color: var(--quiet); }
+.foot nav { display: inherit; flex-wrap: inherit; align-items: inherit; gap: inherit; }
 .foot span { margin-right: auto; color: var(--ink); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; white-space: nowrap; }
 @media (hover: hover) { .foot a:hover { color: var(--ink); } }

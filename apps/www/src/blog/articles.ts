@@ -48,6 +48,11 @@ export const BLOG = {
   description: "Guides about git branches, migrations and coding agents on one local Postgres, with commands you can copy.",
 };
 
+/** What the blog is called away from the website. */
+export const BLOG_NAME = "Branchkit blog";
+/** All articles for feed readers, in RSS. */
+export const FEED_PATH = "/feed.xml";
+
 /** Newest first. An article is an .mdx file here, with a route for its page and one for its markdown in src/routes. */
 export const ARTICLES = {
   prismaReset: {
