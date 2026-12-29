@@ -213,7 +213,12 @@ project](settings.md#share-the-settings-with-your-team):
 
 ```json
 {
-  "merge": { "skip": ["sessions", "audit"] }
+  "merge": {
+    "skip": [
+      "sessions",
+      "audit"
+    ]
+  }
 }
 ```
 

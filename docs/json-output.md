@@ -4,12 +4,18 @@ With `--json`, a script or a coding agent can read the result of a command. Then
 goes on meanwhile is on stderr:
 
 ```bash
-branchkit describe add-sale "Add a sale price" --json
+branchkit describe add-sale "Add a sale price" --json | jq
 ```
 
 ```json
-{"database":"shop_dev_add_sale","description":"Add a sale price"}
+{
+  "database": "shop_dev_add_sale",
+  "description": "Add a sale price"
+}
 ```
+
+[`jq`](https://jqlang.org) only makes it easier to read here. Without it, the object is on one line. Leave it out in a script
+that goes by the [exit code](#when-something-goes-wrong), because after a pipe you get the exit code of `jq`.
 
 Nothing is asked. A command that would ask first refuses without `--yes`, so pass that once your user has agreed.
 
@@ -21,11 +27,15 @@ your main branch uses.
 A command that got nowhere prints why, a code to go by, and whether it refused:
 
 ```bash
-branchkit reset --json
+branchkit reset --json | jq
 ```
 
 ```json
-{"error":"nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this","code":"NEEDS_YES","refused":true}
+{
+  "error": "nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this",
+  "code": "NEEDS_YES",
+  "refused": true
+}
 ```
 
 Go by the [`code`](#error-codes) and not by the text, which can change. The exit code says which kind of problem it is:

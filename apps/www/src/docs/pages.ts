@@ -88,7 +88,7 @@ export const PAGES = {
     title: "Merge a branch’s data into your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
-    updated: "2026-12-29T13:36:00+01:00",
+    updated: "2026-12-29T13:45:00+01:00",
   },
   promote: {
     path: "/docs/promote",
@@ -128,7 +128,7 @@ export const PAGES = {
     title: "JSON output and error codes | Branchkit docs",
     description:
       "What every Branchkit command prints with --json, its exit codes, and what each error code means, for scripts and coding agents.",
-    updated: "2026-12-29T12:48:40+01:00",
+    updated: "2026-12-29T13:45:00+01:00",
   },
   commands: {
     path: "/docs/commands",
