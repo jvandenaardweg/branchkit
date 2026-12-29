@@ -1,11 +1,12 @@
+import { useEffect, useRef } from "react";
+
 import { articlePath, dayOf, markdownPath } from "../blog/articles";
-import { WithContents } from "../blog/contents";
+import { BarList, showMarked, WithContents } from "../blog/contents";
 import { CopyPage } from "../blog/copy-page";
 import { MARKDOWN } from "../blog/elements";
 import { GreenSquares } from "../blog/green-squares";
 import { Layout } from "../blog/layout";
 import { REPO } from "../home/commands";
-import { useDisclosure } from "../home/disclosure";
 import { Glyph } from "../home/drawing";
 import { External } from "../home/parts";
 import { ALL_PAGES, fileOf, MENU, PAGES } from "./pages";
@@ -57,23 +58,37 @@ const Pages = ({ page }: { page: DocPage }) =>
     </div>
   ));
 
-/** On small screens, where there is no room for the menu next to the text. */
-function AllPages({ page }: { page: DocPage }) {
-  const { box, button, open, setOpen } = useDisclosure<HTMLDivElement>();
+/** Next to the text. On a low screen it starts with the page the reader is on in the middle. */
+function Menu({ page }: { page: DocPage }) {
+  const menu = useRef<HTMLElement>(null);
+
+  useEffect(() => showMarked(menu.current as HTMLElement), [page]);
 
   return (
-    <div className="all-pages" ref={box}>
-      <button className="btn line" type="button" aria-expanded={open} aria-controls="all-pages" onClick={() => setOpen(!open)} ref={button}>
-        <Glyph name="page" />
-        All docs
-        <Glyph name="chevron" />
-      </button>
-      <nav id="all-pages" aria-label="All docs" hidden={!open}>
-        <Pages page={page} />
-      </nav>
-    </div>
+    <nav className="doc-menu" aria-label="Docs" ref={menu}>
+      <Pages page={page} />
+    </nav>
   );
 }
+
+/** On small screens, where there is no room for the menu next to the text. */
+const AllPages = ({ page }: { page: DocPage }) => (
+  <BarList
+    id="all-pages"
+    label="All docs"
+    className="all-pages"
+    says={
+      <>
+        <Glyph name="list" />
+        All docs
+      </>
+    }
+  >
+    <div className="groups">
+      <Pages page={page} />
+    </div>
+  </BarList>
+);
 
 const Path = ({ page }: { page: DocPage }) => (
   <nav aria-label="Breadcrumb">
@@ -114,29 +129,23 @@ export function DocsPage({ page, text }: { page: DocPage; text: typeof import("*
   const { path, updated, article } = page;
 
   return (
-    <Layout place="docs" path={path} content="text">
+    <Layout place="docs" path={path} content="text" install={page === PAGES.start}>
       <article>
         <div className="cell a-head">
           <GreenSquares slug={path} color="gray" />
           <div>
-            <Path page={page} />
+            <div className="first-row">
+              <Path page={page} />
+              <CopyPage path={path} text={() => markdownAt(path)} />
+            </div>
             <h1>{heading}</h1>
           </div>
         </div>
-        <div className="cell strip">
-          <AllPages page={page} />
-          <p className="changed">
-            Last changed on <time dateTime={updated}>{dayOf(updated)}</time>
-          </p>
-          <CopyPage path={path} text={() => markdownAt(path)} />
-        </div>
         <div className="doc-columns">
           <div className="cell doc-side">
-            <nav className="doc-menu" aria-label="Docs">
-              <Pages page={page} />
-            </nav>
+            <Menu page={page} />
           </div>
-          <WithContents parts={contents} label="On this page">
+          <WithContents parts={contents} label="On this page" before={<AllPages page={page} />}>
             <div id="text" className="cell text prose prose-invert max-w-none md:prose-lg">
               <Text components={PARTS} />
               {article && (
@@ -145,6 +154,9 @@ export function DocsPage({ page, text }: { page: DocPage; text: typeof import("*
                 </p>
               )}
               <p className="edit">
+                <span>
+                  Last changed on <time dateTime={updated}>{dayOf(updated)}</time>
+                </span>
                 <External href={`${REPO}/edit/main/docs/${fileOf(page)}`}>Improve this page on GitHub</External>
               </p>
             </div>

@@ -24,6 +24,8 @@ interface Node {
 }
 
 const plain = ({ value, children = [] }: Node): string => value ?? children.map(plain).join("");
+/** The text of a heading for the list of contents. Code in it stays code there: it is between backticks, as in the file. */
+const nameOf = (node: Node): string => (node.tagName === "code" ? `\`${plain(node)}\`` : (node.value ?? (node.children ?? []).map(nameOf).join("")));
 const isTag = (node: Node, ...names: string[]) => names.includes(node.tagName ?? "");
 const inside = ({ children = [] }: Node, ...names: string[]) => children.filter((node) => isTag(node, ...names));
 
@@ -100,7 +102,7 @@ function forWebsite(tree: Node, folder: string) {
       node.properties = { id };
 
       if (isTag(node, "h2", "h3")) {
-        contents.push({ id, name: curly(plain(node)), inside: isTag(node, "h3") || undefined });
+        contents.push({ id, name: curly(nameOf(node)), inside: isTag(node, "h3") || undefined });
       }
     }
 
@@ -124,11 +126,22 @@ function forWebsite(tree: Node, folder: string) {
   return { heading: curly(plain(heading)), contents };
 }
 
-/** What a terminal prints is too wide for some screens. Safari only scrolls it with the keyboard when it can have the focus. */
-const scrolls: NonNullable<RehypeShikiOptions["transformers"]>[number] = {
-  pre(node) {
-    if (this.options.lang === "text") {
-      node.properties.tabIndex = 0;
+/** Text with a wide space in it, or the line of a tree. */
+const HAS_COLUMNS = /\S {2,}\S|^[├└│●]/;
+
+/** What a terminal prints in columns stays that way, also where that is too wide for the screen. A sentence goes on below itself. */
+const columns: NonNullable<RehypeShikiOptions["transformers"]>[number] = {
+  line(node) {
+    if (this.options.lang !== "text") {
+      return;
+    }
+
+    const text = plain(node as Node);
+
+    if (HAS_COLUMNS.test(text)) {
+      this.addClassToHast(node, "columns");
+    } else if (text.startsWith(" ")) {
+      node.properties.style = `--starts: ${text.search(/\S/)}ch`;
     }
   },
 };
@@ -147,7 +160,7 @@ export function docs(): Plugin {
         rehypeShiki,
         {
           ...highlight,
-          transformers: [...(highlight.transformers ?? []), scrolls],
+          transformers: [...(highlight.transformers ?? []), columns],
           langs: ["sh", "json", "sql", "toml", "markdown"],
           fallbackLanguage: "text",
         },

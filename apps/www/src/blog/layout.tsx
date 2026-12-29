@@ -17,10 +17,12 @@ interface LayoutProps {
   pictures?: Parameters<typeof startAll>[0][string];
   /** Where "Skip to content" goes. */
   content?: string;
+  /** Ends the page with how to install it. */
+  install?: boolean;
 }
 
 /** The bar at the top, the footer and the buttons of every page but the homepage. */
-export function Layout({ children, path, place, pictures, content = "main" }: LayoutProps) {
+export function Layout({ children, path, place, pictures, content = "main", install = true }: LayoutProps) {
   useEffect(() => startAll({ ...(pictures && { pictures }), copy: startCopy }), [pictures]);
 
   return (
@@ -32,7 +34,7 @@ export function Layout({ children, path, place, pictures, content = "main" }: La
       <main id="main">
         <div className="body">{children}</div>
       </main>
-      <Install place={place} />
+      {install && <Install place={place} />}
       <Footer markdown={markdownPath(path)} />
       <div className="sr" role="status" aria-live="polite" id="live" />
     </div>
