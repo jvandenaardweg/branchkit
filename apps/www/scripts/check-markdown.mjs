@@ -1,8 +1,8 @@
 // Fails the build when public/index.md, the homepage for agents, no longer says what the homepage says,
-// when it misses an article or the docs, or when the build didn't write the sitemap or the markdown version of a page.
+// when it misses an article or the docs, or when the build didn't write the sitemap, the feed or the markdown version of a page.
 import { existsSync, readFileSync } from "node:fs";
 
-import { ALL, articlePath, AUTHOR, AUTHOR_PATH } from "../src/blog/articles.ts";
+import { ALL, articlePath, AUTHOR, AUTHOR_PATH, FEED_PATH } from "../src/blog/articles.ts";
 import { ALL_PAGES, fileOf, PAGES } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
@@ -34,6 +34,7 @@ if (missing.length > 0) {
 }
 
 const sitemap = built("sitemap.xml");
+const feed = built(FEED_PATH.slice(1));
 const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), heading: `# ${title}` }));
 
 const docs = ALL_PAGES.map((doc) => ({
@@ -64,6 +65,12 @@ for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, head
 
   if (!sitemap.includes(`<loc>${url}</loc>`)) {
     throw new Error(`The build should write sitemap.xml with ${url}`);
+  }
+}
+
+for (const { path } of articles) {
+  if (!feed.includes(`<link>${SITE}${path}</link>`)) {
+    throw new Error(`The build should write ${FEED_PATH} with ${SITE}${path}`);
   }
 }
 
