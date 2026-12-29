@@ -88,9 +88,16 @@ marks it as fixed. How a release works, also of `1.0.0`, is in `CONTRIBUTING.md`
 
 ## Docs, website and research
 
+- **Start every post about Branchkit somewhere else from this text**, such as a news post, a mail or an entry in a list. Where
+  only one sentence fits, use the first. In a first announcement it is "a new open source command-line tool".
+
+  > Branchkit is an open source command-line tool that lets you work on your local PostgreSQL database the way you work on code
+  > with git. You can branch it, save a checkpoint, see the diff and merge the data back. Every git branch or worktree can have
+  > its own copy, data included.
+
 - **Read `.claude/rules/writing.md` before you write text that users read**: the README, `docs/`,
-  the website, what the CLI prints, or a post about Branchkit somewhere else. It has the description to use in such a post, what
-  we call the databases, where each thing goes and how we write. For a page in `docs/`, read `.claude/rules/docs-pages.md` too.
+  the website or what the CLI prints. It has what we call the databases, where each thing goes and how we write. For a page in
+  `docs/`, read `.claude/rules/docs-pages.md` too.
 - **Follow the writing guide for every guide, blog post and comparison on the website.** Before you write
   or change one, read the Google Doc "How we write articles for Branchkit" in the maintainer's `Branchkit` folder in Google
   Drive, and score the draft with the checks in it. The guide is private: don't copy or summarize it in the repo,

@@ -25,17 +25,6 @@ of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
 
 Our tool is **"Branchkit"**, never "the program", except in the heading "Build the program", which others link to. Say "the CLI" only to tell it apart from the desktop app, the website or the version for Node.
 
-## How we describe Branchkit elsewhere
-
-Wherever we post about Branchkit, such as a news post, a mail or an entry in a list, start from this text:
-
-> Branchkit is an open source command-line tool that lets you work on your local PostgreSQL database the way you work on code
-> with git. You can branch it, save a checkpoint, see the diff and merge the data back. Every git branch or worktree can have
-> its own copy, data included.
-
-- For a first announcement, write "a new open source command-line tool".
-- Where there is room for one sentence only, use the first.
-
 ## Where each thing goes
 
 The root README is for someone who hears about Branchkit for the first time. In this order, it says what
