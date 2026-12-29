@@ -22,16 +22,6 @@ To do the last step yourself, without the skill and the change to your `PATH`:
 curl -fsSL https://branchkit.dev/install.sh | sh -s -- --cli-only
 ```
 
-## Read the script first
-
-Download it, read it, then run what you read:
-
-```bash
-curl -fsSL https://branchkit.dev/install.sh -o install.sh
-less install.sh
-sh install.sh
-```
-
 ## Check where the program came from
 
 The checksum is in the script itself, so it catches a damaged download. Both files come from the same
