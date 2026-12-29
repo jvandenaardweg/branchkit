@@ -157,7 +157,8 @@ normally you keep the changes of both.
 
 With Prisma 7 and Drizzle Kit 1.0, that is all. Run `branchkit run -- npx prisma migrate dev` or
 `branchkit run -- npx drizzle-kit migrate`, and it adds only the migration that was missing. When Drizzle Kit 1.0
-stops and says that the two migrations conflict, for example because both add the same column, follow the steps below.
+stops and says that the two migrations conflict, for example because both add the same column, follow the steps below. The
+command that it prints also deletes the migration that already ran on your dev database.
 
 With Prisma 8 and with Drizzle Kit before 1.0, each migration builds on the one before it, so git also reports conflicts in the
 files that they make. Don't solve those by hand, because the migrations could end up in the wrong order. Take the ones of your
@@ -220,8 +221,9 @@ Drizzle Kit 1.0 keeps each migration in a folder of its own. After you install i
 you have into such folders, and that gives them other names. Branchkit knows which ones are the same, so you don't have to upgrade
 all branches at once.
 
-A branch without a new migration only needs `git merge main` once your main branch is upgraded. A branch that does have one gets
-conflicts in git that way. So on that branch, do the upgrade first:
+Once your main branch is upgraded, a branch without a new migration only needs `git merge main`, and then an install of your
+packages, such as `npm install`. A branch that does have one gets conflicts in git that way. So on that branch, do the upgrade
+first:
 
 1. Install the same version as on your main branch, and run `npx drizzle-kit up`.
 2. Commit that, and run `git merge main`. The migrations that both branches have are now the same files.
@@ -229,8 +231,11 @@ conflicts in git that way. So on that branch, do the upgrade first:
 
 Once 1.0 has run migrations on a database, don't run any there with an older version. The older version doesn't write down their
 names, and 1.0 then runs them a second time. The same goes for every copy of that database. So when your dev database is on 1.0,
-upgrade an older branch before you run `branchkit new` or `branchkit reset` there. And when only a branch is upgraded,
-`branchkit ls` counts the upgrade as a migration that is not on main, and `promote` refuses until it is.
+upgrade an older branch before you run `branchkit new` or `branchkit reset` there. If it happened anyway, `promote` refuses, and
+`merge` still brings over your rows once the migration ran on your dev database.
+
+When 1.0 has run migrations on the database of a branch, and your main branch isn't upgraded yet, `branchkit ls` counts the
+upgrade as a migration that is not on main. `promote` refuses until it is.
 
 ### Versions
 
