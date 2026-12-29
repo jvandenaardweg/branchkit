@@ -1,21 +1,12 @@
-import { pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
+import { breadcrumbs, imageOf, pageHead, PERSON, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH, BLOG, markdownPath } from "./articles";
 import type { Article } from "./articles";
 import photo from "./author-large.jpg";
 
-/** Made by scripts/article-images.mjs. */
-const imageOf = (name: string) => `${SITE}/og/${name}.png`;
 const BLOG_ID = { "@id": `${SITE}/blog#blog` };
 
-/** A page under the blog, for the path that Google shows above its title. */
-const underBlog = (name: string) => ({
-  "@type": "BreadcrumbList",
-  itemListElement: [
-    { "@type": "ListItem", position: 1, name: BLOG.title, item: `${SITE}/blog` },
-    { "@type": "ListItem", position: 2, name },
-  ],
-});
+const underBlog = (name: string) => breadcrumbs(BLOG.title, "/blog", name);
 
 export const blogHead = () =>
   pageHead({

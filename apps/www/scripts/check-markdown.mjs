@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 
 import { ALL, articlePath, AUTHOR, AUTHOR_PATH } from "../src/blog/articles.ts";
-import { ALL_PAGES, PAGES } from "../src/docs/pages.ts";
+import { ALL_PAGES, fileOf, PAGES } from "../src/docs/pages.ts";
 import { INSTALL, SITE } from "../src/home/commands.ts";
 
 const root = new URL("../", import.meta.url);
@@ -34,20 +34,20 @@ if (missing.length > 0) {
 }
 
 const sitemap = built("sitemap.xml");
-const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), title }));
+const articles = ALL.map(({ slug, title }) => ({ path: articlePath(slug), heading: `# ${title}` }));
 
-const docs = ALL_PAGES.map(({ path, file }) => ({
-  path,
-  title: readFileSync(new URL(`../../docs/${file}`, root), "utf-8").match(/^# (.+)/)[1],
+const docs = ALL_PAGES.map((doc) => ({
+  path: doc.path,
+  heading: readFileSync(new URL(`../../docs/${fileOf(doc)}`, root), "utf-8").split("\n", 1)[0],
 }));
 
 /** The start page of the docs links to the others. */
 const linked = new Set([...articles.map(({ path }) => path), PAGES.start.path]);
 
-for (const { path, title } of [...articles, ...docs, { path: AUTHOR_PATH, title: AUTHOR.name }]) {
+for (const { path, heading } of [...articles, ...docs, { path: AUTHOR_PATH, heading: `# ${AUTHOR.name}` }]) {
   const url = SITE + path;
 
-  if (!built(`${path.slice(1)}.md`).startsWith(`# ${title}\n`)) {
+  if (!built(`${path.slice(1)}.md`).startsWith(`${heading}\n`)) {
     throw new Error(`The build should write ${path}.md. Does it have a route?`);
   }
 

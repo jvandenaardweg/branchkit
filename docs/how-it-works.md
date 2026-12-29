@@ -14,7 +14,7 @@ Their names come from your dev database, which Branchkit calls the base:
 | `shop_dev_add_sale` | The database of the branch `add-sale`. |
 | `ckpt_shop_dev_add_sale_before` | A [checkpoint](checkpoints.md) of that database, called `before`. |
 | `shop_dev_bak_20261229081843` | A backup of your dev database, made before a promote. |
-| `start_shop_dev_ffc9973dd9c7` | The data that a branch began with, which a [merge](merge.md) needs. It goes with the last database that began with it. |
+| `start_shop_dev_ffc9973dd9c7` | The data that a branch began with, which a [merge](merge.md) needs. It goes with the last database that began with it, and `ls` says how much room these copies take. |
 
 The name of a branch is written in lower case, with an underscore for everything that is not a letter or a digit. Postgres allows 63 characters. A longer name is cut and ends in a short code, so two long names that start the
 same still get a database each. Two branches can also make the same name, such as `fix/tax` and `fix-tax`. Then the second one is refused, and the database of the first stays as it is.
@@ -53,16 +53,16 @@ It also gets the jobs that were waiting, when your app keeps its queue in Postgr
 
 ## How a branch finds its database again
 
-Branchkit has no files or server of its own to remember things. What it knows about a database is in the comment of that database, and the rest it reads from git.
+Branchkit doesn't keep a list of databases. What it knows about a database is in the comment of that database, and the rest it reads from git. Only your [setup](env-files.md#change-the-setup) is in a file.
 
 - **A worktree** has a random code in git's own folder for it, and its database has the same code. So the database stays with the worktree when you rename the branch or move the folder with `git worktree move`. When you remove the
   worktree the code goes too, and `prune` knows that nothing uses the database any more.
 - **A branch** has an id in the git config of your clone, once it has a database. Git moves it along when you rename the branch, and removes it when you delete the branch. So after a rename, a new
   branch with the old name doesn't get its database.
-- **A worktree on a detached HEAD** gets a database that is named after its folder, such as `shop_dev_wt_shop_try`. During a rebase it keeps the database of the branch.
+- **A worktree on a detached HEAD** gets a database that is named after its folder, such as `shop_dev_wt_shop_try`. During a rebase it keeps the database of the branch. If it already has databases of several branches, Branchkit refuses there.
 
 Branchkit never takes a database that it has no record of. If `shop_dev_test` is your own test database, and you make a branch called `test`, the commands on that branch refuse until you rename one of the two. `use-base` does work. They also refuse a
-database that another clone or project still uses.
+database that another clone or project still uses, until that clone or its worktree is gone.
 
 After you delete a branch, `status`, `run` and `new` say where its database is. `branchkit new --from <database>` copies it for the branch you are on, and `branchkit prune <database>` drops it. If you make the same branch again, it goes on with
 that database.

@@ -52,7 +52,7 @@ Press `enter` to choose what to do with it. What you can choose has the name of 
 | Your dev database | `new`, while this worktree or branch has no database · `copy url` · `back up` |
 | A branch | `diff` · `sync` · `merge` · `checkpoint` · `reset` · `promote` · `new from this`, while this worktree has no database · `describe` · `copy url` · `write env file` · `protect` or `unprotect` · `rm` |
 | A checkpoint or a backup | `restore` · `rm` |
-| A worktree without a database | `new` · `use-base` · `copy url` · `write env file` |
+| A worktree without a database | `new` · `use-base`, or `copy url` and `write env file` once you chose your dev database |
 
 What loses data says so and asks `[y/N]`. `merge`, `sync` and `promote` first show what they change. You can't settle a conflict of a merge here: the
 view shows the command that does. `diff` opens the tables that differ. Press `enter` on a table for its columns and rows, and on a row for its old and new values.
@@ -124,6 +124,8 @@ Branchkit never runs your migrations. Run them as you always do, on the database
 branchkit run -- npx prisma migrate dev
 ```
 
+On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
+
 Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as `process.env.DATABASE_URL`. With an address
 that is typed into the file, your migrations go to that one.
 
@@ -153,7 +155,7 @@ branchkit check
 ```
 
 This asks Postgres which database your running app is connected to, so you don't have to trust the env file. It finds the program behind each connection, so it doesn't
-matter which language your app is in. Here the app still runs on the shared database:
+matter which language your app is in. Here the app still runs on your dev database:
 
 ```text
 ✗ this worktree uses shop_dev, not shop_dev_add_sale — run `branchkit new` and restart the app, or start it with `branchkit run <command>`

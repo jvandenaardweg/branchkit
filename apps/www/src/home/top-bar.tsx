@@ -48,7 +48,7 @@ const DOC_PAGES: { href: string; icon: keyof typeof ICONS; name: string; text: s
   { href: "/docs", icon: "prompt", name: "Get started", text: "Install it, and give a branch its own database." },
   { href: "/docs/ai-agents", icon: "bot", name: "With AI agents", text: "What the skill does, and when your agent asks you." },
   { href: "/docs/merge", icon: "branch", name: "Merge data", text: "Bring the rows of a branch into your dev database." },
-  { href: "/docs/commands", icon: "page", name: "Every command", text: "All commands, flags and settings." },
+  { href: "/docs/commands", icon: "page", name: "Every command", text: "All commands and options." },
 ];
 
 const Docs = () =>

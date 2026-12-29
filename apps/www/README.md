@@ -93,7 +93,7 @@ the title and description for search engines, and the day of its last change. Se
 
 `docs-md.ts` turns a file into a page while the site is built:
 
-- The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub.
+- The first heading is the one at the top of the page, and the others are its contents. Their ids are the same as on GitHub. HTML in a file stops the build, as the website would leave it out.
 - A link to another file in `docs/` goes to its page. One to any other file in the repo goes to GitHub.
 - ` ```bash ` is a block of commands with a copy button. ` ```text ` is what a terminal prints, which keeps its columns and
   scrolls sideways where it doesn't fit.

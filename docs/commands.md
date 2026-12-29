@@ -1,7 +1,7 @@
 # Every Branchkit command
 
-A command works on the branch you're on. Where it says `[branch]`, you can name another branch and stay where you are: `branchkit status add-sale`. For `run`, `env`, `use-base` and
-`checkpoint`, write that as `--worktree add-sale`. When no folder has the branch checked out, you can still name it for `status`, `diff`, `merge`, `sync`, `protect` and `rm`.
+A command works on the branch you're on. Where it says `[branch]`, you can name another branch and stay where you are: `branchkit status add-sale`. Only `merge <branch>` has to run on your main branch, or with `--worktree main`. For `run`, `env`, `use-base` and
+`checkpoint`, write that as `--worktree add-sale`. When no folder has the branch checked out, you can still name it for `status`, `diff`, `describe`, `merge`, `sync`, `protect`, `unprotect` and `rm`.
 
 `branchkit help <command>` explains one command. In what Branchkit prints, "the base" is your dev database.
 
@@ -10,9 +10,9 @@ A command works on the branch you're on. Where it says `[branch]`, you can name 
 | Command | What it does | Drops data |
 |---|---|---|
 | `init` | [Set up this project](env-files.md#change-the-setup), once: your dev database, the env file, the variable and the first copy. | no |
-| `new [branch]` | Make the database of the branch when it isn't there yet, and [point the env files to it](env-files.md#what-new-changes-in-your-env-files). | no |
+| `new [branch]` | Make the database of the branch when it isn't there yet, and [point the env files to it](env-files.md#what-new-changes-in-your-env-files). | only with [`auto-prune`](clean-up.md#let-new-clean-up-by-itself) |
 | `new --from <branch>` | The same, but [start with a copy](checkpoints.md#start-from-another-branch) of another branch's database. | no |
-| `run <command>` | [Start a command](env-files.md) on the database of this branch. After a switch to another database it starts again. | no |
+| `run <command>` | [Start a command](env-files.md) on the database of this branch, with or without a `--` before it. In the folder you cloned it [starts again](switch-branches.md#switch-to-another-branch) when you switch branches. | no |
 | `use-base` | Keep this worktree on [your dev database](switch-branches.md#when-a-worktree-has-no-database-yet), and remember that. | no |
 | `env` | Print the variables of the database for a shell: `eval "$(branchkit env)"`. | no |
 
@@ -115,7 +115,7 @@ A command that drops or replaces data asks first on a terminal. Anywhere else, o
 |---|---|
 | `0` | It worked. |
 | `1` | It failed. |
-| `2` | It was typed wrong, or Branchkit refused, for example because it needs a yes. |
+| `2` | It was typed wrong, or Branchkit refused, for example because it needs a yes. Also for a conflict in a merge, and for an update that breaks something. |
 
 `run` gives the exit code of the command that it started.
 
@@ -128,7 +128,7 @@ A command has git's name where it does to your data what git does to your code, 
 | `git worktree add`, `git checkout -b` | `new` | Git makes the branch, Branchkit its database. Run it in the new worktree, or on the new branch. |
 | `git status` | `status` | |
 | `git diff main` | `diff`, `diff main` | On your main branch: `diff <branch>`. |
-| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It always goes into your dev database. `merge --undo` takes it back. |
+| `git merge <branch>`, on main | `merge <branch>`, or `merge` on the branch | It goes into your dev database. Only `merge main` on a branch goes into the branch, as `sync` does. `merge --undo` takes it back. |
 | `git merge main`, `git pull`, `git rebase main` | `sync` | It always goes into the branch. `sync --undo` takes it back. |
 | `git stash`, `git commit` | `checkpoint save <name>` | A database has no history. Only a checkpoint can bring back what was in it. |
 | `git restore`, `git stash apply` | `checkpoint restore <name>` | |

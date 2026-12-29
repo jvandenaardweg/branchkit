@@ -1,21 +1,12 @@
-import { pageHead, PUBLISHER, WEBSITE } from "../head";
+import { markdownPath } from "../blog/articles";
+import { breadcrumbs, imageOf, pageHead, PUBLISHER, WEBSITE } from "../head";
 import { SITE } from "../home/commands";
 import { imageName, PAGES } from "./pages";
 import type { DocPage } from "./pages";
 
-/** The path that Google shows above the title of a page. */
-const under = (name: string) => ({
-  "@type": "BreadcrumbList",
-  itemListElement: [
-    { "@type": "ListItem", position: 1, name: "Docs", item: SITE + PAGES.start.path },
-    { "@type": "ListItem", position: 2, name },
-  ],
-});
-
 export function docHead(page: DocPage) {
   const { path, name, title, description, updated } = page;
-  /** Made by scripts/article-images.mjs. */
-  const image = `${SITE}/og/${imageName(page)}.png`;
+  const image = imageOf(imageName(page));
 
   return pageHead({
     path,
@@ -23,7 +14,7 @@ export function docHead(page: DocPage) {
     description,
     type: "article",
     image: { url: image, alt: `Branchkit docs: ${name}` },
-    markdown: `${path}.md`,
+    markdown: markdownPath(path),
     about: [
       {
         "@type": "TechArticle",
@@ -36,7 +27,7 @@ export function docHead(page: DocPage) {
         author: PUBLISHER,
         publisher: PUBLISHER,
       },
-      ...(page === PAGES.start ? [] : [under(name)]),
+      ...(page === PAGES.start ? [] : [breadcrumbs("Docs", PAGES.start.path, name)]),
     ],
   });
 }

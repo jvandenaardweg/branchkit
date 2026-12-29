@@ -35,8 +35,9 @@ eval "$(branchkit env)"
 - In the folder you cloned, `run` starts the command unchanged on your main branch, and on a branch that uses your dev database. So
   you can put it in the `package.json` that you share. Only `psql`, `pg_dump` and the like, which read no env file, are led to your dev database there,
   unless your shell sets `PGDATABASE` or `PGSERVICE`.
-- In a worktree, `run` always sets the variables, also when it uses your dev database. They then win over `.env.test` too, with a warning when
+- In a worktree, `run` also sets the variables when it uses your dev database. They then win over `.env.test` too, with a warning when
   that names another database.
+- A package whose own env file names another database keeps that one, and `run` says so.
 
 ## What `new` changes in your env files
 
@@ -99,7 +100,7 @@ The base database is your dev database. Press Enter to save this, or `e` to chan
 tools, or whether a server on another computer is allowed. Then it asks once whether you use an
 [AI coding agent](ai-agents.md), and makes the first copy, so your first `new` is fast.
 
-You can skip `init`. The other commands then go by what they find. The first `new` in the folder you cloned saves the setup
+`branchkit` without a command starts with the same questions when no setup is saved yet, and `q` skips them. You can also skip `init`. The other commands then go by what they find. The first `new` in the folder you cloned saves the setup
 for you, because the env file there no longer always names your dev database.
 
 - The setup is saved in `.git/branchkit.json`. All worktrees share it, only you can read it, and it is never committed. Run `init` again to

@@ -7,7 +7,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ALL, ARTICLES, AUTHOR, BLOG, dayOf } from "./blog/articles";
-import { ALL_PAGES, imageName, linkOf, PAGES } from "./docs/pages";
+import { ALL_PAGES, curly, fileOf, imageName, linkOf, markdownOf, PAGES } from "./docs/pages";
 import { INSTALL, INSTALLS, PROMPT, REPO, SITE } from "./home/commands";
 import worker from "./worker";
 
@@ -246,15 +246,22 @@ describe("the docs", () => {
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
   const textOf = (html: string) => html.split(/<[^>]*>/).join("");
   const idsOf = (html: string) => [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
+  /** Every page is made once, as each time takes a new copy of the whole website. */
+  const pages = new Map<string, Promise<string>>();
+
+  const htmlOf = (path: string) => {
+    const html = pages.get(path) ?? render(path);
+
+    pages.set(path, html);
+
+    return html;
+  };
+
   const files = readdirSync(folder).filter((file) => file.endsWith(".md") && file !== "license.md");
 
   it("have every file in docs/ but the license, once", () => {
-    expect(ALL_PAGES.map(({ file }) => file).toSorted()).toEqual(files.toSorted());
+    expect(ALL_PAGES.map(fileOf).toSorted()).toEqual(files.toSorted());
     expect(Object.values(PAGES)).toHaveLength(ALL_PAGES.length);
-
-    expect(ALL_PAGES.map(({ path, file }) => [path, file])).toEqual(
-      ALL_PAGES.map(({ file }) => [file === "README.md" ? "/docs" : `/docs/${file.replace(".md", "")}`, file])
-    );
 
     // As much as a result in Google shows.
     for (const { path, title, description } of ALL_PAGES) {
@@ -267,9 +274,9 @@ describe("the docs", () => {
   });
 
   it.each(ALL_PAGES)("say what $path is, and where it is in the docs", async (page) => {
-    const { path, file, name, title, description, updated } = page;
-    const html = await render(path);
-    const [, heading] = source(file).match(/^# (.+)/) ?? [];
+    const { path, name, title, description, updated } = page;
+    const html = await htmlOf(path);
+    const [, heading] = source(fileOf(page)).match(/^# (.+)/) ?? [];
 
     expect(html.match(/<title>(.*?)<\/title>/)?.[1]).toBe(title);
     expect(html.match(/<h1>(.*?)<\/h1>/)?.[1]).toBe(heading.replaceAll("'", "’"));
@@ -299,14 +306,11 @@ describe("the docs", () => {
   });
 
   it("only link to pages, headings and files that exist", async () => {
-    const pages = new Map(
-      await Promise.all([...ALL_PAGES.map(({ path }) => path), "/"].map(async (path) => [path, await render(path)] as const))
-    );
-
+    const known = new Set([...ALL_PAGES.map(({ path }) => path), "/"]);
     const articles = new Set(ALL.map(({ slug }) => `/blog/${slug}`));
 
     for (const { path } of ALL_PAGES) {
-      const [, text] = (pages.get(path) as string).split('<div class="cell text prose');
+      const [, text] = (await htmlOf(path)).split('class="cell text prose');
       const links = [...text.split("</article>")[0].matchAll(/<a [^>]*href="(.*?)"/g)].map(([, href]) => href);
 
       for (const link of links) {
@@ -315,19 +319,22 @@ describe("the docs", () => {
 
         if (inRepo) {
           expect(existsSync(`${folder}/../${inRepo}`), `${path} links to ${link}`).toBe(true);
+          // A page of the docs is on the website, and only its last link is to the file.
+          expect(link.includes("/edit/") || !files.some((file) => inRepo === `docs/${file}`), `${path} links to ${link}`).toBe(true);
         } else if (!address.startsWith("https://")) {
-          const html = pages.get(address || path);
+          const to = address || path;
 
-          expect(Boolean(html) || articles.has(address), `${path} links to ${link}`).toBe(true);
-          expect(id === undefined || idsOf(html as string).includes(id), `${path} links to ${link}`).toBe(true);
+          expect(known.has(to) || articles.has(to), `${path} links to ${link}`).toBe(true);
+          expect(id === undefined || idsOf(await htmlOf(to)).includes(id), `${path} links to ${link}`).toBe(true);
         }
       }
     }
   });
 
   it("have the headings that other pages and older releases link to", async () => {
-    expect(idsOf(await render("/docs/merge"))).toContain("keep-jobs-from-running-twice");
-    expect(idsOf(await render("/docs/install"))).toContain("uninstall-branchkit");
+    expect(idsOf(await htmlOf("/docs/merge"))).toContain("keep-jobs-from-running-twice");
+    expect(idsOf(await htmlOf("/docs/install"))).toContain("uninstall-branchkit");
+    expect(idsOf(await htmlOf("/docs/env-files"))).toContain("share-the-settings-with-your-team");
   });
 
   it("send a link to another file to GitHub, and leave any other address as it is", () => {
@@ -335,36 +342,54 @@ describe("the docs", () => {
     expect(linkOf("../apps/cli/README.md#releasing")).toBe(`${REPO}/blob/main/apps/cli/README.md#releasing`);
     expect(linkOf("merge.md#take-a-merge-back")).toBe("/docs/merge#take-a-merge-back");
     expect(linkOf("https://example.com")).toBe("https://example.com");
+    expect(linkOf("./merge.md")).toBe("/docs/merge");
     expect(linkOf("#here")).toBe("#here");
     expect(linkOf(`${SITE}/blog`)).toBe("/blog");
     expect(linkOf(`${SITE}/install.sh`)).toBe(`${SITE}/install.sh`);
   });
 
   it("have tables that name the column of each cell, and a heading in every row", async () => {
-    const html = await render("/docs/json-output");
+    const html = await htmlOf("/docs/json-output");
 
     expect(html).toContain('<tr><th scope="row"><span><code class="whole">USAGE</code></span></th><td data-name="What it means">');
     expect(html).toMatch(/<tr class="group"><th scope="row"><span><strong>Your Postgres/);
   });
 
   it("have curly quotes in the text and straight ones in commands", async () => {
-    const text = textOf(await render("/docs/find-branches"));
+    const text = textOf(await htmlOf("/docs/find-branches"));
 
     expect(text).toContain("When you haven’t".toLowerCase());
     expect(text).toContain("branchkit describe &quot;Add a sale price&quot;");
   });
 
-  it.each(ALL_PAGES)("are there in Markdown at $path.md, with links that work from anywhere", async ({ path, file }) => {
+  it.each(ALL_PAGES)("are there in Markdown at $path.md, with links that work from anywhere", async (page) => {
+    const { path } = page;
     const { docsMarkdown } = await import("./docs/markdown");
     const answer = await docsMarkdown(path);
 
     expect(answer.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     const markdown = await answer.text();
-    const [heading] = source(file).split("\n");
+    const [heading] = source(fileOf(page)).split("\n");
 
     expect(markdown.startsWith(`${heading}\n\nFrom ${SITE}${path}\n\n`)).toBe(true);
     expect([...markdown.matchAll(/\]\(([^)]*)\)/g)].map(([, href]) => href).filter((href) => !href.startsWith("https://"))).toEqual([]);
     expect(markdown).not.toContain(".md.md");
+  });
+
+  it("give a link its place in Markdown only where there is one", () => {
+    const inMarkdown = (link: string) => markdownOf(PAGES.merge, `# Merge\n\n[It](${link})`).split("[It]")[1];
+
+    expect(inMarkdown(`${SITE}/`)).toBe(`(${SITE}/)`);
+    expect(inMarkdown("README.md")).toBe(`(${SITE}/docs.md)`);
+    expect(inMarkdown("merge.md#look")).toBe(`(${SITE}/docs/merge.md#look)`);
+    expect(inMarkdown(`${SITE}/blog`)).toBe(`(${SITE}/blog.md)`);
+    // Links with their address somewhere else in the file would stay as they are.
+    expect(files.filter((file) => /^\[[^\]]+\]: /m.test(source(file)))).toEqual([]);
+  });
+
+  it("have quotes that open and close, also around code", () => {
+    expect(curly(`"It's" ("new")`)).toBe("“It’s” (“new”)");
+    expect(curly('" now', "new")).toBe("” now");
   });
 
   it("answer for their own addresses only, with one route for all pages", async () => {
@@ -392,7 +417,7 @@ describe("the docs", () => {
 });
 
 describe("a page under /blog in markdown", () => {
-  const markdownOf = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
+  const markdownAt = (path: string): Promise<string> => fileAt(path, "text/markdown; charset=utf-8");
 
   /** The words, without tags, or without what makes it markdown. */
   const wordsOf = (html: string) =>
@@ -420,7 +445,7 @@ describe("a page under /blog in markdown", () => {
   });
 
   it.each(["/blog.md", "/blog/author.md"])("lists every article in %s", async (path) => {
-    const markdown = await markdownOf(path);
+    const markdown = await markdownAt(path);
 
     for (const { slug, title, summary } of ALL) {
       expect(markdown).toContain(`## [${title}](${SITE}/blog/${slug}.md)`);
@@ -429,18 +454,18 @@ describe("a page under /blog in markdown", () => {
   });
 
   it("says who the author is, and links to that from an article", async () => {
-    const markdown = await markdownOf("/blog/author.md");
+    const markdown = await markdownAt("/blog/author.md");
 
     expect(markdown).toMatch(/^# Jordy van den Aardweg\n\nCreator of Branchkit · \[GitHub\]\(.*?\) · \[LinkedIn\]\(.*?\)\n/);
     const [, story] = (await render("/blog/author")).match(/<p class="tale">(.*?)<\/p>/) ?? [];
 
     expect(story.length).toBeGreaterThan(100);
     expect(unmarked(markdown)).toContain(wordsOf(story));
-    expect(await markdownOf(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
+    expect(await markdownAt(`/blog/${ALL[0].slug}.md`)).toContain(`By [Jordy van den Aardweg](${SITE}/blog/author.md), creator`);
   });
 
   it.each(ALL)("has all the text of the article $slug", async ({ slug, title, description }) => {
-    const markdown = await markdownOf(`/blog/${slug}.md`);
+    const markdown = await markdownAt(`/blog/${slug}.md`);
 
     expect(markdown.split("\n").slice(0, 4)).toEqual([`# ${title}`, "", description, ""]);
     const html = await render(`/blog/${slug}`);
@@ -480,7 +505,7 @@ describe("a page under /blog in markdown", () => {
     const next = [...cards.matchAll(/ a-card" href="\/blog\/([^"]+)"/g)].map(([, found]) => ALL.find((other) => other.slug === found));
 
     expect(next.length).toBeGreaterThan(0);
-    const markdown = await markdownOf(`/blog/${slug}.md`);
+    const markdown = await markdownAt(`/blog/${slug}.md`);
     const [, end] = markdown.split("\n\n## Read next\n\n");
     const lines = end.trimEnd().split("\n");
 

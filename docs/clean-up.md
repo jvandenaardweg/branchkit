@@ -53,7 +53,7 @@ branchkit protect
 protected shop_dev_add_sale: nothing drops or replaces it until `branchkit unprotect`
 ```
 
-`rm`, `reset`, `prune`, `checkpoint restore` and a merge into it all refuse until you run `branchkit unprotect`. `branchkit ls` shows a 🔒 after its name. For another branch, name it:
+`rm`, `reset`, `prune`, `checkpoint restore` and a merge into it all refuse until you run `branchkit unprotect`. `branchkit ls` and `branchkit status` show a 🔒 after its name. For another branch, name it:
 `branchkit protect add-sale`.
 
 ## Let `new` clean up by itself
