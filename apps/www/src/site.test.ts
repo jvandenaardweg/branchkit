@@ -245,7 +245,7 @@ describe("the docs", () => {
   const folder = `${import.meta.dirname}/../../../docs`;
   const source = (file: string) => readFileSync(`${folder}/${file}`, "utf-8");
   const textOf = (html: string) => html.split(/<[^>]*>/).join("");
-  const idsOf = (html: string) => [...html.matchAll(/<h[23] id="(.*?)"/g)].map(([, id]) => id);
+  const idsOf = (html: string, headings = /<h[234] id="(.*?)"/g) => [...html.matchAll(headings)].map(([, id]) => id);
   /** Every page is made once, as each time takes a new copy of the whole website. */
   const pages = new Map<string, Promise<string>>();
 
@@ -302,7 +302,8 @@ describe("the docs", () => {
     // What the contents link to is there.
     const [, contents] = html.match(/<nav class="graph"(.*?)<\/nav>/) ?? [];
 
-    expect(idsOf(html)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
+    // A smaller heading is not in the contents.
+    expect(idsOf(html, /<h[23] id="(.*?)"/g)).toEqual([...[...contents.matchAll(/href="#(.*?)"/g)].map(([, id]) => id), "h-close"]);
   });
 
   it("only link to pages, headings and files that exist", async () => {
@@ -334,7 +335,7 @@ describe("the docs", () => {
   it("have the headings that other pages and older releases link to", async () => {
     expect(idsOf(await htmlOf("/docs/merge"))).toContain("keep-jobs-from-running-twice");
     expect(idsOf(await htmlOf("/docs/install"))).toContain("uninstall-branchkit");
-    expect(idsOf(await htmlOf("/docs/env-files"))).toContain("share-the-settings-with-your-team");
+    expect(idsOf(await htmlOf("/docs/settings"))).toContain("share-the-settings-with-your-team");
   });
 
   it("send a link to another file to GitHub, and leave any other address as it is", () => {

@@ -143,7 +143,7 @@ describe("the way through the docs", () => {
     await open(PAGES.start, start);
     expect(around()).toEqual(["/docs/install"]);
     await open(PAGES.merge, merge);
-    expect(around()).toEqual(["/docs/compare-databases", "/docs/clean-up"]);
+    expect(around()).toEqual(["/docs/compare-databases", "/docs/promote"]);
   });
 
   it("starts at the docs, except on that page itself", async () => {

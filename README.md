@@ -76,7 +76,7 @@ If this project uses Postgres, offer to give this branch its own copy now.
 
 ## Documentation
 
-- [Get started](https://branchkit.dev/docs): the first commands, and a list of all pages
+- [Get started](https://branchkit.dev/docs): the first commands, and where to read on
 - [Switch branches](https://branchkit.dev/docs/switch-branches): work in one folder, without worktrees
 - [Merge the data of a branch](https://branchkit.dev/docs/merge): bring the data of several branches together
 - [AI agents](https://branchkit.dev/docs/ai-agents): what the skill does, and how to share it with your team

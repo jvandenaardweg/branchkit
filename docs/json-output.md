@@ -1,7 +1,6 @@
 # JSON output and error codes
 
-Every command takes `--json`. Then stdout is exactly one JSON object, and what goes on meanwhile is on stderr. Nothing is
-asked: a command that would ask first refuses without `--yes`.
+Every command takes `--json`, so a script or a coding agent can read the result. Then stdout is exactly one JSON object, and what goes on meanwhile is on stderr:
 
 ```bash
 branchkit describe add-sale "Add a sale price" --json
@@ -11,15 +10,13 @@ branchkit describe add-sale "Add a sale price" --json
 {"database":"shop_dev_add_sale","description":"Add a sale price"}
 ```
 
-`database` is the name of the database that the command is about, or null where it says so below. In these
-objects, `base` is your dev database.
+Nothing is asked. A command that would ask first refuses without `--yes`, so pass that once your user has agreed.
 
-Only `run`, `skill`, `--help` and `--version` print text. `--version` prints just the number to a script, and names
-your system too on a terminal.
+In these objects, `database` is the name of the database that the command is about, and `base` is your dev database, the one your main branch uses.
 
 ## When something goes wrong
 
-A command that got nowhere prints `{error, code, refused}`: why, a code to go by, and whether it refused.
+A command that got nowhere prints why, a code to go by, and whether it refused:
 
 ```bash
 branchkit reset --json
@@ -29,77 +26,320 @@ branchkit reset --json
 {"error":"nothing is done yet. This REPLACES database \"shop_dev_add_sale\" with a fresh clone — its current data is lost. Pass --yes once the user has agreed to this","code":"NEEDS_YES","refused":true}
 ```
 
-`refused` is true with exit code 2, when it was typed wrong or Branchkit refused. It is false with exit code 1, when it
-failed. Go by the [code](#error-codes) and not by the text, which can change.
+Go by the [`code`](#error-codes) and not by the text, which can change. The exit code says which kind of problem it is:
 
-The exit code is also 2 for a conflict in a merge, and for an update that breaks something. Those are results and not
-errors: see `merge` and `update` below. In the same way, `check` ends with 1 when your app uses the wrong database, and `prune`
-when it could not drop one.
+| Exit code | `refused` | What it means |
+|---|---|---|
+| `0` | | It worked. |
+| `1` | `false` | It failed. |
+| `2` | `true` | It was typed wrong, or Branchkit refused. |
+
+Some commands also end with 1 or 2 when they did work. They then print their normal result, and no `error`:
+
+- `check` ends with 1 when your app doesn't use the right database, when no app is connected, or when it can't tell.
+- `prune` ends with 1 when it could not drop one of the databases.
+- `merge` and `sync` end with 2 when a conflict is open.
+- `update` ends with 2 for a version that breaks something.
 
 ## What each command prints
 
-`hook`, `feedback` and `skill` are not in this list, as a script has no use for what they print.
+A name in `[{…}]` is a list of objects with those keys. `run`, `--help` and `--version` print text. `hook`, `feedback` and `skill` are not here, as a script has no use for what they print.
 
 ### Databases
 
-- `new` → `{database, url, envFile, created, changed, left, from, description, snapshot, dropped: [{name, checkpoints}], leftOver: [{name, dropsAt}]}`:
-  - `created` is false when the database was already there.
-  - `left` has the settings in files that could not be changed, and the file that overrides each.
-  - `leftOver` has the databases whose worktree or branch is gone, and when `new` drops each: null when only `prune` does.
-  - `dropped` are the ones that it dropped now.
-  - `description` is what `--about` recorded, and null without it.
-- `describe` → `{database, description}`: `description` is null once it was taken away.
-- `reset` → `{database, url, envFile, changed, left, snapshot}`
-- `use-base` → `{database, changed, left}`.
-- `env` → `{database, env}`: `database` is null in the folder you cloned when it works on your dev database.
-- `rm` → `{database, dropped, checkpoints}`: `dropped` is false when there was none, and `database` then null.
-- `prune` → `{orphans, dropped: [{name, checkpoints}], skipped: [{name, reason, message}], failed: [{name, error, code}]}`: `leftBehind` of an orphan counts its rows that the last merge into your dev database left behind, which are nowhere else. `skipped` has what was left alone, and with the `reason` `switched` only a `prune` with its name drops it.
-- `protect` and `unprotect` → `{database, pinned}`: `pinned` is true for a protected database, as in `ls`.
-- `checkpoint save`, `checkpoint restore` and `checkpoint rm` → `{database, checkpoint}`
-- `checkpoint ls` → `{database, checkpoints: [{name, savedAt}]}`: `database` is null when this checkout has none of its own.
+#### `new`
+
+```text
+{database, url, envFile, created,
+ changed, left, from, description, snapshot,
+ dropped: [{name, checkpoints}],
+ leftOver: [{name, dropsAt}]}
+```
+
+| Field | What it has |
+|---|---|
+| `created` | False when the database was already there. |
+| `left` | The settings in files that could not be changed, and the file that overrides each. |
+| `description` | What `--about` recorded, or null without it. |
+| `dropped` | The left-over databases that it dropped now. |
+| `leftOver` | The databases whose worktree or branch is gone, and when `new` drops each. `dropsAt` is null when only `prune` does. |
+
+#### `describe`
+
+```text
+{database, description}
+```
+
+`description` is null once it was taken away.
+
+#### `reset`
+
+```text
+{database, url, envFile, changed, left, snapshot}
+```
+
+#### `use-base`
+
+```text
+{database, changed, left}
+```
+
+#### `env`
+
+```text
+{database, env}
+```
+
+`database` is null in the folder you cloned when it works on your dev database.
+
+#### `rm`
+
+```text
+{database, dropped, checkpoints}
+```
+
+`dropped` is false when there was no database, and `database` is then null.
+
+#### `prune`
+
+```text
+{orphans,
+ dropped: [{name, checkpoints}],
+ skipped: [{name, reason, message}],
+ failed: [{name, error, code}]}
+```
+
+| Field | What it has |
+|---|---|
+| `orphans` | What it found. `leftBehind` counts the rows that the last merge into your dev database left behind, which are nowhere else. |
+| `skipped` | What was left alone. With the `reason` `switched`, only a `prune` with its name drops it. |
+
+#### `protect` and `unprotect`
+
+```text
+{database, pinned}
+```
+
+`pinned` is true for a protected database, as in `ls`.
+
+#### `checkpoint save`, `checkpoint restore` and `checkpoint rm`
+
+```text
+{database, checkpoint}
+```
+
+#### `checkpoint ls`
+
+```text
+{database, checkpoints: [{name, savedAt}]}
+```
+
+`database` is null when this checkout has none of its own.
 
 ### Looking
 
-- `status` → `{state, database, base, branch, about: {source, text, number}, worktree, from, clonedAt, migrations, uncheckedMigrations, checkpoints: [{name, savedAt}], settings, sharedIds, apps}`:
-  - `about` is as in `ls`, and null without a database of its own.
-  - `migrations` are those of `database`: null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch.
-  - `sharedIds` is false when the database gives out [ids](merge.md#share-ids-between-branches) by itself, and null without a database of its own or when that has no counters.
-  - `state` is `own`, `base` (the user chose your dev database), `undecided` (nobody chose yet, and `database` is null) or `primary` (the folder you cloned, on your dev database).
-  - `uncheckedMigrations` are migration folders that `migrations` says nothing about, and with one of those `promote` refuses.
-  - `settings` and `apps` are what `check` finds (`apps`: null when that can't be seen).
-  - `worktree` is null for a branch that no folder has checked out.
-- `check` → `{state, database, wrong, clients, settings: [{key, file, database, branch}]}`: `database` is the one that this worktree should use; `settings` are those in env files that lead to another one, and `branch` whose that is.
-- `diff` → `{database, base, branch, migrations, schema: {tables, enums}, data: {computedAt, tables, totals}, notCompared}`: `added` is only in this branch, `removed` only in your dev database (`counts: null`: the table differs, but its rows can't be counted). `notCompared` names what it does not look at, such as views.
-- `diff <table>` → `{database, base, branch, migrations, schema, data, rows: [{change, pk, columns}]}`, up to 1,000 of each kind.
-- `diff <table> <id>` → `{database, base, branch, table, row: {pk, base, branch}}`, `null` for a side without the row.
-- `ls` and `tree` → `{databases, startCopies, worktrees: [{path, branch, database, usesBase, about: {source, text, number}}]}`:
-  - `databases` is a flat list with every database, also the snapshot, and `role` says what each is: `base`, `branch`, `checkpoint`, `backup` or `snapshot`.
-  - `from` is the one it was copied from, and `parent` the one it is under, which differs once the source has been dropped.
-  - `startCopies` has the older copies of your dev database that a merge or `promote --undo` still needs, and `usedBy` which databases began with one.
-  - `worktrees` has every linked worktree: `database: null` with `usesBase: false` is one whose user has not chosen yet.
-  - `orphan: true`: its worktree or branch is gone for certain.
-  - `doubt: {reason, message}`: no worktree here uses it, but another clone may, or with the `reason` `switched` the worktree that made it, which is on another branch now that its own was deleted.
-  - `about` is [what the branch is about](find-branches.md#what-a-branch-is-about), here and in each of `databases`, or null. Its `source` is `description`, `pull_request`, `migration` or `commit`, and `number` that of the pull request, such as `#12`. With words to look for, only what has them is listed, and each of `databases` has `found`: the commits, titles and migrations that have a word which its name and `about` don't have.
+#### `status`
+
+```text
+{state, database, base, branch,
+ about: {source, text, number},
+ worktree, from, clonedAt,
+ migrations, uncheckedMigrations,
+ checkpoints: [{name, savedAt}],
+ settings, sharedIds, apps}
+```
+
+`state` says which database this worktree or branch uses:
+
+| `state` | What it means |
+|---|---|
+| `own` | A database of its own. |
+| `base` | Your dev database, because the user chose that. |
+| `undecided` | Nobody chose yet, and `database` is null. |
+| `primary` | This is the folder you cloned, on your dev database. |
+
+The other fields:
+
+| Field | What it has |
+|---|---|
+| `about` | As in [`ls`](#ls-and-tree). Null without a database of its own. |
+| `worktree` | Null for a branch that no folder has checked out. |
+| `migrations` | Those of `database`. Null without a migration tool, and for your dev database also while the folder you cloned is not on the main branch. |
+| `uncheckedMigrations` | Migration folders that `migrations` says nothing about. With one of those, `promote` refuses. |
+| `settings` | As in [`check`](#check). |
+| `apps` | What `check` finds. Null when that can't be seen. |
+| `sharedIds` | False when the database gives out [ids](shared-ids.md) by itself. Null without a database of its own, or when that has no counters. |
+
+#### `check`
+
+```text
+{state, database, wrong, clients,
+ settings: [{key, file, database, branch}]}
+```
+
+| Field | What it has |
+|---|---|
+| `state` | `ok`, `wrong`, `none` when no app is connected, or `unknown` when the server hides which connection is whose. |
+| `database` | The one that this worktree should use. |
+| `wrong` | The other databases that its apps use. |
+| `clients` | The programs that are connected. |
+| `settings` | The settings in env files that lead to another database, and the `branch` that one belongs to. |
+
+#### `diff`
+
+```text
+{database, base, branch, migrations,
+ schema: {tables, enums},
+ data: {computedAt, tables, totals},
+ notCompared}
+```
+
+In `data`, `added` is only in this branch, and `removed` only in your dev database. With `counts: null` the table differs, but its rows can't be counted. `notCompared` names what it does not look at, such as views.
+
+#### `diff <table>`
+
+```text
+{database, base, branch, migrations,
+ schema, data,
+ rows: [{change, pk, columns}]}
+```
+
+`rows` has up to 1,000 of each kind.
+
+#### `diff <table> <id>`
+
+```text
+{database, base, branch, table,
+ row: {pk, base, branch}}
+```
+
+In `row`, `base` or `branch` is null for a side without the row. Long values are there in full.
+
+#### `ls` and `tree`
+
+```text
+{databases, startCopies,
+ worktrees: [{path, branch, database, usesBase,
+   about: {source, text, number}}]}
+```
+
+| Field | What it has |
+|---|---|
+| `databases` | A flat list with every database, also the snapshot. |
+| `startCopies` | The older copies of your dev database that a merge or `promote --undo` still needs. `usedBy` says which databases began with one. |
+| `worktrees` | Every linked worktree. One with `database: null` and `usesBase: false` has a user who has not chosen yet. |
+| `about` | [What the branch is about](find-branches.md#what-a-branch-is-about), or null. It is also in each of `databases`. |
+
+The `source` of `about` is `description`, `pull_request`, `migration` or `commit`. `number` is that of the pull request, such as `#12`.
+
+Each of `databases` has these too:
+
+| Field | What it has |
+|---|---|
+| `role` | `base`, `branch`, `checkpoint`, `backup` or `snapshot`. |
+| `from` | The database it was copied from. |
+| `parent` | The one it is under in the list, which differs from `from` once that one is dropped. |
+| `orphan` | True when its worktree or branch is gone for certain. |
+| `doubt` | `{reason, message}` when no worktree here uses it, but something else may. |
+| `found` | Only when you look for words: the commits, titles and migrations that have a word which its name and `about` don't have. |
+
+With the `reason` `switched` in `doubt`, the worktree that made the database is on another branch now that its own was deleted. Otherwise it is another clone that may use it.
 
 ### Merging
 
-- `merge` and `sync` → `{merged, plan, from, into, tables, conflicts, stayed, heldBack, warnings}`, also on the exit 2 of an open conflict:
-  - `from` and `into` are databases, `tables` counts what was `inserted`, `updated` and `deleted` in each. An open conflict has a `take` and `choices`, for `--take <take>=<side>`. With one side in `choices`, that side leaves the row out.
-  - `kind` and `because` say what clashes, and a `kind` with `replaced-` that your dev database was replaced since.
-  - `values` has the row as it was (`start`), and as it is in the `base` and in the `branch`.
-  - `stayed` has the rows that did not come over and the `reason`, with `isNew: false` for one that is in both databases and whose change stayed behind.
-  - `plan` is the code for `--plan`, and null once it is merged.
-- `merge --undo` and `sync --undo` → `{undone, from, into, tables}`.
-- `merge --list` and `sync --list` → `{merges: [{from, into, mergedAt, tables}]}`, the newest first, in both directions.
-- `promote` → `{database, base, backup, diff}`: `diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup; `diff` is null when the comparison failed.
-- `promote --undo` → `{undone, base, restored, backup}`: `restored` is the backup that was put back, and `backup` what your dev database was until then.
+#### `merge` and `sync`
+
+```text
+{merged, plan, from, into, tables,
+ conflicts, stayed, heldBack, warnings}
+```
+
+You get the same object on the exit 2 of an open conflict.
+
+| Field | What it has |
+|---|---|
+| `plan` | The code for `--plan`. Null once it is merged. |
+| `from` | The database that the rows come from. `into` is where they go. |
+| `tables` | What was `inserted`, `updated` and `deleted` in each table. |
+| `conflicts` | The open conflicts, see below. |
+| `stayed` | The rows that did not come over, and the `reason`. With `isNew: false` a row is in both databases, and its change stayed behind. |
+
+Each of `conflicts` has what you need to settle it:
+
+| Field | What it has |
+|---|---|
+| `take` | What to pass, as in `--take <take>=<side>`. |
+| `choices` | The sides you can choose. When there is only one, that side leaves the row out. |
+| `kind`, `because` | What clashes. A `kind` with `replaced-` means that your dev database was replaced since. |
+| `values` | The row as it was (`start`), and as it is in the `base` and in the `branch`. |
+
+#### `merge --undo` and `sync --undo`
+
+```text
+{undone, from, into, tables}
+```
+
+#### `merge --list` and `sync --list`
+
+```text
+{merges: [{from, into, mergedAt, tables}]}
+```
+
+The newest is first. It has the merges in both directions.
+
+#### `promote`
+
+```text
+{database, base, backup, diff}
+```
+
+`diff.data.totals.baseRowsLost` counts the rows of your dev database that are now only in the backup. `diff` is null when the comparison failed.
+
+#### `promote --undo`
+
+```text
+{undone, base, restored, backup}
+```
+
+`restored` is the backup that was put back, and `backup` what your dev database was until then.
 
 ### Setup and updates
 
-- `config` → the setup in use, each value with its `source` (`saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`, `own`, `default`), among them `sharedIds` and `autoPrune`, and `merge: {skip}`, what every `merge` goes by, of which `projectMerge` is from `branchkit.json`. `problem` says why a file can't be read, and `warnings` what in `branchkit.json` does nothing; it needs no server and never contains the connection string.
-- `init` → `{base, envFile, envKey, file, snapshotBuilt}`.
-- `update` → `{from, to, updated, changes: [{version, date, breaking, sections}], notes}`, also on the exit 2 of a version that breaks something: `updated` is false until it is installed, `sections` has lists of changes by their heading.
-- `changelog` → `{from, to, changes: [{version, date, breaking, sections}]}`: `from` is the version you named, else the one before the last update, or null when that is not known: `changes` then has the installed version only.
+#### `config`
+
+The setup in use, where each value has a `source`: `saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`, `own` or `default`. It needs no server and never contains the connection string.
+
+| Field | What it has |
+|---|---|
+| `sharedIds`, `autoPrune` | The two settings of `config set`. |
+| `merge` | `{skip}`, the tables that every `merge` leaves alone. `projectMerge` has those from `branchkit.json`. |
+| `problem` | Why a file can't be read. |
+| `warnings` | What in `branchkit.json` does nothing. |
+
+#### `init`
+
+```text
+{base, envFile, envKey, file, snapshotBuilt}
+```
+
+#### `update`
+
+```text
+{from, to, updated,
+ changes: [{version, date, breaking, sections}],
+ notes}
+```
+
+You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and `sections` has lists of changes by their heading.
+
+#### `changelog`
+
+```text
+{from, to,
+ changes: [{version, date, breaking, sections}]}
+```
+
+`from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has the installed version only.
 
 ## Error codes
 
@@ -118,7 +358,7 @@ An error can get another text, and its `code` never gets another name or meaning
 | `DETACHED_HEAD` | A branch has to be checked out for this. |
 | `NO_MAIN_BRANCH` | git doesn't say which branch is the main one. |
 | `NO_SETUP`, `BAD_SETUP` | There is no saved setup to change, or it can't be read. `init` makes a new one. |
-| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](env-files.md#share-the-settings-with-your-team) has something that can't be used, or `config share` would put that in it. |
+| `BAD_PROJECT_FILE` | The project's [`branchkit.json`](settings.md#share-the-settings-with-your-team) has something that can't be used, or `config share` would put that in it. |
 | `SET_BY_PROJECT` | The project's `branchkit.json` says so, and only a change of that file changes it. |
 | `NOTHING_TO_SHARE` | The project's `branchkit.json` already has what `config share` would put in it, or your setup has nothing for it. |
 | `BAD_ENV_FILE` | The connection string can't go into that env file. |

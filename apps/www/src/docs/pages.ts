@@ -37,10 +37,18 @@ export const PAGES = {
   },
   envFiles: {
     path: "/docs/env-files",
-    name: "Env files and settings",
-    title: "DATABASE_URL per git branch: env files and settings",
+    name: "Env files",
+    title: "Point DATABASE_URL to your git branch’s database",
     description:
-      "How Branchkit points DATABASE_URL to the database of your branch, which env file it writes to, and how to share the settings with your team.",
+      "Start your app and migrations on the Postgres database of your git branch, and see what Branchkit changes in your env files and which one it uses.",
+    updated: "2026-12-29",
+  },
+  settings: {
+    path: "/docs/settings",
+    name: "Settings",
+    title: "Branchkit settings: set up a project, share with a team",
+    description:
+      "Set up Branchkit for your project, share the settings with your team in branchkit.json, and see how it finds your local dev database.",
     updated: "2026-12-29",
   },
   switch: {
@@ -80,6 +88,22 @@ export const PAGES = {
     title: "Merge a branch’s data into your dev database",
     description:
       "Bring the rows that a git branch changed into your local dev database, settle conflicts, and take a merge back with branchkit merge.",
+    updated: "2026-12-29",
+  },
+  promote: {
+    path: "/docs/promote",
+    name: "Promote a branch",
+    title: "Replace your dev database with a branch’s database",
+    description:
+      "Replace your local dev database with the Postgres database of a git branch, see first what you would lose, and go back to the backup.",
+    updated: "2026-12-29",
+  },
+  sharedIds: {
+    path: "/docs/shared-ids",
+    name: "Shared ids",
+    title: "Avoid duplicate ids between Postgres branch databases",
+    description:
+      "Let every branch database take its new ids from one counter, so rows from several git branches never clash when you merge their data.",
     updated: "2026-12-29",
   },
   cleanUp: {
@@ -125,10 +149,10 @@ export const PAGES = {
 
 /** The menu next to the text, in the order to read them in. */
 export const MENU: { name: string; pages: DocPage[] }[] = [
-  { name: "Start", pages: [PAGES.start, PAGES.install, PAGES.envFiles] },
+  { name: "Start", pages: [PAGES.start, PAGES.install, PAGES.envFiles, PAGES.settings] },
   {
     name: "Work on branches",
-    pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.cleanUp],
+    pages: [PAGES.switch, PAGES.find, PAGES.checkpoints, PAGES.compare, PAGES.merge, PAGES.promote, PAGES.sharedIds, PAGES.cleanUp],
   },
   { name: "Agents and scripts", pages: [PAGES.agents, PAGES.json] },
   { name: "Reference", pages: [PAGES.commands, PAGES.how] },
