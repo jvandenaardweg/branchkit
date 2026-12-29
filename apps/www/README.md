@@ -109,8 +109,9 @@ The homepage also has `Link` response headers, in [`public/_headers`](./public/_
 [`public/.well-known/security.txt`](./public/.well-known/security.txt) says where to report a security problem. It has an
 end date, at most a year ahead: move it before it passes, or the file no longer counts.
 
-The Worker runs for every visit to `/`, and those count towards the 100,000 requests a day of
-Cloudflare's free plan. Past that, the homepage answers with an error until the next day.
+The Worker runs for every visit to `/` and for every address that doesn't exist, and those count towards the limit of the
+Cloudflare account's Workers plan. On the free plan that is 100,000 requests a day, and past that these pages answer with an
+error until the next day. On the paid plan it is 10 million a month, and more costs a little extra.
 
 ## Counting clicks on the copy buttons
 
@@ -127,7 +128,13 @@ Each click on a copy button also asks for a small file at an address of its own.
 | `blog` | the end of the pages under `/blog` |
 
 Cloudflare counts the requests to every address, so its analytics for branchkit.dev, by path, show the clicks. The
-Free plan keeps those for about a month. There are no cookies and no other scripts, and it counts clicks, not people.
+Free plan keeps those for about a month. It sets no cookies, and it counts clicks, not people.
+
+## Counting visits
+
+Cloudflare's Web Analytics shows page views, which sites visitors come from and how fast the pages load for them. It is turned on
+in the Cloudflare dashboard, not in this repo: Cloudflare adds its script to every page on the way to the visitor, so it isn't
+in the build. It sets no cookies. Ad blockers stop it, so it misses some visitors.
 
 ## Keeping our own tests out of the numbers
 
@@ -143,6 +150,7 @@ In Playwright, add it to the end of the browser's normal user agent, with the `u
 
 To leave the tests out, query Cloudflare's GraphQL API for `httpRequestsAdaptiveGroups` with
 `userAgent_notlike: "%branchkit-test%"` in the filter. The Free plan allows one day per query.
+Web Analytics can't filter on the user agent, so a test in a real browser counts there as a visit.
 
 ## Develop
 
