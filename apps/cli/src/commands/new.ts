@@ -14,7 +14,7 @@ import type { CliContext } from "../context";
 import { HOOK_HINT, installHook } from "../git-hook";
 import { type Globals, type Io, print } from "../io";
 import { escaped, formatAge, plural, tilde } from "../output/text";
-import { closingClients, onBranch, rememberUrl, reportMade, type Target } from "./target";
+import { closingClients, onBranch, rememberUrl, reportMade, reportRailsTests, type Target } from "./target";
 
 /** The database `--from <branch>` forks. Refuses a branch without a database, saying which branches have one. */
 async function branchDbName(context: CliContext, branch: string, own: string | null): Promise<string> {
@@ -135,6 +135,7 @@ export function runNew(
     const description = opts.about === undefined ? null : await setWorktreeDbAbout(target.ctx.connector, naming, made.database, opts.about);
 
     reportMade(target, made, io);
+    reportRailsTests(target, io);
     await rememberUrl(target, globals);
     const key = settings.at(worktreePath).envKey.value;
     const taken = snapshot?.snapshotAt ? ` as of ${formatAge(snapshot.snapshotAt, Date.now())}` : "";

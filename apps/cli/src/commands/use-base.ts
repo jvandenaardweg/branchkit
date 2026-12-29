@@ -5,7 +5,7 @@ import { chooseBase, onBaseAnyhow } from "../actions/branch-db";
 import { locateRepo } from "../context";
 import { folderOf, type Globals, type Io, print } from "../io";
 import { escaped } from "../output/text";
-import { holderOf, rememberUrl, reportRedirect, sameBranch, withTarget } from "./target";
+import { holderOf, rememberUrl, reportRailsTests, reportRedirect, sameBranch, withTarget } from "./target";
 
 /** `use-base` — keep this worktree, or this branch in the primary checkout, on the shared base database, and remember that so nothing asks again. */
 export async function runUseBase(globals: Globals, io: Io): Promise<void> {
@@ -19,6 +19,7 @@ export async function runUseBase(globals: Globals, io: Io): Promise<void> {
     const redirect = await chooseBase(target, checkout);
 
     reportRedirect(redirect, baseDbName, io);
+    reportRailsTests(target, io);
     await rememberUrl(target, globals);
 
     const inPrimary = redirect.isRemembered

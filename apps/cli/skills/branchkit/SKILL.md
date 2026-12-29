@@ -23,7 +23,8 @@ Run `branchkit status` before you edit a schema, model or migration file, and be
   having no `AskUserQuestion` tool, nor one you can load, means the same. In other agents a missing tool means nothing: ask in the
   chat.
 - **An app, test or migration can't connect, or finds no `DATABASE_URL`**: a new worktree lacks the env files that git
-  ignores. `branchkit run -- <command>` sets the URL, once a database is chosen. When Postgres itself is down, tell the user.
+  ignores. `branchkit run -- <command>` sets the URL, once a database is chosen, but not for the tests of a Rails project (see
+  below). When Postgres itself is down, tell the user.
 - **"No connection string found"**: when the app reads another variable than `DATABASE_URL`, run `branchkit init --env-key <variable>`,
   and offer to commit what `branchkit config share` writes, so that nobody else on the project has to. Else ask the user for the URL
   of the dev database, and save it with `branchkit init --url <url>`.
@@ -40,6 +41,8 @@ The **primary checkout** is the folder that was cloned, and the user works in it
 
 - **Start everything that uses the database with `branchkit run -- <command>`**: the app, migrations, seeds, `psql -c '<sql>'`.
   Env files can still lead to the base. It covers one command: in `run -- a && b`, b needs a `branchkit run --` of its own.
+  **Not the tests of a Rails project**: Rails runs those on `DATABASE_URL`, and they replace the rows in it. Start them without
+  `branchkit run`, and in a shell without that variable.
 - **Don't start a worker of a job queue that is in Postgres, unless the task needs it**: the copy has the base's waiting jobs too, and
   would do them again, such as sending the same email. When it does, delete the waiting jobs in the branch's own database first, and
   pass `--skip <table>` to each `sync` and `merge`: without it, a merge deletes those jobs in the base too.
