@@ -1,6 +1,7 @@
 # JSON output and error codes
 
-With `--json`, a script or a coding agent can read the result of a command. Then stdout is exactly one JSON object, and what goes on meanwhile is on stderr:
+With `--json`, a script or a coding agent can read the result of a command. Then stdout is exactly one JSON object, and what
+goes on meanwhile is on stderr:
 
 ```bash
 branchkit describe add-sale "Add a sale price" --json
@@ -195,7 +196,8 @@ The other fields:
  notCompared}
 ```
 
-In `data`, `added` is only in this branch, and `removed` only in your dev database. With `counts: null` the table differs, but its rows can't be counted. `notCompared` names what it does not look at, such as views.
+In `data`, `added` is only in this branch, and `removed` only in your dev database. With `counts: null` the table differs,
+but its rows can't be counted. `notCompared` names what it does not look at, such as views.
 
 #### `diff <table>`
 
@@ -244,7 +246,8 @@ Each of `databases` has these too:
 | `doubt` | `{reason, message}` when no worktree here uses it, but something else may. |
 | `found` | Only when you look for words: the commits, titles and migrations that have a word which its name and `about` don't have. |
 
-With the `reason` `switched` in `doubt`, the worktree that made the database is on another branch now that its own was deleted. The `message` explains it for every `reason`.
+With the `reason` `switched` in `doubt`, the worktree that made the database is on another branch now that its own was
+deleted. The `message` explains it for every `reason`.
 
 ### Merging
 
@@ -308,7 +311,8 @@ The newest is first. It has the merges in both directions.
 
 #### `config`
 
-The setup in use, where each value has a `source`: `saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`, `detected`, `found`, `own` or `default`. It needs no server and never contains the connection string.
+The setup in use, where each value has a `source`: `saved`, `project` for `branchkit.json`, `flag`, `env`, `dotenv`,
+`detected`, `found`, `own` or `default`. It needs no server and never contains the connection string.
 
 | Field | What it has |
 |---|---|
@@ -331,7 +335,8 @@ The setup in use, where each value has a `source`: `saved`, `project` for `branc
  notes}
 ```
 
-You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and `sections` has lists of changes by their heading.
+You get the same object on the exit 2 of a version that breaks something. `updated` is false until it is installed, and
+`sections` has lists of changes by their heading.
 
 #### `changelog`
 
@@ -340,7 +345,8 @@ You get the same object on the exit 2 of a version that breaks something. `updat
  changes: [{version, date, breaking, sections}]}
 ```
 
-`from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has the installed version only.
+`from` is the version you named, or else the one before the last update. When that is not known it is null, and `changes` has
+the installed version only.
 
 ## Error codes
 

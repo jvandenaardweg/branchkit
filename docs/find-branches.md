@@ -151,8 +151,9 @@ On Prisma 8 that is `branchkit run -- npx prisma db migrate`. With another migra
 branchkit
 ```
 
-Select a database with the arrow keys. The panel below shows its folder, its migrations, its checkpoints and its connection
-string with the password. Press `enter` to choose what to do with it. Every choice has the name of the command that does the
+Select a database with the arrow keys. The panel below shows its folder, its migrations, its checkpoints, whether the env
+file points to it, and its connection string with the password. Press `enter` to choose what to do with it. Every choice has
+the name of the command that does the
 same:
 
 | Row | What you can do |
@@ -172,6 +173,7 @@ These keys help you around:
 | `enter` | Opens what is selected. In a `diff`, that is a table, and then a row with its old and new values. |
 | `Esc` | Goes back a step. |
 | `v` | Shows a newer version of Branchkit, and asks to install it. |
+| `i` | Installs the [Postgres tools](install.md#pg_dump-and-pg_restore) with Homebrew, when you need those. |
 | `?` | Lists all keys. |
 | `ctrl+r` | Reads the databases again. |
 | `q` | Quits. |
@@ -189,7 +191,8 @@ In place of the migrations, or behind the branch, a row can also say:
 | `other clone` or `unclear` | Nothing here uses it, but it may still be in use. Select it after `branchkit` to read why. |
 | `forked from …` | The database it was copied from is dropped, so it is listed under your dev database. |
 
-`shop_snapshot` is an idle copy of your dev database, which new branch databases are made from. [How it works](how-it-works.md#why-there-is-a-snapshot)
+`shop_snapshot` is an idle copy of your dev database, which new branch databases are made from. [How it
+works](how-it-works.md#why-there-is-a-snapshot)
 explains why. `tree` does the same as `ls`.
 
 The colors are only there on a terminal. Set `NO_COLOR` to leave them out.

@@ -1,9 +1,11 @@
 # Share ids between branches
 
-Many tables count their ids: 1, 2, 3. A branch is a copy, so it goes on counting from the same number as your dev database, the one your main branch uses. When both
+Many tables count their ids: 1, 2, 3. A branch is a copy, so it goes on counting from the same number as your dev database,
+the one your main branch uses. When both
 add a row, both rows get the same id, and [a merge can't bring the second one over](merge.md#when-new-rows-have-the-same-id).
 
-With shared ids, a branch takes every new id from the counter of your dev database. No two databases give out the same one, so all new rows can be merged:
+With shared ids, a branch takes every new id from the counter of your dev database. No two databases give out the same one,
+so all new rows can be merged:
 
 ```text
 branch add-sale   adds a product   gets id 8
@@ -21,15 +23,18 @@ You need this when several branches add rows to the same tables, and you want to
 branchkit config set shared-ids on
 ```
 
-It works for the branch databases that you make from then on. For one that you have already, `branchkit reset` makes a new copy, without the changes of the branch.
+It works for the branch databases that you make from then on. For one that you have already, `branchkit reset` makes a new
+copy, without the changes of the branch.
 
 You don't have to change your code. It works for every `serial` and identity column that your dev database has too.
 
 ## What you notice
 
-In each database the ids skip numbers, as other branches took those. The ids of a branch that you drop are not used again. An insert takes a fraction of a millisecond longer.
+In each database the ids skip numbers, as other branches took those. The ids of a branch that you drop are not used again. An
+insert takes a fraction of a millisecond longer.
 
-An insert never fails because the branch can't reach your dev database. The branch then counts for itself, and your dev database can give out the same id.
+An insert never fails because the branch can't reach your dev database. The branch then counts for itself, and your dev
+database can give out the same id.
 `branchkit status` warns you when a branch counts for itself while the setting is on.
 
 ## Turn it off
@@ -44,7 +49,8 @@ This goes for the branch databases that you make after that. What it added to yo
 
 ### What your server needs
 
-Your Postgres role has to be a superuser, and the server needs `dblink`, one of the extensions that come with Postgres. If either is missing, `branchkit new` says so
+Your Postgres role has to be a superuser, and the server needs `dblink`, one of the extensions that come with Postgres. If
+either is missing, `branchkit new` says so
 and the branch counts for itself.
 
 ### What it adds to your server
@@ -57,20 +63,25 @@ None of it shows up in a schema dump, or in a migration that Prisma or Drizzle m
 
 ### Who can use the counters
 
-The password of `branchkit_counter` is random, but every role on your server can read it. Somebody who uses it can use up numbers, even all of them, but can't see or
+The password of `branchkit_counter` is random, but every role on your server can read it. Somebody who uses it can use up
+numbers, even all of them, but can't see or
 change data.
 
-Every role can also call the functions in a branch database. Somebody who does can use up ids, make the branch count for itself, or make an insert there fail. They
+Every role can also call the functions in a branch database. Somebody who does can use up ids, make the branch count for
+itself, or make an insert there fail. They
 can't see or change data either.
 
 ### Which counters are shared
 
-A counter is only shared if every column that it fills is a whole number, not two of them are in the same table, and none is what a table is partitioned by.
+A counter is only shared if every column that it fills is a whole number, not two of them are in the same table, and none is
+what a table is partitioned by.
 
-A table that only the branch has counts for itself. So does every table after `prisma migrate reset`, and a column that gets another name or another counter in the
+A table that only the branch has counts for itself. So does every table after `prisma migrate reset`, and a column that gets
+another name or another counter in the
 branch.
 
 ### Rows that a migration adds
 
-They keep the ids that the branch counts itself, so that the same migration gives the same ids everywhere. That works with Prisma and Drizzle, and with any tool that
+They keep the ids that the branch counts itself, so that the same migration gives the same ids everywhere. That works with
+Prisma and Drizzle, and with any tool that
 changes tables in the same transaction. If another tool's migration only adds rows, Branchkit doesn't see that they come from a migration.

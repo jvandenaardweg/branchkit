@@ -287,10 +287,12 @@ merge stops too, and shows you that first.
 - A merge into a database that was replaced since, such as by a `promote` of another branch.
 - A merge from before another one that can't be undone.
 
-In a project with many migrations, the third one means that you can undo a merge until the next migration. After that, what an undo puts back no longer
+In a project with many migrations, the third one means that you can undo a merge until the next migration. After that, what
+an undo puts back no longer
 fits the tables.
 
-The last one is there because Branchkit has to know what every later merge brought, to leave that alone. Say you merged `fix-tax`, and `add-sale` twice
+The last one is there because Branchkit has to know what every later merge brought, to leave that alone. Say you merged
+`fix-tax`, and `add-sale` twice
 after that. The first merge of `add-sale` can't be undone any more, so the one of `fix-tax` can't either.
 
 An undo also stops when something new needs a row that would go, such as a row in another table that points at a product the merge added. In a table
@@ -299,10 +301,12 @@ when you put one back yourself.
 
 ### Ids without a foreign key
 
-Some columns hold the id of another row, but Postgres doesn't know that, as there is no foreign key. If that other row stays behind, the id would point
+Some columns hold the id of another row, but Postgres doesn't know that, as there is no foreign key. If that other row stays
+behind, the id would point
 at the wrong one. Branchkit goes by the names of columns, like `product_id` or `created_by`, and warns you before it writes.
 
-If the warning is right, you can leave the table out with `--skip activity`. Or give the column a real foreign key, in a migration. Then a new row stays
+If the warning is right, you can leave the table out with `--skip activity`. Or give the column a real foreign key, in a
+migration. Then a new row stays
 behind only when the row it points at does.
 
 ### New rows that are in both databases
@@ -313,14 +317,16 @@ one of the databases can have them twice.
 
 ### Migrations that were skipped
 
-`drizzle-kit migrate` skips a migration that is older than the newest one a database has, without saying so. That happens when you merge the code of two
+`drizzle-kit migrate` skips a migration that is older than the newest one a database has, without saying so. That happens
+when you merge the code of two
 branches in another order than you made them. `merge` does tell you, and gives you a command that runs it. You need `psql` for that.
 
 If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables.
 
 ### Copies of copies
 
-If you made a branch from another branch, and merged that one first, the new one doesn't know that. Rows that both have are one row if they are still the
+If you made a branch from another branch, and merged that one first, the new one doesn't know that. Rows that both have are
+one row if they are still the
 same. If one side changed them since, they stay behind. The same goes for a checkpoint from before a merge, once you restore it.
 
 If you replaced your dev database after a merge, with a promote of another branch or with a backup, it can lack rows that this branch brought in.
@@ -335,7 +341,8 @@ If you replaced your dev database after a merge, with a promote of another branc
 
 ### Tables that an old version remembered
 
-Branchkit 0.7.0 and older remembered the tables of `--skip` in your own setup. Those still count, and every merge says so, until you take `merge` out of
+Branchkit 0.7.0 and older remembered the tables of `--skip` in your own setup. Those still count, and every merge says so,
+until you take `merge` out of
 `.git/branchkit.json`.
 
 ### In a script

@@ -99,7 +99,7 @@ If you already know that the worktree can stay on your dev database, say so in a
 branchkit use-base
 ```
 
-Then nothing asks again. If you want a database of its own later, run `branchkit new` there. After `branchkit rm` it asks again.
+Then nothing asks again. If you want a database of its own later, run `branchkit new` there.
 
 Where nobody can answer, `run`, `env` and `check` stop with exit code 2, and say which question to ask. That is what
 [a coding agent](ai-agents.md) sees.

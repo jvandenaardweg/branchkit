@@ -48,7 +48,7 @@ products compared with base
   4    changed  net_price
 ```
 
-With Prisma or Drizzle, it also names the migration that did it: `Migration  0005_rename_price is new`.
+`diff` also works without a migration tool. With Prisma or Drizzle, it names the migration that did it: `Migration  0005_rename_price is new`.
 
 It lists 10 rows of each kind. For more, run `branchkit`, choose the branch and open the table there.
 

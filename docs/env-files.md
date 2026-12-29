@@ -25,7 +25,8 @@ branchkit run -- npx prisma migrate dev
 
 On Prisma 8 that is `branchkit run -- npx prisma db migrate`.
 
-Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as `process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
+Your `prisma.config.ts`, `schema.prisma` or `drizzle.config.ts` has to read the connection from the environment, such as
+`process.env.DATABASE_URL`. If an address is typed into the file, your migrations go to that one.
 
 ### With a tool that brings in secrets
 
@@ -43,7 +44,8 @@ If you want the variables in the shell itself, for example from an `.envrc`, use
 eval "$(branchkit env)"
 ```
 
-Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the branch too. In a few cases [they leave those out](#which-variables-run-and-env-set).
+Because `run` and `env` also set variables such as `PGHOST` and `PGDATABASE`, a plain `psql` then opens the database of the
+branch too. In a few cases [they leave those out](#which-variables-run-and-env-set).
 
 ## What `new` changes in your env files
 
@@ -53,7 +55,8 @@ that leads to your dev database, or to the database of another branch, then lead
 It goes by the value and not by the name. So it finds a URL under any name, and also separate parts such as `PGDATABASE` or
 `DB_NAME`. Passwords, parameters, quotes and comments stay as they are.
 
-A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`. But [`run` overrides `.env.test`](#tests-with-their-own-database).
+A setting for another database or another server is never touched. That includes a test database, such as `shop_dev_test`.
+But [`run` overrides `.env.test`](#tests-with-their-own-database).
 
 ### Files that it doesn't write
 
@@ -102,8 +105,9 @@ In a worktree, `run` always sets the variables, also for your dev database.
 
 ### Tests with their own database
 
-Real variables win over `.env.test`. So tests that you start with `branchkit run` use the database of the branch, and not the one in that file. `run` warns you when
-the file names another database. Start such tests without `run`.
+Real variables win over `.env.test`. So on a branch with its own database, and in every worktree, tests that you start with
+`branchkit run` don't use the database in that file.
+`run` warns you when it names another one. To use that one, start the tests without `run`.
 
 ### Packages with a database of their own
 
