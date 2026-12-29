@@ -515,6 +515,12 @@ describe("the docs", () => {
     expect(Math.min(...[...picture.matchAll(/font-size="(.*?)"/g)].map(([, size]) => Number(size)))).toBeGreaterThanOrEqual(12);
   });
 
+  it.each(files)("show the JSON in %s with one field per line", (file) => {
+    for (const [, code] of source(file).matchAll(/^```json\n(.*?)\n```$/gms)) {
+      expect(code).toBe(JSON.stringify(JSON.parse(code), null, 2));
+    }
+  });
+
   it("say how to install it as the rest of the website does", () => {
     for (const file of ["README.md", "install.md"]) {
       expect(source(file)).toContain(INSTALL);
