@@ -93,10 +93,10 @@ And its text:
 > Branchkit works with Postgres 13 through 19, also in Docker, on macOS and Linux. It is made for local development, not for
 > production. You don’t need an account, and the license is Apache 2.0.
 >
-> To try it, follow the [first steps in the documentation](https://branchkit.dev/docs), or read [how it works
-> inside](https://branchkit.dev/docs/how-it-works) first. The source code is on
-> [GitHub](https://github.com/jvandenaardweg/branchkit), and questions and bug reports are [very
-> welcome](https://github.com/jvandenaardweg/branchkit/issues) there.
+> You can see how it works on [branchkit.dev](https://branchkit.dev), and try it with the [first steps in the
+> documentation](https://branchkit.dev/docs). For the details, read [how it works
+> inside](https://branchkit.dev/docs/how-it-works). The source code is on [GitHub](https://github.com/jvandenaardweg/branchkit),
+> and questions and bug reports are [very welcome](https://github.com/jvandenaardweg/branchkit/issues) there.
 
 If the place asks who made it, or the post needs a line about that:
 
