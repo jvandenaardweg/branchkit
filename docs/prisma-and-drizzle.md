@@ -102,6 +102,9 @@ take those out too:
 Without a checkpoint, `branchkit reset` [gives the branch a new copy](checkpoints.md#start-again-with-a-fresh-copy) of your
 dev database. You then lose the rows that you changed on the branch.
 
+These commands close the connections to the branch's database for a moment. If your app runs on it, you may have to start it
+again.
+
 ## Bring the migration to your main branch
 
 First commit the migration on your branch. If your main branch got a new migration in the meantime, [bring that one to your
@@ -133,9 +136,12 @@ again. The branch keeps its own rows.
 
 ### When both branches have a migration
 
-Say your main branch now has the migration of `add-sale`, and the branch `fix-tax` has one of its own. Commit your work on
-`fix-tax`, and run `git merge main` there. When git reports a conflict in your schema, solve that one by hand: normally you
-keep the changes of both.
+Say your main branch now has the migration of `add-sale`, and the branch `fix-tax` has one of its own. First commit your work
+on `fix-tax`. If the migration of `add-sale` wasn't run on your dev database yet, [do that
+now](#bring-the-migration-to-your-main-branch).
+
+Then go back to `fix-tax`, and run `git merge main` there. When git reports a conflict in your schema, solve that one by hand:
+normally you keep the changes of both.
 
 With Prisma 7, that is all. Run `branchkit run -- npx prisma migrate dev`, and it adds only the migration that was missing.
 
@@ -157,22 +163,33 @@ make the migration of `fix-tax` again:
    git checkout --no-overlay main -- drizzle
    ```
 
-3. If the migration of `add-sale` wasn't run on your dev database yet, [do that
-   first](#bring-the-migration-to-your-main-branch).
-4. Run `branchkit reset` on `fix-tax`. It replaces the database of the branch with a new copy of your dev database, so you lose
-   the rows that you changed on the branch.
-5. Make and run the migration with [the commands for your tool](#run-a-migration-on-a-branch), and commit the merge.
+3. Run `branchkit reset` on `fix-tax`. It replaces the database of the branch with a new copy of your dev database, so you lose
+   the rows that you changed on the branch. You may have to start your app again.
+4. Make and run the migration with [the commands for your tool](#run-a-migration-on-a-branch), and commit the merge.
 
 ## Details
 
 ### Changes without a migration
 
-`prisma db push` (Prisma 7), `prisma db update` (Prisma 8) and `drizzle-kit push` change the tables without a migration. You can
-use them on a branch with `branchkit run`, and `branchkit diff` shows the changed tables. For your dev database, merge the code
-and run the same command on your main branch.
+`prisma db push` (Prisma 7), `prisma db update` (Prisma 8) and `drizzle-kit push` change the tables without a migration. To try
+something on a branch, you can use them with `branchkit run`, and `branchkit diff` shows the changed tables.
 
-Two things don't work then. `branchkit ls` can't tell you which branch is missing the change, and `branchkit merge` stops,
-because it can't compare rows when the tables changed without a migration. So if you want to merge data, make a migration.
+Three things don't work then:
+
+- `branchkit ls` can't tell you which branch is missing the change.
+- `branchkit merge` stops, because it can't compare rows when the tables changed without a migration.
+- The next migration on that branch fails. Prisma 7 wants to reset the database, and Prisma 8 and Drizzle stop with an error.
+
+So when you want to keep the change, make a migration of it:
+
+1. Run `branchkit reset`. The branch gets a new copy of your dev database, so you lose the rows that you changed on the branch.
+2. With Prisma 8, also put back its files with `git checkout -- migrations`.
+3. Your schema still has the change. Make and run the migration with [the commands for your
+   tool](#run-a-migration-on-a-branch).
+
+If your project has migrations, don't use these commands on your dev database. Every new branch is a copy of it, so the next
+migration then fails there too. If your project has no migrations at all, merge the code and run the same command on your main
+branch.
 
 ### The shadow database of Prisma 7
 
