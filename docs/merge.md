@@ -343,7 +343,9 @@ one of the databases can have them twice.
 when you merge the code of two branches in another order than you made them. `merge` does tell you, and gives you a command
 that runs it. You need `psql` for that.
 
-If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables.
+If you changed tables by hand, without a migration, `merge` can't compare the data. It stops, and says which tables. The same
+goes for a migration of [another tool than Prisma or Drizzle](prisma-and-drizzle.md#another-migration-tool), because Branchkit
+can't read those.
 
 ### Copies of copies
 
