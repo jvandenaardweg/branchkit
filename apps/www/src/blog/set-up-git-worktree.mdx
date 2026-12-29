@@ -53,7 +53,8 @@ A new [git worktree](https://git-scm.com/docs/git-worktree) has only the files t
 Say your project is a shop, in the folder `shop`. An agent gets the branch `add-sale` in a worktree next to it, and runs `npm run dev`. This is what goes wrong, in the order you meet it:
 
 <Table
-  caption="What you see"
+  caption="What goes wrong in a new worktree, and what fixes it"
+  firstColumn="What you see"
   head={["What is missing", "What fixes it"]}
   rows={[
     [<code>Cannot find package 'dotenv'</code>, "The packages", "Install them in the worktree"],
@@ -399,7 +400,8 @@ It lists the databases whose worktree or branch is gone, and asks before it dele
 Set it up by hand if you rarely have more than one worktree, or if your app has no database. Use Branchkit when several agents work at once, so you don’t have to stop them or make each copy yourself.
 
 <Table
-  caption="What a worktree needs"
+  caption="Each part of the setup, by hand and with Branchkit"
+  firstColumn="What a worktree needs"
   head={["By hand", "With Branchkit"]}
   rows={[
     ["The env files, packages and port", "The script", "The same script"],
