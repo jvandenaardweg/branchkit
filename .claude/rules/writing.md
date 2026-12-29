@@ -23,7 +23,7 @@ Never just "dev", which looks like a branch, or "main database", which sounds li
 example database is `shop_dev`, and a branch's copy `shop_dev_add_sale`. The branches and the table
 of the example are in `apps/www/CLAUDE.md`: use the same ones in docs.
 
-Our tool is **"Branchkit"**, never "the program". Say "the CLI" only to tell it apart from the desktop app, the website or the version for Node.
+Our tool is **"Branchkit"**, never "the program", except in the heading "Build the program", which others link to. Say "the CLI" only to tell it apart from the desktop app, the website or the version for Node.
 
 ## Where each thing goes
 
@@ -46,7 +46,7 @@ Everything else has one home, and the other places link to it:
   those are hard to read on a phone. To add something, move something else to `docs/`. It changes only when the
   install, the first commands or what Branchkit is changes.
 - **Keep the headings of `apps/cli/README.md`.** Released versions link to them, such as every `install.sh` to `#uninstall`.
-  The text itself is in `docs/`, so don't add any there.
+  The text for users is in `docs/`, so add only what contributors need there.
 
 ## How we write
 

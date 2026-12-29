@@ -10,7 +10,7 @@
 - [Checkpoints and reset](https://branchkit.dev/docs/checkpoints), [compare](https://branchkit.dev/docs/compare-databases) and [merge](https://branchkit.dev/docs/merge)
 - [How it works](https://branchkit.dev/docs/how-it-works), with the known limits
 
-The headings below are still here because other places link to them.
+The next five headings are short because their text moved to those pages. Older links still lead here.
 
 ## Branches without worktrees
 
