@@ -7,7 +7,17 @@ import { quoteIdent } from "@branchkit/core/data-diff";
 import type { Client } from "pg";
 
 import { copyRows, groupSql, inGroups, queryRow, readSequences, type Sequence } from "../snapshot-sync";
-import { type Catalog, catalogDifferences, type Counted, plain, qualified, readCatalog, STATE_SCHEMA as S, type Table } from "./catalog";
+import {
+  type Catalog,
+  catalogDifferences,
+  type CatalogOptions,
+  type Counted,
+  plain,
+  qualified,
+  readCatalog,
+  STATE_SCHEMA as S,
+  type Table,
+} from "./catalog";
 import { type Change, keyColumns } from "./changes";
 import { columnList, hasRow, queryRows, rowKey, rowOrder, sameKey, sameValue } from "./session";
 import { type Counter, IS_NEW, pointsAt, readCounters } from "./stays";
@@ -204,7 +214,7 @@ export const FEW_ROWS = 5;
 const [IN_BASE, IN_BRANCH] = ["pg_temp.in_base", "pg_temp.in_branch"];
 
 /** Takes the rows that migrations added out of the start, but for those that are the same row in base and in the branch. */
-export async function sortOutRows(start: Client, base: Client, branch: Client, own: Map<string, string[]>): Promise<void> {
+export async function sortOutRows(start: Client, base: Client, branch: Client, options: CatalogOptions): Promise<void> {
   const ranges = await queryRows<Range>(
     start,
     `SELECT format('%I.%I', n.nspname, c.relname) AS sequence, above::text, upto::text, is_new AS "isNew", several FROM ${S}.numbers
@@ -215,7 +225,7 @@ export async function sortOutRows(start: Client, base: Client, branch: Client, o
     return;
   }
 
-  const [catalog, ...others] = [await readCatalog(start, own), await readCatalog(base), await readCatalog(branch)];
+  const [catalog, ...others] = [await readCatalog(start, options), await readCatalog(base, options), await readCatalog(branch, options)];
 
   if (others.some((other) => catalogDifferences({ catalog, name: "" }, { catalog: other, name: "" }).length > 0)) {
     return; // Then a merge is refused.

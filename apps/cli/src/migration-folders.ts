@@ -32,7 +32,10 @@ function listing(root: string, files: string[]): ListDirEntries {
 }
 
 /** Every migration folder for Postgres in the checkout at `root` that git does not ignore. Git doesn't look into another worktree inside it either. */
-async function foldersIn(root: string): Promise<string[]> {
+async function foldersIn(
+  root: string,
+  finds = [findPrisma8MigrationsPath, findPrismaMigrationsPath, findDrizzleMigrationsPath]
+): Promise<string[]> {
   const patterns = TELLTALES.map((name) => `:(glob)**/${name}`);
   const listed = await askGit(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns);
   // Without those in a hidden folder, and those that were deleted: git lists them until that is committed.
@@ -40,7 +43,7 @@ async function foldersIn(root: string): Promise<string[]> {
   const folders: string[] = [];
   const list = (): ListDirEntries => listForPostgres(listing(root, files));
 
-  for (const find of [findPrisma8MigrationsPath, findPrismaMigrationsPath, findDrizzleMigrationsPath]) {
+  for (const find of finds) {
     // Each finds the first one only: look again without that, until there is none left.
     for (let found = await find(root, list(), true); found !== null; found = await find(root, list(), true)) {
       const inside = `${found}/`;
@@ -68,10 +71,17 @@ export async function migrationFolders(
   }
 
   const checked = new Set([migration.migrationsPath, "prisma7MigrationsPath" in migration ? migration.prisma7MigrationsPath : undefined]);
-  const found = await Promise.all([...new Set([mainWorktreeRoot, worktreePath])].map(foldersIn));
+  const found = await Promise.all([...new Set([mainWorktreeRoot, worktreePath])].map((root) => foldersIn(root)));
 
   return {
     checked: migration.migrationsPath,
     unchecked: [...new Set(found.flat())].filter((folder) => !checked.has(folder)).toSorted(),
   };
+}
+
+/** The folders of Drizzle in the checkouts at `dirs` that Branchkit does not check. */
+export async function uncheckedDrizzle({ migration }: Pick<CliContext, "migration">, dirs: readonly string[]): Promise<string[]> {
+  const found = await Promise.all(dirs.map((dir) => foldersIn(dir, [findDrizzleMigrationsPath])));
+
+  return [...new Set(found.flat())].filter((folder) => migration.type === "none" || folder !== migration.migrationsPath).toSorted();
 }

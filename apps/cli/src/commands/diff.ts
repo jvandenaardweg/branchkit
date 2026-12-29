@@ -115,13 +115,13 @@ export function runDiff(globals: Globals, io: Io, typed: string[], opts: { table
   return withTarget(globals, io, async (context) => {
     const { ctx, naming } = context;
     const { branchArg, dbName, schemas, words } = await whatIsAsked(context, typed, opts.table);
-    const { comparison, tables } = schemas;
+    const { comparison, logs, tables } = schemas;
     const [wanted, ...pk] = words;
     const columns = io.columns ?? DIFF_COLUMNS;
     const show = (json: object, lines: string[]): void => print(globals, io, json, lines.join("\n"));
 
     if (wanted === undefined) {
-      const { data } = await compareData(context, dbName);
+      const { data } = await compareData(context, dbName, { without: logs });
       const diff = { ...comparison, data };
       const [item] = tableItems(diff);
       const more = item === undefined ? [] : ["", painter(io.color)("dim", `One table: ${diffCommand([...branchArg, item.name])}`)];

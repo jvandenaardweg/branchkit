@@ -196,7 +196,20 @@ export const customer = pgTable("customer", {
 /** Since 1.0, two branches don't write the same file, so there is nothing to settle. */
 const drizzle1: OrmTool = { ...drizzle, fixture: "drizzle-1-app", name: "Drizzle 1", settle: undefined };
 
-export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle, drizzle1];
+/** The same, in a project that gave the table in which Drizzle notes its migrations another name. */
+const withOwnLog = (tool: OrmTool): OrmTool => ({
+  ...tool,
+  files: {
+    ...tool.files,
+    "drizzle.config.ts": tool.files["drizzle.config.ts"].replace(
+      "  out:",
+      '  migrations: { schema: "audit", table: "Change log" },\n  out:'
+    ),
+  },
+  name: `${tool.name} audit`,
+});
+
+export const ORM_TOOLS: OrmTool[] = [prisma6, prisma7, prisma8, drizzle, drizzle1, withOwnLog(drizzle), withOwnLog(drizzle1)];
 
 /** The same project before and after an upgrade that gives the migrations other names. */
 export const DRIZZLE_UPGRADE = { after: drizzle1, before: drizzle };

@@ -2,6 +2,7 @@
  * Bringing over what one side of a branch changed: whether that is possible, what it would do, and doing it. For `merge`, `sync` and
  * the interactive view, which show the plan in their own way and ask.
  */
+import type { MigrationAdapter } from "@branchkit/core/adapters/adapter";
 import { RefusalError } from "@branchkit/core/errors";
 import {
   assertNotProtectedDb,
@@ -20,8 +21,9 @@ import { assertCanMerge } from "@branchkit/node/merge/write";
 
 import { type CliContext, mainBranch, migrationsProblem, primaryOnBase, shownSettings } from "../context";
 import { compareMigrations } from "../diff";
+import { findLogs } from "../drizzle-logs";
 import { aboutStayed, mergeFlags, type MergeResult } from "../output/merge-lines";
-import { plural, quoted } from "../output/text";
+import { inDoubleQuotes, plural, quoted } from "../output/text";
 import { mergedSettings, type MergeSettings, SETTINGS_FILENAME } from "../settings";
 
 /** What a conflict's row is called in `--take`. */
@@ -41,23 +43,22 @@ export interface Place {
 /** The verb for what goes from this side to the other. */
 export const verbOf = (from: MergeSide): "merge" | "sync" => (from === "branch" ? "merge" : "sync");
 
-/** Refuses while one of the two databases has migrations that the other lacks: then their rows can't be compared. */
-async function assertSameMigrations(context: CliContext, { branchDb, branchPath }: Place, journals: string[]): Promise<void> {
+/** Refuses while one of the two databases has migrations of `migrations` that the other lacks: then their rows can't be compared. */
+async function assertSameMigrations(
+  context: CliContext,
+  { branchDb, branchPath }: Place,
+  journals: string[],
+  migrations: MigrationAdapter
+): Promise<void> {
   const { ctx, mainWorktreeRoot, naming } = context;
-  const problem = migrationsProblem(context.migration, context.settings.main);
+  const compared = await compareMigrations(context, branchDb, journals, migrations);
 
-  if (problem !== null) {
-    throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
-  }
-
-  await assertSameDrizzleLog(ctx, branchDb);
-  const migrations = await compareMigrations(context, branchDb, journals);
-
-  if (migrations === null || migrations.onlyInBase.length + migrations.onlyInBranch.length === 0) {
+  if (compared === null || compared.onlyInBase.length + compared.onlyInBranch.length === 0) {
     return;
   }
 
-  const { onlyInBase, onlyInBranch } = migrations;
+  const { onlyInBase, onlyInBranch } = compared;
+  const { migrateCommand } = migrations;
   const mainFolder = (await primaryOnBase(context)) === null ? `${mainWorktreeRoot}, on ${await mainBranch(context)}` : mainWorktreeRoot;
 
   /** What `database` lacks, and how it gets that. */
@@ -66,18 +67,19 @@ async function assertSameMigrations(context: CliContext, { branchDb, branchPath 
       return [];
     }
 
-    const { migrateCommand } = ctx.migrations;
-    const passed = (await ctx.migrations.listPassedOver?.(ctx.connector, database, names, journals)) ?? [];
+    const passed = (await migrations.listPassedOver?.(ctx.connector, database, names, journals)) ?? [];
 
     const commands = [
       ...(passed.length > 0
-        ? [`psql -1 -v ON_ERROR_STOP=1 ${passed.map(({ file, record }) => `-f ${quoted(file)} -c "${record}"`).join(" ")}`]
+        ? [`psql -1 -v ON_ERROR_STOP=1 ${passed.map(({ file, record }) => `-f ${quoted(file)} -c "${inDoubleQuotes(record)}"`).join(" ")}`]
         : []),
       ...(passed.length < names.length ? [migrateCommand] : []),
     ];
 
+    const isElsewhere = migrations !== ctx.migrations && passed.length < names.length;
+    const where = isElsewhere ? ` (from the folder with the Drizzle config of ${migrations.migrationsRelativePath})` : "";
     // Without `run`, the shell or an env file can lead it to another branch's database.
-    const run = `run ${commands.map((command) => `\`branchkit run -- ${command}\``).join(" and then ")}`;
+    const run = `run ${commands.map((command) => `\`branchkit run -- ${command}\``).join(" and then ")}${where}`;
     const skipped = passed.map(({ name }) => name).join(", ");
 
     return [
@@ -200,7 +202,19 @@ export async function openMerge<Takes extends Take[], T>(
   const connectionString = context.connectionStringForDb(base);
   const dirs = branchPath === null ? [mainWorktreeRoot] : [branchPath, mainWorktreeRoot];
 
-  await assertSameMigrations(context, place, dirs);
+  const problem = migrationsProblem(context.migration, context.settings.main);
+
+  if (problem !== null) {
+    throw new RefusalError(`refusing to merge: ${problem}`, { code: "BAD_PROJECT_FILE" });
+  }
+
+  await assertSameDrizzleLog(ctx, branch, dirs);
+  const { unchecked, ...logs } = await findLogs(context, branch, dirs);
+
+  for (const migrations of [ctx.migrations, ...unchecked]) {
+    await assertSameMigrations(context, place, dirs, migrations);
+  }
+
   await assertCanMerge(connectionString, base);
 
   return withBranchLock(ctx, branch, async () => {
@@ -209,14 +223,14 @@ export async function openMerge<Takes extends Take[], T>(
     const own = await privateStart(ctx, branch);
 
     signal?.throwIfAborted();
-    const start = await migrateStart({ adapter, connectionString, connector, dirs, onEvent }, own, { base, branch });
+    const start = await migrateStart({ adapter, connectionString, connector, dirs, logs, onEvent }, own, { base, branch });
     // Not those of where the command runs: the same merge does the same from every folder.
     const { notes, settings } = alwaysSkipped(context, from === "branch" || branchPath === null ? mainWorktreeRoot : branchPath);
     const finding = { data: `find what changed in ${from === "base" ? base : branch}`, step: "find-changes" };
 
     ctx.onEvent({ ...finding, type: "step:start" });
 
-    return withMerge({ base, branch, connectionString, from, remembered: settings.skip, signal, skip, start }, async (merge) => {
+    return withMerge({ base, branch, connectionString, from, logs, remembered: settings.skip, signal, skip, start }, async (merge) => {
       const plans = await merge.plan(...takes);
 
       ctx.onEvent({ ...finding, type: "step:done" });

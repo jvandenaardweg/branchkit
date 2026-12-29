@@ -86,3 +86,11 @@ another name or another counter in the branch.
 They keep the ids that the branch counts itself, so that the same migration gives the same ids everywhere. That works with
 Prisma and Drizzle, and with any tool that changes tables in the same transaction. If another tool's migration only adds
 rows, Branchkit doesn't see that they come from a migration.
+
+The same can happen in a branch database that you made with an older version of Branchkit, if you use Drizzle Kit 1.0 or your
+`drizzle.config.ts` gives [the table for the migrations another name](prisma-and-drizzle.md#another-table-for-drizzles-migrations).
+The rows then get other ids there, and a merge can add them to your dev database a second time. So before you run a migration
+on such a branch:
+
+1. Bring the rows of the branch to your dev database with `branchkit merge`.
+2. Run `branchkit reset` on the branch. That makes a new copy of your dev database, and drops what you didn't merge.

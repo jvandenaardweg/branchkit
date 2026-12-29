@@ -190,25 +190,18 @@ describe("DrizzleMigrationAdapter.listPassedOver", () => {
 
     expect(await adapter.listPassedOver(fake, "empty", names, [root])).toEqual([]);
 
-    const missing = fakeConnector(() => {
-      throw Object.assign(new Error("relation does not exist"), { code: "42P01" });
-    });
+    // Without a table of Drizzle.
+    const missing = fakeConnector(() => Promise.resolve({ rows: [] }));
 
     expect(await adapter.listPassedOver(missing, "db", names, [root])).toEqual([]);
   });
 });
 
 describe("DrizzleMigrationAdapter.listAppliedMigrations error mapping", () => {
-  it("treats a missing __drizzle_migrations table (42P01) as no migrations applied", async () => {
+  it("treats a database without a table of Drizzle as no migrations applied", async () => {
     const adapter = new DrizzleMigrationAdapter();
 
-    const connector = fakeConnector(() => {
-      const err = new Error("no table") as Error & { code: string };
-
-      err.code = "42P01";
-
-      return Promise.reject(err);
-    });
+    const connector = fakeConnector(() => Promise.resolve({ rows: [] }));
 
     expect(await adapter.listAppliedMigrations(connector, "db")).toEqual([]);
   });

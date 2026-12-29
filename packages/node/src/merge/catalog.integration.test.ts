@@ -21,7 +21,7 @@ suite("what the tables are like", () => {
     try {
       await client.query(schema);
 
-      return await readCatalog(client, own);
+      return await readCatalog(client, { own });
     } finally {
       await client.query("ROLLBACK");
     }
